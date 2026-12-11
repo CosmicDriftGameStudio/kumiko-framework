@@ -1026,7 +1026,7 @@ type InputProps =
     hasError?: boolean;
     radioVariant?: "list" | "card"; // `"card"` renders the radio group as bordered cards with label plus optional description per option, always as radio group regardless of `display`.
     display?: "radio" | "dropdown"; // Requested presentation.
-    optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>; // Tone per option value; the selected segment of a radio presentation takes its colors.
+    optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>; // Tone per option value; the selected segment of a radio presentation takes its colors, a radio card or native row shows it as a dot before the label.
     emptyLabel?: string;
   }
   | ({ kind: "combobox"; id: string; name: string; options: { value: string; label: string; }[]; disabled?: boolean; required?: boolean; hasError?: boolean; placeholder?: string; searchPlaceholder?: string; emptyText?: string; onSearchChange?: (q: string) => void; loading?: boolean; onCreate?: () => void; createLabel?: string; } & ({ multiple?: false; value: string; onChange: (v: string) => void; } | { multiple: true; value: string[]; onChange: (v: string[]) => void; }))

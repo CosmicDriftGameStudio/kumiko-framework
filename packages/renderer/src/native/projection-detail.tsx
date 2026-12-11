@@ -25,6 +25,7 @@ import {
   GroupTitle,
   MetricsGroup,
   recordTitleOf,
+  ScreenDescription,
   type SectionRowModel,
   SectionRows,
 } from "./projection-detail-parts.tsx";
@@ -135,9 +136,10 @@ function fieldGroupsOf(
     const groups = section.groups ?? [{ title: section.title, fields: section.fields }];
     return (
       <Fragment key={sectionKeyOf(section, index)}>
-        {groups.map((group) => (
+        {groups.map((group, groupIndex) => (
           <FieldGroup
             key={group.fields.map((field) => field.field).join("|")}
+            footnote={groupIndex === groups.length - 1 ? section.description : undefined}
             title={group.title}
             fields={group.fields}
             locale={model.locale}
@@ -179,6 +181,11 @@ function sectionRowsOf(
   });
 }
 
+function screenDescriptionOf(model: NativeDetailModel): string | undefined {
+  const key = model.screen.description;
+  return key === undefined ? undefined : model.translate(key);
+}
+
 function DetailContent({
   model,
   record,
@@ -192,6 +199,7 @@ function DetailContent({
   return (
     <>
       {model.refetchError}
+      <ScreenDescription text={screenDescriptionOf(model)} />
       <DetailHeaderBlock
         screen={model.screen}
         record={record}

@@ -126,10 +126,25 @@ const privacyScreen: ProjectionDetailScreenDefinition = {
   fieldLabels: { email: "Email" },
 };
 
+const describedScreen: ProjectionDetailScreenDefinition = {
+  id: "described-detail",
+  type: "projectionDetail",
+  query: "contacts:query:described:detail",
+  idParam: "id",
+  description: "What we hold about you",
+  layout: {
+    sections: [
+      { title: "Your data", description: "Shown only to you", fields: ["email"] },
+      { title: "Other", fields: ["email"] },
+    ],
+  },
+  fieldLabels: { email: "Email" },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen],
+  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen],
 };
 
 let changedStatus: string | undefined;
@@ -433,5 +448,25 @@ describe("NativeProjectionDetail", () => {
     );
 
     await waitFor(() => screen.getByTestId("kumiko-screen-record-missing"));
+  });
+
+  test("shows the screen description above and a section description under its group", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
+      ),
+    );
+
+    const screenText = await waitFor(() => screen.getByTestId("projection-detail-description"));
+    expect(screenText.textContent).toBe("What we hold about you");
+    const footnotes = screen.getAllByTestId("projection-detail-section-description");
+    expect(footnotes).toHaveLength(1);
+    expect(footnotes[0]?.textContent).toBe("Shown only to you");
+    const firstField = screen.getAllByTestId("projection-detail-field-email")[0] as HTMLElement;
+    expect(firstField.compareDocumentPosition(footnotes[0] as HTMLElement)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 });

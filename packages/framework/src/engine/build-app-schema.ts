@@ -773,6 +773,9 @@ const FORWARDED_FIELD_PROPERTIES: readonly (readonly [
   // Select: the options list is plain JSON, so forward it.
   ["options", Array.isArray],
   ["optionTones", isJsonSafeObject],
+  // Select with display "radio": cards and per-option descriptions are drawn by the renderer.
+  ["radioVariant", isStringValue],
+  ["optionDescriptions", isJsonSafeObject],
   // Native shells only; the web badge has no icon slot.
   ["optionIcons", isJsonSafeObject],
   // Reference: entity target, labelField, and multiple are required by the

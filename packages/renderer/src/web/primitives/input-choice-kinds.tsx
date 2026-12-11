@@ -98,6 +98,7 @@ export const renderSelectKind: KindRenderer<"select"> = (props) => {
         onChange={props.onChange}
         options={radioGroupOptions}
         {...(props.radioVariant !== undefined && { variant: props.radioVariant })}
+        {...(props.optionTones !== undefined && { tones: props.optionTones })}
         {...stateProps(props)}
       />
     );

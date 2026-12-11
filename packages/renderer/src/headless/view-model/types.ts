@@ -341,6 +341,8 @@ export type EditFieldViewModel = {
   readonly radioVariant?: "list" | "card";
   /** `type: "select"` only: tone per option, shown on the selected radio segment. */
   readonly optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>;
+  /** `type: "select"` only: translated second line per option, shown under the label of a radio row or card. */
+  readonly optionDescriptions?: Readonly<Record<string, string>>;
   /** Set for `type: "multiSelect"` when MultiSelectFieldDef.columns is
    *  defined — column count for the checkbox grid at the widest breakpoint.
    *  Ignored unless `display` is "checkboxes". */

@@ -39,6 +39,20 @@ const partStyles = createThemedStyles((colors) => {
     header: { marginHorizontal: 20, marginTop: Platform.OS === "android" ? 16 : 4, gap: 8 },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     subtitle: { fontSize: 15, color: colors.mutedForeground, ...font },
+    screenDescription: {
+      marginHorizontal: 20,
+      marginTop: 4,
+      fontSize: 16,
+      color: colors.mutedForeground,
+      ...font,
+    },
+    footnote: {
+      marginHorizontal: 32,
+      marginTop: 8,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      ...font,
+    },
     groupTitle: {
       marginHorizontal: 32,
       marginTop: 20,
@@ -198,6 +212,28 @@ export function FillSection({ children, actions }: SectionProps): ReactNode {
   );
 }
 
+/** The screen's own description as a paragraph under the title. */
+export function ScreenDescription({ text }: { readonly text: string | undefined }): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  if (text === undefined || text === "") return null;
+  return (
+    <Text style={styles.screenDescription} testID="projection-detail-description">
+      {text}
+    </Text>
+  );
+}
+
+/** Small explanatory text under a group, like an iOS section footer. */
+export function GroupFootnote({ text }: { readonly text: string | undefined }): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  if (text === undefined || text === "") return null;
+  return (
+    <Text style={styles.footnote} testID="projection-detail-section-description">
+      {text}
+    </Text>
+  );
+}
+
 export function GroupTitle({ title }: { readonly title: string | undefined }): ReactNode {
   const styles = useThemedStyles(partStyles);
   if (title === undefined || title === "") return null;
@@ -277,11 +313,13 @@ export function FieldGroup({
   fields,
   locale,
   translate,
+  footnote,
 }: {
   readonly title: string | undefined;
   readonly fields: readonly EditFieldViewModel[];
   readonly locale: string;
   readonly translate: Translate;
+  readonly footnote?: string | undefined;
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
   const visible = fields.filter((field) => field.visible);
@@ -301,6 +339,7 @@ export function FieldGroup({
           ))}
         </RuledRows>
       </View>
+      <GroupFootnote text={footnote} />
     </>
   );
 }

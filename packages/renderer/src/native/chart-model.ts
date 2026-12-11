@@ -1,5 +1,6 @@
 import type { DashboardChartSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { niceCeil } from "../app/chart-scale.ts";
 import { pointsWithin, rangeWindow } from "../app/chart-viewport.ts";
 import type { NativeTheme } from "./palette.ts";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
@@ -10,6 +11,9 @@ const CLOCK_AXIS_MAX_SPAN_MS = 2 * DAY_MS;
 // Narrower columns than a gap would leave no width at all (a 20-year monthly loan is 241 columns).
 const COLUMN_GAP_MAX_BUCKETS = 60;
 const COLUMN_GAP = 3;
+// Up to a year the year adds nothing to an axis label.
+const SHORT_DATE_MAX_SPAN_MS = 366 * DAY_MS;
+const AREA_COLUMN_TARGET_WIDTH = 3;
 
 export type ChartPoint = { readonly atMs: number; readonly value: number | null };
 export type ChartSeries = {
@@ -193,10 +197,58 @@ export function axisLabelFormatterOf(
   series: readonly ChartSeries[],
   formatClock: (atMs: number) => string,
   formatDate: (atMs: number) => string,
+  formatShortDate?: (atMs: number) => string,
 ): (atMs: number) => string {
   const bounds = timeBoundsOf(series);
   if (bounds === undefined) return formatDate;
-  return bounds.lastMs - bounds.firstMs <= CLOCK_AXIS_MAX_SPAN_MS ? formatClock : formatDate;
+  const spanMs = bounds.lastMs - bounds.firstMs;
+  if (spanMs <= CLOCK_AXIS_MAX_SPAN_MS) return formatClock;
+  return formatShortDate !== undefined && spanMs <= SHORT_DATE_MAX_SPAN_MS
+    ? formatShortDate
+    : formatDate;
+}
+
+/** Top of the y scale for values up to `max`: two round steps above 0. */
+export function scaleTopOf(max: number): number {
+  return 2 * niceCeil(max / 2);
+}
+
+/** Bottom, middle and top value of the y scale. */
+export function yTickValuesOf(top: number): readonly [number, number, number] {
+  return [0, top / 2, top];
+}
+
+export type AreaColumn = { readonly left: number; readonly width: number; readonly y: number };
+
+type PlotPoint = { readonly x: number; readonly y: number | null };
+
+/** Columns under a line: the y of the line at each column centre, none where the line has a gap. */
+export function areaColumnsOf(
+  points: readonly PlotPoint[],
+  width: number,
+  maxColumns: number,
+): AreaColumn[] {
+  const count = Math.max(1, Math.min(maxColumns, Math.ceil(width / AREA_COLUMN_TARGET_WIDTH)));
+  const columnWidth = width / count;
+  const columns: AreaColumn[] = [];
+  for (let index = 0; index < count; index++) {
+    const centerX = (index + 0.5) * columnWidth;
+    const y = lineYAt(points, centerX);
+    if (y !== undefined) columns.push({ left: index * columnWidth, width: columnWidth, y });
+  }
+  return columns;
+}
+
+function lineYAt(points: readonly PlotPoint[], x: number): number | undefined {
+  for (let index = 1; index < points.length; index++) {
+    const from = points[index - 1];
+    const to = points[index];
+    if (from === undefined || to === undefined) continue;
+    if (from.y === null || to.y === null || x < from.x || x > to.x) continue;
+    if (to.x === from.x) return to.y;
+    return from.y + ((to.y - from.y) * (x - from.x)) / (to.x - from.x);
+  }
+  return undefined;
 }
 
 export function columnGapOf(bucketCount: number): number {

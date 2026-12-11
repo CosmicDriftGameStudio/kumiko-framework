@@ -14,6 +14,30 @@ describe("nativeThemeFromAppTheme", () => {
     expect(nativeThemeFromAppTheme(undefined, "dark")).toEqual(DARK_COLORS);
   });
 
+  test("brand keeps the app's own main colour while the tint takes primary", () => {
+    const appTheme: AppTheme = {
+      colors: { primary: "#112233", "primary-foreground": "#ffeedd", tint: "#ff0000" },
+    };
+    const theme = nativeThemeFromAppTheme(appTheme, "light", "ios");
+    expect(theme.primary).toBe("#ff0000");
+    expect(theme.brand).toBe("#112233");
+    expect(theme.brandForeground).toBe("#ffeedd");
+  });
+
+  test("brand survives the system accent that replaces a grey base colour", () => {
+    const appTheme: AppTheme = { colors: { primary: "#1a1c1e", "primary-foreground": "#ffffff" } };
+    const theme = nativeThemeFromAppTheme(appTheme, "light", "ios");
+    expect(theme.primary).toBe("#007AFF");
+    expect(theme.brand).toBe("#1a1c1e");
+  });
+
+  test("without an app colour brand equals the primary of the scheme", () => {
+    expect(nativeThemeFromAppTheme(undefined, "light").brand).toBe(COLORS.primary);
+    expect(nativeThemeFromAppTheme(undefined, "dark").brandForeground).toBe(
+      DARK_COLORS.primaryForeground,
+    );
+  });
+
   test("a color takes the value of the requested mode", () => {
     const appTheme: AppTheme = { colors: { primary: { light: "#112233", dark: "#aabbcc" } } };
     expect(nativeThemeFromAppTheme(appTheme, "light").primary).toBe("#112233");

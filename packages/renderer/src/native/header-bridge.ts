@@ -14,7 +14,7 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
-import type { ScreenHeaderControl } from "./screen-header.ts";
+import { headingFontOf, type ScreenHeaderControl, withHeadingFont } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
 import { surfaceContainerOf } from "./surface-container.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -284,14 +284,20 @@ export function useHeaderBridge(
       setExtraButtons,
       enableLargeTitle: () => {
         largeTitleOn.current = true;
-        navigation.setOptions(extras(titleRef.current));
+        navigation.setOptions(
+          withHeadingFont(extras(titleRef.current), headingFontOf(themeRef.current)),
+        );
         if (!collapseState.current.active) return;
         shownSignature.current = "";
         show();
       },
       // The size of a large title depends on its length, so a title that arrives later sets it again.
       setTitle: (next: string) =>
-        navigation.setOptions({ title: next, ...(largeTitleOn.current && extras(next)) }),
+        navigation.setOptions({
+          title: next,
+          ...(largeTitleOn.current &&
+            withHeadingFont(extras(next), headingFontOf(themeRef.current))),
+        }),
       collapsing,
     }),
     [setSpec, setExtraButtons, navigation, extras, collapsing, show],

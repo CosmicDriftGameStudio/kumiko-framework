@@ -9,6 +9,7 @@ import { useTranslation } from "../index.ts";
 import { useAccount, type WorkspaceChoice } from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
 import { openAppLink } from "./app-links.tsx";
+import { ChangePasswordPage } from "./change-password-page.tsx";
 import { EmailRequestPage } from "./email-request-page.tsx";
 import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { shellStyles } from "./shell-styles.ts";
@@ -45,6 +46,8 @@ function WorkspaceSection({ workspaces, activeId, onSelect }: WorkspaceChoice): 
   );
 }
 
+type PasswordPage = "none" | "change" | "forgot";
+
 /** The account page: who is signed in, the workspace choice when there is one, and signing out as a red row. */
 export function AccountPage(): ReactNode {
   const t = useTranslation();
@@ -56,21 +59,30 @@ export function AccountPage(): ReactNode {
   const features = useAppFeatures();
   const roles = useUserRoles();
   const askSignOut = useSignOutQuestion();
-  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordPage, setPasswordPage] = useState<PasswordPage>("none");
   if (account === undefined) return null;
   const accountEmail = account.user.email?.trim() ?? "";
   const canChangePassword =
     account.accountActions?.resetPassword === true &&
     account.serverUrl !== undefined &&
     accountEmail !== "";
-  if (changingPassword && account.serverUrl !== undefined) {
+  if (passwordPage === "change") {
+    return (
+      <ChangePasswordPage
+        onDone={account.onSignOut}
+        onForgotPassword={() => setPasswordPage("forgot")}
+        onBack={() => setPasswordPage("none")}
+      />
+    );
+  }
+  if (passwordPage === "forgot" && account.serverUrl !== undefined) {
     return (
       <EmailRequestPage
         serverUrl={account.serverUrl}
         flow="reset-password"
         initialEmail={accountEmail}
         backLabelKey="kumiko.native.emailRequest.backToAccount"
-        onBack={() => setChangingPassword(false)}
+        onBack={() => setPasswordPage("change")}
       />
     );
   }
@@ -110,7 +122,7 @@ export function AccountPage(): ReactNode {
               testID="account-change-password"
               label={t("kumiko.native.account.changePassword")}
               ruled={false}
-              onPress={() => setChangingPassword(true)}
+              onPress={() => setPasswordPage("change")}
             />
           </Group>
         </View>

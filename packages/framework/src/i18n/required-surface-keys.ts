@@ -571,8 +571,9 @@ function collectActionFormKeys(
   pushPreviewKeys(ctx, form.preview);
   pushKey(ctx.out, form.successItems?.link?.label);
   const textEntityOf = actionFormTextEntityOf(ctx, form);
-  for (const fieldName of Object.keys(form.fields)) {
+  for (const [fieldName, def] of Object.entries(form.fields)) {
     pushFieldLabelOrOverrideKey(ctx, textEntityOf(fieldName), fieldName, form.fieldLabels);
+    pushOptionDescriptionKeys(ctx.out, def);
   }
   pushEditLayoutSectionKeys(ctx, form.layout.sections, textEntityOf, form.fieldLabels);
 }
@@ -635,7 +636,7 @@ function collectConfigEditKeys(
   for (const key of Object.values(config.fieldDescriptions ?? {})) {
     pushKey(out, key, treatDotFormAsKey);
   }
-  for (const fieldName of Object.keys(config.fields)) {
+  for (const [fieldName, def] of Object.entries(config.fields)) {
     pushFieldLabelOrOverrideKey(
       ctx,
       CONFIG_EDIT_ENTITY,
@@ -643,6 +644,7 @@ function collectConfigEditKeys(
       config.fieldLabels,
       treatDotFormAsKey,
     );
+    pushOptionDescriptionKeys(ctx.out, def);
   }
   pushConfigEditSectionKeys(ctx, config);
 }
@@ -1023,6 +1025,16 @@ export function embeddedCellOptionLabelKey(
   return `${embeddedCellLabelKey(featureName, entityName, fieldName, subFieldName)}:option:${value}`;
 }
 
+function pushOptionDescriptionKeys(
+  out: Set<string>,
+  def: {
+    readonly type: string;
+    readonly optionDescriptions?: Readonly<Partial<Record<string, string>>>;
+  },
+): void {
+  for (const key of Object.values(def.optionDescriptions ?? {})) pushKey(out, key, true);
+}
+
 function pushFieldValueTranslationKeys(
   out: Set<string>,
   featureName: string,
@@ -1035,6 +1047,7 @@ function pushFieldValueTranslationKeys(
     for (const value of def.options) {
       out.add(selectFacetOptionKey(featureName, entityName, fieldName, value));
     }
+    pushOptionDescriptionKeys(out, def);
     // skip: option keys are complete, nothing else to collect for select fields
     return;
   }

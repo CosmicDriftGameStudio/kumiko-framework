@@ -3,7 +3,13 @@ import { type ReactNode, useEffect } from "react";
 import { useHeaderBridge } from "./header-bridge.ts";
 import { RowDetailView } from "./row-detail.tsx";
 import type { RowDetailStore } from "./row-detail-store.ts";
-import { largeTitleOptions, ScreenHeaderContext } from "./screen-header.ts";
+import {
+  headingFontOf,
+  largeTitleOptions,
+  ScreenHeaderContext,
+  withHeadingFont,
+} from "./screen-header.ts";
+import { useNativeTheme } from "./theme.tsx";
 
 type RowDetailNavigation = {
   readonly setOptions: (options: NativeStackNavigationOptions) => void;
@@ -23,11 +29,16 @@ export function RowDetailScreen({
 }): ReactNode {
   const detail = rowDetails.get(route.params.detailKey);
   const title = detail?.title;
+  const headingFont = headingFontOf(useNativeTheme());
   const header = useHeaderBridge(navigation, largeTitleOptions, title);
   // Like a list screen: the large title is switched on after the screen is up, which is when the system shows it.
   useEffect(() => {
-    if (title !== undefined) navigation.setOptions({ title, ...largeTitleOptions(title) });
-  }, [navigation, title]);
+    if (title !== undefined)
+      navigation.setOptions({
+        title,
+        ...withHeadingFont(largeTitleOptions(title), headingFont),
+      });
+  }, [navigation, title, headingFont]);
   if (detail === undefined) return null;
   // An action that navigated has left this page on its own; only one that stayed puts it back.
   return (

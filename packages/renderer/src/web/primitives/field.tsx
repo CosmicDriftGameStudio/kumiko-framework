@@ -1,4 +1,4 @@
-import type { FieldIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { FieldIconKey, SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import {
   Building,
   CalendarDays,
@@ -37,6 +37,7 @@ import { Label as UiLabel } from "../ui/label.tsx";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 import { inFieldIconButtonClass } from "./calendar-popover.tsx";
 import type { ComboboxOption } from "./combobox.tsx";
+import { toneDotClass } from "./data-table-cell.tsx";
 import { SegmentedControl } from "./segmented-select.tsx";
 import "../react-css-custom-properties.ts";
 import { DefaultButton } from "./button.tsx";
@@ -512,6 +513,7 @@ export function RadioListSelect({
   onChange,
   options,
   variant = "list",
+  tones,
   disabled,
   required,
   hasError,
@@ -529,6 +531,7 @@ export function RadioListSelect({
     readonly aside?: string;
   }[];
   readonly variant?: "list" | "card";
+  readonly tones?: Readonly<Partial<Record<string, SelectOptionTone>>>;
   readonly disabled?: boolean;
   readonly required?: boolean;
   readonly hasError?: boolean;
@@ -580,7 +583,18 @@ export function RadioListSelect({
                 className={cn("size-4 accent-primary", card ? "mt-0.5 shrink-0" : "mt-0.5")}
               />
               <span className="flex flex-col gap-0.5">
-                <span className={cn(card && "font-semibold")}>{opt.label}</span>
+                <span className={cn("flex items-center gap-2", card && "font-semibold")}>
+                  {tones !== undefined && Object.hasOwn(tones, opt.value) ? (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-2.5 shrink-0 rounded-full",
+                        toneDotClass(tones[opt.value] ?? "neutral"),
+                      )}
+                    />
+                  ) : null}
+                  {opt.label}
+                </span>
                 {opt.description !== undefined && (
                   <span id={descriptionIdOf(opt)} className="text-[13px] text-foreground-secondary">
                     {opt.description}

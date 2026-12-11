@@ -1,16 +1,21 @@
 import {
   Children,
   type ComponentRef,
+  createContext,
   Fragment,
   isValidElement,
   type ReactNode,
+  useContext,
   useId,
+  useMemo,
   useRef,
 } from "react";
 import {
   ActivityIndicator,
   Platform,
   Pressable,
+  ScrollView,
+  type StyleProp,
   StyleSheet,
   Text,
   TextInput,
@@ -22,7 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
 import { mixHex } from "./surface-container.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { useNativeTheme } from "./theme.tsx";
@@ -73,24 +78,252 @@ export const signInStyles = StyleSheet.create({
   notice: { fontSize: 14, lineHeight: 20 },
 });
 
-/** Title, optional notice and error, then the page's own content. `back` puts an arrow into the top corner, as on a pushed page. */
-export function SignInFrame({
+const BRANDED_CONTROL_HEIGHT = 52;
+const BRANDED_CONTROL_RADIUS = 13;
+const LINK_HIT_SLOP = 12;
+
+const brandedStyles = StyleSheet.create({
+  scroll: { flex: 1 },
+  content: { paddingHorizontal: 20, gap: 20 },
+  backRow: { alignSelf: "flex-start" },
+  backIos: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  backAndroid: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  brandSlot: { alignItems: "flex-start" },
+  card: { borderWidth: 1, borderRadius: 22, paddingVertical: 24, paddingHorizontal: 20, gap: 14 },
+  cardTitle: { fontSize: 30, fontWeight: "700" },
+  cardText: { fontSize: 16, lineHeight: 22 },
+  fields: { gap: 16 },
+  field: { gap: 8 },
+  labelRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    columnGap: 12,
+  },
+  label: { fontSize: 15, fontWeight: "700" },
+  labelAction: { fontSize: 15 },
+  input: {
+    minHeight: BRANDED_CONTROL_HEIGHT,
+    borderWidth: 1,
+    borderRadius: BRANDED_CONTROL_RADIUS,
+    paddingHorizontal: 16,
+    fontSize: FIELD_FONT_SIZE,
+  },
+  hint: { fontSize: 14 },
+  submitDim: { opacity: 0.4 },
+  submit: {
+    minHeight: BRANDED_CONTROL_HEIGHT,
+    borderRadius: BRANDED_CONTROL_RADIUS,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "stretch",
+  },
+  promptRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
+  promptLink: { fontSize: 15, textDecorationLine: "underline" },
+  footer: { alignItems: "center" },
+});
+
+type SignInLook = { readonly brand: ReactNode };
+
+// Present = the branded card look; `brand` is the logo above the card, null for pages that sit under a header.
+const SignInBrandContext = createContext<SignInLook | undefined>(undefined);
+const HEADERLESS_LOOK: SignInLook = { brand: null };
+
+/** Without a brand the sign-in keeps its plain look. */
+export function SignInBrandProvider({
+  brand,
+  children,
+}: {
+  readonly brand: ReactNode;
+  readonly children: ReactNode;
+}): ReactNode {
+  const look = useMemo(
+    () => (brand === undefined || brand === null ? undefined : { brand }),
+    [brand],
+  );
+  return <SignInBrandContext value={look}>{children}</SignInBrandContext>;
+}
+
+/** The card look without a logo, for a page below a screen header. */
+export function BrandedLookScope({ children }: { readonly children: ReactNode }): ReactNode {
+  return <SignInBrandContext value={HEADERLESS_LOOK}>{children}</SignInBrandContext>;
+}
+
+export function useIsBrandedSignIn(): boolean {
+  return useContext(SignInBrandContext) !== undefined;
+}
+
+/** The card of the branded look: title, text and error above the page's own content. */
+export function BrandedCard({
   title,
   notice,
   error,
-  back,
   children,
 }: {
   readonly title: string;
   readonly notice?: { readonly testId: string; readonly text: string } | undefined;
   readonly error: string | undefined;
-  readonly back?:
-    | { readonly testId: string; readonly label: string; readonly onPress: () => void }
-    | undefined;
+  readonly children: ReactNode;
+}): ReactNode {
+  const colors = useNativeTheme();
+  return (
+    <View
+      style={[brandedStyles.card, { backgroundColor: colors.card, borderColor: colors.borderRow }]}
+    >
+      <Text
+        style={[
+          brandedStyles.cardTitle,
+          { color: colors.foreground },
+          fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+        ]}
+        accessibilityRole="header"
+      >
+        {title}
+      </Text>
+      {notice === undefined ? null : (
+        <Text
+          style={[
+            brandedStyles.cardText,
+            { color: colors.mutedForeground },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
+          testID={notice.testId}
+        >
+          {notice.text}
+        </Text>
+      )}
+      {error === undefined ? null : (
+        <Text
+          style={[
+            signInStyles.error,
+            { color: colors.destructive },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
+          testID="login-error"
+          accessibilityRole="alert"
+        >
+          {error}
+        </Text>
+      )}
+      {children}
+    </View>
+  );
+}
+
+function BackArrow({ back }: { readonly back: SignInFrameBack }): ReactNode {
+  const colors = useNativeTheme();
+  const android = Platform.OS === "android";
+  return (
+    <Pressable
+      role="button"
+      testID={back.testId}
+      accessibilityLabel={back.label}
+      onPress={back.onPress}
+      style={[
+        brandedStyles.backRow,
+        android
+          ? brandedStyles.backAndroid
+          : [
+              brandedStyles.backIos,
+              { backgroundColor: colors.card, borderColor: colors.borderStrong },
+            ],
+      ]}
+    >
+      <ControlSymbol
+        name={android ? "arrow-left" : "chevron-left"}
+        size={24}
+        color={colors.foreground}
+      />
+    </Pressable>
+  );
+}
+
+function BrandedSignInFrame({
+  look,
+  title,
+  notice,
+  error,
+  back,
+  footer,
+  children,
+}: {
+  readonly look: SignInLook;
+  readonly title: string;
+  readonly notice: { readonly testId: string; readonly text: string } | undefined;
+  readonly error: string | undefined;
+  readonly back: SignInFrameBack | undefined;
+  readonly footer: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
+  return (
+    <ScrollView
+      style={[brandedStyles.scroll, { backgroundColor: colors.background }]}
+      contentContainerStyle={[
+        brandedStyles.content,
+        { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
+      {back === undefined ? null : <BackArrow back={back} />}
+      {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
+      <BrandedCard title={title} notice={notice} error={error}>
+        {children}
+      </BrandedCard>
+      {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
+    </ScrollView>
+  );
+}
+
+type SignInFrameBack = {
+  readonly testId: string;
+  readonly label: string;
+  readonly onPress: () => void;
+};
+
+/** Title, optional notice and error, then the page's own content. `back` puts an arrow into the top corner, as on a pushed page. With a brand the content sits in a card and `footer` (the legal links) below it. */
+export function SignInFrame({
+  title,
+  notice,
+  error,
+  back,
+  footer,
+  children,
+}: {
+  readonly title: string;
+  readonly notice?: { readonly testId: string; readonly text: string } | undefined;
+  readonly error: string | undefined;
+  readonly back?: SignInFrameBack | undefined;
+  readonly footer?: ReactNode;
+  readonly children: ReactNode;
+}): ReactNode {
+  const colors = useNativeTheme();
+  const insets = useSafeAreaInsets();
+  const look = useContext(SignInBrandContext);
+  if (look !== undefined) {
+    return (
+      <BrandedSignInFrame
+        look={look}
+        title={title}
+        notice={notice}
+        error={error}
+        back={back}
+        footer={footer}
+      >
+        {children}
+      </BrandedSignInFrame>
+    );
+  }
   return (
     <View
       style={[
@@ -131,7 +364,11 @@ export function SignInFrame({
       </Text>
       {notice === undefined ? null : (
         <Text
-          style={[signInStyles.notice, { color: colors.mutedForeground }]}
+          style={[
+            signInStyles.notice,
+            { color: colors.mutedForeground },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
           testID={notice.testId}
         >
           {notice.text}
@@ -139,7 +376,11 @@ export function SignInFrame({
       )}
       {error === undefined ? null : (
         <Text
-          style={[signInStyles.error, { color: colors.destructive }]}
+          style={[
+            signInStyles.error,
+            { color: colors.destructive },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
           testID="login-error"
           accessibilityRole="alert"
         >
@@ -147,6 +388,7 @@ export function SignInFrame({
         </Text>
       )}
       {children}
+      {footer}
     </View>
   );
 }
@@ -168,12 +410,89 @@ export function SignInTextField({
   label,
   value,
   style,
+  labelAction,
+  hint,
   ...input
-}: TextInputProps & { readonly label: string; readonly value: string }): ReactNode {
+}: TextInputProps & {
+  readonly label: string;
+  readonly value: string;
+  /** Branded look only: a link at the right of the label, e.g. "Forgot password?". */
+  readonly labelAction?: {
+    readonly testId: string;
+    readonly label: string;
+    readonly onPress: () => void;
+  };
+  /** Branded look only: a quiet line under the field. */
+  readonly hint?: string;
+}): ReactNode {
   const colors = useNativeTheme();
   const labelId = useId();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const branded = useIsBrandedSignIn();
   const textColor = { color: colors.foreground };
+  if (branded) {
+    return (
+      <View style={brandedStyles.field}>
+        <View style={brandedStyles.labelRow}>
+          <Text
+            nativeID={labelId}
+            style={[
+              brandedStyles.label,
+              { color: colors.foreground },
+              fontFamilyStyle(colors.fontFamily),
+            ]}
+          >
+            {label}
+          </Text>
+          {labelAction === undefined ? null : (
+            <Pressable
+              role="button"
+              testID={labelAction.testId}
+              hitSlop={LINK_HIT_SLOP}
+              onPress={labelAction.onPress}
+            >
+              <Text
+                style={[
+                  brandedStyles.labelAction,
+                  { color: colors.primary },
+                  fontFamilyStyle(colors.fontFamily),
+                ]}
+              >
+                {labelAction.label}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+        <TextInput
+          {...input}
+          value={value}
+          accessibilityLabel={label}
+          selectionColor={colors.primary}
+          style={[
+            brandedStyles.input,
+            {
+              color: colors.foreground,
+              backgroundColor: colors.card,
+              borderColor: colors.borderStrong,
+            },
+            fontFamilyStyle(colors.fontFamily),
+            style,
+          ]}
+        />
+        {hint === undefined ? null : (
+          <Text
+            style={[
+              brandedStyles.hint,
+              { color: colors.mutedForeground },
+              fontFamilyStyle(colors.fontFamily),
+            ]}
+          >
+            {hint}
+          </Text>
+        )}
+      </View>
+    );
+  }
   if (Platform.OS !== "android") {
     return (
       <TextInput
@@ -182,7 +501,7 @@ export function SignInTextField({
         accessibilityLabel={label}
         placeholder={label}
         placeholderTextColor={colors.mutedForeground}
-        style={[signInStyles.input, textColor, style]}
+        style={[signInStyles.input, textColor, fontFamilyStyle(colors.fontFamily), style]}
       />
     );
   }
@@ -198,7 +517,7 @@ export function SignInTextField({
         value={value}
         accessibilityLabel={label}
         selectionColor={colors.primary}
-        style={[signInStyles.inputAndroid, textColor, style]}
+        style={[signInStyles.inputAndroid, textColor, fontFamilyStyle(colors.fontFamily), style]}
       />
     </AndroidOutlinedField>
   );
@@ -207,6 +526,7 @@ export function SignInTextField({
 /** The inputs of a sign-in page: ruled rows in one card, or on Android separate outlined fields 16 apart. */
 export function SignInFields({ children }: { readonly children: ReactNode }): ReactNode {
   const card = useCardStyle();
+  if (useIsBrandedSignIn()) return <View style={brandedStyles.fields}>{children}</View>;
   if (Platform.OS === "android") return <View style={signInStyles.fieldsAndroid}>{children}</View>;
   return (
     <View style={card}>
@@ -218,6 +538,49 @@ export function SignInFields({ children }: { readonly children: ReactNode }): Re
       ))}
     </View>
   );
+}
+
+type SubmitLook = {
+  readonly box: StyleProp<ViewStyle>;
+  readonly label: string;
+  readonly spinner: string;
+};
+
+function submitLookOf(
+  colors: NativeTheme,
+  state: { readonly branded: boolean; readonly disabled: boolean; readonly busy: boolean },
+): SubmitLook {
+  const inert = state.disabled || state.busy;
+  if (state.branded) {
+    return {
+      box: [
+        brandedStyles.submit,
+        { backgroundColor: colors.brand },
+        inert && brandedStyles.submitDim,
+      ],
+      label: colors.brandForeground,
+      spinner: colors.brandForeground,
+    };
+  }
+  // Material 3 disabled button: the text colour at 12% on the surface, its label at 38%.
+  if (Platform.OS === "android" && state.disabled && !state.busy) {
+    const fill = mixHex(colors.background, colors.foreground, DISABLED_FILL_SHARE);
+    const label = mixHex(colors.background, colors.foreground, DISABLED_LABEL_SHARE);
+    return {
+      box: [signInStyles.submit, { backgroundColor: fill ?? colors.secondary }],
+      label: label ?? colors.mutedForeground,
+      spinner: colors.primaryForeground,
+    };
+  }
+  return {
+    box: [
+      signInStyles.submit,
+      { backgroundColor: colors.primary },
+      inert && signInStyles.submitDim,
+    ],
+    label: colors.primaryForeground,
+    spinner: colors.primaryForeground,
+  };
 }
 
 export function SubmitButton({
@@ -234,14 +597,7 @@ export function SubmitButton({
   readonly onPress: () => void;
 }): ReactNode {
   const colors = useNativeTheme();
-  // Material 3 disabled button: the text colour at 12% on the surface, its label at 38%.
-  const m3Disabled = Platform.OS === "android" && disabled && !busy;
-  const fill = m3Disabled
-    ? (mixHex(colors.background, colors.foreground, DISABLED_FILL_SHARE) ?? colors.secondary)
-    : colors.primary;
-  const labelColor = m3Disabled
-    ? (mixHex(colors.background, colors.foreground, DISABLED_LABEL_SHARE) ?? colors.mutedForeground)
-    : colors.primaryForeground;
+  const look = submitLookOf(colors, { branded: useIsBrandedSignIn(), disabled, busy });
   return (
     <Pressable
       role="button"
@@ -249,16 +605,20 @@ export function SubmitButton({
       disabled={disabled || busy}
       accessibilityState={{ disabled: disabled || busy, busy }}
       onPress={onPress}
-      style={[
-        signInStyles.submit,
-        { backgroundColor: fill },
-        (disabled || busy) && !m3Disabled && signInStyles.submitDim,
-      ]}
+      style={look.box}
     >
       {busy ? (
-        <ActivityIndicator size="small" color={colors.primaryForeground} />
+        <ActivityIndicator size="small" color={look.spinner} />
       ) : (
-        <Text style={[signInStyles.submitLabel, { color: labelColor }]}>{label}</Text>
+        <Text
+          style={[
+            signInStyles.submitLabel,
+            { color: look.label },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
+        >
+          {label}
+        </Text>
       )}
     </Pressable>
   );
@@ -276,7 +636,54 @@ export function LinkButton({
   const colors = useNativeTheme();
   return (
     <Pressable role="button" testID={testId} onPress={onPress} style={signInStyles.link}>
-      <Text style={[signInStyles.linkLabel, { color: colors.primary }]}>{label}</Text>
+      <Text
+        style={[
+          signInStyles.linkLabel,
+          { color: colors.primary },
+          fontFamilyStyle(colors.fontFamily),
+        ]}
+      >
+        {label}
+      </Text>
     </Pressable>
+  );
+}
+
+/** A line of text with a link at its end, e.g. "No account yet? Sign up". */
+export function PromptLink({
+  testId,
+  prompt,
+  label,
+  onPress,
+}: {
+  readonly testId: string;
+  readonly prompt: string;
+  readonly label: string;
+  readonly onPress: () => void;
+}): ReactNode {
+  const colors = useNativeTheme();
+  return (
+    <View style={brandedStyles.promptRow}>
+      <Text
+        style={[
+          brandedStyles.labelAction,
+          { color: colors.mutedForeground },
+          fontFamilyStyle(colors.fontFamily),
+        ]}
+      >
+        {`${prompt} `}
+      </Text>
+      <Pressable role="button" testID={testId} hitSlop={LINK_HIT_SLOP} onPress={onPress}>
+        <Text
+          style={[
+            brandedStyles.promptLink,
+            { color: colors.primary },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    </View>
   );
 }

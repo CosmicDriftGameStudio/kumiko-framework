@@ -51,6 +51,8 @@ export type SelectFieldDef<TOptions extends readonly string[] = readonly string[
   readonly radioVariant?: "list" | "card";
   /** Status tone per option (toned badge in lists and detail bands); unlisted options keep the value heuristic. */
   readonly optionTones?: { readonly [K in TOptions[number]]?: SelectOptionTone };
+  /** Muted second line per option, as translation keys; the translated text shows under the label of a radio card or list row. Unlisted options show no description. */
+  readonly optionDescriptions?: { readonly [K in TOptions[number]]?: string };
   /** Icon per option, drawn beside the status by native shells only; the web ignores it. Unlisted options show no icon. */
   readonly optionIcons?: { readonly [K in TOptions[number]]?: IconKey };
   /** Loads the options from this query (QN), labels shown verbatim: `{ rows: { value, label,

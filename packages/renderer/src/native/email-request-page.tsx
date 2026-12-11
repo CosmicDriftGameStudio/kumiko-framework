@@ -5,10 +5,12 @@ import { type EmailRequestFlow, requestByEmail } from "./email-request.ts";
 import { rateLimitedText } from "./sign-in.ts";
 import {
   LinkButton,
+  PromptLink,
   SignInFields,
   SignInFrame,
   SignInTextField,
   SubmitButton,
+  useIsBrandedSignIn,
 } from "./sign-in-parts.tsx";
 
 const TEXT_KEYS: Readonly<Record<EmailRequestFlow, { title: string; intro: string }>> = {
@@ -47,6 +49,7 @@ export function EmailRequestPage({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
+  const branded = useIsBrandedSignIn();
   const [email, setEmail] = useState(initialEmail);
   const [sentTo, setSentTo] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -80,10 +83,14 @@ export function EmailRequestPage({
   const backArrow = backLabelKey === undefined ? back : undefined;
   const backLink = backLabelKey === undefined ? null : <LinkButton {...back} />;
 
+  // Under a screen header the plain look stays, whatever the sign-in wears.
+  const brandedSent = branded && backLabelKey === undefined;
+
   if (sentTo !== undefined) {
     return (
       <SignInFrame
-        title={t(TEXT_KEYS[flow].title)}
+        title={brandedSent ? t("kumiko.native.emailRequest.sentTitle") : t(TEXT_KEYS[flow].title)}
+        footer={<SignInLinks links={links} />}
         notice={{
           testId: "email-request-sent",
           text: t("kumiko.native.emailRequest.sent", { email: sentTo }),
@@ -91,13 +98,21 @@ export function EmailRequestPage({
         error={error}
         back={backArrow}
       >
+        {brandedSent && (
+          <SubmitButton
+            testId="email-request-done"
+            label={t("kumiko.native.emailRequest.done")}
+            disabled={false}
+            busy={false}
+            onPress={onBack}
+          />
+        )}
         <LinkButton
           testId="email-request-resend"
           label={t("kumiko.native.emailRequest.resend")}
           onPress={() => void send(sentTo)}
         />
         {backLink}
-        <SignInLinks links={links} />
       </SignInFrame>
     );
   }
@@ -108,6 +123,7 @@ export function EmailRequestPage({
       notice={{ testId: "email-request-intro", text: t(TEXT_KEYS[flow].intro) }}
       error={error}
       back={backArrow}
+      footer={<SignInLinks links={links} />}
     >
       <SignInFields>
         <SignInTextField
@@ -131,7 +147,14 @@ export function EmailRequestPage({
         onPress={() => void send(email)}
       />
       {backLink}
-      <SignInLinks links={links} />
+      {brandedSent && flow === "sign-up" && (
+        <PromptLink
+          testId="email-request-have-account"
+          prompt={t("kumiko.native.emailRequest.haveAccount")}
+          label={t("kumiko.native.signIn.title")}
+          onPress={onBack}
+        />
+      )}
     </SignInFrame>
   );
 }

@@ -35,7 +35,15 @@ function isAvailabilityRow(row: unknown): row is AvailabilityRow {
 // Static options with the translated labels of the view-model.
 export function staticSelectOptions(field: EditFieldViewModel): readonly SelectOptionEntry[] {
   const labels = field.optionLabels;
-  return (field.options ?? []).map((value) => ({ value, label: labels?.[value] ?? value }));
+  const descriptions = field.optionDescriptions;
+  return (field.options ?? []).map((value) => {
+    const description = descriptions?.[value];
+    return {
+      value,
+      label: labels?.[value] ?? value,
+      ...(description !== undefined && { description }),
+    };
+  });
 }
 
 // Static options stay authoritative: rows for unknown values are ignored, and the
@@ -141,6 +149,9 @@ export function AvailabilityOptionsSelect({
       onChange={(v) => onChange(v)}
       options={mergeOptionAvailability(staticSelectOptions(field), data?.rows ?? [], current)}
       {...(display !== undefined && { display })}
+      {...(display === "radio" &&
+        field.radioVariant !== undefined && { radioVariant: field.radioVariant })}
+      {...(field.optionTones !== undefined && { optionTones: field.optionTones })}
     />
   );
 }

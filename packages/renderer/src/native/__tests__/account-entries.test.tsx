@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ReactElement } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
 import type { NavApi, NavTarget } from "../../app/nav.tsx";
+import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { AppFeaturesProvider, NavProvider, UserRolesProvider } from "../../index.ts";
+import { createMockDispatcher } from "../../testing.ts";
 import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -68,11 +70,13 @@ function page(
             ...extra,
           }}
         >
-          <AppFeaturesProvider features={[gated]}>
-            <UserRolesProvider roles={roles}>
-              <AccountPage />
-            </UserRolesProvider>
-          </AppFeaturesProvider>
+          <DispatcherProvider dispatcher={createMockDispatcher()}>
+            <AppFeaturesProvider features={[gated]}>
+              <UserRolesProvider roles={roles}>
+                <AccountPage />
+              </UserRolesProvider>
+            </AppFeaturesProvider>
+          </DispatcherProvider>
         </AccountContext>
       </NavProvider>
     </LocaleProvider>
@@ -208,13 +212,19 @@ describe("account page change password", () => {
     expect(screen.queryByTestId("account-change-password")).toBeNull();
   });
 
-  test("it opens the reset page with the account address and Back returns to the account", () => {
+  test("it opens the change page; Forgot password leads to the reset page with the account address", () => {
     render(page([], [], [], { ...withEmail, accountActions: { resetPassword: true } }));
     fireEvent.click(screen.getByTestId("account-change-password"));
+    expect(screen.queryByTestId("email-request-email")).toBeNull();
+    expect(screen.getByTestId("change-password-forgot").textContent).toBe("Forgot password?");
+
+    fireEvent.click(screen.getByTestId("change-password-forgot"));
     expect(screen.getByTestId("email-request-email")).toHaveProperty("value", "ada@example.com");
     expect(screen.getByTestId("email-request-back").textContent).toBe("Back");
+
     fireEvent.click(screen.getByTestId("email-request-back"));
     expect(screen.queryByTestId("email-request-email")).toBeNull();
+    fireEvent.click(screen.getByTestId("change-password-back"));
     expect(screen.getByTestId("account-change-password").textContent).toContain("Change password");
   });
 });

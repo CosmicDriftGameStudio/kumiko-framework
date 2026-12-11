@@ -25,6 +25,7 @@ import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { KumikoNativeApp, type SessionEndReason } from "./kumiko-native-app.tsx";
 import type { NativeSession } from "./native-session.ts";
 import { type SignInAccountActions, SignInPage } from "./sign-in-page.tsx";
+import { SignInBrandProvider } from "./sign-in-parts.tsx";
 import { clearStoredToken, restoreStoredSession, saveStoredToken } from "./stored-session.ts";
 import { type NativeSystemControls, SystemControlsContext } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -60,6 +61,8 @@ export type KumikoNativeRootProps = {
   readonly hiddenScreens?: readonly string[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
+  /** A logo or wordmark above the sign-in. When set, the sign-in, sign-up, password link and second factor show the brand card look. */
+  readonly signInBrand?: ReactNode;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
   readonly systemControls?: NativeSystemControls;
   readonly showGaps?: boolean;
@@ -109,16 +112,18 @@ function SignedOut({
   const leaveSignIn = Home === undefined ? undefined : () => setSigningIn(false);
   if (onHome) return <Home openSignIn={() => setSigningIn(true)} />;
   return (
-    <SignInPage
-      serverUrl={props.serverUrl}
-      {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
-      appName={props.appName}
-      sessionExpired={sessionExpired}
-      {...(props.accountActions !== undefined && { accountActions: props.accountActions })}
-      {...(props.links !== undefined && { links: props.links })}
-      {...(leaveSignIn !== undefined && { onBack: leaveSignIn })}
-      onSignedIn={onSignedIn}
-    />
+    <SignInBrandProvider brand={props.signInBrand}>
+      <SignInPage
+        serverUrl={props.serverUrl}
+        {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
+        appName={props.appName}
+        sessionExpired={sessionExpired}
+        {...(props.accountActions !== undefined && { accountActions: props.accountActions })}
+        {...(props.links !== undefined && { links: props.links })}
+        {...(leaveSignIn !== undefined && { onBack: leaveSignIn })}
+        onSignedIn={onSignedIn}
+      />
+    </SignInBrandProvider>
   );
 }
 

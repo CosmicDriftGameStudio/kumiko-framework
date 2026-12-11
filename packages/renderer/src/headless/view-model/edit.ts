@@ -485,6 +485,7 @@ type SelectFieldHints = Pick<
   | "display"
   | "radioVariant"
   | "optionTones"
+  | "optionDescriptions"
   | "columns"
   | "maxRows"
   | "selectOptionsQuery"
@@ -558,6 +559,18 @@ function deriveSelectDisplay(
   };
 }
 
+function deriveOptionDescriptions(
+  fieldDef: EntityFieldDef,
+  translate: Translate,
+): Pick<EditFieldViewModel, "optionDescriptions"> {
+  if (fieldDef.type !== "select" || fieldDef.optionDescriptions === undefined) return {};
+  const entries = Object.entries(fieldDef.optionDescriptions).flatMap(
+    ([value, key]): readonly (readonly [string, string])[] =>
+      key === undefined ? [] : [[value, translate(key)]],
+  );
+  return entries.length > 0 ? { optionDescriptions: Object.fromEntries(entries) } : {};
+}
+
 function deriveSelectFieldHints(
   fieldDef: EntityFieldDef,
   translate: Translate,
@@ -583,6 +596,7 @@ function deriveSelectFieldHints(
     ...(options !== undefined && { options }),
     ...(optionLabels !== undefined && { optionLabels }),
     ...deriveSelectDisplay(fieldDef),
+    ...deriveOptionDescriptions(fieldDef, translate),
     ...(columns !== undefined && { columns }),
     ...(maxRows !== undefined && { maxRows }),
   };

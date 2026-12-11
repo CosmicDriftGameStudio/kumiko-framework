@@ -95,7 +95,7 @@ const inputStyles = createThemedStyles((colors) =>
     },
     switchBox: { minHeight: MIN_TAP_SIZE, alignItems: "flex-start", justifyContent: "center" },
     stack: { gap: 4 },
-    draftError: { fontSize: 13, color: colors.destructive },
+    draftError: { fontSize: 13, color: colors.destructive, ...fontFamilyStyle(colors.fontFamily) },
   }),
 );
 

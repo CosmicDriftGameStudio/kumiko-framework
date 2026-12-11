@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../index.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 /** A legal or help page the app points to; `label` is a translation key or plain text. */
@@ -41,7 +42,15 @@ export function SignInLinks({ links }: { readonly links: readonly AppLink[] }): 
           style={styles.link}
           onPress={() => openAppLink(link.url)}
         >
-          <Text style={[styles.label, { color: colors.mutedForeground }]}>{t(link.label)}</Text>
+          <Text
+            style={[
+              styles.label,
+              { color: colors.mutedForeground },
+              fontFamilyStyle(colors.fontFamily),
+            ]}
+          >
+            {t(link.label)}
+          </Text>
         </Pressable>
       ))}
     </View>

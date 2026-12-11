@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { BackHandler, Platform } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
 import { type AppLink, openableLinks, SignInLinks } from "./app-links.tsx";
@@ -9,10 +9,12 @@ import { signIn, signInMessage, withTypedEmail } from "./sign-in.ts";
 import { MfaCodePage, MfaSetupRequiredPage } from "./sign-in-mfa-pages.tsx";
 import {
   LinkButton,
+  PromptLink,
   SignInFields,
   SignInFrame,
   SignInTextField,
   SubmitButton,
+  useIsBrandedSignIn,
 } from "./sign-in-parts.tsx";
 
 type Step =
@@ -31,6 +33,43 @@ export type SignInAccountActions = {
 const NO_ACCOUNT_ACTIONS: SignInAccountActions = {};
 
 const PASSWORD_STEP: Step = { kind: "password" };
+
+/** The ways out below the sign-in button; the branded look shows the password link at its field instead. */
+function AccountPaths({
+  actions,
+  locked,
+  forgotPassword,
+  onOpen,
+}: {
+  readonly actions: SignInAccountActions;
+  readonly locked: boolean;
+  readonly forgotPassword: ComponentProps<typeof LinkButton> | undefined;
+  readonly onOpen: (flow: EmailRequestFlow) => void;
+}): ReactNode {
+  const t = useTranslation();
+  const branded = useIsBrandedSignIn();
+  const signUp = {
+    testId: "login-sign-up",
+    label: t("kumiko.native.signIn.signUp"),
+    onPress: () => onOpen("sign-up"),
+  };
+  return (
+    <>
+      {!branded && forgotPassword !== undefined && <LinkButton {...forgotPassword} />}
+      {actions.unlockAccount === true && locked && (
+        <LinkButton
+          testId="login-unlock-account"
+          label={t("kumiko.native.signIn.unlockAccount")}
+          onPress={() => onOpen("unlock-account")}
+        />
+      )}
+      {actions.signUp === true && !branded && <LinkButton {...signUp} />}
+      {actions.signUp === true && branded && (
+        <PromptLink {...signUp} prompt={t("kumiko.native.signIn.noAccount")} />
+      )}
+    </>
+  );
+}
 
 // The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 export function SignInPage({
@@ -59,6 +98,7 @@ export function SignInPage({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
+  const branded = useIsBrandedSignIn();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -143,15 +183,29 @@ export function SignInPage({
     );
   }
   const openRequest = (flow: EmailRequestFlow): void => setStep({ kind: "email-request", flow });
+  const forgotPasswordAction =
+    accountActions.resetPassword === true
+      ? {
+          testId: "login-forgot-password",
+          label: t("kumiko.native.signIn.forgotPassword"),
+          onPress: () => openRequest("reset-password"),
+        }
+      : undefined;
+  // The brand already names the app, so the title is the page's own.
+  const title = branded
+    ? t("kumiko.native.signIn.title")
+    : (appName ?? t("kumiko.native.signIn.title"));
+  const notice = sessionExpired
+    ? { testId: "login-session-expired", text: t("kumiko.native.session-expired") }
+    : branded
+      ? { testId: "login-intro", text: t("kumiko.native.signIn.intro") }
+      : undefined;
 
   return (
     <SignInFrame
-      title={appName ?? t("kumiko.native.signIn.title")}
-      notice={
-        sessionExpired
-          ? { testId: "login-session-expired", text: t("kumiko.native.session-expired") }
-          : undefined
-      }
+      title={title}
+      notice={notice}
+      footer={<SignInLinks links={openableLinks(links)} />}
       error={error}
       back={
         onBack === undefined
@@ -182,6 +236,8 @@ export function SignInPage({
           autoCapitalize="none"
           autoCorrect={false}
           onSubmitEditing={() => void submit()}
+          {...(branded &&
+            forgotPasswordAction !== undefined && { labelAction: forgotPasswordAction })}
         />
       </SignInFields>
       <SubmitButton
@@ -191,28 +247,12 @@ export function SignInPage({
         busy={busy}
         onPress={() => void submit()}
       />
-      {accountActions.resetPassword === true && (
-        <LinkButton
-          testId="login-forgot-password"
-          label={t("kumiko.native.signIn.forgotPassword")}
-          onPress={() => openRequest("reset-password")}
-        />
-      )}
-      {accountActions.unlockAccount === true && locked && (
-        <LinkButton
-          testId="login-unlock-account"
-          label={t("kumiko.native.signIn.unlockAccount")}
-          onPress={() => openRequest("unlock-account")}
-        />
-      )}
-      {accountActions.signUp === true && (
-        <LinkButton
-          testId="login-sign-up"
-          label={t("kumiko.native.signIn.signUp")}
-          onPress={() => openRequest("sign-up")}
-        />
-      )}
-      <SignInLinks links={openableLinks(links)} />
+      <AccountPaths
+        actions={accountActions}
+        locked={locked}
+        forgotPassword={forgotPasswordAction}
+        onOpen={openRequest}
+      />
     </SignInFrame>
   );
 }

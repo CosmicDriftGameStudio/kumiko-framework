@@ -1,6 +1,7 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { createContext } from "react";
 import type { HeaderButtonSpec, HeaderSpec } from "./header-bridge.ts";
+import { fontFamilyStyle, type NativeTheme } from "./palette.ts";
 
 /** Set by a card stack entry: what a list on it may do to the navigation header. */
 export type ScreenHeaderControl = {
@@ -15,11 +16,37 @@ export type ScreenHeaderControl = {
 export const ScreenHeaderContext = createContext<ScreenHeaderControl | undefined>(undefined);
 
 /** No rule under the bar: it shares the page's background, like the system apps. */
-export function pageLookOptions(background: string): NativeStackNavigationOptions {
+export function pageLookOptions(
+  background: string,
+  headingFontFamily?: string,
+): NativeStackNavigationOptions {
   return {
     headerShadowVisible: false,
     headerStyle: { backgroundColor: background },
     contentStyle: { backgroundColor: background },
+    ...(headingFontFamily !== undefined && {
+      headerTitleStyle: fontFamilyStyle(headingFontFamily),
+    }),
+  };
+}
+
+export function headingFontOf(theme: NativeTheme): string | undefined {
+  return theme.headingFontFamily ?? theme.fontFamily;
+}
+
+/** Puts the app's heading font on the title and the large title; without a custom font the system font stays. */
+export function withHeadingFont(
+  options: NativeStackNavigationOptions,
+  headingFontFamily: string | undefined,
+): NativeStackNavigationOptions {
+  if (headingFontFamily === undefined) return options;
+  return {
+    ...options,
+    headerTitleStyle: { ...options.headerTitleStyle, ...fontFamilyStyle(headingFontFamily) },
+    headerLargeTitleStyle: {
+      ...options.headerLargeTitleStyle,
+      ...fontFamilyStyle(headingFontFamily),
+    },
   };
 }
 

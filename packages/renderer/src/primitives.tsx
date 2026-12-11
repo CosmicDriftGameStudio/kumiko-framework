@@ -633,7 +633,7 @@ export type InputProps =
        *  decides; the web impl keeps its short-option-set heuristic. Custom
        *  impls may ignore it — it is a request, not a contract. */
       readonly display?: "radio" | "dropdown";
-      /** Tone per option value; the selected segment of a radio presentation takes its colors. */
+      /** Tone per option value: colors the selected radio segment; cards show it as a dot. */
       readonly optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>;
       readonly emptyLabel?: string;
     }

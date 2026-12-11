@@ -105,3 +105,57 @@ test("the Android back key closes an inner step first, then the sign-in", () => 
     Platform.OS = previousOs;
   }
 });
+
+function Brand(): ReactNode {
+  return <Text testID="sign-in-brand">Acme</Text>;
+}
+
+test("without signInBrand the sign-in shows no brand and no intro line", () => {
+  render(<KumikoNativeRoot serverUrl={SERVER} accountActions={{ signUp: true }} />);
+  expect(screen.queryByTestId("sign-in-brand")).toBeNull();
+  expect(screen.queryByTestId("login-intro")).toBeNull();
+  expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
+});
+
+test("with signInBrand the sign-in shows the brand, the intro and the account links", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signInBrand={<Brand />}
+      accountActions={{ signUp: true, resetPassword: true }}
+    />,
+  );
+  expect(screen.getByTestId("sign-in-brand").textContent).toBe("Acme");
+  expect(screen.getByTestId("login-intro").textContent).toBe("Sign in to your account.");
+  expect(screen.getByTestId("login-forgot-password").textContent).toBe("Forgot password?");
+  expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
+});
+
+test("with signInBrand the forgot-password link leads to the reset page, still with the brand", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signInBrand={<Brand />}
+      accountActions={{ resetPassword: true }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("login-forgot-password"));
+  expect(screen.queryByTestId("login-email")).toBeNull();
+  expect(screen.getByTestId("email-request-intro").textContent).toContain("reset the password");
+  expect(screen.getByTestId("sign-in-brand").textContent).toBe("Acme");
+});
+
+test("with signInBrand the sign-up page offers the way back to the sign-in", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signInBrand={<Brand />}
+      accountActions={{ signUp: true }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("login-sign-up"));
+  expect(screen.getByTestId("email-request-intro").textContent).toContain("activation link");
+  expect(screen.getByTestId("email-request-have-account").textContent).toBe("Sign in");
+  fireEvent.click(screen.getByTestId("email-request-have-account"));
+  screen.getByTestId("login-email");
+});
