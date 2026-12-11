@@ -14,6 +14,7 @@ import {
   cellText,
   detailText,
   isBareBoolean,
+  isUndrawableCell,
   rowStatusTone,
   rowTitleText,
   statusToneOf,
@@ -277,7 +278,7 @@ export function detailEntriesOf(
   const titleField = (cardColumnRoles(props.columns).title ?? props.columns[0])?.field;
   // The title is the page's large title, so it gets no line of its own.
   return props.columns
-    .filter((col) => col.field !== titleField)
+    .filter((col) => col.field !== titleField && !isUndrawableCell(row, col))
     .map((col) => {
       const fileIds = col.fileDisplay === undefined ? [] : fileIdsOf(row.values[col.field]);
       return {

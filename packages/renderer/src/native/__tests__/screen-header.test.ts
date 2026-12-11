@@ -15,9 +15,13 @@ describe("page look and large title", () => {
 
   test("a title too long for a phone is set smaller, a short one keeps the system size", () => {
     expect(largeTitleOptions("Dienstleistungsverträge").headerLargeTitleStyle).toEqual({
-      fontSize: 28,
+      fontSize: 26,
       fontWeight: "bold",
     });
-    expect(largeTitleOptions("Offene Vorfälle")).not.toHaveProperty("headerLargeTitleStyle");
+    expect(largeTitleOptions("x".repeat(80)).headerLargeTitleStyle).toEqual({
+      fontSize: 20,
+      fontWeight: "bold",
+    });
+    expect(largeTitleOptions("Offene Vorfälle").headerLargeTitleStyle).toEqual({});
   });
 });

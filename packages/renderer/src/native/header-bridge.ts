@@ -265,6 +265,7 @@ export function useHeaderBridge(
     },
     [show],
   );
+  const largeTitleOn = useRef(false);
   const collapsing = useMemo(
     (): CollapsingControl => ({
       scrollY,
@@ -282,12 +283,15 @@ export function useHeaderBridge(
       setSpec,
       setExtraButtons,
       enableLargeTitle: () => {
+        largeTitleOn.current = true;
         navigation.setOptions(extras(titleRef.current));
         if (!collapseState.current.active) return;
         shownSignature.current = "";
         show();
       },
-      setTitle: (next: string) => navigation.setOptions({ title: next }),
+      // The size of a large title depends on its length, so a title that arrives later sets it again.
+      setTitle: (next: string) =>
+        navigation.setOptions({ title: next, ...(largeTitleOn.current && extras(next)) }),
       collapsing,
     }),
     [setSpec, setExtraButtons, navigation, extras, collapsing, show],

@@ -60,6 +60,33 @@ describe("a row with actions and no opener", () => {
     expect(onActionDone).toHaveBeenCalledTimes(1);
   });
 
+  test("the detail page leaves out a column whose value it cannot draw", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={[
+            { field: "name", label: "Name", type: "text", sortable: false },
+            { field: "usedBy", label: "Verwendet von", type: "text", sortable: false },
+            { field: "locales", label: "Sprachen", type: "text", sortable: false },
+          ]}
+          rows={[
+            {
+              id: "t1",
+              values: { name: "Vorlage", usedBy: [{ feature: "a" }], locales: ["de", "en"] },
+            },
+          ]}
+          rowActions={[{ id: "print", label: "Drucken", onTrigger: () => {} }]}
+        />
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-t1-open"));
+
+    render(<RowDetailView detail={openedDetail(openDetail)} onActionDone={() => {}} />);
+    expect(screen.queryByTestId("row-detail-entry-usedBy")).toBeNull();
+    within(screen.getByTestId("row-detail-entry-locales")).getByText("de, en");
+  });
+
   test("a danger action in the detail page asks first and sits in its own group", async () => {
     const onTrigger = mock(() => {});
     const openDetail = mock((_detail: RowDetail) => {});
