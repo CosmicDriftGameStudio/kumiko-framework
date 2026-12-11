@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Platform } = await import("react-native");
 const { largeTitleOptions, pageLookOptions, withHeadingFont } = await import("../screen-header.ts");
 
 describe("page look and large title", () => {
@@ -11,6 +12,17 @@ describe("page look and large title", () => {
     expect(merged.headerStyle).not.toHaveProperty("backgroundColor");
     expect(merged.headerShadowVisible).toBe(false);
     expect(merged.contentStyle).toEqual({ backgroundColor: "#f2f2f7" });
+  });
+
+  test("on Android, without a system large title, the bar keeps the page's colour", () => {
+    const previousOs = Platform.OS;
+    Platform.OS = "android";
+    try {
+      const merged = { ...pageLookOptions("#f2f2f7"), ...largeTitleOptions() };
+      expect(merged.headerStyle).toEqual({ backgroundColor: "#f2f2f7" });
+    } finally {
+      Platform.OS = previousOs;
+    }
   });
 
   test("a title too long for a phone is set smaller, a short one keeps the system size", () => {

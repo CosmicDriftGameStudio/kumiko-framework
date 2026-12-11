@@ -1,5 +1,6 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { createContext } from "react";
+import { Platform } from "react-native";
 import type { HeaderButtonSpec, HeaderSpec } from "./header-bridge.ts";
 import { fontFamilyStyle, type NativeTheme } from "./palette.ts";
 
@@ -65,12 +66,12 @@ function longTitleSize(length: number): number {
 /**
  * The system's large title in the navigation bar. An explicit header background makes the large title invisible
  * (native-stack leaves the bar transparent only without one), so the page look's colour is dropped here and the
- * transparent bar shows the page background.
+ * transparent bar shows the page background. Android has no system large title and keeps the page look's colour.
  */
 export function largeTitleOptions(title = ""): NativeStackNavigationOptions {
   return {
     headerLargeTitleEnabled: true,
-    headerStyle: {},
+    ...(Platform.OS === "android" ? {} : { headerStyle: {} }),
     // Always present: the navigator merges options, so a short title has to undo the size of a long one.
     headerLargeTitleStyle:
       title.length > LONG_TITLE_LENGTH

@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import type { ExtensionSectionsMap } from "../app/extension-sections.tsx";
@@ -19,6 +19,7 @@ import {
   type TranslationsByLocale,
 } from "../index.ts";
 import type { AccountEntry } from "./account-context.ts";
+import { AndroidDialogHost } from "./android-dialog.tsx";
 import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
@@ -113,7 +114,14 @@ function SignedOut({
   );
   const onHome = Home !== undefined && !signingIn;
   const leaveSignIn = Home === undefined ? undefined : () => setSigningIn(false);
-  if (onHome) return <Home openSignIn={() => setSigningIn(true)} />;
+  if (onHome) {
+    return (
+      <>
+        <Home openSignIn={() => setSigningIn(true)} />
+        {Platform.OS === "android" ? <AndroidDialogHost /> : null}
+      </>
+    );
+  }
   return (
     <SignInBrandProvider brand={props.signInBrand}>
       <SignInPage

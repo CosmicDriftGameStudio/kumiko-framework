@@ -1,5 +1,6 @@
 export type { AppTheme, FrameworkColorName } from "../app/app-theme.ts";
 export type { AccountEntry } from "./account-context.ts";
+export { type AndroidDialogSpec, showAndroidDialog } from "./android-dialog.tsx";
 export type { AppLink } from "./app-links.tsx";
 export { type NativeColorScheme, nativeThemeFromAppTheme } from "./app-theme.ts";
 export { NativeButton } from "./button.tsx";
