@@ -81,6 +81,20 @@ export function findMigrationDml(sql: string, rel: string): Array<{ line: number
   return found;
 }
 
+const BASELINE_COMMAND = `kumiko-guards guards --write-baseline --guard="Migration-DML Guard"`;
+
+// The upgrade entry for this guard asks the same question with the same rule, so an app the guard
+// would fail never gets the entry resolved as "not applicable".
+export function migrationDmlAffectsMessage(rootDir: string): string | undefined {
+  const files = sqlFilesOf(rootDir).filter(
+    (file) => findMigrationDml(readFileSync(`${rootDir}/${file}`, "utf8"), file).length > 0,
+  );
+  if (files.length === 0) return undefined;
+  const shown = files.slice(0, 3).join(", ");
+  const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+  return `migration DML on read_*/kumiko_* tables in ${shown}${more}; freeze existing ones once with \`bunx ${BASELINE_COMMAND}\` and commit .kumiko-migration-dml-baseline.json`;
+}
+
 type Hits = { counts: Record<string, number>; firstLine: Record<string, number> };
 
 function collectHits(roots: ReturnType<typeof resolveRepoRoots>): Hits {
@@ -109,12 +123,12 @@ export function createGuard(args: { readonly baselineFile: string }): AstGuard {
   return {
     name: "Migration-DML Guard",
     scan: SCAN,
-    hint: 'after freezing existing migrations once: `kumiko-guards guards --write-baseline --guard="Migration-DML Guard"`; a new migration needs `-- kumiko-lint-ignore migration-dml <reason>` on a deliberate backfill',
+    hint: `after freezing existing migrations once: \`${BASELINE_COMMAND}\`; a new migration needs \`-- kumiko-lint-ignore migration-dml <reason>\` on a deliberate backfill`,
     run: (_files, roots = resolveRepoRoots()) => {
       const { counts, firstLine } = collectHits(roots);
       return {
         violations: baseline.check(counts, REMEDIATION, {
-          formatDriftRemediation: `Run \`kumiko-guards guards --write-baseline --guard="Migration-DML Guard"\` once.`,
+          formatDriftRemediation: `Run \`${BASELINE_COMMAND}\` once.`,
           resolveLine: (file) => firstLine[file] ?? 1,
         }),
       };
