@@ -15,7 +15,6 @@ import { resolveDashboardText } from "../app/dashboard-text.ts";
 import { useNav } from "../app/nav.tsx";
 import { withOccurrenceKeys } from "../app/occurrence-keys.ts";
 import { useScreenLinkResolver } from "../app/reference-link.ts";
-import { navigateWithReturnTo, useReturnHost } from "../app/return-to.tsx";
 import { namedFilterNavigateAllows, navigateTargetAllows } from "../app/screen-access.ts";
 import type { Translate } from "../headless/index.ts";
 import { isRecord } from "../headless/is-record.ts";
@@ -25,7 +24,6 @@ import { serverNowMs } from "../server-clock.ts";
 import { panelCellText, panelColumnsOf, panelTimeText } from "./dashboard-cells.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
-import { rowDetailTargetOf } from "./dashboard-row-detail.ts";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import {
@@ -216,9 +214,6 @@ export function ListPanel({
   const theme = useNativeTheme();
   const locale = useLocale().locale();
   const resolveScreenLink = useScreenLinkResolver();
-  const nav = useNav();
-  const features = useAppFeatures();
-  const returnHost = useReturnHost();
   const openFooter = useFooterTarget(panel.footerLink);
   const { data, error, refetch } = useDashboardQuery<ListEnvelope>(
     panel.query,
@@ -262,15 +257,7 @@ export function ListPanel({
           .filter((text) => text !== "");
         const toneWord = panel.rowToneField === undefined ? undefined : row[panel.rowToneField];
         const tone = typeof toneWord === "string" ? toneNameOf(toneWord) : undefined;
-        const link = linkFor?.(row);
-        const detail =
-          link === undefined || panel.rowLink === undefined
-            ? undefined
-            : rowDetailTargetOf(panel.rowLink, row, features);
-        const press =
-          detail === undefined
-            ? link?.onPress
-            : () => navigateWithReturnTo(nav, detail, returnHost);
+        const press = linkFor?.(row)?.onPress;
         return (
           <GroupRow
             key={key}

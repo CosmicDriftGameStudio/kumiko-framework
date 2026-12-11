@@ -97,6 +97,20 @@ describe("a native list sorted by its title", () => {
     ]);
   });
 
+  test("rows loaded later join their section instead of repeating its heading", () => {
+    const first = Array.from({ length: MIN_ROWS_FOR_LETTER_SECTIONS - 1 }, (_, index) =>
+      named(`r${index}`, `Bernd ${index}`),
+    );
+    const view = render(<NativeDataTable {...props({ sort: tenantAscending, rows: first })} />);
+    expect(renderedOrder()).not.toContain("list-letter-B");
+    view.rerender(
+      <NativeDataTable
+        {...props({ sort: tenantAscending, rows: [...first, named("late", "Bruno")] })}
+      />,
+    );
+    expect(renderedOrder().filter((id) => id === "list-letter-B")).toHaveLength(1);
+  });
+
   test("shows no heading above fewer than ten rows", () => {
     render(<NativeDataTable {...props({ sort: tenantAscending, rows: NAMES })} />);
     expect(renderedOrder().filter((id) => id.startsWith("list-letter-"))).toEqual([]);

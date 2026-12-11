@@ -57,7 +57,6 @@ function isActionFormScreen(app: AppSchema, screenId: string): boolean {
 function useWorkspaceNavigation(
   app: AppSchema,
   user: NativeAppUser,
-  hiddenScreens: readonly string[] | undefined,
 ): {
   readonly nodes: readonly NavNode[];
   readonly choice: WorkspaceChoice | undefined;
@@ -69,14 +68,11 @@ function useWorkspaceNavigation(
   const activeId = resolveActiveWorkspaceId(visible, chosenId, undefined);
   const nodes = useMemo(() => {
     const active = visible.find((workspace) => workspace.definition.id === activeId);
-    return withoutHiddenScreens(
-      resolveNavigation({
-        source: buildNavRegistrySliceForApp(app, allowedNavQnsFor(app, active)),
-        user,
-      }),
-      hiddenScreens,
-    );
-  }, [app, user, visible, activeId, hiddenScreens]);
+    return resolveNavigation({
+      source: buildNavRegistrySliceForApp(app, allowedNavQnsFor(app, active)),
+      user,
+    });
+  }, [app, user, visible, activeId]);
   const choice =
     visible.length > 1 ? { workspaces: visible, activeId, onSelect: setChosenId } : undefined;
   const declared = (app.workspaces?.length ?? 0) > 0;
@@ -126,7 +122,12 @@ export function NativeShell({
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user, hiddenScreens);
+  const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
+  // Titles and icons come from all nodes: a hidden screen opened by link keeps its menu name.
+  const menuNodes = useMemo(
+    () => withoutHiddenScreens(nodes, hiddenScreens),
+    [nodes, hiddenScreens],
+  );
   const account = useMemo(
     () => ({
       user,
@@ -146,11 +147,11 @@ export function NativeShell({
     return byScreen;
   }, [nodes]);
   const icons = useMemo(() => collectScreenIcons(nodes), [nodes]);
-  const homeDashboard = useMemo(() => homeDashboardOf(nodes, app, t), [nodes, app, t]);
+  const homeDashboard = useMemo(() => homeDashboardOf(menuNodes, app, t), [menuNodes, app, t]);
   const wide = useIsWideLayout();
   const startEntry = useMemo(
-    () => startEntryOf(nodes, t, homeDashboard),
-    [nodes, t, homeDashboard],
+    () => startEntryOf(menuNodes, t, homeDashboard),
+    [menuNodes, t, homeDashboard],
   );
   const [picked, setPicked] = useState<SplitSelection | undefined>(undefined);
   // The detail stack's top page: a tile or link can land on a page that is itself a menu entry, and the sidebar follows it.
@@ -174,7 +175,7 @@ export function NativeShell({
       presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
-          <HomeList nodes={nodes} features={app.features} homeDashboard={homeDashboard} />
+          <HomeList nodes={menuNodes} features={app.features} homeDashboard={homeDashboard} />
         ) : route.screenId === ACCOUNT_SCREEN_ID ? (
           <AccountPage />
         ) : (
@@ -219,7 +220,7 @@ export function NativeShell({
               {wide && selection !== undefined ? (
                 <SplitShell
                   features={app.features}
-                  nodes={nodes}
+                  nodes={menuNodes}
                   homeDashboard={homeDashboard}
                   title={title}
                   selection={selection}

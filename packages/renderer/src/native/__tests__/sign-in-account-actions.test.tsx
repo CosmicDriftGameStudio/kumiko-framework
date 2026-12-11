@@ -60,7 +60,12 @@ describe("SignInPage account actions", () => {
     await user.type(screen.getByTestId("login-email"), "ada@example.com");
     await user.type(screen.getByTestId("login-password"), "secret");
     await user.click(screen.getByTestId("login-submit"));
-    await screen.findByTestId("login-unlock-account");
+    await user.click(await screen.findByTestId("login-unlock-account"));
+
+    // Back from the unlock page the old refusal is gone: the account may be unlocked by now.
+    await user.click(await screen.findByTestId("email-request-back"));
+    await screen.findByTestId("login-password");
+    expect(screen.queryByTestId("login-unlock-account")).toBeNull();
   });
 
   test("forgot password: the typed address is carried over and a confirmation names it", async () => {

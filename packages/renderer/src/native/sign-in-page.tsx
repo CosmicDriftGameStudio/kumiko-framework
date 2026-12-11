@@ -95,6 +95,8 @@ export function SignInPage({
 
   const restart = (): void => {
     setPassword("");
+    setError(undefined);
+    setLocked(false);
     setStep(PASSWORD_STEP);
   };
 

@@ -21,8 +21,8 @@ detail: `KumikoNativeRoot` and `KumikoNativeApp` take `links` ({ label, url }, l
 <!-- kumiko-changes
 feature: renderer
 type: improvement
-title: Native: hide screens from the menu, detail page from dashboard rows, letter headings from ten rows
-detail: `KumikoNativeRoot` and `KumikoNativeApp` take `hiddenScreens` (qualified screen names): those entries and groups left empty vanish from the start page menu, the search and the plus menu; display only, no access rule. A row of a dashboard list panel whose `rowLink` points to an entityEdit screen opens the read-only detail page when the entity has one, like a tap in the list. Native lists show letter headings only from ten rows.
+title: Native: hide screens from the menu, letter headings from ten rows
+detail: `KumikoNativeRoot` and `KumikoNativeApp` take `hiddenScreens` (qualified screen names): those entries and groups left empty vanish from the start page menu, the search and the plus menu; display only, no access rule. Native lists show letter headings only from ten rows.
 -->
 
 <!-- kumiko-changes
