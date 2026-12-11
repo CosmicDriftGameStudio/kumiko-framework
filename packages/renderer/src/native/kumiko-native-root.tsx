@@ -38,7 +38,7 @@ export type KumikoNativeRootProps = {
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
   readonly locale?: string;
-  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
+  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. The first pack with a key wins, also over the server's text. */
   readonly translations?: readonly TranslationsByLocale[];
   /** Address of the web app (with its path prefix when it is mounted under one); where "open on the web" leads. Default: `serverUrl`. */
   readonly webUrl?: string;

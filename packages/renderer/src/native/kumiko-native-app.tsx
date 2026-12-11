@@ -26,13 +26,10 @@ import {
   AppFeaturesProvider,
   createSessionEndedSignal,
   createStaticLocaleResolver,
-  kumikoDefaultTranslations,
   LiveEventsProvider,
   LocaleProvider,
-  mergeTranslations,
   PrimitivesProvider,
   type TranslationsByLocale,
-  translationsByLocaleFromKeys,
   withSessionEndedDetection,
 } from "../index.ts";
 import { createLiveDispatcher, type FetchLike } from "../live/index.ts";
@@ -58,6 +55,7 @@ import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
 import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { revokeServerSession } from "./sign-out.ts";
+import { nativeTextBundles } from "./text-bundles.ts";
 import { NativeToastHost } from "./toast.tsx";
 
 export type { NativeAppUser };
@@ -95,7 +93,7 @@ export type KumikoNativeAppProps = {
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
   readonly locale?: string;
-  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. */
+  /** Language packs the app brings, e.g. `localeDeClient().translations`; they count for the language choice. The first pack with a key wins, also over the server's text. */
   readonly translations?: readonly TranslationsByLocale[];
   /** Shown as the large title of the start page. */
   readonly appName?: string;
@@ -159,16 +157,6 @@ function useWarnWebOnlyScreens(
       `[kumiko] ${names.length} hand-built screen(s) have no native component and show the "open on the web" page: ${names.join(", ")}. Register them in customScreens or declare native: "web-only".`,
     );
   }, [features, provided]);
-}
-
-function schemaTranslationsOf(features: readonly FeatureSchema[]): TranslationsByLocale {
-  return features.reduce<TranslationsByLocale>(
-    (merged, feature) =>
-      feature.translations === undefined
-        ? merged
-        : mergeTranslations(merged, translationsByLocaleFromKeys(feature.translations)),
-    {},
-  );
 }
 
 function useSchemaState(
@@ -291,7 +279,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   const features = schema.kind === "loaded" ? schema.app.features : EMPTY_FEATURES;
   const translations = props.translations ?? NO_TRANSLATIONS;
   const fallbackBundles = useMemo(
-    () => [schemaTranslationsOf(features), ...translations, kumikoDefaultTranslations],
+    () => nativeTextBundles(features, translations),
     [features, translations],
   );
   // Without a SafeAreaProvider (app used without the root) the inset is 0 instead of a throw.

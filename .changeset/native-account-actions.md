@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-renderer": patch
+"@cosmicdrift/kumiko-locale-de": patch
 ---
 
 Native sign-in can offer sign-up, password reset and account unlock, and the app can show legal links and its version.
@@ -30,4 +31,11 @@ feature: renderer
 type: improvement
 title: Native: field section actions and change password on the account page
 detail: The `actions` of a projectionDetail field section are drawn natively under its fields, like the screen actions (danger in red, confirmation dialog, `visible` conditions). With `accountActions.resetPassword` the account page offers a "Change password" row that opens the reset-password request page with the signed-in address; Back returns to the account page. Without a known address the row is left out.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Native: app texts win over the server's
+detail: `translations` of `KumikoNativeRoot` and `KumikoNativeApp` now come before the texts in the server's schema, so an app can word single keys differently, e.g. without a plan upgrade prompt. Before, the server's text won.
 -->
