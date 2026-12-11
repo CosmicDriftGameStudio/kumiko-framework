@@ -1,4 +1,5 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { BackHandler, Platform } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
 import { type AppLink, openableLinks, SignInLinks } from "./app-links.tsx";
 import type { EmailRequestFlow } from "./email-request.ts";
@@ -102,6 +103,21 @@ export function SignInPage({
     setLocked(false);
     setStep(PASSWORD_STEP);
   };
+
+  // The back key does what the link on the page does; with no link it leaves the app as usual.
+  const onBackKey = step.kind === "password" ? onBack : restart;
+  const backKeyRef = useRef(onBackKey);
+  backKeyRef.current = onBackKey;
+  useEffect(() => {
+    // skip: only Android has a system back key
+    if (Platform.OS !== "android") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (backKeyRef.current === undefined) return false;
+      backKeyRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
 
   if (step.kind === "mfa-code") {
     return (

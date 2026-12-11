@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BackHandler, Platform, View } from "react-native";
+import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import type { ExtensionSectionsMap } from "../app/extension-sections.tsx";
@@ -107,16 +107,6 @@ function SignedOut({
   const [signingIn, setSigningIn] = useState(sessionExpired);
   const onHome = Home !== undefined && !signingIn;
   const leaveSignIn = Home === undefined ? undefined : () => setSigningIn(false);
-  const canLeave = Home !== undefined && signingIn;
-  useEffect(() => {
-    // skip: only Android has a system back key
-    if (!canLeave || Platform.OS !== "android") return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      setSigningIn(false);
-      return true;
-    });
-    return () => subscription.remove();
-  }, [canLeave]);
   if (onHome) return <Home openSignIn={() => setSigningIn(true)} />;
   return (
     <SignInPage

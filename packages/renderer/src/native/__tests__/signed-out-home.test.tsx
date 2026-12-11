@@ -1,7 +1,14 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ReactNode } from "react";
-import { Pressable, Text } from "react-native";
-import { cleanup, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { BackHandler, Platform, Pressable, Text } from "react-native";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
@@ -62,4 +69,39 @@ test("a session the server ended goes straight to the sign-in", async () => {
     />,
   );
   await waitFor(() => screen.getByTestId("login-session-expired"));
+});
+
+test("the Android back key closes an inner step first, then the sign-in", () => {
+  const previousOs = Platform.OS;
+  Platform.OS = "android";
+  let press: ((event: never) => boolean | null | undefined) | undefined;
+  const listen = spyOn(BackHandler, "addEventListener").mockImplementation((_event, handler) => {
+    press = handler;
+    return { remove: () => {} };
+  });
+  try {
+    render(
+      <KumikoNativeRoot
+        serverUrl={SERVER}
+        signedOutHome={Welcome}
+        accountActions={{ signUp: true }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("welcome"));
+    fireEvent.click(screen.getByTestId("login-sign-up"));
+    expect(screen.queryByTestId("login-email")).toBeNull();
+
+    act(() => {
+      expect(press?.(undefined as never)).toBe(true);
+    });
+    screen.getByTestId("login-email");
+
+    act(() => {
+      expect(press?.(undefined as never)).toBe(true);
+    });
+    screen.getByTestId("welcome");
+  } finally {
+    listen.mockRestore();
+    Platform.OS = previousOs;
+  }
 });
