@@ -99,7 +99,7 @@ describe("with-material3-theme plugin output", () => {
     const supported = (tokens: unknown): boolean =>
       plugin.pickerStylesSupported(Object.keys(plugin.colorRolesForMode("light", tokens)));
     expect(supported(exampleTokens)).toBe(true);
-    expect(supported(undefined)).toBe(false);
+    expect(supported({})).toBe(false);
     expect(supported({ color: { light: { primary: "#336699" } } })).toBe(false);
     expect(
       supported({ color: { light: { primary: "#336699", bg: "#ffffff", fg: "#111111" } } }),
