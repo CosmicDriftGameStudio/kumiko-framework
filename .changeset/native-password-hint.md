@@ -10,7 +10,7 @@ The profile's password hint in native apps names the account page too, where the
 
 <!-- kumiko-changes
 feature: user-profile
-type: bugfix
+type: fix
 title: Native profile names the right place to change the password
 detail: The hint under "Password" on the native profile said the password changes only on the web. It now also names the app's account page.
 -->
