@@ -6,7 +6,7 @@
 // feature satisfies — cli.test.ts's file-existence checks can't catch that,
 // only actually booting the resolved set through validateBoot can.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { frameworkCoreEnvSchema } from "@cosmicdrift/kumiko-dev-server";
@@ -218,12 +218,12 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
   beforeAll(async () => {
     mkdirSync(FIXTURE_ROOT, { recursive: true });
     fixtureDir = mkdtempSync(join(FIXTURE_ROOT, "boot-"));
-    expect(await runCreate({ name: APP_NAME, yes: true, cwd: fixtureDir, log: () => {} })).toBe(0);
     appDir = join(fixtureDir, APP_NAME);
+    expect(await runCreate({ name: APP_NAME, yes: true, cwd: fixtureDir, log: () => {} })).toBe(0);
   });
 
   afterAll(() => {
-    rmSync(fixtureDir, { recursive: true, force: true });
+    if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });
   });
 
   // Every KMS variable of the shell (trio, *_CIPHERTEXT twins, versions) is dropped: a real trio
@@ -263,8 +263,9 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     return { code, stdout, stderr };
   }
 
-  // The generated env contract (bin/env-schema.ts) and feature list (src/run-config.ts) through
-  // runProdApp's env gate, as bin/main.ts hands them over.
+  // Only the generated env contract (bin/env-schema.ts) and feature list (src/run-config.ts) go
+  // through runProdApp's env gate; KMS, auth and the other options of bin/main.ts are pinned by
+  // the real subprocess tests below.
   async function runGeneratedEnvGate(envSource: Record<string, string>) {
     const { envSchema } = (await import(join(appDir, "bin/env-schema.ts"))) as {
       envSchema: ComposedEnvSchema;
@@ -274,10 +275,9 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     };
     const stdoutLines: string[] = [];
     const reportedErrors: KumikoBootError[] = [];
-    const originalLog = console.log;
-    console.log = (...args: unknown[]) => {
+    const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
       stdoutLines.push(args.map(String).join(" "));
-    };
+    });
     try {
       await runProdApp({
         features: APP_FEATURES,
@@ -296,7 +296,7 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
         },
       });
     } finally {
-      console.log = originalLog;
+      logSpy.mockRestore();
     }
     return {
       stdout: stdoutLines.join("\n"),
@@ -305,7 +305,7 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     };
   }
 
-  test("boot dry run without DEMO_ADMIN_PASSWORD exits 0 and lists the variable as missing", async () => {
+  test("env contract: boot dry run without DEMO_ADMIN_PASSWORD reports no error and lists the variable as missing", async () => {
     const { stdout, reportedErrorCount } = await runGeneratedEnvGate({
       KUMIKO_DRY_RUN_ENV: "boot",
     });
@@ -313,7 +313,7 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     expect(stdout).toMatch(/^\s+DEMO_ADMIN_PASSWORD\s+\S+\s+required\s+missing$/m);
   });
 
-  test("boot with the empty DEMO_ADMIN_PASSWORD from .env.example aborts and names the variable", async () => {
+  test("env contract: boot with the empty DEMO_ADMIN_PASSWORD from .env.example reports an error naming the variable", async () => {
     const { reportedText, reportedErrorCount } = await runGeneratedEnvGate({
       KUMIKO_DRY_RUN_ENV: "boot",
       DEMO_ADMIN_PASSWORD: "",
@@ -322,7 +322,7 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     expect(reportedText).toContain("DEMO_ADMIN_PASSWORD");
   });
 
-  test("KUMIKO_DRY_RUN_ENV=human renders the env inventory without the password set", async () => {
+  test("env contract: KUMIKO_DRY_RUN_ENV=human renders the env inventory without the password set", async () => {
     const { stdout, reportedErrorCount } = await runGeneratedEnvGate({
       KUMIKO_DRY_RUN_ENV: "human",
     });
