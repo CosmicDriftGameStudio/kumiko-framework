@@ -15,6 +15,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { KumikoNativeRoot } = await import("../kumiko-native-root.tsx");
+const { settledEndReason } = await import("../kumiko-native-app.tsx");
 
 const SERVER = "https://srv.test";
 
@@ -69,6 +70,12 @@ test("a session the server ended goes straight to the sign-in", async () => {
     />,
   );
   await waitFor(() => screen.getByTestId("login-session-expired"));
+});
+
+test("a refused request after a password change does not turn it into an expired session", () => {
+  expect(settledEndReason("password-changed", "expired")).toBe("password-changed");
+  expect(settledEndReason("expired", "password-changed")).toBe("password-changed");
+  expect(settledEndReason(undefined, "expired")).toBe("expired");
 });
 
 test("the Android back key closes an inner step first, then the sign-in", () => {

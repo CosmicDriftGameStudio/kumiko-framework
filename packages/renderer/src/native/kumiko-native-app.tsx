@@ -63,6 +63,14 @@ export type { NativeAppUser };
 /** "expired": the server refused the token; "signed-out": the user chose to leave. */
 export type SessionEndReason = "expired" | "signed-out" | "password-changed";
 
+// A password change ends the session on the server, so requests still running come back refused; they must not turn the reason into "expired".
+export function settledEndReason(
+  known: SessionEndReason | undefined,
+  next: SessionEndReason,
+): SessionEndReason {
+  return known === "password-changed" ? known : next;
+}
+
 export type KumikoNativeAppProps = {
   readonly serverUrl: string;
   /** Read on every request, so a refreshed token is picked up without remounting. */

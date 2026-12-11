@@ -23,7 +23,7 @@ import { AndroidDialogHost } from "./android-dialog.tsx";
 import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
-import { KumikoNativeApp, type SessionEndReason } from "./kumiko-native-app.tsx";
+import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
 import type { NativeSession } from "./native-session.ts";
 import { type SignInAccountActions, SignInPage } from "./sign-in-page.tsx";
 import { SignInBrandProvider } from "./sign-in-parts.tsx";
@@ -155,7 +155,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const [endReason, setEndReason] = useState<SessionEndReason | undefined>(undefined);
   const endSession = useCallback(
     (reason: SessionEndReason) => {
-      setEndReason(reason);
+      setEndReason((known) => settledEndReason(known, reason));
       setSession(undefined);
       if (secureStorage !== undefined) void clearStoredToken(secureStorage, serverUrl);
     },
