@@ -4,6 +4,7 @@ import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
+import { readableIp } from "../readable-ip.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import { formatDeviceLabel, parsedDeviceSchema, parseUserAgent } from "../web/user-agent.ts";
 
@@ -64,7 +65,7 @@ export const mineQuery = definePagedQueryHandler({
         id: r.id,
         createdAt: r.createdAt,
         expiresAt: r.expiresAt,
-        ip: r.ip ? await decryptStoredPii(r.ip, "ip", "sessions:mine") : r.ip,
+        ip: r.ip ? readableIp(await decryptStoredPii(r.ip, "ip", "sessions:mine")) : r.ip,
         userAgent,
         device,
         deviceLabel: formatDeviceLabel(device),
