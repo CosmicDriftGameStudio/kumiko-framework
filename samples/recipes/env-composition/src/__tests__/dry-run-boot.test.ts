@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import type { KumikoBootError } from "@cosmicdrift/kumiko-framework/env";
 import { runProdApp } from "@cosmicdrift/kumiko-server-runtime";
@@ -38,10 +38,22 @@ async function runBootDryRunInProcess(variables: Readonly<Record<string, string>
   const features = createEnvCompositionFeatures();
   const stdoutLines: string[] = [];
   const reportedErrors: KumikoBootError[] = [];
-  const originalLog = console.log;
-  console.log = (...args: unknown[]) => {
+  const capture = (...args: unknown[]) => {
     stdoutLines.push(args.map(String).join(" "));
   };
+  const spies = [
+    spyOn(console, "log").mockImplementation(capture),
+    spyOn(console, "warn").mockImplementation(capture),
+    spyOn(console, "error").mockImplementation(capture),
+    spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      capture(String(chunk));
+      return true;
+    }),
+    spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      capture(String(chunk));
+      return true;
+    }),
+  ];
   try {
     await runProdApp({
       features: [...features],
@@ -55,7 +67,7 @@ async function runBootDryRunInProcess(variables: Readonly<Record<string, string>
       envSource: { KUMIKO_DRY_RUN_ENV: "boot", ...variables },
     });
   } finally {
-    console.log = originalLog;
+    for (const spy of spies) spy.mockRestore();
   }
   const reportedText = reportedErrors.map((err) => err.format()).join("\n");
   return { stdout: stdoutLines.join("\n"), reportedErrors, reportedText };
