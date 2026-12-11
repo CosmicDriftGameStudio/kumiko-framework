@@ -7,7 +7,7 @@
   "type": "module",
   "kumiko": {
     "runtime": "client",
-    "workspaceOnlyExports": [
+    "metroOnlyExports": [
       "./native",
       "./native-ios",
       "./native-android"
@@ -88,12 +88,60 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
+    "@react-native-community/datetimepicker": "^9.3.0",
+    "@react-native-menu/menu": "^2.4.0",
+    "@react-native-segmented-control/segmented-control": "^2.8.0",
+    "@react-navigation/native": "7.5.2",
+    "@react-navigation/native-stack": "7.21.1",
     "@tailwindcss/cli": "^4.3.5",
+    "react-native": "0.88.1",
+    "react-native-gesture-handler": "~3.5.1",
+    "react-native-haptic-feedback": "^3.0.0",
+    "react-native-reanimated": "4.8.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-worklets": "0.14.1",
     "tailwindcss": "^4.3.5"
   },
   "peerDependenciesMeta": {
+    "@react-native-community/datetimepicker": {
+      "optional": true
+    },
+    "@react-native-menu/menu": {
+      "optional": true
+    },
+    "@react-native-segmented-control/segmented-control": {
+      "optional": true
+    },
+    "@react-navigation/native": {
+      "optional": true
+    },
+    "@react-navigation/native-stack": {
+      "optional": true
+    },
     "@tailwindcss/cli": {
       "optional": false
+    },
+    "react-native": {
+      "optional": true
+    },
+    "react-native-gesture-handler": {
+      "optional": true
+    },
+    "react-native-haptic-feedback": {
+      "optional": true
+    },
+    "react-native-reanimated": {
+      "optional": true
+    },
+    "react-native-safe-area-context": {
+      "optional": true
+    },
+    "react-native-screens": {
+      "optional": true
+    },
+    "react-native-worklets": {
+      "optional": true
     },
     "tailwindcss": {
       "optional": false
@@ -176,6 +224,18 @@
       "./web/theme-plugin": {
         "types": "./dist/web/theme-plugin.d.ts",
         "default": "./dist/web/theme-plugin.js"
+      },
+      "./native": {
+        "types": "./dist/native/index.d.ts",
+        "default": "./dist/native/index.js"
+      },
+      "./native-ios": {
+        "types": "./dist/native-ios/index.d.ts",
+        "default": "./dist/native-ios/index.js"
+      },
+      "./native-android": {
+        "types": "./dist/native-android/index.d.ts",
+        "default": "./dist/native-android/index.js"
       }
     }
   },
