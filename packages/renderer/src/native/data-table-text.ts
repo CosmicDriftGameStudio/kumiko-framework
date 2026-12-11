@@ -74,6 +74,19 @@ function i18nFallbackOf(row: ListRowViewModel, spec: TextFormatSpec): string | u
   return typeof fallback === "string" && fallback !== "" ? fallback : undefined;
 }
 
+function i18nCellText(
+  row: ListRowViewModel,
+  col: ListColumnViewModel,
+  spec: TextFormatSpec,
+  t: Translate,
+): string {
+  const declaredField = spec["field"];
+  const shown = row.values[typeof declaredField === "string" ? declaredField : col.field];
+  if (isEmptyCellValue(shown)) return "";
+  const text = applyFormatSpec(spec, shown, t);
+  return text === shown ? (i18nFallbackOf(row, spec) ?? text) : text;
+}
+
 const VALUE_TEXT_FORMATS: ReadonlySet<string> = new Set([
   "money",
   "currency",
@@ -113,13 +126,7 @@ export function cellText(
   t: Translate,
 ): string {
   const spec = i18nTextSpecOf(col);
-  if (spec !== undefined) {
-    const declaredField = spec["field"];
-    const shown = row.values[typeof declaredField === "string" ? declaredField : col.field];
-    if (isEmptyCellValue(shown)) return "";
-    const text = applyFormatSpec(spec, shown, t);
-    return text === shown ? (i18nFallbackOf(row, spec) ?? text) : text;
-  }
+  if (spec !== undefined) return i18nCellText(row, col, spec, t);
   const value = row.values[col.field];
   if (typeof value === "boolean") return booleanCellText(value, col, t);
   if (isEmptyCellValue(value)) return "";

@@ -68,11 +68,11 @@ test("a long record title that arrives after the page is up is set smaller", () 
   let bridge: Bridge | undefined;
   render(<LargeTitleHarness navigation={navigation} onBridge={(made) => (bridge = made)} />);
 
-  bridge?.setTitle("Zahlungsdienst seit heute früh langsam");
+  bridge?.setTitle?.("Zahlungsdienst seit heute früh langsam");
   expect(calls.at(-1)).not.toHaveProperty("headerLargeTitleStyle");
 
   bridge?.enableLargeTitle();
-  bridge?.setTitle("Zahlungsdienst seit heute früh langsam");
+  bridge?.setTitle?.("Zahlungsdienst seit heute früh langsam");
   expect(calls.at(-1)).toMatchObject({
     title: "Zahlungsdienst seit heute früh langsam",
     headerLargeTitleStyle: { fontSize: 20 },
