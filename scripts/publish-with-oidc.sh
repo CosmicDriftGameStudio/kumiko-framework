@@ -114,11 +114,24 @@ publish_and_tag() {
   # for the E403/E409 matching; pipefail keeps npm's exit status. The echo loop
   # writes to the inherited fd 2 instead of `tee /dev/stderr`, which re-opens
   # the device path and fails (ENXIO) when stderr is a socket (CI runners).
-  if log="$(npm publish "$tarball" --provenance --access public --tag "$dist_tag" 2>&1 \
-    | while IFS= read -r line || [ -n "$line" ]; do
-      printf '%s\n' "$line"
-      printf '%s\n' "$line" >&2
-    done)"; then
+  # Sigstore's transparency log answers 500 for a share of entries on a bad day. npm aborts
+  # before the upload, so nothing is published and the same tarball can go again.
+  local published=0 tlog_attempt tlog_max="${TLOG_RETRY_ATTEMPTS:-4}"
+  for ((tlog_attempt = 1; tlog_attempt <= tlog_max; tlog_attempt++)); do
+    if log="$(npm publish "$tarball" --provenance --access public --tag "$dist_tag" 2>&1 \
+      | while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "$line"
+        printf '%s\n' "$line" >&2
+      done)"; then
+      published=1
+      break
+    fi
+    grep -q 'TLOG_CREATE_ENTRY_ERROR' <<<"$log" || break
+    [ "$tlog_attempt" -lt "$tlog_max" ] || break
+    echo "[wait] $name@$version: transparency log refused the entry; retrying publish ($tlog_attempt/$tlog_max)" >&2
+    sleep "${TLOG_RETRY_INTERVAL_SECONDS:-20}"
+  done
+  if [ "$published" = 1 ]; then
     return 0
   else
     # Registry replication lag (#2586): the exact-version check above (`npm
