@@ -93,6 +93,7 @@ const NPM_STUB = [
   "esac",
   'case "$1" in',
   "  publish)",
+  '    if [ -n "${STUB_PUBLISH_OK_FROM_CALL:-}" ] && [ "$(grep -c "^publish " "$STUB_CALL_LOG")" -ge "$STUB_PUBLISH_OK_FROM_CALL" ]; then exit 0; fi',
   "    printf '%b\\n' \"${STUB_PUBLISH_OUTPUT:-}\" >&2",
   '    exit "${STUB_PUBLISH_EXIT:-0}"',
   "    ;;",
@@ -158,6 +159,7 @@ function runBash(
 }
 
 interface NpmStubSpec {
+  publishOkFromCall?: number;
   publishExitCode: number;
   publishOutput: string;
   distTagExitCode: number;
@@ -189,11 +191,44 @@ function runWithNpmStub(spec: NpmStubSpec): {
     STUB_DIST_TAG_EXIT: String(spec.distTagExitCode),
     STAGED_POLL_ATTEMPTS: "2",
     STAGED_POLL_INTERVAL_SECONDS: "0",
+    TLOG_RETRY_ATTEMPTS: "3",
+    TLOG_RETRY_INTERVAL_SECONDS: "0",
+    ...(spec.publishOkFromCall !== undefined && {
+      STUB_PUBLISH_OK_FROM_CALL: String(spec.publishOkFromCall),
+    }),
   });
   return { ...result, npmCalls: readNpmCalls(callLog) };
 }
 
+const TLOG_REFUSAL =
+  "npm error code TLOG_CREATE_ENTRY_ERROR\n" +
+  "npm error error creating tlog entry - (500) unexpected result from transparency log";
+const PUBLISH_CALL = "publish /tmp/fake.tgz --provenance --access public --tag latest";
+
 describe("publish-with-oidc.sh publish_and_tag()", () => {
+  test("publishes again when the transparency log refused the entry, and succeeds", () => {
+    const { exitCode, npmCalls } = runWithNpmStub({
+      publishOkFromCall: 2,
+      publishExitCode: 1,
+      publishOutput: TLOG_REFUSAL,
+      distTagExitCode: 0,
+      distTagOutput: "",
+    });
+    expect(exitCode).toBe(0);
+    expect(npmCalls).toEqual([PUBLISH_CALL, PUBLISH_CALL]);
+  });
+
+  test("gives up after the configured attempts when the transparency log keeps refusing", () => {
+    const { exitCode, npmCalls } = runWithNpmStub({
+      publishExitCode: 1,
+      publishOutput: TLOG_REFUSAL,
+      distTagExitCode: 0,
+      distTagOutput: "",
+    });
+    expect(exitCode).not.toBe(0);
+    expect(npmCalls).toEqual([PUBLISH_CALL, PUBLISH_CALL, PUBLISH_CALL]);
+  });
+
   test("publishes straight to latest and needs no dist-tag move", () => {
     const { exitCode, stderr, npmCalls } = runWithNpmStub({
       publishExitCode: 0,
@@ -279,7 +314,7 @@ describe("publish-with-oidc.sh publish_and_tag()", () => {
   });
 
   test("still fails hard on an unrelated npm error such as E401 auth failure", () => {
-    const { exitCode, stdout } = runWithNpmStub({
+    const { exitCode, stdout, npmCalls } = runWithNpmStub({
       publishExitCode: 1,
       publishOutput:
         "npm error code E401\n" +
@@ -289,6 +324,7 @@ describe("publish-with-oidc.sh publish_and_tag()", () => {
     });
     expect(exitCode).not.toBe(0);
     expect(stdout).not.toContain("already_published_via_e403=1");
+    expect(npmCalls).toEqual([PUBLISH_CALL]);
   });
 
   test("still fails when the E403 names a different version than the one being published", () => {
