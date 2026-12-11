@@ -20,6 +20,7 @@ const cardStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
       paddingTop: 16,
       fontSize: 18,
+      lineHeight: 24,
       fontWeight: "700",
       color: colors.foreground,
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),

@@ -19,6 +19,7 @@ export function brandSectionHeading(colors: NativeTheme, inset: TextStyle): Text
     fontSize: 20,
     fontWeight: "700",
     letterSpacing: -0.4,
+    lineHeight: 26,
     textTransform: "none",
     color: colors.foreground,
     ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
