@@ -13,7 +13,7 @@ const { NativeDataTable } = await import("../data-table.tsx");
 const { useHeaderBridge } = await import("../header-bridge.ts");
 const { LARGE_TITLE_HEIGHT } = await import("../header-spec.ts");
 const { COLORS } = await import("../palette.ts");
-const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { largeTitleOptions, ScreenHeaderContext } = await import("../screen-header.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
 const { surfaceContainerOf } = await import("../surface-container.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
@@ -51,6 +51,33 @@ function BridgeHarness({
   onBridge(useHeaderBridge(navigation, () => ({}), "Mietverträge"));
   return null;
 }
+
+function LargeTitleHarness({
+  navigation,
+  onBridge,
+}: Parameters<typeof BridgeHarness>[0]): ReactNode {
+  onBridge(useHeaderBridge(navigation, largeTitleOptions));
+  return null;
+}
+
+test("a long record title that arrives after the page is up is set smaller", () => {
+  const calls: NativeStackNavigationOptions[] = [];
+  const navigation = {
+    setOptions: (options: NativeStackNavigationOptions) => calls.push(options),
+  };
+  let bridge: Bridge | undefined;
+  render(<LargeTitleHarness navigation={navigation} onBridge={(made) => (bridge = made)} />);
+
+  bridge?.setTitle("Zahlungsdienst seit heute früh langsam");
+  expect(calls.at(-1)).not.toHaveProperty("headerLargeTitleStyle");
+
+  bridge?.enableLargeTitle();
+  bridge?.setTitle("Zahlungsdienst seit heute früh langsam");
+  expect(calls.at(-1)).toMatchObject({
+    title: "Zahlungsdienst seit heute früh langsam",
+    headerLargeTitleStyle: { fontSize: 20 },
+  });
+});
 
 describe("the collapsing title in the bar", () => {
   test("the bar's small title is hidden at the top and fully shown once the large title has scrolled away", () => {
