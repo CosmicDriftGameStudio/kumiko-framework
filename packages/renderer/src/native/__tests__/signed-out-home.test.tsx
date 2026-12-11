@@ -129,9 +129,11 @@ test("with signInBrand the sign-in shows the brand, the intro and the account li
     <KumikoNativeRoot
       serverUrl={SERVER}
       signInBrand={<Brand />}
+      signInBackdrop={<Text testID="sign-in-backdrop">dots</Text>}
       accountActions={{ signUp: true, resetPassword: true }}
     />,
   );
+  expect(screen.getByTestId("sign-in-backdrop").textContent).toBe("dots");
   expect(screen.getByTestId("sign-in-brand").textContent).toBe("Acme");
   expect(screen.getByTestId("login-intro").textContent).toBe("Sign in to your account.");
   expect(screen.getByTestId("login-forgot-password").textContent).toBe("Forgot password?");

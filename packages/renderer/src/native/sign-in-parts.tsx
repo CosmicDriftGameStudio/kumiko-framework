@@ -132,7 +132,7 @@ const brandedStyles = StyleSheet.create({
   footer: { alignItems: "center" },
 });
 
-type SignInLook = { readonly brand: ReactNode };
+type SignInLook = { readonly brand: ReactNode; readonly backdrop?: ReactNode };
 
 // Present = the branded card look; `brand` is the logo above the card, null for pages that sit under a header.
 const SignInBrandContext = createContext<SignInLook | undefined>(undefined);
@@ -141,14 +141,17 @@ const HEADERLESS_LOOK: SignInLook = { brand: null };
 /** Without a brand the sign-in keeps its plain look. */
 export function SignInBrandProvider({
   brand,
+  backdrop,
   children,
 }: {
   readonly brand: ReactNode;
+  /** Fills the page behind the card; shown only together with a brand. */
+  readonly backdrop?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   const look = useMemo(
-    () => (brand === undefined || brand === null ? undefined : { brand }),
-    [brand],
+    () => (brand === undefined || brand === null ? undefined : { brand, backdrop }),
+    [brand, backdrop],
   );
   return <SignInBrandContext value={look}>{children}</SignInBrandContext>;
 }
@@ -271,22 +274,25 @@ function BrandedSignInFrame({
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
   return (
-    <ScrollView
-      style={[brandedStyles.scroll, { backgroundColor: colors.background }]}
-      contentContainerStyle={[
-        brandedStyles.content,
-        { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
-      ]}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
-      {back === undefined ? null : <BackArrow back={back} />}
-      {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
-      <BrandedCard title={title} notice={notice} error={error}>
-        {children}
-      </BrandedCard>
-      {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
-    </ScrollView>
+    <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
+      {look.backdrop}
+      <ScrollView
+        style={brandedStyles.scroll}
+        contentContainerStyle={[
+          brandedStyles.content,
+          { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        {back === undefined ? null : <BackArrow back={back} />}
+        {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
+        <BrandedCard title={title} notice={notice} error={error}>
+          {children}
+        </BrandedCard>
+        {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
+      </ScrollView>
+    </View>
   );
 }
 

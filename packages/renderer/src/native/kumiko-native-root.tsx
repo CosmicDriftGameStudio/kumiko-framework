@@ -64,6 +64,8 @@ export type KumikoNativeRootProps = {
   readonly appName?: string;
   /** A logo or wordmark above the sign-in. When set, the sign-in, sign-up, password link and second factor show the brand card look. */
   readonly signInBrand?: ReactNode;
+  /** A decoration behind the brand card, e.g. a pattern over the whole page; needs `signInBrand`. */
+  readonly signInBackdrop?: ReactNode;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
   readonly systemControls?: NativeSystemControls;
   readonly showGaps?: boolean;
@@ -123,7 +125,7 @@ function SignedOut({
     );
   }
   return (
-    <SignInBrandProvider brand={props.signInBrand}>
+    <SignInBrandProvider brand={props.signInBrand} backdrop={props.signInBackdrop}>
       <SignInPage
         serverUrl={props.serverUrl}
         {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
