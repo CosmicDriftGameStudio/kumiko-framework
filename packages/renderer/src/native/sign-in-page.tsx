@@ -39,6 +39,7 @@ export function SignInPage({
   sessionExpired = false,
   accountActions = NO_ACCOUNT_ACTIONS,
   links,
+  onBack,
   onSignedIn,
 }: {
   readonly serverUrl: string;
@@ -51,6 +52,8 @@ export function SignInPage({
   readonly accountActions?: SignInAccountActions;
   /** Legal and help pages shown small under the sign-in; only https addresses. */
   readonly links?: readonly AppLink[];
+  /** Set when the app shows a page of its own without a session: a link leads back to it. */
+  readonly onBack?: () => void;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const t = useTranslation();
@@ -186,6 +189,9 @@ export function SignInPage({
           label={t("kumiko.native.signIn.signUp")}
           onPress={() => openRequest("sign-up")}
         />
+      )}
+      {onBack !== undefined && (
+        <LinkButton testId="login-back" label={t("kumiko.actions.back")} onPress={onBack} />
       )}
       <SignInLinks links={openableLinks(links)} />
     </SignInFrame>
