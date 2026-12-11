@@ -45,6 +45,7 @@ export function App(): ReactNode {
       extensionSections={CUSTOM_FIELDS.extensionSectionComponents}
       systemControls={SYSTEM_CONTROLS}
       onGapLine={logGapLine}
+      accountActions={{ changePassword: true }}
       {...(LOCALE !== undefined && { locale: LOCALE })}
     />
   );
