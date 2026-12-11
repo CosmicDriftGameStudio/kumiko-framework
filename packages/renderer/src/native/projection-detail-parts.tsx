@@ -1,7 +1,7 @@
 import { isFormatSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import type { NavApi } from "../app/nav.tsx";
 import { metricLabel } from "../app/projection-detail-header.tsx";
@@ -35,7 +35,8 @@ import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 const partStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    header: { marginHorizontal: 20, marginTop: 4, gap: 8 },
+    // Android's bar is a surface of its own without a large title under it, so the badge needs the gap to it.
+    header: { marginHorizontal: 20, marginTop: Platform.OS === "android" ? 16 : 4, gap: 8 },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     subtitle: { fontSize: 15, color: colors.mutedForeground, ...font },
     groupTitle: {
