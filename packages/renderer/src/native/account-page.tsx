@@ -67,6 +67,9 @@ export function AccountPage(): ReactNode {
   useAccountSubpageTitle(passwordPage);
   if (account === undefined) return null;
   const accountEmail = account.user.email?.trim() ?? "";
+  const canChangePassword =
+    account.accountActions?.changePassword === true ||
+    account.accountActions?.resetPassword === true;
   const canResetByMail =
     account.accountActions?.resetPassword === true &&
     account.serverUrl !== undefined &&
@@ -126,16 +129,18 @@ export function AccountPage(): ReactNode {
           </Group>
         </View>
       )}
-      <View testID="account-change-password-group">
-        <Group title={undefined}>
-          <Row
-            testID="account-change-password"
-            label={t("kumiko.native.account.changePassword")}
-            ruled={false}
-            onPress={() => setPasswordPage("change")}
-          />
-        </Group>
-      </View>
+      {canChangePassword ? (
+        <View testID="account-change-password-group">
+          <Group title={undefined}>
+            <Row
+              testID="account-change-password"
+              label={t("kumiko.native.account.changePassword")}
+              ruled={false}
+              onPress={() => setPasswordPage("change")}
+            />
+          </Group>
+        </View>
+      ) : null}
       {links.length === 0 ? null : (
         <View testID="account-links">
           <Group title={undefined}>

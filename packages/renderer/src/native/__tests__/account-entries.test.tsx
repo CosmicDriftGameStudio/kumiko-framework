@@ -205,6 +205,9 @@ describe("account page change password", () => {
 
   test("the row does not depend on the mailed reset; Forgot password does", () => {
     render(page([], [], [], { user: withEmail.user }));
+    expect(screen.queryByTestId("account-change-password")).toBeNull();
+    cleanup();
+    render(page([], [], [], { user: withEmail.user, accountActions: { changePassword: true } }));
     screen.getByTestId("account-change-password");
     fireEvent.click(screen.getByTestId("account-change-password"));
     expect(screen.queryByTestId("change-password-forgot")).toBeNull();

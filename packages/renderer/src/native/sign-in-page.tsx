@@ -28,6 +28,8 @@ export type SignInAccountActions = {
   readonly signUp?: boolean;
   readonly resetPassword?: boolean;
   readonly unlockAccount?: boolean;
+  /** "Change password" on the account page; the mailed reset implies the password feature, so it shows the row too. */
+  readonly changePassword?: boolean;
 };
 
 const NO_ACCOUNT_ACTIONS: SignInAccountActions = {};
