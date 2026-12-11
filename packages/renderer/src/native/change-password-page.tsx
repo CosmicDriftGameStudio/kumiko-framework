@@ -78,7 +78,7 @@ export function ChangePasswordPage({
   const submit = async (): Promise<void> => {
     if (submitting.current || incomplete) return;
     if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      setError(t("kumiko.native.changePassword.tooShort"));
+      setError(t("kumiko.native.changePassword.tooShort", { count: MIN_PASSWORD_LENGTH }));
       return;
     }
     if (newPassword !== repeatedPassword) {

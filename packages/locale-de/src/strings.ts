@@ -1295,7 +1295,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Dein Passwort ist geändert. Melde dich mit dem neuen an.",
   "kumiko.native.changePassword.wrongCurrent": "Das aktuelle Passwort stimmt nicht.",
   "kumiko.native.changePassword.tooCommon": "Dieses Passwort ist zu verbreitet. Wähle ein anderes.",
-  "kumiko.native.changePassword.tooShort": "Das neue Passwort braucht mindestens 8 Zeichen.",
+  "kumiko.native.changePassword.tooShort": "Das neue Passwort braucht mindestens {count} Zeichen.",
   "kumiko.native.changePassword.mismatch": "Die beiden neuen Passwörter stimmen nicht überein.",
   "kumiko.notifications.label": "Benachrichtigungen",
   "kumiko.notifications.labelUnread": "Benachrichtigungen, {count} ungelesen",

@@ -482,7 +482,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.changePassword.success": "Your password is changed. Sign in with the new one.",
   "kumiko.native.changePassword.wrongCurrent": "The current password is wrong.",
   "kumiko.native.changePassword.tooCommon": "This password is too common. Choose a different one.",
-  "kumiko.native.changePassword.tooShort": "The new password needs at least 8 characters.",
+  "kumiko.native.changePassword.tooShort": "The new password needs at least {count} characters.",
   "kumiko.native.changePassword.mismatch": "The two new passwords do not match.",
   "kumiko.notifications.label": "Notifications",
   "kumiko.notifications.labelUnread": "Notifications, {count} unread",

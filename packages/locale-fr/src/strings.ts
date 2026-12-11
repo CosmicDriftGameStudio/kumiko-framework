@@ -1307,7 +1307,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.changePassword.tooCommon":
     "Ce mot de passe est trop courant. Choisissez-en un autre.",
   "kumiko.native.changePassword.tooShort":
-    "Le nouveau mot de passe doit comporter au moins 8 caractères.",
+    "Le nouveau mot de passe doit comporter au moins {count} caractères.",
   "kumiko.native.changePassword.mismatch": "Les deux nouveaux mots de passe ne correspondent pas.",
   "kumiko.notifications.label": "Notifications",
   "kumiko.notifications.labelUnread": "Notifications, {count} non lues",

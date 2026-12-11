@@ -548,6 +548,32 @@ describe("NativeProjectionDetail", () => {
     expect(row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  test("an explained section keeps the titles of its field groups", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    const groupedScreen: ProjectionDetailScreenDefinition = {
+      ...describedScreen,
+      layout: {
+        sections: [
+          {
+            title: "Your data",
+            description: "Shown only to you",
+            groups: [{ title: "Reachable at", fields: ["email"] }],
+          },
+        ],
+      },
+    };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={groupedScreen} entityId="c-1" />,
+      ),
+    );
+    const card = await waitFor(() => screen.getByTestId("projection-detail-card-Your data"));
+    const groupTitle = within(card).getByText("Reachable at");
+    const row = within(card).getByTestId("projection-detail-field-email");
+    expect(groupTitle.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   test("an extension section gets the record and sits in a card; one that reports itself empty vanishes with its title", async () => {
     const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
     render(

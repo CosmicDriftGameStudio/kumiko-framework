@@ -142,8 +142,10 @@ function ExplainedFieldsCard({
     section.actions === undefined || section.actions.length === 0
       ? undefined
       : model.buildSectionActions(section.actions);
-  const fields = (section.groups ?? [{ fields: section.fields }]).flatMap((group) => group.fields);
-  const hasRows = section.visible && fields.some((field) => field.visible);
+  const groups = (section.groups ?? [{ title: undefined, fields: section.fields }]).filter(
+    (group) => group.fields.some((field) => field.visible),
+  );
+  const hasRows = section.visible && groups.length > 0;
   if (!hasRows && (built === undefined || built.length === 0)) return null;
   return (
     <DetailSectionCard
@@ -152,9 +154,18 @@ function ExplainedFieldsCard({
       actions={built}
       testId={`projection-detail-card-${section.title ?? ""}`}
     >
-      {hasRows ? (
-        <CardFieldRows fields={fields} locale={model.locale} translate={model.translate} />
-      ) : null}
+      {hasRows
+        ? groups.map((group) => (
+            <Fragment key={group.fields[0]?.field}>
+              <GroupTitle title={group.title} />
+              <CardFieldRows
+                fields={group.fields}
+                locale={model.locale}
+                translate={model.translate}
+              />
+            </Fragment>
+          ))
+        : null}
     </DetailSectionCard>
   );
 }
