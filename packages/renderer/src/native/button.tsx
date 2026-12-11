@@ -33,7 +33,12 @@ const buttonStyles = createThemedStyles((colors) => {
     md: { height: 36, paddingHorizontal: 16 },
     sm: { height: 32, paddingHorizontal: 12 },
     icon: { height: 36, width: 36 },
-    full: { alignSelf: "stretch", width: "100%" },
+    full: {
+      alignSelf: "stretch",
+      width: "100%",
+      minHeight: MIN_TAP_HEIGHT,
+      borderRadius: radiusScale(colors.radius).lg,
+    },
     pill: { borderRadius: 999 },
     dim: { opacity: 0.5 },
     groupToggle: {
@@ -185,8 +190,8 @@ function pressableStyleOf(
     sized,
     variantStyle[look.variant],
     state.pressed ? styles.pressedTint : undefined,
-    state.pill && sized !== undefined ? styles.pill : undefined,
     state.full ? styles.full : undefined,
+    state.pill && sized !== undefined ? styles.pill : undefined,
     look.buttonStyle,
     state.blocked ? styles.dim : undefined,
   ];

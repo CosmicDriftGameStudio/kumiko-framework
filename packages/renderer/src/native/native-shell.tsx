@@ -103,6 +103,7 @@ export function NativeShell({
   accountActions,
   serverUrl,
   onSignOut,
+  onPasswordChanged,
 }: {
   readonly app: AppSchema;
   readonly user: NativeAppUser;
@@ -120,6 +121,7 @@ export function NativeShell({
   readonly accountActions?: SignInAccountActions;
   readonly serverUrl?: string;
   readonly onSignOut: () => void;
+  readonly onPasswordChanged?: () => void;
 }): ReactNode {
   const t = useTranslation();
   const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
@@ -138,8 +140,19 @@ export function NativeShell({
       ...(accountActions !== undefined && { accountActions }),
       ...(serverUrl !== undefined && { serverUrl }),
       onSignOut,
+      onPasswordChanged,
     }),
-    [user, choice, accountEntries, links, appVersion, accountActions, serverUrl, onSignOut],
+    [
+      user,
+      choice,
+      accountEntries,
+      links,
+      appVersion,
+      accountActions,
+      serverUrl,
+      onSignOut,
+      onPasswordChanged,
+    ],
   );
   const labels = useMemo(() => {
     const byScreen = new Map<string, string>();

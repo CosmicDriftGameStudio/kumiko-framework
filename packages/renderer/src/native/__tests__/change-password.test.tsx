@@ -88,7 +88,7 @@ describe("change password page", () => {
     expect(sent).toEqual([]);
   });
 
-  test("success sends exactly the two fields, shows the toast and leaves the page", async () => {
+  test("success sends exactly the two fields, and leaves the page", async () => {
     const { sent, done, element } = setup();
     render(element);
     fill("old-secret", "new-secret-1", "new-secret-1");
@@ -100,7 +100,6 @@ describe("change password page", () => {
         payload: { oldPassword: "old-secret", newPassword: "new-secret-1" },
       },
     ]);
-    expect(screen.getByText("Password changed").textContent).toBe("Password changed");
   });
 
   test("a wrong current password shows its own text and keeps the page", async () => {

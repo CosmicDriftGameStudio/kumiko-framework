@@ -1,6 +1,7 @@
 import { NavigationContext, useNavigation, usePreventRemove } from "@react-navigation/native";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { useTranslation } from "../index.ts";
+import type { AccountContextValue } from "./account-context.ts";
 import { isAppInitiatedLeave } from "./app-initiated-leave.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 
@@ -11,6 +12,10 @@ const TITLE_KEY: Readonly<Record<PasswordPage, string>> = {
   change: "kumiko.native.account.changePassword",
   forgot: "kumiko.native.emailRequest.resetPassword.title",
 };
+
+export function passwordChangedOf(account: AccountContextValue): () => void {
+  return account.onPasswordChanged ?? account.onSignOut;
+}
 
 /** Names the open subpage in the screen header and puts the account title back once it is closed. */
 export function useAccountSubpageTitle(page: PasswordPage): void {

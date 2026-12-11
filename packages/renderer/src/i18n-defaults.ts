@@ -524,7 +524,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.changePassword.new": "New password",
     "kumiko.native.changePassword.repeat": "Repeat new password",
     "kumiko.native.changePassword.hint": "At least {count} characters",
-    "kumiko.native.changePassword.success": "Password changed",
+    "kumiko.native.changePassword.success": "Your password is changed. Sign in with the new one.",
     "kumiko.native.changePassword.wrongCurrent": "The current password is wrong.",
     "kumiko.native.changePassword.tooCommon":
       "This password is too common. Choose a different one.",

@@ -99,15 +99,18 @@ function optionalAppPropsOf(props: KumikoNativeRootProps) {
 
 function SignedOut({
   props,
-  sessionExpired,
+  endReason,
   onSignedIn,
 }: {
   readonly props: KumikoNativeRootProps;
-  readonly sessionExpired: boolean;
+  readonly endReason: SessionEndReason | undefined;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const Home = props.signedOutHome;
-  const [signingIn, setSigningIn] = useState(sessionExpired);
+  // Only someone who chose to leave starts on the app's own page.
+  const [signingIn, setSigningIn] = useState(
+    endReason === "expired" || endReason === "password-changed",
+  );
   const onHome = Home !== undefined && !signingIn;
   const leaveSignIn = Home === undefined ? undefined : () => setSigningIn(false);
   if (onHome) return <Home openSignIn={() => setSigningIn(true)} />;
@@ -117,7 +120,8 @@ function SignedOut({
         serverUrl={props.serverUrl}
         {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
         appName={props.appName}
-        sessionExpired={sessionExpired}
+        sessionExpired={endReason === "expired"}
+        passwordChanged={endReason === "password-changed"}
         {...(props.accountActions !== undefined && { accountActions: props.accountActions })}
         {...(props.links !== undefined && { links: props.links })}
         {...(leaveSignIn !== undefined && { onBack: leaveSignIn })}
@@ -140,10 +144,10 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const getToken = useCallback(() => tokenRef.current, []);
   const { secureStorage } = controls;
   const [restoring, setRestoring] = useState(secureStorage !== undefined);
-  const [sessionExpired, setSessionExpired] = useState(false);
+  const [endReason, setEndReason] = useState<SessionEndReason | undefined>(undefined);
   const endSession = useCallback(
     (reason: SessionEndReason) => {
-      setSessionExpired(reason === "expired");
+      setEndReason(reason);
       setSession(undefined);
       if (secureStorage !== undefined) void clearStoredToken(secureStorage, serverUrl);
     },
@@ -154,7 +158,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const startSession = useCallback(
     (next: NativeSession) => {
       signInCount.current += 1;
-      setSessionExpired(false);
+      setEndReason(undefined);
       setSession(next);
       if (secureStorage !== undefined) void saveStoredToken(secureStorage, serverUrl, next.token);
     },
@@ -169,7 +173,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
         signInCount.current += 1;
         setSession(restored.session);
       } else {
-        setSessionExpired(restored.kind === "expired");
+        setEndReason(restored.kind === "expired" ? "expired" : undefined);
       }
       setRestoring(false);
     });
@@ -199,11 +203,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
               <BlankSurface />
             ) : session === undefined ? (
               <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-                <SignedOut
-                  props={props}
-                  sessionExpired={sessionExpired}
-                  onSignedIn={startSession}
-                />
+                <SignedOut props={props} endReason={endReason} onSignedIn={startSession} />
               </LocaleProvider>
             ) : (
               <KumikoNativeApp

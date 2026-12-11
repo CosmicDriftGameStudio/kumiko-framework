@@ -11,6 +11,7 @@ import { AccountSummaryHeader } from "./account-row.tsx";
 import {
   AccountSubpageBackGuard,
   type PasswordPage,
+  passwordChangedOf,
   useAccountSubpageTitle,
 } from "./account-subpage.tsx";
 import { openAppLink } from "./app-links.tsx";
@@ -75,7 +76,7 @@ export function AccountPage(): ReactNode {
       <>
         <AccountSubpageBackGuard onBack={() => setPasswordPage("none")} />
         <ChangePasswordPage
-          onDone={account.onSignOut}
+          onDone={passwordChangedOf(account)}
           onForgotPassword={() => setPasswordPage("forgot")}
           onBack={() => setPasswordPage("none")}
         />

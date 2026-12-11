@@ -29,6 +29,8 @@ export type AccountContextValue = {
   readonly accountActions?: SignInAccountActions;
   readonly serverUrl?: string;
   readonly onSignOut: () => void;
+  /** The password was changed, so the server already ended this session; the sign-in says so. */
+  readonly onPasswordChanged?: (() => void) | undefined;
 };
 
 /** Set by the shell; without it (a bare start page) there is no account row. */

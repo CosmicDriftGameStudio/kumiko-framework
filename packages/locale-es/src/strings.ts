@@ -1283,7 +1283,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.changePassword.new": "Contraseña nueva",
   "kumiko.native.changePassword.repeat": "Repite la contraseña nueva",
   "kumiko.native.changePassword.hint": "Al menos {count} caracteres",
-  "kumiko.native.changePassword.success": "Contraseña cambiada",
+  "kumiko.native.changePassword.success": "Tu contraseña ha cambiado. Inicia sesión con la nueva.",
   "kumiko.native.changePassword.wrongCurrent": "La contraseña actual no es correcta.",
   "kumiko.native.changePassword.tooCommon": "Esta contraseña es demasiado común. Elige otra.",
   "kumiko.native.changePassword.tooShort": "La contraseña nueva necesita al menos 8 caracteres.",

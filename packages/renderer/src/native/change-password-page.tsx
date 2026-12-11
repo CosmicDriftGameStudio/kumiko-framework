@@ -14,7 +14,6 @@ import {
   SubmitButton,
 } from "./sign-in-parts.tsx";
 import { useThemedStyles } from "./theme.tsx";
-import { useNativeToast } from "./toast.tsx";
 
 const CHANGE_PASSWORD_WRITE = "auth-email-password:write:change-password";
 const INVALID_CREDENTIALS_REASON = "invalid_credentials";
@@ -64,7 +63,6 @@ export function ChangePasswordPage({
 }): ReactNode {
   const t = useTranslation();
   const dispatcher = useDispatcher();
-  const toast = useNativeToast();
   const shell = useThemedStyles(shellStyles);
   // The header's back arrow (guarded in the account page) leads back, so no link is needed.
   const hasHeaderBack = useContext(ScreenHeaderContext)?.setTitle !== undefined;
@@ -99,7 +97,6 @@ export function ChangePasswordPage({
         setCurrentPassword("");
         setNewPassword("");
         setRepeatedPassword("");
-        toast({ intent: "success", title: t("kumiko.native.changePassword.success") });
         onDone();
         return;
       }

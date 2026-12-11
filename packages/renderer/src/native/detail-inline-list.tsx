@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { RelatedListSection } from "../components/related-list-section.tsx";
 import type { EditSectionViewModel } from "../headless/index.ts";
+import { BareSection } from "./detail-section-card.tsx";
 import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
 import type { NativeDetailModel } from "./projection-detail-model.tsx";
+import { GroupTitle } from "./projection-detail-parts.tsx";
 
 type RelatedListModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;
 
@@ -25,18 +27,23 @@ export function DetailInlineList({
   const parentId = model.entityId ?? (typeof recordId === "string" ? recordId : undefined);
   if (parentId === undefined) return null;
   return (
-    <EmbeddedRowsContext value>
-      <RelatedListSection
-        section={section}
-        parentId={parentId}
-        record={record}
-        featureName={model.featureName}
-        translate={model.translate}
-        labelTitle
-        onAfterWrite={model.reload}
-        refreshToken={model.reloadNonce}
-        onOpenDrawer={model.openDrawer}
-      />
-    </EmbeddedRowsContext>
+    <>
+      <GroupTitle title={section.title} />
+      <BareSection>
+        <EmbeddedRowsContext value>
+          <RelatedListSection
+            section={section}
+            parentId={parentId}
+            record={record}
+            featureName={model.featureName}
+            translate={model.translate}
+            omitTitle
+            onAfterWrite={model.reload}
+            refreshToken={model.reloadNonce}
+            onOpenDrawer={model.openDrawer}
+          />
+        </EmbeddedRowsContext>
+      </BareSection>
+    </>
   );
 }

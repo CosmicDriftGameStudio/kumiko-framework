@@ -4,7 +4,8 @@ import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { RenderEditAction } from "../components/render-edit.tsx";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import type { EditFieldViewModel, Translate } from "../headless/index.ts";
-import { type ButtonProps, usePrimitives } from "../primitives.tsx";
+import { type ButtonProps, PrimitivesProvider, usePrimitives } from "../primitives.tsx";
+import { NativeButton } from "./button.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
@@ -38,8 +39,7 @@ const cardStyles = createThemedStyles((colors) => {
 });
 
 function FullWidthButton(props: ButtonProps): ReactNode {
-  const { Button } = usePrimitives();
-  return <Button {...props} width="full" />;
+  return <NativeButton {...props} width="full" />;
 }
 
 // typeToConfirm needs a text field in the dialog, which the native confirm cannot offer.
@@ -111,7 +111,12 @@ export function BareSection({ children }: { readonly children: ReactNode }): Rea
 /** The inset of a card's content that is no row. */
 export function CardContent({ children }: { readonly children: ReactNode }): ReactNode {
   const styles = useThemedStyles(cardStyles);
-  return <View style={styles.content}>{children}</View>;
+  const primitives = usePrimitives();
+  return (
+    <PrimitivesProvider value={{ ...primitives, Button: FullWidthButton }}>
+      <View style={styles.content}>{children}</View>
+    </PrimitivesProvider>
+  );
 }
 
 /** The visible value rows of a fields section inside its card. */

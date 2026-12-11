@@ -71,12 +71,27 @@ function AccountPaths({
   );
 }
 
+function noticeOf(state: {
+  readonly sessionExpired: boolean;
+  readonly passwordChanged: boolean;
+  readonly branded: boolean;
+}): { readonly testId: string; readonly key: string } | undefined {
+  if (state.sessionExpired) {
+    return { testId: "login-session-expired", key: "kumiko.native.session-expired" };
+  }
+  if (state.passwordChanged) {
+    return { testId: "login-password-changed", key: "kumiko.native.changePassword.success" };
+  }
+  return state.branded ? { testId: "login-intro", key: "kumiko.native.signIn.intro" } : undefined;
+}
+
 // The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 export function SignInPage({
   serverUrl,
   webUrl = serverUrl,
   appName,
   sessionExpired = false,
+  passwordChanged = false,
   accountActions = NO_ACCOUNT_ACTIONS,
   links,
   onBack,
@@ -88,6 +103,8 @@ export function SignInPage({
   readonly appName?: string | undefined;
   /** The last session ended because the server refused its token, not because the user left. */
   readonly sessionExpired?: boolean;
+  /** The last session ended because its password was changed. */
+  readonly passwordChanged?: boolean;
   /** Sign-up, password reset and unlock links under the sign-in. Default: none. */
   readonly accountActions?: SignInAccountActions;
   /** Legal and help pages shown small under the sign-in; only https addresses. */
@@ -195,16 +212,12 @@ export function SignInPage({
   const title = branded
     ? t("kumiko.native.signIn.title")
     : (appName ?? t("kumiko.native.signIn.title"));
-  const notice = sessionExpired
-    ? { testId: "login-session-expired", text: t("kumiko.native.session-expired") }
-    : branded
-      ? { testId: "login-intro", text: t("kumiko.native.signIn.intro") }
-      : undefined;
+  const notice = noticeOf({ sessionExpired, passwordChanged, branded });
 
   return (
     <SignInFrame
       title={title}
-      notice={notice}
+      notice={notice === undefined ? undefined : { testId: notice.testId, text: t(notice.key) }}
       footer={<SignInLinks links={openableLinks(links)} />}
       error={error}
       back={
