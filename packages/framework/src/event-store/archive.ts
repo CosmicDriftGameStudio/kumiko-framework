@@ -3,6 +3,10 @@
 import type { DbConnection, DbRunner } from "../db/connection.ts";
 import { instant, table as pgTable, sql, text, uniqueIndex, uuid } from "../db/dialect.ts";
 import { markExecutorManagedTable } from "../db/executor-managed-tables.ts";
+import {
+  ensureEventStoreAppendOnlyGuard,
+  withEsMaintenance,
+} from "../db/queries/es-maintenance.ts";
 import { selectArchivedAggregateIdsOf, upsertArchivedStream } from "../db/queries/event-store.ts";
 import { deleteMany, fetchOne } from "../db/query.ts";
 import { tableExists } from "../db/schema-inspection.ts";
@@ -39,9 +43,11 @@ export async function createArchivedStreamsTable(db: DbConnection): Promise<void
   // skip: table already exists — idempotent boot + test-setup call
   if (await tableExists(db, "public.kumiko_archived_streams")) {
     await ensureTableRowLevelSecurity(db, archivedStreamsTable);
+    await ensureEventStoreAppendOnlyGuard(db, "kumiko_archived_streams");
     return;
   }
   await unsafePushTables(db, { kumikoArchivedStreams: archivedStreamsTable });
+  await ensureEventStoreAppendOnlyGuard(db, "kumiko_archived_streams");
 }
 
 export type ArchiveStreamArgs = {
@@ -94,5 +100,7 @@ export async function restoreStream(
   tenantId: TenantId,
   aggregateId: string,
 ): Promise<void> {
-  await deleteMany(withExecutorManagedWrites(db), archivedStreamsTable, { tenantId, aggregateId });
+  await withEsMaintenance(db, (tx) =>
+    deleteMany(withExecutorManagedWrites(tx), archivedStreamsTable, { tenantId, aggregateId }),
+  );
 }

@@ -6,7 +6,7 @@
 // feature satisfies — cli.test.ts's file-existence checks can't catch that,
 // only actually booting the resolved set through validateBoot can.
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { frameworkCoreEnvSchema } from "@cosmicdrift/kumiko-dev-server";
@@ -17,7 +17,11 @@ import {
   type TenantId,
   validateBoot as validateBootRaw,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import {
+  type ComposedEnvSchema,
+  composeEnvSchema,
+  type KumikoBootError,
+} from "@cosmicdrift/kumiko-framework/env";
 import { runProdApp } from "@cosmicdrift/kumiko-server-runtime";
 import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
@@ -202,10 +206,25 @@ describe("--yes resolved set through runProdApp's PII boot gate (issue-2330 regr
 // walk-up from bin/main.ts still finds the repo's hoisted @cosmicdrift/*
 // symlinks — a system tmpdir sits outside the workspace and can't resolve
 // them (see walkthrough.integration.test.ts's comment on the same issue).
+// One scaffold serves the whole describe; only the two process-level contracts (boot exit 0, the
+// production KMS abort) pay a `bun` start, the env-contract checks import the generated files.
 describe("generated bin/main.ts actually boots (issue-2330 regression, real subprocess)", () => {
   const FIXTURE_ROOT = join(import.meta.dir, ".tmp-fixtures");
+  const APP_NAME = "boot-fixture";
   const TEST_ADMIN_PASSWORD = "test-admin-password-0001";
-  const createdDirs: string[] = [];
+  let fixtureDir = "";
+  let appDir = "";
+
+  beforeAll(async () => {
+    mkdirSync(FIXTURE_ROOT, { recursive: true });
+    fixtureDir = mkdtempSync(join(FIXTURE_ROOT, "boot-"));
+    appDir = join(fixtureDir, APP_NAME);
+    expect(await runCreate({ name: APP_NAME, yes: true, cwd: fixtureDir, log: () => {} })).toBe(0);
+  });
+
+  afterAll(() => {
+    if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });
+  });
 
   // Every KMS variable of the shell (trio, *_CIPHERTEXT twins, versions) is dropped: a real trio
   // flips resolveKmsWiring into the active-KMS branch, and an empty one is invalid for crypto-shredding.
@@ -220,28 +239,17 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
     );
   }
 
-  async function runGeneratedMain(
-    name: string,
-    envOverrides: Record<string, string>,
-    { withAdminPassword }: { withAdminPassword: boolean },
-  ): Promise<{ code: number; output: string; stdout: string }> {
-    mkdirSync(FIXTURE_ROOT, { recursive: true });
-    const cwd = mkdtempSync(join(FIXTURE_ROOT, `${name}-`));
-    createdDirs.push(cwd);
-    expect(await runCreate({ name, yes: true, cwd, log: () => {} })).toBe(0);
-
-    // A dev machine may export the variable; drop it so only the test decides.
-    const { DEMO_ADMIN_PASSWORD: _inherited, ...inheritedEnv } = hostEnvWithoutKms();
+  async function runGeneratedMain(envOverrides: Record<string, string>) {
     const proc = Bun.spawn({
       cmd: ["bun", "bin/main.ts"],
-      cwd: join(cwd, name),
+      cwd: appDir,
       env: {
-        ...inheritedEnv,
+        ...hostEnvWithoutKms(),
         JWT_SECRET: "a".repeat(32),
         KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
+        DEMO_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
         DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
         REDIS_URL: "redis://127.0.0.1:1",
-        ...(withAdminPassword ? { DEMO_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD } : {}),
         ...envOverrides,
       },
       stdout: "pipe",
@@ -252,78 +260,78 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    return { code, output: `${stdout}${stderr}`, stdout };
+    return { code, stdout, stderr };
   }
 
-  test("boot dry run without DEMO_ADMIN_PASSWORD exits 0 and lists the variable as missing", async () => {
-    const { code, output, stdout } = await runGeneratedMain(
-      "boot-nopw",
-      { KUMIKO_DRY_RUN_ENV: "boot" },
-      { withAdminPassword: false },
-    );
-    expect(code, output).toBe(0);
+  // Only the generated env contract (bin/env-schema.ts) and feature list (src/run-config.ts) go
+  // through runProdApp's env gate; KMS, auth and the other options of bin/main.ts are pinned by
+  // the real subprocess tests below.
+  async function runGeneratedEnvGate(envSource: Record<string, string>) {
+    const { envSchema } = (await import(join(appDir, "bin/env-schema.ts"))) as {
+      envSchema: ComposedEnvSchema;
+    };
+    const { APP_FEATURES } = (await import(join(appDir, "src/run-config.ts"))) as {
+      APP_FEATURES: readonly FeatureDefinition[];
+    };
+    const stdoutLines: string[] = [];
+    const reportedErrors: KumikoBootError[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      stdoutLines.push(args.map(String).join(" "));
+    });
+    try {
+      await runProdApp({
+        features: APP_FEATURES,
+        envSchema,
+        autoListen: false,
+        migrations: false,
+        bootErrorReporter: (err) => {
+          reportedErrors.push(err);
+        },
+        envSource: {
+          JWT_SECRET: "a".repeat(32),
+          KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
+          DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
+          REDIS_URL: "redis://127.0.0.1:1",
+          ...envSource,
+        },
+      });
+    } finally {
+      logSpy.mockRestore();
+    }
+    return {
+      stdout: stdoutLines.join("\n"),
+      reportedText: reportedErrors.map((err) => err.format()).join("\n"),
+      reportedErrorCount: reportedErrors.length,
+    };
+  }
+
+  test("env contract: boot dry run without DEMO_ADMIN_PASSWORD reports no error and lists the variable as missing", async () => {
+    const { stdout, reportedErrorCount } = await runGeneratedEnvGate({
+      KUMIKO_DRY_RUN_ENV: "boot",
+    });
+    expect(reportedErrorCount).toBe(0);
     expect(stdout).toMatch(/^\s+DEMO_ADMIN_PASSWORD\s+\S+\s+required\s+missing$/m);
   });
 
-  test("boot with the empty DEMO_ADMIN_PASSWORD from .env.example aborts and names the variable", async () => {
-    const { code, output } = await runGeneratedMain(
-      "boot-emptypw",
-      { KUMIKO_DRY_RUN_ENV: "boot", DEMO_ADMIN_PASSWORD: "" },
-      { withAdminPassword: false },
-    );
-    expect(code, output).not.toBe(0);
-    expect(output).toContain("DEMO_ADMIN_PASSWORD");
+  test("env contract: boot with the empty DEMO_ADMIN_PASSWORD from .env.example reports an error naming the variable", async () => {
+    const { reportedText, reportedErrorCount } = await runGeneratedEnvGate({
+      KUMIKO_DRY_RUN_ENV: "boot",
+      DEMO_ADMIN_PASSWORD: "",
+    });
+    expect(reportedErrorCount).toBe(1);
+    expect(reportedText).toContain("DEMO_ADMIN_PASSWORD");
   });
 
-  test("KUMIKO_DRY_RUN_ENV=human renders the env inventory without the password set", async () => {
-    const { code, output, stdout } = await runGeneratedMain(
-      "human-nopw",
-      { KUMIKO_DRY_RUN_ENV: "human" },
-      { withAdminPassword: false },
-    );
-    expect(code, output).toBe(0);
+  test("env contract: KUMIKO_DRY_RUN_ENV=human renders the env inventory without the password set", async () => {
+    const { stdout, reportedErrorCount } = await runGeneratedEnvGate({
+      KUMIKO_DRY_RUN_ENV: "human",
+    });
+    expect(reportedErrorCount).toBe(0);
     expect(stdout).toContain("DEMO_ADMIN_PASSWORD");
   });
 
-  afterAll(() => {
-    for (const d of createdDirs) {
-      try {
-        rmSync(d, { recursive: true, force: true });
-      } catch {
-        // ignore — best-effort
-      }
-    }
-  });
-
   test("KUMIKO_DRY_RUN_ENV=boot bun bin/main.ts exits 0 against the file scaffoldApp wrote", async () => {
-    mkdirSync(FIXTURE_ROOT, { recursive: true });
-    const cwd = mkdtempSync(join(FIXTURE_ROOT, "boot-"));
-    createdDirs.push(cwd);
-
-    const exitCode = await runCreate({ name: "boot-fixture", yes: true, cwd, log: () => {} });
-    expect(exitCode).toBe(0);
-
-    const appDir = join(cwd, "boot-fixture");
-    const proc = Bun.spawn({
-      cmd: ["bun", "bin/main.ts"],
-      cwd: appDir,
-      env: {
-        ...hostEnvWithoutKms(),
-        KUMIKO_DRY_RUN_ENV: "boot",
-        JWT_SECRET: "a".repeat(32),
-        KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
-        DEMO_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
-        REDIS_URL: "redis://127.0.0.1:1",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
+    const { code, stdout, stderr } = await runGeneratedMain({ KUMIKO_DRY_RUN_ENV: "boot" });
 
     expect(code, `stdout:\n${stdout}\nstderr:\n${stderr}`).toBe(0);
     expect(`${stdout}${stderr}`).not.toContain("BOOT ABORTED");
@@ -333,35 +341,9 @@ describe("generated bin/main.ts actually boots (issue-2330 regression, real subp
   });
 
   test("NODE_ENV=production without the KMS trio aborts the generated bin/main.ts", async () => {
-    mkdirSync(FIXTURE_ROOT, { recursive: true });
-    const cwd = mkdtempSync(join(FIXTURE_ROOT, "boot-prod-"));
-    createdDirs.push(cwd);
-
-    const exitCode = await runCreate({ name: "boot-prod-fixture", yes: true, cwd, log: () => {} });
-    expect(exitCode).toBe(0);
-
     // A real boot, not KUMIKO_DRY_RUN_ENV=boot: the dry run only lists missing variables and
     // exits 0.
-    const proc = Bun.spawn({
-      cmd: ["bun", "bin/main.ts"],
-      cwd: join(cwd, "boot-prod-fixture"),
-      env: {
-        ...hostEnvWithoutKms(),
-        NODE_ENV: "production",
-        JWT_SECRET: "a".repeat(32),
-        KUMIKO_SECRETS_MASTER_KEY_V1: Buffer.alloc(32, 7).toString("base64"),
-        DEMO_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        DATABASE_URL: "postgres://dummy:dummy@127.0.0.1:1/dummy",
-        REDIS_URL: "redis://127.0.0.1:1",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
+    const { code, stdout, stderr } = await runGeneratedMain({ NODE_ENV: "production" });
 
     expect(code, `stdout:\n${stdout}\nstderr:\n${stderr}`).not.toBe(0);
     const output = `${stdout}${stderr}`;

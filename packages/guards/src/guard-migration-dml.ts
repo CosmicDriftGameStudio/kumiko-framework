@@ -81,13 +81,16 @@ export function findMigrationDml(sql: string, rel: string): Array<{ line: number
   return found;
 }
 
+const BASELINE_FILE_NAME = ".kumiko-migration-dml-baseline.json";
+const BASELINE_COMMAND = `kumiko-guards guards --write-baseline --guard="Migration-DML Guard"`;
+
 type Hits = { counts: Record<string, number>; firstLine: Record<string, number> };
 
-function collectHits(roots: ReturnType<typeof resolveRepoRoots>): Hits {
+function collectHits(rootDirs: readonly string[]): Hits {
   const hits: Hits = { counts: {}, firstLine: {} };
-  for (const root of roots) {
-    for (const file of sqlFilesOf(root.absPath)) {
-      const found = findMigrationDml(readFileSync(`${root.absPath}/${file}`, "utf8"), file);
+  for (const rootDir of rootDirs) {
+    for (const file of sqlFilesOf(rootDir)) {
+      const found = findMigrationDml(readFileSync(`${rootDir}/${file}`, "utf8"), file);
       const first = found[0];
       if (first === undefined) continue;
       hits.counts[file] = found.length;
@@ -100,33 +103,60 @@ function collectHits(roots: ReturnType<typeof resolveRepoRoots>): Hits {
 const REMEDIATION =
   "Let the projection rebuild from events instead; for a deliberate backfill add `-- kumiko-lint-ignore migration-dml <reason>` above the statement. Do not edit a migration that already ran (checksum).";
 
-export function createGuard(args: { readonly baselineFile: string }): AstGuard {
-  const baseline = baselineRatchet({
-    file: args.baselineFile,
+function ratchetFor(baselineFile: string) {
+  return baselineRatchet({
+    file: baselineFile,
     formatVersion: 1,
     unit: "migration DML statement(s)",
   });
+}
+
+function violationsOf(baselineFile: string, rootDirs: readonly string[], quiet = false) {
+  const { counts, firstLine } = collectHits(rootDirs);
+  return ratchetFor(baselineFile).check(counts, REMEDIATION, {
+    formatDriftRemediation: `Run \`${BASELINE_COMMAND}\` once.`,
+    resolveLine: (file) => firstLine[file] ?? 1,
+    quiet,
+  });
+}
+
+export function createGuard(args: { readonly baselineFile: string }): AstGuard {
+  const baseline = ratchetFor(args.baselineFile);
   return {
     name: "Migration-DML Guard",
     scan: SCAN,
-    hint: 'after freezing existing migrations once: `kumiko-guards guards --write-baseline --guard="Migration-DML Guard"`; a new migration needs `-- kumiko-lint-ignore migration-dml <reason>` on a deliberate backfill',
+    hint: `after freezing existing migrations once: \`${BASELINE_COMMAND}\`; a new migration needs \`-- kumiko-lint-ignore migration-dml <reason>\` on a deliberate backfill`,
     run: (_files, roots = resolveRepoRoots()) => {
-      const { counts, firstLine } = collectHits(roots);
       return {
-        violations: baseline.check(counts, REMEDIATION, {
-          formatDriftRemediation: `Run \`kumiko-guards guards --write-baseline --guard="Migration-DML Guard"\` once.`,
-          resolveLine: (file) => firstLine[file] ?? 1,
-        }),
+        violations: violationsOf(
+          args.baselineFile,
+          roots.map((root) => root.absPath),
+        ),
       };
     },
     writeBaseline: (_files, roots = resolveRepoRoots()) => {
-      baseline.write(collectHits(roots).counts);
+      baseline.write(collectHits(roots.map((root) => root.absPath)).counts);
     },
   };
 }
 
+// The upgrade entry for this guard asks the same question with the guard itself (baseline
+// included), so an app the guard would fail never gets the entry resolved as "not applicable".
+export function migrationDmlAffectsMessage(rootDir: string): string | undefined {
+  const baselineFile = path.join(rootDir, BASELINE_FILE_NAME);
+  const violations = violationsOf(baselineFile, [rootDir], true);
+  if (violations.length === 0) return undefined;
+  const brokenBaseline = violations.find((violation) => violation.file === baselineFile);
+  if (brokenBaseline !== undefined)
+    return `${BASELINE_FILE_NAME} is unusable: ${brokenBaseline.message}`;
+  const files = [...new Set(violations.map((violation) => violation.file))];
+  const shown = files.slice(0, 3).join(", ");
+  const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+  return `migration DML on read_*/kumiko_* tables is not frozen in ${shown}${more}; freeze existing ones once with \`bunx ${BASELINE_COMMAND}\` and commit ${BASELINE_FILE_NAME}`;
+}
+
 export const guard = createGuard({
-  baselineFile: path.join(process.cwd(), ".kumiko-migration-dml-baseline.json"),
+  baselineFile: path.join(process.cwd(), BASELINE_FILE_NAME),
 });
 
 if (import.meta.main) {

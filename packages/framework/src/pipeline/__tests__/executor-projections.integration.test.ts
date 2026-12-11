@@ -437,7 +437,7 @@ describe("live projections of entity events see the stored event", () => {
     expect(rebuiltRows.map((row) => row.secret)).toEqual(liveRows.map((row) => row.secret));
   });
 
-  test("an update event keeps the old value of an encrypted or secret field in previous only as ciphertext", async () => {
+  test("an update event leaves the old value of a secret field out of previous", async () => {
     const created = await transaction(stack.db, async (tx) =>
       vaultExecutor.create(
         { label: "vault-two", secret: "first-secret" },
@@ -463,10 +463,9 @@ describe("live projections of entity events see the stored event", () => {
       payload: { previous: Record<string, unknown>; changes: Record<string, unknown> };
     }>;
     expect(events).toHaveLength(1);
-    const previousSecret = events[0]?.payload.previous["secret"];
     expect(events[0]?.payload.previous["label"]).toBe("vault-two");
-    expect(typeof previousSecret).toBe("string");
-    expect(previousSecret).not.toBe("first-secret");
+    expect(events[0]?.payload.previous).not.toHaveProperty("secret");
+    expect(JSON.stringify(events[0]?.payload)).not.toContain("first-secret");
     expect(events[0]?.payload.changes).toHaveProperty("secret");
   });
 

@@ -15,6 +15,7 @@ import {
   decodeBlindIndexKey,
 } from "../../crypto/index.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
@@ -61,8 +62,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_bidx_guard_persons, kumiko_projections RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_bidx_guard_persons, kumiko_projections RESTART IDENTITY CASCADE`,
+    ),
   );
   configureBlindIndexKey(TEST_KEY_B64);
 });

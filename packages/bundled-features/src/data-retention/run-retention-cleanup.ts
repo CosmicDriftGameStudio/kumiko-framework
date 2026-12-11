@@ -103,6 +103,7 @@ export const DEFAULT_REFERENCE_FIELD = "createdAt";
 // during cleanup; otherwise the column existence check below would cause the cron
 // to do nothing silently. deletedAt/lastSeenAt are real fields (softDelete and
 // session respectively) and need no translation.
+// modifiedAt is empty until a row's first change, so reference "updatedAt" never expires untouched rows.
 export const FRAMEWORK_REFERENCE_ALIAS: Readonly<Record<string, string>> = {
   createdAt: "insertedAt",
   updatedAt: "modifiedAt",

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { Glob } from "bun";
 
 // getUnscopedAggregateStreamMaxVersion has no tenant filter — a caller can use
 // it to probe whether a foreign tenant's aggregate exists (see event-store.ts
@@ -21,6 +20,33 @@ const ALLOWED_FILES = new Set([
 
 const REPO_ROOT = `${import.meta.dir}/../../../../..`;
 
+// A repo-wide read of every source file is what made this guard slow under load; git grep
+// pre-filters on the symbol names (also untracked files, so a new caller is caught before it is added).
+async function filesMentioningRestrictedSymbols(): Promise<readonly string[]> {
+  const proc = Bun.spawn({
+    cmd: [
+      "git",
+      "grep",
+      "--untracked",
+      "--exclude-standard",
+      "-l",
+      ...RESTRICTED_SYMBOLS.flatMap((symbol) => ["-e", symbol]),
+      "--",
+      ":(glob)packages/*/src/**/*.ts",
+    ],
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0 && code !== 1) throw new Error(`git grep failed (${code}): ${stderr}`);
+  return stdout.split("\n").filter((line) => line.length > 0);
+}
+
 describe("unscoped stream primitives — caller allowlist", () => {
   test("only seed/system-internal paths reference the existence-oracle primitives", async () => {
     // Widened from {framework,bundled-features} — the primitives are exported
@@ -28,9 +54,9 @@ describe("unscoped stream primitives — caller allowlist", () => {
     // package (server-runtime, dispatcher-live, headless, renderer/web, cli, ...)
     // can import and call them; the allowlist must cover all of them, not just
     // the two packages that happened to have callers when this guard was written.
-    const glob = new Glob("packages/*/src/**/*.ts");
+    const candidatePaths = await filesMentioningRestrictedSymbols();
     const matches = new Set<string>();
-    for await (const relPath of glob.scan({ cwd: REPO_ROOT })) {
+    for (const relPath of candidatePaths) {
       const content = await Bun.file(`${REPO_ROOT}/${relPath}`).text();
       // Strip full-line `//` comments before scanning — a bare
       // `content.includes(symbol)` also matches a symbol only mentioned in

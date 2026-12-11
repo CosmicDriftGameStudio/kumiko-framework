@@ -4,6 +4,7 @@ const IPV4_MAPPED_PREFIX_LENGTH = 5;
 const IPV6_HEXTET_COUNT = 8;
 const IPV6_PREFIX_HEXTETS = 4;
 const IPV6_LOOPBACK = "::1";
+const LOOPBACK_IPV4_PATTERN = /^127\./;
 
 // Kept apart from the /64 cut: the rest of ::/64 (`::`, IPv4-compatible forms) is not loopback.
 function isIpv6Loopback(hextets: readonly number[]): boolean {
@@ -27,10 +28,20 @@ function ipv6Hextets(ip: string): number[] {
   return [...headParts, ...fill, ...tailParts].map((hextet) => Number.parseInt(hextet, 16));
 }
 
-// One IPv6 subscriber holds a whole /64, so a per-address limit keyed on the exact address is
-// bypassed by taking a fresh address per request. IPv4 and anything that is not an IP stay as is.
+const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/;
+
+// Loopback stays whole: it is no person's address and the confirm step flags it as local.
+function ipv4Prefix(ip: string): string {
+  if (LOOPBACK_IPV4_PATTERN.test(ip)) return ip;
+  const match = IPV4_PATTERN.exec(ip);
+  return match === null ? ip : `${match[1]}.${match[2]}.${match[3]}.0/24`;
+}
+
+// Stored as a network prefix (IPv4 /24, IPv6 /64) so the stored value is not a single subscriber's
+// address. Anything that is not an IP stays as is.
 export function pairingAddressKey(ip: string): string {
   const bare = ip.split("%")[0] ?? ip;
+  if (isIP(bare) === 4) return ipv4Prefix(bare);
   if (isIP(bare) !== 6) return ip;
   const hextets = ipv6Hextets(bare);
   if (isIpv6Loopback(hextets)) return IPV6_LOOPBACK;
@@ -38,7 +49,7 @@ export function pairingAddressKey(ip: string): string {
   const isMapped =
     hextets.slice(0, IPV4_MAPPED_PREFIX_LENGTH).every((hextet) => hextet === 0) &&
     hextets[IPV4_MAPPED_PREFIX_LENGTH] === 0xffff;
-  if (isMapped) return `${h6 >> 8}.${h6 & 0xff}.${h7 >> 8}.${h7 & 0xff}`;
+  if (isMapped) return ipv4Prefix(`${h6 >> 8}.${h6 & 0xff}.${h7 >> 8}.${h7 & 0xff}`);
   return `${hextets
     .slice(0, IPV6_PREFIX_HEXTETS)
     .map((hextet) => hextet.toString(16))
@@ -46,7 +57,6 @@ export function pairingAddressKey(ip: string): string {
 }
 
 const STORED_PREFIX_PATTERN = /^([0-9a-f]{1,4}(?::[0-9a-f]{1,4}){3})::\/64$/;
-const LOOPBACK_IPV4_PATTERN = /^127\./;
 
 function compressIpv6(hextets: readonly string[]): string {
   let best = { start: -1, length: 0 };

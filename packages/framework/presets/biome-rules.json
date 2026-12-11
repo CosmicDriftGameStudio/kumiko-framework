@@ -217,6 +217,7 @@
         "!**/packages/framework/src/pipeline/__tests__/event-dispatcher-start-from.integration.test.ts",
         "!**/packages/framework/src/pipeline/__tests__/msp-rebuild.integration.test.ts",
         "!**/packages/framework/src/pipeline/__tests__/projection-rebuild.integration.test.ts",
+        "!**/packages/framework/src/db/__tests__/es-maintenance.integration.test.ts",
         "!**/packages/guards/src/__tests__/**",
         "!**/packages/framework/src/presets/__tests__/**"
       ]

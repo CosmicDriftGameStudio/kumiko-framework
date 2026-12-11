@@ -427,6 +427,20 @@ type EagerLoadViewer = {
 };
 ```
 
+## packages/framework/src/db/event-schema-fingerprint.ts
+
+```ts
+type EventSchemaFingerprint = {
+  version: number;
+  fingerprint: string;
+};
+type EventSchemaFingerprints = Readonly<Record<string, EventSchemaFingerprint>>;
+type UnversionedEventSchemaChange = {
+  eventName: string;
+  version: number;
+};
+```
+
 ## packages/framework/src/db/event-store-executor-context.ts
 
 ```ts
@@ -547,6 +561,7 @@ type GenerateMigrationInput = {
   sequenceNumber: number;
   priorMigrationsSql?: string[]; // Raw SQL of all earlier migrations, in order — lets the generator decide whether a retired framework table still needs its executable drop.
   rowLevelSecurity?: RowLevelSecurityMode;
+  eventSchemas?: EventSchemaFingerprints; // Fingerprints of the composed events; omitted when the app exports no FEATURES (the previous ones stay).
 };
 type GenerateMigrationOutput = {
   filename: string;
@@ -557,6 +572,7 @@ type GenerateMigrationOutput = {
   rowLevelSecurityChanges: RowLevelSecurityChange[];
   unversionedEntityRenames: UnversionedEntityRename[];
   removedSoftDeletes: string[];
+  unversionedEventSchemaChanges: UnversionedEventSchemaChange[];
 };
 const SNAPSHOT_VERSION: 1;
 type SchemaDiff = {
@@ -569,6 +585,7 @@ type Snapshot = {
   generatedAt?: string;
   tables: EntityTableMeta[];
   rowLevelSecurity?: Readonly<Record<string, TableRowLevelSecurity>>;
+  eventSchemas?: EventSchemaFingerprints;
 };
 type TableDiff = {
   tableName: string;
@@ -4678,6 +4695,16 @@ type AppendEventArgs = AppendConcurrency & {
   headers?: Readonly<Record<string, string | number | boolean>>;
 };
 type AppendEventFn<TMap extends object = KumikoEventTypeMap> = <K extends keyof TMap>(args: TypedAppendEventArgs<TMap, K>) => Promise<void>;
+type ArchiveConcurrency =
+  | {
+    expectedVersion: number;
+    blindArchiveReason?: never;
+  }
+  | {
+    blindArchiveReason: string;
+    expectedVersion?: never;
+  }
+;
 type CamelToKebab<S extends string> = CamelToKebabImpl<S, "start", "">; // Compile-time mirror of `engine/qualified-name.ts:toKebab` for camelCase → kebab-case.
 type CamelToKebabImpl<S extends string, Prev extends "start" | "upper" | "post-letter", Acc extends string> = S extends `${infer C}${infer Rest}` ? CharKind<C> extends "upper" ? Prev extends "start" ? CamelToKebabImpl<Rest, "upper", `${Acc}${Lowercase<C>}`> : Prev extends "post-letter" ? CamelToKebabImpl<Rest, "upper", `${Acc}-${Lowercase<C>}`> : Rest extends `${infer Next}${string}` ? CharKind<Next> extends "lower" ? CamelToKebabImpl<Rest, "upper", `${Acc}-${Lowercase<C>}`> : CamelToKebabImpl<Rest, "upper", `${Acc}${Lowercase<C>}`> : `${Acc}${Lowercase<C>}` : CharKind<C> extends "l…;
 type CharKind<C extends string> = C extends Lowercase<C> ? (C extends Uppercase<C> ? "non-letter" : "lower") : "upper"; // Three-way classification used by `CamelToKebab`: - "lower" — a lowercase letter (a-z and Unicode lowercase) - "upper" — an uppercase letter (A-Z and Unicode uppercase) - "non-letter" — digit, dot, dash, etc.
@@ -4786,7 +4813,7 @@ type DispatchWriteRef = {
   queryAs: (user: SessionUser, qn: string, payload: unknown, inheritedOrigin?: WriteOrigin) => Promise<unknown>;
   createMemberReader: (tenantId: TenantId) => MemberReader;
 };
-const ESCAPE_HATCH_GRANTS: ["systemIdentity", "globalWrites", "unsafeRaw", "crossTenantReads"];
+const ESCAPE_HATCH_GRANTS: ["systemIdentity", "globalWrites", "unsafeRaw", "crossTenantReads", "streamArchive"];
 type EntityRef = {
   name: string;
   table: string;
@@ -5980,6 +6007,7 @@ type TenantDbNonWrites = {
   fetchOne<T = Record<string, unknown>>(table: SchemaTable | EntityTableMeta, where: WhereObject): Promise<T | undefined>;
   count(table: SchemaTable | EntityTableMeta, where?: WhereObject): Promise<number>;
   advisoryXactLock(namespace: number, key: string): Promise<void>; // Transaction-scoped advisory lock keyed on (namespace, this handle's tenantId + key); released at commit or rollback.
+  advisoryXactLockByKey(namespace: number, key: string): Promise<void>; // Like advisoryXactLock, but the key is used verbatim, not prefixed with this handle's tenantId.
   databaseNow(): Promise<Date>; // Postgres `now()`; inside a transaction this is the transaction start.
   aggregate(table: SchemaTable | EntityTableMeta, spec: AggregateSpec, where?: WhereObject): Promise<AggregateRow[]>;
   upsert<T = Record<string, unknown>>(table: WritableTable, values: Record<string, unknown>, options: TenantDbUpsertOptions): Promise<T | undefined>;

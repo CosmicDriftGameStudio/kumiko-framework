@@ -60,6 +60,8 @@ export const INVITATION_STATUSES = [
 export const tenantInvitationEntity = createEntity({
   name: "tenant-invitation",
   table: "read_tenant_invitations",
+  // Counted from creation: updatedAt stays empty until the first change, and a row with an empty anchor never expires.
+  retention: { keepFor: "1y", strategy: "hardDelete", reference: "createdAt" },
   fields: {
     // The invited email is normalized case-insensitively on insert.
     // It remains PII until acceptance; afterward, the user owns the email in users.

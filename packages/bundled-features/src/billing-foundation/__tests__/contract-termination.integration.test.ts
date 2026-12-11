@@ -4,7 +4,7 @@
 // captured by the in-memory email transport after the job cascade drained.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
@@ -157,8 +157,8 @@ afterAll(async () => {
 });
 
 async function resetStack(target: TestStack): Promise<void> {
-  await asRawClient(target.db).unsafe(
-    `TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`,
+  await withEsMaintenance(target.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`),
   );
   await resetTestTables(target.db, [userTable, templateResourcesTable]);
   await seedNotificationTemplates(target.db, target.registry);

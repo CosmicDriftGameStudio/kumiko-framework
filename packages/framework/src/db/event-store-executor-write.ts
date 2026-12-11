@@ -221,7 +221,7 @@ export function createWriteVerbs(
     currentVersion: number,
   ): Promise<{ readonly event: AppendedEvent } | { readonly failure: WriteFailure }> {
     try {
-      const previous = await encryptForStorage(previousPlain, user, {
+      const previous = await encryptForStorage(stripSensitive(previousPlain), user, {
         keyTenantId: streamTenantId,
       });
       const event = await runInSavepointIfSupported(runner, (sp) =>
@@ -449,10 +449,13 @@ export function createWriteVerbs(
     // loadWriteSnapshot(), which decrypts, so it must be re-encrypted before it is persisted.
     // Owner chain for the ownerless-then-assigned row: previous owner, then
     // the owner this event sets, then whenAbsent.
-    const changedPrevious = Object.fromEntries(
-      Object.keys(changesToPersist)
-        .filter((key) => key in previous)
-        .map((key) => [key, previous[key]]),
+    // Sensitive fields stay out: an old secret must not outlive an update inside the immutable event.
+    const changedPrevious = stripSensitive(
+      Object.fromEntries(
+        Object.keys(changesToPersist)
+          .filter((key) => key in previous)
+          .map((key) => [key, previous[key]]),
+      ),
     );
     const encryptedPrevious = await encryptForStorage(changedPrevious, user, {
       subjectSource: previous,

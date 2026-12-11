@@ -70,6 +70,7 @@ function deriveEntityTableMeta(entity: EntityDefinition, options: BuildEntityTab
 function deriveEntityTableMeta(entity: EntityDefinition, options?: BuildEntityTableMetaOptions): EntityTableMeta;
 function deriveEntityTableMeta(entity: EntityDefinition, options: BuildEntityTableMetaOptions & { source: "unmanaged"; }): EntityTableMeta & Writable; // Derive EntityTableMeta from an EntityDefinition (base columns + field DDL).
 function deriveEntityTableMeta(entity: EntityDefinition, options?: BuildEntityTableMetaOptions): EntityTableMeta;
+function enableEsMaintenance(tx: unknown): Promise<void>;
 function encodeCursor(id: string | number): string;
 function encodeKeysetCursor(sortValue: string | null, id: string): string;
 function entityEventName(entityName: string, verb: EntityLifecycleVerb): string;
@@ -200,6 +201,7 @@ function upsertOnConflict<TRow = AnyRow>(db: ExecutorManagedWriteCapability, tab
 function upsertOnConflict<TRow = AnyRow>(db: AnyDb, table: WritableTable, values: Record<string, unknown>, options: UpsertOnConflictOptions): Promise<TRow | undefined>;
 function upsertOnConflict<TRow = AnyRow>(db: ExecutorManagedWriteCapability, table: EntityTableMeta, values: Record<string, unknown>, options: UpsertOnConflictOptions): Promise<TRow | undefined>;
 function uuid(name: string): ColumnBuilder<string>;
+function withEsMaintenance<T>(db: AnyDb, fn: (runner: DbRunner) => Promise<T>): Promise<T>;
 function withSessionAdvisoryLock<T>(db: AnyDb, key: number, fn: () => Promise<T>): Promise<T>;
 function writeSnapshotJson(path: string, snapshot: Snapshot): void;
 ```

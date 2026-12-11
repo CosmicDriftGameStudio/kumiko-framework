@@ -5,21 +5,25 @@ import { clearTables } from "../db-cleanup.ts";
 describe("db-cleanup", () => {
   test("clearTables issues DELETE without WHERE per table via deleteMany", async () => {
     const sqlLog: string[] = [];
-    const mockDb = {
+    type MockDb = {
+      unsafe: (sql: string) => Promise<unknown[]>;
+      begin: <T>(fn: (tx: MockDb) => Promise<T>) => Promise<T>;
+    };
+    const mockDb: MockDb = {
       unsafe: async (sql: string) => {
         sqlLog.push(sql);
         return Object.assign([], { count: 0 });
       },
-      begin: async () => {
-        throw new Error("unused in this test");
-      },
+      // Event-store tables are wiped inside a transaction that switches the append-only trigger off.
+      begin: async (fn) => fn(mockDb),
     };
 
     await clearTables(mockDb, ["read_users", "kumiko_events"]);
 
-    expect(sqlLog).toHaveLength(2);
+    expect(sqlLog).toHaveLength(3);
     expect(sqlLog[0]).toBe('DELETE FROM "read_users"');
-    expect(sqlLog[1]).toBe('DELETE FROM "kumiko_events"');
+    expect(sqlLog[1]).toContain("kumiko.es_maintenance");
+    expect(sqlLog[2]).toBe('DELETE FROM "kumiko_events"');
   });
 
   test("clearTables accepts EntityTableMeta-shaped tables", async () => {

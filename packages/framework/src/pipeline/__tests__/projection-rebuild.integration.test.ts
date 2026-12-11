@@ -20,8 +20,9 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import type { DbConnection, DbTx } from "../../db/connection.ts";
-import { integer, table as pgTable, uuid } from "../../db/dialect.ts";
+import { integer, table as pgTable, text, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { fenceLiveTable, swapShadowIntoLive } from "../../db/queries/shadow-swap.ts";
 import { asRawClient, insertOne, selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -116,6 +117,46 @@ const doubleWriterProjection: ProjectionDefinition = {
   },
 };
 
+// Two source streams write the same column of the same row.
+const itemEntityB = createEntity({
+  name: "rebuild-item-b",
+  table: "read_rebuild_items_b",
+  fields: {
+    name: createTextField({ personal: false, reason: "test_fixture", required: true }),
+  },
+});
+const lastWriterTable = pgTable("read_rebuild_last_writer", {
+  id: uuid("id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  value: text("value").notNull(),
+});
+type LastWriterEvent = { rowId: string; value: string };
+async function setLastWriterValue(tx: unknown, event: LastWriterEvent, tenantId: string) {
+  await asRawClient(tx).unsafe(
+    `INSERT INTO "read_rebuild_last_writer" (id, tenant_id, value) VALUES ($1::uuid, $2::uuid, $3) ON CONFLICT (id) DO UPDATE SET value = $3`,
+    [event.rowId, tenantId, event.value],
+  );
+}
+const lastWriterProjection: ProjectionDefinition = {
+  name: "last-writer",
+  source: ["rebuild-item", "rebuild-item-b"],
+  table: lastWriterTable,
+  apply: {
+    "rebuild-item.created": defineApply<LastWriterEvent>(async (event, tx) => {
+      await setLastWriterValue(tx, event.payload, event.tenantId);
+    }),
+    "rebuild-item-b.created": defineApply<LastWriterEvent>(async (event, tx) => {
+      await setLastWriterValue(tx, event.payload, event.tenantId);
+    }),
+  },
+};
+const lastWriterFeature = defineFeature("rebuildmulti", (r) => {
+  r.entity(itemEntity);
+  r.entity(itemEntityB);
+  r.projection(lastWriterProjection);
+});
+const lastWriterRegistry = createRegistry([lastWriterFeature]);
+
 const feature = defineFeature("rebuildtest", (r) => {
   r.entity(itemEntity);
   r.projection(itemsPerGroupProjection);
@@ -144,6 +185,7 @@ beforeAll(async () => {
     rebuildItemsPerGroup: itemsPerGroupTable,
     rebuildDoubleWriter: doubleWriterTable,
     rebuildDoubleWriterSide: doubleWriterSideTable,
+    rebuildLastWriter: lastWriterTable,
   });
   tdb = createTenantDb({ db: testDb.db, tenantId: admin.tenantId });
 });
@@ -153,8 +195,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_rebuild_items, read_rebuild_items_per_group, read_rebuild_dw_primary, read_rebuild_dw_side, kumiko_projections, kumiko_archived_streams RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(
+      `TRUNCATE kumiko_events, read_rebuild_items, read_rebuild_items_per_group, read_rebuild_dw_primary, read_rebuild_dw_side, read_rebuild_last_writer, kumiko_projections, kumiko_archived_streams RESTART IDENTITY CASCADE`,
+    ),
   );
 });
 
@@ -1022,5 +1066,44 @@ describe("rebuildProjection — stale-registry column fence", () => {
     const result = await rebuildProjection(qualifiedProjectionName, { db: testDb.db, registry });
     expect(result.eventsProcessed).toBe(1);
     expect(await getCount(group)).toBe(1);
+  });
+});
+
+describe("rebuildProjection — column drift on a projection without an entity", () => {
+  test("two streams that committed against the order of their ids drift, and the cause names the ordering", async () => {
+    const rowId = "00000000-0000-4000-8000-000000000301";
+    const raw = asRawClient(testDb.db);
+    const insertEvent = async (aggregateType: string, aggregateId: string, value: string) => {
+      await raw.unsafe(
+        `INSERT INTO "kumiko_events"
+           (aggregate_id, aggregate_type, tenant_id, version, type, payload, metadata, created_by)
+         VALUES ($1::uuid, $2, $3::uuid, 0, $4, $5::jsonb, '{}'::jsonb, 'test')`,
+        [
+          aggregateId,
+          aggregateType,
+          admin.tenantId,
+          `${aggregateType}.created`,
+          JSON.stringify({ rowId, value }),
+        ],
+      );
+    };
+    // Event ids: A (lower) then B (higher), so the replay ends on B's value.
+    await insertEvent("rebuild-item", "00000000-0000-4000-8000-0000000003a1", "from-a");
+    await insertEvent("rebuild-item-b", "00000000-0000-4000-8000-0000000003b1", "from-b");
+    // Live, B committed first and A last, so the live row ended on A's value.
+    await raw.unsafe(
+      `INSERT INTO "read_rebuild_last_writer" (id, tenant_id, value) VALUES ($1::uuid, $2::uuid, 'from-a')`,
+      [rowId, admin.tenantId],
+    );
+
+    const result = await rebuildProjection("rebuildmulti:projection:last-writer", {
+      db: testDb.db,
+      registry: lastWriterRegistry,
+    });
+
+    expect(result.columnDriftCount).toBe(1);
+    expect(result.columnDriftNote).toContain("several source streams");
+    const [row] = await selectMany<{ value: string }>(testDb.db, lastWriterTable, { id: rowId });
+    expect(row?.value).toBe("from-b");
   });
 });

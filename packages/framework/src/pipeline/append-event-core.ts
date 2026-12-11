@@ -155,7 +155,7 @@ export async function appendDomainEventCore(
     },
   });
 
-  // Re-check after the insert: an archive committing after this probe still slips through, as the append path takes no lock shared with archiveStream.
+  // An archive committing after this probe still hides the event: archiving takes no per-stream lock by design.
   if (await isStreamArchived(deps.db, deps.tenantId, args.aggregateId)) {
     throw new ArchivedStreamError(deps.tenantId, args.aggregateId);
   }

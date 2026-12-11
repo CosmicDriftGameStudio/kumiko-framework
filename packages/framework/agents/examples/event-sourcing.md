@@ -14,16 +14,16 @@ blocks Kumiko provides.
 
 ## What the sample shows
 
-| API                                                                | Purpose                                                                                                             |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `r.defineEvent(name, schema, { version, migrations })`             | Event schema with version number + upcaster chain                                                                   |
-| `ctx.events.append({ aggregateId, aggregateType, type, payload })` | Domain event on aggregate stream                                                                                    |
-| `r.projection(...)`                                                | Single-stream read model, inline in the write TX                                                                    |
-| `insertProjectedEntityRow` / `patchProjectedEntityRow`             | Typed row writes into an entity table from a domain event (cross-stream rows: rowIdOf via r.extendEntityProjection) |
-| `r.multiStreamProjection(...)`                                     | Cross-aggregate read model, async via dispatcher                                                                    |
-| `ctx.events.load(id, { asOf })`                                    | Live aggregation with point-in-time                                                                                 |
-| `ctx.events.archive(id, { aggregateType })`                        | Archive a stream (Marten `ArchiveStream`)                                                                           |
-| `ctx.dispatch.queryProjection(name)`                               | Tenant-scoped read-model query                                                                                      |
+| API                                                                                | Purpose                                                                                                             |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `r.defineEvent(name, schema, { version, migrations })`                             | Event schema with version number + upcaster chain                                                                   |
+| `ctx.events.append({ aggregateId, aggregateType, type, payload })`                 | Domain event on aggregate stream                                                                                    |
+| `r.projection(...)`                                                                | Single-stream read model, inline in the write TX                                                                    |
+| `insertProjectedEntityRow` / `patchProjectedEntityRow`                             | Typed row writes into an entity table from a domain event (cross-stream rows: rowIdOf via r.extendEntityProjection) |
+| `r.multiStreamProjection(...)`                                                     | Cross-aggregate read model, async via dispatcher                                                                    |
+| `ctx.events.load(id, { asOf })`                                                    | Live aggregation with point-in-time                                                                                 |
+| `ctx.events.archive(id, { aggregateType, expectedVersion \| blindArchiveReason })` | Archive a stream (Marten `ArchiveStream`); handler needs `escapeHatch` grant `streamArchive`                        |
+| `ctx.dispatch.queryProjection(name)`                                               | Tenant-scoped read-model query                                                                                      |
 
 ## Domain
 
@@ -1252,8 +1252,15 @@ import { z } from "zod";
 export const invoiceArchiveWrite = defineWriteHandler({
   name: "invoice:archive",
   schema: z.object({ id: z.uuid() }),
+  escapeHatch: {
+    reason: "Archiving an invoice stream hides it from every reader; only this handler may do it",
+    grants: ["streamArchive"],
+  },
   handler: async (event, ctx) => {
-    await ctx.events.archive(event.payload.id, { aggregateType: "showcase-invoice" });
+    await ctx.events.archive(event.payload.id, {
+      aggregateType: "showcase-invoice",
+      blindArchiveReason: "an archived invoice is final, whatever was appended meanwhile",
+    });
     return { isSuccess: true as const, data: { id: event.payload.id } };
   },
   access: { roles: ["Admin"] },

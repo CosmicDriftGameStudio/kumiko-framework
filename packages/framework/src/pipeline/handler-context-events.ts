@@ -1,10 +1,13 @@
-import type {
-  AggregateStreamHandle,
-  AppendEventArgs,
-  FetchForWritingArgs,
+import {
+  type AggregateStreamHandle,
+  type AppendEventArgs,
+  type EscapeHatchDeclaration,
+  escapeHatchFor,
+  type FetchForWritingArgs,
 } from "@cosmicdrift/kumiko-types/handlers";
 import type { DbRunner, DbTx } from "../db/connection.ts";
 import { runInSavepoint } from "../db/query.ts";
+import { reasonProblem } from "../engine/escape-hatch-reason.ts";
 import type {
   HandlerContext,
   HandlerEvents,
@@ -12,8 +15,7 @@ import type {
   SessionUser,
   TenantId,
 } from "../engine/types/index.ts";
-
-import { InternalError, VersionConflictError } from "../errors/index.ts";
+import { AccessDeniedError, InternalError, VersionConflictError } from "../errors/index.ts";
 import { memberResolutionReadOnlyDenied } from "../errors/member-resolution.ts";
 
 import {
@@ -314,6 +316,34 @@ function buildLoadAggregateWithSnapshot(scope: HandlerContextScope) {
   };
 }
 
+// Archiving hides a stream from every reader and restoring drops the archive row, so a handler
+// needs the streamArchive grant; each use lands in the escape-hatch audit, not in the stream itself.
+function requireStreamArchiveGrant(
+  scope: HandlerContextScope,
+  verb: "archive" | "restore",
+  aggregateId: string,
+): EscapeHatchDeclaration {
+  const hatch = escapeHatchFor(scope.handlerEscapeHatch, "streamArchive");
+  if (hatch === undefined) {
+    throw new AccessDeniedError({
+      message:
+        `ctx.events.${verb}("${aggregateId}"): rejected — declare ` +
+        '`escapeHatch: { reason: "...", grants: ["streamArchive"] }` on the handler to allow archiving and restoring streams.',
+    });
+  }
+  return hatch;
+}
+
+function requireBlindArchiveReason(aggregateId: string, reason: string | undefined): void {
+  const problem =
+    reason === undefined ? "state expectedVersion or blindArchiveReason" : reasonProblem(reason);
+  if (problem !== undefined) {
+    throw new InternalError({
+      message: `ctx.events.archive("${aggregateId}") blindArchiveReason: ${problem} — pass expectedVersion (ctx.events.streamVersion read before the decision) or a blindArchiveReason when archiving is valid whatever was appended meanwhile.`,
+    });
+  }
+}
+
 // tryAppend keeps its inferred result: it can also report an idempotent-append conflict, which the
 // public TryAppendEventResult (VersionConflict only) does not model yet; the engine-bridge cast
 // in buildHandlerContext is where that gap is tolerated, as before the namespace split.
@@ -338,11 +368,21 @@ export function buildEventStoreFacet(scope: HandlerContextScope): {
     fetchForWriting: buildFetchForWriting(scope),
     load: buildLoadAggregate(scope),
     loadByTypes: buildLoadByTypes(scope),
-    archive: async (
-      aggregateId: string,
-      archiveArgs: { readonly aggregateType: string; readonly reason?: string },
-    ): Promise<void> => {
+    archive: async (aggregateId, archiveArgs): Promise<void> => {
       const dbSource = requireDbSource(ctx, tx, `ctx.events.archive("${aggregateId}")`);
+      const hatch = requireStreamArchiveGrant(scope, "archive", aggregateId);
+      const currentVersion = await getStreamVersion(dbSource, aggregateId, user.tenantId);
+      if (archiveArgs.expectedVersion !== undefined) {
+        if (archiveArgs.expectedVersion !== currentVersion) {
+          throw new VersionConflictError({
+            entityId: aggregateId,
+            expectedVersion: archiveArgs.expectedVersion,
+            currentVersion,
+          });
+        }
+      } else {
+        requireBlindArchiveReason(aggregateId, archiveArgs.blindArchiveReason);
+      }
       await archiveStreamHelper(dbSource, {
         tenantId: user.tenantId,
         aggregateId,
@@ -350,10 +390,19 @@ export function buildEventStoreFacet(scope: HandlerContextScope): {
         archivedBy: user.id,
         reason: archiveArgs.reason,
       });
+      scope.reportEscapeHatch("stream-archive", hatch.reason, {
+        id: aggregateId,
+        tenantId: user.tenantId,
+      });
     },
     restore: async (aggregateId: string): Promise<void> => {
       const dbSource = requireDbSource(ctx, tx, `ctx.events.restore("${aggregateId}")`);
+      const hatch = requireStreamArchiveGrant(scope, "restore", aggregateId);
       await restoreStreamHelper(dbSource, user.tenantId, aggregateId);
+      scope.reportEscapeHatch("stream-restore", hatch.reason, {
+        id: aggregateId,
+        tenantId: user.tenantId,
+      });
     },
     isArchived: async (aggregateId: string): Promise<boolean> => {
       const dbSource = requireDbSource(ctx, tx, `ctx.events.isArchived("${aggregateId}")`);

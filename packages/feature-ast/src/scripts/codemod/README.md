@@ -80,7 +80,8 @@ that may already be the options object and a `r.config` key that is no identifie
 `escapeHatch: { reason }` on write and query handlers, hooks and jobs gets the `grants` it needs,
 in the order of `ESCAPE_HATCH_GRANTS`. The grants come from the definition literal and, when
 `handler` or `run` names a function of the same file, from that function's body: `unsafeRaw(` gives
-`unsafeRaw`, `.global(` `globalWrites`, `crossTenantReads` `crossTenantReads`, and `queryAs(`,
+`unsafeRaw`, `.global(` `globalWrites`, `crossTenantReads` `crossTenantReads`, `events.archive(` or
+`events.restore(` `streamArchive`, and `queryAs(`,
 `writeAs(`, `createSystemUser(`, `unsafeAllTenants` or `runAs` together with `SystemAdmin` give
 `systemIdentity`. `escapeHatch` in `r.applyExtension` / `r.useExtension` options is not touched.
 

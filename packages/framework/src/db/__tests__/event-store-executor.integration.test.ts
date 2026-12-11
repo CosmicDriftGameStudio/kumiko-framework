@@ -13,15 +13,14 @@ import {
 } from "../../crypto/index.ts";
 import { asRawClient } from "../../db/query.ts";
 import { createBooleanField, createEntity, createTextField } from "../../engine/index.ts";
-
 import { FrameworkReasons } from "../../errors/index.ts";
 import { loadEventsAfterVersion } from "../../event-store/event-store.ts";
-
 import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
 import { applyEntityEvent } from "../apply-entity-event.ts";
 import { resetEntityFieldEncryptionCacheForTests } from "../entity-field-encryption.ts";
 import { createEventStoreExecutor, WritePurposes } from "../event-store-executor.ts";
 import { buildExecutorContext } from "../event-store-executor-context.ts";
+import { withEsMaintenance } from "../queries/es-maintenance.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb, type TenantDb, withExecutorManagedWrites } from "../tenant-db.ts";
 
@@ -57,8 +56,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(
-    `TRUNCATE kumiko_events, read_es_exec_users RESTART IDENTITY CASCADE`,
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_exec_users RESTART IDENTITY CASCADE`),
   );
 });
 
@@ -177,8 +176,10 @@ describe("event-store-executor — sensitive fields", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_sensitive RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_exec_sensitive RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -227,7 +228,7 @@ describe("event-store-executor — sensitive fields", () => {
     expect(result.data.event.payload["apiToken"]).toBeUndefined();
   });
 
-  test("update event carries ciphertext in changes and in previous for the changed keys", async () => {
+  test("update event carries ciphertext in changes; previous holds changed plain keys but no sensitive one", async () => {
     const created = await crud.create(
       { email: "u@test.de", passwordHash: "old-hash", apiToken: "old-tok" },
       adminUser,
@@ -255,10 +256,9 @@ describe("event-store-executor — sensitive fields", () => {
     expect(event.payload.changes.email).toBe("u2@test.de");
     expect(event.payload.changes.passwordHash).toBeDefined();
     expect(event.payload.changes.passwordHash).not.toBe("new-hash");
-    // Previous: the old values of the changed keys only — email plaintext, passwordHash ciphertext.
+    // Previous: the old value of the changed plain key only; the replaced secret does not survive.
     expect(event.payload.previous.email).toBe("u@test.de");
-    expect(event.payload.previous.passwordHash).toBeDefined();
-    expect(event.payload.previous.passwordHash).not.toBe("old-hash");
+    expect(event.payload.previous).not.toHaveProperty("passwordHash");
     expect(event.payload.previous).not.toHaveProperty("apiToken");
 
     // Caller-facing event echo stays stripped.
@@ -338,7 +338,7 @@ describe("event-store-executor — sensitive fields", () => {
     expect(event.payload.previous).toMatchObject({ id: created.data.id });
   });
 
-  test("restore event carries ciphertext in previous", async () => {
+  test("restore event keeps the row in previous but drops sensitive fields", async () => {
     const created = await crud.create(
       { email: "r@test.de", passwordHash: "pw", apiToken: "tk" },
       adminUser,
@@ -355,10 +355,8 @@ describe("event-store-executor — sensitive fields", () => {
     const event = await lastEvent<SensitivePrevious>();
     expect(event.type).toBe("esExecSensitive.restored");
     expect(event.payload.previous.email).toBe("r@test.de");
-    expect(event.payload.previous.passwordHash).toBeDefined();
-    expect(event.payload.previous.passwordHash).not.toBe("pw");
-    expect(event.payload.previous.apiToken).toBeDefined();
-    expect(event.payload.previous.apiToken).not.toBe("tk");
+    expect(event.payload.previous).not.toHaveProperty("passwordHash");
+    expect(event.payload.previous).not.toHaveProperty("apiToken");
   });
 });
 
@@ -493,8 +491,10 @@ describe("event-store-executor — encrypted fields", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_encrypted, read_es_exec_enc_soft RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_exec_encrypted, read_es_exec_enc_soft RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 
@@ -753,8 +753,8 @@ describe("event-store-executor — pii subject encryption", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_pii RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_exec_pii RESTART IDENTITY CASCADE`),
     );
   });
 
@@ -911,8 +911,10 @@ describe("event-store-executor — restore re-encrypts pii in previous", () => {
   });
 
   beforeEach(async () => {
-    await asRawClient(testDb.db).unsafe(
-      `TRUNCATE kumiko_events, read_es_exec_pii_soft RESTART IDENTITY CASCADE`,
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(
+        `TRUNCATE kumiko_events, read_es_exec_pii_soft RESTART IDENTITY CASCADE`,
+      ),
     );
   });
 

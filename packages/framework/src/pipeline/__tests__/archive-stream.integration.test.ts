@@ -12,6 +12,7 @@ import {
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
+import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -64,11 +65,24 @@ const archFeature = defineFeature("archtest", (r) => {
 
   r.writeHandler({
     name: "item:archive",
-    schema: z.object({ id: z.uuid(), reason: z.string().optional() }),
+    schema: z.object({
+      id: z.uuid(),
+      reason: z.string().optional(),
+      expectedVersion: z.number().int().optional(),
+      blindArchiveReason: z.string().optional(),
+    }),
+    escapeHatch: {
+      reason: "test fixture archives and restores streams",
+      grants: ["streamArchive"],
+    },
     handler: async (event, ctx) => {
+      const { expectedVersion, blindArchiveReason } = event.payload;
       await ctx.events.archive(event.payload.id, {
         aggregateType: "arch-item",
         reason: event.payload.reason,
+        ...(expectedVersion !== undefined
+          ? { expectedVersion }
+          : { blindArchiveReason: blindArchiveReason ?? "test fixture archives blind" }),
       });
       return { isSuccess: true as const, data: { id: event.payload.id } };
     },
@@ -77,6 +91,33 @@ const archFeature = defineFeature("archtest", (r) => {
 
   r.writeHandler({
     name: "item:restore",
+    schema: z.object({ id: z.uuid() }),
+    escapeHatch: {
+      reason: "test fixture archives and restores streams",
+      grants: ["streamArchive"],
+    },
+    handler: async (event, ctx) => {
+      await ctx.events.restore(event.payload.id);
+      return { isSuccess: true as const, data: { id: event.payload.id } };
+    },
+    access: { roles: ["Admin"] },
+  });
+
+  r.writeHandler({
+    name: "item:archive-ungranted",
+    schema: z.object({ id: z.uuid() }),
+    handler: async (event, ctx) => {
+      await ctx.events.archive(event.payload.id, {
+        aggregateType: "arch-item",
+        blindArchiveReason: "test fixture without the grant",
+      });
+      return { isSuccess: true as const, data: { id: event.payload.id } };
+    },
+    access: { roles: ["Admin"] },
+  });
+
+  r.writeHandler({
+    name: "item:restore-ungranted",
     schema: z.object({ id: z.uuid() }),
     handler: async (event, ctx) => {
       await ctx.events.restore(event.payload.id);
@@ -121,11 +162,22 @@ const archFeature = defineFeature("archtest", (r) => {
   });
 });
 
+type ErrorBody = { error: { code: string; details: Record<string, unknown> } };
+
 let stack: TestStack;
 const admin = TestUsers.admin;
+const auditEvents: EscapeHatchUseEvent[] = [];
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [archFeature], systemHooks: [] });
+  stack = await setupTestStack({
+    features: [archFeature],
+    systemHooks: [],
+    extraContext: {
+      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+        auditEvents.push(event);
+      },
+    },
+  });
   await unsafeCreateEntityTable(stack.db, itemEntity, "arch-item");
 });
 
@@ -134,6 +186,7 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
+  auditEvents.length = 0;
   await resetEventStore(stack, ["read_arch_items"]);
 });
 
@@ -293,6 +346,95 @@ describe("archiveStream — Marten ArchiveStream equivalent", () => {
       await stack.http.writeOk("archtest:write:item:update", { id, label: "v2" }, admin);
       const raw = await loadAggregateRaw(stack.db, id, admin.tenantId);
       expect(raw.map((e) => e.type)).toEqual(["arch-item.created", "arch-item.updated"]);
+    });
+  });
+
+  describe("archiving states its expectation, needs the grant and leaves a trace", () => {
+    async function createItem(label: string): Promise<string> {
+      const { id } = await stack.http.writeOk<{ id: string }>(
+        "archtest:write:item:create",
+        { label },
+        admin,
+      );
+      return id;
+    }
+
+    test("a pinned archive fails with version_conflict after a parallel append", async () => {
+      const id = await createItem("pinned");
+      await stack.http.writeOk("archtest:write:item:relabel", { id, label: "moved-on" }, admin);
+
+      const res = await stack.http.write(
+        "archtest:write:item:archive",
+        { id, expectedVersion: 1 },
+        admin,
+      );
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as ErrorBody;
+      expect(body.error.code).toBe("version_conflict");
+      expect(body.error.details).toMatchObject({ expectedVersion: 1, currentVersion: 2 });
+      expect(await isStreamArchived(stack.db, admin.tenantId, id)).toBe(false);
+    });
+
+    test("a pinned archive at the current version archives", async () => {
+      const id = await createItem("current");
+      await stack.http.writeOk("archtest:write:item:archive", { id, expectedVersion: 1 }, admin);
+      expect(await isStreamArchived(stack.db, admin.tenantId, id)).toBe(true);
+    });
+
+    test("a blind archive without a usable reason is rejected", async () => {
+      const id = await createItem("blind");
+      for (const blindArchiveReason of ["", "todo"]) {
+        const res = await stack.http.write(
+          "archtest:write:item:archive",
+          { id, blindArchiveReason },
+          admin,
+        );
+        expect(res.status).toBe(500);
+      }
+      expect(await isStreamArchived(stack.db, admin.tenantId, id)).toBe(false);
+    });
+
+    test("a blind archive with a reason archives as before", async () => {
+      const id = await createItem("blind-ok");
+      await stack.http.writeOk(
+        "archtest:write:item:archive",
+        { id, blindArchiveReason: "stream is retired whatever was appended meanwhile" },
+        admin,
+      );
+      expect(await isStreamArchived(stack.db, admin.tenantId, id)).toBe(true);
+    });
+
+    test("archive and restore without the streamArchive grant are denied", async () => {
+      const id = await createItem("ungranted");
+      const archiveRes = await stack.http.write(
+        "archtest:write:item:archive-ungranted",
+        { id },
+        admin,
+      );
+      expect(((await archiveRes.json()) as ErrorBody).error.code).toBe("access_denied");
+      expect(await isStreamArchived(stack.db, admin.tenantId, id)).toBe(false);
+
+      await stack.http.writeOk("archtest:write:item:archive", { id }, admin);
+      const restoreRes = await stack.http.write(
+        "archtest:write:item:restore-ungranted",
+        { id },
+        admin,
+      );
+      expect(((await restoreRes.json()) as ErrorBody).error.code).toBe("access_denied");
+      expect(await isStreamArchived(stack.db, admin.tenantId, id)).toBe(true);
+    });
+
+    test("archive and restore with the grant report to the escape-hatch audit", async () => {
+      const id = await createItem("audited");
+      await stack.http.writeOk("archtest:write:item:archive", { id }, admin);
+      await stack.http.writeOk("archtest:write:item:restore", { id }, admin);
+
+      expect(auditEvents.map((e) => e.kind)).toEqual(["stream-archive", "stream-restore"]);
+      expect(auditEvents[0]).toMatchObject({
+        handler: "archtest:write:item:archive",
+        tenantId: admin.tenantId,
+        target: { id, tenantId: admin.tenantId },
+      });
     });
   });
 });

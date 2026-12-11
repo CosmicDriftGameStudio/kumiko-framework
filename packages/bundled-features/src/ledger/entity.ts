@@ -70,6 +70,7 @@ export const transactionEntity = createEntity({
     // Journal narration ("Miete Januar", "Storno: …") is accounting data, not
     // user-generated PII → `personal: false` silences the user-content heuristic.
     description: createTextField({
+      description: "Do not enter personal data.",
       required: true,
       maxLength: 200,
       personal: false,
@@ -180,6 +181,7 @@ export const scheduleEntity = createEntity({
     "One recurring booking template: book a positive minor-unit amount from a debit account to a credit account each interval between a start date and an optional open end; it holds no bookings itself, periods become real entries only when confirmed.",
   fields: {
     description: createTextField({
+      description: "Do not enter personal data.",
       required: true,
       maxLength: 200,
       personal: false,

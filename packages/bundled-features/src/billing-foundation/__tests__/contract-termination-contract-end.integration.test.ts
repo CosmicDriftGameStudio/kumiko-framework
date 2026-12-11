@@ -3,7 +3,7 @@
 // real HTTP like contract-termination.integration.test.ts.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
@@ -156,8 +156,8 @@ afterAll(async () => {
 beforeEach(async () => {
   await stack.drainJobs();
   emailTransport.sent.length = 0;
-  await asRawClient(stack.db).unsafe(
-    `TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`,
+  await withEsMaintenance(stack.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_subscriptions, read_payments CASCADE`),
   );
   await resetTestTables(stack.db, [userTable, templateResourcesTable]);
   await seedNotificationTemplates(stack.db, stack.registry);

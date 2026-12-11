@@ -1,4 +1,5 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
+
 import type { KumikoEventTypeMap } from "./event-type-map.ts";
 import type { HandlerLifecycle } from "./handler-context-services.ts";
 import type {
@@ -7,6 +8,7 @@ import type {
   ContractWrite,
   ContractWriteAs,
 } from "./handler-contract.ts";
+import type { ArchiveConcurrency } from "./handler-event-types.ts";
 import type {
   ActiveMembershipResult,
   AggregateStreamHandle,
@@ -98,7 +100,7 @@ export type HandlerEvents<TMap extends object = KumikoEventTypeMap> = {
   // "closed" stay in the domain events, not the archive flag.
   readonly archive: (
     aggregateId: string,
-    args: { readonly aggregateType: string; readonly reason?: string },
+    args: { readonly aggregateType: string; readonly reason?: string } & ArchiveConcurrency,
   ) => Promise<void>;
   readonly restore: (aggregateId: string) => Promise<void>;
   readonly isArchived: (aggregateId: string) => Promise<boolean>;

@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": { "noCheck": true },
+  "files": [
+    "./src/native/index.ts",
+    "./src/native-ios/index.ts",
+    "./src/native-android/index.ts"
+  ],
+  "include": [],
+  "exclude": []
+}

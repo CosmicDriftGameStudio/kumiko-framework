@@ -153,7 +153,7 @@ describe("connectors pending-request shows where a request came from", () => {
 
   test("a public address carries no local-address note", async () => {
     const body = await pendingFrom("203.0.113.7");
-    expect(body.requestIp).toBe("203.0.113.7");
+    expect(body.requestIp).toBe("203.0.113.0/24");
     expect(body.requestIpLocal).toBeUndefined();
   });
 });

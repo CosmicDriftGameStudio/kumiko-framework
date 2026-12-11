@@ -109,6 +109,9 @@ stays as it was and `project status <name>` shows `failed` with the error. Three
 - `bun kumiko project status <name>` shows `idle` and a fresh `last rebuild`.
 - The run logs `columnDriftCount` rows (live rows whose columns differ from the replayed shadow)
   as a warning. It does not block the swap; replay wins. Look at the sample if it is unexpected.
+  The check runs for every projection whose table has an `id` column; otherwise the result's
+  `columnDriftNote` says it was skipped. With several source streams the note also names the event-id
+  versus commit order as a possible cause.
 - On the migration path a recreate migration (`DROP` + `CREATE` of a managed table) commits
   before this rebuild, so the table is empty until the rebuild swaps in its shadow. The swap
   itself is atomic; the emptiness window is the time between the migration and the swap. Boot

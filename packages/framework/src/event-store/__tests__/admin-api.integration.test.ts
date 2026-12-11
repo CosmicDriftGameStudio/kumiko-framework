@@ -12,6 +12,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createTestDb, type TestDb } from "@cosmicdrift/kumiko-testing/stack";
 import type { DbConnection } from "../../db/connection.ts";
+import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { generateId as uuid } from "../../utils/index.ts";
 import { appendRaw, appendRawBatch } from "../admin-api.ts";
@@ -66,7 +67,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await asRawClient(testDb.db).unsafe(`TRUNCATE kumiko_events RESTART IDENTITY`);
+  await withEsMaintenance(testDb.db, (tx) =>
+    asRawClient(tx).unsafe(`TRUNCATE kumiko_events RESTART IDENTITY`),
+  );
 });
 
 function makeEvent(partial: Partial<RawEventToAppend> = {}): RawEventToAppend {
