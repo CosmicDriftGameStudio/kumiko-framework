@@ -6,6 +6,7 @@
 # every subpath under Node and Bun. Subpaths listed in `kumiko.bunOnlyExports`
 # are the only ones allowed to fail under Node; `kumiko.optionalPeerExports` must
 # fail on both runtimes with "<peer> is not installed." because the peer is not installed.
+# `kumiko.metroOnlyExports` load in a React Native app only; a second consumer bundles them with Metro.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,8 +33,7 @@ for pkg_json in packages/*/package.json; do
   echo "== pack $name" >&2
 
   # publishConfig.exports is a hand-kept copy; a subpath only added to `exports` would pass workspace and CI yet be missing for consumers.
-  # `kumiko.workspaceOnlyExports` names the subpaths that are deliberately not published.
-  jq -e '((.exports | keys) - (.kumiko.workspaceOnlyExports // [])) == (.publishConfig.exports | keys)' "$pkg_json" >/dev/null \
+  jq -e '(.exports | keys) == (.publishConfig.exports | keys)' "$pkg_json" >/dev/null \
     || fail "$name: exports and publishConfig.exports declare different subpaths"
 
   tarball="$(bash scripts/pack-with-publish-config.sh "$pkg_dir")"
@@ -189,7 +189,7 @@ fi
       specifier="${names[$i]}"
       [ "$key" = "." ] || specifier="$specifier/${key#./}"
       echo "export * as m${i}_$(tr -c 'a-zA-Z0-9\n' '_' <<<"$key") from \"$specifier\";"
-    done < <(jq -r '.exports | to_entries[] | select((.value | type) == "object" and ((.value.types // "") | endswith(".d.ts"))) | .key' "$consumer/node_modules/${names[$i]}/package.json")
+    done < <(jq -r '(.kumiko.metroOnlyExports // []) as $metroOnly | .exports | to_entries[] | select((.key | IN($metroOnly[]) | not) and (.value | type) == "object" and ((.value.types // "") | endswith(".d.ts"))) | .key' "$consumer/node_modules/${names[$i]}/package.json")
   done
 } >"$consumer/typecheck-entry.ts"
 echo "== consumer typecheck ($(wc -l <"$consumer/typecheck-entry.ts" | tr -d ' ') entry points)" >&2
@@ -244,7 +244,8 @@ const bunOnly = new Set(manifest.kumiko?.bunOnlyExports ?? []);
 const optionalPeers = manifest.kumiko?.optionalPeerExports ?? {};
 const isBun = typeof Bun !== "undefined";
 const isJsTarget = (target) => typeof target === "object" && String(target.default).endsWith(".js");
-const keys = Object.keys(manifest.exports).filter((key) => isJsTarget(manifest.exports[key]));
+const metroOnly = new Set(manifest.kumiko?.metroOnlyExports ?? []);
+const keys = Object.keys(manifest.exports).filter((key) => isJsTarget(manifest.exports[key]) && !metroOnly.has(key));
 const failed = [];
 let loaded = 0;
 let bunOnlyFailedAsExpected = 0;
@@ -284,6 +285,39 @@ for name in "${names[@]}"; do
   bun_result="$(report bun "$name")"
   echo "OK $name: node $(jq -r '"\(.loaded)/\(.total)"' <<<"$node_result") (bun-only $(jq -r .bunOnly <<<"$node_result"), optional-peer $(jq -r .optionalPeer <<<"$node_result")), bun $(jq -r '"\(.loaded)/\(.total)"' <<<"$bun_result") (optional-peer $(jq -r .optionalPeer <<<"$bun_result"))" >&2
 done
+
+# The React Native layer in the shape an app consumes it: its peers installed, no workspace in sight, bundled by Metro
+# for both platforms and typechecked against React Native's own types.
+metro_consumer="$scratch/metro-consumer"
+mkdir -p "$metro_consumer"
+jq --argjson deps "$deps" '
+  .devDependencies as $dev
+  | $dev["react-native"] as $rn
+  | [.peerDependenciesMeta | to_entries[] | select(.value.optional == true) | .key] as $native
+  | {private: true,
+     dependencies: (($native + ["@types/react"] | map({key: ., value: $dev[.]}) | from_entries)
+       + {"@babel/plugin-transform-export-namespace-from": "^7.27.1", "@react-native/babel-preset": $rn, "@react-native/metro-config": $rn} + $deps),
+     overrides: $deps}' packages/renderer/package.json >"$metro_consumer/package.json"
+(cd "$metro_consumer" && bun install --ignore-scripts --omit peer >&2)
+cat >"$metro_consumer/babel.config.js" <<'JS'
+module.exports = { presets: ["module:@react-native/babel-preset"], plugins: ["@babel/plugin-transform-export-namespace-from", "react-native-worklets/plugin"] };
+JS
+cat >"$metro_consumer/metro.config.js" <<'JS'
+module.exports = require("@react-native/metro-config").getDefaultConfig(__dirname);
+JS
+for platform in ios android; do
+  entry="$metro_consumer/entry-$platform.tsx"
+  printf 'import * as native from "@cosmicdrift/kumiko-renderer/native";\nimport * as binding from "@cosmicdrift/kumiko-renderer/native-%s";\nconsole.log(native, binding);\n' "$platform" >"$entry"
+  bundle_log="$scratch/metro-$platform.log"
+  if ! (cd "$metro_consumer" && node_modules/.bin/metro build "entry-$platform.tsx" --platform "$platform" --config metro.config.js --out "$scratch/bundle-$platform.js") >"$bundle_log" 2>&1; then
+    grep -vE "^ +at " "$bundle_log" | head -n 25 >&2
+    problems+=("metro consumer: the React Native layer does not bundle for $platform")
+  fi
+done
+if [[ -x "$tsc_bin" ]]; then
+  metro_types="$(cd "$metro_consumer" && "$tsc_bin" --noEmit --strict --skipLibCheck --module ESNext --moduleResolution bundler --jsx react-jsx --target ES2023 --lib ES2023,DOM --types react-native entry-ios.tsx entry-android.tsx 2>&1)" \
+    || { sed -n "1,20p" <<<"$metro_types" >&2; problems+=("metro consumer: the React Native layer does not typecheck"); }
+fi
 
 if [ "${#problems[@]}" -gt 0 ]; then
   printf 'x %s\n' "${problems[@]}" >&2
