@@ -77,6 +77,9 @@ test("a long record title that arrives after the page is up is set smaller", () 
     title: "Zahlungsdienst seit heute früh langsam",
     headerLargeTitleStyle: { fontSize: 20 },
   });
+
+  bridge?.setTitle?.("3 ausgewählt");
+  expect(calls.at(-1)?.headerLargeTitleStyle).toEqual({});
 });
 
 describe("the collapsing title in the bar", () => {

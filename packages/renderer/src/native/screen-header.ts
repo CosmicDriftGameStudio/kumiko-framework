@@ -44,8 +44,10 @@ export function largeTitleOptions(title = ""): NativeStackNavigationOptions {
   return {
     headerLargeTitleEnabled: true,
     headerStyle: {},
-    ...(title.length > LONG_TITLE_LENGTH && {
-      headerLargeTitleStyle: { fontSize: longTitleSize(title.length), fontWeight: "bold" },
-    }),
+    // Always present: the navigator merges options, so a short title has to undo the size of a long one.
+    headerLargeTitleStyle:
+      title.length > LONG_TITLE_LENGTH
+        ? { fontSize: longTitleSize(title.length), fontWeight: "bold" }
+        : {},
   };
 }

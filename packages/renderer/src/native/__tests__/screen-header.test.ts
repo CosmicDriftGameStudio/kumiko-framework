@@ -22,6 +22,6 @@ describe("page look and large title", () => {
       fontSize: 20,
       fontWeight: "bold",
     });
-    expect(largeTitleOptions("Offene Vorfälle")).not.toHaveProperty("headerLargeTitleStyle");
+    expect(largeTitleOptions("Offene Vorfälle").headerLargeTitleStyle).toEqual({});
   });
 });
