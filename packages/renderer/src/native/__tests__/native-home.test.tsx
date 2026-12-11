@@ -200,6 +200,39 @@ describe("HomeList start page", () => {
     screen.getByTestId("nav-ops:nav:tickets");
   });
 
+  test("in the app's own look the account row moves below the menu", async () => {
+    const { COLORS } = await import("../palette.ts");
+    const { NativeThemeProvider } = await import("../theme.tsx");
+    const { AccountContext } = await import("../account-context.ts");
+    const signedIn = (page: ReactElement) => (
+      <AccountContext
+        value={{
+          user: { id: "u1", roles: [], displayName: "Ada" },
+          workspaceChoice: undefined,
+          entries: [],
+          onSignOut: () => {},
+        }}
+      >
+        {page}
+      </AccountContext>
+    );
+    const rowOrder = () =>
+      [
+        ...document.querySelectorAll(
+          "[data-testid='account-row'], [data-testid='nav-ops:nav:tickets']",
+        ),
+      ].map((row) => row.getAttribute("data-testid"));
+    render(signedIn(startPage([], [], true)));
+    expect(rowOrder()).toEqual(["account-row", "nav-ops:nav:tickets"]);
+    cleanup();
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        {signedIn(startPage([], [], true))}
+      </NativeThemeProvider>,
+    );
+    expect(rowOrder()).toEqual(["nav-ops:nav:tickets", "account-row"]);
+  });
+
   test("without a home dashboard the start page stays the menu", () => {
     render(startPage([], [], false));
     expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
