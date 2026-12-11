@@ -90,6 +90,9 @@ const pickImage: NonNullable<NativeSystemControls["pickImage"]> = async ({ sourc
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ["images"],
     quality: IMAGE_QUALITY,
+    // iPhone photos are HEIC, which the server refuses; this has the system hand them over as JPEG.
+    preferredAssetRepresentationMode:
+      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
   };
   if (source === "camera") {
     const permission = await ImagePicker.requestCameraPermissionsAsync();

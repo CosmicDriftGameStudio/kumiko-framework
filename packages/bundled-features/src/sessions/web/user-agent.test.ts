@@ -49,6 +49,16 @@ const REAL_USER_AGENTS = [
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1",
     expected: { browser: "Chrome", browserMajor: 131, os: "iOS" },
   },
+  {
+    name: "native app on iOS",
+    userAgent: "PublicStatus/1 CFNetwork/1568.200.51 Darwin/24.1.0",
+    expected: { browser: null, browserMajor: null, os: "iOS" },
+  },
+  {
+    name: "native app on Android",
+    userAgent: "okhttp/4.12.0",
+    expected: { browser: null, browserMajor: null, os: "Android" },
+  },
 ] as const;
 
 describe("parseUserAgent", () => {
