@@ -143,7 +143,6 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
   const theme = useNativeTheme();
   const translate = useTranslation();
   const formats = useNativeDashboardFormats();
-  const resolver = useLocale();
   const [rangeValue, setRangeValue] = useState(spec.ranges?.default);
   const readData = readChartData(data, label, translate);
   const rangeOption = spec.ranges?.options.find((option) => option.value === rangeValue);
@@ -151,23 +150,13 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
   const rangeMonths = rangeOption?.months;
   const visible = withinRange(readData, rangeDays, rangeMonths);
   const formatValue = (value: number): string => formats.formatStatValue(value, spec.valueFormat);
+  const { formatAxisDate, isToday } = useAxisDates(visible);
 
   if (isChartEmpty(spec, visible) && rangeDays === undefined && rangeMonths === undefined) {
     return <Text style={styles.empty}>{translate("kumiko.list.no-entries")}</Text>;
   }
   const summary = chartSummary(spec, visible, label, formatValue, formats.formatMedium);
   const colorOf = (key: string, index: number): string => seriesColorOf(spec, theme, key, index);
-  const formatAxisDate = axisLabelFormatterOf(
-    visible.series,
-    formats.formatClock,
-    formats.formatMedium,
-    cachedDateTimeFormat(resolver.locale(), {
-      day: "numeric",
-      month: "short",
-      timeZone: resolver.timeZone(),
-    }).format,
-  );
-  const todayLabel = formats.formatMedium(visible.todayMs ?? Date.now());
   const hideLegend = spec.hideLegend === true || visible.series.length < 2;
 
   return (
@@ -206,7 +195,7 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
             styles={styles}
             formatValue={formatValue}
             formatDate={formatAxisDate}
-            isToday={(atMs) => formats.formatMedium(atMs) === todayLabel}
+            isToday={isToday}
             colorOf={colorOf}
           />
         ) : (
@@ -231,6 +220,26 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
       )}
     </View>
   );
+}
+
+function useAxisDates(visible: ChartData): {
+  readonly formatAxisDate: (atMs: number) => string;
+  readonly isToday: (atMs: number) => boolean;
+} {
+  const formats = useNativeDashboardFormats();
+  const resolver = useLocale();
+  const formatAxisDate = axisLabelFormatterOf(
+    visible.series,
+    formats.formatClock,
+    formats.formatMedium,
+    cachedDateTimeFormat(resolver.locale(), {
+      day: "numeric",
+      month: "short",
+      timeZone: resolver.timeZone(),
+    }).format,
+  );
+  const todayLabel = formats.formatMedium(visible.todayMs ?? Date.now());
+  return { formatAxisDate, isToday: (atMs) => formats.formatMedium(atMs) === todayLabel };
 }
 
 function withinRange(
