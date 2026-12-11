@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-renderer": minor
+"@cosmicdrift/kumiko-renderer": patch
 ---
 
 The React Native layer ships in the npm package.

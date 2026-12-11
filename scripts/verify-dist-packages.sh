@@ -295,7 +295,7 @@ jq --argjson deps "$deps" '
   | $dev["react-native"] as $rn
   | [.peerDependenciesMeta | to_entries[] | select(.value.optional == true) | .key] as $native
   | {private: true,
-     dependencies: (($native + ["sf-symbols-typescript", "@types/react"] | map({key: ., value: $dev[.]}) | from_entries)
+     dependencies: (($native + ["@types/react"] | map({key: ., value: $dev[.]}) | from_entries)
        + {"@babel/plugin-transform-export-namespace-from": "^7.27.1", "@react-native/babel-preset": $rn, "@react-native/metro-config": $rn} + $deps),
      overrides: $deps}' packages/renderer/package.json >"$metro_consumer/package.json"
 (cd "$metro_consumer" && bun install --omit peer >&2)
@@ -307,12 +307,7 @@ module.exports = require("@react-native/metro-config").getDefaultConfig(__dirnam
 JS
 for platform in ios android; do
   entry="$metro_consumer/entry-$platform.tsx"
-  while IFS= read -r key; do
-    case "$key" in
-      ./native | "./native-$platform") name="$(tr -c 'a-zA-Z0-9\n' '_' <<<"${key#./}")" && echo "import * as $name from \"@cosmicdrift/kumiko-renderer/${key#./}\"; console.log($name);" ;;
-    esac
-  done < <(jq -r '.kumiko.metroOnlyExports[]' packages/renderer/package.json) >"$entry"
-  [ "$(wc -l <"$entry" | tr -d ' ')" -eq 2 ] || fail "metro consumer: expected ./native and ./native-$platform in metroOnlyExports"
+  printf 'import * as native from "@cosmicdrift/kumiko-renderer/native";\nimport * as binding from "@cosmicdrift/kumiko-renderer/native-%s";\nconsole.log(native, binding);\n' "$platform" >"$entry"
   bundle_log="$scratch/metro-$platform.log"
   if ! (cd "$metro_consumer" && node_modules/.bin/metro build "entry-$platform.tsx" --platform "$platform" --config metro.config.js --out "$scratch/bundle-$platform.js") >"$bundle_log" 2>&1; then
     grep -vE "^ +at " "$bundle_log" | head -n 25 >&2
