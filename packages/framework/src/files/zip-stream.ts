@@ -200,7 +200,7 @@ export async function* createZipStream(
   yield eocd;
 }
 
-// ponytail: local-header and central-directory offsets are uint32, so the archive caps at 4 GiB; upgrade path is ZIP64.
+// Offsets are uint32 without ZIP64.
 export function assertZipOffset(what: string, offset: number): void {
   if (offset > ZIP_MAX_ENTRY_SIZE) {
     throw new Error(

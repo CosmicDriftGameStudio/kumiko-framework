@@ -755,8 +755,8 @@ export function ActionFormBody({
           translate: effectiveTranslate,
           deliver,
         });
-      // A redirect leaves the form, so the success box would never be seen: toast the message.
-      if (redirect !== undefined) {
+      // A redirect or a closing drawer leaves the form, so the success box would never be seen: toast the message.
+      if (redirect !== undefined || onSuccess !== undefined) {
         resolveMessage((text) => notify?.({ tone: "success", text }));
       }
       if (onSuccess !== undefined) {

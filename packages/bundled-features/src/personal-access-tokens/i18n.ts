@@ -38,6 +38,9 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.create.title": { en: "Create a new token" },
   "pat.create.submit": { en: "Create token" },
   "pat.create.reauth": { en: "Confirm your identity" },
+  "pat.errors.reauthCodeUnsupported": {
+    en: "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
+  },
 
   "pat.created.title": { en: "Token created" },
   "pat.created.token": { en: "Your new token" },

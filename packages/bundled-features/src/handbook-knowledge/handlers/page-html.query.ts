@@ -1,12 +1,19 @@
 import { type AccessRule, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { renderSafeMarkdown } from "../../page-render/index.ts";
-import type { HandbookIndex } from "../handbook-index.ts";
+import { createSafeMarkdownRenderer } from "../../page-render/index.ts";
+import type { HandbookIndex, HandbookPage } from "../handbook-index.ts";
 import { handbookHrefRewriter } from "../handbook-links.ts";
 import { HANDBOOK_PAGE_ENTITY, startVisibleToCaller } from "./handbook-page.ts";
 
 export function createPageHtmlQuery(index: HandbookIndex, access: AccessRule) {
+  const renderBodyByKind: Readonly<Record<HandbookPage["kind"], (markdown: string) => string>> = {
+    process: createSafeMarkdownRenderer({
+      gfm: true,
+      rewriteHref: handbookHrefRewriter("process"),
+    }),
+    screen: createSafeMarkdownRenderer({ gfm: true, rewriteHref: handbookHrefRewriter("screen") }),
+  };
   return defineQueryHandler({
     name: "page-html",
     agent: { expose: false },
@@ -25,10 +32,7 @@ export function createPageHtmlQuery(index: HandbookIndex, access: AccessRule) {
         screens: page.screens,
         ...(callerStart !== undefined && { start: callerStart }),
         locale,
-        bodyHtml: renderSafeMarkdown(page.bodyMd, {
-          gfm: true,
-          rewriteHref: handbookHrefRewriter(page.kind),
-        }),
+        bodyHtml: renderBodyByKind[page.kind](page.bodyMd),
       };
     },
   });

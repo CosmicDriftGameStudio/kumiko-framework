@@ -386,6 +386,19 @@ describe("DataTable", () => {
       expect(screen.queryByTestId("dt-pager")).toBeNull();
     });
 
+    test("an empty page with total above 0 keeps the pager so the user can page back", () => {
+      render(
+        <DataTable
+          columns={cols}
+          rows={[]}
+          testId="dt"
+          pager={{ page: 3, limit: 50, total: 120, onPageChange: mock() }}
+        />,
+      );
+      screen.getByTestId("dt-pager");
+      expect((screen.getByTestId("dt-pager-prev") as HTMLButtonElement).disabled).toBe(false);
+    });
+
     test("page=1: Prev-Button disabled, Next aktiv", () => {
       render(
         <DataTable

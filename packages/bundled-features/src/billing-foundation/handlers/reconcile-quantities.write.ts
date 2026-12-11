@@ -5,7 +5,11 @@ import {
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import { findProviderPlugin, isBillingEnabled } from "../checkout-core.ts";
+import {
+  findProviderPlugin,
+  findQuantityPriceViolation,
+  isBillingEnabled,
+} from "../checkout-core.ts";
 import { getSubscriptionForTenant } from "../get-subscription-for-tenant.ts";
 import { setSubscriptionQuantities } from "../set-subscription-quantities.ts";
 import type { DesiredQuantities, SubscriptionLineItem } from "../types.ts";
@@ -31,6 +35,7 @@ export type ReconcileSkipReason =
   | "provider_unsupported"
   | "billing_disabled"
   | "quantity_price_not_allowed"
+  | "invalid_desired_quantities"
   | "in_sync";
 
 export type ReconcileQuantitiesResult =
@@ -88,14 +93,16 @@ export function createReconcileQuantitiesHandler(desiredQuantities: DesiredQuant
       if (!provider?.plugin.setQuantities) return skipped("provider_unsupported");
       if (!(await isBillingEnabled(ctx, provider.name))) return skipped("billing_disabled");
       const desired = await desiredQuantities(ctx);
-      const unlisted = desired.filter(
-        (item) => !provider.plugin.quantityPriceIds?.includes(item.priceId),
-      );
-      if (unlisted.length > 0) {
+      const violation = findQuantityPriceViolation(provider.plugin, desired, { allowZero: true });
+      if (violation) {
         ctx.obs.log.warn(
-          `[billing-foundation:reconcile-quantities] tenant=${tenantId} desiredQuantities names prices outside quantityPriceIds of provider ${provider.name}: ${unlisted.map((item) => item.priceId).join(", ")}`,
+          `[billing-foundation:reconcile-quantities] tenant=${tenantId} desiredQuantities rejected for provider ${provider.name}: ${violation.code} price=${violation.priceId}`,
         );
-        return skipped("quantity_price_not_allowed");
+        return skipped(
+          violation.code === "quantity_price_not_allowed"
+            ? "quantity_price_not_allowed"
+            : "invalid_desired_quantities",
+        );
       }
       const differences = quantityDifferences(desired, subscription.items);
       if (differences.length === 0) return skipped("in_sync");

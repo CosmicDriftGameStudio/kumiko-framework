@@ -869,6 +869,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.combobox.placeholder": "—",
   "kumiko.field.none": "Aucun",
   "kumiko.field.choose": "Choisir",
+  "kumiko.field.clear": "Effacer",
   "kumiko.field.month.previousYear": "Année précédente",
   "kumiko.field.month.nextYear": "Année suivante",
   "kumiko.field.range.increase": "Augmenter",
@@ -1265,7 +1266,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.accountLocked": "Le compte est verrouillé. Réessayez plus tard.",
   "kumiko.native.signIn.rateLimited": "Trop de tentatives. Patientez un instant et réessayez.",
   "kumiko.native.signIn.mfaRequired":
-    "Ce compte nécessite un second facteur (MFA). La coque ne peut pas encore le demander.",
+    "Ce compte exige une vérification en deux étapes. La coque ne peut pas encore demander le code.",
   "kumiko.native.signIn.unexpected":
     "La connexion a échoué. Vérifiez que le serveur est en marche.",
   "kumiko.notifications.label": "Notifications",
@@ -1480,6 +1481,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Ctrl+Entrée pour enregistrer",
   "notesHistory.section.working": "Enregistrement…",
   "pat.create.reauth": "Confirmez votre identité",
+  "pat.errors.reauthCodeUnsupported":
+    "Il est impossible de créer des jetons pour un compte dont le second facteur est un code par e-mail. Utilisez plutôt une application d'authentification.",
   "pat.create.submit": "Créer le jeton",
   "pat.create.title": "Créer un nouveau jeton",
   "pat.created.dismiss": "Terminé",
@@ -3134,8 +3137,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:config.send-test.button": "Envoyer un message de test",
   "helpdesk:config.send-test.success": "Message de test envoyé.",
   "helpdesk:entity:helpdesk-request:field:origin:option:website": "Site web",
-  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report":
-    "Admin, signaler un problème",
+  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report": "Admin, support contacté",
   "helpdesk:entity:helpdesk-delivery:field:channel": "Canal",
   "helpdesk:entity:helpdesk-delivery:field:recipient": "Destinataire",
   "helpdesk:entity:helpdesk-delivery:field:at": "Heure",

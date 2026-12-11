@@ -144,8 +144,14 @@ async function startAudioRecording(): Promise<NativeAudioRecording | undefined> 
   const recorder = new AudioModule.AudioRecorder(
     platformRecordingOptions(RecordingPresets.HIGH_QUALITY),
   );
-  await recorder.prepareToRecordAsync();
-  recorder.record();
+  try {
+    await recorder.prepareToRecordAsync();
+    recorder.record();
+  } catch (cause) {
+    recorder.release();
+    await setAudioModeAsync({ allowsRecording: false });
+    throw cause;
+  }
   const finish = async (): Promise<string | null> => {
     await recorder.stop();
     await setAudioModeAsync({ allowsRecording: false });
@@ -251,6 +257,13 @@ const push: NonNullable<NativeSystemControls["push"]> = {
     const token = await Notifications.getDevicePushTokenAsync();
     if (token.type !== "ios" && token.type !== "android") return undefined;
     return { platform: token.type, token: String(token.data) };
+  },
+  subscribeTokenChanged: (listener) => {
+    const subscription = Notifications.addPushTokenListener((token) => {
+      if (token.type !== "ios" && token.type !== "android") return;
+      listener({ platform: token.type, token: String(token.data) });
+    });
+    return () => subscription.remove();
   },
   subscribeOpened: (listener) => {
     const open = (response: Notifications.NotificationResponse): void => {

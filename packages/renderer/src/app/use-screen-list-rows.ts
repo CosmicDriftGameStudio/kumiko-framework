@@ -126,8 +126,6 @@ export function useScreenListRows({
   });
   const { data, loading, refetch } = rowsQuery;
   const queryHub = useQueryHub();
-  const refetchRef = useRef(refetch);
-  refetchRef.current = refetch;
   const resetKeyRef = useRef(resetKey);
   resetKeyRef.current = resetKey;
   const payloadRef = useRef(payload);

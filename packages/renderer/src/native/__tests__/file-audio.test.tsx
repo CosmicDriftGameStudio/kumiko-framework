@@ -22,6 +22,7 @@ function serverFor(fileName: string, mimeType: string): FileServer {
     upload: async () => "unused",
     fileUrl: (fileId) => `https://srv.test/api/files/${fileId}`,
     headers: () => AUTH_HEADERS,
+    serverUrl: () => undefined,
     fileMeta: async () => ({ fileName, mimeType }),
   };
 }
@@ -43,6 +44,16 @@ function fakePlayer(initial: PlayerState): FakePlayer {
     },
     emit: (state) => listener?.(state),
   };
+}
+
+// The button is on screen one effect before the player exists; only the player knows the length.
+async function findReadyPlayButton(): Promise<HTMLElement> {
+  await waitFor(() =>
+    expect(screen.getByTestId("files-a1-duration").textContent).not.toBe(
+      formatAudioDuration(undefined),
+    ),
+  );
+  return screen.getByTestId("files-a1-play");
 }
 
 function Wrapped({
@@ -84,9 +95,8 @@ describe("audio in a file row", () => {
         <NativeFileValueList fileIds={["a1"]} testId="files" />
       </Wrapped>,
     );
-    // The player reports its length from an effect, one render after the button appears.
-    await waitFor(() => expect(screen.getByTestId("files-a1-duration").textContent).toBe("1:23"));
-    expect(screen.queryByTestId("files-a1-play")).not.toBeNull();
+    await findReadyPlayButton();
+    expect(screen.getByTestId("files-a1-duration").textContent).toBe("1:23");
     expect(createAudioPlayer).toHaveBeenCalledWith({
       url: "https://srv.test/api/files/a1",
       headers: AUTH_HEADERS,
@@ -104,7 +114,7 @@ describe("audio in a file row", () => {
         <NativeFileValueList fileIds={["a1"]} testId="files" />
       </Wrapped>,
     );
-    await user.click(await screen.findByTestId("files-a1-play"));
+    await user.click(await findReadyPlayButton());
     expect(player.play).toHaveBeenCalledTimes(1);
     act(() => player.emit({ playing: true, durationSeconds: 10 }));
     await user.click(screen.getByTestId("files-a1-play"));
@@ -133,7 +143,7 @@ describe("audio in a file row", () => {
         <NativeFileValueList fileIds={["a1"]} testId="files" />
       </Wrapped>,
     );
-    await screen.findByTestId("files-a1-play");
+    await findReadyPlayButton();
     view.unmount();
     expect(player.release).toHaveBeenCalledTimes(1);
   });

@@ -861,6 +861,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.combobox.placeholder": "—",
   "kumiko.field.none": "Keine",
   "kumiko.field.choose": "Auswählen",
+  "kumiko.field.clear": "Leeren",
   "kumiko.field.month.previousYear": "Vorheriges Jahr",
   "kumiko.field.month.nextYear": "Nächstes Jahr",
   "kumiko.field.range.increase": "Erhöhen",
@@ -1255,7 +1256,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.accountLocked": "Das Konto ist gesperrt. Versuche es später noch einmal.",
   "kumiko.native.signIn.rateLimited": "Zu viele Versuche. Warte kurz und versuche es noch einmal.",
   "kumiko.native.signIn.mfaRequired":
-    "Dieses Konto braucht einen zweiten Faktor (MFA). Die Hülle kann den noch nicht abfragen.",
+    "Dieses Konto verlangt eine Bestätigung in zwei Schritten. Die Hülle kann den Code noch nicht abfragen.",
   "kumiko.native.signIn.unexpected":
     "Die Anmeldung hat nicht geklappt. Prüfe, ob der Server läuft.",
   "kumiko.notifications.label": "Benachrichtigungen",
@@ -1469,6 +1470,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Strg+Enter speichert",
   "notesHistory.section.working": "Speichert…",
   "pat.create.reauth": "Identität bestätigen",
+  "pat.errors.reauthCodeUnsupported":
+    "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwende stattdessen eine Authenticator-App.",
   "pat.create.submit": "Token erstellen",
   "pat.create.title": "Neuen Token erstellen",
   "pat.created.dismiss": "Fertig",
@@ -3126,7 +3129,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "helpdesk:config.send-test.button": "Testnachricht senden",
   "helpdesk:config.send-test.success": "Testnachricht gesendet.",
   "helpdesk:entity:helpdesk-request:field:origin:option:website": "Website",
-  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report": "Admin, Problem melden",
+  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report": "Admin, Support kontaktiert",
   "helpdesk:entity:helpdesk-delivery:field:channel": "Kanal",
   "helpdesk:entity:helpdesk-delivery:field:recipient": "Empfänger",
   "helpdesk:entity:helpdesk-delivery:field:at": "Zeit",

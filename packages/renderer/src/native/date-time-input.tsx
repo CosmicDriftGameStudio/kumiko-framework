@@ -107,6 +107,20 @@ function StartButton({
   );
 }
 
+function isSameDay(a: PlainDateTime, b: PlainDateTime): boolean {
+  return a.toPlainDate().equals(b.toPlainDate());
+}
+
+function clampTo(
+  value: PlainDateTime,
+  min: PlainDateTime | undefined,
+  max: PlainDateTime | undefined,
+): PlainDateTime {
+  if (min !== undefined && Temporal.PlainDateTime.compare(value, min) < 0) return min;
+  if (max !== undefined && Temporal.PlainDateTime.compare(value, max) > 0) return max;
+  return value;
+}
+
 type OpenRef = { current: (() => void) | undefined };
 
 function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
@@ -116,7 +130,7 @@ function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
   return (
     <Pressable
       role="button"
-      accessibilityLabel={t("kumiko.field.file-upload.remove")}
+      accessibilityLabel={t("kumiko.field.clear")}
       onPress={onClear}
       hitSlop={outlined ? 10 : undefined}
       style={[styles.clear, outlined ? styles.clearOutlined : undefined]}
@@ -151,9 +165,15 @@ function PickerPair({
   const { DateTimePicker } = useSystemControls();
   if (DateTimePicker === undefined) return null;
   // A stored instant may carry seconds the picker never shows; re-emitting the shown value would mark the field as changed.
-  const pick = (next: PlainDateTime): void => {
+  const pick = (picked: PlainDateTime): void => {
+    const next = clampTo(picked, minimumDate, maximumDate);
     if (value.equals(next)) return;
     onPick(next);
+  };
+  // The time picker only knows the bounds on the day they fall on.
+  const timeBounds = {
+    ...(minimumDate !== undefined && isSameDay(value, minimumDate) && { minimumDate }),
+    ...(maximumDate !== undefined && isSameDay(value, maximumDate) && { maximumDate }),
   };
   const shared = { value, locale, ...(disabled !== undefined && { disabled }) };
   return (
@@ -177,6 +197,7 @@ function PickerPair({
           {...shared}
           mode="time"
           openRef={timeOpenRef}
+          {...timeBounds}
           accessibilityLabel={`${label} ${t("kumiko.field.time")}`.trim()}
           onChange={(next) => pick(withTimeOf(latestValue.current, next))}
         />

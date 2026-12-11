@@ -64,6 +64,9 @@ import { CONTRACT_END_ROW, normalizedReceipt } from "./termination-receipt.ts";
 const PROVIDER = "mock-contract-end-provider";
 const TERMS_SLUG = "billing-terms";
 const OPERATOR_EMAIL = "billing@example.com";
+const FIXED_NOW = Temporal.Instant.from("2026-10-15T00:00:00Z");
+const CURRENT_PERIOD_END = "2026-11-02T00:00:00Z";
+const STALE_PERIOD_END = "2026-10-01T00:00:00Z";
 const CONTRACT_END_DATE_DE = "2. November 2026";
 const CONTRACT_END_DATE_EN = "November 2, 2026";
 
@@ -123,7 +126,7 @@ beforeAll(async () => {
       createBillingFoundationFeature({
         baseUrl: "https://app.example.com",
         catalog,
-        now: () => Temporal.Now.instant(),
+        now: () => FIXED_NOW,
         consumerProtection,
       }),
       mockProviderFeature,
@@ -201,7 +204,11 @@ async function addAdmin(userId: string, tenantNumber: number): Promise<void> {
   );
 }
 
-async function seedSubscription(tenantNumber: number, providerSubscriptionId: string) {
+async function seedSubscription(
+  tenantNumber: number,
+  providerSubscriptionId: string,
+  currentPeriodEnd = CURRENT_PERIOD_END,
+) {
   const tenantId = testTenantId(tenantNumber);
   const providerCheckoutId = await openSubscriptionCheckout(ledgerWriteAs(stack, tenantId), {
     providerName: PROVIDER,
@@ -218,7 +225,7 @@ async function seedSubscription(tenantNumber: number, providerSubscriptionId: st
     providerSubscriptionId,
     status: SubscriptionStatuses.active,
     tier: "pro",
-    currentPeriodEnd: "2026-11-02T00:00:00Z",
+    currentPeriodEnd,
   };
   const res = await stack.app.request(`/api/subscription/webhook/${PROVIDER}`, {
     method: "POST",
@@ -343,6 +350,41 @@ describe("contract end date in the receipt", () => {
     await declare(email, "extraordinary");
 
     expect(mailsTo(email)[0]?.html).not.toContain("Vertragsende");
+  });
+
+  test("a period end before the receipt is never named as the contract end", async () => {
+    const email = "end-stale@example.com";
+    await addAdmin(await createUser(email), 8304);
+    await seedSubscription(8304, "sub_end_stale", STALE_PERIOD_END);
+
+    await declare(email);
+
+    const html = mailsTo(email)[0]?.html ?? "";
+    expect(html).not.toContain("Vertragsende");
+    expect(html).not.toContain("1. Oktober 2026");
+    expect(mailsTo(email)).toHaveLength(1);
+  });
+
+  test("the account path names no stale period end either", async () => {
+    const email = "end-account-stale@example.com";
+    const userId = await createUser(email);
+    const admin = createTestUser({
+      id: userId,
+      tenantId: testTenantId(8305),
+      roles: ["TenantAdmin"],
+    });
+    await seedSubscription(8305, "sub_end_account_stale", STALE_PERIOD_END);
+
+    await stack.http.writeOk(
+      SubscriptionFoundationHandlers.terminateContract,
+      { declarationType: "termination", terminationKind: "ordinary" },
+      admin,
+    );
+    await stack.drainJobs();
+
+    const html = mailsTo(email)[0]?.html ?? "";
+    expect(html).toBeTruthy();
+    expect(html).not.toContain("Contract ends");
   });
 
   test("the account path names the end in the English receipt", async () => {

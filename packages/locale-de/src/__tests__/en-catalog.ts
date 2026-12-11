@@ -667,6 +667,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Ctrl+Enter saves",
   "notesHistory.section.working": "Saving…",
   "pat.create.reauth": "Confirm your identity",
+  "pat.errors.reauthCodeUnsupported":
+    "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
   "pat.create.submit": "Create token",
   "pat.create.title": "Create a new token",
   "pat.created.dismiss": "Done",

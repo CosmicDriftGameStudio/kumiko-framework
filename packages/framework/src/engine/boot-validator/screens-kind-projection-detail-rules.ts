@@ -29,8 +29,9 @@ export const PROJECTION_DETAIL_RULES = {
   },
   metricNavigateTabUnknown: {
     id: "projection-detail/metric-navigate-tab-unknown",
-    summary: "A metric navigate.tab names a section id of the screen.",
-    fix: "Navigate to an existing section id or remove navigate.tab.",
+    summary:
+      "A metric navigate.tab names a tab section id of the screen (not an above-tabs stepList).",
+    fix: "Navigate to an existing tab section id or remove navigate.tab.",
   },
   actionShowOnTabsInvalid: {
     id: "projection-detail/action-show-on-tabs-invalid",
@@ -146,7 +147,7 @@ export const PROJECTION_DETAIL_RULES = {
   presentationOptionInvalid: {
     id: "projection-detail/presentation-option-invalid",
     summary:
-      'tabLabel, tabBadge and layout.narrowTabs need layout.mode "tabs"; hideOnNarrow and showOnNarrowOnly exclude each other on a section; photoGrid.badgeFirst needs badgeField; a section width or stackWithPrevious needs layout.sectionStyle "cards"; a section with a width or stackWithPrevious is not showOnNarrowOnly; stackWithPrevious is not on the first section; a photoGrid names exactly one of imageField and imageUrlField; display "textBlocks" needs valueField and excludes photoGrid, and titleField, metaField and valueField need display "textBlocks"; headerProgress.field is not empty; showHeader false excludes photoGrid and display "textBlocks"; layout.sectionStyle "cards" excludes photosBeside; steps.placement.tab needs tabs mode, names a tab section and excludes progress.placement "beside-steps".',
+      'tabLabel, tabBadge, layout.narrowTabs and a stepList placement "above-tabs" need layout.mode "tabs"; hideOnNarrow and showOnNarrowOnly exclude each other on a section; photoGrid.badgeFirst needs badgeField; a section width or stackWithPrevious needs layout.sectionStyle "cards"; a section with a width or stackWithPrevious is not showOnNarrowOnly; stackWithPrevious is not on the first section; a photoGrid names exactly one of imageField and imageUrlField; display "textBlocks" needs valueField and excludes photoGrid, and titleField, metaField and valueField need display "textBlocks"; headerProgress.field is not empty; showHeader false excludes photoGrid and display "textBlocks"; layout.sectionStyle "cards" excludes photosBeside; steps.placement.tab needs tabs mode, names a tab section and excludes progress.placement "beside-steps".',
     fix: 'Use tabs mode for tabLabel/tabBadge/narrowTabs, set only one of hideOnNarrow/showOnNarrowOnly, set badgeField next to badgeFirst, set layout.sectionStyle: "cards" next to a section width or stackWithPrevious, drop width and stackWithPrevious from a showOnNarrowOnly section, name one image source on a photoGrid, set valueField with display "textBlocks", and use either sectionStyle "cards" or photosBeside. Point steps.placement.tab at a tab section id and drop progress.placement "beside-steps".',
   },
   wizardWriteForm: {

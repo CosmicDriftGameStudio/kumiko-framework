@@ -19,6 +19,7 @@ import {
   warnDrawerActionDropped,
 } from "./row-actions.ts";
 import { navigateTargetAllows } from "./screen-access.ts";
+import { toolbarDisabledProps } from "./toolbar-disabled-props.ts";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
 type OpenToolbarDrawer = (
@@ -27,15 +28,6 @@ type OpenToolbarDrawer = (
   recordId?: string,
   headingValues?: Readonly<Record<string, unknown>>,
 ) => void;
-
-// `true` locks the button here; a query gate only carries the reason, the gate hook locks it while it holds.
-function toolbarDisabledProps(action: ToolbarAction, translate: Translate) {
-  return {
-    ...(action.disabled === true && { disabled: true as const }),
-    ...(action.disabled !== undefined &&
-      action.disabledReason !== undefined && { disabledReason: translate(action.disabledReason) }),
-  };
-}
 
 function buildNavigateToolbarAction(
   action: RelatedListToolbarAction & { readonly kind: "navigate" },

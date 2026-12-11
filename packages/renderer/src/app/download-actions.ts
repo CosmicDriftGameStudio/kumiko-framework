@@ -9,6 +9,7 @@ import { isHttpOrSameOriginUrl } from "../headless/format/escape.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import { exportCsvPayloadOf } from "./export-csv-toolbar-action.ts";
 import type { UrlDownloader } from "./text-file-saver-context.tsx";
+import { toolbarDisabledProps } from "./toolbar-disabled-props.ts";
 import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
 
 function downloadFileOf(
@@ -19,7 +20,7 @@ function downloadFileOf(
   const url = propertyOf(data, "url");
   if (typeof fileName !== "string" || typeof url !== "string" || !isHttpOrSameOriginUrl(url)) {
     rendererWarn(
-      "download query must return { fileName: string; url: string } with an http(s) url",
+      "download query must return { fileName: string; url: string } with an http(s) url or same-origin path",
     );
     throw new Error(translate("kumiko.download.failed"));
   }
@@ -55,7 +56,7 @@ export function buildDownloadToolbarAction(
     ...(action.style !== undefined && { style: action.style }),
     confirmRequired: false,
     icon: actionIcon ?? "download",
-    ...(action.disabled === true && { disabled: true as const }),
+    ...toolbarDisabledProps(action, translate),
     onTrigger: () =>
       runDownloadQuery(
         dispatcher,

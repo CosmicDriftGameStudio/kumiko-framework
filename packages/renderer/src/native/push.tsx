@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { useNav } from "../app/nav.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
-import { useSystemControls } from "./system-controls.ts";
+import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts";
 
 export const REGISTER_DEVICE_HANDLER = "channel-push:write:register-device";
 
@@ -15,11 +15,9 @@ export function NativePushRegistration(): ReactNode {
   useEffect(() => {
     if (push === undefined) return;
     let cancelled = false;
-    void (async () => {
+    let unsubscribe: (() => void) | undefined;
+    const register = async (device: NativeDeviceToken): Promise<void> => {
       try {
-        if (!(await push.requestPermission())) return;
-        const device = await push.getDeviceToken();
-        if (cancelled || device === undefined) return;
         await dispatcherRef.current.write(REGISTER_DEVICE_HANDLER, {
           platform: device.platform,
           token: device.token,
@@ -27,9 +25,22 @@ export function NativePushRegistration(): ReactNode {
       } catch {
         // No push is no reason to stop the app; the next start tries again.
       }
+    };
+    void (async () => {
+      try {
+        if (!(await push.requestPermission())) return;
+        const device = await push.getDeviceToken();
+        if (cancelled) return;
+        // Subscribed before the first write so a token issued meanwhile is not lost.
+        unsubscribe = push.subscribeTokenChanged?.((changed) => void register(changed));
+        if (device !== undefined) await register(device);
+      } catch {
+        // No push is no reason to stop the app; the next start tries again.
+      }
     })();
     return () => {
       cancelled = true;
+      unsubscribe?.();
     };
   }, [push]);
   return null;

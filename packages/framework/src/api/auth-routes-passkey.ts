@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import * as z from "zod";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
@@ -42,7 +43,10 @@ export function registerPasskeyRoutes(ctx: AuthRouteContext): void {
     });
   });
 
-  api.post(Routes.authPasskeyLoginVerify, async (c) => {
+  api.post(Routes.authPasskeyLoginVerify, passkeyLoginVerifyRoute);
+  // guard:dup-ok the session-mint MFA-gate guard (scripts/guard-session-mint-mfa-gate.test.ts) reads each
+  // minting route block by name and needs loginOutcomeResponse inline; a shared mount helper hides the route from it.
+  async function passkeyLoginVerifyRoute(c: Context) {
     const parsed = PasskeyLoginVerifyBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
 
@@ -54,5 +58,5 @@ export function registerPasskeyRoutes(ctx: AuthRouteContext): void {
     const outcome = await runAnonymousWrite(c, dispatcher, verifyContract, parsed.data, statusMap);
     if (!outcome.ok) return outcome.response;
     return loginOutcomeResponse(ctx, c, outcome.data);
-  });
+  }
 }

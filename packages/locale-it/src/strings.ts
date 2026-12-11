@@ -854,6 +854,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.combobox.placeholder": "—",
   "kumiko.field.none": "Nessuno",
   "kumiko.field.choose": "Scegli",
+  "kumiko.field.clear": "Cancella",
   "kumiko.field.month.previousYear": "Anno precedente",
   "kumiko.field.month.nextYear": "Anno successivo",
   "kumiko.field.range.increase": "Aumenta",
@@ -1248,7 +1249,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.accountLocked": "L'account è bloccato. Riprova più tardi.",
   "kumiko.native.signIn.rateLimited": "Troppi tentativi. Attendi un momento e riprova.",
   "kumiko.native.signIn.mfaRequired":
-    "Questo account richiede un secondo fattore (MFA). La shell non può ancora richiederlo.",
+    "Questo account richiede la verifica in due passaggi. La shell non può ancora richiedere il codice.",
   "kumiko.native.signIn.unexpected":
     "Accesso non riuscito. Controlla che il server sia in esecuzione.",
   "kumiko.notifications.label": "Notifiche",
@@ -1463,6 +1464,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Ctrl+Invio per salvare",
   "notesHistory.section.working": "Salvataggio…",
   "pat.create.reauth": "Conferma la tua identità",
+  "pat.errors.reauthCodeUnsupported":
+    "Non è possibile creare token per un account il cui secondo fattore è un codice via e-mail. Usa invece un'app di autenticazione.",
   "pat.create.submit": "Crea token",
   "pat.create.title": "Crea un nuovo token",
   "pat.created.dismiss": "Fatto",
@@ -3104,7 +3107,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "helpdesk:config.send-test.button": "Invia messaggio di prova",
   "helpdesk:config.send-test.success": "Messaggio di prova inviato.",
   "helpdesk:entity:helpdesk-request:field:origin:option:website": "Sito web",
-  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report": "Admin, segnala un problema",
+  "helpdesk:entity:helpdesk-request:field:origin:option:admin-report":
+    "Admin, ha contattato il supporto",
   "helpdesk:entity:helpdesk-delivery:field:channel": "Canale",
   "helpdesk:entity:helpdesk-delivery:field:recipient": "Destinatario",
   "helpdesk:entity:helpdesk-delivery:field:at": "Ora",

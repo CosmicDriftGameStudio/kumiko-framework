@@ -1,7 +1,7 @@
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import type { AuthPasskeyFeatureOptions } from "../config.ts";
-import { confirmsByMailCode, loadReauthRow } from "../reauth.ts";
+import { confirmsByMailCode, loadReauthRow, reauthMfaVerifier } from "../reauth.ts";
 
 // Which proofs the passkey panel has to ask for. Not a security gate: register-verify re-checks everything.
 export function createRegisterConfirmationQuery(config: AuthPasskeyFeatureOptions) {
@@ -29,8 +29,9 @@ export function createRegisterConfirmationQuery(config: AuthPasskeyFeatureOption
     handler: async (query, ctx) => {
       const me = await loadReauthRow(ctx, query.user);
       if (!me) return { password: false, mfa: false, mailCode: false };
-      const mfa = config.mfaVerifier
-        ? await config.mfaVerifier(ctx, query.user.id, query.user.tenantId, undefined)
+      const mfaVerifier = reauthMfaVerifier(config);
+      const mfa = mfaVerifier
+        ? await mfaVerifier(ctx, query.user.id, query.user.tenantId, undefined)
         : { enrolled: false, method: undefined };
       return {
         password: me.passwordHash !== null,

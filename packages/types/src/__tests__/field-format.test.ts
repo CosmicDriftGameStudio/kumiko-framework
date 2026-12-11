@@ -5,7 +5,12 @@ describe("fieldFormatViolation", () => {
   test("empty is valid for every format", () => {
     for (const format of ["email", "url", "website", "iban", "bic", "vatId"] as const) {
       expect(fieldFormatViolation(format, "")).toBeUndefined();
-      expect(fieldFormatViolation(format, "  ")).toBeUndefined();
+    }
+  });
+
+  test("whitespace-only is a violation, not an empty value", () => {
+    for (const format of ["email", "url", "website", "iban", "bic", "vatId"] as const) {
+      expect(fieldFormatViolation(format, "  ")).toBe(format);
     }
   });
 
@@ -27,6 +32,13 @@ describe("fieldFormatViolation", () => {
   test("input longer than 254 characters is rejected without running the pattern", () => {
     expect(fieldFormatViolation("email", `${"a".repeat(300)}@firma.de`)).toBe("email");
     expect(fieldFormatViolation("website", `${"a.".repeat(200)}de`)).toBe("website");
+  });
+
+  test("a url may exceed the 254 character limit of the other formats up to 2048", () => {
+    const url = (length: number) => `https://firma.de/${"a".repeat(length - 17)}`;
+    expect(fieldFormatViolation("url", url(300))).toBeUndefined();
+    expect(fieldFormatViolation("url", url(2048))).toBeUndefined();
+    expect(fieldFormatViolation("url", url(2049))).toBe("url");
   });
 
   test("email, url, website, BIC", () => {

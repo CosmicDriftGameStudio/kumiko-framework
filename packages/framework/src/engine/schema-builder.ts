@@ -1,4 +1,4 @@
-import { fieldFormatViolation } from "@cosmicdrift/kumiko-types/field-format";
+import { fieldFormatViolation, isCheckedTextFormat } from "@cosmicdrift/kumiko-types/field-format";
 import type {
   EmbeddedSubFieldDef,
   EntityDefinition,
@@ -10,7 +10,6 @@ import { isValidIanaTimeZone } from "../time/index.ts";
 import { assertUnreachable } from "../utils/index.ts";
 import { withDerivedCells } from "./embedded-derived.ts";
 import { DEFAULT_CURRENCIES } from "./field-helpers.ts";
-import { isValidIban } from "./iban.ts";
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -113,22 +112,17 @@ type TextFormat = FieldOf<"text">["format"];
 
 // "" stays valid for an optional field; `required` rejects it via min(1) in the caller.
 function applyTextFormat(schema: z.ZodString, format: TextFormat): z.ZodString {
-  if (format === "email") return schema.email();
-  if (format === "url") return schema.url();
-  if (format === "iban") {
-    return schema.superRefine((value, ctx) => {
-      if (value !== "" && !isValidIban(value)) {
-        ctx.addIssue({ code: "invalid_format", format: "iban", input: value });
-      }
-    });
-  }
-  if (format === "website" || format === "bic" || format === "vatId") {
-    return schema.superRefine((value, ctx) => {
-      const violation = fieldFormatViolation(format, value);
-      if (violation !== undefined) {
-        ctx.addIssue({ code: "invalid_format", format: violation, input: value });
-      }
-    });
+  if (isCheckedTextFormat(format)) {
+    // The check runs on the raw value (like the client forms), so blank stays a violation;
+    // trim then stores the value without edge whitespace.
+    return schema
+      .superRefine((value, ctx) => {
+        const violation = fieldFormatViolation(format, value);
+        if (violation !== undefined) {
+          ctx.addIssue({ code: "invalid_format", format: violation, input: value });
+        }
+      })
+      .trim();
   }
   if (format === "month") {
     return schema.refine((value) => value === "" || MONTH_PATTERN.test(value), {

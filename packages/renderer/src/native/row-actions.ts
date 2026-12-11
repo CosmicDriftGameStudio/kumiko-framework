@@ -1,4 +1,3 @@
-import { resolveActionIntent } from "@cosmicdrift/kumiko-types/action-intent";
 import { Alert, Platform } from "react-native";
 import { dispatcherErrorText, WriteFailedError } from "../app/write-failed-error.ts";
 import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
@@ -9,7 +8,10 @@ import { showAndroidDialog } from "./android-dialog.tsx";
 import type { Translate } from "./data-table-text.ts";
 import { useNativeToast } from "./toast.tsx";
 
-function textOf(text: string | ((row: ListRowViewModel) => string), row: ListRowViewModel): string {
+export function textOf(
+  text: string | ((row: ListRowViewModel) => string),
+  row: ListRowViewModel,
+): string {
   return typeof text === "function" ? text(row) : text;
 }
 
@@ -32,8 +34,14 @@ export function offeredActions(
 
 type ReportFailure = (error: unknown) => void;
 
+// Only the delete action itself: other destructive actions (revoke, cancel) keep their own confirm.
 export function isDeleteAction(action: DataTableRowAction): boolean {
-  return resolveActionIntent(action) === "destructive";
+  return action.id === "delete";
+}
+
+/** An author-set confirm must be asked; the swipe's undo snackbar cannot stand in for it. */
+export function hasAuthorConfirm(action: DataTableRowAction): boolean {
+  return action.confirm !== undefined || action.confirmRequired === true;
 }
 
 // A swallowed write error looks like "nothing happened", so a failed action is reported.

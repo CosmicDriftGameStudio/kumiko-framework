@@ -210,6 +210,8 @@ export async function recordConsent(
  *  of it: the handler reads them from the provider's live price for `priceId`. */
 export type ChargeDetails = {
   readonly tier: string | null;
+  /** Decided by the app on the server, never taken from the client request: the consent
+   *  proves the price that is charged only if the same priceId is charged. */
   readonly priceId: string;
   readonly providerName: string;
   readonly orderItem?: OrderItem;

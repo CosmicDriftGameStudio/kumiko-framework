@@ -28,9 +28,7 @@ export function computeFraction(used: number, limit: number | null): number {
   return Math.min(1, Math.max(0, rawFraction(used, limit)));
 }
 
-// Unclamped — for display of the over-limit case (e.g. "140%"). Bar width
-// and tone still use the clamped computeFraction; only percent shows the
-// real ratio.
+// Unclamped: percent display and tone (only an overdrawn cap is danger); bar width uses the clamped computeFraction.
 export function computeUnclampedFraction(used: number, limit: number | null): number {
   return rawFraction(used, limit);
 }

@@ -460,6 +460,51 @@ describe("validateBoot — projectionDetail composite tabs, section visibleWhen,
     expect(bootRuleIds(feature)).toEqual(["projection-detail/initial-tab-invalid"]);
   });
 
+  test("metric navigate.tab pointing at an above-tabs stepList fails boot, a real tab passes", () => {
+    const sections = [
+      { ...ABOVE_TABS_STEPS, id: "flow", title: "Flow" },
+      OVERVIEW_FIELDS,
+      { ...OVERVIEW_FIELDS, id: "history", title: "History" },
+    ];
+    const metricTo = (tab: string) => ({
+      metrics: [{ field: "note", label: "shop.metric.note", navigate: { tab } }],
+    });
+    expect(bootRuleIds(detailWithSections(sections, metricTo("flow")))).toEqual([
+      "projection-detail/metric-navigate-tab-unknown",
+    ]);
+    expect(bootRuleIds(detailWithSections(sections, metricTo("history")))).toEqual([]);
+  });
+
+  test("an above-tabs stepList needs layout.mode tabs", () => {
+    const withMode = (mode: "tabs" | undefined) =>
+      defineFeature("shop", (r) => {
+        r.queryHandler({
+          name: "order:detail",
+          schema: z.object({}),
+          outputSchema: z.object({ note: z.string() }),
+          handler: async () => ({ note: "n" }),
+          access: ACCESS,
+        });
+        r.screen({
+          id: "order-detail",
+          type: "projectionDetail",
+          query: "shop:query:order:detail",
+          layout: {
+            ...(mode === undefined ? {} : { mode }),
+            sections: [
+              { title: "Overview", fields: ["note"], id: "overview" },
+              { title: "History", fields: ["note"], id: "history" },
+              ABOVE_TABS_STEPS,
+            ] as never,
+          },
+        });
+      });
+    expect(bootRuleIds(withMode(undefined))).toEqual([
+      "projection-detail/presentation-option-invalid",
+    ]);
+    expect(bootRuleIds(withMode("tabs"))).toEqual([]);
+  });
+
   test("stepList reading a field the query does not output", () => {
     expect(
       bootRuleIds(

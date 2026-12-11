@@ -32,6 +32,8 @@ export function useHandbookHashLinks(options: {
     const target = parseHandbookHref(hash);
     if (target === undefined) return;
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    // replaceState raises no hashchange; without it the store keeps the old hash and the same link does nothing the second time.
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
     if (target.pageId === currentGuideId) {
       if (target.anchor !== undefined) scrollToAnchor(target.anchor);
       return;

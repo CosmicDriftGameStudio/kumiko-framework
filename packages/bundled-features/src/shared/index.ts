@@ -16,7 +16,10 @@ export {
 } from "@cosmicdrift/kumiko-framework/logging";
 export { acknowledgedSystemDb, requireSystemDb } from "./acknowledged-system-db.ts";
 export {
+  type ArchiveAndDeleteOutcome,
   archiveAndDeleteTenantRows,
+  archiveAndDeleteTenantRowsInBatches,
+  archiveOutcomeToHookResult,
   archiveTenantStreamsOfTypes,
   TENANT_DESTROY_ARCHIVE_REASON,
   TENANT_DESTROY_ARCHIVED_BY,
@@ -88,6 +91,7 @@ export { isKnownLoginIp, rememberLoginIp } from "./known-login-ips.ts";
 export { createLockoutCounter, type LockoutCounterState } from "./lockout-counter.ts";
 export {
   buildLoginCodeMailBody,
+  formatLoginCodeValidFor,
   groupMailCode,
   LOGIN_CODE_MAIL_VARIABLES,
   type LoginCodeMailTexts,
@@ -137,6 +141,7 @@ export {
 } from "./purge-files-reaching-subject.ts";
 export { rateLimitedTextResponse } from "./rate-limited-text-response.ts";
 export { readFeatureExportFn } from "./read-feature-export-fn.ts";
+export { readableAccountLabel } from "./readable-account-label.ts";
 export {
   needsMailCode,
   type ReauthCodeVerifier,

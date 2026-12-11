@@ -113,6 +113,11 @@ function validateCollapsibleIsPureGroup(
       message: `[Feature ${featureName}] Nav entry "${navId}" is collapsible but sets screen, target or provider — collapsible only applies to a pure group of child entries.`,
     });
   }
+  if (navDef.collapsible === true && navDef.parent !== undefined) {
+    throw bootRuleError(NAV_RULES.collapsibleNotTopLevel, {
+      message: `[Feature ${featureName}] Nav entry "${navId}" is collapsible but sets parent "${navDef.parent}" — collapsible only applies to a top-level group. Remove collapsible or parent.`,
+    });
+  }
 }
 
 function validateHeadingIsPureGroup(

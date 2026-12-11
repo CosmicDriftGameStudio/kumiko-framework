@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { TimelineScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -65,6 +65,8 @@ function renderTimeline(
     readonly answers?: Readonly<Record<string, unknown>>;
     readonly failingQueries?: readonly string[];
     readonly pendingQueries?: readonly string[];
+    /** Queries whose payload matches never answer; the others answer normally. */
+    readonly pendingWhen?: (type: string, payload: Record<string, unknown>) => boolean;
     readonly clientActions?: Readonly<Record<string, ClientActionHandler>>;
     /** Renders below the app shell page-header slot like the real app. */
     readonly shell?: boolean;
@@ -80,6 +82,9 @@ function renderTimeline(
       payloads.push(isRecord(payload) ? payload : {});
       payloadsByQuery.set(type, payload);
       if (options.pendingQueries?.includes(type)) return new Promise<never>(() => {});
+      if (options.pendingWhen?.(type, isRecord(payload) ? payload : {})) {
+        return new Promise<never>(() => {});
+      }
       if (options.failingQueries?.includes(type)) {
         return {
           isSuccess: false,
@@ -131,6 +136,41 @@ describe("timeline screen", () => {
     await screen.findByTitle("A");
     const rowOfA = screen.getByTitle("A").parentElement;
     expect(rowOfA).not.toBe(screen.getByTitle("B").parentElement);
+  });
+
+  test("two entries with the same id both show, without a duplicate key warning", async () => {
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderTimeline({
+        "plan:query:seasons": [
+          { id: "dup", start: `${YEAR}-02-01`, end: `${YEAR}-02-10`, title: "First", kind: "bar" },
+          { id: "dup", start: `${YEAR}-02-01`, end: `${YEAR}-02-10`, title: "Second", kind: "bar" },
+        ],
+      });
+      await screen.findByText("First");
+      await screen.findByText("Second");
+      expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test("a row that breaks the contract is dropped with a banner, the valid rows stay", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      renderTimeline({
+        "plan:query:seasons": [
+          { id: "ok", start: `${YEAR}-02-01`, end: `${YEAR}-02-10`, title: "Fine", kind: "bar" },
+          { id: "bad", start: "nope", title: "Broken", kind: "bar" },
+        ],
+      });
+      await screen.findByText("Fine");
+      expect(screen.queryByText("Broken")).toBeNull();
+      const banner = await screen.findByText("This lane answered in an unexpected shape.");
+      expect(banner.textContent).toBe("This lane answered in an unexpected shape.");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("the year view shows twelve month columns and does not scroll sideways", async () => {
@@ -281,6 +321,7 @@ describe("timeline screen", () => {
   });
 
   test("a lane answer that breaks the contract shows the invalid banner", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
     const dispatcher = createMockDispatcher({
       query: async () => ({ isSuccess: true, data: { rows: [{ broken: true }] } }),
     });
@@ -296,6 +337,7 @@ describe("timeline screen", () => {
     );
     const banners = await screen.findAllByText("This lane answered in an unexpected shape.");
     expect(banners).toHaveLength(definition.lanes.length);
+    warn.mockRestore();
   });
 
   test("a panel shows its query value and the query got the window and the filter", async () => {
@@ -417,6 +459,25 @@ describe("timeline screen", () => {
     expect(screen.getByRole("button", { name: "Open plan" }).hasAttribute("disabled")).toBe(false);
   });
 
+  test("after a window change the actions stay locked until the row of the new window arrives", async () => {
+    let firstFrom: string | undefined;
+    renderTimeline({}, rowDependentActions, {
+      answers: { "plan:query:next-gap": { askPrompt: "Fill" } },
+      pendingWhen: (type, payload) => {
+        if (type !== "plan:query:next-gap") return false;
+        firstFrom ??= String(payload["from"]);
+        return payload["from"] !== firstFrom;
+      },
+    });
+    const suggest = await screen.findByRole("button", { name: "Suggest" });
+    await waitFor(() => expect(suggest.hasAttribute("disabled")).toBe(false));
+
+    await userEvent.click(screen.getByRole("button", { name: /^Next/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Suggest" }).hasAttribute("disabled")).toBe(true),
+    );
+  });
+
   test("when the actions row query fails, the navigate action stays clickable", async () => {
     renderTimeline({}, rowDependentActions, { failingQueries: ["plan:query:next-gap"] });
     const open = await screen.findByRole("button", { name: "Open plan" });
@@ -507,6 +568,16 @@ describe("timeline screen", () => {
     });
   });
 
+  test("picking the active view again keeps the shown window", async () => {
+    const { payloads } = renderTimeline({}, { ...definition, defaultView: "quarter" });
+    await waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
+    const first = payloads[0] as { from: string; to: string };
+    const quarterButton = await screen.findByRole("button", { name: "Quarter" });
+    await userEvent.click(quarterButton);
+    await userEvent.click(quarterButton);
+    expect(new Set(payloads.map((payload) => payload["from"]))).toEqual(new Set([first.from]));
+  });
+
   test("the year view's arrows name the neighbouring years", async () => {
     renderTimeline({});
     const previous = await screen.findByRole("button", { name: `Previous ${YEAR - 1}` });
@@ -571,6 +642,36 @@ describe("timeline screen", () => {
     const withIcon = await screen.findByRole("region", { name: "Seasons" });
     expect(withIcon.querySelector("h3 svg")).not.toBeNull();
     expect(screen.getByRole("region", { name: "Events" }).querySelector("h3 svg")).toBeNull();
+  });
+
+  test("a panel whose visibleWhen gate does not hold is left out, one that holds shows", async () => {
+    const panel = (id: string, eq: boolean) => ({
+      kind: "stat-group" as const,
+      id,
+      label: `Panel ${id}`,
+      visibleWhen: { query: "plan:query:gate", field: "ready", eq },
+      stats: [
+        {
+          kind: "stat" as const,
+          id: `${id}-stat`,
+          label: `Stat ${id}`,
+          query: "plan:query:gaps",
+          valueField: "count",
+        },
+      ],
+    });
+    renderTimeline(
+      {},
+      { ...definition, panels: [panel("shown", true), panel("hidden", false)] },
+      {
+        answers: {
+          "plan:query:gate": { ready: true },
+          "plan:query:gaps": { count: "42" },
+        },
+      },
+    );
+    await screen.findByText("Stat shown");
+    expect(screen.queryByText("Stat hidden")).toBeNull();
   });
 
   test("panels stand below the lanes", async () => {

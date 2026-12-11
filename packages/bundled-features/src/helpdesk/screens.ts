@@ -1,9 +1,4 @@
-import {
-  access,
-  createFilesField,
-  createTextField,
-  MAX_LIST_LIMIT,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { access, createFilesField, createTextField } from "@cosmicdrift/kumiko-framework/engine";
 import type {
   ActionFormScreenDefinition,
   ConfigEditScreenDefinition,
@@ -173,13 +168,15 @@ const requestStatusTones = {
   [HELPDESK_STATUS.Done]: "ok",
 } as const;
 
+const MY_REQUESTS_PAGE_SIZE = 25;
+
 const myRequestsScreen: ProjectionListScreenDefinition = {
   id: "my-requests",
   type: "projectionList",
   dormant: true,
   query: HelpdeskQueries.myRequests,
-  pagination: false,
-  pageSize: MAX_LIST_LIMIT,
+  pagination: "infinite",
+  pageSize: MY_REQUESTS_PAGE_SIZE,
   defaultSort: { field: "createdAt", dir: "desc" },
   description: `${HELPDESK_FEATURE}:my-requests.description`,
   emptyState: { title: `${HELPDESK_FEATURE}:my-requests.empty` },

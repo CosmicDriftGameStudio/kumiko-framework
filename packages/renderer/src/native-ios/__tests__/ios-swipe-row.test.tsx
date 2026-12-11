@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 const trigger = mock((_type: string) => {});
 mock.module("react-native-haptic-feedback", () => ({ default: { trigger } }));
 mock.module("@react-native-menu/menu", () => ({ MenuView: () => null }));
-mock.module("@react-native-community/datetimepicker", () => ({ default: () => null }));
+// Test files can share a process: the Android control tests then load this mock too.
+mock.module("@react-native-community/datetimepicker", () => ({
+  default: () => null,
+  DateTimePickerAndroid: { open: () => {} },
+}));
 mock.module("@react-native-segmented-control/segmented-control", () => ({ default: () => null }));
 mock.module("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: { readonly children: ReactNode }) => children,

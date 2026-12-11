@@ -1,6 +1,10 @@
 import type { SheetProps } from "./sheet.tsx";
 
-export type SheetEntry = SheetProps & { readonly insideSheet: boolean };
+/** `formSubmit` is the caller's form context: the content renders under the host, which sits above that form. */
+export type SheetEntry = SheetProps & {
+  readonly insideSheet: boolean;
+  readonly formSubmit?: (() => void) | undefined;
+};
 
 export type SheetStack = {
   readonly show: (id: string, entry: SheetEntry) => void;
@@ -10,10 +14,12 @@ export type SheetStack = {
   readonly get: (id: string) => SheetEntry | undefined;
   readonly subscribe: (id: string, listener: () => void) => () => void;
   readonly routesRemovedOutside: (stateIds: readonly string[]) => void;
+  /** Hands the navigation the sheets it was not ready for before. */
+  readonly applyPending: () => void;
 };
 
-/** Open sheets of one screen in stacking order; every change in one tick reaches `apply` as one step. */
-export function createSheetStack(apply: (ids: readonly string[]) => void): SheetStack {
+/** Open sheets of one screen in stacking order; every change in one tick reaches `apply` as one step. `apply` returns whether the navigation took the step. */
+export function createSheetStack(apply: (ids: readonly string[]) => boolean): SheetStack {
   const entries = new Map<string, SheetEntry>();
   const listeners = new Map<string, Set<() => void>>();
   let open: readonly string[] = [];
@@ -26,8 +32,8 @@ export function createSheetStack(apply: (ids: readonly string[]) => void): Sheet
   const flush = (): void => {
     flushQueued = false;
     if (open.length === applied.length && open.every((id, index) => id === applied[index])) return;
-    applied = open;
-    apply(open);
+    // A navigation that is not up yet takes nothing: the sheets stay "not shown" until it does.
+    if (apply(open)) applied = open;
   };
   const scheduleFlush = (): void => {
     if (flushQueued) return;
@@ -64,6 +70,7 @@ export function createSheetStack(apply: (ids: readonly string[]) => void): Sheet
       // The route of an earlier opening can finish sliding out after the same sheet opened again.
       if (!open.includes(id)) entries.delete(id);
     },
+    applyPending: flush,
     get: (id) => entries.get(id),
     subscribe: (id, listener) => {
       const set = listeners.get(id) ?? new Set<() => void>();

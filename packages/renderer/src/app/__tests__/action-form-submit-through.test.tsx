@@ -101,10 +101,15 @@ const screen: ActionFormScreenDefinition = {
 
 type Write = { readonly type: string; readonly payload: unknown };
 
+type QueryAnswer = (type: string) => { readonly isSuccess: true; readonly data: unknown };
+
+const emptyQueryAnswer: QueryAnswer = () => ({ isSuccess: true, data: {} });
+
 function makeDispatcher(
   writes: Write[],
   respond: () => WriteResult,
   queries: Write[] = [],
+  answerQuery: QueryAnswer = emptyQueryAnswer,
 ): Dispatcher {
   return createMockDispatcher({
     write: async (type: string, payload: unknown) => {
@@ -113,7 +118,7 @@ function makeDispatcher(
     },
     query: async (type: string, payload: unknown) => {
       queries.push({ type, payload });
-      return { isSuccess: true, data: {} };
+      return answerQuery(type);
     },
     batch: async () => ({ isSuccess: true, results: [] }),
   }) satisfies Dispatcher;
@@ -211,6 +216,7 @@ function mount(
   initialValues: Record<string, string> = { subject: "Hello" },
   onDrawerSuccess?: () => void,
   notify?: (notice: ActionNotice) => void,
+  answerQuery?: QueryAnswer,
 ): {
   readonly opener: Opener;
   readonly writes: Write[];
@@ -223,7 +229,7 @@ function mount(
   const view = render(
     <App
       opener={opener}
-      dispatcher={makeDispatcher(writes, respond, queries)}
+      dispatcher={makeDispatcher(writes, respond, queries, answerQuery)}
       screenDef={screenDef}
       {...(onDrawerSuccess !== undefined && { onDrawerSuccess })}
       {...(notify !== undefined && { notify })}
@@ -568,5 +574,117 @@ describe("actionForm redirect with successMessage", () => {
     const { notices, view } = await submit({});
     await waitFor(() => expect(view.container.textContent).toContain("shop.msg.sent"));
     expect(notices).toEqual([]);
+  });
+});
+
+describe("actionForm successMessage in a drawer", () => {
+  const drawerMessage: ActionFormScreenDefinition = { ...screen, successMessage: "shop.msg.sent" };
+
+  async function submitInDrawer(
+    screenDef: ActionFormScreenDefinition,
+    data: Record<string, unknown>,
+    initialValues: Record<string, string> = { subject: "Hello" },
+    answerQuery?: QueryAnswer,
+  ): Promise<{ readonly notices: ActionNotice[]; readonly closed: () => number }> {
+    const notices: ActionNotice[] = [];
+    let closes = 0;
+    const { opener, view } = mount(
+      () => ({ isSuccess: true, data }),
+      screenDef,
+      initialValues,
+      () => {
+        closes += 1;
+      },
+      (notice) => notices.push(notice),
+      answerQuery,
+    );
+    act(() => opener.offer("compose"));
+    await waitFor(() => view.getByTestId("input-subject"));
+    fireEvent.submit(view.getByTestId("form"));
+    await waitFor(() => expect(closes).toBe(1));
+    return { notices, closed: () => closes };
+  }
+
+  test("a drawer that closes without a redirect toasts the message", async () => {
+    const { notices } = await submitInDrawer(drawerMessage, { id: "rec-1" });
+    await waitFor(() => expect(notices).toEqual([{ tone: "success", text: "shop.msg.sent" }]));
+  });
+
+  test("a drawer that closes into a redirect toasts the message exactly once", async () => {
+    const { notices } = await submitInDrawer(
+      { ...drawerMessage, redirect: { screen: "detail", idFrom: "id", onlyWith: "id" } },
+      { id: "rec-1" },
+    );
+    await waitFor(() => expect(notices).toEqual([{ tone: "success", text: "shop.msg.sent" }]));
+  });
+
+  test("a failing placeholder lookup still toasts the message", async () => {
+    const withReference: ActionFormScreenDefinition = {
+      ...drawerMessage,
+      fields: { ...screen.fields, customer: { type: "reference", entity: "customer" } },
+    };
+    const { notices } = await submitInDrawer(
+      withReference,
+      { id: "rec-1" },
+      { subject: "Hello", customer: "c1" },
+      (type) => {
+        if (type.includes("customer")) throw new Error("lookup failed");
+        return { isSuccess: true, data: {} };
+      },
+    );
+    await waitFor(() => expect(notices).toEqual([{ tone: "success", text: "shop.msg.sent" }]));
+  });
+});
+
+describe("actionForm preview after the success box", () => {
+  const previewScreen: ActionFormScreenDefinition = {
+    ...screen,
+    successMessage: "shop.msg.sent",
+    submitPrefilled: true,
+    preview: {
+      query: "shop:query:draft",
+      facts: [{ field: "total", label: "shop.fact.total" }],
+      bannerField: "banner",
+      submitDisabledField: "blocked",
+    },
+  };
+  // The submit itself makes the previewed offer unavailable, so only answers after it lock.
+  function previewAnswers(isSubmitted: () => boolean): QueryAnswer {
+    return () => ({
+      isSuccess: true,
+      data: { total: 1, banner: { tone: "warn", text: "Preview banner" }, blocked: isSubmitted() },
+    });
+  }
+
+  test("the preview hides while the success box shows, the submit stays locked, and an edit brings the preview back", async () => {
+    let submitted = false;
+    const { opener, writes, view } = mount(
+      undefined,
+      previewScreen,
+      { subject: "Hello" },
+      undefined,
+      undefined,
+      previewAnswers(() => submitted),
+    );
+    act(() => opener.offer("compose"));
+    await waitFor(() => view.getByTestId("input-subject"));
+    await waitFor(() => expect(view.container.textContent).toContain("Preview banner"));
+    const submitButton = (): HTMLButtonElement => {
+      const button = view.container.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (button === null) throw new Error("no submit button");
+      return button;
+    };
+    await waitFor(() => expect(submitButton().disabled).toBe(false));
+
+    submitted = true;
+    fireEvent.submit(view.getByTestId("form"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(view.container.textContent).toContain("shop.msg.sent"));
+    await waitFor(() => expect(submitButton().disabled).toBe(true));
+    expect(view.container.textContent).not.toContain("Preview banner");
+
+    fireEvent.change(view.getByTestId("input-subject"), { target: { value: "Changed" } });
+    await waitFor(() => expect(view.container.textContent).not.toContain("shop.msg.sent"));
+    await waitFor(() => expect(view.container.textContent).toContain("Preview banner"));
   });
 });

@@ -19,7 +19,7 @@ import {
   resetTestTables,
   seedRowViaEventStore,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import type { setupTestStack, TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
@@ -51,7 +51,7 @@ import {
 import { createSubscriptionWebhookRoute } from "../webhook-handler.ts";
 import { ledgerWriteAs, openSubscriptionCheckout } from "./ledgered-subscription.ts";
 import { normalizedReceipt, REVOKE_LINK_PARAGRAPH } from "./termination-receipt.ts";
-import { createTerminationTestStack } from "./termination-stack.ts";
+import { createTerminationTestStack, type StackAnonymousAccess } from "./termination-stack.ts";
 
 const PROVIDER = "mock-termination-provider";
 const TERMS_SLUG = "billing-terms";
@@ -116,8 +116,6 @@ const mockProviderFeature = defineFeature("test-mock-termination-provider", (r) 
 
 let stack: TestStack;
 let ipCounter = 0;
-
-type StackAnonymousAccess = NonNullable<Parameters<typeof setupTestStack>[0]["anonymousAccess"]>;
 
 type TerminationStackOptions = {
   readonly terminationScope?: TerminationScope;

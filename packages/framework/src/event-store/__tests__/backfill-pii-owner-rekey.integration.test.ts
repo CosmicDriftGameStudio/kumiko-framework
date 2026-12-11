@@ -370,6 +370,65 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
     expect(await createdBody(memoId)).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${userX}:`);
   });
 
+  async function createdAnswers(id: string): Promise<unknown> {
+    const events = await loadAggregate(testDb.db, id, TENANT);
+    return (events[0]?.payload as Record<string, unknown> | undefined)?.["answers"];
+  }
+
+  async function decryptedAnswers(stored: unknown): Promise<unknown> {
+    const decrypted = await decryptPiiFieldValues({ answers: stored }, ["answers"], kms, {
+      requestId: "test",
+    });
+    return decrypted["answers"];
+  }
+
+  test("user-keyed jsonb value moves under the new projection owner and still decrypts to the same object", async () => {
+    const userA = generateId();
+    const userB = generateId();
+    const memoId = generateId();
+    const answers = { question: "Alice?", nested: { yes: true, n: [1, 2] } };
+    await appendPlain(memoId, "memo", "memo.created", { id: memoId, ownerId: userA, answers });
+    armKms();
+    expect((await backfillEventPiiEncryption(testDb.db, registry)).failures).toEqual([]);
+    expect(await createdAnswers(memoId)).toStartWith(`${PII_CIPHERTEXT_PREFIX_JSON}user:${userA}:`);
+    await seedMemoProjection(memoId, TENANT, userB, "projection-row-body");
+
+    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+
+    expect(result.failures).toEqual([]);
+    expect(result.rekeyedFields).toBe(1);
+    const stored = await createdAnswers(memoId);
+    expect(stored).toStartWith(`${PII_CIPHERTEXT_PREFIX_JSON}user:${userB}:`);
+    expect(await decryptedAnswers(stored)).toEqual(answers);
+  });
+
+  test("user-keyed jsonb value of superseded history stays under its old owner unchanged", async () => {
+    const userA = generateId();
+    const userB = generateId();
+    const memoId = generateId();
+    const answers = { question: "Alice?", nested: { yes: true } };
+    await appendPlain(memoId, "memo", "memo.created", { id: memoId, ownerId: userA, answers });
+    armKms();
+    await backfillEventPiiEncryption(testDb.db, registry);
+    const before = await createdAnswers(memoId);
+    await appendPlain(
+      memoId,
+      "memo",
+      "memo.updated",
+      { changes: { ownerId: userB, answers: null }, previous: { id: memoId, ownerId: userA } },
+      1,
+    );
+    await seedMemoProjection(memoId, TENANT, userB, "projection-row-body");
+
+    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+
+    expect(result.failures).toEqual([]);
+    expect(result.rekeyedFields).toBe(0);
+    const stored = await createdAnswers(memoId);
+    expect(stored).toBe(before);
+    expect(await decryptedAnswers(stored)).toEqual(answers);
+  });
+
   test("user-keyed value whose key is already erased becomes the erased sentinel", async () => {
     const userX = generateId();
     const memoId = generateId();

@@ -18,34 +18,28 @@ const SYSTEM_SHEET_MAX_OPTIONS = 8;
 // Up to this many options a dialog with radio rows fits; more open a page.
 const ANDROID_DIALOG_MAX_OPTIONS = 5;
 
+const noop = (): void => {};
+
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
-function ChoiceOverlay({
-  open,
-  title,
-  options,
-  isSelected,
-  onPick,
-  onClose,
-  children,
-}: {
+type ChoicePickerSurfaceProps = {
   readonly open: boolean;
   readonly title: string;
   readonly options: readonly ChoiceOption[];
   readonly isSelected: (option: ChoiceOption) => boolean;
   readonly onPick: (option: ChoiceOption) => void;
   readonly onClose: () => void;
-  readonly children: ReactNode;
-}): ReactNode {
-  if (Platform.OS !== "android") {
-    return (
-      /* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */
-      <NativeSheet visible={open} title={title} onClose={onClose} dismiss="back">
-        {children}
-      </NativeSheet>
-    );
-  }
-  if (options.length <= ANDROID_DIALOG_MAX_OPTIONS) {
+};
+
+function ChoicePickerSurface({
+  open,
+  title,
+  options,
+  isSelected,
+  onPick,
+  onClose,
+}: ChoicePickerSurfaceProps): ReactNode {
+  if (Platform.OS === "android" && options.length <= ANDROID_DIALOG_MAX_OPTIONS) {
     return (
       <AndroidChoiceDialog
         visible={open}
@@ -57,10 +51,26 @@ function ChoiceOverlay({
       />
     );
   }
+  const choices = (
+    <ChoiceList
+      options={options}
+      marker={Platform.OS === "android" ? "radio" : "check"}
+      isSelected={isSelected}
+      onPick={onPick}
+    />
+  );
+  if (Platform.OS === "android") {
+    return (
+      <AndroidPage visible={open} title={title} onClose={onClose}>
+        {choices}
+      </AndroidPage>
+    );
+  }
   return (
-    <AndroidPage visible={open} title={title} onClose={onClose}>
-      {children}
-    </AndroidPage>
+    /* ponytail: the picker is a second sheet, not a page pushed inside the same sheet; rebuild once sheets get their own stack */
+    <NativeSheet visible={open} title={title} onClose={onClose} dismiss="back">
+      {choices}
+    </NativeSheet>
   );
 }
 
@@ -89,38 +99,35 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       disabled={props.disabled}
       hasError={props.hasError}
       open={open}
-      onPress={(row) => {
-        if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
-          setOpen(true);
-          return;
-        }
-        const labels = options.map((option) => option.label);
-        presentSheet(
-          choiceSheetOptions(fieldLabel ?? "", labels, t("kumiko.actions.cancel")),
-          (index) => {
-            const picked = options[index];
-            if (picked !== undefined) props.onChange(picked.value);
-          },
-          row,
-        );
-      }}
+      onPress={
+        // The system menu opens by itself; a second sheet from the same tap would cover it.
+        opensMenu
+          ? noop
+          : (row) => {
+              if (Platform.OS !== "ios" || options.length > SYSTEM_SHEET_MAX_OPTIONS) {
+                setOpen(true);
+                return;
+              }
+              presentSheet(
+                choiceSheetOptions(fieldLabel ?? "", options, t("kumiko.actions.cancel")),
+                (index) => {
+                  const picked = options[index];
+                  if (picked !== undefined && picked.disabled !== true)
+                    props.onChange(picked.value);
+                },
+                row,
+              );
+            }
+      }
     />
   );
   const pick = (option: ChoiceOption): void => {
     props.onChange(option.value);
     setOpen(false);
   };
-  const choices = (
-    <ChoiceList
-      options={options}
-      marker={Platform.OS === "android" ? "radio" : "check"}
-      isSelected={(option) => option.value === props.value}
-      onPick={pick}
-    />
-  );
   return (
     <>
-      {Menu !== undefined && opensMenu ? (
+      {Menu !== undefined && opensMenu && props.disabled !== true ? (
         <Menu
           actions={options.map((option) => ({
             id: option.value,
@@ -135,16 +142,14 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       ) : (
         field
       )}
-      <ChoiceOverlay
+      <ChoicePickerSurface
         open={open}
         title={fieldLabel ?? ""}
         options={options}
         isSelected={(option) => option.value === props.value}
         onPick={pick}
         onClose={() => setOpen(false)}
-      >
-        {choices}
-      </ChoiceOverlay>
+      />
     </>
   );
 }

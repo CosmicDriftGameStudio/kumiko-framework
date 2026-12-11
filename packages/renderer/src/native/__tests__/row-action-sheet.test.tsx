@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -9,6 +10,7 @@ const { ActionSheetPresenterContext, actionSheetOptions, choiceSheetOptions } = 
   "../row-action-sheet.ts"
 );
 const { NativeSelectInput } = await import("../select-input.tsx");
+const { SystemControlsContext } = await import("../system-controls.ts");
 const { LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 const row = LEASE_ROWS[0];
@@ -66,14 +68,32 @@ describe("RowMenu on iOS", () => {
 
 describe("choiceSheetOptions", () => {
   test("the choices, then cancel last", () => {
-    const options = choiceSheetOptions("Schweregrad", ["Gering", "Hoch"], "Abbrechen");
+    const options = choiceSheetOptions(
+      "Schweregrad",
+      [{ label: "Gering" }, { label: "Hoch" }],
+      "Abbrechen",
+    );
     expect(options).toMatchObject({
       title: "Schweregrad",
       options: ["Gering", "Hoch", "Abbrechen"],
       cancelButtonIndex: 2,
+      disabledButtonIndices: [],
     });
   });
+
+  test("locked choices are marked by index", () => {
+    const options = choiceSheetOptions(
+      "Schweregrad",
+      [{ label: "Gering" }, { label: "Hoch", disabled: true }],
+      "Abbrechen",
+    );
+    expect(options.disabledButtonIndices).toEqual([1]);
+  });
 });
+
+function StandInMenu({ children }: { readonly children: ReactNode }): ReactNode {
+  return <div data-testid="menu">{children}</div>;
+}
 
 describe("a single select on iOS", () => {
   const originalOs = Platform.OS;
@@ -121,5 +141,68 @@ describe("a single select on iOS", () => {
     const { presentSheet } = pick(9);
     await userEvent.setup().click(screen.getByRole("combobox"));
     expect(presentSheet).not.toHaveBeenCalled();
+  });
+
+  test("a locked option cannot be chosen from the system sheet", async () => {
+    const presentSheet = mock((_options: unknown, _onSelect: (index: number) => void) => {});
+    const onChange = mock((_value: string) => {});
+    render(
+      <ActionSheetPresenterContext value={presentSheet}>
+        <NativeSelectInput
+          kind="select"
+          id="severity"
+          name="severity"
+          options={[
+            { value: "low", label: "Gering" },
+            { value: "high", label: "Hoch", disabled: true },
+          ]}
+          value=""
+          onChange={onChange}
+        />
+      </ActionSheetPresenterContext>,
+    );
+    await userEvent.setup().click(screen.getByRole("combobox"));
+    expect(presentSheet.mock.calls[0]?.[0]).toMatchObject({ disabledButtonIndices: [1] });
+    const onSelect = presentSheet.mock.calls[0]?.[1];
+    if (onSelect === undefined) throw new Error("the sheet was not shown");
+    onSelect(1);
+    expect(onChange).not.toHaveBeenCalled();
+    onSelect(0);
+    expect(onChange).toHaveBeenCalledWith("low");
+  });
+
+  function selectWithMenu(disabled: boolean) {
+    const presentSheet = mock((_options: unknown, _onSelect: (index: number) => void) => {});
+    render(
+      <SystemControlsContext value={{ Menu: StandInMenu }}>
+        <ActionSheetPresenterContext value={presentSheet}>
+          <NativeSelectInput
+            kind="select"
+            id="severity"
+            name="severity"
+            options={[
+              { value: "low", label: "Gering" },
+              { value: "high", label: "Hoch" },
+            ]}
+            value=""
+            disabled={disabled}
+            onChange={() => {}}
+          />
+        </ActionSheetPresenterContext>
+      </SystemControlsContext>,
+    );
+    return presentSheet;
+  }
+
+  test("a field hosted by the system menu opens no second sheet", async () => {
+    const presentSheet = selectWithMenu(false);
+    screen.getByTestId("menu");
+    await userEvent.setup().click(screen.getByRole("combobox"));
+    expect(presentSheet).not.toHaveBeenCalled();
+  });
+
+  test("a locked field is not put into the system menu", () => {
+    selectWithMenu(true);
+    expect(screen.queryByTestId("menu")).toBeNull();
   });
 });

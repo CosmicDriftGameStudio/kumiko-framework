@@ -193,6 +193,22 @@ describe("contractConfirmationTemplate", () => {
     expect(template["de"]?.body).not.toContain(CONSENT_TEXTS.de.earlyPerformance);
   });
 
+  test.each([
+    ["de", "Version des Zustimmungstexts: v1"],
+    ["en", "Consent text version: v1"],
+  ])("an unresolvable version names the version, not a wording (%s)", (locale, expectedRow) => {
+    const variables = contractConfirmationVariables({
+      consent: consentFor(locale),
+      timeZone: "UTC",
+      consentGivenAtIso: "2026-10-01T10:00:00Z",
+      contractStartIso: "2026-10-02T12:30:00Z",
+      vatNote,
+      operatorEmail: "billing@example.com",
+      termsContent: "Terms.",
+    });
+    expect(variables.consentParagraphs).toEqual([{ text: expectedRow }]);
+  });
+
   test("the variables carry the checkbox wording of the recorded version", () => {
     const rows = variablesFor("de").consentParagraphs.map((row) => row.text);
     expect(rows).toEqual([CONSENT_TEXTS.de.earlyPerformance, CONSENT_TEXTS.de.withdrawalLoss]);

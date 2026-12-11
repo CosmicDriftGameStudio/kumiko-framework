@@ -1,6 +1,6 @@
 // NavTree: a collapsible group with `collapsedByDefault` starts closed unless the active screen is inside it.
 
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { useLayoutEffect } from "react";
 import type { FeatureSchema, NavApi } from "../../index.ts";
 import { NavProvider } from "../../index.ts";
@@ -93,5 +93,30 @@ describe("NavTree collapsedByDefault", () => {
     first.unmount();
     render(tree("other"));
     screen.getByText("CompanyEntry");
+  });
+
+  describe("with blocked sessionStorage", () => {
+    const original = Object.getOwnPropertyDescriptor(window, "sessionStorage");
+    beforeEach(() => {
+      Object.defineProperty(window, "sessionStorage", {
+        configurable: true,
+        get() {
+          throw new Error("storage blocked");
+        },
+      });
+    });
+    afterEach(() => {
+      if (original !== undefined) Object.defineProperty(window, "sessionStorage", original);
+    });
+
+    test("a group the user opened stays open across route changes", () => {
+      const view = render(tree("other"));
+      expect(screen.queryByText("CompanyEntry")).toBeNull();
+      fireEvent.click(chevronOf("Area"));
+      screen.getByText("CompanyEntry");
+      view.rerender(tree("company"));
+      view.rerender(tree("other"));
+      screen.getByText("CompanyEntry");
+    });
   });
 });

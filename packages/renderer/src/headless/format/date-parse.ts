@@ -87,7 +87,7 @@ function localeDateParts(locale: string): Intl.DateTimeFormatPart[] {
 
 // Field order of the numeric locale format. de → [d,m,y], en-US →
 // [m,d,y], ISO-like locales → [y,m,d].
-function localeDateOrder(locale: string): readonly DateSlot[] {
+export function localeDateOrder(locale: string): readonly DateSlot[] {
   const order: DateSlot[] = [];
   for (const part of localeDateParts(locale)) {
     if (part.type === "year") order.push("y");

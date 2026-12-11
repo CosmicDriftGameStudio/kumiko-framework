@@ -97,6 +97,8 @@ export type NativePush = {
   /** True when the user allows notifications. */
   readonly requestPermission: () => Promise<boolean>;
   readonly getDeviceToken: () => Promise<NativeDeviceToken | undefined>;
+  /** Called when the OS issues a new token while the app runs. Returns the unsubscribe. */
+  readonly subscribeTokenChanged?: (listener: (device: NativeDeviceToken) => void) => () => void;
   /** Called for every tap on a notification, also for the one that cold-started the app (once). Returns the unsubscribe. */
   readonly subscribeOpened: (
     listener: (data: Readonly<Record<string, unknown>>) => void,

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   entryDisplayKind,
   entryLabelSide,
@@ -72,16 +72,18 @@ describe("stackLaneRows", () => {
 });
 
 describe("parseLaneAnswer", () => {
+  const parse = (answer: unknown, timeZone = "UTC") => parseLaneAnswer(answer, timeZone);
+
   test("a date-only end counts through the end of that day", () => {
-    const parsed = parseLaneAnswer({
+    const parsed = parse({
       rows: [{ id: "a", start: "2027-02-01", end: "2027-02-10", title: "A", kind: "bar" }],
     });
-    expect(parsed?.[0]?.startMs).toBe(day(2, 1));
-    expect(parsed?.[0]?.endMs).toBe(day(2, 10) + DAY_MS);
+    expect(parsed?.entries[0]?.startMs).toBe(day(2, 1));
+    expect(parsed?.entries[0]?.endMs).toBe(day(2, 10) + DAY_MS);
   });
 
   test("carries entityId, params and clientAction of a row", () => {
-    const parsed = parseLaneAnswer({
+    const parsed = parse({
       rows: [
         {
           id: "staffel:7",
@@ -97,48 +99,106 @@ describe("parseLaneAnswer", () => {
         { id: "b", start: "2027-02-01", title: "B", kind: "flag" },
       ],
     });
-    expect(parsed?.[0]).toMatchObject({
+    expect(parsed?.entries[0]).toMatchObject({
       entityId: "7",
       params: { tab: "episodes" },
       clientAction: { action: "plan:fill", payload: { day: "2027-02-01" } },
     });
-    expect(parsed?.[1]).toMatchObject({
+    expect(parsed?.entries[1]).toMatchObject({
       entityId: undefined,
       params: undefined,
       clientAction: undefined,
     });
   });
 
-  test("rejects non-string params and a clientAction without a name", () => {
-    const row = { id: "a", start: "2027-02-01", title: "A", kind: "flag" };
-    expect(parseLaneAnswer({ rows: [{ ...row, params: { tab: 1 } }] })).toBeUndefined();
-    expect(parseLaneAnswer({ rows: [{ ...row, clientAction: { action: "" } }] })).toBeUndefined();
+  test("an answer without a rows list breaks the contract", () => {
+    expect(parse({})).toBeUndefined();
+    expect(parse({ rows: "nope" })).toBeUndefined();
   });
 
-  test("rejects an answer that breaks the contract instead of guessing", () => {
-    expect(
-      parseLaneAnswer({ rows: [{ id: "a", start: "nope", title: "A", kind: "bar" }] }),
-    ).toBeUndefined();
-    expect(
-      parseLaneAnswer({ rows: [{ id: "a", start: "2027-02-01", title: "A", kind: "wide" }] }),
-    ).toBeUndefined();
-    expect(
-      parseLaneAnswer({
-        rows: [
-          { id: "a", start: "2027-02-10", end: "2027-02-01T00:00:00Z", title: "A", kind: "bar" },
-        ],
-      }),
-    ).toBeUndefined();
-    expect(parseLaneAnswer({})).toBeUndefined();
+  describe("rows that break the row contract", () => {
+    let warn: ReturnType<typeof spyOn>;
+    beforeEach(() => {
+      warn = spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    const good = { id: "good", start: "2027-02-01", title: "Good", kind: "flag" };
+
+    test.each([
+      [
+        "non-string params",
+        { id: "a", start: "2027-02-01", title: "A", kind: "flag", params: { tab: 1 } },
+      ],
+      [
+        "a clientAction without a name",
+        { id: "a", start: "2027-02-01", title: "A", kind: "flag", clientAction: { action: "" } },
+      ],
+      ["an unparsable start", { id: "a", start: "nope", title: "A", kind: "bar" }],
+      ["an unknown kind", { id: "a", start: "2027-02-01", title: "A", kind: "wide" }],
+      ["an unknown tone", { id: "a", start: "2027-02-01", title: "A", kind: "bar", tone: "pink" }],
+      [
+        "an end before the start",
+        { id: "a", start: "2027-02-10", end: "2027-02-01T00:00:00Z", title: "A", kind: "bar" },
+      ],
+    ])("%s is dropped and reported, the valid rows stay", (_name, bad) => {
+      const parsed = parse({ rows: [good, bad] });
+      expect(parsed?.entries.map((entry) => entry.id)).toEqual(["good"]);
+      expect(parsed?.rejectedRowCount).toBe(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain("row 1");
+    });
+
+    test("a clean answer reports nothing", () => {
+      expect(parse({ rows: [good] })?.rejectedRowCount).toBe(0);
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  test("a date-time with equal start and end is a point in time, not a rejected row", () => {
+    const parsed = parse({
+      rows: [
+        {
+          id: "a",
+          start: "2027-02-01T10:00:00Z",
+          end: "2027-02-01T10:00:00Z",
+          title: "A",
+          kind: "bar",
+        },
+      ],
+    });
+    expect(parsed?.rejectedRowCount).toBe(0);
+    expect(parsed?.entries[0]).toMatchObject({
+      startMs: Date.UTC(2027, 1, 1, 10),
+      endMs: undefined,
+    });
   });
 
   test("accepts an instant with offset or Z but rejects a date-time without offset", () => {
     const parseStart = (start: string) =>
-      parseLaneAnswer({ rows: [{ id: "a", start, title: "A", kind: "flag" }] });
+      parse({ rows: [{ id: "a", start, title: "A", kind: "flag" }] });
 
-    expect(parseStart("2027-02-01T10:00:00Z")?.[0]?.startMs).toBe(Date.UTC(2027, 1, 1, 10));
-    expect(parseStart("2027-02-01T10:00:00+02:00")?.[0]?.startMs).toBe(Date.UTC(2027, 1, 1, 8));
-    expect(parseStart("2027-02-01T10:00:00")).toBeUndefined();
+    expect(parseStart("2027-02-01T10:00:00Z")?.entries[0]?.startMs).toBe(Date.UTC(2027, 1, 1, 10));
+    expect(parseStart("2027-02-01T10:00:00+02:00")?.entries[0]?.startMs).toBe(
+      Date.UTC(2027, 1, 1, 8),
+    );
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseStart("2027-02-01T10:00:00")?.entries).toEqual([]);
+    warn.mockRestore();
+  });
+
+  test("an instant shortly after local midnight stays on its calendar day in the user's zone", () => {
+    const start = (text: string, timeZone: string) =>
+      parse({ rows: [{ id: "a", start: text, title: "A", kind: "flag" }] }, timeZone)?.entries[0]
+        ?.startMs;
+
+    // 2027-03-01 00:30 in Berlin is still 2027-02-28 in UTC; the axis day must be March 1st.
+    expect(start("2027-03-01T00:30:00+01:00", "Europe/Berlin")).toBe(Date.UTC(2027, 2, 1, 0, 30));
+    expect(start("2027-02-28T23:30:00Z", "Europe/Berlin")).toBe(Date.UTC(2027, 2, 1, 0, 30));
+    expect(start("2027-02-28T23:30:00Z", "UTC")).toBe(Date.UTC(2027, 1, 28, 23, 30));
+    expect(start("2027-03-01T00:30:00+01:00", "America/New_York")).toBe(
+      Date.UTC(2027, 1, 28, 18, 30),
+    );
   });
 });
 

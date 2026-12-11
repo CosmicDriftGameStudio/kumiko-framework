@@ -237,7 +237,7 @@ function dayTicks(viewport: ChartWindow, step: number, timeZone: string): readon
 export type TimeseriesAxisFormat = "day" | "hour";
 
 const HOUR_FORMAT_MAX_SPAN_MS = 2 * DAY_MS;
-const AXIS_DAY_STEPS = [1, 2, 5, 7, 14, 30] as const;
+const AXIS_DAY_STEPS = [1, 2, 5, 7, 14, 30, 60, 91, 182, 365] as const;
 const AXIS_HOUR_STEPS = [1, 2, 3, 4, 6, 12] as const;
 // A centred label this close to an edge would overflow the plot.
 const AXIS_EDGE_FRACTION = 0.06;
@@ -283,7 +283,18 @@ export function timeseriesAxisTicks(
     ).filter((atMs) => atMs - viewport.startMs >= margin && viewport.endMs - atMs >= margin);
     if (ticks.length <= maxTicks) return ticks;
   }
-  return ticks.slice(0, maxTicks);
+  return evenlySpread(ticks, maxTicks);
+}
+
+// Dropping the tail would leave the right part of the axis unlabelled.
+function evenlySpread(ticks: readonly number[], count: number): readonly number[] {
+  if (ticks.length <= count) return ticks;
+  if (count === 1) return [ticks[Math.floor(ticks.length / 2)] ?? 0];
+  const picked = Array.from(
+    { length: count },
+    (_, i) => ticks[Math.round((i * (ticks.length - 1)) / (count - 1))] ?? 0,
+  );
+  return picked;
 }
 
 function hasRoomBetweenLabels(

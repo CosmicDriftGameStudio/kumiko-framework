@@ -264,7 +264,7 @@ export function renderCard(m: DataTableModel, row: ListRowViewModel, roles: Card
     >
       {sections.top}
       {m.selection.cardCheckbox(row)}
-      {renderExpandToggle(m, row)}
+      {renderExpandToggle(m, row, bodyRoles.title ?? m.columns[0])}
       {sections.content}
       {hasMenu && renderCardMenu(m, row, menuActions, menuBesideTitle)}
       {sections.below}

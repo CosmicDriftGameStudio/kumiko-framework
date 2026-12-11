@@ -251,6 +251,7 @@ async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext
     ctx.config,
     (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
     p.notifyIdempotencyKey,
+    ctx.obs.log,
   );
 
   // A missing or rotated key must not hide the original failure, so the log row just omits the address.
@@ -354,6 +355,7 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
     ctx.config,
     (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
     p.notifyIdempotencyKey,
+    ctx.obs.log,
   );
 
   let rendered: RenderedMessage;

@@ -14,8 +14,11 @@ export function rowLinkResolverOf(
   const { paramField, screen } = rowLink;
   return (row) => {
     const value = paramField === undefined ? undefined : row[paramField];
-    // A plain string is the record id; an object is the row's own link params (entityId plus search params).
-    if (typeof value !== "string") return resolveScreenLink(screen, value);
-    return resolveScreenLink(screen, value === "" ? undefined : { entityId: value });
+    // A string or number is the record id; an object is the row's own link params (entityId plus search params).
+    if (typeof value === "object" && value !== null) return resolveScreenLink(screen, value);
+    if (typeof value === "string" || typeof value === "number") {
+      return resolveScreenLink(screen, value === "" ? undefined : { entityId: String(value) });
+    }
+    return resolveScreenLink(screen, undefined);
   };
 }

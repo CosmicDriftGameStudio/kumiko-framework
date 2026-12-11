@@ -23,6 +23,7 @@ function fakeServer(overrides: Partial<FileServer> = {}): FileServer {
     upload: mock(async (file: DeviceFile) => `id-${file.name}`),
     fileUrl: (fileId, variant) =>
       `https://srv.test/api/files/${fileId}${variant === undefined ? "" : `/variant/${variant}`}`,
+    serverUrl: (path) => `https://srv.test${path}`,
     headers: () => AUTH_HEADERS,
     fileMeta: async (fileId) => ({ fileName: `${fileId}.pdf`, mimeType: "application/pdf" }),
     ...overrides,
@@ -235,6 +236,15 @@ describe("file input", () => {
     expect(screen.queryByTestId("f-file-remove")).toBeNull();
   });
 
+  test("without a file server the stored file is read-only and no add control shows", () => {
+    render(
+      <SystemControlsContext value={{ pickDocuments: async () => [PDF] }}>
+        <FileHarness kind="file" onChange={() => {}} />
+      </SystemControlsContext>,
+    );
+    expect(screen.queryByTestId("f-add")).toBeNull();
+  });
+
   test("a pick-only file input is left to the gap report, nothing is uploaded", () => {
     render(
       <Wrapped controls={{ pickDocuments: async () => [PDF] }} server={fakeServer()}>
@@ -277,6 +287,65 @@ describe("image input", () => {
       ),
     );
     expect(headers).toHaveBeenCalled();
+  });
+
+  test("a photo that does not match accept is refused and never sent", async () => {
+    const user = userEvent.setup();
+    const server = fakeServer();
+    const onChange = mock((_next: string | null) => {});
+    const pickImage = mock(async (_options: { readonly source: "camera" | "library" }) => ({
+      uri: "file:///p.jpg",
+      name: "p.jpg",
+      mimeType: "image/jpeg",
+    }));
+    render(
+      <Wrapped controls={{ pickImage }} server={server}>
+        <FileHarness kind="image" onChange={onChange} extra={{ accept: ["png"] }} />
+      </Wrapped>,
+    );
+    await user.click(screen.getByTestId("f-library"));
+    expect((await screen.findByTestId("f-upload-errors")).textContent).toBe(
+      "p.jpg: File type not allowed",
+    );
+    expect(server.upload).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("without a file server the stored photo is read-only and no add control shows", () => {
+    render(
+      <SystemControlsContext value={{ pickImage: async () => undefined, Menu: StandInMenu }}>
+        <FileHarness kind="image" onChange={() => {}} />
+      </SystemControlsContext>,
+    );
+    expect(screen.queryByTestId("f-add")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  test("while a photo uploads the system menu is gone, so no second pick can start", async () => {
+    const user = userEvent.setup();
+    let finish: (id: string) => void = () => {};
+    const server = fakeServer({
+      upload: () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const pickImage = mock(async (_options: { readonly source: "camera" | "library" }) => ({
+      uri: "file:///p.jpg",
+      name: "p.jpg",
+      mimeType: "image/jpeg",
+    }));
+    render(
+      <Wrapped controls={{ pickImage, Menu: StandInMenu }} server={server}>
+        <FileHarness kind="image" onChange={() => {}} />
+      </Wrapped>,
+    );
+    await user.click(screen.getByRole("button", { name: "menu Choose photo" }));
+    await screen.findByTestId("f-add-uploading");
+    expect(screen.queryByRole("button", { name: "menu Choose photo" })).toBeNull();
+    expect(pickImage).toHaveBeenCalledTimes(1);
+    finish("id-p.jpg");
+    await screen.findByTestId("f-file");
   });
 
   test("the camera is offered too", async () => {
@@ -436,5 +505,21 @@ describe("file display", () => {
     expect(sources).toEqual(["https://srv.test/api/files/p1", "https://cdn.test/x.png"]);
     screen.getByText("Front");
     screen.getByText("Linked");
+  });
+
+  test("a same-origin image path resolves against the server, without a server it is dropped", () => {
+    const tiles = [{ id: "t1", imageUrl: "/api/files/link/abc", caption: "Signed" }];
+    const withServer = render(
+      <Wrapped controls={{}} server={fakeServer()}>
+        <NativePhotoGrid tiles={tiles} />
+      </Wrapped>,
+    );
+    expect(withServer.container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://srv.test/api/files/link/abc",
+    );
+    cleanup();
+    const withoutServer = render(<NativePhotoGrid tiles={tiles} />);
+    expect(withoutServer.container.querySelector("img")).toBeNull();
+    screen.getByText("Signed");
   });
 });

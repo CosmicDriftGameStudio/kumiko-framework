@@ -176,3 +176,13 @@ export function viewSwitchAnchorMs(
   const zoomsIn = VIEW_LENGTH_RANK[target] < VIEW_LENGTH_RANK[current.view];
   return zoomsIn && containsDay(current, todayMs) ? todayMs : windowMiddleMs(current);
 }
+
+/** The window after picking `target` in the view switch; the already active view keeps its window (the rolling quarter would drift if re-anchored). */
+export function switchTimelineView(
+  current: TimelineWindow,
+  target: TimelineView,
+  todayMs: number,
+): TimelineWindow {
+  if (target === current.view) return current;
+  return timelineWindow(target, viewSwitchAnchorMs(current, target, todayMs));
+}

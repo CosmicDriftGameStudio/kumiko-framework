@@ -107,11 +107,12 @@ export const HelpdeskNotifyReporterInAppSchema = z
 
 export const HelpdeskEmptySchema = z.object({}).strict();
 
-// The list payload a projectionList screen sends (limit, sort, sortDirection); still strict so a
+// The list payload a projectionList screen sends (limit, cursor, sort, sortDirection); still strict so a
 // payload naming a user or tenant is rejected.
 export const HelpdeskMyRequestsSchema = z
   .object({
     limit: z.number().int().positive().max(MAX_LIST_LIMIT).optional(),
+    cursor: z.string().optional(),
     sort: z.string().optional(),
     sortDirection: z.enum(["asc", "desc"]).optional(),
   })

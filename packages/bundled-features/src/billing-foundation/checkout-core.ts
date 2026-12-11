@@ -14,6 +14,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import type { RateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 import { appendCheckoutOpened } from "./checkout-ledger.ts";
+import { SUBSCRIPTION_ITEMS_MAX } from "./events.ts";
 import { getSubscriptionForTenant } from "./get-subscription-for-tenant.ts";
 import { assertOneOffAuthorized, assertOneOffPriceAllowed } from "./one-off-checkout-gate.ts";
 import type {
@@ -301,35 +302,58 @@ export type OpenCheckoutInput = {
   readonly automaticTax?: boolean;
 };
 
-/** Rejects a quantity position whose price the provider does not list as a quantity price, or
- *  whose quantity is not a positive whole number. Shared by checkout `lineItems` and
+export type QuantityPriceViolation = {
+  readonly code: "quantity_price_not_allowed" | "invalid_quantity" | "duplicate_quantity_price";
+  readonly priceId: string;
+};
+
+/** First reason a quantity position list is unusable: a price the provider does not list as a
+ *  quantity price, a quantity that is not a whole number of at least 1 (0 with `allowZero`), or a
+ *  price named twice. Null when the list is fine. Non-throwing, for callers that answer instead. */
+export function findQuantityPriceViolation(
+  plugin: SubscriptionProviderPlugin,
+  items: readonly SubscriptionLineItem[],
+  { allowZero }: { readonly allowZero: boolean },
+): QuantityPriceViolation | null {
+  const seen = new Set<string>();
+  const minimum = allowZero ? 0 : 1;
+  for (const item of items) {
+    if (!plugin.quantityPriceIds?.includes(item.priceId)) {
+      return { code: "quantity_price_not_allowed", priceId: item.priceId };
+    }
+    if (!Number.isInteger(item.quantity) || item.quantity < minimum) {
+      return { code: "invalid_quantity", priceId: item.priceId };
+    }
+    if (seen.has(item.priceId)) return { code: "duplicate_quantity_price", priceId: item.priceId };
+    seen.add(item.priceId);
+  }
+  return null;
+}
+
+/** Throws the violation `findQuantityPriceViolation` finds. Shared by checkout `lineItems` and
  *  `setSubscriptionQuantities` (which also allows 0 = remove). */
 export function assertQuantityPricesAllowed(
   plugin: SubscriptionProviderPlugin,
   providerName: string,
   items: readonly SubscriptionLineItem[],
-  { allowZero }: { readonly allowZero: boolean },
+  options: { readonly allowZero: boolean },
 ): void {
-  const seen = new Set<string>();
-  for (const item of items) {
-    if (!plugin.quantityPriceIds?.includes(item.priceId)) {
+  const violation = findQuantityPriceViolation(plugin, items, options);
+  if (!violation) return;
+  switch (violation.code) {
+    case "quantity_price_not_allowed":
       throw new UnprocessableError("quantity_price_not_allowed", {
         i18nKey: "billing-foundation.errors.unknownPrice",
-        message: `subscription-foundation: priceId "${item.priceId}" is not one of provider "${providerName}"'s quantityPriceIds`,
+        message: `subscription-foundation: priceId "${violation.priceId}" is not one of provider "${providerName}"'s quantityPriceIds`,
       });
-    }
-    const minimum = allowZero ? 0 : 1;
-    if (!Number.isInteger(item.quantity) || item.quantity < minimum) {
+    case "invalid_quantity":
       throw new UnprocessableError("invalid_quantity", {
-        message: `subscription-foundation: quantity for priceId "${item.priceId}" must be a whole number of at least ${minimum}`,
+        message: `subscription-foundation: quantity for priceId "${violation.priceId}" must be a whole number of at least ${options.allowZero ? 0 : 1}`,
       });
-    }
-    if (seen.has(item.priceId)) {
+    case "duplicate_quantity_price":
       throw new UnprocessableError("duplicate_quantity_price", {
-        message: `subscription-foundation: priceId "${item.priceId}" is listed twice`,
+        message: `subscription-foundation: priceId "${violation.priceId}" is listed twice`,
       });
-    }
-    seen.add(item.priceId);
   }
 }
 
@@ -343,6 +367,12 @@ function assertCheckoutExtrasAllowed(
     if (mode !== "subscription") {
       throw new UnprocessableError("line_items_need_subscription_mode", {
         message: "subscription-foundation: lineItems are only supported in mode:'subscription'",
+      });
+    }
+    // The plan position goes first, so the provider receives one item more than `lineItems`.
+    if (lineItems.length + 1 > SUBSCRIPTION_ITEMS_MAX) {
+      throw new UnprocessableError("too_many_line_items", {
+        message: `subscription-foundation: at most ${SUBSCRIPTION_ITEMS_MAX - 1} lineItems fit next to the plan position`,
       });
     }
     assertQuantityPricesAllowed(plugin, input.providerName, lineItems, { allowZero: false });

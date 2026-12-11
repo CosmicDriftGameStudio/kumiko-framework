@@ -87,7 +87,7 @@ const SAME_ORIGIN_PROBE = "https://same-origin.invalid";
 
 // Browsers read a backslash as a slash, so a path is resolved against a probe
 // origin instead of prefix-checked: "//evil.test" and "/\evil.test" leave it.
-function isSameOriginPath(value: string): boolean {
+export function isSameOriginPath(value: string): boolean {
   if (!value.startsWith("/")) return false;
   try {
     return new URL(value, SAME_ORIGIN_PROBE).origin === SAME_ORIGIN_PROBE;
@@ -99,6 +99,27 @@ function isSameOriginPath(value: string): boolean {
 /** True for an absolute http(s) URL or a same-origin path such as a signed file link. */
 export function isHttpOrSameOriginUrl(value: unknown): value is string {
   return isHttpUrl(value) || (typeof value === "string" && isSameOriginPath(value));
+}
+
+const FILE_ROUTE_PREFIX = "/api/files/";
+
+// An <img> fetch carries the viewer's cookies, so row data may only point it at the read-only file
+// routes of this origin, never at an arbitrary same-origin GET. Resolving first folds "/api/files/../x".
+export function isSameOriginFileUrl(value: string): boolean {
+  return (
+    isSameOriginPath(value) &&
+    new URL(value, SAME_ORIGIN_PROBE).pathname.startsWith(FILE_ROUTE_PREFIX)
+  );
+}
+
+/** True for an absolute http(s) URL or a same-origin file link; for image elements built from row data.
+ *  An absolute URL on `appOrigin` is held to the file routes like a relative path. */
+export function isHttpOrSameOriginFileUrl(value: unknown, appOrigin?: string): value is string {
+  if (typeof value !== "string") return false;
+  if (isSameOriginFileUrl(value)) return true;
+  if (!isHttpUrl(value)) return false;
+  const url = new URL(value);
+  return url.origin !== appOrigin || isSameOriginFileUrl(url.pathname);
 }
 
 export function isSafeHref(href: string): boolean {

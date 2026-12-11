@@ -2,7 +2,7 @@ import type { EditRelatedListSection } from "@cosmicdrift/kumiko-framework/ui-ty
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
-import { isHttpOrSameOriginUrl } from "../headless/format/escape.ts";
+import { isHttpOrSameOriginFileUrl } from "../headless/format/escape.ts";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
@@ -13,9 +13,9 @@ function viewModelOf(row: Readonly<Record<string, unknown>>): ListRowViewModel {
   return { id: String(row["id"] ?? ""), values: row };
 }
 
-// Row data is untrusted: only an http(s) URL or same-origin path reaches the image element.
+// Row data is untrusted: only an http(s) URL or same-origin file link reaches the image element.
 function imageUrlOf(value: unknown): string | undefined {
-  return isHttpOrSameOriginUrl(value) ? value : undefined;
+  return isHttpOrSameOriginFileUrl(value) ? value : undefined;
 }
 
 function textOf(

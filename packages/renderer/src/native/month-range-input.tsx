@@ -156,8 +156,10 @@ const rangeStyles = createThemedStyles((colors) => {
 });
 
 function decimalsOf(step: number): number {
-  const fraction = String(step).split(".")[1];
-  return fraction === undefined ? 0 : fraction.length;
+  // String(1e-7) is "1e-7" with no ".", so count from the exponent form.
+  const [mantissa = "", exponent = "0"] = step.toExponential().split("e");
+  const mantissaDecimals = mantissa.split(".")[1]?.length ?? 0;
+  return Math.max(0, mantissaDecimals - Number(exponent));
 }
 
 function clamp(value: number, min: number, max: number): number {

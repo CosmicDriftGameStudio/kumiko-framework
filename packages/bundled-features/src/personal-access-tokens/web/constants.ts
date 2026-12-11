@@ -9,6 +9,9 @@ export const PatErrors = {
   // Uniform for wrong-password AND missing/wrong MFA code — a distinct
   // reason per case would leak whether the account has MFA enrolled.
   reauthRequired: "reauth_required",
+  // Only after the password was right, so it tells nobody without the password anything. The
+  // account confirms by a mailed code and minting a token has no mail-code path.
+  reauthCodeUnsupported: "reauth_code_unsupported",
 } as const;
 
 // expiresInDays default when omitted at mint time. A silent "never expires"

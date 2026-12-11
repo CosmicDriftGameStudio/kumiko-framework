@@ -1,4 +1,4 @@
-import type { TimelineEntryKind } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { SelectOptionTone, TimelineEntryKind } from "@cosmicdrift/kumiko-framework/ui-types";
 
 export const PLAN_MARKETS = ["de", "en"] as const;
 export type PlanMarket = (typeof PLAN_MARKETS)[number];
@@ -16,7 +16,7 @@ export type PlanRow = {
   readonly screen?: string;
   readonly entityId?: string;
   readonly params?: Readonly<Record<string, string>>;
-  readonly tone?: "ok" | "warn" | "bad" | "accent" | "neutral";
+  readonly tone?: SelectOptionTone;
 };
 
 type PlanSource = PlanRow & { readonly lane: PlanLaneId; readonly market: PlanMarket | "all" };
@@ -110,7 +110,7 @@ const PLAN: readonly PlanSource[] = [
 export type PlanRange = {
   readonly from: string;
   readonly to: string;
-  readonly market?: string | undefined;
+  readonly market?: PlanMarket | undefined;
 };
 
 // ISO dates compare correctly as strings.

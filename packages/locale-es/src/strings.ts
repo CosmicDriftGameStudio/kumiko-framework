@@ -851,6 +851,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.combobox.placeholder": "—",
   "kumiko.field.none": "Ninguno",
   "kumiko.field.choose": "Elegir",
+  "kumiko.field.clear": "Borrar",
   "kumiko.field.month.previousYear": "Año anterior",
   "kumiko.field.month.nextYear": "Año siguiente",
   "kumiko.field.range.increase": "Aumentar",
@@ -1247,7 +1248,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.rateLimited":
     "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
   "kumiko.native.signIn.mfaRequired":
-    "Esta cuenta necesita un segundo factor (MFA). La shell aún no puede solicitarlo.",
+    "Esta cuenta exige verificación en dos pasos. La shell aún no puede solicitar el código.",
   "kumiko.native.signIn.unexpected":
     "No se pudo iniciar sesión. Comprueba que el servidor esté en marcha.",
   "kumiko.notifications.label": "Notificaciones",
@@ -1462,6 +1463,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.shortcutHint": "Ctrl+Intro guarda",
   "notesHistory.section.working": "Guardando…",
   "pat.create.reauth": "Confirma tu identidad",
+  "pat.errors.reauthCodeUnsupported":
+    "No se pueden crear tokens para una cuenta cuyo segundo factor es un código por correo. Usa una aplicación de autenticación en su lugar.",
   "pat.create.submit": "Crear token",
   "pat.create.title": "Crear un token nuevo",
   "pat.created.dismiss": "Listo",
@@ -3097,7 +3100,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "helpdesk:config.send-test.success": "Mensaje de prueba enviado.",
   "helpdesk:entity:helpdesk-request:field:origin:option:website": "Sitio web",
   "helpdesk:entity:helpdesk-request:field:origin:option:admin-report":
-    "Admin, informar de un problema",
+    "Admin, contactó con soporte",
   "helpdesk:entity:helpdesk-delivery:field:channel": "Canal",
   "helpdesk:entity:helpdesk-delivery:field:recipient": "Destinatario",
   "helpdesk:entity:helpdesk-delivery:field:at": "Hora",

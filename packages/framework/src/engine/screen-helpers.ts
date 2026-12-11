@@ -9,6 +9,7 @@ import type {
   EditFieldSpec,
   EditFieldsSection,
   EditSectionSpec,
+  EditStepListSection,
   EditWriteFormFooterSection,
   EditWriteFormSection,
   EntityEditScreenDefinition,
@@ -134,6 +135,12 @@ export function isFieldsEditSection(section: EditSectionSpec): section is EditFi
 
 export function isWriteFormEditSection(section: EditSectionSpec): section is EditWriteFormSection {
   return section.kind === "writeForm";
+}
+
+export function isAboveTabsStepList(
+  section: ProjectionDetailScreenDefinition["layout"]["sections"][number],
+): section is EditStepListSection {
+  return "kind" in section && section.kind === "stepList" && section.placement === "above-tabs";
 }
 
 export function isFooterWriteForm(section: EditSectionSpec): section is EditWriteFormFooterSection {

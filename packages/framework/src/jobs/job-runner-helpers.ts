@@ -190,6 +190,8 @@ export function missingDbProxy(jobName: string): ConnectionTenantDb {
   });
 }
 
+// Only jobs re-enqueued by the old sequential lock path (before in-place delay) still carry
+// _priorAttempts in Redis. Nothing writes it anymore; drop once their queue retention has passed.
 export function priorAttemptsOf(data: Record<string, unknown>): number {
   const value = data["_priorAttempts"];
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0;
@@ -370,15 +372,14 @@ export function timeoutReject(
 const DEFAULT_JOB_BACKOFF_DELAY_MS = 1_000;
 
 // Shared by every enqueue path (dispatch(), handleEvent(), cron, runOnBoot,
-// perTenant wrapper/children, sequential re-enqueue) — a job with `retries`
+// perTenant wrapper/children) — a job with `retries`
 // set must retry the same way regardless of how it got enqueued, or it
 // fails for good on the very first error on whichever path skips this.
 export function buildRetryBullOpts(
   jobDef: JobDefinition,
-  priorAttempts = 0,
 ): Pick<JobsOptions, "attempts" | "backoff"> {
   const opts: Pick<JobsOptions, "attempts" | "backoff"> = {};
-  if (jobDef.retries !== undefined) opts.attempts = Math.max(1, jobDef.retries + 1 - priorAttempts);
+  if (jobDef.retries !== undefined) opts.attempts = Math.max(1, jobDef.retries + 1);
   if (jobDef.backoff) {
     opts.backoff =
       typeof jobDef.backoff === "string"

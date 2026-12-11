@@ -4,7 +4,7 @@ import type { ConfigAccessor, Registry, TenantId } from "@cosmicdrift/kumiko-fra
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { type FileContext, FileObjectMissingError } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import {
   type FileRefContent,
@@ -153,6 +153,7 @@ export function buildChannelContext(
   tenantConfig?: ConfigAccessor,
   filesForTenant?: (tenantId: string) => FileContext | undefined,
   idempotencyKey?: string,
+  log?: Pick<Logger, "warn">,
 ): ChannelContext {
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
@@ -162,6 +163,7 @@ export function buildChannelContext(
     secrets,
     config: tenantConfig,
     ...(idempotencyKey !== undefined && { idempotencyKey }),
+    ...(log !== undefined && { log }),
     renderMail: createTemplateMailRenderer(db, registry, tenantId, tenantConfig),
     ...(filesForTenant !== undefined && {
       readAttachment: createEmailAttachmentReader(

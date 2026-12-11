@@ -210,7 +210,7 @@ export function WorkspaceShell({
     // has none) parses with the screen id in the workspace slot: keep it as the screen and its query.
     if (isWorkspacelessScreenLink(app, routeWorkspaceId, routeScreenEmpty, workspaceMatches)) {
       nav.replace(
-        { workspaceId: activeId, screenId: routeWorkspaceId ?? "" },
+        { workspaceId: activeId, screenId: routeWorkspaceId },
         { searchParams: nav.searchParams },
       );
       return;
@@ -414,7 +414,7 @@ function isWorkspacelessScreenLink(
   routeWorkspaceId: string | undefined,
   routeScreenEmpty: boolean,
   workspaceMatches: boolean,
-): boolean {
+): routeWorkspaceId is string {
   return (
     routeScreenEmpty &&
     !workspaceMatches &&

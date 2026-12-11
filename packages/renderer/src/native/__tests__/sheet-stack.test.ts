@@ -9,7 +9,10 @@ function entryOf(title: string, onClose: () => void = () => {}): SheetEntry {
 
 function setup() {
   const applied: (readonly string[])[] = [];
-  const stack = createSheetStack((ids) => applied.push(ids));
+  const stack = createSheetStack((ids) => {
+    applied.push(ids);
+    return true;
+  });
   return { stack, applied };
 }
 
@@ -136,6 +139,27 @@ describe("createSheetStack", () => {
     stack.hide("a");
     stack.routesRemovedOutside([]);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("hiding before the navigation is ready closes nothing and leaves no entry behind", async () => {
+    let navigationReady = false;
+    const taken: (readonly string[])[] = [];
+    const stack = createSheetStack((ids) => {
+      if (!navigationReady) return false;
+      taken.push(ids);
+      return true;
+    });
+    const closeB = mock(() => {});
+    stack.show("a", entryOf("A"));
+    stack.show("b", entryOf("B", closeB));
+    await settle();
+    stack.hide("a");
+    await settle();
+    expect(closeB).not.toHaveBeenCalled();
+    expect(stack.get("a")).toBeUndefined();
+    navigationReady = true;
+    stack.applyPending();
+    expect(taken).toEqual([["b"]]);
   });
 
   test("a sheet that has not reached the navigation yet is never reported", () => {

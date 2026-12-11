@@ -37,6 +37,19 @@ function createSafeRenderer(options: RenderSafeMarkdownOptions): Marked {
 const defaultRenderer = createSafeRenderer({});
 const gfmRenderer = createSafeRenderer({ gfm: true });
 
+function parseWith(renderer: Marked, markdown: string): string {
+  // @cast-boundary third-party-type-gap marked.parse return type is `string | Promise<string>`;
+  // `{ async: false }` guarantees synchronous output (string)—the cast only fixes the API contract.
+  return renderer.parse(markdown, { async: false }) as string;
+}
+
+export function createSafeMarkdownRenderer(
+  options: RenderSafeMarkdownOptions,
+): (markdown: string) => string {
+  const renderer = createSafeRenderer(options);
+  return (markdown) => parseWith(renderer, markdown);
+}
+
 export function renderSafeMarkdown(markdown: string, options?: RenderSafeMarkdownOptions): string {
   const renderer =
     options?.rewriteHref !== undefined
@@ -44,7 +57,5 @@ export function renderSafeMarkdown(markdown: string, options?: RenderSafeMarkdow
       : options?.gfm === true
         ? gfmRenderer
         : defaultRenderer;
-  // @cast-boundary third-party-type-gap marked.parse return type is `string | Promise<string>`;
-  // `{ async: false }` guarantees synchronous output (string)—the cast only fixes the API contract.
-  return renderer.parse(markdown, { async: false }) as string;
+  return parseWith(renderer, markdown);
 }

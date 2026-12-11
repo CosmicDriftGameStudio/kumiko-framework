@@ -6,6 +6,7 @@ import type { DataTableRowAction } from "../primitives.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import type { NativeTheme } from "./palette.ts";
 import {
+  hasAuthorConfirm,
   isDeleteAction,
   runRowAction,
   triggerWithConfirm,
@@ -80,7 +81,8 @@ function AndroidRowSwipe({
   const setHidden = (value: boolean): void =>
     hiding === undefined ? setOwnHidden(value) : hiding.setHidden(row.id, value);
   const deleteAction = actions.find(
-    (action) => isDeleteAction(action) && action.isDisabled?.(row) !== true,
+    (action) =>
+      isDeleteAction(action) && !hasAuthorConfirm(action) && action.isDisabled?.(row) !== true,
   );
   if (hidden) return null;
   if (SwipeRow === undefined || deleteAction === undefined) return children;

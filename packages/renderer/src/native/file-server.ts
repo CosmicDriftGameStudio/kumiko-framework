@@ -8,6 +8,7 @@ import {
   fileRefIdFromUploadReply,
 } from "../file-upload.ts";
 import { fileOriginalPath, fileVariantPath } from "../file-urls.ts";
+import { isSameOriginFileUrl } from "../headless/format/escape.ts";
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
 import type { DeviceFile } from "./system-controls.ts";
 
@@ -21,6 +22,8 @@ export type NativeFileServer = {
   readonly upload: (file: DeviceFile, target: FileRefTarget) => Promise<string>;
   /** Undefined for a stored value that is no FileRef id, so the token never reaches another path. */
   readonly fileUrl: (fileId: string, variant?: string) => string | undefined;
+  /** A same-origin file path (a signed file link) on the server; undefined for anything else. */
+  readonly serverUrl: (path: string) => string | undefined;
   readonly headers: () => Record<string, string>;
   readonly fileMeta: (fileId: string) => Promise<NativeFileMeta | null>;
 };
@@ -94,7 +97,10 @@ export function createNativeFileServer(options: {
       const res = await fetchWithToken(
         `${serverUrl}/api/files/meta?ids=${encodeURIComponent(fileId)}`,
       );
-      return res.ok ? metaOf(await res.json()) : null;
+      if (res.ok) return metaOf(await res.json());
+      // Only a 404 is a final answer; a 5xx or a 401 before the token refresh must be asked again.
+      if (res.status !== 404) metaCache.delete(fileId);
+      return null;
     } catch {
       metaCache.delete(fileId);
       return null;
@@ -127,6 +133,7 @@ export function createNativeFileServer(options: {
       if (!isUuid(fileId)) return undefined;
       return `${serverUrl}${variant === undefined ? fileOriginalPath(fileId) : fileVariantPath(fileId, variant)}`;
     },
+    serverUrl: (path) => (isSameOriginFileUrl(path) ? `${serverUrl}${path}` : undefined),
     headers: authorizationHeader,
     fileMeta: (fileId) => {
       if (!isUuid(fileId)) return Promise.resolve(null);

@@ -452,6 +452,7 @@ function InviteCodeField({
   );
 }
 
+// guard:dup-ok two-flag i18n key picker; the keys belong to the invite-accept form and share no logic with another repo's banner keys
 function credentialsSubmitKey(
   submitting: boolean,
   waitingForCodeRequest: boolean,

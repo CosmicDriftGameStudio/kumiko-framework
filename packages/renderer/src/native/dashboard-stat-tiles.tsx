@@ -1,5 +1,5 @@
 import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { countedLabelOf } from "../app/counted-label.ts";
 import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
@@ -9,6 +9,7 @@ import { statToneOf } from "../app/dashboard-stat-tone.ts";
 import { resolveDashboardText } from "../app/dashboard-text.ts";
 import { type NavApi, useNav } from "../app/nav.tsx";
 import { namedFilterNavigateAllows, navigateTargetAllows } from "../app/screen-access.ts";
+import type { VisibleWhenVerdict } from "../app/visible-when.ts";
 import type { Translate } from "../headless/index.ts";
 import { useAppFeatures, useUserRoles } from "../index.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
@@ -253,6 +254,36 @@ function tileWidthOf(index: number, count: number, perRow: number, wide: boolean
   return `${aloneInRow ? 100 : 100 / columns}%`;
 }
 
+// Registers the stat while its gate is still loading, so the status card cannot call "all clear" before a gated alarm tile answered; a gate that says "hidden" lets go.
+function GatedStatTile({
+  stat,
+  screenParams,
+  translate,
+  wide,
+}: {
+  readonly stat: DashboardStatPanel;
+  readonly screenParams: ScreenParams;
+  readonly translate: Translate;
+  readonly wide: boolean;
+}): ReactNode {
+  const { register, forget } = useStatBoard();
+  useEffect(() => {
+    register(stat.id);
+    return () => forget(stat.id);
+  }, [stat.id, register, forget]);
+  const onVerdict = useCallback(
+    (verdict: VisibleWhenVerdict) => {
+      if (verdict === "hidden") forget(stat.id);
+    },
+    [stat.id, forget],
+  );
+  return (
+    <VisibleWhenGate panel={stat} screenParams={screenParams} onVerdict={onVerdict}>
+      <StatTile stat={stat} screenParams={screenParams} translate={translate} wide={wide} />
+    </VisibleWhenGate>
+  );
+}
+
 export function StatTileGrid({
   stats,
   columns,
@@ -278,9 +309,12 @@ export function StatTileGrid({
           key={stat.id}
           style={[styles.cell, { width: tileWidthOf(index, shown.length, perRow, wide) }]}
         >
-          <VisibleWhenGate panel={stat} screenParams={screenParams}>
-            <StatTile stat={stat} screenParams={screenParams} translate={translate} wide={wide} />
-          </VisibleWhenGate>
+          <GatedStatTile
+            stat={stat}
+            screenParams={screenParams}
+            translate={translate}
+            wide={wide}
+          />
         </View>
       ))}
     </View>

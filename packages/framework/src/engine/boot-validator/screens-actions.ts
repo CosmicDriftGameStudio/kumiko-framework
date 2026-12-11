@@ -10,7 +10,12 @@ import {
 } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { isKebabSegment, isValidQn, parseQn, qualifyEntityName } from "../qualified-name.ts";
-import { isFieldsEditSection, normalizeEditField, sectionFieldSpecs } from "../screen-helpers.ts";
+import {
+  isAboveTabsStepList,
+  isFieldsEditSection,
+  normalizeEditField,
+  sectionFieldSpecs,
+} from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import type {
   ActionFormRedirect,
@@ -522,7 +527,8 @@ function validateRowActionNavigateTab(
         `projectionDetail with layout.mode "tabs" — only those read the tab param. Remove the tab or navigate to a projectionDetail screen with layout.mode "tabs".`,
     });
   }
-  const sectionIds = target.screen.layout.sections
+  const sections = target.screen.layout.sections;
+  const sectionIds = sections
     .map((section) => section.id)
     .filter((id): id is string => id !== undefined);
   if (!sectionIds.includes(action.tab)) {
@@ -531,6 +537,15 @@ function validateRowActionNavigateTab(
         `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}" ` +
         `navigates to tab "${action.tab}", which is not a section id on target screen ` +
         `"${target.screen.id}". Available: ${sectionIds.join(", ") || "(none)"}.`,
+    });
+  }
+  const tabTarget = sections.find((section) => section.id === action.tab);
+  if (tabTarget !== undefined && isAboveTabsStepList(tabTarget)) {
+    throw bootRuleError(SCREEN_ACTION_RULES.navigateTabUnknownSection, {
+      message:
+        `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}" ` +
+        `navigates to "${action.tab}", a stepList with placement "above-tabs" on target screen ` +
+        `"${target.screen.id}" that is no tab. Navigate to a tab section id or remove the tab.`,
     });
   }
 }

@@ -180,6 +180,15 @@ describe("native file server reads", () => {
     expect(server.headers()).toEqual({ Authorization: "Bearer tok" });
   });
 
+  test("only a same-origin path resolves against the server url", () => {
+    const { server } = setup();
+    expect(server.serverUrl("/api/files/link/abc")).toBe("https://srv.test/api/files/link/abc");
+    expect(server.serverUrl("/api/admin/x")).toBeUndefined();
+    expect(server.serverUrl("/\\evil.test/x")).toBeUndefined();
+    expect(server.serverUrl("//evil.test/x")).toBeUndefined();
+    expect(server.serverUrl("https://evil.test/x")).toBeUndefined();
+  });
+
   test("a stored value that is no FileRef id gets no url and no meta request", async () => {
     const { metaCalls, server } = setup();
     expect(server.fileUrl("../users/me")).toBeUndefined();
@@ -208,5 +217,55 @@ describe("native file server reads", () => {
   test("an id the server does not know has no meta", async () => {
     const { server } = setup();
     expect(await server.fileMeta("00000000-0000-4000-8000-0000000000ff")).toBeNull();
+  });
+
+  describe("a failed meta lookup", () => {
+    function serverAnswering(statuses: readonly number[]): {
+      readonly calls: () => number;
+      readonly server: ReturnType<typeof createNativeFileServer>;
+    } {
+      let calls = 0;
+      const base: FetchLike = async () => {
+        const status = statuses[Math.min(calls, statuses.length - 1)] ?? 200;
+        calls += 1;
+        return status === 200
+          ? Response.json({
+              files: [{ id: F1, fileName: "plan.pdf", mimeType: "application/pdf" }],
+            })
+          : new Response(null, { status });
+      };
+      return {
+        calls: () => calls,
+        server: createNativeFileServer({
+          serverUrl: "https://srv.test",
+          fetchWithToken: base,
+          getToken: () => "tok",
+        }),
+      };
+    }
+
+    test("a 5xx is asked again on the next lookup", async () => {
+      const { calls, server } = serverAnswering([500, 200]);
+      expect(await server.fileMeta(F1)).toBeNull();
+      expect(await server.fileMeta(F1)).toEqual({
+        fileName: "plan.pdf",
+        mimeType: "application/pdf",
+      });
+      expect(calls()).toBe(2);
+    });
+
+    test("a 401 before the token refresh is asked again", async () => {
+      const { calls, server } = serverAnswering([401, 200]);
+      expect(await server.fileMeta(F1)).toBeNull();
+      expect((await server.fileMeta(F1))?.fileName).toBe("plan.pdf");
+      expect(calls()).toBe(2);
+    });
+
+    test("a 404 stays the final answer for the id", async () => {
+      const { calls, server } = serverAnswering([404, 200]);
+      expect(await server.fileMeta(F1)).toBeNull();
+      expect(await server.fileMeta(F1)).toBeNull();
+      expect(calls()).toBe(1);
+    });
   });
 });

@@ -4,7 +4,11 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  defineWriteHandler,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
@@ -54,6 +58,8 @@ const TERMS_SLUG = "billing-terms";
 const TERMS_EN = "General terms and conditions, version 1";
 const BUYER_EMAIL = "charge-buyer@example.com";
 const ADD_SEAT = "test-charge-app:write:add-seat";
+const ADD_UNKNOWN_PRICE = "test-charge-app:write:add-unknown-price";
+const ADD_SEAT_PROVIDER_FAILS = "test-charge-app:write:add-seat-provider-fails";
 
 const consumerProtection: ConsumerProtectionOptions = {
   termsTextBlock: TERMS_SLUG,
@@ -78,7 +84,7 @@ const providerFeature = defineFeature("test-mock-charge-provider", (r) => {
     retrievePrices: async (_ctx, priceIds) =>
       [
         {
-          priceId: "price_seat",
+          priceId: SEAT_PRICE,
           unitAmount: 500,
           currency: "eur",
           interval: "month" as const,
@@ -91,27 +97,33 @@ const providerFeature = defineFeature("test-mock-charge-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: PROVIDER, ...plugin });
 });
 
+const SEAT_PRICE = "price_seat";
+
+function addSeatHandler(name: string, priceId: string, afterConsent?: () => Promise<void>) {
+  return defineWriteHandler({
+    name,
+    schema: z.object({ consent: consentPayloadSchema.optional() }).strict(),
+    access: { roles: ["TenantAdmin"] },
+    handler: async (event, ctx) => {
+      const { consentId } = await requireChargeConsent(ctx, event.payload.consent, {
+        tier: null,
+        priceId,
+        providerName: PROVIDER,
+        orderItem: { labelKey: "test-charge-app:seat.label" },
+      });
+      await afterConsent?.();
+      return { isSuccess: true as const, data: { consentId } };
+    },
+  });
+}
+
 const chargeApp = defineFeature("test-charge-app", (r) => {
   r.requires({ features: ["billing-foundation"] });
+  r.writeHandler(addSeatHandler("add-seat", SEAT_PRICE));
+  r.writeHandler(addSeatHandler("add-unknown-price", "price_unknown"));
   r.writeHandler(
-    defineWriteHandler({
-      name: "add-seat",
-      schema: z
-        .object({
-          consent: consentPayloadSchema.optional(),
-          priceId: z.string().default("price_seat"),
-        })
-        .strict(),
-      access: { roles: ["TenantAdmin"] },
-      handler: async (event, ctx) => {
-        const { consentId } = await requireChargeConsent(ctx, event.payload.consent, {
-          tier: null,
-          priceId: event.payload.priceId,
-          providerName: PROVIDER,
-          orderItem: { labelKey: "test-charge-app:seat.label" },
-        });
-        return { isSuccess: true as const, data: { consentId } };
-      },
+    addSeatHandler("add-seat-provider-fails", SEAT_PRICE, async () => {
+      throw new Error("provider call failed");
     }),
   );
   r.translations({ keys: { "seat.label": { en: "Additional app" } } });
@@ -194,15 +206,10 @@ async function createBuyer(tenantNumber: number) {
   });
 }
 
-async function consentEventsOf(tenantId: string) {
-  const events = await loadAggregate(
-    stack.db,
-    subscriptionAggregateId(tenantId),
-    tenantId as never,
-    {
-      includeArchived: true,
-    },
-  );
+async function consentEventsOf(tenantId: TenantId) {
+  const events = await loadAggregate(stack.db, subscriptionAggregateId(tenantId), tenantId, {
+    includeArchived: true,
+  });
   return {
     consents: events.filter((e) => e.type === CHECKOUT_CONSENT_RECORDED_EVENT_QN),
     issued: events.filter((e) => e.type === CONTRACT_CONFIRMATION_ISSUED_EVENT_QN),
@@ -232,13 +239,9 @@ describe("requireChargeConsent", () => {
     expect((await consentEventsOf(buyer.tenantId)).consents).toEqual([]);
   });
 
-  test("an unknown priceId answers 422 before anything is recorded, the price never comes from the caller", async () => {
+  test("an unknown priceId answers 422 before anything is recorded", async () => {
     const buyer = await createBuyer(8304);
-    const error = await stack.http.writeErr(
-      ADD_SEAT,
-      { consent: validConsent, priceId: "price_unknown" },
-      buyer,
-    );
+    const error = await stack.http.writeErr(ADD_UNKNOWN_PRICE, { consent: validConsent }, buyer);
     expect(error.httpStatus).toBe(422);
     expect(JSON.stringify(error)).toContain("price_unavailable");
     expect((await consentEventsOf(buyer.tenantId)).consents).toEqual([]);
@@ -258,6 +261,34 @@ describe("requireChargeConsent", () => {
     );
     expect(error.httpStatus).toBe(404);
     expect((await consentEventsOf(buyer.tenantId)).consents).toEqual([]);
+  });
+
+  test("a failing provider call after the consent rolls the consent back: no event, no mail", async () => {
+    const buyer = await createBuyer(8306);
+    const error = await stack.http.writeErr(
+      ADD_SEAT_PROVIDER_FAILS,
+      { consent: validConsent },
+      buyer,
+    );
+    await stack.drainJobs();
+
+    expect(error.httpStatus).toBe(500);
+    const { consents, issued } = await consentEventsOf(buyer.tenantId);
+    expect(consents).toEqual([]);
+    expect(issued).toEqual([]);
+    expect(emailTransport.sent).toHaveLength(0);
+  });
+
+  test("without an active terms text block the charge answers 422 terms_unavailable and records nothing", async () => {
+    const buyer = await createBuyer(8307);
+    await resetTestTables(stack.db, [templateResourcesTable]);
+    const error = await stack.http.writeErr(ADD_SEAT, { consent: validConsent }, buyer);
+    await stack.drainJobs();
+
+    expect(error.httpStatus).toBe(422);
+    expect(JSON.stringify(error)).toContain("terms_unavailable");
+    expect((await consentEventsOf(buyer.tenantId)).consents).toEqual([]);
+    expect(emailTransport.sent).toHaveLength(0);
   });
 
   test("an outdated consent text version answers 422 consent_text_outdated", async () => {

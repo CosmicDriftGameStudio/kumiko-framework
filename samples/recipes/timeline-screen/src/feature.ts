@@ -13,7 +13,7 @@ export const OCCASION_LANE_QUERY = "broadcast:query:plan:occasions";
 const laneInput = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
-  market: z.string().optional(),
+  market: z.enum(PLAN_MARKETS).optional(),
 });
 
 function laneQuery(lane: PlanLaneId) {

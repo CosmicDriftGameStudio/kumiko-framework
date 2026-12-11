@@ -6,10 +6,10 @@ export type CheckedTextFormat = (typeof CHECKED_TEXT_FORMATS)[number];
 
 /** "password" is a pure render hint (masked input) — no storage semantics.
  *  "month" stores `YYYY-MM`: month picker in the form, format enforced on write.
- *  "iban" is checked on write (shape plus mod-97); the value is stored as typed.
+ *  "iban" is checked on write (shape plus mod-97); surrounding whitespace is trimmed on write.
  *  "website" (http(s):// or www.), "bic" and "vatId" (country code plus 2 to 12 characters,
  *  German: DE plus 9 digits) are checked on write and in config forms; spaces are allowed
- *  and the value is stored as typed. */
+ *  and surrounding whitespace is trimmed on write. */
 export type TextFieldFormat =
   | "email"
   | "url"
@@ -26,6 +26,7 @@ const MOD_97_RESIDUE = 1;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Operator input reaches these patterns, so anything longer than a valid address is rejected before matching.
 const MAX_CHECKED_LENGTH = 254;
+const MAX_URL_LENGTH = 2048;
 const URL_PATTERN = /^https?:\/\/\S+$/i;
 const WEBSITE_PATTERN =
   /^(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i;
@@ -61,13 +62,7 @@ function violatesVatId(value: string): string | undefined {
   return undefined;
 }
 
-// Returns the name of the violated variant (the format itself, or a more specific one such as
-// "vatIdDe"), which is the last segment of its error text key; undefined when the value is
-// acceptable. Empty is always acceptable: whether a value is required is a separate rule.
-export function fieldFormatViolation(format: CheckedTextFormat, value: string): string | undefined {
-  const trimmed = value.trim();
-  if (trimmed === "") return undefined;
-  if (trimmed.length > MAX_CHECKED_LENGTH) return format;
+function violatesShape(format: CheckedTextFormat, trimmed: string): string | undefined {
   switch (format) {
     case "email":
       return EMAIL_PATTERN.test(trimmed) ? undefined : format;
@@ -82,6 +77,21 @@ export function fieldFormatViolation(format: CheckedTextFormat, value: string): 
     case "vatId":
       return violatesVatId(trimmed);
   }
+}
+
+function exceedsMaxLength(format: CheckedTextFormat, trimmed: string): boolean {
+  return trimmed.length > (format === "url" ? MAX_URL_LENGTH : MAX_CHECKED_LENGTH);
+}
+
+// Returns the name of the violated variant (the format itself, or a more specific one such as
+// "vatIdDe"), which is the last segment of its error text key; undefined when the value is
+// acceptable. Only "" counts as empty (whether a value is required is a separate rule); a
+// whitespace-only value is a set value that looks blank, so it violates every format.
+export function fieldFormatViolation(format: CheckedTextFormat, value: string): string | undefined {
+  if (value === "") return undefined;
+  const trimmed = value.trim();
+  if (trimmed === "" || exceedsMaxLength(format, trimmed)) return format;
+  return violatesShape(format, trimmed);
 }
 
 export function isCheckedTextFormat(format: string | undefined): format is CheckedTextFormat {

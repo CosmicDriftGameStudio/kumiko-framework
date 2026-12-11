@@ -87,6 +87,36 @@ describe("GET /api/files/:id byte ranges", () => {
     },
   );
 
+  // Bun re-derives an upload's type from its file name, so an .m4a is stored as audio/x-m4a.
+  test("a voice recording is served as audio/mp4, also for AVPlayer's two-byte probe", async () => {
+    const m4a = Uint8Array.from(
+      Buffer.from("0000001c667479704d344120000002004d34412069736f6d69736f32", "hex"),
+    );
+    const voiceId = await upload("memo.m4a", "audio/mp4", m4a);
+    expect((await download(voiceId)).headers.get("Content-Type")).toBe("audio/mp4");
+    const probe = await download(voiceId, "bytes=0-1");
+    expect(probe.status).toBe(206);
+    expect(probe.headers.get("Content-Type")).toBe("audio/mp4");
+  });
+
+  test("an Android recording, its track index behind the sound data, uploads and is served as audio/mp4", async () => {
+    const box = (type: string, body: Uint8Array): Buffer => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(8 + body.length);
+      return Buffer.concat([size, Buffer.from(type, "latin1"), body]);
+    };
+    const handler = box("hdlr", Buffer.concat([Buffer.alloc(8), Buffer.from("soun")]));
+    const recording = Buffer.concat([
+      Buffer.from("00000018667479706d7034320000000069736f6d6d703432", "hex"),
+      box("mdat", new Uint8Array(100_000)),
+      box("moov", box("trak", box("mdia", handler))),
+    ]);
+    const voiceId = await upload("memo.m4a", "audio/mp4", recording);
+    const probe = await download(voiceId, "bytes=0-1");
+    expect(probe.status).toBe(206);
+    expect(probe.headers.get("Content-Type")).toBe("audio/mp4");
+  });
+
   test("a range does not bypass the access check", async () => {
     const res = await stack.app.request(`/api/files/${id}`, { headers: { Range: "bytes=0-1" } });
     expect(res.status).toBe(401);

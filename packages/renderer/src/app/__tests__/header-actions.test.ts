@@ -5,6 +5,7 @@ import {
   orderPlainHeaderActions,
   primaryHeaderAction,
   splitHeaderActions,
+  splitHeaderBarActions,
 } from "../header-actions.ts";
 
 function action(id: string, extra: Partial<RenderEditAction> = {}): RenderEditAction {
@@ -100,5 +101,24 @@ describe("orderPlainHeaderActions", () => {
     const actions = [edit, activate];
     expect(orderPlainHeaderActions(actions)).toBe(actions);
     expect(orderPlainHeaderActions(actions, "ghost")).toBe(actions);
+  });
+});
+
+describe("splitHeaderBarActions on a phone-width header", () => {
+  test("a danger action listed inline stays a button next to the primary; an unlisted one goes into the menu", () => {
+    const inline = splitHeaderBarActions({
+      actions: [edit, terminate],
+      collapseAfterPrimary: true,
+      inlineActionIds: ["terminate"],
+    });
+    expect(inline.buttons.map((a) => a.id)).toEqual(["edit", "terminate"]);
+    expect(inline.menu).toEqual([]);
+
+    const unlisted = splitHeaderBarActions({
+      actions: [edit, terminate],
+      collapseAfterPrimary: true,
+    });
+    expect(unlisted.buttons.map((a) => a.id)).toEqual(["edit"]);
+    expect(unlisted.menu.map((a) => a.id)).toEqual(["terminate"]);
   });
 });
