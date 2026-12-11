@@ -14,8 +14,10 @@ const { AccountPage } = await import("../account-page.tsx");
 const { Platform } = await import("react-native");
 const { AndroidDialogHost } = await import("../android-dialog.tsx");
 const { AccountContext } = await import("../account-context.ts");
+const { kumikoDefaultTranslations } = await import("../../i18n-defaults.ts");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
 type AccountEntry = import("../account-context.ts").AccountEntry;
+type ContextValue = import("../account-context.ts").AccountContextValue;
 
 afterEach(cleanup);
 
@@ -39,6 +41,7 @@ function page(
   entries: readonly AccountEntry[],
   navigations: NavTarget[],
   roles: readonly string[] = [],
+  extra: Partial<ContextValue> = {},
 ): ReactElement {
   const nav: NavApi = {
     route: undefined,
@@ -51,7 +54,10 @@ function page(
     setSearchParams: () => {},
   };
   return (
-    <LocaleProvider resolver={createStaticLocaleResolver()}>
+    <LocaleProvider
+      resolver={createStaticLocaleResolver()}
+      fallbackBundles={[kumikoDefaultTranslations]}
+    >
       <NavProvider value={nav}>
         <AccountContext
           value={{
@@ -59,6 +65,7 @@ function page(
             workspaceChoice: undefined,
             entries,
             onSignOut: () => {},
+            ...extra,
           }}
         >
           <AppFeaturesProvider features={[gated]}>
@@ -182,5 +189,32 @@ describe("account page entries", () => {
     render(page([], []));
     expect(screen.queryByTestId("account-entries")).toBeNull();
     screen.getByTestId("sign-out");
+  });
+});
+
+describe("account page change password", () => {
+  const withEmail: Partial<ContextValue> = {
+    user: { id: "u-1", roles: [], email: "ada@example.com" },
+    serverUrl: "https://srv.test",
+  };
+
+  test("the row needs the option and a known address", () => {
+    render(page([], [], [], { ...withEmail }));
+    expect(screen.queryByTestId("account-change-password")).toBeNull();
+    cleanup();
+    render(
+      page([], [], [], { serverUrl: "https://srv.test", accountActions: { resetPassword: true } }),
+    );
+    expect(screen.queryByTestId("account-change-password")).toBeNull();
+  });
+
+  test("it opens the reset page with the account address and Back returns to the account", () => {
+    render(page([], [], [], { ...withEmail, accountActions: { resetPassword: true } }));
+    fireEvent.click(screen.getByTestId("account-change-password"));
+    expect(screen.getByTestId("email-request-email")).toHaveProperty("value", "ada@example.com");
+    expect(screen.getByTestId("email-request-back").textContent).toBe("Back");
+    fireEvent.click(screen.getByTestId("email-request-back"));
+    expect(screen.queryByTestId("email-request-email")).toBeNull();
+    expect(screen.getByTestId("account-change-password").textContent).toContain("Change password");
   });
 });

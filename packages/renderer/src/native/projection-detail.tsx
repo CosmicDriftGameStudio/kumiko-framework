@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useContext, useEffect, useState } from "react";
 import { ScrollView } from "react-native";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
@@ -22,6 +22,7 @@ import {
   DetailHeaderBlock,
   FieldGroup,
   FillSection,
+  GroupTitle,
   MetricsGroup,
   recordTitleOf,
   type SectionRowModel,
@@ -97,20 +98,59 @@ function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
   );
 }
 
-function fieldGroupsOf(model: NativeDetailModel): ReactNode {
-  return model.sections.map((section) => {
-    if (section.kind !== "fields" || !section.visible) return null;
+// A section's own actions (privacy-center: restrict, delete) sit under its fields, drawn like the screen's actions.
+// A section whose fields are all hidden still shows its actions, e.g. delete before a deletion is pending.
+function FieldSectionActions({
+  section,
+  model,
+  record,
+}: {
+  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" }>;
+  readonly model: NativeDetailModel;
+  readonly record: Readonly<Record<string, unknown>>;
+}): ReactNode {
+  const built =
+    section.actions === undefined || section.actions.length === 0
+      ? undefined
+      : model.buildSectionActions(section.actions);
+  if (built === undefined || built.length === 0) return null;
+  return (
+    <>
+      {section.visible ? null : <GroupTitle title={section.title} />}
+      <HeaderActions actions={built} record={record} destructive={false} />
+      <HeaderActions actions={built} record={record} destructive />
+    </>
+  );
+}
+
+function fieldGroupsOf(
+  model: NativeDetailModel,
+  record: Readonly<Record<string, unknown>>,
+): ReactNode {
+  return model.sections.map((section, index) => {
+    if (section.kind !== "fields") return null;
+    const actions = <FieldSectionActions section={section} model={model} record={record} />;
+    if (!section.visible) return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
     const groups = section.groups ?? [{ title: section.title, fields: section.fields }];
-    return groups.map((group) => (
-      <FieldGroup
-        key={group.fields.map((field) => field.field).join("|")}
-        title={group.title}
-        fields={group.fields}
-        locale={model.locale}
-        translate={model.translate}
-      />
-    ));
+    return (
+      <Fragment key={sectionKeyOf(section, index)}>
+        {groups.map((group) => (
+          <FieldGroup
+            key={group.fields.map((field) => field.field).join("|")}
+            title={group.title}
+            fields={group.fields}
+            locale={model.locale}
+            translate={model.translate}
+          />
+        ))}
+        {actions}
+      </Fragment>
+    );
   });
+}
+
+function sectionKeyOf(section: { readonly id?: string | undefined }, index: number): string {
+  return section.id ?? `section-${index}`;
 }
 
 function sectionRowsOf(
@@ -166,7 +206,7 @@ function DetailContent({
           locale={model.locale}
         />
       )}
-      {fieldGroupsOf(model)}
+      {fieldGroupsOf(model, record)}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
       <HeaderActions actions={rowActions} record={record} destructive={false} />
       <HeaderActions actions={rowActions} record={record} destructive />

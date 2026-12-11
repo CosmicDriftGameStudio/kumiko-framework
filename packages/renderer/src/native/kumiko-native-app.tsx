@@ -56,6 +56,7 @@ import { NativePushRegistration } from "./push.tsx";
 import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
+import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { revokeServerSession } from "./sign-out.ts";
 import { NativeToastHost } from "./toast.tsx";
 
@@ -86,6 +87,10 @@ export type KumikoNativeAppProps = {
   readonly links?: readonly AppLink[];
   /** The app version, a quiet line at the bottom of the account page. */
   readonly appVersion?: string;
+  /** Qualified screen names (`feature:screen:id`) left out of the start page menu, the search and the plus menu; groups left empty go too. Display only, not an access rule: the screens stay reachable by link. */
+  readonly hiddenScreens?: readonly string[];
+  /** With `resetPassword` the account page offers "Change password": the mailed reset link, opened on the web. */
+  readonly accountActions?: SignInAccountActions;
   /** Native implementations of extension sections by `__component` name. */
   readonly extensionSections?: ExtensionSectionsMap;
   /** Fixed language. Without it the device language applies where there are translations for it. */
@@ -358,6 +363,13 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                             })}
                                             {...(props.links !== undefined && {
                                               links: props.links,
+                                            })}
+                                            serverUrl={props.serverUrl}
+                                            {...(props.accountActions !== undefined && {
+                                              accountActions: props.accountActions,
+                                            })}
+                                            {...(props.hiddenScreens !== undefined && {
+                                              hiddenScreens: props.hiddenScreens,
                                             })}
                                             {...(props.appVersion !== undefined && {
                                               appVersion: props.appVersion,

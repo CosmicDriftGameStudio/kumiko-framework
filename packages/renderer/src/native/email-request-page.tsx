@@ -31,12 +31,15 @@ export function EmailRequestPage({
   flow,
   initialEmail,
   onBack,
+  backLabelKey = "kumiko.native.emailRequest.back",
 }: {
   readonly serverUrl: string;
   readonly flow: EmailRequestFlow;
   /** The address already typed on the sign-in. */
   readonly initialEmail: string;
   readonly onBack: () => void;
+  /** Translation key of the back button; default leads back to the sign-in. */
+  readonly backLabelKey?: string;
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
@@ -65,13 +68,7 @@ export function EmailRequestPage({
     }
   };
 
-  const back = (
-    <LinkButton
-      testId="email-request-back"
-      label={t("kumiko.native.emailRequest.back")}
-      onPress={onBack}
-    />
-  );
+  const back = <LinkButton testId="email-request-back" label={t(backLabelKey)} onPress={onBack} />;
 
   if (sentTo !== undefined) {
     return (

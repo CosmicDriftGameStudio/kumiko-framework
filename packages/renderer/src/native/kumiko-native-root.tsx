@@ -50,6 +50,8 @@ export type KumikoNativeRootProps = {
   readonly links?: readonly AppLink[];
   /** The app version, a quiet line at the bottom of the account page. */
   readonly appVersion?: string;
+  /** Qualified screen names (`feature:screen:id`) left out of the start page menu, the search and the plus menu; groups left empty go too. Display only, not an access rule: the screens stay reachable by link. */
+  readonly hiddenScreens?: readonly string[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
@@ -78,6 +80,8 @@ function optionalAppPropsOf(props: KumikoNativeRootProps) {
     ...(props.accountEntries !== undefined && { accountEntries: props.accountEntries }),
     ...(props.links !== undefined && { links: props.links }),
     ...(props.appVersion !== undefined && { appVersion: props.appVersion }),
+    ...(props.hiddenScreens !== undefined && { hiddenScreens: props.hiddenScreens }),
+    ...(props.accountActions !== undefined && { accountActions: props.accountActions }),
     ...(locale !== undefined && { locale }),
     ...(showGaps !== undefined && { showGaps }),
     ...(onGapLine !== undefined && { onGapLine }),

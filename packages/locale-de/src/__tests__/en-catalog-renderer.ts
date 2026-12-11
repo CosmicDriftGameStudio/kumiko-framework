@@ -466,6 +466,8 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.back": "Back to sign in",
   "kumiko.native.emailRequest.unexpected": "That did not work. Try again later.",
   "kumiko.native.account.version": "Version {version}",
+  "kumiko.native.emailRequest.backToAccount": "Back",
+  "kumiko.native.account.changePassword": "Change password",
   "kumiko.notifications.label": "Notifications",
   "kumiko.notifications.labelUnread": "Notifications, {count} unread",
   "kumiko.notifications.title": "Notifications",

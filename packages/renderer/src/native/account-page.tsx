@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useNav } from "../app/nav.tsx";
@@ -9,6 +9,7 @@ import { useTranslation } from "../index.ts";
 import { useAccount, type WorkspaceChoice } from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
 import { openAppLink } from "./app-links.tsx";
+import { EmailRequestPage } from "./email-request-page.tsx";
 import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { shellStyles } from "./shell-styles.ts";
 import { useSignOutQuestion } from "./sign-out-question.ts";
@@ -55,7 +56,24 @@ export function AccountPage(): ReactNode {
   const features = useAppFeatures();
   const roles = useUserRoles();
   const askSignOut = useSignOutQuestion();
+  const [changingPassword, setChangingPassword] = useState(false);
   if (account === undefined) return null;
+  const accountEmail = account.user.email?.trim() ?? "";
+  const canChangePassword =
+    account.accountActions?.resetPassword === true &&
+    account.serverUrl !== undefined &&
+    accountEmail !== "";
+  if (changingPassword && account.serverUrl !== undefined) {
+    return (
+      <EmailRequestPage
+        serverUrl={account.serverUrl}
+        flow="reset-password"
+        initialEmail={accountEmail}
+        backLabelKey="kumiko.native.emailRequest.backToAccount"
+        onBack={() => setChangingPassword(false)}
+      />
+    );
+  }
   const links = account.links ?? [];
   const entries = account.entries.filter((entry) =>
     navigateTargetAllows({ screen: entry.screenId }, features, roles),
@@ -85,6 +103,18 @@ export function AccountPage(): ReactNode {
           </Group>
         </View>
       )}
+      {canChangePassword ? (
+        <View testID="account-change-password-group">
+          <Group title={undefined}>
+            <Row
+              testID="account-change-password"
+              label={t("kumiko.native.account.changePassword")}
+              ruled={false}
+              onPress={() => setChangingPassword(true)}
+            />
+          </Group>
+        </View>
+      ) : null}
       {links.length === 0 ? null : (
         <View testID="account-links">
           <Group title={undefined}>

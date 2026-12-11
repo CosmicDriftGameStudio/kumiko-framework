@@ -5,6 +5,9 @@ import { cellText, type Translate } from "./data-table-text.ts";
 
 export const NON_LETTER_SECTION = "#";
 
+/** A heading over one or two rows is noise; the letters start to help once the list is long enough to scan. */
+export const MIN_ROWS_FOR_LETTER_SECTIONS = 10;
+
 export type LetterSection = {
   readonly letter: string;
   // Mutable because SectionList's section type is.

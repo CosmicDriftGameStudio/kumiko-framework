@@ -8,9 +8,8 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
-const { letterOf, letterSectionsOf, isSortedAscendingByTitle } = await import(
-  "../list-letter-sections.ts"
-);
+const { letterOf, letterSectionsOf, isSortedAscendingByTitle, MIN_ROWS_FOR_LETTER_SECTIONS } =
+  await import("../list-letter-sections.ts");
 const { LEASE_COLUMNS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
@@ -77,35 +76,31 @@ describe("isSortedAscendingByTitle", () => {
 });
 
 describe("a native list sorted by its title", () => {
-  test("stands in sections headed by the first letter, # at the end", () => {
-    // The list renders only a window of items, so the fixture stays below it.
-    render(
-      <NativeDataTable
-        {...props({ sort: tenantAscending, rows: NAMES.filter((row) => row.id !== "r3") })}
-      />,
-    );
-    expect(renderedOrder()).toEqual([
+  test("stands in sections headed by the first letter once it has ten rows", () => {
+    // The list renders only a window of items, so only the start of the order is asserted.
+    const rows = [
+      named("r1", "Anna"),
+      named("r2", "Ärztin Berg"),
+      named("r3", "Anton"),
+      named("r4", "Émile"),
+      ...Array.from({ length: 6 }, (_, index) => named(`r${index + 5}`, `Fritz ${index}`)),
+    ];
+    expect(rows).toHaveLength(MIN_ROWS_FOR_LETTER_SECTIONS);
+    render(<NativeDataTable {...props({ sort: tenantAscending, rows })} />);
+    expect(renderedOrder().slice(0, 6)).toEqual([
       "list-letter-A",
       "row-r1",
       "row-r2",
+      "row-r3",
       "list-letter-E",
       "row-r4",
-      "list-letter-#",
-      "row-r5",
     ]);
   });
 
-  test("rows loaded later join their section instead of repeating its heading", () => {
-    const view = render(
-      <NativeDataTable {...props({ sort: tenantAscending, rows: NAMES.slice(0, 3) })} />,
-    );
-    view.rerender(
-      <NativeDataTable
-        {...props({ sort: tenantAscending, rows: [...NAMES.slice(0, 3), named("r6", "Bernd")] })}
-      />,
-    );
-    expect(renderedOrder().filter((id) => id === "list-letter-B")).toHaveLength(1);
-    expect(renderedOrder()).toContain("row-r6");
+  test("shows no heading above fewer than ten rows", () => {
+    render(<NativeDataTable {...props({ sort: tenantAscending, rows: NAMES })} />);
+    expect(renderedOrder().filter((id) => id.startsWith("list-letter-"))).toEqual([]);
+    expect(renderedOrder()).toContain("row-r1");
   });
 
   test("has no sections in another order", () => {

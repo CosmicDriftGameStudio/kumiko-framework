@@ -20,6 +20,7 @@ import { AccountPage } from "./account-page.tsx";
 import { AndroidDialogHost } from "./android-dialog.tsx";
 import { type AppLink, openableLinks } from "./app-links.tsx";
 import { GapFooter } from "./gap-footer.tsx";
+import { withoutHiddenScreens } from "./hidden-screens.ts";
 import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
@@ -35,6 +36,7 @@ import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { presentationOf } from "./shell-presentation.ts";
 import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID } from "./shell-shared.ts";
+import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { type SplitSelection, SplitShell } from "./split-shell.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { SheetStackHost, SystemHeaderSheet } from "./system-sheet.tsx";
@@ -55,6 +57,7 @@ function isActionFormScreen(app: AppSchema, screenId: string): boolean {
 function useWorkspaceNavigation(
   app: AppSchema,
   user: NativeAppUser,
+  hiddenScreens: readonly string[] | undefined,
 ): {
   readonly nodes: readonly NavNode[];
   readonly choice: WorkspaceChoice | undefined;
@@ -66,11 +69,14 @@ function useWorkspaceNavigation(
   const activeId = resolveActiveWorkspaceId(visible, chosenId, undefined);
   const nodes = useMemo(() => {
     const active = visible.find((workspace) => workspace.definition.id === activeId);
-    return resolveNavigation({
-      source: buildNavRegistrySliceForApp(app, allowedNavQnsFor(app, active)),
-      user,
-    });
-  }, [app, user, visible, activeId]);
+    return withoutHiddenScreens(
+      resolveNavigation({
+        source: buildNavRegistrySliceForApp(app, allowedNavQnsFor(app, active)),
+        user,
+      }),
+      hiddenScreens,
+    );
+  }, [app, user, visible, activeId, hiddenScreens]);
   const choice =
     visible.length > 1 ? { workspaces: visible, activeId, onSelect: setChosenId } : undefined;
   const declared = (app.workspaces?.length ?? 0) > 0;
@@ -97,6 +103,9 @@ export function NativeShell({
   accountEntries = NO_ACCOUNT_ENTRIES,
   links,
   appVersion,
+  hiddenScreens,
+  accountActions,
+  serverUrl,
   onSignOut,
 }: {
   readonly app: AppSchema;
@@ -110,10 +119,14 @@ export function NativeShell({
   readonly links?: readonly AppLink[];
   /** A quiet line at the bottom of the account page. */
   readonly appVersion?: string | undefined;
+  /** Qualified screen names left out of the menu, search and plus menu. */
+  readonly hiddenScreens?: readonly string[];
+  readonly accountActions?: SignInAccountActions;
+  readonly serverUrl?: string;
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
+  const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user, hiddenScreens);
   const account = useMemo(
     () => ({
       user,
@@ -121,9 +134,11 @@ export function NativeShell({
       entries: accountEntries,
       links: openableLinks(links),
       ...(appVersion !== undefined && { appVersion }),
+      ...(accountActions !== undefined && { accountActions }),
+      ...(serverUrl !== undefined && { serverUrl }),
       onSignOut,
     }),
-    [user, choice, accountEntries, links, appVersion, onSignOut],
+    [user, choice, accountEntries, links, appVersion, accountActions, serverUrl, onSignOut],
   );
   const labels = useMemo(() => {
     const byScreen = new Map<string, string>();

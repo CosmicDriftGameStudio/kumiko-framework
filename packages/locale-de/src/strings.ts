@@ -1278,6 +1278,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.back": "Zurück zur Anmeldung",
   "kumiko.native.emailRequest.unexpected": "Das hat nicht geklappt. Später noch einmal versuchen.",
   "kumiko.native.account.version": "Version {version}",
+  "kumiko.native.emailRequest.backToAccount": "Zurück",
+  "kumiko.native.account.changePassword": "Passwort ändern",
   "kumiko.notifications.label": "Benachrichtigungen",
   "kumiko.notifications.labelUnread": "Benachrichtigungen, {count} ungelesen",
   "kumiko.notifications.title": "Benachrichtigungen",

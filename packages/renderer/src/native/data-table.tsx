@@ -40,6 +40,7 @@ import {
   isSortedAscendingByTitle,
   type LetterSection,
   letterSectionsOf,
+  MIN_ROWS_FOR_LETTER_SECTIONS,
 } from "./list-letter-sections.ts";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
@@ -529,7 +530,9 @@ function useListSections(props: DataTableProps, rows: DataTableProps["rows"]) {
   );
   const letterSections = useMemo(
     () =>
-      serverGroups === undefined && isSortedAscendingByTitle(columns, sort)
+      serverGroups === undefined &&
+      rows.length >= MIN_ROWS_FOR_LETTER_SECTIONS &&
+      isSortedAscendingByTitle(columns, sort)
         ? letterSectionsOf(rows, columns, locale, t)
         : undefined,
     [serverGroups, columns, sort, rows, locale, t],
