@@ -79,6 +79,21 @@ describe("branded sign-in on wide windows", () => {
     screen.getByTestId("back");
   });
 
+  test("on a wide window the body is a centered, growing block in a growing content box", () => {
+    setWindowWidth(820);
+    renderFrame();
+    const body = screen.getByTestId("sign-in-body");
+    expect(getComputedStyle(body).justifyContent).toBe("center");
+    expect(getComputedStyle(body).flexGrow).toBe("1");
+    expect(getComputedStyle(body.parentElement as HTMLElement).flexGrow).toBe("1");
+  });
+
+  test("on a phone width the body is not centered", () => {
+    setWindowWidth(390);
+    renderFrame();
+    expect(getComputedStyle(screen.getByTestId("sign-in-body")).justifyContent).not.toBe("center");
+  });
+
   test("a resize between one and two columns keeps the same input node", () => {
     setWindowWidth(820);
     const handlers: Array<(change: { window: ScaledSize }) => void> = [];

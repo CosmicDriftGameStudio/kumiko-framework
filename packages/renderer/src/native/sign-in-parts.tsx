@@ -328,7 +328,10 @@ function BrandedSignInFrame({
         automaticallyAdjustKeyboardInsets
       >
         {back === undefined ? null : <BackArrow back={back} />}
-        <View style={[brandedStyles.body, wide && brandedStyles.bodyCentered]}>
+        <View
+          testID="sign-in-body"
+          style={[brandedStyles.body, wide && brandedStyles.bodyCentered]}
+        >
           <View style={twoPane ? brandedStyles.layoutRow : undefined}>
             {twoPane ? (
               <View key="aside" testID="sign-in-aside" style={brandedStyles.asidePane}>
