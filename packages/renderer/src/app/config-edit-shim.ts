@@ -12,16 +12,15 @@
 // will fail silently. At that point, a real RenderConfigEdit component
 // that takes fields directly is needed.
 
-import type {
-  ConfigEditScreenDefinition,
-  EntityDefinition,
-  EntityEditScreenDefinition,
+import {
+  CONFIG_EDIT_ENTITY,
+  type ConfigEditScreenDefinition,
+  type EntityDefinition,
+  type EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { fieldFormatViolation, isCheckedTextFormat } from "@cosmicdrift/kumiko-types/field-format";
 import * as z from "zod";
 import { I18N_KEY_PARAM } from "../headless/index.ts";
-
-const CONFIG_EDIT_PSEUDO_ENTITY = "__config-edit__";
 
 /** Builds a minimal EntityDefinition from the ConfigEdit screen's inline
  *  fields. RenderEdit + computeEditViewModel iterate over entity.fields
@@ -42,7 +41,7 @@ export function synthesizeConfigEditScreen(
   return {
     id: screen.id,
     type: "entityEdit",
-    entity: CONFIG_EDIT_PSEUDO_ENTITY,
+    entity: CONFIG_EDIT_ENTITY,
     layout: screen.layout,
     ...(screen.description !== undefined && { description: screen.description }),
     ...(screen.fieldLabels !== undefined && { fieldLabels: screen.fieldLabels }),

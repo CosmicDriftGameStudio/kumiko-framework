@@ -196,6 +196,7 @@ const ANONYMOUS_ROLE: "anonymous";
 const ANONYMOUS_USER_ID: "anonymous";
 const BUILT_IN_MEMBERSHIP_ROLES: string[]; // Every membership role the engine ranks, excluding the internal `system` actor.
 const CODEMOD_PLACEHOLDER_REASON_MARKER: "state the operator use case here";
+const CONFIG_EDIT_ENTITY: "__config-edit__"; // Pseudo-entity for configEdit field labels (renderer config-edit-shim).
 const ConfigScopes: { system: "system"; tenant: "tenant"; user: "user"; };
 const DEFAULT_CURRENCIES: ["EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK", "CAD", "AUD", "NZD", "CNY", "INR"];
 const DEFAULT_LIST_LIMIT: 50;
