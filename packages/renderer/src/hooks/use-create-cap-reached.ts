@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect } from "react";
 import { toKebab } from "../app/qn.ts";
 import { useLiveEvents } from "../sse/live-events.tsx";
 import { subscribeToEntities } from "./live-query-entities.ts";
+import { createLiveRefetchScheduler } from "./live-refetch-scheduler.ts";
 import { useQuery } from "./use-query.ts";
 import { useReloadQueries } from "./use-reload-queries.ts";
 
@@ -24,33 +25,46 @@ export function isCapReached(rows: readonly CapUsageRow[], capName: string | und
   return row !== undefined && row.used !== null && row.limit !== null && row.used >= row.limit;
 }
 
-/** Loads the cap usage only when asked to; no rows while loading, on error or without the cap-overview feature, so the server stays the one that rejects. */
-export function useCapUsage(enabled: boolean): readonly CapUsageRow[] {
-  const usage = useQuery<CapsUsageData>(CAPS_USAGE_QUERY, {}, { enabled });
-  return enabled ? (usage.data?.rows ?? []) : [];
+/** Reloads the query type, not just one hook's copy, so a header counter of the app on the same query follows. */
+export function useReloadCapUsage(): () => Promise<void> {
+  const reloadQueries = useReloadQueries();
+  return useCallback(() => reloadQueries(CAPS_USAGE_QUERY), [reloadQueries]);
 }
 
 /**
- * Whether the list's create cap is full. `refetch` reloads the usage after a write of this
- * list; the entity's live events do the same for writes from other tabs and devices.
+ * Loads the cap usage only when asked to; no rows while loading, on error or without the
+ * cap-overview feature, so the server stays the one that rejects. Live events of `entities`
+ * (writes from other tabs and devices) reload it, a burst as one request.
  */
+export function useCapUsage(
+  enabled: boolean,
+  entities: readonly string[] = [],
+): readonly CapUsageRow[] {
+  const usage = useQuery<CapsUsageData>(CAPS_USAGE_QUERY, {}, { enabled });
+  const reload = useReloadCapUsage();
+  const subscribe = useLiveEvents();
+  const entitiesKey = [...new Set(entities.flatMap((entity) => [entity, toKebab(entity)]))]
+    .sort()
+    .join("\n");
+  useEffect(() => {
+    // skip: no cap to keep fresh
+    if (!enabled || entitiesKey === "") return;
+    const scheduler = createLiveRefetchScheduler(reload);
+    const unsubscribe = subscribeToEntities(subscribe, entitiesKey.split("\n"), scheduler.trigger);
+    return () => {
+      unsubscribe();
+      scheduler.dispose();
+    };
+  }, [enabled, entitiesKey, subscribe, reload]);
+  return enabled ? (usage.data?.rows ?? []) : [];
+}
+
+/** Whether the list's create cap is full; `refetch` reloads the usage after a write of this list. */
 export function useCreateCapReached(
   capName: string | undefined,
   entity: string,
 ): { readonly reached: boolean; readonly refetch: () => Promise<void> } {
-  const enabled = capName !== undefined;
-  const rows = useCapUsage(enabled);
-  const reloadQueries = useReloadQueries();
-  // Reloads the query type, not just this hook's copy, so a header counter of the app on the same query follows.
-  const refetch = useCallback(() => reloadQueries(CAPS_USAGE_QUERY), [reloadQueries]);
-  const subscribe = useLiveEvents();
-  const entities = useMemo(() => [...new Set([entity, toKebab(entity)])], [entity]);
-  useEffect(() => {
-    // skip: no cap on this list, nothing to keep fresh
-    if (!enabled) return;
-    return subscribeToEntities(subscribe, entities, () => {
-      void refetch();
-    });
-  }, [enabled, subscribe, entities, refetch]);
+  const rows = useCapUsage(capName !== undefined, [entity]);
+  const refetch = useReloadCapUsage();
   return { reached: isCapReached(rows, capName), refetch };
 }

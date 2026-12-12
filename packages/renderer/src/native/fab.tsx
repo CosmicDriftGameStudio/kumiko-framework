@@ -108,6 +108,7 @@ export function NativeFab({
   const android = Platform.OS === "android";
   const [only] = targets;
   if (only === undefined) return null;
+  const blocked = disabled || (targets.length === 1 && only.disabled === true);
   const press = (): void => {
     if (targets.length === 1) only.onPress();
     else setOpen(true);
@@ -118,12 +119,12 @@ export function NativeFab({
         role="button"
         testID="fab"
         accessibilityLabel={label}
-        accessibilityState={{ disabled }}
-        disabled={disabled}
+        accessibilityState={{ disabled: blocked }}
+        disabled={blocked}
         onPress={press}
         style={[
           styles.fab,
-          disabled && styles.fabDisabled,
+          blocked && styles.fabDisabled,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
           {
             backgroundColor:

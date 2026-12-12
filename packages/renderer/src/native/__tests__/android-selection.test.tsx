@@ -519,6 +519,17 @@ describe("the floating create button on Android", () => {
     });
     expect(onCreate).not.toHaveBeenCalled();
   });
+
+  test("a plus with one disabled target is greyed out and does not fire it", () => {
+    const onPress = mock(() => {});
+    render(
+      <NativeFab label="New" targets={[{ key: "a", label: "New", disabled: true, onPress }]} />,
+    );
+    const fab = screen.getByTestId("fab");
+    expect(fab.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(fab);
+    expect(onPress).not.toHaveBeenCalled();
+  });
 });
 
 function Both(): ReactNode {

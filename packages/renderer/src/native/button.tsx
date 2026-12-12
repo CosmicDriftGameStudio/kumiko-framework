@@ -1,4 +1,4 @@
-import { type ReactNode, useContext } from "react";
+import { Fragment, type ReactNode, useContext } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -50,6 +50,12 @@ const buttonStyles = createThemedStyles((colors) => {
     },
     actionRow: { alignSelf: "stretch", minHeight: 44, paddingVertical: 12, borderRadius: 0 },
     rowLabel: { fontSize: 17, fontWeight: "400" },
+    reason: {
+      fontSize: 12,
+      textAlign: "center",
+      color: colors.mutedForeground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
     label: { fontSize: 14, fontWeight: "500", ...fontFamilyStyle(colors.fontFamily) },
     underline: { textDecorationLine: "underline" },
     primary: { backgroundColor: mainButtonColors(colors).fill },
@@ -210,6 +216,7 @@ function PlainButton({
   width = "auto",
   children,
   testId,
+  disabledReason,
 }: ButtonProps): ReactNode {
   const theme = useThemedStyles(buttonStyles);
   const { styles, labelColor } = theme;
@@ -232,23 +239,33 @@ function PlainButton({
   };
   const sized = sizedStyleOf(theme, look, size);
   return (
-    <Pressable
-      role="button"
-      onPress={press}
-      disabled={blocked}
-      accessibilityLabel={ariaLabel}
-      accessibilityState={{ disabled: blocked, busy: loading === true, expanded, checked: pressed }}
-      testID={testId}
-      hitSlop={hitSlopFor(variant, size)}
-      style={pressableStyleOf(theme, look, sized, {
-        pressed: pressed === true,
-        pill,
-        full: width === "full",
-        blocked,
-      })}
-    >
-      {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
-      <ButtonContent labelStyle={labelStyle}>{children}</ButtonContent>
-    </Pressable>
+    <Fragment>
+      <Pressable
+        role="button"
+        onPress={press}
+        disabled={blocked}
+        accessibilityLabel={ariaLabel}
+        accessibilityState={{
+          disabled: blocked,
+          busy: loading === true,
+          expanded,
+          checked: pressed,
+        }}
+        testID={testId}
+        hitSlop={hitSlopFor(variant, size)}
+        style={pressableStyleOf(theme, look, sized, {
+          pressed: pressed === true,
+          pill,
+          full: width === "full",
+          blocked,
+        })}
+      >
+        {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
+        <ButtonContent labelStyle={labelStyle}>{children}</ButtonContent>
+      </Pressable>
+      {blocked && disabledReason !== undefined ? (
+        <Text style={styles.reason}>{disabledReason}</Text>
+      ) : null}
+    </Fragment>
   );
 }

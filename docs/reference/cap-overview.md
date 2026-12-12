@@ -61,7 +61,13 @@ Anlegen-Knopf (Web „Neu“, native Kopfleiste, Android-Button, leerer Zustand 
 Eintrag im Anlegen-Menü der Startseite) an die Query `caps:usage`. Ist
 `used >= limit`, ist der Knopf deaktiviert und nennt „Grenze erreicht“, statt ein
 Formular zu öffnen, das erst beim Speichern scheitert. Die Usage lädt nach jedem
-Write der Liste und bei Live-Events ihrer Entity neu.
+Write der Liste und bei Live-Events der Entity neu (ein Schwall als eine Anfrage);
+auf der nativen Startseite folgen die Live-Events aller Listen mit `createCap`.
+
+Den Grund „Grenze erreicht“ zeigt das Web als Tooltip und beschreibt den Knopf
+damit. Nativ ist der Knopf ausgegraut und trägt den Grund im Accessibility-Label;
+als Text steht er nur unter dem Knopf im leeren Zustand und als Untertitel des
+Menüeintrags auf der Startseite. Beispiel: `samples/recipes/list-create-cap`.
 
 - Passt nur zu Kontingenten ohne Toleranz (harter Slot oder eigene harte
   Zählung). Bei `burstable`, `storage` oder `egress` nimmt der Server über dem

@@ -235,15 +235,27 @@ export function HomeList({
   const onSelect = sidebar?.onSelect;
   const inSidebar = sidebar !== undefined;
   const { openScreen, openTarget } = useOpeners(nav, onSelect, features);
+  const cappedEntities = lists.flatMap((list) =>
+    list.entityName !== undefined && list.creates.some((create) => create.createCap !== undefined)
+      ? [list.entityName]
+      : [],
+  );
   const capUsage = useCapUsage(
     lists.some((list) => list.creates.some((create) => create.createCap !== undefined)),
+    cappedEntities,
   );
+  const capReachedLabel = t("kumiko.list.createCapReached");
   const createButton = useMemo(
     () =>
-      createMenuButtonOf(lists, t, t("kumiko.native.home.create"), openScreen, sfSymbolFor, (cap) =>
-        isCapReached(capUsage, cap),
+      createMenuButtonOf(
+        lists,
+        t,
+        t("kumiko.native.home.create"),
+        openScreen,
+        sfSymbolFor,
+        (cap) => (isCapReached(capUsage, cap) ? capReachedLabel : undefined),
       ),
-    [lists, t, openScreen, sfSymbolFor, capUsage],
+    [lists, t, openScreen, sfSymbolFor, capUsage, capReachedLabel],
   );
   const collapsingTitle = useCollapsingTitle(!inSidebar);
   const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);

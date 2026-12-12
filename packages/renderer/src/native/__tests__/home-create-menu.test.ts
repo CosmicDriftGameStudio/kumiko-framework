@@ -45,11 +45,11 @@ describe("createMenuButtonOf with caps", () => {
       "Create",
       () => {},
       () => undefined,
-      (cap) => cap === "monitors",
+      (cap) => (cap === "monitors" ? "Limit reached" : undefined),
     );
-    expect(button?.menu?.map((entry) => [entry.label, entry.disabled])).toEqual([
-      ["New monitor", true],
-      ["New note", undefined],
+    expect(button?.menu?.map((entry) => [entry.label, entry.disabled, entry.subtitle])).toEqual([
+      ["New monitor", true, "Limit reached"],
+      ["New note", undefined, undefined],
     ]);
     expect(createFabTargetsOf(button).map((fab) => fab.disabled)).toEqual([true, undefined]);
   });

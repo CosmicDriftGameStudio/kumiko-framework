@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-list-create-cap",
+  "description": "An entityList whose Create button turns off when the tenant's quota for that entity is used up (createCap plus cap-overview).",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}
