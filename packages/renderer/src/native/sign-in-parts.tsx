@@ -44,7 +44,9 @@ const AUTH_PAGE_MAX_WIDTH = 560;
 export const TWO_PANE_MIN_WIDTH = 1000;
 const ASIDE_MAX_WIDTH = 440;
 const TWO_PANE_GAP = 48;
-const TWO_PANE_CONTENT_MAX_WIDTH = ASIDE_MAX_WIDTH + TWO_PANE_GAP + AUTH_PAGE_MAX_WIDTH + 40;
+const CONTENT_SIDE_PADDING = 20;
+const TWO_PANE_CONTENT_MAX_WIDTH =
+  ASIDE_MAX_WIDTH + TWO_PANE_GAP + AUTH_PAGE_MAX_WIDTH + 2 * CONTENT_SIDE_PADDING;
 
 export const signInStyles = StyleSheet.create({
   pageBackdrop: { flex: 1, alignItems: "center" },
@@ -97,14 +99,11 @@ const LINK_HIT_SLOP = 12;
 const brandedStyles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    width: "100%",
-    maxWidth: AUTH_PAGE_MAX_WIDTH,
     alignSelf: "center",
-    paddingHorizontal: 20,
+    paddingHorizontal: CONTENT_SIDE_PADDING,
     gap: 20,
     flexGrow: 1,
   },
-  contentTwoPane: { maxWidth: TWO_PANE_CONTENT_MAX_WIDTH },
   body: { width: "100%" },
   bodyCentered: { flexGrow: 1, justifyContent: "center" },
   layoutRow: {
@@ -113,9 +112,7 @@ const brandedStyles = StyleSheet.create({
     justifyContent: "center",
     gap: TWO_PANE_GAP,
   },
-  asidePane: { flex: 1, maxWidth: ASIDE_MAX_WIDTH },
   main: { width: "100%", gap: 20 },
-  mainTwoPane: { flex: 1, width: undefined, maxWidth: AUTH_PAGE_MAX_WIDTH },
   backRow: { alignSelf: "flex-start" },
   backIos: {
     width: 40,
@@ -313,6 +310,13 @@ function BrandedSignInFrame({
   const { width } = useWindowDimensions();
   const wide = useIsWideLayout();
   const twoPane = isRenderedNode(look.aside) && width >= TWO_PANE_MIN_WIDTH;
+  // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
+  const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
+  const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
+  const asideWidth = Math.round(
+    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
+  );
+  const mainWidth = paneSpace - asideWidth;
   // One tree for every width, only styles and the aside slot change: the card (and a focused input) must survive a resize.
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
@@ -321,7 +325,7 @@ function BrandedSignInFrame({
         style={brandedStyles.scroll}
         contentContainerStyle={[
           brandedStyles.content,
-          twoPane && brandedStyles.contentTwoPane,
+          { width: contentWidth },
           { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
@@ -334,11 +338,11 @@ function BrandedSignInFrame({
         >
           <View style={twoPane ? brandedStyles.layoutRow : undefined}>
             {twoPane ? (
-              <View key="aside" testID="sign-in-aside" style={brandedStyles.asidePane}>
+              <View key="aside" testID="sign-in-aside" style={{ width: asideWidth }}>
                 {look.aside}
               </View>
             ) : null}
-            <View key="main" style={[brandedStyles.main, twoPane && brandedStyles.mainTwoPane]}>
+            <View key="main" style={[brandedStyles.main, twoPane && { width: mainWidth }]}>
               {look.brand === null ? null : (
                 <View style={brandedStyles.brandSlot}>{look.brand}</View>
               )}
