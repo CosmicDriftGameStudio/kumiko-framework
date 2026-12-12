@@ -32,7 +32,7 @@ export function createDisableHandler() {
     },
     description:
       "Removes the caller's TOTP enrollment for good after they prove possession with a TOTP or recovery code, and signs their other sessions and access tokens out; use it when a user wants two-factor authentication turned off.",
-    agent: { risk: "high" },
+    agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
       const row = await findUserMfaRow(ctx.db, event.user);
       if (!row) return mfaNotEnabled();

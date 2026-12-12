@@ -4135,17 +4135,17 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrateur",
   "screen:auth-mfa-admin-reset.title": "Réinitialiser la vérification en deux étapes",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Pour le cas où la personne ne peut plus recevoir le code de la deuxième étape et n'a plus de code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau la vérification en deux étapes. Confirmez avec votre propre mot de passe et votre code.",
+    "Pour le cas où la personne ne peut plus recevoir le code de la deuxième étape et n'a plus de code de récupération. Les clés d'accès de la personne sont aussi supprimées et elle est déconnectée partout ; sans clé d'accès, seulement dans cette organisation. Elle reçoit un e-mail. Elle configure ensuite de nouveau la vérification en deux étapes. Confirmez avec votre propre mot de passe et votre code.",
   "mfa.adminReset.submit": "Réinitialiser",
   "mfa.adminReset.done":
-    "La vérification en deux étapes a été réinitialisée. La personne est déconnectée et a été informée par e-mail.",
+    "La vérification en deux étapes a été réinitialisée et les clés d'accès ont été supprimées. La personne est déconnectée et a été informée par e-mail.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Votre mot de passe",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Votre code de l'application d'authentification",
   "auth-mfa:entity:__action-form__:field:userId": "Personne",
   "auth-mfa.mail.adminReset.intro":
-    "{admin} a réinitialisé la vérification en deux étapes de votre compte {app}.",
+    "{admin} a réinitialisé la vérification en deux étapes de votre compte {app}. Les clés d'accès de votre compte ont aussi été supprimées.",
   "auth-mfa.mail.adminReset.next":
-    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous avec votre mot de passe et configurez à nouveau la vérification en deux étapes dans les paramètres de votre compte.",
+    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés, et dans vos autres organisations si vous aviez des clés d'accès. Connectez-vous avec votre mot de passe et configurez à nouveau la vérification en deux étapes et vos clés d'accès dans les paramètres de votre compte.",
   "auth-mfa.mail.adminReset.notYou":
     "Si vous ne vous y attendiez pas, contactez immédiatement les administrateurs de votre organisation.",
 };

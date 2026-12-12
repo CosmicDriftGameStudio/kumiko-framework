@@ -5,6 +5,7 @@ import {
   resolveAgentExposure,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createAuthMfaFeature } from "../../auth-mfa/index.ts";
+import { createAuthPasskeyFeature } from "../../auth-passkey/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createCryptoShreddingFeature } from "../../crypto-shredding/index.ts";
 import { createHelpdeskFeature } from "../../helpdesk/index.ts";
@@ -35,6 +36,12 @@ const mfa = createAuthMfaFeature({
   setupTokenSecret: "test-mfa-setup-secret-at-least-32-bytes!!",
   issuer: "Kumiko Test",
   challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
+  factors: ["totp", "email"],
+});
+const passkey = createAuthPasskeyFeature({
+  rpId: "example.test",
+  rpName: "Kumiko Test",
+  origins: ["https://login.example.test"],
 });
 const tenant = createTenantFeature();
 const sessions = createSessionsFeature();
@@ -69,7 +76,17 @@ const CASES: readonly ExposureCase[] = [
     expose: false,
     risk: "high",
   },
-  { feature: mfa, kind: "write", handlerName: "enable-confirm", expose: true, risk: "high" },
+  { feature: mfa, kind: "write", handlerName: "enable-confirm", expose: false, risk: "high" },
+  { feature: mfa, kind: "write", handlerName: "enable-email-confirm", expose: false, risk: "high" },
+  { feature: mfa, kind: "write", handlerName: "disable", expose: false, risk: "high" },
+  {
+    feature: mfa,
+    kind: "write",
+    handlerName: "disable-email-confirm",
+    expose: false,
+    risk: "high",
+  },
+  { feature: passkey, kind: "write", handlerName: "delete", expose: false, risk: "high" },
   { feature: tenant, kind: "write", handlerName: "disable", expose: true, risk: "high" },
   { feature: tenant, kind: "write", handlerName: "enable", expose: true, risk: "mid" },
   { feature: tenant, kind: "write", handlerName: "updateMemberRoles", expose: true, risk: "high" },

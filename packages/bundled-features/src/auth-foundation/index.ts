@@ -6,6 +6,14 @@ export {
   isAccountClaimCleanup,
   removeFactorsOfClaimedAccount,
 } from "./account-claim-cleanup.ts";
+export {
+  type AdminResetCleanup,
+  type AdminResetDispatch,
+  countGlobalCredentialsBeforeAdminReset,
+  EXT_ADMIN_RESET_CLEANUP,
+  isAdminResetCleanup,
+  removeGlobalCredentialsAfterAdminReset,
+} from "./admin-reset-cleanup.ts";
 export { revokeAllUserCredentials } from "./credential-revoker.ts";
 export { authEnvSchema } from "./env.ts";
 export {

@@ -34,7 +34,7 @@ export function createEnableEmailConfirmHandler() {
     },
     description:
       "Completes e-mail code two-factor enrollment for the signed-in user by checking the mailed code, then stores the factor and signs every other session and access token out.",
-    agent: { risk: "high" },
+    agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
       if (!ctx.services.redis) {
         return writeFailure(

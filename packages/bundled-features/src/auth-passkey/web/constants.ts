@@ -10,12 +10,14 @@ export const AuthPasskeyHandlers = {
   registerCodeRequest: "auth-passkey:write:register-code-request",
   rename: "auth-passkey:write:rename",
   remove: "auth-passkey:write:delete",
+  adminResetRemove: "auth-passkey:write:admin-reset-remove",
   loginOptions: "auth-passkey:write:login-options",
   loginVerify: AUTH_PASSKEY_LOGIN_VERIFY_HANDLER,
 } as const;
 
 export const AuthPasskeyQueries = {
   list: "auth-passkey:query:user-passkey:list",
+  adminResetCount: "auth-passkey:query:admin-reset-count",
   registerConfirmation: "auth-passkey:query:register-confirmation",
 } as const;
 

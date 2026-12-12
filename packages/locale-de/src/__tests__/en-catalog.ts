@@ -1444,14 +1444,14 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.subject": "{app}: Two-step verification was reset",
   "auth-mfa.mail.adminReset.unknownAdmin": "An administrator",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "For when the person can no longer get the code for the second step and has no recovery codes left. The person is signed out and receives an email. They then set up two-step verification again. Confirm with your own password and code.",
+    "For when the person can no longer get the code for the second step and has no recovery codes left. Any passkeys of the person are removed too, which signs them out everywhere. Otherwise they are signed out of this organization only. They receive an email and then set up two-step verification again. Confirm with your own password and code.",
   "mfa.adminReset.submit": "Reset",
   "mfa.adminReset.done":
-    "Two-step verification was reset. The person is signed out and has been notified by email.",
+    "Two-step verification was reset and any passkeys were removed. The person is signed out and has been notified by email.",
   "auth-mfa.mail.adminReset.intro":
-    "{admin} reset the two-step verification of your {app} account.",
+    "{admin} reset the two-step verification of your {app} account. Any passkeys on your account were removed too.",
   "auth-mfa.mail.adminReset.next":
-    "All your sessions and access tokens in this organization were signed out. Sign in with your password and set up two-step verification again in your account settings.",
+    "All your sessions and access tokens in this organization were signed out; if you had passkeys, you were signed out of your other organizations too. Sign in with your password and set up two-step verification and your passkeys again in your account settings.",
   "auth-mfa.mail.adminReset.notYou":
     "If you did not expect this, contact the administrators of your organization right away.",
 };

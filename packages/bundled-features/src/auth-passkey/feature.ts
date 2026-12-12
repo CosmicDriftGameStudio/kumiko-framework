@@ -4,11 +4,13 @@ import {
   EXT_USER_DATA,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { EXT_ACCOUNT_CLAIM_CLEANUP } from "../auth-foundation/index.ts";
+import { EXT_ACCOUNT_CLAIM_CLEANUP, EXT_ADMIN_RESET_CLEANUP } from "../auth-foundation/index.ts";
 import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import { passkeyAccountClaimCleanup } from "./account-claim-cleanup.ts";
 import { AUTH_PASSKEY_BOOT_RULES } from "./boot-rules.ts";
 import { type AuthPasskeyFeatureOptions, validatePasskeyOptions } from "./config.ts";
+import { adminResetCountQuery } from "./handlers/admin-reset-count.query.ts";
+import { createAdminResetRemoveHandler } from "./handlers/admin-reset-remove.write.ts";
 import { createDeleteHandler } from "./handlers/delete.write.ts";
 import { listPasskeysQuery } from "./handlers/list.query.ts";
 import { createLoginOptionsHandler } from "./handlers/login-options.write.ts";
@@ -27,7 +29,7 @@ import {
 import { userPasskeyEntity } from "./schema/user-passkey.ts";
 import { passkeyMineScreen, passkeyRenameScreen } from "./screens.ts";
 import { userPasskeyDeleteHook, userPasskeyExportHook } from "./user-data-hooks.ts";
-import { AUTH_PASSKEY_FEATURE } from "./web/constants.ts";
+import { AUTH_PASSKEY_FEATURE, AuthPasskeyHandlers, AuthPasskeyQueries } from "./web/constants.ts";
 
 export type { AuthPasskeyFeatureOptions } from "./config.ts";
 
@@ -66,6 +68,12 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
       ...passkeyAccountClaimCleanup,
     });
     r.applyExtension({
+      name: EXT_ADMIN_RESET_CLEANUP,
+      entity: "user-passkey",
+      countQn: AuthPasskeyQueries.adminResetCount,
+      removeQn: AuthPasskeyHandlers.adminResetRemove,
+    });
+    r.applyExtension({
       name: EXT_USER_DATA,
       entity: "user-passkey",
       export: userPasskeyExportHook,
@@ -78,11 +86,13 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
       registerVerify: r.writeHandler(createRegisterVerifyHandler(config)),
       rename: r.writeHandler(createRenameHandler()),
       remove: r.writeHandler(createDeleteHandler()),
+      adminResetRemove: r.writeHandler(createAdminResetRemoveHandler()),
       loginOptions: r.writeHandler(createLoginOptionsHandler(config)),
       loginVerify: r.writeHandler(createLoginVerifyHandler(config)),
     };
     const queries = {
       list: r.queryHandler(listPasskeysQuery),
+      adminResetCount: r.queryHandler(adminResetCountQuery),
       registerConfirmation: r.queryHandler(createRegisterConfirmationQuery(config)),
     };
 

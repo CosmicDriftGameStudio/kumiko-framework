@@ -4095,17 +4095,17 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.subject": "{app}: Bestätigung in zwei Schritten wurde zurückgesetzt",
   "auth-mfa.mail.adminReset.unknownAdmin": "Ein Administrator",
   "auth-mfa.mail.adminReset.intro":
-    "{admin} hat die Bestätigung in zwei Schritten für das {app}-Konto zurückgesetzt.",
+    "{admin} hat die Bestätigung in zwei Schritten für das {app}-Konto zurückgesetzt. Auch vorhandene Passkeys wurden entfernt.",
   "auth-mfa.mail.adminReset.next":
-    "Alle Anmeldungen und Zugriffstoken in diesem Mandanten wurden beendet. Neu anmelden mit dem Passwort und die Bestätigung in zwei Schritten in den Kontoeinstellungen wieder einrichten.",
+    "Alle Anmeldungen und Zugriffstoken in diesem Mandanten wurden beendet, bei vorhandenen Passkeys auch in allen anderen Mandanten. Neu anmelden mit dem Passwort und die Bestätigung in zwei Schritten sowie die Passkeys in den Kontoeinstellungen wieder einrichten.",
   "auth-mfa.mail.adminReset.notYou":
     "Falls das unerwartet kommt, bitte sofort die Administratoren des Mandanten kontaktieren.",
   "screen:auth-mfa-admin-reset.title": "Bestätigung in zwei Schritten zurücksetzen",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Recovery-Codes mehr hat. Die Person wird abgemeldet und bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
+    "Für den Fall, dass die Person den Code für den zweiten Schritt nicht mehr bekommt und keine Recovery-Codes mehr hat. Vorhandene Passkeys der Person werden ebenfalls entfernt, dann wird sie überall abgemeldet. Sonst wird sie nur in diesem Mandanten abgemeldet. Sie bekommt eine E-Mail. Danach richtet sie die Bestätigung in zwei Schritten neu ein. Zur Bestätigung brauchst du dein eigenes Passwort und deinen Code.",
   "mfa.adminReset.submit": "Zurücksetzen",
   "mfa.adminReset.done":
-    "Die Bestätigung in zwei Schritten wurde zurückgesetzt. Die Person ist abgemeldet und per E-Mail informiert.",
+    "Die Bestätigung in zwei Schritten wurde zurückgesetzt, vorhandene Passkeys wurden entfernt. Die Person ist abgemeldet und per E-Mail informiert.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Dein Passwort",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Dein Code aus der Authenticator-App",
   "auth-mfa:entity:__action-form__:field:userId": "Person",
