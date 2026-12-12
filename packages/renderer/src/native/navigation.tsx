@@ -362,8 +362,26 @@ export function NativeNavigation({
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
   const sidebarVisible = useContext(SidebarVisibleContext);
-  const hidesBack = (params: ScreenParams): boolean =>
-    sidebarVisible && isSidebarTarget?.(routeOf(params)) === true;
+  // Every page below counts too: a record page or a section under a listed page must stay reachable by back.
+  const hidesBack = (
+    params: ScreenParams,
+    routeKey: string,
+    stateOf: () => NavigationState,
+  ): boolean => {
+    if (!sidebarVisible || isSidebarTarget === undefined) return false;
+    const routes = stateOf().routes;
+    const own = routes.findIndex((candidate) => candidate.key === routeKey);
+    const below = own === -1 ? [] : routes.slice(0, own);
+    return (
+      isSidebarTarget(routeOf(params)) &&
+      below.every(
+        (candidate) =>
+          candidate.name === "screen" &&
+          isScreenParams(candidate.params) &&
+          isSidebarTarget(routeOf(candidate.params)),
+      )
+    );
+  };
   const containerRef = useNavigationContainerRef<NativeStackParams>();
   const [topParams, setTopParams] = useState<ScreenParams>(
     () =>
@@ -450,7 +468,9 @@ export function NativeNavigation({
                     cancelLabel: t("kumiko.actions.cancel"),
                     onCancel: () => navigation.goBack(),
                   }),
-                  ...(hidesBack(route.params) && { headerBackVisible: false }),
+                  ...(hidesBack(route.params, route.key, navigation.getState) && {
+                    headerBackVisible: false,
+                  }),
                 })}
               >
                 {(props) => (
@@ -463,7 +483,11 @@ export function NativeNavigation({
                         presentationFor={presentationFor}
                         rowDetails={rowDetails}
                         titleFor={titleFor}
-                        hideBack={hidesBack(props.route.params)}
+                        hideBack={hidesBack(
+                          props.route.params,
+                          props.route.key,
+                          props.navigation.getState,
+                        )}
                       />
                     </RouteScope>
                   </ScreenFrame>

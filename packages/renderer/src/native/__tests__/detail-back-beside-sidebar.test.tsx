@@ -281,4 +281,14 @@ describe("back arrow of the detail column", () => {
     act(() => foldSystemSidebar?.(true));
     await waitFor(() => expect(topOptions.headerBackVisible).toBe(false));
   });
+
+  test("a listed page opened from a record page keeps the back arrow", async () => {
+    setWindowWidth(WIDE);
+    render(shell());
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("tickets", "t1");
+    pushScreen("notes");
+    await waitFor(() => screen.getByText("Note one"));
+    expect(topOptions.headerBackVisible).not.toBe(false);
+  });
 });

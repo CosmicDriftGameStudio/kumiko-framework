@@ -90,8 +90,8 @@ describe("branded sign-in on wide windows", () => {
     renderFrame();
     const body = screen.getByTestId("sign-in-body");
     expect(getComputedStyle(body).justifyContent).not.toBe("center");
-    const content = body.parentElement as HTMLElement;
-    expect(getComputedStyle(content).paddingTop).toBe("94px");
+    expect(getComputedStyle(body).marginTop).toBe("94px");
+    expect(getComputedStyle(body.parentElement as HTMLElement).paddingTop).toBe("8px");
   });
 
   test("a landscape tablet aligns both columns at the top edge", () => {

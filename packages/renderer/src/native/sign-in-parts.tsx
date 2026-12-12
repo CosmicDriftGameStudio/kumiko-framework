@@ -334,7 +334,7 @@ function BrandedSignInFrame({
           brandedStyles.content,
           { width: contentWidth },
           {
-            paddingTop: insets.top + (stackedAside ? Math.round(height * STACKED_TOP_SHARE) : 8),
+            paddingTop: insets.top + 8,
             paddingBottom: insets.bottom + 24,
           },
         ]}
@@ -344,7 +344,11 @@ function BrandedSignInFrame({
         {back === undefined ? null : <BackArrow back={back} />}
         <View
           testID="sign-in-body"
-          style={[brandedStyles.body, wide && !stackedAside && brandedStyles.bodyCentered]}
+          style={[
+            brandedStyles.body,
+            wide && !stackedAside && brandedStyles.bodyCentered,
+            stackedAside && { marginTop: Math.round(height * STACKED_TOP_SHARE) },
+          ]}
         >
           <View
             style={
