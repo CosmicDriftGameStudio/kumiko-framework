@@ -55,6 +55,7 @@
 | <a id="auth-email-password-hmac-secret-too-short"></a>`auth-email-password/hmac-secret-too-short` | Each configured token hmacSecret is at least the minimum length. | Pass an hmacSecret of at least the minimum length. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 | <a id="auth-email-password-login-methods-invalid"></a>`auth-email-password/login-methods-invalid` | loginMethods is not empty and lists each method once. | Pass at least one of the supported login methods, each only once. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 | <a id="auth-email-password-passwordless-with-password-option"></a>`auth-email-password/passwordless-with-password-option` | loginMethods without "password" is not combined with options that only apply to passwords (passwordReset, accountLockout, accountUnlock). | Drop the password-only option, or add "password" to loginMethods. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
+| <a id="auth-email-password-signup-consent-notification-types"></a>`auth-email-password/signup-consent-notification-types` | signupConsent.notificationTypes is not empty and lists only registered notification types that require an opt-in and carry an unsubscribe link. | List the qualified names ("feature:notify:name") of notifications declared with requiresOptIn: true and unsubscribe: true; without requiresOptIn the mail would go to everyone, not only to those who ticked the box, and without unsubscribe the promised "unsubscribe in every mail" link would be missing. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 
 ## auth-foundation
 
@@ -754,6 +755,12 @@
 | <a id="legal-pages-duplicate-route-path"></a>`legal-pages/duplicate-route-path` | Legal page route paths are unique. | Remove or rename the duplicate route. | `packages/bundled-features/src/legal-pages/boot-rules.ts` |
 | <a id="legal-pages-invalid-route"></a>`legal-pages/invalid-route` | Legal page routes declare path, slug and lang, and the path starts with a slash. | Fix the route named in the error message. | `packages/bundled-features/src/legal-pages/boot-rules.ts` |
 | <a id="legal-pages-routes-without-required-blocks"></a>`legal-pages/routes-without-required-blocks` | Custom routes that miss the default required blocks pass requiredBlocks explicitly. | Pass requiredBlocks (or an empty array) alongside custom routes. | `packages/bundled-features/src/legal-pages/boot-rules.ts` |
+
+## lifecycle-mails
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="lifecycle-mails-unknown-notification-type"></a>`lifecycle-mails/unknown-notification-type` | Every step's notificationType is registered by a mounted feature. | Register the type with r.notification in an app feature, or correct the qualified name in the step. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
 
 ## list
 

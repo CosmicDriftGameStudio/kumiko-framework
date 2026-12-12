@@ -8,7 +8,7 @@
 
 import type { NotifyFn } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
-import { resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
+import { mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { type AuthMailLocale, tokenMailExpiry } from "./email-templates.ts";
 import { authMailTemplateLocale } from "./mail-notifications.ts";
 import { isSafeReturnPath, RETURN_TO_QUERY_PARAM } from "./web/return-path.ts";
@@ -40,6 +40,8 @@ export type MagicLinkMailParams = {
   readonly role?: string;
   /** Page the landing page should lead to afterwards; an unsafe value is left out of the link. */
   readonly returnTo?: string;
+  /** Signup activation only: fills the template's consent note. */
+  readonly marketingConsent?: boolean;
 };
 
 function resolveAppUrl(appUrl: string | ((locale: string) => string), locale: string): string {
@@ -100,6 +102,9 @@ export async function dispatchMagicLinkMail(
       validFor,
       validUntil,
       ...(params.role !== undefined && { role: params.role }),
+      ...(params.marketingConsent === true && {
+        consentNote: mailT(templateLocale, "auth.mail.activation.consentNote"),
+      }),
     },
     locale: templateLocale,
     priority: "critical",

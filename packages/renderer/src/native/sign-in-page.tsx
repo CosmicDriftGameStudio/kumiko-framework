@@ -30,6 +30,8 @@ export type SignInAccountActions = {
   readonly unlockAccount?: boolean;
   /** "Change password" on the account page; the mailed reset implies the password feature, so it shows the row too. */
   readonly changePassword?: boolean;
+  /** Sign-up page shows the unticked "tips and offers by email" switch; needs the server's `signupConsent` option. */
+  readonly marketingConsent?: boolean;
 };
 
 const NO_ACCOUNT_ACTIONS: SignInAccountActions = {};
@@ -197,6 +199,7 @@ export function SignInPage({
         flow={step.flow}
         initialEmail={email.trim()}
         links={openableLinks(links)}
+        offerMarketingConsent={accountActions.marketingConsent === true}
         onBack={restart}
       />
     );

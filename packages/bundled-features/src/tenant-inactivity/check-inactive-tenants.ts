@@ -4,7 +4,7 @@ import { hasMailTranslations, mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
-  decryptTenantNames,
+  readTenantName,
   type TenantLifecycleStatus,
   tenantMembershipsTable,
   tenantTable,
@@ -118,14 +118,6 @@ function mailLocaleFor(userLocale: string | null): string {
   const root = userLocale?.toLowerCase().split("-")[0];
   const preferred = root !== undefined && hasMailTranslations(root) ? root : "en";
   return inactivityMailTemplateLocale(InactivityWarningNotificationType, preferred);
-}
-
-async function readTenantName(ctx: JobContext, tenantId: TenantId): Promise<string> {
-  const row = await fetchOne<{ name?: unknown }>(ctx.db.unsafeRawAllTenants(), tenantTable, {
-    id: tenantId,
-  });
-  const [named] = await decryptTenantNames(row ? [row] : [], tenantId);
-  return typeof named?.name === "string" ? named.name : tenantId;
 }
 
 function keepLinkFor(args: {

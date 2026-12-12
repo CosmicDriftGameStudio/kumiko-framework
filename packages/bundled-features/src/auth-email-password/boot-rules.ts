@@ -22,4 +22,10 @@ export const AUTH_EMAIL_PASSWORD_BOOT_RULES = {
     summary: 'loginMethods with "code" is not combined with the e-mail factor of auth-mfa.',
     fix: 'Drop "code" from loginMethods or "email" from the auth-mfa factors: both prove the same mailbox, so the code would count as two factors.',
   },
+  signupConsentNotificationTypes: {
+    id: "auth-email-password/signup-consent-notification-types",
+    summary:
+      "signupConsent.notificationTypes is not empty and lists only registered notification types that require an opt-in and carry an unsubscribe link.",
+    fix: 'List the qualified names ("feature:notify:name") of notifications declared with requiresOptIn: true and unsubscribe: true; without requiresOptIn the mail would go to everyone, not only to those who ticked the box, and without unsubscribe the promised "unsubscribe in every mail" link would be missing.',
+  },
 } as const satisfies BootRuleTable;

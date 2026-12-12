@@ -42,6 +42,8 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.activation.introPasswordless": "click the link below to confirm your account:",
   "auth.mail.activation.button": "Activate account",
   "auth.mail.activation.expiry": "The link is valid for {duration}.",
+  "auth.mail.activation.consentNote":
+    "You agreed to receive tips and offers by email. You can unsubscribe in any of these emails.",
   "auth.mail.activation.ignore":
     "If you didn't sign up, you can ignore this email — no account is created until you open the link.",
   "auth.mail.invite.subject": "Workspace invitation",

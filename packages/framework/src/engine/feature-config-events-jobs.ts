@@ -227,6 +227,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         readonly renamedFrom?: readonly string[];
         readonly systemOnly?: boolean;
         readonly unsubscribe?: boolean;
+        readonly requiresOptIn?: boolean;
         readonly tenantTransport?: boolean;
       },
     ): void {
@@ -257,6 +258,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
           : {}),
         ...(resolvedDefinition.systemOnly === true ? { systemOnly: true } : {}),
         ...(resolvedDefinition.unsubscribe === true ? { unsubscribe: true } : {}),
+        ...(resolvedDefinition.requiresOptIn === true ? { requiresOptIn: true } : {}),
         ...(resolvedDefinition.tenantTransport === true ? { tenantTransport: true } : {}),
       };
     },

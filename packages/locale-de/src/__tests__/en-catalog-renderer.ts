@@ -453,6 +453,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.signUp.title": "Create account",
   "kumiko.native.emailRequest.signUp.intro":
     "We'll send an activation link to this email. You set your password there.",
+  "auth.signup.marketingConsent": "Tips and offers by email (optional, unsubscribe any time)",
   "kumiko.native.emailRequest.resetPassword.title": "Reset password",
   "kumiko.native.emailRequest.resetPassword.intro":
     "We'll send a link to reset the password if an account exists for this email.",

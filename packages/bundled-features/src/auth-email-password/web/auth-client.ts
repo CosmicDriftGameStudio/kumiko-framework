@@ -14,7 +14,7 @@ import {
   type LoginFailure,
   parseRetryAfterSeconds,
 } from "./login-failure.ts";
-import { postJson, type StaticFailure } from "./static-client.ts";
+import { postJson, type StaticFailure, type StaticRequestOptions } from "./static-client.ts";
 
 export type { KnownLoginFailureReason, LoginFailure } from "./login-failure.ts";
 export { parseRetryAfterSeconds };
@@ -178,8 +178,9 @@ export type AuthTokenResult = { ok: true } | { ok: false; error: AuthTokenFailur
 async function postTokenRequest(
   path: string,
   payload: Record<string, unknown>,
+  options?: StaticRequestOptions,
 ): Promise<AuthTokenResult> {
-  const result = await postJson(path, payload);
+  const result = await postJson(path, payload, options);
   return result.kind === "success" ? { ok: true } : { ok: false, error: tokenFailure(result) };
 }
 
@@ -247,12 +248,21 @@ export async function requestSignup(
   // or the confirm response.
   handover?: { readonly entityType: string; readonly token: string },
   returnTo?: string,
+  // Only sent when the form showed the consent checkbox; the server ignores it unless the app enabled signupConsent.
+  marketingConsent?: boolean,
+  // The language the form is shown in: picks the mail language and is stored with a consent as the language it was given in.
+  locale?: string,
 ): Promise<{ ok: true } | { ok: false; error: AuthTokenFailure }> {
-  return postTokenRequest("/api/auth/signup-request", {
-    email,
-    ...(handover !== undefined && { handover }),
-    ...(returnTo !== undefined && { returnTo }),
-  });
+  return postTokenRequest(
+    "/api/auth/signup-request",
+    {
+      email,
+      ...(handover !== undefined && { handover }),
+      ...(returnTo !== undefined && { returnTo }),
+      ...(marketingConsent !== undefined && { marketingConsent, source: "web" }),
+    },
+    locale !== undefined ? { locale } : undefined,
+  );
 }
 
 // POST /api/auth/signup-confirm. On success the server sets the auth cookies

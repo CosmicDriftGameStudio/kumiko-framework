@@ -75,6 +75,7 @@ import { createLegalPagesFeature } from "@cosmicdrift/kumiko-bundled-features/le
 import { createLetterFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
 import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-inmemory";
 import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress";
+import { createLifecycleMailsFeature } from "@cosmicdrift/kumiko-bundled-features/lifecycle-mails";
 import { createManagedPagesFeature } from "@cosmicdrift/kumiko-bundled-features/managed-pages";
 import {
   createMetricsFeature,
@@ -312,6 +313,9 @@ export const APP_FEATURES = [
     rule: { after: { months: 12 }, warnings: [{ days: 30 }, { days: 7 }] },
     keepAccountUrl: "https://app.example.test/keep-account",
   }),
+  // Opt-in: mail series by tenant age. The smoke mount declares no steps; an app lists its own
+  // notification types (marketing ones with requiresOptIn).
+  createLifecycleMailsFeature({ steps: [], startDate: "2030-01-01" }),
   // tenant-handover: try-before-signup ownership handover (kumiko-
   // framework#3035). No entities/mount-options of its own — it reads
   // OTHER entities' `transferable`/`parentRef` declarations off the

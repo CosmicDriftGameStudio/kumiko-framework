@@ -57,6 +57,7 @@
 | `legal-pages` | Auto-rendered Impressum + Datenschutzerklärung pages — template-resolver + legal-pages bundled features wired up with anonymousAccess for DACH-compliance. | `examples/legal-pages.md` |
 | `letter-foundation` | Letter consumer pattern: an app write-handler creates a letter with sendLetter, an approver releases it, letter-foundation hands it to the in-memory provider and polls it to sent. | `examples/letter-foundation.md` |
 | `lifecycle-hooks` | preSave, postSave, and the rest. Your logic, our plumbing. | `examples/lifecycle-hooks.md` |
+| `lifecycle-mails` | lifecycle-mails: a mail series by tenant age with a service step and a marketing step that needs explicit opt-in. | `examples/lifecycle-mails.md` |
 | `list-table-options` | Opt-in table behaviour of a list: remembered search/sort/filters, one reset button, column picker with hidden columns, row density, server-side groups with sums, a totals row and a number range facet. | `examples/list-table-options.md` |
 | `managed-config` | Managed config: one declaration provisions storage + masking + settings-hub, across backings (secrets vs config) and scopes (system vs tenant). | `examples/managed-config.md` |
 | `managed-pages` | Tenant-editable, server-rendered public pages with per-tenant branding + tier-gated sanitized custom CSS — managed-pages wired up with config + anonymousAccess. | `examples/managed-pages.md` |

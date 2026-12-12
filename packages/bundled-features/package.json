@@ -96,6 +96,7 @@
     "./tenant/constants": "./src/tenant/web/constants.ts",
     "./tenant/web": "./src/tenant/web/index.ts",
     "./tenant/seeding": "./src/tenant/seeding.ts",
+    "./lifecycle-mails": "./src/lifecycle-mails/index.ts",
     "./tenant-inactivity": "./src/tenant-inactivity/index.ts",
     "./tenant-inactivity/constants": "./src/tenant-inactivity/constants.ts",
     "./tenant-inactivity/static-keep-account": "./src/tenant-inactivity/static-keep-account.ts",
@@ -538,6 +539,10 @@
       "./tenant/seeding": {
         "types": "./dist/tenant/seeding.d.ts",
         "default": "./dist/tenant/seeding.js"
+      },
+      "./lifecycle-mails": {
+        "types": "./dist/lifecycle-mails/index.d.ts",
+        "default": "./dist/lifecycle-mails/index.js"
       },
       "./tenant-inactivity": {
         "types": "./dist/tenant-inactivity/index.d.ts",

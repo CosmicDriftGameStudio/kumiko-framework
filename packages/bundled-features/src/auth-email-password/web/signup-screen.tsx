@@ -12,6 +12,7 @@
 // the /signup path.
 
 import {
+  useLocale,
   useOptionalDispatcher,
   usePrimitives,
   useQuery,
@@ -54,14 +55,20 @@ function SignupScreenView({
   loginHref = "/login",
   returnTo,
   registrationOpen,
+  consentLabelKey,
   passwordless,
 }: SignupScreenProps & {
   readonly registrationOpen: boolean | "unknown";
+  /** Set when the server offers the marketing-consent checkbox. */
+  readonly consentLabelKey: string | undefined;
   readonly passwordless: boolean;
 }): ReactNode {
   const t = useTranslation();
   const { Form, Field, Input, Button } = usePrimitives();
+  const locale = useLocale().locale();
   const [email, setEmail] = useState("");
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const consentToSend = consentLabelKey === undefined ? undefined : marketingConsent;
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +77,13 @@ function SignupScreenView({
     setSubmitting(true);
     setError(null);
     try {
-      const res = await requestSignup(email, undefined, resolveReturnTo(returnTo));
+      const res = await requestSignup(
+        email,
+        undefined,
+        resolveReturnTo(returnTo),
+        consentToSend,
+        locale,
+      );
       if (res.ok) {
         setDone(true);
       } else if (res.error.reason === "rate_limited") {
@@ -102,7 +115,7 @@ function SignupScreenView({
     setSubmitting(true);
     setError(null);
     try {
-      await requestSignup(email, undefined, resolveReturnTo(returnTo));
+      await requestSignup(email, undefined, resolveReturnTo(returnTo), consentToSend, locale);
     } finally {
       setSubmitting(false);
     }
@@ -168,6 +181,18 @@ function SignupScreenView({
                 autoComplete="email"
               />
             </Field>
+            {consentLabelKey !== undefined && (
+              <Field id="signup-marketing-consent" label={t(consentLabelKey)}>
+                <Input
+                  kind="boolean"
+                  id="signup-marketing-consent"
+                  name="signup-marketing-consent"
+                  value={marketingConsent}
+                  onChange={setMarketingConsent}
+                  disabled={submitting}
+                />
+              </Field>
+            )}
             {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t("auth.signup.submitting") : t("auth.signup.submit")}
@@ -182,22 +207,40 @@ function SignupScreenView({
 
 // Passwordless apps (loginMethods without "password") do not set a password after the mail link, so the texts must not promise one.
 function SignupScreenBody(
-  props: SignupScreenProps & { readonly registrationOpen: boolean | "unknown" },
+  props: SignupScreenProps & {
+    readonly registrationOpen: boolean | "unknown";
+    readonly consentLabelKey?: string | undefined;
+  },
 ): ReactNode {
   return (
     <WithLoginOptions>
-      {(options) => <SignupScreenView {...props} passwordless={isPasswordlessApp(options)} />}
+      {(options) => (
+        <SignupScreenView
+          {...props}
+          consentLabelKey={props.consentLabelKey}
+          passwordless={isPasswordlessApp(options)}
+        />
+      )}
     </WithLoginOptions>
   );
 }
 
-type RegistrationStatus = { readonly enabled: boolean };
+type RegistrationStatus = {
+  readonly enabled: boolean;
+  readonly marketingConsent?: { readonly labelKey: string };
+};
 
 // A failed status query reads as open: signup-request itself stays the authority.
 function SignupScreenWithQueriedStatus(props: SignupScreenProps): ReactNode {
   const { data, loading } = useQuery<RegistrationStatus>(AuthQueries.signupRegistrationStatus, {});
   const registrationOpen = loading && data === null ? "unknown" : data?.enabled !== false;
-  return <SignupScreenBody {...props} registrationOpen={registrationOpen} />;
+  return (
+    <SignupScreenBody
+      {...props}
+      registrationOpen={registrationOpen}
+      consentLabelKey={data?.marketingConsent?.labelKey}
+    />
+  );
 }
 
 function DefaultSignupRouteWithStatus({
@@ -214,7 +257,13 @@ function DefaultSignupRouteWithStatus({
   // The query exists only when the server mounts signup; without it /signup does not belong to the FW.
   if (error !== null) return <>{children}</>;
   if (loading && data === null) return null;
-  return <SignupScreenBody loginHref={loginHref} registrationOpen={data?.enabled !== false} />;
+  return (
+    <SignupScreenBody
+      loginHref={loginHref}
+      registrationOpen={data?.enabled !== false}
+      consentLabelKey={data?.marketingConsent?.labelKey}
+    />
+  );
 }
 
 // /signup route of the default auth pages: signed-in visitors land in the app,

@@ -1,7 +1,12 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { StyleSheet, Switch, Text, View } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
 import { type AppLink, SignInLinks } from "./app-links.tsx";
-import { type EmailRequestFlow, requestByEmail } from "./email-request.ts";
+import {
+  type EmailRequestFlow,
+  readSignupConsentLabelKey,
+  requestByEmail,
+} from "./email-request.ts";
 import { rateLimitedText } from "./sign-in.ts";
 import {
   LinkButton,
@@ -12,6 +17,42 @@ import {
   SubmitButton,
   useIsBrandedSignIn,
 } from "./sign-in-parts.tsx";
+import { useNativeTheme } from "./theme.tsx";
+
+const consentStyles = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  label: { flex: 1, fontSize: 15, lineHeight: 20 },
+});
+
+function MarketingConsentRow({
+  labelKey,
+  value,
+  onChange,
+  disabled,
+}: {
+  readonly labelKey: string;
+  readonly value: boolean;
+  readonly onChange: (value: boolean) => void;
+  readonly disabled: boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const colors = useNativeTheme();
+  const label = t(labelKey);
+  return (
+    <View style={consentStyles.row}>
+      <Text style={[consentStyles.label, { color: colors.foreground }]}>{label}</Text>
+      <Switch
+        testID="email-request-marketing-consent"
+        accessibilityLabel={label}
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        trackColor={{ false: colors.borderStrong, true: colors.primary }}
+        thumbColor={colors.primaryForeground}
+      />
+    </View>
+  );
+}
 
 const TEXT_KEYS: Readonly<Record<EmailRequestFlow, { title: string; intro: string }>> = {
   "sign-up": {
@@ -36,6 +77,7 @@ export function EmailRequestPage({
   onBack,
   backLabelKey,
   links = [],
+  offerMarketingConsent = false,
 }: {
   readonly serverUrl: string;
   readonly flow: EmailRequestFlow;
@@ -46,11 +88,28 @@ export function EmailRequestPage({
   readonly backLabelKey?: string;
   /** Legal pages under the form, already reduced to the ones the app may open. */
   readonly links?: readonly AppLink[];
+  /** Sign-up only: shows the unticked "tips and offers by email" switch. Default: off. */
+  readonly offerMarketingConsent?: boolean;
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
   const branded = useIsBrandedSignIn();
   const [email, setEmail] = useState(initialEmail);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const wantsConsent = offerMarketingConsent && flow === "sign-up";
+  // The switch appears once the server names its text: the page shows what the server stores as proof.
+  const [consentLabelKey, setConsentLabelKey] = useState<string | undefined>(undefined);
+  const showConsent = wantsConsent && consentLabelKey !== undefined;
+  useEffect(() => {
+    if (!wantsConsent) return;
+    let current = true;
+    void readSignupConsentLabelKey({ serverUrl }).then((key) => {
+      if (current) setConsentLabelKey(key);
+    });
+    return () => {
+      current = false;
+    };
+  }, [wantsConsent, serverUrl]);
   const [sentTo, setSentTo] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -63,7 +122,13 @@ export function EmailRequestPage({
     submitting.current = true;
     setBusy(true);
     setError(undefined);
-    const outcome = await requestByEmail({ serverUrl, flow, email: address, locale });
+    const outcome = await requestByEmail({
+      serverUrl,
+      flow,
+      email: address,
+      locale,
+      ...(showConsent && { marketingConsent }),
+    });
     submitting.current = false;
     setBusy(false);
     if (outcome.kind === "sent") {
@@ -139,6 +204,14 @@ export function EmailRequestPage({
           onSubmitEditing={() => void send(email)}
         />
       </SignInFields>
+      {wantsConsent && consentLabelKey !== undefined && (
+        <MarketingConsentRow
+          labelKey={consentLabelKey}
+          value={marketingConsent}
+          onChange={setMarketingConsent}
+          disabled={busy}
+        />
+      )}
       <SubmitButton
         testId="email-request-submit"
         label={t("kumiko.native.emailRequest.submit")}

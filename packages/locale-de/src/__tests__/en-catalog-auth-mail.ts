@@ -2,6 +2,8 @@
 
 export const authMailEnCatalog: Readonly<Record<string, string>> = {
   "auth.mail.activation.button": "Activate account",
+  "auth.mail.activation.consentNote":
+    "You agreed to receive tips and offers by email. You can unsubscribe in any of these emails.",
   "auth.mail.activation.expiry": "The link is valid for {duration}.",
   "auth.mail.activation.greeting": "Hi,",
   "auth.mail.activation.ignore":

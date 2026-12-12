@@ -864,7 +864,7 @@ type FeatureRegistrar<TFeature extends string = string> = { // `TFeature` is the
   searchPayloadExtension(entity: NameOrRef, fn: SearchPayloadContributorFn): void;
   config<TKeys extends Readonly<Record<string, ConfigKeyDefinition<ConfigKeyType>>>>(definition: { keys: TKeys; seeds?: Readonly<Record<string, ConfigSeedDef>>; }): { [K in keyof TKeys]: ConfigKeyHandle<TKeys[K]["type"]>; };
   job(definition: JobDefinition): void;
-  notification(definition: { name: string; trigger?: { on: NameOrRef; }; recipient?: NotificationRecipientFn; data?: NotificationDataFn; templates?: Readonly<Record<string, NotificationTemplateFn>>; variables?: TemplateVariables; record?: NotificationRecordMapping; template?: Readonly<Record<string, NotificationTemplateBody>>; meta?: Readonly<Record<string, NotificationTemplateMeta>>; localizedTemplate?: () => NotificationLocalizedTemplate; renamedFrom?: string[]; systemOnly?: boolean; unsubscribe?: boolean; tenantTransport?: boolean; }): void;
+  notification(definition: { name: string; trigger?: { on: NameOrRef; }; recipient?: NotificationRecipientFn; data?: NotificationDataFn; templates?: Readonly<Record<string, NotificationTemplateFn>>; variables?: TemplateVariables; record?: NotificationRecordMapping; template?: Readonly<Record<string, NotificationTemplateBody>>; meta?: Readonly<Record<string, NotificationTemplateMeta>>; localizedTemplate?: () => NotificationLocalizedTemplate; renamedFrom?: string[]; systemOnly?: boolean; unsubscribe?: boolean; requiresOptIn?: boolean; tenantTransport?: boolean; }): void;
   translations(def: TranslationsDef): void;
   defineEvent<const TInner extends string, TPayload>(name: TInner, schema: ZodType<TPayload>, options: { version?: number; piiFields: EventPiiStance; migrations?: { fromVersion: number; toVersion: number; transform: EventUpcastFn | DeclarativeEventMigration; }[]; }): EventDef<TPayload, QualifiedEventName<TFeature, TInner>>;
   defineWebhookEvent(definition: { name: string; description: string; payload: z.ZodObject; version: number; wireName?: string; }): WebhookEventHandle;
@@ -1343,6 +1343,7 @@ type NotificationDefinition = {
   localizedTemplate?: () => NotificationLocalizedTemplate;
   systemOnly?: boolean;
   unsubscribe?: boolean;
+  requiresOptIn?: boolean;
   tenantTransport?: boolean;
 };
 type NotificationLocalizedTemplate = Readonly<Record<string, { body: string; meta: NotificationTemplateMeta; }>>;

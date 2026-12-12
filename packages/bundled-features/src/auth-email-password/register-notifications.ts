@@ -6,6 +6,7 @@ import {
   authMailLocalizedTemplate,
   INVITE_MAIL_VARIABLES,
   passwordlessSignupActivationLocalizedTemplate,
+  SIGNUP_ACTIVATION_MAIL_VARIABLES,
 } from "./mail-notifications.ts";
 
 export function registerAuthNotifications(
@@ -37,7 +38,7 @@ export function registerAuthNotifications(
   });
   r.notification({
     name: "signup-activation",
-    variables: AUTH_MAIL_VARIABLES,
+    variables: SIGNUP_ACTIVATION_MAIL_VARIABLES,
     localizedTemplate: passwordless
       ? passwordlessSignupActivationLocalizedTemplate
       : authMailLocalizedTemplate("signupActivation"),

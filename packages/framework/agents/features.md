@@ -534,6 +534,14 @@ Config keys:
 | `api-key` | text | system |  |
 | `username` | text | system |  |
 
+## lifecycle-mails
+
+Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing.
+
+Category: notifications
+
+Requires: `tenant`, `tenant-lifecycle`, `user`, `delivery`
+
 ## locale-de
 
 German UI and mail copy for framework screens. Opt-in; not included by includeBundled.

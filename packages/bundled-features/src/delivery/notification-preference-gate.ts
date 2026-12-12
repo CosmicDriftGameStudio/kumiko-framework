@@ -1,9 +1,10 @@
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import {
   type NotificationPreferenceRow,
   selectNotificationPreferencesForUsers,
 } from "./db/queries/preferences.ts";
+import { collapsePreferenceRows } from "./preference-rows.ts";
 
 export type PreferencesByUser = ReadonlyMap<string, readonly NotificationPreferenceRow[]>;
 
@@ -26,6 +27,20 @@ export async function loadPreferencesByUser(
     else byUser.set(row.userId, [row]);
   }
   return byUser;
+}
+
+// Consent for requiresOptIn notifications: only an exact enabled row counts. Wildcard rows are
+// ignored on purpose; "all notifications on" is not a marketing consent.
+export function hasExplicitOptIn(
+  registry: Registry,
+  rows: readonly NotificationPreferenceRow[],
+  notificationType: string,
+  channelName: string,
+): boolean {
+  return collapsePreferenceRows(registry, rows).some(
+    (row) =>
+      row.notificationType === notificationType && row.channel === channelName && row.enabled,
+  );
 }
 
 // Check if user has disabled this notification+channel combo.

@@ -21,6 +21,7 @@
 // suppressing the link on the request side would be defense-in-depth, but
 // with an enumeration risk of its own (separate concern).
 
+import { requestContext } from "@cosmicdrift/kumiko-framework/api";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
@@ -33,6 +34,12 @@ import { AUTH_EMAIL_PAYLOAD_RATE_LIMITS } from "../email-rate-limits.ts";
 import type { AuthMailLocale } from "../email-templates.ts";
 import { AUTH_SELF_REGISTRATION_FEATURE } from "../self-registration-toggle.ts";
 import { issueSignupActivation } from "../signup-activation.ts";
+import {
+  SIGNUP_CONSENT_SOURCES,
+  type SignupConsentOptions,
+  signupConsentLabelKey,
+  storePendingSignupConsent,
+} from "../signup-consent.ts";
 import { storeSignupHandover, takeOverSignupHandoverForResend } from "../signup-token-store.ts";
 import { MAX_RETURN_PATH_LENGTH } from "../web/return-path.ts";
 
@@ -49,6 +56,9 @@ const SignupRequestSchema = z.object({
     .optional(),
   // A bad returnTo must not void the signup; the mail builder drops unsafe values.
   returnTo: z.string().max(MAX_RETURN_PATH_LENGTH).optional().catch(undefined),
+  // Malformed consent fields read as "no consent": a bad checkbox value must not void the signup.
+  marketingConsent: z.boolean().optional().catch(undefined),
+  source: z.enum(SIGNUP_CONSENT_SOURCES).optional().catch(undefined),
 });
 
 const HANDOVER_GRANT_VERIFY_REASON =
@@ -74,7 +84,10 @@ export type SignupRequestOptions = {
   readonly locale?: AuthMailLocale;
 };
 
-export function createSignupRequestHandler(opts: SignupRequestOptions) {
+export function createSignupRequestHandler(
+  opts: SignupRequestOptions,
+  consentOptions?: SignupConsentOptions,
+) {
   return defineWriteHandler<"signup-request", typeof SignupRequestSchema, SignupRequestData>({
     name: "signup-request",
     schema: SignupRequestSchema,
@@ -128,6 +141,12 @@ export function createSignupRequestHandler(opts: SignupRequestOptions) {
 
       const locale = resolveHandlerMailLocale(ctx, opts.locale);
       const redis = ctx.services.redis;
+      const proofLocale = requestContext.get()?.locale ?? locale;
+      // A consent without a provable source is not recorded; without the option the field is ignored.
+      const consentSource =
+        consentOptions !== undefined && event.payload.marketingConsent === true
+          ? event.payload.source
+          : undefined;
 
       const issued = await issueSignupActivation({
         redis,
@@ -139,6 +158,7 @@ export function createSignupRequestHandler(opts: SignupRequestOptions) {
         ...(opts.tokenTtlMinutes !== undefined && { tokenTtlMinutes: opts.tokenTtlMinutes }),
         ...(opts.appName !== undefined && { appName: opts.appName }),
         ...(locale !== undefined && { locale }),
+        ...(consentSource !== undefined && { marketingConsent: true }),
         // A handover grant in this request re-verifies and replaces the prior
         // binding; anything short of a fresh, verified grant (no provider
         // mounted, or verification failed) falls back to it instead —
@@ -179,6 +199,19 @@ export function createSignupRequestHandler(opts: SignupRequestOptions) {
           }
           if (binding) {
             await storeSignupHandover(redis, { token, binding, ttlSeconds });
+          }
+          if (consentOptions !== undefined && consentSource !== undefined) {
+            await storePendingSignupConsent(redis, {
+              token,
+              consent: {
+                source: consentSource,
+                labelKey: signupConsentLabelKey(consentOptions),
+                notificationTypes: [...consentOptions.notificationTypes],
+                // The language the visitor saw the checkbox in; the mail locale is only a fallback.
+                ...(proofLocale !== undefined && { locale: proofLocale }),
+              },
+              ttlSeconds,
+            });
           }
         },
       });

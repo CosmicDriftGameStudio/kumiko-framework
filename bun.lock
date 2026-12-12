@@ -1098,6 +1098,16 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/lifecycle-mails": {
+      "name": "@cosmicdrift/kumiko-sample-lifecycle-mails",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/list-table-options": {
       "name": "@cosmicdrift/kumiko-sample-list-table-options",
       "dependencies": {
@@ -1802,6 +1812,8 @@
     "@cosmicdrift/kumiko-sample-letter-foundation": ["@cosmicdrift/kumiko-sample-letter-foundation@workspace:samples/recipes/letter-foundation"],
 
     "@cosmicdrift/kumiko-sample-lifecycle-hooks": ["@cosmicdrift/kumiko-sample-lifecycle-hooks@workspace:samples/recipes/lifecycle-hooks"],
+
+    "@cosmicdrift/kumiko-sample-lifecycle-mails": ["@cosmicdrift/kumiko-sample-lifecycle-mails@workspace:samples/recipes/lifecycle-mails"],
 
     "@cosmicdrift/kumiko-sample-list-table-options": ["@cosmicdrift/kumiko-sample-list-table-options@workspace:samples/recipes/list-table-options"],
 

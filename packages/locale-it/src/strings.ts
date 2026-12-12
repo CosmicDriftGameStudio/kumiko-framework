@@ -182,6 +182,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.login-code.label": "Codice di accesso",
   "auth.login.unlockAccount": "Sbloccare l'account?",
   "auth.mail.activation.button": "Attiva l'account",
+  "auth.mail.activation.consentNote":
+    "Hai accettato di ricevere consigli e offerte via e-mail. Puoi annullare l'iscrizione in ognuna di queste e-mail.",
   "auth.mail.activation.expiry": "Il link è valido per {duration}.",
   "auth.mail.activation.greeting": "Ciao,",
   "auth.mail.activation.ignore":
@@ -330,6 +332,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.signup.haveAccount": "Hai già un account? Accedi",
   "auth.signup.intro":
     "Inserisci la tua e-mail. Ti invieremo un link di attivazione per impostare la password.",
+  "auth.signup.marketingConsent":
+    "Consigli e offerte via e-mail (facoltativo, annullabile in qualsiasi momento)",
   "auth.signup.resend": "Invia di nuovo l'e-mail",
   "auth.signup.submit": "Invia il link di attivazione",
   "auth.signup.submitting": "…",

@@ -4,6 +4,7 @@ import type { LoginHandlerOptions } from "./handlers/login.write.ts";
 import type { RequestAccountUnlockOptions } from "./handlers/request-account-unlock.write.ts";
 import type { LoginCodeOptions } from "./handlers/request-login-code.write.ts";
 import type { SignupRequestOptions } from "./handlers/signup-request.write.ts";
+import type { SignupConsentOptions } from "./signup-consent.ts";
 import type { LoginMethod } from "./web/constants.ts";
 
 // Opt-in configuration for the password-reset flow. When omitted the
@@ -83,6 +84,8 @@ export type AuthEmailPasswordOptions = {
   readonly emailVerification?: EmailVerificationOptions;
   readonly accountLockout?: AccountLockoutOptions;
   readonly signup?: SignupOptions;
+  /** Adds an unticked "tips and offers by email" checkbox to the signup form (web and app). Ticking it records a consent proof and opts the new user in to `notificationTypes` once the address is confirmed. Only read together with `signup`. */
+  readonly signupConsent?: SignupConsentOptions;
   readonly invite?: InviteOptions;
   readonly accountUnlock?: AccountUnlockOptions;
   /** Ways to sign in; default `["password"]`. `"code"` registers request-login-code and login-with-code. */

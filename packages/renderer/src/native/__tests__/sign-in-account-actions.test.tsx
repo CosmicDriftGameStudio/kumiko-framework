@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
@@ -21,9 +21,20 @@ afterEach(() => {
 });
 
 // Answers every call with the status and records path and body.
-function serverAnswering(status: number): { readonly requests: string[] } {
+// The sign-up status query is answered apart (with the consent text key, when given) and not recorded.
+function serverAnswering(
+  status: number,
+  consentLabelKey?: string,
+): { readonly requests: string[] } {
   const requests: string[] = [];
   const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (new URL(String(input)).pathname === "/api/query") {
+      const data = {
+        enabled: true,
+        ...(consentLabelKey && { marketingConsent: { labelKey: consentLabelKey } }),
+      };
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    }
     requests.push(`${new URL(String(input)).pathname} ${String(init?.body)}`);
     return new Response(JSON.stringify({ isSuccess: status === 200 }), { status });
   };
@@ -99,8 +110,8 @@ describe("SignInPage account actions", () => {
     expect(requests).toEqual(['/api/auth/request-password-reset {"email":"ada@example.com"}']);
 
     await user.click(screen.getByTestId("email-request-resend"));
+    await waitFor(() => expect(requests).toHaveLength(2));
     await screen.findByTestId("email-request-sent");
-    expect(requests).toHaveLength(2);
 
     await user.click(screen.getByTestId("email-request-back"));
     await screen.findByTestId("login-submit");
@@ -132,5 +143,58 @@ describe("SignInPage links", () => {
     screen.getByText("Privacy");
     expect(screen.queryByText("Insecure")).toBeNull();
     expect(screen.queryByText("Phone")).toBeNull();
+  });
+
+  test("the sign-up page shows the server's consent text on a switch that starts off", async () => {
+    serverAnswering(200, "shop.signup.promoConsent");
+    const user = userEvent.setup();
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver()}
+        fallbackBundles={[
+          kumikoDefaultTranslations,
+          { en: { "shop.signup.promoConsent": "Send me the shop news" } },
+        ]}
+      >
+        <SignInPage
+          serverUrl={SERVER}
+          onSignedIn={() => {}}
+          accountActions={{ signUp: true, marketingConsent: true }}
+        />
+      </LocaleProvider>,
+    );
+    await user.click(screen.getByTestId("login-sign-up"));
+    const toggle = await screen.findByRole("switch", { name: "Send me the shop news" });
+    expect(toggle.matches(":checked")).toBe(false);
+  });
+
+  test("without the option, or when the server offers none, there is no switch", async () => {
+    serverAnswering(200);
+    const user = userEvent.setup();
+    render(page({ accountActions: { signUp: true, marketingConsent: true } }));
+    await user.click(screen.getByTestId("login-sign-up"));
+    await screen.findByTestId("email-request-email");
+    expect(screen.queryByRole("switch")).toBeNull();
+    cleanup();
+
+    serverAnswering(200, "auth.signup.marketingConsent");
+    render(page({ accountActions: { signUp: true } }));
+    await user.click(screen.getByTestId("login-sign-up"));
+    await screen.findByTestId("email-request-email");
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  test("a ticked switch sends marketingConsent with source app", async () => {
+    const { requests } = serverAnswering(200, "auth.signup.marketingConsent");
+    const user = userEvent.setup();
+    render(page({ accountActions: { signUp: true, marketingConsent: true } }));
+    await user.click(screen.getByTestId("login-sign-up"));
+    await user.click(await screen.findByRole("switch"));
+    await user.type(screen.getByTestId("email-request-email"), "ada@example.com");
+    await user.click(screen.getByTestId("email-request-submit"));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toBe(
+      '/api/auth/signup-request {"email":"ada@example.com","marketingConsent":true,"source":"app"}',
+    );
   });
 });

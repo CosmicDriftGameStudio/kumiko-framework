@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-lifecycle-mails",
+  "description": "lifecycle-mails: a mail series by tenant age with a service step and a marketing step that needs explicit opt-in.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

@@ -142,6 +142,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.signup.successTitle": "Email sent",
     "auth.signup.successBody":
       "We've sent an activation link to {email}. Click it to set your password and sign in.",
+    "auth.signup.marketingConsent": "Tips and offers by email (optional, unsubscribe any time)",
     "auth.signup.resend": "Send email again",
     "auth.signup.haveAccount": "Already have an account? Sign in",
     "auth.signup.haveAccountPrompt": "Already have an account?",

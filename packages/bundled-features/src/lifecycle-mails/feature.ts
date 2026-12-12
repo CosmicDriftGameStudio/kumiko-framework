@@ -1,0 +1,79 @@
+import { deleteMany, deriveEntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
+import {
+  bootRuleError,
+  defineFeature,
+  EXT_TENANT_DATA,
+  type FeatureDefinition,
+  QnTypes,
+  qn,
+  type TenantDataDestroyHook,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { LIFECYCLE_MAILS_BOOT_RULES } from "./boot-rules.ts";
+import { LIFECYCLE_MAIL_STATE_ENTITY, LIFECYCLE_MAILS_FEATURE } from "./constants.ts";
+import type { LifecycleMailsOptions } from "./options.ts";
+import { sendDueLifecycleMails } from "./send-due-lifecycle-mails.ts";
+import { lifecycleMailStepEntity, lifecycleMailStepTable } from "./state-table.ts";
+import { parseLifecycleStartDate, validateLifecycleSteps } from "./step-plan.ts";
+
+const SEND_JOB_ESCAPE_HATCH_REASON =
+  "reads the tenant's creation time and lifecycle status on the system tenant, where the global tenant row lives";
+
+const lifecycleMailStepDestroyHook: TenantDataDestroyHook = async (ctx) => {
+  await deleteMany(ctx.db, lifecycleMailStepTable, { tenantId: ctx.tenantId });
+};
+
+/**
+ * Opt-in by mounting. Sends the owners of a tenant the newest due step of a mail series by
+ * tenant age, skipping older due steps. Opt-in and unsubscribe are enforced by delivery through
+ * the notification types the app registers (requiresOptIn, unsubscribe). The option value carries
+ * functions, so the feature is never deduplicated by options.
+ */
+export function createLifecycleMailsFeature(options: LifecycleMailsOptions): FeatureDefinition {
+  parseLifecycleStartDate(options.startDate);
+  validateLifecycleSteps(options.steps);
+  return defineFeature(LIFECYCLE_MAILS_FEATURE, (r) => {
+    r.describe(
+      "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing.",
+    );
+    r.uiHints({
+      displayLabel: "Lifecycle Mails",
+      category: "notifications",
+      recommended: false,
+    });
+    r.requires({ features: ["tenant", "tenant-lifecycle", "user", "delivery"] });
+
+    r.bootCheck(({ features }) => {
+      const registered = new Set(
+        features.flatMap((feature) =>
+          Object.keys(feature.notifications ?? {}).map((name) =>
+            qn(feature.name, QnTypes.notify, name),
+          ),
+        ),
+      );
+      for (const step of options.steps) {
+        if (registered.has(step.notificationType)) continue;
+        throw bootRuleError(LIFECYCLE_MAILS_BOOT_RULES.unknownNotificationType, {
+          message: `[lifecycle-mails] step "${step.id}" names notification type "${step.notificationType}", which no mounted feature registers via r.notification.`,
+        });
+      }
+    });
+
+    r.storeTable(deriveEntityTableMeta(lifecycleMailStepEntity, { source: "unmanaged" }), {
+      reason: "read_side.lifecycle_mail_step_direct_write",
+    });
+    r.applyExtension({
+      name: EXT_TENANT_DATA,
+      entity: LIFECYCLE_MAIL_STATE_ENTITY,
+      destroy: lifecycleMailStepDestroyHook,
+    });
+
+    r.job({
+      name: "send-due-lifecycle-mails",
+      trigger: { maintenance: true, wakesSleepingApp: false },
+      perTenant: true,
+      concurrency: "skip",
+      escapeHatch: { grants: ["unsafeRaw"], reason: SEND_JOB_ESCAPE_HATCH_REASON },
+      handler: async (_payload, ctx) => sendDueLifecycleMails(ctx, options),
+    });
+  });
+}

@@ -14,17 +14,20 @@ import { createLoginHandler } from "./handlers/login.write.ts";
 import { loginOptionsQuery } from "./handlers/login-options.query.ts";
 import { createLoginWithCodeHandler } from "./handlers/login-with-code.write.ts";
 import { logoutWrite } from "./handlers/logout.write.ts";
+import { createRecordSignupConsentHandler } from "./handlers/record-signup-consent.write.ts";
 import { createRequestAccountUnlockHandler } from "./handlers/request-account-unlock.write.ts";
 import { createRequestEmailVerificationHandler } from "./handlers/request-email-verification.write.ts";
 import { createRequestInitialPasswordHandler } from "./handlers/request-initial-password.write.ts";
 import { createRequestLoginCodeHandler } from "./handlers/request-login-code.write.ts";
 import { createRequestPasswordResetHandler } from "./handlers/request-password-reset.write.ts";
 import { createResetPasswordHandler } from "./handlers/reset-password.write.ts";
-import { selfRegistrationStatusQuery } from "./handlers/self-registration-status.query.ts";
+import { createSelfRegistrationStatusQuery } from "./handlers/self-registration-status.query.ts";
 import { createSignupConfirmHandler } from "./handlers/signup-confirm.write.ts";
 import { createSignupRequestHandler } from "./handlers/signup-request.write.ts";
 import { createSwitchTenantMfaGateHandler } from "./handlers/switch-tenant-mfa-gate.write.ts";
 import { createVerifyEmailHandler } from "./handlers/verify-email.write.ts";
+
+import { SIGNUP_CONSENT_EVENT_SHORT, signupConsentEventSchema } from "./signup-consent.ts";
 
 type AuthRegistrar = FeatureRegistrar<"auth-email-password">;
 
@@ -90,7 +93,9 @@ export function registerQueries(r: AuthRegistrar, opts: AuthEmailPasswordOptions
   return {
     loginOptions: r.queryHandler(loginOptionsQuery),
     ...(opts.signup && {
-      signupRegistrationStatus: r.queryHandler(selfRegistrationStatusQuery),
+      signupRegistrationStatus: r.queryHandler(
+        createSelfRegistrationStatusQuery(opts.signupConsent),
+      ),
     }),
     ...(opts.invite && {
       inviteInfo: r.queryHandler(inviteInfoQuery),
@@ -104,11 +109,18 @@ export function registerSignupHandlers(
   flags: LoginFlags,
 ): void {
   if (!opts.signup) return;
-  r.writeHandler(createSignupRequestHandler(opts.signup));
+  const consentOptions = opts.signupConsent;
+  const consentEvent =
+    consentOptions &&
+    r.defineEvent(SIGNUP_CONSENT_EVENT_SHORT, signupConsentEventSchema, { piiFields: "none" });
+  r.writeHandler(createSignupRequestHandler(opts.signup, consentOptions));
+  if (consentOptions && consentEvent)
+    r.writeHandler(createRecordSignupConsentHandler(consentEvent));
   r.writeHandler(
     createSignupConfirmHandler({
       mfaStatusChecker: opts.mfaStatusChecker,
       passwordless: flags.passwordless,
+      ...(consentOptions && { consent: consentOptions }),
     }),
   );
 }
