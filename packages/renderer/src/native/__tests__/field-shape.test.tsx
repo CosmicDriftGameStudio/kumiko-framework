@@ -220,6 +220,31 @@ describe("NativeField notes, errors and groups", () => {
   });
 });
 
+describe("a text field with format url", () => {
+  test("gets the address keyboard, no capital first letter and no autocorrect", () => {
+    render(
+      <NativeField id="site" label="Website">
+        <NativeInput kind="text" id="site" name="site" value="" format="url" onChange={noop} />
+      </NativeField>,
+    );
+    const input = screen.getByRole("textbox", { name: "Website" });
+    expect(input.getAttribute("type")).toBe("url");
+    expect(input.getAttribute("autocapitalize")).toBe("none");
+    expect(input.getAttribute("autocorrect")).toBe("off");
+  });
+
+  test("a plain text field keeps the default keyboard", () => {
+    render(
+      <NativeField id="name" label="Name">
+        <NativeInput kind="text" id="name" name="name" value="" onChange={noop} />
+      </NativeField>,
+    );
+    const input = screen.getByRole("textbox", { name: "Name" });
+    expect(input.getAttribute("type")).not.toBe("url");
+    expect(input.getAttribute("autocorrect")).toBe("on");
+  });
+});
+
 describe("a multi-select shown as checkboxes", () => {
   test("is no card of its own: the name is a heading line above the rows", async () => {
     const { MultiSelectCheckboxes } = await import("../../components/multi-select-checkboxes.tsx");

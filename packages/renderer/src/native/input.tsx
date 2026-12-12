@@ -267,7 +267,11 @@ function EditableTextField(props: TextFieldProps): ReactNode {
           keyboardType={props.keyboardType}
           autoCapitalize={props.autoCapitalize}
           autoCorrect={
-            props.secure === true || props.keyboardType === "email-address" ? false : undefined
+            props.secure === true ||
+            props.keyboardType === "email-address" ||
+            props.keyboardType === "url"
+              ? false
+              : undefined
           }
           multiline={multiline}
           selectionColor={colors.primary}
@@ -474,6 +478,7 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
 type TextKindProps = Extract<InputProps, { kind: "text" }>;
 
 function TextKindInput(props: TextKindProps): ReactNode {
+  const isUrl = props.format === "url";
   return (
     <>
       {props.onKeyDown === undefined ? null : <ReportGap name="Input text onKeyDown" />}
@@ -490,7 +495,10 @@ function TextKindInput(props: TextKindProps): ReactNode {
         autoFocus={props.autoFocus}
         autoComplete={props.autoComplete}
         icon={props.icon}
-        autoCapitalize={IDENTITY_AUTO_COMPLETES.has(props.autoComplete) ? "none" : undefined}
+        autoCapitalize={
+          isUrl || IDENTITY_AUTO_COMPLETES.has(props.autoComplete) ? "none" : undefined
+        }
+        {...(isUrl && { keyboardType: "url" as const })}
         submitOnReturn
         prefix={props.prefix}
         suffix={props.suffix}

@@ -356,12 +356,12 @@ export type InputProps =
       readonly disabled?: boolean;
       readonly required?: boolean;
       readonly hasError?: boolean;
-      /** Hint text shown when the field is empty. Used for search inputs in
-       *  toolbars ("Suchen…") where no label is practical. */
+      /** Shown when the field is empty, e.g. toolbar search inputs where no label fits. */
       readonly placeholder?: string;
       /** Browser autofill / native keyboard hint. Web applies this to
        *  `<input autocomplete=...>`; native applies it to `textContentType`. */
       readonly autoComplete?: string;
+      readonly format?: "url";
       /** Sets `data-testid` on the actual `<input>` so app tests can address the
        *  element directly (getByTestId + readOnly/disabled assertions). */
       readonly testId?: string;

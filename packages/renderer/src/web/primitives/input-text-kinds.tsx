@@ -47,6 +47,11 @@ export const renderTextKind: KindRenderer<"text"> = (props, { common, textInputR
           onKeyDown={props.onKeyDown}
           {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
           {...(props.autoComplete !== undefined && { autoComplete: props.autoComplete })}
+          {...(props.format === "url" && {
+            inputMode: "url" as const,
+            autoCapitalize: "none",
+            autoCorrect: "off",
+          })}
           className={cn(
             fieldIconFor(props.icon) !== undefined ? "pl-8" : undefined,
             endActionPaddingClass(props.endAction),

@@ -34,6 +34,8 @@ import { useNativeTheme } from "./theme.tsx";
 
 export type SignedOutHomeProps = {
   readonly openSignIn: () => void;
+  /** Opens the sign-up page; the sign-in when the app has no sign-up (`accountActions.signUp`). */
+  readonly openSignUp: () => void;
 };
 
 export type KumikoNativeRootProps = {
@@ -114,15 +116,15 @@ function SignedOut({
 }): ReactNode {
   const Home = props.signedOutHome;
   // Only someone who chose to leave starts on the app's own page.
-  const [signingIn, setSigningIn] = useState(
-    endReason === "expired" || endReason === "password-changed",
+  const [entry, setEntry] = useState<"home" | "sign-in" | "sign-up">(
+    endReason === "expired" || endReason === "password-changed" ? "sign-in" : "home",
   );
-  const onHome = Home !== undefined && !signingIn;
-  const leaveSignIn = Home === undefined ? undefined : () => setSigningIn(false);
+  const onHome = Home !== undefined && entry === "home";
+  const leaveSignIn = Home === undefined ? undefined : () => setEntry("home");
   if (onHome) {
     return (
       <>
-        <Home openSignIn={() => setSigningIn(true)} />
+        <Home openSignIn={() => setEntry("sign-in")} openSignUp={() => setEntry("sign-up")} />
         {Platform.OS === "android" ? <AndroidDialogHost /> : null}
       </>
     );
@@ -138,6 +140,7 @@ function SignedOut({
         {...(props.accountActions !== undefined && { accountActions: props.accountActions })}
         {...(props.links !== undefined && { links: props.links })}
         {...(leaveSignIn !== undefined && { onBack: leaveSignIn })}
+        startOnSignUp={entry === "sign-up"}
         onSignedIn={onSignedIn}
       />
     </SignInBrandProvider>

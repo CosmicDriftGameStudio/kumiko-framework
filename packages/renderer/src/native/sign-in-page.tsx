@@ -21,7 +21,12 @@ type Step =
   | { readonly kind: "password" }
   | { readonly kind: "mfa-code"; readonly challengeToken: string }
   | { readonly kind: "mfa-setup" }
-  | { readonly kind: "email-request"; readonly flow: EmailRequestFlow };
+  | {
+      readonly kind: "email-request";
+      readonly flow: EmailRequestFlow;
+      /** Opened without passing the sign-in, so the way back is the page before it. */
+      readonly direct: boolean;
+    };
 
 /** Which account paths the sign-in offers; each needs its server route mounted, so all are off unless the app turns them on. */
 export type SignInAccountActions = {
@@ -90,6 +95,34 @@ function noticeOf(state: {
 }
 
 // The sign-in sits outside a NativeForm, so it uses the platform text input directly.
+function initialSignInStep(startOnSignUp: boolean, signUpEnabled: boolean): Step {
+  return startOnSignUp && signUpEnabled
+    ? { kind: "email-request", flow: "sign-up", direct: true }
+    : PASSWORD_STEP;
+}
+
+function emailRequestBackProps(
+  step: Step,
+  onBack: (() => void) | undefined,
+  restart: () => void,
+): { readonly onBack: () => void; readonly arrowLabelKey?: string } {
+  const backToHome = step.kind === "email-request" && step.direct ? onBack : undefined;
+  return backToHome === undefined
+    ? { onBack: restart }
+    : { onBack: backToHome, arrowLabelKey: "kumiko.actions.back" };
+}
+
+// A sign-up opened straight from the home screen goes back home; any other sub-step goes back to the password step.
+function backKeyTarget(
+  step: Step,
+  onBack: (() => void) | undefined,
+  restart: () => void,
+): (() => void) | undefined {
+  if (step.kind === "password") return onBack;
+  if (step.kind === "email-request" && step.direct) return onBack ?? restart;
+  return restart;
+}
+
 export function SignInPage({
   serverUrl,
   webUrl = serverUrl,
@@ -99,6 +132,7 @@ export function SignInPage({
   accountActions = NO_ACCOUNT_ACTIONS,
   links,
   onBack,
+  startOnSignUp = false,
   onSignedIn,
 }: {
   readonly serverUrl: string;
@@ -115,6 +149,8 @@ export function SignInPage({
   readonly links?: readonly AppLink[];
   /** Set when the app shows a page of its own without a session: an arrow at the top leads back to it. */
   readonly onBack?: () => void;
+  /** Opens on the sign-up page; ignored unless `accountActions.signUp` is on. */
+  readonly startOnSignUp?: boolean;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const t = useTranslation();
@@ -125,7 +161,9 @@ export function SignInPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [locked, setLocked] = useState(false);
-  const [step, setStep] = useState<Step>(PASSWORD_STEP);
+  const [step, setStep] = useState<Step>(() =>
+    initialSignInStep(startOnSignUp, accountActions.signUp === true),
+  );
 
   // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
   const submitting = useRef(false);
@@ -166,7 +204,7 @@ export function SignInPage({
   };
 
   // The back key does what the link on the page does; with no link it leaves the app as usual.
-  const onBackKey = step.kind === "password" ? onBack : restart;
+  const onBackKey = backKeyTarget(step, onBack, restart);
   const backKeyRef = useRef(onBackKey);
   backKeyRef.current = onBackKey;
   useEffect(() => {
@@ -200,11 +238,13 @@ export function SignInPage({
         initialEmail={email.trim()}
         links={openableLinks(links)}
         offerMarketingConsent={accountActions.marketingConsent === true}
-        onBack={restart}
+        onSignIn={restart}
+        {...emailRequestBackProps(step, onBack, restart)}
       />
     );
   }
-  const openRequest = (flow: EmailRequestFlow): void => setStep({ kind: "email-request", flow });
+  const openRequest = (flow: EmailRequestFlow): void =>
+    setStep({ kind: "email-request", flow, direct: false });
   const forgotPasswordAction =
     accountActions.resetPassword === true
       ? {
