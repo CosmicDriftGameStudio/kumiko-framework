@@ -42,7 +42,7 @@ const moneyStyles = createThemedStyles((colors) =>
 type MoneyDraft = {
   readonly shownText: string;
   readonly focused: boolean;
-  /** Typed text that reads as no amount: nothing is emitted from the keyboard until it does. */
+  /** Typed text that reads as no amount: the value is reported as empty until it does. */
   readonly unreadable: boolean;
   readonly onChangeText: (raw: string) => void;
   readonly onFocus: () => void;
@@ -75,15 +75,12 @@ function useMoneyDraft(props: MoneyProps, currency: string, locale: string): Mon
     unreadable,
     onChangeText: (raw) => {
       setDraft(raw);
-      if (isBlankDraft(raw)) {
-        onChange(undefined);
-        return;
-      }
-      const parsed = parseLocaleNumber(raw, locale);
-      if (!Number.isNaN(parsed)) onChange(majorToMinor(parsed, currency));
+      const parsed = isBlankDraft(raw) ? Number.NaN : parseLocaleNumber(raw, locale);
+      // Unreadable text must not leave the previous valid amount behind to be saved.
+      onChange(Number.isNaN(parsed) ? undefined : majorToMinor(parsed, currency));
     },
     onFocus: () => {
-      setDraft(editableText(value, currency, locale));
+      if (!unreadable) setDraft(editableText(value, currency, locale));
       setFocused(true);
     },
     onBlur: () => {

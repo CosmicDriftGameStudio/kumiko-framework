@@ -63,12 +63,25 @@ describe("money native", () => {
     expect(onChange).toHaveBeenLastCalledWith(undefined);
   });
 
-  test("text that is no amount marks the field and emits nothing", () => {
+  test("text that is no amount marks the field and drops the previous amount", () => {
     const onChange = mock((_next: number | undefined) => {});
     render(<MoneyHarness initial="" onChange={onChange} />);
     fireEvent.focus(priceField());
+    fireEvent.change(priceField(), { target: { value: "12,99" } });
+    expect(onChange).toHaveBeenLastCalledWith(1299);
     fireEvent.change(priceField(), { target: { value: "12x" } });
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(priceField().getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("refocusing after unreadable text keeps the text and the error mark", () => {
+    render(<MoneyHarness initial="" onChange={() => {}} />);
+    fireEvent.focus(priceField());
+    fireEvent.change(priceField(), { target: { value: "12,99" } });
+    fireEvent.change(priceField(), { target: { value: "12x" } });
+    fireEvent.blur(priceField());
+    fireEvent.focus(priceField());
+    expect(priceField().value).toBe("12x");
     expect(priceField().getAttribute("aria-invalid")).toBe("true");
   });
 
