@@ -3,6 +3,10 @@
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { assertBillingEnabled, findProviderPlugin } from "./checkout-core.ts";
+import {
+  TERMINATION_PROVIDER_LOCK_KEY,
+  TERMINATION_PROVIDER_LOCK_NAMESPACE,
+} from "./consumer-protection/termination-provider-lock.ts";
 import { withProviderCallTimeout } from "./consumer-protection/termination-provider-timeout.ts";
 import { getSubscriptionForTenant, subscriptionReaderFor } from "./get-subscription-for-tenant.ts";
 import { isSubscriptionBlockingCheckout, type SubscriptionCancelTiming } from "./web/constants.ts";
@@ -28,10 +32,14 @@ export async function cancelSubscriptionForTenant(
   ctx: HandlerContext,
   input: CancelSubscriptionForTenantInput,
 ): Promise<CancelSubscriptionForTenantResult> {
-  const subscription = await getSubscriptionForTenant(
-    subscriptionReaderFor(ctx, input.tenantId, "cancelSubscriptionForTenant"),
-    input.tenantId,
+  const reader = subscriptionReaderFor(ctx, input.tenantId, "cancelSubscriptionForTenant");
+  // Same lock as the termination flow, keyed verbatim because the reader's db may belong to another tenant than input.tenantId;
+  // pg advisory xact locks are reentrant within one transaction, so a caller already holding it does not deadlock.
+  await reader.db.advisoryXactLockByKey(
+    TERMINATION_PROVIDER_LOCK_NAMESPACE,
+    `${input.tenantId}:${TERMINATION_PROVIDER_LOCK_KEY}`,
   );
+  const subscription = await getSubscriptionForTenant(reader, input.tenantId);
   if (!subscription) return { cancelled: false, reason: "no_subscription" };
   // A stale `incomplete` row is already expired at the provider, like a canceled one.
   if (!isSubscriptionBlockingCheckout(subscription, input.now ?? Temporal.Now.instant())) {

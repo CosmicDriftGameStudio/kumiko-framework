@@ -12,6 +12,7 @@ import {
   SubscriptionCancelTimings,
   setSubscriptionQuantities,
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
+import { createTenantDb, transaction } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   defineWriteHandler,
@@ -34,6 +35,10 @@ import {
   ledgerWriteAs,
   openSubscriptionCheckout,
 } from "../../billing-foundation/__tests__/ledgered-subscription.ts";
+import {
+  TERMINATION_PROVIDER_LOCK_KEY,
+  TERMINATION_PROVIDER_LOCK_NAMESPACE,
+} from "../../billing-foundation/consumer-protection/termination-provider-lock.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { configValuesTable, createConfigFeature } from "../../config/index.ts";
@@ -549,6 +554,45 @@ describe("quantity positions on a Stripe subscription", () => {
       systemAdmin,
     );
     expect(fresh).toEqual({ cancelled: true });
+    expect(recorded).toHaveLength(1);
+  });
+
+  test("cancelSubscriptionForTenant waits for the termination lock of the tenant before it reads the subscription and calls the provider", async () => {
+    await postSubscriptionCreated(7020);
+    recorded.length = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let signalHeld: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      signalHeld = resolve;
+    });
+    const holder = transaction(stack.db, async (tx) => {
+      await createTenantDb({ db: tx, tenantId: testTenantId(7020) }).advisoryXactLock(
+        TERMINATION_PROVIDER_LOCK_NAMESPACE,
+        TERMINATION_PROVIDER_LOCK_KEY,
+      );
+      signalHeld();
+      await gate;
+    });
+    await held;
+
+    const cancel = stack.http.writeOk(
+      "cancel-system-app:write:cancel-for-tenant",
+      { tenantId: testTenantId(7020) },
+      createTestUser({ id: 9010, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] }),
+    );
+    const settledWhileLocked = await Promise.race([
+      cancel.then(() => true),
+      Bun.sleep(300).then(() => false),
+    ]);
+    expect(settledWhileLocked).toBe(false);
+    expect(recorded).toHaveLength(0);
+
+    release();
+    await holder;
+    expect(await cancel).toEqual({ cancelled: true });
     expect(recorded).toHaveLength(1);
   });
 
