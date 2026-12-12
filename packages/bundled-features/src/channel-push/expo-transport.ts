@@ -68,6 +68,10 @@ export interface ExpoPushTransportOptions {
   readonly onDeviceNotRegistered?: (tokenHash: string) => Promise<void>;
 }
 
+function isClientRejection(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 429;
+}
+
 function hashPrefixOf(tokenHash: string): string {
   return tokenHash.slice(0, HASH_PREFIX_LENGTH);
 }
@@ -90,14 +94,12 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
   const onDeviceNotRegistered = options?.onDeviceNotRegistered;
 
   // Expo asks senders to stop sending to a token it reports as unregistered.
-  async function removeDeadDevice(tokenHash: string): Promise<boolean> {
-    if (onDeviceNotRegistered === undefined) return false;
+  async function removeDeadDevice(tokenHash: string): Promise<void> {
+    if (onDeviceNotRegistered === undefined) return;
     try {
       await onDeviceNotRegistered(tokenHash);
-      return true;
     } catch (err) {
       log.warn(`push.unregister_failed ${hashPrefixOf(tokenHash)} ${errorKindOf(err)}`);
-      return false;
     }
   }
   // ponytail: tickets live in memory only, a restart inside the wait loses them; a table only once that hurts.
@@ -183,7 +185,12 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
         }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (!response.ok) throw new Error(`expo push failed with status ${response.status}`);
+      if (!response.ok) {
+        const reason = `expo push failed with status ${response.status}`;
+        // A 4xx other than 429 rejects this request itself; sending it again cannot help.
+        if (isClientRejection(response.status)) throw new PushPermanentError(reason);
+        throw new Error(reason);
+      }
       const { data: ticket } = ticketSchema.parse(await response.json());
       const tokenHash = pushTokenHashOf(message.token);
       if (ticket.status === "ok") {
