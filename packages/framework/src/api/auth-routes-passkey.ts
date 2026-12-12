@@ -16,7 +16,7 @@ const PasskeyLoginVerifyBody = z.object({
 // passkey feature registered both handlers. The verify handler needs user verification, so its
 // outcome is a session without a further MFA step; it still leaves through loginOutcomeResponse.
 export function registerPasskeyRoutes(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getClientIp } = ctx;
+  const { api, dispatcher, config, getRateLimitClientKey } = ctx;
   const passkey = config.passkey;
   if (!passkey) return;
   const statusMap = config.loginErrorStatusMap ?? {};
@@ -50,7 +50,7 @@ export function registerPasskeyRoutes(ctx: AuthRouteContext): void {
     const parsed = PasskeyLoginVerifyBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
 
-    const rateLimitKey = `${getClientIp(c)}|passkey-login-verify`;
+    const rateLimitKey = `${getRateLimitClientKey(c)}|passkey-login-verify`;
     if (rateLimiter && !(await rateLimiter.check(rateLimitKey))) {
       return c.json({ isSuccess: false, error: "rate_limited" }, 429);
     }

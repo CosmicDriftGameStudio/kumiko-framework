@@ -7,7 +7,11 @@ import type { Meter } from "../observability/types/index.ts";
 import { httpRouteRateLimit, respondRateLimited } from "../rate-limit/middleware.ts";
 import type { RateLimitDecision, RateLimitResolver } from "../rate-limit/resolver.ts";
 import { Routes } from "./api-constants.ts";
-import { type ClientIpResolver, clientIpSourceFromHonoContext } from "./client-ip.ts";
+import {
+  type ClientIpResolver,
+  clientIpSourceFromHonoContext,
+  rateLimitKeyOfClientIp,
+} from "./client-ip.ts";
 
 const MAX_BODY_BYTES = 8 * 1024;
 const REPORTS_PER_WINDOW = 10;
@@ -56,7 +60,7 @@ function inMemoryIpRateLimit(
   }
 
   return async (c, next) => {
-    const ip = clientIpResolver.resolve(clientIpSourceFromHonoContext(c));
+    const ip = rateLimitKeyOfClientIp(clientIpResolver.resolve(clientIpSourceFromHonoContext(c)));
     const nowMs = now();
     evictExpired(nowMs);
     const existing = windows.get(ip);

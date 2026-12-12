@@ -24,6 +24,29 @@ beforeEach(async () => {
 });
 
 describe("globalIpRateLimit (L1)", () => {
+  test("addresses within one IPv6 /64 share a bucket, another /64 is independent", async () => {
+    const app = new Hono();
+    app.use(
+      "/api/*",
+      globalIpRateLimit({
+        resolver,
+        limit: 3,
+        windowSeconds: 60,
+        trustedProxyHops: 1,
+        onFailOpen: () => {},
+      }),
+    );
+    app.get("/api/probe", (c) => c.text("ok"));
+    const status = async (ip: string) =>
+      (await app.request("/api/probe", { headers: { "x-forwarded-for": ip } })).status;
+
+    for (const ip of ["2001:db8:a:1::1", "2001:db8:a:1::2", "2001:db8:a:1:ffff::3"]) {
+      expect(await status(ip)).toBe(200);
+    }
+    expect(await status("2001:db8:a:1::4")).toBe(429);
+    expect(await status("2001:db8:a:2::1")).toBe(200);
+  });
+
   test("allows up to limit, blocks at limit+1, returns 429 with headers", async () => {
     const app = new Hono();
     app.use(
@@ -146,6 +169,34 @@ describe("globalIpRateLimit (L1)", () => {
 });
 
 describe("authEndpointRateLimit (L2)", () => {
+  test("addresses within one IPv6 /64 share a bucket, another /64 is independent", async () => {
+    const app = new Hono();
+    app.use(
+      "/auth/*",
+      authEndpointRateLimit({
+        resolver,
+        limit: 3,
+        windowSeconds: 60,
+        trustedProxyHops: 1,
+        onFailClosed: () => {},
+      }),
+    );
+    app.post("/auth/login", (c) => c.text("ok"));
+    const status = async (ip: string) =>
+      (
+        await app.request("/auth/login", {
+          method: "POST",
+          headers: { "x-forwarded-for": ip },
+        })
+      ).status;
+
+    for (const ip of ["2001:db8:b:1::1", "2001:db8:b:1::2", "2001:db8:b:1:ffff::3"]) {
+      expect(await status(ip)).toBe(200);
+    }
+    expect(await status("2001:db8:b:1::4")).toBe(429);
+    expect(await status("2001:db8:b:2::1")).toBe(200);
+  });
+
   test("default bucket is ip+path: same IP on different path is independent", async () => {
     const app = new Hono();
     app.use(

@@ -4,6 +4,7 @@ import {
   type ClientIpResolver,
   clientIpSourceFromHonoContext,
   createClientIpResolver,
+  rateLimitKeyOfClientIp,
 } from "../api/client-ip.ts";
 import { requestContext } from "../api/request-context.ts";
 import type { HttpRouteRateLimit } from "../engine/types/http-route.ts";
@@ -67,7 +68,8 @@ export function globalIpRateLimit(opts: GlobalIpRateLimitOptions): MiddlewareHan
   const onFailOpen = opts.onFailOpen ?? createFailOpenReporter("l1-global-ip", opts.meter);
 
   return async (c, next) => {
-    const ip = extractIp(c);
+    const rawIp = extractIp(c);
+    const ip = rawIp ? rateLimitKeyOfClientIp(rawIp) : rawIp;
     if (!ip) {
       // No IP and no override → can't bucket. Pass-through; deployments
       // that care about that hardening should pin extractIp explicitly.
@@ -111,8 +113,9 @@ export function httpRouteRateLimit(opts: HttpRouteRateLimitOptions): MiddlewareH
   };
 
   return async (c, next) => {
-    const ip = opts.clientIpResolver.resolve(clientIpSourceFromHonoContext(c));
-    if (!ip) return next();
+    const rawIp = opts.clientIpResolver.resolve(clientIpSourceFromHonoContext(c));
+    if (!rawIp) return next();
+    const ip = rateLimitKeyOfClientIp(rawIp);
     const bucket = rateLimit.per === "ip" ? `http:${ip}` : `http:${ip}:${routeKey}`;
     try {
       const decision = await opts.resolver.check(bucket, config);
@@ -159,8 +162,9 @@ export function authEndpointRateLimit(opts: AuthEndpointRateLimitOptions): Middl
   return async (c, next) => {
     if (isAuthRateLimitExempt(c.req.method, c.req.path)) return next();
 
-    const ip = extractIp(c);
-    if (!ip) return next();
+    const rawIp = extractIp(c);
+    if (!rawIp) return next();
+    const ip = rateLimitKeyOfClientIp(rawIp);
 
     const target = (await extractTarget?.(c)) ?? c.req.path;
     const bucket = `l2:${ip}:${target}`;

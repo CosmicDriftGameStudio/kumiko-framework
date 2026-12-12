@@ -11,7 +11,11 @@ import type { PendingMfaStep } from "./auth-routes-shared.ts";
 import { isUnknownHandlerError, pendingMfaStepResponse } from "./auth-routes-shared.ts";
 import type { AuthRoutesConfig, SessionMetadata } from "./auth-routes-types.ts";
 import type { ClientIpResolver } from "./client-ip.ts";
-import { clientIpSourceFromHonoContext, createClientIpResolver } from "./client-ip.ts";
+import {
+  clientIpSourceFromHonoContext,
+  createClientIpResolver,
+  rateLimitKeyOfClientIp,
+} from "./client-ip.ts";
 import { toContentfulStatus } from "./contentful-status.ts";
 import type { JwtHelper } from "./jwt.ts";
 import type { PostAuthLandingArgs } from "./post-auth-landing.ts";
@@ -117,7 +121,7 @@ function assertRetiredCookieDomains(
 // Extract `ip` and `user-agent` for the sessionCreator. Client-IP resolution
 // (trustedProxyHops-aware) is the shared resolveClientIp (see client-ip.ts)
 // — createAuthRoutes builds one resolver instance below and
-// closes over it here and in getClientIp.
+// closes over it here and in getRateLimitClientKey.
 function requestMeta(c: Context, resolver: ClientIpResolver): SessionMetadata {
   const ip = resolver.resolve(clientIpSourceFromHonoContext(c));
   const userAgent = c.req.header("user-agent") ?? "unknown";
@@ -134,7 +138,7 @@ export type AuthRouteContext = {
   readonly sessionCookies: ResolvedSessionCookies;
   readonly retiredCookieDomains: readonly string[];
   readonly clientIpResolver: ClientIpResolver;
-  readonly getClientIp: (c: Context) => string;
+  readonly getRateLimitClientKey: (c: Context) => string;
   readonly switchTenantMfaGate: (
     c: Context,
     user: SessionUser,
@@ -187,8 +191,8 @@ export function createAuthRouteContext(
   // shared "unknown" bucket.
   const clientIpResolver =
     config.resolver ?? createClientIpResolver(config.trustedProxyHops ?? 0, "createAuthRoutes");
-  const getClientIp = (c: Context): string =>
-    clientIpResolver.resolve(clientIpSourceFromHonoContext(c));
+  const getRateLimitClientKey = (c: Context): string =>
+    rateLimitKeyOfClientIp(clientIpResolver.resolve(clientIpSourceFromHonoContext(c)));
 
   // undefined = no gate wired (setup without MFA). "clearedRoles" are the roles the gate decided on,
   // so the minted session cannot differ from what the gate checked.
@@ -292,7 +296,7 @@ export function createAuthRouteContext(
     sessionCookies,
     retiredCookieDomains,
     clientIpResolver,
-    getClientIp,
+    getRateLimitClientKey,
     switchTenantMfaGate,
     resolveSwitchTenantRoles,
     mintSessionAndRespond,

@@ -27,7 +27,14 @@ const AuthSessionResult = z.object({
 });
 
 export function registerSessionExchangeRoute(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getClientIp, mintSessionAndRespond, landingPathFragment } = ctx;
+  const {
+    api,
+    dispatcher,
+    config,
+    getRateLimitClientKey,
+    mintSessionAndRespond,
+    landingPathFragment,
+  } = ctx;
   const handlers = config.sessionExchangeHandlers;
   if (!handlers || Object.keys(handlers).length === 0) return;
 
@@ -53,7 +60,7 @@ export function registerSessionExchangeRoute(ctx: AuthRouteContext): void {
       return c.json({ isSuccess: false, error: "unknown_method" }, 400);
     }
 
-    const rateLimitKey = `${getClientIp(c)}|session-exchange:${method}`;
+    const rateLimitKey = `${getRateLimitClientKey(c)}|session-exchange:${method}`;
     let refundSlot: (() => Promise<void>) | undefined;
     if (rateLimiter) {
       const { reserve, refund } = rateLimiter;

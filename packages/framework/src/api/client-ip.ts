@@ -1,4 +1,6 @@
+import { isIPv6 } from "node:net";
 import type { Context } from "hono";
+import { canonicalIPv6, decodeEmbeddedV4, expandGroups } from "../http/ipv6-groups.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 
 const log = createFallbackLogger("kumiko");
@@ -120,6 +122,26 @@ export function createClientIpResolver(
   }
 
   return { resolve };
+}
+
+// An access line typically gets a whole /64 and can pick the interface half
+// freely; counting full addresses would let one client rotate past any limit.
+const IPV6_RATE_LIMIT_PREFIX_HEXTETS = 4;
+const IPV4_MAPPED_HEXTET = 0xffff;
+
+export function rateLimitKeyOfClientIp(ip: string): string {
+  if (!isIPv6(ip)) return ip;
+  const bare = ip.split("%")[0] ?? ip;
+  const groups = expandGroups(canonicalIPv6(bare));
+  if (groups === null) return ip;
+  const isIpv4Mapped =
+    groups.slice(0, 5).every((group) => group === 0) && groups[5] === IPV4_MAPPED_HEXTET;
+  if (isIpv4Mapped) return decodeEmbeddedV4(groups, 6);
+  const prefix = groups
+    .slice(0, IPV6_RATE_LIMIT_PREFIX_HEXTETS)
+    .map((group) => group.toString(16))
+    .join(":");
+  return `${prefix}::/64`;
 }
 
 export function clientIpSourceFromHonoContext(c: Context): ClientIpHeaderSource {

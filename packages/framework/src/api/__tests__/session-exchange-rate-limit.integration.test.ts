@@ -90,4 +90,11 @@ describe("session-exchange rate limit", () => {
     expect(await exchange(ip, false)).not.toBe(429);
     expect(await exchange(ip, false)).toBe(429);
   });
+
+  test("failures rotating addresses within one IPv6 /64 share the cap", async () => {
+    const inSubnet = (i: number) => `2001:db8:30:1::${(i + 1).toString(16)}`;
+    for (let i = 0; i < LIMIT; i++) expect(await exchange(inSubnet(i), false)).not.toBe(429);
+    expect(await exchange(inSubnet(LIMIT), false)).toBe(429);
+    expect(await exchange("2001:db8:30:2::1", false)).not.toBe(429);
+  });
 });

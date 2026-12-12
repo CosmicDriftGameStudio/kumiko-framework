@@ -7,7 +7,11 @@ import type { WriteErrorInfo } from "@cosmicdrift/kumiko-types/write-error-info-
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getStaleCredentialCode, getUser } from "../api/auth-middleware.ts";
-import { type ClientIpResolver, clientIpSourceFromHonoContext } from "../api/client-ip.ts";
+import {
+  type ClientIpResolver,
+  clientIpSourceFromHonoContext,
+  rateLimitKeyOfClientIp,
+} from "../api/client-ip.ts";
 import { requestContext } from "../api/request-context.ts";
 import { ROLES } from "../auth/roles.ts";
 import {
@@ -375,7 +379,7 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
     if (!rateLimitResolver || !clientIpResolver) return undefined;
     const ip = clientIpResolver.resolve(clientIpSourceFromHonoContext(c));
     if (!ip) return undefined;
-    const bucket = `files-upload-anon:${ip}`;
+    const bucket = `files-upload-anon:${rateLimitKeyOfClientIp(ip)}`;
     try {
       const decision = await rateLimitResolver.check(bucket, {
         limit: ANONYMOUS_UPLOADS_PER_WINDOW,
