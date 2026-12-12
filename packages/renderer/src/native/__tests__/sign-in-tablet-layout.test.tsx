@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import type { ReactElement } from "react";
+import type { ScaledSize } from "react-native";
+import { act, cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+await import("../test-setup/react-native-web-alias.ts");
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+const { SignInBrandProvider, SignInFrame, TWO_PANE_MIN_WIDTH } = await import(
+  "../sign-in-parts.tsx"
+);
+const { TextInput } = await import("react-native");
+const { Dimensions, Text } = await import("react-native");
+
+let dimensionsSpy: { readonly mockRestore: () => void } | undefined;
+afterEach(() => {
+  cleanup();
+  dimensionsSpy?.mockRestore();
+});
+
+function setWindowWidth(width: number): void {
+  dimensionsSpy?.mockRestore();
+  // react-native-web refuses Dimensions.set; useWindowDimensions reads get("window").
+  dimensionsSpy = spyOn(Dimensions, "get").mockReturnValue({
+    width,
+    height: 800,
+    scale: 2,
+    fontScale: 1,
+  });
+}
+
+function frame(): ReactElement {
+  return (
+    <SignInBrandProvider brand={<Text>Brand</Text>} aside={<Text>Aside</Text>}>
+      <SignInFrame
+        title="Sign in"
+        error={undefined}
+        back={{ testId: "back", label: "Back", onPress: () => {} }}
+      >
+        <Text>Card body</Text>
+        <TextInput testID="field" />
+      </SignInFrame>
+    </SignInBrandProvider>
+  );
+}
+
+function renderFrame(): void {
+  render(frame());
+}
+
+describe("branded sign-in on wide windows", () => {
+  test("a phone width renders no aside", () => {
+    setWindowWidth(390);
+    renderFrame();
+    expect(screen.queryByTestId("sign-in-aside")).toBeNull();
+    screen.getByText("Card body");
+  });
+
+  test("a tablet width from the two-pane threshold shows the aside beside the card", () => {
+    setWindowWidth(TWO_PANE_MIN_WIDTH);
+    renderFrame();
+    screen.getByTestId("sign-in-aside");
+    screen.getByText("Aside");
+    screen.getByText("Brand");
+    screen.getByText("Card body");
+  });
+
+  test("a mid width keeps one column without the aside", () => {
+    setWindowWidth(TWO_PANE_MIN_WIDTH - 1);
+    renderFrame();
+    expect(screen.queryByTestId("sign-in-aside")).toBeNull();
+    screen.getByText("Card body");
+  });
+
+  test("the back arrow stays above the centred body in the two-pane layout", () => {
+    setWindowWidth(1180);
+    renderFrame();
+    expect(screen.getByTestId("sign-in-body").contains(screen.getByTestId("back"))).toBe(false);
+  });
+
+  test("on a wide window the body is a centered, growing block in a growing content box", () => {
+    setWindowWidth(820);
+    renderFrame();
+    const body = screen.getByTestId("sign-in-body");
+    expect(getComputedStyle(body).justifyContent).toBe("center");
+    expect(getComputedStyle(body).flexGrow).toBe("1");
+    expect(getComputedStyle(body.parentElement as HTMLElement).flexGrow).toBe("1");
+  });
+
+  test("on a phone width the body is not centered", () => {
+    setWindowWidth(390);
+    renderFrame();
+    expect(getComputedStyle(screen.getByTestId("sign-in-body")).justifyContent).not.toBe("center");
+  });
+
+  test("a resize between one and two columns keeps the same input node", () => {
+    setWindowWidth(820);
+    const handlers: Array<(change: { window: ScaledSize }) => void> = [];
+    const listen = spyOn(Dimensions, "addEventListener").mockImplementation((_type, handler) => {
+      handlers.push((change) => handler(change));
+      return { remove: () => {} };
+    });
+    try {
+      render(frame());
+      const before = screen.getByTestId("field");
+      const window = { width: 1180, height: 800, scale: 2, fontScale: 1 };
+      setWindowWidth(1180);
+      act(() => {
+        for (const handler of handlers) handler({ window });
+      });
+      screen.getByTestId("sign-in-aside");
+      expect(screen.getByTestId("field")).toBe(before);
+    } finally {
+      listen.mockRestore();
+    }
+  });
+});

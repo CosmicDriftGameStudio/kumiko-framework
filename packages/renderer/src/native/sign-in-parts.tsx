@@ -21,6 +21,7 @@ import {
   Text,
   TextInput,
   type TextInputProps,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -28,7 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "../index.ts";
 import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
-import { HairlineRule } from "./layout-helpers.tsx";
+import { HairlineRule, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { mixHex } from "./surface-container.ts";
@@ -39,6 +40,11 @@ export const ROW_INSET = 16;
 const SUBMIT_HEIGHT = 50;
 // Keeps the auth pages from stretching into a phone layout on tablets.
 const AUTH_PAGE_MAX_WIDTH = 560;
+// Window width (not the shorter side), so Split View and Slide Over pick the layout they really have.
+export const TWO_PANE_MIN_WIDTH = 1000;
+const ASIDE_MAX_WIDTH = 440;
+const TWO_PANE_GAP = 48;
+const TWO_PANE_CONTENT_MAX_WIDTH = ASIDE_MAX_WIDTH + TWO_PANE_GAP + AUTH_PAGE_MAX_WIDTH + 40;
 
 export const signInStyles = StyleSheet.create({
   pageBackdrop: { flex: 1, alignItems: "center" },
@@ -96,7 +102,20 @@ const brandedStyles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: 20,
     gap: 20,
+    flexGrow: 1,
   },
+  contentTwoPane: { maxWidth: TWO_PANE_CONTENT_MAX_WIDTH },
+  body: { width: "100%" },
+  bodyCentered: { flexGrow: 1, justifyContent: "center" },
+  layoutRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: TWO_PANE_GAP,
+  },
+  asidePane: { flex: 1, maxWidth: ASIDE_MAX_WIDTH },
+  main: { width: "100%", gap: 20 },
+  mainTwoPane: { flex: 1, width: undefined, maxWidth: AUTH_PAGE_MAX_WIDTH },
   backRow: { alignSelf: "flex-start" },
   backIos: {
     width: 40,
@@ -143,7 +162,11 @@ const brandedStyles = StyleSheet.create({
   footer: { alignItems: "center" },
 });
 
-type SignInLook = { readonly brand: ReactNode; readonly backdrop?: ReactNode };
+type SignInLook = {
+  readonly brand: ReactNode;
+  readonly backdrop?: ReactNode;
+  readonly aside?: ReactNode;
+};
 
 // Present = the branded card look; `brand` is the logo above the card, null for pages that sit under a header.
 const SignInBrandContext = createContext<SignInLook | undefined>(undefined);
@@ -153,16 +176,19 @@ const HEADERLESS_LOOK: SignInLook = { brand: null };
 export function SignInBrandProvider({
   brand,
   backdrop,
+  aside,
   children,
 }: {
   readonly brand: ReactNode;
   /** Fills the page behind the card; shown only together with a brand. */
   readonly backdrop?: ReactNode;
+  /** Beside the card on windows wide enough for two columns; shown only together with a brand. */
+  readonly aside?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   const look = useMemo(
-    () => (brand === undefined || brand === null ? undefined : { brand, backdrop }),
-    [brand, backdrop],
+    () => (brand === undefined || brand === null ? undefined : { brand, backdrop, aside }),
+    [brand, backdrop, aside],
   );
   return <SignInBrandContext value={look}>{children}</SignInBrandContext>;
 }
@@ -284,6 +310,10 @@ function BrandedSignInFrame({
 }): ReactNode {
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const wide = useIsWideLayout();
+  const twoPane = isRenderedNode(look.aside) && width >= TWO_PANE_MIN_WIDTH;
+  // One tree for every width, only styles and the aside slot change: the card (and a focused input) must survive a resize.
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
       {look.backdrop}
@@ -291,17 +321,34 @@ function BrandedSignInFrame({
         style={brandedStyles.scroll}
         contentContainerStyle={[
           brandedStyles.content,
+          twoPane && brandedStyles.contentTwoPane,
           { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         {back === undefined ? null : <BackArrow back={back} />}
-        {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
-        <BrandedCard title={title} notice={notice} error={error}>
-          {children}
-        </BrandedCard>
-        {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
+        <View
+          testID="sign-in-body"
+          style={[brandedStyles.body, wide && brandedStyles.bodyCentered]}
+        >
+          <View style={twoPane ? brandedStyles.layoutRow : undefined}>
+            {twoPane ? (
+              <View key="aside" testID="sign-in-aside" style={brandedStyles.asidePane}>
+                {look.aside}
+              </View>
+            ) : null}
+            <View key="main" style={[brandedStyles.main, twoPane && brandedStyles.mainTwoPane]}>
+              {look.brand === null ? null : (
+                <View style={brandedStyles.brandSlot}>{look.brand}</View>
+              )}
+              <BrandedCard title={title} notice={notice} error={error}>
+                {children}
+              </BrandedCard>
+              {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
+            </View>
+          </View>
+        </View>
       </ScrollView>
     </View>
   );

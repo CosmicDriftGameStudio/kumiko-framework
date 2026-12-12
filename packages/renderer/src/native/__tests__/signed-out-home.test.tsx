@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ReactNode } from "react";
-import { BackHandler, Platform, Pressable, Text } from "react-native";
+import { BackHandler, Dimensions, Platform, Pressable, Text } from "react-native";
 import {
   act,
   cleanup,
@@ -222,6 +222,37 @@ test("with signInBrand the sign-in shows the brand, the intro and the account li
   expect(screen.getByTestId("login-intro").textContent).toBe("Sign in to your account.");
   expect(screen.getByTestId("login-forgot-password").textContent).toBe("Forgot password?");
   expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
+});
+
+function renderAtWidth(width: number, props: { readonly brand: boolean }): void {
+  const dimensions = spyOn(Dimensions, "get").mockReturnValue({
+    width,
+    height: 800,
+    scale: 2,
+    fontScale: 1,
+  });
+  try {
+    render(
+      <KumikoNativeRoot
+        serverUrl={SERVER}
+        {...(props.brand && { signInBrand: <Brand /> })}
+        signInAside={<Text testID="aside-content">Pitch</Text>}
+      />,
+    );
+  } finally {
+    dimensions.mockRestore();
+  }
+}
+
+test("with signInBrand and signInAside a wide window shows the aside beside the card", () => {
+  renderAtWidth(1180, { brand: true });
+  screen.getByTestId("sign-in-aside");
+  screen.getByTestId("aside-content");
+});
+
+test("signInAside needs signInBrand", () => {
+  renderAtWidth(1180, { brand: false });
+  expect(screen.queryByTestId("sign-in-aside")).toBeNull();
 });
 
 test("the brand sign-in button pressed too early says what is missing", () => {

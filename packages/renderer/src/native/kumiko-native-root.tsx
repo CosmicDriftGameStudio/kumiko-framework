@@ -69,6 +69,8 @@ export type KumikoNativeRootProps = {
   readonly signInBrand?: ReactNode;
   /** A decoration behind the brand card, e.g. a pattern over the whole page; needs `signInBrand`. */
   readonly signInBackdrop?: ReactNode;
+  /** A surface beside the card on wide windows; needs `signInBrand`. */
+  readonly signInAside?: ReactNode;
   /** The app's own drawing of the start page's status, in place of the coloured card. */
   readonly homeStatus?: ComponentType<HomeStatusProps>;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
@@ -130,7 +132,11 @@ function SignedOut({
     );
   }
   return (
-    <SignInBrandProvider brand={props.signInBrand} backdrop={props.signInBackdrop}>
+    <SignInBrandProvider
+      brand={props.signInBrand}
+      backdrop={props.signInBackdrop}
+      aside={props.signInAside}
+    >
       <SignInPage
         serverUrl={props.serverUrl}
         {...(props.webUrl !== undefined && { webUrl: props.webUrl })}
