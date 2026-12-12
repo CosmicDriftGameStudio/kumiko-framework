@@ -56,4 +56,20 @@ describe("IosSplit", () => {
       displayModeButtonVisibility: "always",
     });
   });
+
+  test("reports whether the system left the sidebar shown or folded it away", () => {
+    const seen: boolean[] = [];
+    render(
+      <IosSplit
+        sidebar={<i />}
+        detail={<i />}
+        onSidebarVisibleChange={(shown) => seen.push(shown)}
+      />,
+    );
+    const { onDisplayModeWillChange } = hostProps.at(-1) ?? {};
+    if (typeof onDisplayModeWillChange !== "function") throw new Error("no display mode callback");
+    onDisplayModeWillChange({ nativeEvent: { nextDisplayMode: "secondaryOnly" } });
+    onDisplayModeWillChange({ nativeEvent: { nextDisplayMode: "oneBesideSecondary" } });
+    expect(seen).toEqual([false, true]);
+  });
 });

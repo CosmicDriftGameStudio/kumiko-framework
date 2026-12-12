@@ -316,7 +316,7 @@ function BrandedSignInFrame({
   const wide = useIsWideLayout();
   const hasAside = isRenderedNode(look.aside);
   const twoPane = hasAside && width >= TWO_PANE_MIN_WIDTH;
-  const stackedAside = hasAside && !twoPane && width >= STACKED_ASIDE_MIN_WIDTH;
+  const stackedAside = hasAside && !twoPane && width >= STACKED_ASIDE_MIN_WIDTH && height > width;
   // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
   const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
   const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;

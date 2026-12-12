@@ -164,6 +164,11 @@ export function NativeShell({
     return byScreen;
   }, [nodes]);
   const icons = useMemo(() => collectScreenIcons(nodes), [nodes]);
+  const sidebarScreenIds = useMemo(() => {
+    const byScreen = new Map<string, string>();
+    collectScreenLabels(menuNodes, byScreen);
+    return byScreen;
+  }, [menuNodes]);
   const homeDashboard = useMemo(() => homeDashboardOf(menuNodes, app, t), [menuNodes, app, t]);
   const wide = useIsWideLayout();
   const startEntry = useMemo(
@@ -202,7 +207,9 @@ export function NativeShell({
       routeMemory={routeMemory}
       rowDetails={rowDetails}
       onStackChange={onStackChange}
-      isSidebarTarget={(route) => labels.has(route.screenId)}
+      isSidebarTarget={(route) =>
+        route.entityId === undefined && sidebarScreenIds.has(route.screenId)
+      }
       {...(wide && Split !== undefined && SplitInset !== undefined && { ScreenFrame: SplitInset })}
       features={app.features}
       titleFor={(route) =>

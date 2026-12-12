@@ -94,6 +94,7 @@ export function SplitShell({
   readonly renderDetail: (route: NavRoute) => ReactNode;
 }): ReactNode {
   const { Split } = useSystemControls();
+  const [systemSidebarShown, setSystemSidebarShown] = useState(true);
   const sidebar = (
     <NativeNavigation
       initialRoute={{ screenId: HOME_SCREEN_ID }}
@@ -116,13 +117,15 @@ export function SplitShell({
     />
   );
   const detailPages = <Fragment key={selection.serial}>{renderDetail(selection.route)}</Fragment>;
-  // The system split keeps its fold state to itself; its sidebar counts as shown.
   return Split === undefined ? (
     <DrawnColumns sidebar={sidebar} detail={detailPages} />
   ) : (
     <Split
       sidebar={sidebar}
-      detail={<SidebarVisibleContext value>{detailPages}</SidebarVisibleContext>}
+      detail={
+        <SidebarVisibleContext value={systemSidebarShown}>{detailPages}</SidebarVisibleContext>
+      }
+      onSidebarVisibleChange={setSystemSidebarShown}
     />
   );
 }

@@ -138,6 +138,8 @@ export type NativeSystemControls = {
   readonly Split?: ComponentType<{
     readonly sidebar: ReactNode;
     readonly detail: ReactNode;
+    /** Called when the system folds the sidebar away or shows it again. */
+    readonly onSidebarVisibleChange?: (visible: boolean) => void;
   }>;
   /** Wraps each screen of the detail column next to a `Split`, keeping it clear of a sidebar that floats over it. */
   readonly SplitInset?: ComponentType<{ readonly children: ReactNode }>;

@@ -17,12 +17,12 @@ afterEach(() => {
   dimensionsSpy?.mockRestore();
 });
 
-function setWindowWidth(width: number): void {
+function setWindowWidth(width: number, height = 800): void {
   dimensionsSpy?.mockRestore();
   // react-native-web refuses Dimensions.set; useWindowDimensions reads get("window").
   dimensionsSpy = spyOn(Dimensions, "get").mockReturnValue({
     width,
-    height: 800,
+    height,
     scale: 2,
     fontScale: 1,
   });
@@ -75,7 +75,7 @@ describe("branded sign-in on wide windows", () => {
   });
 
   test("a portrait tablet shows the aside above the card in the same column", () => {
-    setWindowWidth(820);
+    setWindowWidth(820, 1180);
     renderFrame();
     const aside = screen.getByTestId("sign-in-aside");
     const card = screen.getByText("Card body");
@@ -86,12 +86,12 @@ describe("branded sign-in on wide windows", () => {
   });
 
   test("a portrait tablet starts at the top, about 8 percent of the window height down", () => {
-    setWindowWidth(820);
+    setWindowWidth(820, 1180);
     renderFrame();
     const body = screen.getByTestId("sign-in-body");
     expect(getComputedStyle(body).justifyContent).not.toBe("center");
     const content = body.parentElement as HTMLElement;
-    expect(getComputedStyle(content).paddingTop).toBe("64px");
+    expect(getComputedStyle(content).paddingTop).toBe("94px");
   });
 
   test("a landscape tablet aligns both columns at the top edge", () => {
@@ -100,6 +100,13 @@ describe("branded sign-in on wide windows", () => {
     const row = screen.getByTestId("sign-in-aside").parentElement as HTMLElement;
     expect(getComputedStyle(row).flexDirection).toBe("row");
     expect(getComputedStyle(row).alignItems).toBe("flex-start");
+  });
+
+  test("a phone held sideways stays one column without the aside", () => {
+    setWindowWidth(852, 393);
+    renderFrame();
+    expect(screen.queryByTestId("sign-in-aside")).toBeNull();
+    screen.getByText("Card body");
   });
 
   test("a phone shows no aside even when the look has one", () => {

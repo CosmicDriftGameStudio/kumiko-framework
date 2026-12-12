@@ -13,9 +13,11 @@ const COLUMN_METRICS = {
 export function IosSplit({
   sidebar,
   detail,
+  onSidebarVisibleChange,
 }: {
   readonly sidebar: ReactNode;
   readonly detail: ReactNode;
+  readonly onSidebarVisibleChange?: ((visible: boolean) => void) | undefined;
 }): ReactNode {
   return (
     <Split.Host
@@ -26,6 +28,9 @@ export function IosSplit({
       presentsWithGesture
       topColumnForCollapsing="primary"
       columnMetrics={COLUMN_METRICS}
+      onDisplayModeWillChange={(event) =>
+        onSidebarVisibleChange?.(event.nativeEvent.nextDisplayMode !== SIDEBAR_FOLDED_MODE)
+      }
     >
       <Split.Column>{sidebar}</Split.Column>
       <Split.Column>{detail}</Split.Column>
@@ -33,6 +38,7 @@ export function IosSplit({
   );
 }
 
+const SIDEBAR_FOLDED_MODE = "secondaryOnly";
 const SIDE_INSETS = { left: true, right: true };
 
 /** On iOS 26 the sidebar floats over a detail column that spans the whole window; its content stays clear of it by the column's side safe-area inset. */

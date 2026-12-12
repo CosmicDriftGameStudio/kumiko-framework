@@ -156,6 +156,7 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
   readonly rowDetails: RowDetailStore;
   readonly titleFor: (route: NavRoute) => string;
+  readonly hideBack: boolean;
 };
 
 type EntryNavigation = Dispatcher & {
@@ -246,13 +247,14 @@ function StackEntry({
   presentationFor,
   rowDetails,
   titleFor,
+  hideBack,
 }: EntryProps): ReactNode {
   const params = route.params;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useEntryNav(features, params, navigation, route.key, isSheet);
   const t = useTranslation();
   const title = titleFor(routeOf(params));
-  const header = useHeaderBridge(navigation, largeTitleOptions, title);
+  const header = useHeaderBridge(navigation, largeTitleOptions, title, hideBack);
   const saveLabel = t("kumiko.actions.save");
   const sheetStore = useMemo(
     () => sheetStoreOf(header, { title, saveLabel }),
@@ -360,6 +362,8 @@ export function NativeNavigation({
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
   const sidebarVisible = useContext(SidebarVisibleContext);
+  const hidesBack = (params: ScreenParams): boolean =>
+    sidebarVisible && isSidebarTarget?.(routeOf(params)) === true;
   const containerRef = useNavigationContainerRef<NativeStackParams>();
   const [topParams, setTopParams] = useState<ScreenParams>(
     () =>
@@ -446,10 +450,7 @@ export function NativeNavigation({
                     cancelLabel: t("kumiko.actions.cancel"),
                     onCancel: () => navigation.goBack(),
                   }),
-                  ...(sidebarVisible &&
-                    isSidebarTarget?.(routeOf(route.params)) === true && {
-                      headerBackVisible: false,
-                    }),
+                  ...(hidesBack(route.params) && { headerBackVisible: false }),
                 })}
               >
                 {(props) => (
@@ -462,6 +463,7 @@ export function NativeNavigation({
                         presentationFor={presentationFor}
                         rowDetails={rowDetails}
                         titleFor={titleFor}
+                        hideBack={hidesBack(props.route.params)}
                       />
                     </RouteScope>
                   </ScreenFrame>

@@ -20,6 +20,7 @@ import {
   screen,
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
+import type { NativeSystemControls } from "../system-controls.ts";
 import {
   activateNativeStack,
   deactivateNativeStack,
@@ -71,6 +72,7 @@ const { NativeShell } = await import("../native-shell.tsx");
 const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
+const { SystemControlsContext } = await import("../system-controls.ts");
 const { NativeDashboardBody } = await import("../dashboard-body.tsx");
 const { DashboardBodyProvider } = await import("../../index.ts");
 
@@ -142,7 +144,10 @@ const dispatcher = createMockDispatcher({
   }),
 });
 
-function shell(): ReactElement {
+function shell(
+  controls: NativeSystemControls = {},
+  hiddenScreens?: readonly string[],
+): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
       <PrimitivesProvider value={createNativePrimitives()}>
@@ -150,20 +155,23 @@ function shell(): ReactElement {
           <DispatcherProvider dispatcher={dispatcher}>
             <UserRolesProvider roles={["admin"]}>
               <GapBoardContext value={createGapBoard()}>
-                <DashboardBodyProvider value={NativeDashboardBody}>
-                  <NativeShell
-                    app={{ features: [feature] }}
-                    user={{
-                      id: "u-1",
-                      roles: ["admin"],
-                      displayName: "Ada",
-                      email: "a@example.test",
-                    }}
-                    showGaps={false}
-                    appName="Ops"
-                    onSignOut={() => {}}
-                  />
-                </DashboardBodyProvider>
+                <SystemControlsContext value={controls}>
+                  <DashboardBodyProvider value={NativeDashboardBody}>
+                    <NativeShell
+                      app={{ features: [feature] }}
+                      user={{
+                        id: "u-1",
+                        roles: ["admin"],
+                        displayName: "Ada",
+                        email: "a@example.test",
+                      }}
+                      showGaps={false}
+                      appName="Ops"
+                      {...(hiddenScreens !== undefined && { hiddenScreens })}
+                      onSignOut={() => {}}
+                    />
+                  </DashboardBodyProvider>
+                </SystemControlsContext>
               </GapBoardContext>
             </UserRolesProvider>
           </DispatcherProvider>
@@ -178,10 +186,31 @@ function navigation(): NavigationHelpers<ParamListBase> {
   return activeNavigation;
 }
 
-function pushScreen(screenId: string): void {
+function pushScreen(screenId: string, entityId?: string): void {
   act(() => {
-    navigation().dispatch(StackActions.push("screen", { screenId }));
+    navigation().dispatch(
+      StackActions.push("screen", { screenId, ...(entityId !== undefined && { entityId }) }),
+    );
   });
+}
+
+let foldSystemSidebar: ((visible: boolean) => void) | undefined;
+function RecordingSplit({
+  sidebar,
+  detail,
+  onSidebarVisibleChange,
+}: {
+  readonly sidebar: ReactNode;
+  readonly detail: ReactNode;
+  readonly onSidebarVisibleChange?: ((visible: boolean) => void) | undefined;
+}): ReactNode {
+  foldSystemSidebar = onSidebarVisibleChange;
+  return (
+    <div>
+      {sidebar}
+      {detail}
+    </div>
+  );
 }
 
 describe("back arrow of the detail column", () => {
@@ -221,5 +250,35 @@ describe("back arrow of the detail column", () => {
     pushScreen("notes");
     await waitFor(() => screen.getByText("Note one"));
     expect(topOptions.headerBackVisible).not.toBe(false);
+  });
+
+  test("a screen hidden from the menu keeps the back arrow", async () => {
+    setWindowWidth(WIDE);
+    render(shell({}, ["ops:screen:notes"]));
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("notes");
+    await waitFor(() => screen.getByText("Note one"));
+    expect(topOptions.headerBackVisible).not.toBe(false);
+  });
+
+  test("a record page of a listed screen keeps the back arrow", async () => {
+    setWindowWidth(WIDE);
+    render(shell());
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("notes", "n1");
+    await waitFor(() => screen.getByText("Note one"));
+    expect(topOptions.headerBackVisible).not.toBe(false);
+  });
+
+  test("a system sidebar that folds away brings the back arrow back", async () => {
+    setWindowWidth(WIDE);
+    render(shell({ Split: RecordingSplit }));
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("notes");
+    await waitFor(() => expect(topOptions.headerBackVisible).toBe(false));
+    act(() => foldSystemSidebar?.(false));
+    await waitFor(() => expect(topOptions.headerBackVisible).not.toBe(false));
+    act(() => foldSystemSidebar?.(true));
+    await waitFor(() => expect(topOptions.headerBackVisible).toBe(false));
   });
 });

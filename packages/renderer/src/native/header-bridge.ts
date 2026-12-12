@@ -157,6 +157,8 @@ export function headerOptionsOf(
     readonly destructiveColor?: string;
     /** Theme accent (light/dark) of a prominent button's tint. */
     readonly accentColor?: string;
+    /** Android only: the bar's own back arrow stays hidden. */
+    readonly hideBack?: boolean;
   },
 ): NativeStackNavigationOptions {
   const buttons = spec.buttons ?? [];
@@ -179,7 +181,11 @@ export function headerOptionsOf(
   if (Platform.OS !== "android" || closeLatest === undefined) return shared;
   return {
     ...shared,
-    ...androidBarOptionsOf(spec, { pressLatest: latest.pressLatest, closeLatest }),
+    ...androidBarOptionsOf(spec, {
+      pressLatest: latest.pressLatest,
+      closeLatest,
+      ...(latest.hideBack !== undefined && { hideBack: latest.hideBack }),
+    }),
   };
 }
 
@@ -193,6 +199,7 @@ export function useHeaderBridge(
   navigation: OptionsTarget,
   extras: (title: string) => NativeStackNavigationOptions,
   title = "",
+  hideBack = false,
 ): ScreenHeaderControl & { readonly collapsing: CollapsingControl } {
   const theme = useNativeTheme();
   const themeRef = useRef(theme);
@@ -207,7 +214,9 @@ export function useHeaderBridge(
   const latestSpec = useRef<HeaderSpec>({});
   const extraButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const shownSpec = useRef<HeaderSpec>({});
-  const shownSignature = useRef<string>(headerSignature({}));
+  // Only Android sets the arrow through the bridge; elsewhere the page options carry it.
+  const hideBackOnBridge = Platform.OS === "android" && hideBack;
+  const shownSignature = useRef<string>(`${hideBackOnBridge}|${headerSignature({})}`);
   const pressLatest = useCallback((key: string): void => {
     const { buttons, selection } = shownSpec.current;
     const selectionPressables =
@@ -244,7 +253,7 @@ export function useHeaderBridge(
       }),
     };
     shownSpec.current = spec;
-    const signature = headerSignature(spec, destructiveColor, accentColor);
+    const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}`;
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
     navigation.setOptions(
@@ -254,9 +263,18 @@ export function useHeaderBridge(
         closeLatest: () => navigation.goBack?.(),
         destructiveColor,
         accentColor,
+        hideBack: hideBackOnBridge,
       }),
     );
-  }, [navigation, pressLatest, searchLatest, scrollY, destructiveColor, accentColor]);
+  }, [
+    navigation,
+    pressLatest,
+    searchLatest,
+    scrollY,
+    destructiveColor,
+    accentColor,
+    hideBackOnBridge,
+  ]);
   useEffect(() => {
     show();
   }, [show]);
