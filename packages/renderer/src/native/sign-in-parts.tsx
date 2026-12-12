@@ -29,7 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "../index.ts";
 import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
-import { HairlineRule } from "./layout-helpers.tsx";
+import { HairlineRule, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { mixHex } from "./surface-container.ts";
@@ -41,10 +41,10 @@ const SUBMIT_HEIGHT = 50;
 // Keeps the auth pages from stretching into a phone layout on tablets.
 const AUTH_PAGE_MAX_WIDTH = 560;
 // Window width (not the shorter side), so Split View and Slide Over pick the layout they really have.
-export const WIDE_WINDOW_MIN_WIDTH = 700;
 export const TWO_PANE_MIN_WIDTH = 1000;
 const ASIDE_MAX_WIDTH = 440;
 const TWO_PANE_GAP = 48;
+const TWO_PANE_CONTENT_MAX_WIDTH = ASIDE_MAX_WIDTH + TWO_PANE_GAP + AUTH_PAGE_MAX_WIDTH + 40;
 
 export const signInStyles = StyleSheet.create({
   pageBackdrop: { flex: 1, alignItems: "center" },
@@ -103,18 +103,18 @@ const brandedStyles = StyleSheet.create({
     paddingHorizontal: 20,
     gap: 20,
   },
-  twoPaneContent: { width: "100%", alignItems: "center" },
-  contentCentered: { flexGrow: 1, justifyContent: "center" },
-  twoPane: {
+  contentTwoPane: { maxWidth: TWO_PANE_CONTENT_MAX_WIDTH },
+  body: { width: "100%" },
+  bodyCentered: { flexGrow: 1, justifyContent: "center" },
+  layoutRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: TWO_PANE_GAP,
-    width: "100%",
-    paddingHorizontal: 20,
   },
-  asidePane: { flex: 1, maxWidth: ASIDE_MAX_WIDTH, justifyContent: "center" },
-  mainPane: { flex: 1, maxWidth: AUTH_PAGE_MAX_WIDTH, gap: 20 },
+  asidePane: { flex: 1, maxWidth: ASIDE_MAX_WIDTH },
+  main: { width: "100%", gap: 20 },
+  mainTwoPane: { flex: 1, width: undefined, maxWidth: AUTH_PAGE_MAX_WIDTH },
   backRow: { alignSelf: "flex-start" },
   backIos: {
     width: 40,
@@ -310,46 +310,41 @@ function BrandedSignInFrame({
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const wide = width >= WIDE_WINDOW_MIN_WIDTH;
-  const hasAside = look.aside !== undefined && look.aside !== null;
-  const twoPane = hasAside && width >= TWO_PANE_MIN_WIDTH;
-  const backArrow = back === undefined ? null : <BackArrow back={back} />;
-  const column = (
-    <>
-      {twoPane ? null : backArrow}
-      {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
-      <BrandedCard title={title} notice={notice} error={error}>
-        {children}
-      </BrandedCard>
-      {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
-    </>
-  );
+  const wide = useIsWideLayout();
+  const twoPane = isRenderedNode(look.aside) && width >= TWO_PANE_MIN_WIDTH;
+  // One tree for every width, only styles and the aside slot change: the card (and a focused input) must survive a resize.
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
       {look.backdrop}
       <ScrollView
         style={brandedStyles.scroll}
         contentContainerStyle={[
-          twoPane ? brandedStyles.twoPaneContent : brandedStyles.content,
-          wide && brandedStyles.contentCentered,
+          brandedStyles.content,
+          twoPane && brandedStyles.contentTwoPane,
           { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        {twoPane ? (
-          <>
-            {backArrow}
-            <View style={brandedStyles.twoPane}>
-              <View testID="sign-in-aside" style={brandedStyles.asidePane}>
+        {back === undefined ? null : <BackArrow back={back} />}
+        <View style={[brandedStyles.body, wide && brandedStyles.bodyCentered]}>
+          <View style={twoPane ? brandedStyles.layoutRow : undefined}>
+            {twoPane ? (
+              <View key="aside" testID="sign-in-aside" style={brandedStyles.asidePane}>
                 {look.aside}
               </View>
-              <View style={brandedStyles.mainPane}>{column}</View>
+            ) : null}
+            <View key="main" style={[brandedStyles.main, twoPane && brandedStyles.mainTwoPane]}>
+              {look.brand === null ? null : (
+                <View style={brandedStyles.brandSlot}>{look.brand}</View>
+              )}
+              <BrandedCard title={title} notice={notice} error={error}>
+                {children}
+              </BrandedCard>
+              {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
             </View>
-          </>
-        ) : (
-          column
-        )}
+          </View>
+        </View>
       </ScrollView>
     </View>
   );

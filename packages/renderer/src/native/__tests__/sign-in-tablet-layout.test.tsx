@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import type { ReactNode } from "react";
+import type { ScaledSize } from "react-native";
+import { act, cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
-const { SignInBrandProvider, SignInFrame, TWO_PANE_MIN_WIDTH, WIDE_WINDOW_MIN_WIDTH } =
-  await import("../sign-in-parts.tsx");
+const { SignInBrandProvider, SignInFrame, TWO_PANE_MIN_WIDTH } = await import(
+  "../sign-in-parts.tsx"
+);
+const { TextInput } = await import("react-native");
 const { Dimensions, Text } = await import("react-native");
 
 let dimensionsSpy: { readonly mockRestore: () => void } | undefined;
@@ -25,14 +29,23 @@ function setWindowWidth(width: number): void {
   });
 }
 
-function renderFrame(): void {
-  render(
+function frame(): ReactNode {
+  return (
     <SignInBrandProvider brand={<Text>Brand</Text>} aside={<Text>Aside</Text>}>
-      <SignInFrame title="Sign in" error={undefined}>
+      <SignInFrame
+        title="Sign in"
+        error={undefined}
+        back={{ testId: "back", label: "Back", onPress: () => {} }}
+      >
         <Text>Card body</Text>
+        <TextInput testID="field" />
       </SignInFrame>
-    </SignInBrandProvider>,
+    </SignInBrandProvider>
   );
+}
+
+function renderFrame(): void {
+  render(frame());
 }
 
 describe("branded sign-in on wide windows", () => {
@@ -54,10 +67,37 @@ describe("branded sign-in on wide windows", () => {
 
   test("a mid width keeps one column without the aside", () => {
     setWindowWidth(820);
-    expect(820).toBeGreaterThanOrEqual(WIDE_WINDOW_MIN_WIDTH);
     expect(820).toBeLessThan(TWO_PANE_MIN_WIDTH);
     renderFrame();
     expect(screen.queryByTestId("sign-in-aside")).toBeNull();
     screen.getByText("Card body");
+  });
+
+  test("the back arrow stays on the page in the two-pane layout", () => {
+    setWindowWidth(1180);
+    renderFrame();
+    screen.getByTestId("back");
+  });
+
+  test("a resize between one and two columns keeps the same input node", () => {
+    setWindowWidth(820);
+    const handlers: Array<(change: { window: ScaledSize }) => void> = [];
+    const listen = spyOn(Dimensions, "addEventListener").mockImplementation((_type, handler) => {
+      handlers.push(handler);
+      return { remove: () => {} };
+    });
+    try {
+      render(frame());
+      const before = screen.getByTestId("field");
+      const window = { width: 1180, height: 800, scale: 2, fontScale: 1 };
+      setWindowWidth(1180);
+      act(() => {
+        for (const handler of handlers) handler({ window });
+      });
+      screen.getByTestId("sign-in-aside");
+      expect(screen.getByTestId("field")).toBe(before);
+    } finally {
+      listen.mockRestore();
+    }
   });
 });
