@@ -614,7 +614,7 @@ r.screen({
 - A lane query gets `{ from, to }` as ISO dates (`to` is the last visible day) plus the filter value under `filter.payloadKey` once one is picked. It answers `{ rows: [{ id, start, end?, title, subtitle?, kind: "bar" | "gap" | "flag", tone?, screen? }] }`. The renderer validates each answer once; a lane that breaks the contract shows an error.
 - A row without `end` is a flag. `gap` is drawn dashed. A date-only `end` counts through the end of that day.
 - Overlapping rows of one lane stack into extra rows.
-- The header has Back, Today, Next and a Month, Quarter, Year switch. A chip per lane switches the lane off. The year view shows all twelve months without sideways scrolling.
+- The header has Back, Today, Next and a Month, Quarter, Year switch. The first click on a lane chip shows only that lane; further clicks add or remove lanes. The "All lanes" chip shows every lane again. The year view shows all twelve months without sideways scrolling.
 - A row with `screen` opens that screen with the row `id` as record id, like a list row click.
 - `label` and the filter labels are translation keys; there is no `title`, the nav label comes from `screen:<id>.title`.
 - A lane takes `icon` (a nav icon key shown before the lane name) and `views` (the views the lane and its chip appear in; default all). `tone` is the default tone of its entries, an entry's own `tone` wins.

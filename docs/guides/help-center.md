@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-12-12
-evidence: "packages/bundled-features/src/handbook-knowledge/feature.ts, constants.ts, web/constants.ts, web/index.ts, web/help-panel.tsx, web/guides-navigation.ts, handlers/catalog.query.ts, handlers/page-html.query.ts; packages/bundled-features/src/helpdesk/screens.ts, web/constants.ts, handlers/my-requests.query.ts, payloads.ts; packages/cli/src/handbuch/knowledge.ts; packages/renderer/src/web/layout/workspace-shell.tsx; packages/renderer/src/web/index.ts; samples/apps/use-all-bundled (run-config.ts, client.tsx, shell.tsx); kumiko-framework#4473"
+evidence: "packages/bundled-features/src/handbook-knowledge/feature.ts, constants.ts, web/constants.ts, web/index.ts, web/help-panel.tsx, web/guides-navigation.ts, handlers/catalog.query.ts, handlers/page-html.query.ts; packages/bundled-features/src/helpdesk/screens.ts, web/constants.ts, handlers/my-requests.query.ts, payloads.ts; packages/cli/src/handbuch/knowledge.ts; packages/renderer/src/web/layout/workspace-shell.tsx; packages/renderer/src/web/index.ts; samples/apps/use-all-bundled (run-config.ts, client.tsx); packages/bundled-features/src/handbook-knowledge/web/guides-model.ts; kumiko-framework#4473"
 ---
 
 # Help center
@@ -40,10 +40,10 @@ The feature registers the screen `handbook-knowledge:screen:guides`, also export
 
 The screen shows:
 
-- A search over the task pages. Every word you type must match the title or a question. Results are ranked by the number of matching words.
+- A search over the task pages. It looks at the title and the questions of each guide and keeps every guide with at least one matching word, best match first, then by title. Words under 3 letters count only when the query has no longer word. A word that matches more than a fifth of the guides counts only when no rarer word of the query matches anything.
 - The example searches as chips.
 - The guides that fit the last page the user worked on.
-- All guides, grouped by the areas of your nav. A guide whose first screen is in no area goes to "Other".
+- All guides, grouped by the areas of your nav. A guide goes to the first area that holds one of its screens. A guide whose screens have no nav entry of their own, such as detail screens, goes to the area with the most nav entries of the same feature. Only a guide that fits neither goes to "Other".
 - A reading view per guide, opened with the search parameter `page=<guide id>`. It shows the guide as sanitized HTML rendered from the Markdown, including GitHub tables and task lists. If the page names a `start` handler that the user may dispatch, the view offers "Start with AI".
 
 Screen pages choose the order of their guides with `prozesse` in the frontmatter. The catalog carries it as `processes`, with ids such as `prozess-mahnung`.
@@ -71,14 +71,14 @@ createKumikoApp({ clientFeatures: [handbookKnowledgeClient()] });
 />
 ```
 
-`reportScreen` is optional. When set, the panel can open the report form with the active screen as the search parameter `page`. The component is exported from `@cosmicdrift/kumiko-bundled-features/handbook-knowledge/web`. The renderer exports the hooks it uses, `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`, for your own help components.
+`reportScreen` is optional. When set, the panel can open the report form with the search parameter `page` (see "My requests" for its value). The component is exported from `@cosmicdrift/kumiko-bundled-features/handbook-knowledge/web`. The renderer exports the hooks it uses, `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`, for your own help components.
 
 ## My requests
 
 `helpdesk:screen:my-requests` (`HelpdeskScreens.myRequests`) lists the requests of the signed-in user with status and the latest answer. It is `dormant`, so you add a nav entry. The backing query `helpdesk:query:my-requests` is open to every signed-in user and returns only the caller's own requests. The answer text comes without author or delivery data. No column and no migration were added.
 
-The report form `helpdesk:screen:report` prefills the field `page` from the search parameter `?page=` and shows it read-only. A report therefore says which page the user came from.
+The report form `helpdesk:screen:report` prefills the field `page` from the search parameter `?page=` and shows it read-only. The help panel sends the title of the handbook page of the active screen, or the screen id when that screen has no handbook page.
 
 ## Check it
 
-`samples/apps/use-all-bundled` mounts `handbook-knowledge`, `helpdesk` and `handbookKnowledgeClient()` (`src/run-config.ts`, `src/app/client.tsx`). Its handbook has one page, enough to see the wiring.
+`samples/apps/use-all-bundled` mounts the `handbook-knowledge` and `helpdesk` features and `handbookKnowledgeClient()` (`src/run-config.ts`, `src/app/client.tsx`). It has no nav entries for the guides or my-requests screens, no `HandbookHelpAction` and no `reportScreen`, so use it only as a wiring reference for mounting. Its handbook has one page.
