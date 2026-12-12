@@ -8,6 +8,7 @@ import { createBillingFoundationFeature } from "../../billing-foundation/index.t
 import { createFieldApprovalFeature } from "../../field-approval/index.ts";
 import { createFoldersFeature } from "../../folders/index.ts";
 import { createHelpdeskFeature } from "../../helpdesk/index.ts";
+import { createLifecycleMailsFeature } from "../../lifecycle-mails/index.ts";
 import { createNotesHistoryFeature } from "../../notes-history/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/index.ts";
 import { createTagsFeature } from "../../tags/index.ts";
@@ -47,6 +48,7 @@ const FACTORIES_NEEDING_OPTIONS: ReadonlySet<string> = new Set([
   "notes-history/createNotesHistoryFeature",
   "tags/createTagsFeature",
   "folders/createFoldersFeature",
+  "lifecycle-mails/createLifecycleMailsFeature",
 ]);
 
 async function zeroArgBundledFeatures(): Promise<{
@@ -87,6 +89,7 @@ const featuresWithOptions: readonly FeatureDefinition[] = [
   }),
   createPersonalAccessTokensFeature({ scopes: {} }),
   createHelpdeskFeature({ appName: "Acme" }),
+  createLifecycleMailsFeature({ steps: [], startDate: "2026-01-01" }),
   createFieldApprovalFeature({ parents: ["note"] }),
   createNotesHistoryFeature({ parents: ["note"] }),
   createTagsFeature({ parents: ["note"] }),
