@@ -48,13 +48,13 @@ function DrawnColumns({
   const t = useTranslation();
   const insets = useSafeAreaInsets();
   const [sidebarVisible, setSidebarVisible] = useState(true);
-  const window = useWindowDimensions();
+  const windowSize = useWindowDimensions();
   return (
     <View style={styles.row} testID="split-drawn">
       <View
         style={[
           styles.sidebar,
-          { width: drawnSidebarWidthOf(window) },
+          { width: drawnSidebarWidthOf(windowSize) },
           !sidebarVisible && styles.hidden,
         ]}
       >

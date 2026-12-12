@@ -2,16 +2,16 @@ const LANDSCAPE_SIDEBAR_WIDTH = 320;
 const PORTRAIT_SIDEBAR_WIDTH = 270;
 
 /** A portrait tablet gives the sidebar less room, so the detail column keeps its share and an address fits. */
-export function isPortraitWindow(window: {
+export function isPortraitWindow(windowSize: {
   readonly width: number;
   readonly height: number;
 }): boolean {
-  return window.height > window.width;
+  return windowSize.height > windowSize.width;
 }
 
-export function drawnSidebarWidthOf(window: {
+export function drawnSidebarWidthOf(windowSize: {
   readonly width: number;
   readonly height: number;
 }): number {
-  return isPortraitWindow(window) ? PORTRAIT_SIDEBAR_WIDTH : LANDSCAPE_SIDEBAR_WIDTH;
+  return isPortraitWindow(windowSize) ? PORTRAIT_SIDEBAR_WIDTH : LANDSCAPE_SIDEBAR_WIDTH;
 }
