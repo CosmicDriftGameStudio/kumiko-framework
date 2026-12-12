@@ -166,7 +166,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.login.codeOtherEmail": "Utiliser une autre adresse",
   "auth.login.codeUsePassword": "Se connecter avec un mot de passe",
   "auth.login.passkeyHint":
-    "Empreinte, visage ou code PIN de l'appareil. Pas encore de passkey ? Connectez-vous d'abord avec votre mot de passe, puis créez-en une dans votre compte, sous Sécurité.",
+    "Empreinte, visage ou code PIN de l'appareil. Pas encore de clé d'accès ? Connectez-vous d'abord autrement, puis créez-en une dans votre compte, sous Sécurité.",
   "auth.login.codeIncomplete": "Saisissez les 6 chiffres.",
   "auth.login.passkeySignIn": "Se connecter avec une clé d'accès",
   "auth.login.passkeyFailed": "La connexion avec la clé d'accès a échoué.",
@@ -2233,9 +2233,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Désactivez la vérification en deux étapes. Les autres sessions et jetons d'accès sont déconnectés.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Lorsque vous vous connectez avec un mot de passe, vous saisissez en plus un code issu d'une application sur votre téléphone, par exemple Google Authenticator ou 1Password.",
+    "Lorsque vous vous connectez, vous saisissez en plus un code issu d'une application sur votre téléphone, par exemple Google Authenticator ou 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Lorsque vous vous connectez avec un mot de passe, vous saisissez en plus un code issu d'une application sur votre téléphone, par exemple Google Authenticator ou 1Password. Un seul des deux suffit : l'application ou le code par e-mail.",
+    "Lorsque vous vous connectez, vous saisissez en plus un code issu d'une application sur votre téléphone, par exemple Google Authenticator ou 1Password. Un seul des deux suffit : l'application ou le code par e-mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Remplacez tous les codes de récupération. Les nouveaux codes ne sont affichés qu'une seule fois.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3938,7 +3938,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailSentTo":
     "Nous avons envoyé un code à 6 chiffres à {email}. Saisissez-le pour terminer.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "À chaque connexion avec un mot de passe, nous vous envoyons en plus un code par e-mail. C'est le choix le plus simple sans application d'authentification. Pour l'activer, vous confirmez une fois avec un code que nous vous envoyons dans un instant.",
+    "À chaque connexion, nous vous envoyons en plus un code par e-mail. C'est le choix le plus simple sans application d'authentification. Pour l'activer, vous confirmez une fois avec un code que nous vous envoyons dans un instant.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "À la connexion, vous recevez un code par e-mail. Pour le désactiver, vous le confirmez d'abord avec un code.",
   "screen:auth-mfa-enable-email.title": "Code par e-mail",

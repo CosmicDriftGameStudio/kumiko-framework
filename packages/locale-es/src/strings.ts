@@ -167,7 +167,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.login.codeOtherEmail": "Usar otra dirección",
   "auth.login.codeUsePassword": "Iniciar sesión con contraseña",
   "auth.login.passkeyHint":
-    "Huella, rostro o PIN del dispositivo. ¿Aún no tienes un passkey? Inicia sesión primero con tu contraseña y créalo en tu cuenta, en Seguridad.",
+    "Huella, rostro o PIN del dispositivo. ¿Aún no tienes una clave de acceso? Inicia sesión primero de otra forma y créala en tu cuenta, en Seguridad.",
   "auth.login.codeIncomplete": "Introduce los 6 dígitos.",
   "auth.login.passkeySignIn": "Iniciar sesión con una clave de acceso",
   "auth.login.passkeyFailed": "No se pudo iniciar sesión con la clave de acceso.",
@@ -2204,9 +2204,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Desactiva la verificación en dos pasos. Se cierran las demás sesiones y los tokens de acceso.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Al iniciar sesión con contraseña, introduces además un código de una app en tu móvil, por ejemplo Google Authenticator o 1Password.",
+    "Al iniciar sesión, introduces además un código de una app en tu móvil, por ejemplo Google Authenticator o 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Al iniciar sesión con contraseña, introduces además un código de una app en tu móvil, por ejemplo Google Authenticator o 1Password. Solo necesitas una de las dos opciones: la app o el código por correo electrónico.",
+    "Al iniciar sesión, introduces además un código de una app en tu móvil, por ejemplo Google Authenticator o 1Password. Solo necesitas una de las dos opciones: la app o el código por correo electrónico.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Sustituye todos los códigos de recuperación. Los códigos nuevos se muestran una sola vez.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3894,7 +3894,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailSentTo":
     "Hemos enviado un código de 6 dígitos a {email}. Introdúcelo para terminar.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "En cada inicio de sesión con contraseña te enviamos además un código por correo electrónico. Es la opción más sencilla si no usas una app de autenticación. Para activarlo, confirmas una vez con un código que te enviamos enseguida.",
+    "En cada inicio de sesión te enviamos además un código por correo electrónico. Es la opción más sencilla si no usas una app de autenticación. Para activarlo, confirmas una vez con un código que te enviamos enseguida.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "Al iniciar sesión recibes un código por correo. Para desactivarlo, primero lo confirmas con un código.",
   "screen:auth-mfa-enable-email.title": "Código por correo",

@@ -492,11 +492,11 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.passkey.add.confirmMfa":
     "Geben Sie den Code aus Ihrer Authenticator-App ein, damit nur Sie einen Passkey für Ihr Konto anlegen können.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Bei der Anmeldung mit Passwort geben Sie zusätzlich einen Code aus einer App auf Ihrem Handy ein, zum Beispiel Google Authenticator oder 1Password.",
+    "Bei der Anmeldung geben Sie zusätzlich einen Code aus einer App auf Ihrem Handy ein, zum Beispiel Google Authenticator oder 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Bei der Anmeldung mit Passwort geben Sie zusätzlich einen Code aus einer App auf Ihrem Handy ein, zum Beispiel Google Authenticator oder 1Password. Sie brauchen nur eines von beiden: die App oder den Code per E-Mail.",
+    "Bei der Anmeldung geben Sie zusätzlich einen Code aus einer App auf Ihrem Handy ein, zum Beispiel Google Authenticator oder 1Password. Sie brauchen nur eines von beiden: die App oder den Code per E-Mail.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "Bei jeder Anmeldung mit Passwort schicken wir Ihnen zusätzlich einen Code per E-Mail. Die einfachste Wahl ohne Authenticator-App. Zum Einschalten bestätigen Sie einmal mit einem Code, den wir Ihnen gleich schicken.",
+    "Bei jeder Anmeldung schicken wir Ihnen zusätzlich einen Code per E-Mail. Die einfachste Wahl ohne Authenticator-App. Zum Einschalten bestätigen Sie einmal mit einem Code, den wir Ihnen gleich schicken.",
   "auth.passkey.list.empty": "Noch keine Passkeys. Legen Sie unten Ihren ersten an.",
   "auth.passkey.add.nameHelp":
     "Daran erkennen Sie diesen Passkey später in der Liste. Sie können den Vorschlag so lassen.",

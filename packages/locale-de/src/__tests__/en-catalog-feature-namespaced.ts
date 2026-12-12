@@ -1024,7 +1024,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.codeResendIn": "Send a new code ({seconds} s)",
   "auth.login.codeSpamHint": "No email? Check your spam folder too.",
   "auth.login.passkeyHint":
-    "Fingerprint, face or device PIN. No passkey yet? Sign in with your password first, then create one in your account under Security.",
+    "Fingerprint, face or device PIN. No passkey yet? Sign in another way first, then create one in your account under Security.",
   "auth.login.codeIncomplete": "Please enter all 6 digits.",
   "auth.login.codeSendIn": "Send code ({wait})",
   "auth.login.codeStartHint": "No password needed, by code to your email",

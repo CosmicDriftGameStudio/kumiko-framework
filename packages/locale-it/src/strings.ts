@@ -164,7 +164,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.login.codeOtherEmail": "Usa un altro indirizzo",
   "auth.login.codeUsePassword": "Accedi invece con la password",
   "auth.login.passkeyHint":
-    "Impronta, volto o PIN del dispositivo. Non hai ancora una passkey? Accedi prima con la password, poi creane una nel tuo account, in Sicurezza.",
+    "Impronta, volto o PIN del dispositivo. Non hai ancora una passkey? Accedi prima in un altro modo, poi creane una nel tuo account, in Sicurezza.",
   "auth.login.codeIncomplete": "Inserisci tutte le 6 cifre.",
   "auth.login.passkeySignIn": "Accedi con una passkey",
   "auth.login.passkeyFailed": "Accesso con passkey non riuscito.",
@@ -2208,9 +2208,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Disattiva la verifica in due passaggi. Le altre sessioni e i token di accesso vengono disconnessi.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Quando accedi con la password, inserisci anche un codice da un'app sul tuo telefono, per esempio Google Authenticator o 1Password.",
+    "Quando accedi, inserisci anche un codice da un'app sul tuo telefono, per esempio Google Authenticator o 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Quando accedi con la password, inserisci anche un codice da un'app sul tuo telefono, per esempio Google Authenticator o 1Password. Te ne basta uno dei due: l'app o il codice via e-mail.",
+    "Quando accedi, inserisci anche un codice da un'app sul tuo telefono, per esempio Google Authenticator o 1Password. Te ne basta uno dei due: l'app o il codice via e-mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Sostituisci tutti i codici di recupero. I nuovi codici vengono mostrati una sola volta.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3903,7 +3903,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailSentTo":
     "Abbiamo inviato un codice di 6 cifre a {email}. Inseriscilo per completare.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "A ogni accesso con la password ti mandiamo anche un codice via e-mail. È la scelta più semplice se non usi un'app di autenticazione. Per attivarlo, confermi una volta con un codice che ti mandiamo subito.",
+    "A ogni accesso ti mandiamo anche un codice via e-mail. È la scelta più semplice se non usi un'app di autenticazione. Per attivarlo, confermi una volta con un codice che ti mandiamo subito.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "All'accesso ricevi un codice via e-mail. Per disattivarlo lo confermi prima con un codice.",
   "screen:auth-mfa-enable-email.title": "Codice via e-mail",

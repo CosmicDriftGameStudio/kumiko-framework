@@ -163,7 +163,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.login.codeOtherEmail": "Andere Adresse verwenden",
   "auth.login.codeUsePassword": "Stattdessen mit Passwort einloggen",
   "auth.login.passkeyHint":
-    "Fingerabdruck, Gesicht oder Geräte-PIN. Noch keinen Passkey? Erst mit Passwort anmelden, dann im Konto unter Sicherheit anlegen.",
+    "Fingerabdruck, Gesicht oder Geräte-PIN. Noch keinen Passkey? Erst auf anderem Weg anmelden, dann im Konto unter Sicherheit anlegen.",
   "auth.login.codeIncomplete": "Bitte alle 6 Ziffern eingeben.",
   "auth.login.passkeySignIn": "Mit Passkey anmelden",
   "auth.login.passkeyFailed": "Die Anmeldung mit Passkey ist fehlgeschlagen.",
@@ -2227,9 +2227,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Bestätigung in zwei Schritten ausschalten. Andere Sitzungen und Zugriffstoken werden abgemeldet.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Bei der Anmeldung mit Passwort gibst du zusätzlich einen Code aus einer App auf deinem Handy ein, zum Beispiel Google Authenticator oder 1Password.",
+    "Bei der Anmeldung gibst du zusätzlich einen Code aus einer App auf deinem Handy ein, zum Beispiel Google Authenticator oder 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Bei der Anmeldung mit Passwort gibst du zusätzlich einen Code aus einer App auf deinem Handy ein, zum Beispiel Google Authenticator oder 1Password. Du brauchst nur eines von beiden: die App oder den Code per E-Mail.",
+    "Bei der Anmeldung gibst du zusätzlich einen Code aus einer App auf deinem Handy ein, zum Beispiel Google Authenticator oder 1Password. Du brauchst nur eines von beiden: die App oder den Code per E-Mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Alle Recovery-Codes ersetzen. Die neuen Codes werden nur einmal angezeigt.",
   "jobs.screen.job-run-detail.subtitle": "Status, Zeiten, Fehler und Logzeilen eines Job-Laufs.",
@@ -3902,7 +3902,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailSentTo":
     "Zum Abschluss den 6-stelligen Code eingeben, den wir an {email} gesendet haben.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "Bei jeder Anmeldung mit Passwort schicken wir dir zusätzlich einen Code per E-Mail. Die einfachste Wahl ohne Authenticator-App. Zum Einschalten bestätigst du einmal mit einem Code, den wir dir gleich schicken.",
+    "Bei jeder Anmeldung schicken wir dir zusätzlich einen Code per E-Mail. Die einfachste Wahl ohne Authenticator-App. Zum Einschalten bestätigst du einmal mit einem Code, den wir dir gleich schicken.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "Bei der Anmeldung bekommst du einen Code per E-Mail. Zum Ausschalten bestätigst du zuerst mit einem Code.",
   "screen:auth-mfa-enable-email.title": "Code per E-Mail",

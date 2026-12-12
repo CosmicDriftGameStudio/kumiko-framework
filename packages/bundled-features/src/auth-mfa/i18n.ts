@@ -26,10 +26,10 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   },
 
   "auth-mfa.screen.auth-mfa-enable.subtitle": {
-    en: "When you sign in with a password, you also enter a code from an app on your phone, for example Google Authenticator or 1Password.",
+    en: "When you sign in, you also enter a code from an app on your phone, for example Google Authenticator or 1Password.",
   },
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail": {
-    en: "When you sign in with a password, you also enter a code from an app on your phone, for example Google Authenticator or 1Password. You only need one of the two: the app or the code by e-mail.",
+    en: "When you sign in, you also enter a code from an app on your phone, for example Google Authenticator or 1Password. You only need one of the two: the app or the code by e-mail.",
   },
   "auth-mfa.screen.auth-mfa-disable.subtitle": {
     en: "Turn off two-step verification. Other sessions and access tokens are signed out.",
@@ -70,7 +70,7 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "auth-mfa:entity:__action-form__:field:code": { en: "Code" },
 
   "auth-mfa.screen.auth-mfa-enable-email.subtitle": {
-    en: "Every time you sign in with a password, we also send you a code by e-mail. The simplest choice without an authenticator app. To turn it on, you confirm once with a code we send you in a moment.",
+    en: "Every time you sign in, we also send you a code by e-mail. The simplest choice without an authenticator app. To turn it on, you confirm once with a code we send you in a moment.",
   },
   "auth-mfa.screen.auth-mfa-disable-email.subtitle": {
     en: "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",

@@ -1097,9 +1097,9 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Turn off two-step verification. Other sessions and access tokens are signed out.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "When you sign in with a password, you also enter a code from an app on your phone, for example Google Authenticator or 1Password.",
+    "When you sign in, you also enter a code from an app on your phone, for example Google Authenticator or 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "When you sign in with a password, you also enter a code from an app on your phone, for example Google Authenticator or 1Password. You only need one of the two: the app or the code by e-mail.",
+    "When you sign in, you also enter a code from an app on your phone, for example Google Authenticator or 1Password. You only need one of the two: the app or the code by e-mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Replace all recovery codes. The new codes are shown only once.",
   "jobs.screen.job-run-detail.subtitle": "Status, timings, error and log lines of one job run.",
@@ -1360,7 +1360,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailIntro": "We will send a code to your account e-mail address.",
   "auth.mfa.setup.emailSentTo": "We sent a 6-digit code to {email}. Enter it to finish.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "Every time you sign in with a password, we also send you a code by e-mail. The simplest choice without an authenticator app. To turn it on, you confirm once with a code we send you in a moment.",
+    "Every time you sign in, we also send you a code by e-mail. The simplest choice without an authenticator app. To turn it on, you confirm once with a code we send you in a moment.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",
   "mfa.enableEmail.start": "Turn on e-mail code",
