@@ -180,7 +180,6 @@ type TextFieldProps = {
   readonly secure?: boolean;
   readonly keyboardType?: TextInputProps["keyboardType"];
   readonly autoCapitalize?: TextInputProps["autoCapitalize"];
-  readonly autoCorrect?: boolean;
   readonly submitOnReturn?: boolean;
   readonly icon?: FieldIconKey | undefined;
 };
@@ -268,8 +267,11 @@ function EditableTextField(props: TextFieldProps): ReactNode {
           keyboardType={props.keyboardType}
           autoCapitalize={props.autoCapitalize}
           autoCorrect={
-            props.autoCorrect ??
-            (props.secure === true || props.keyboardType === "email-address" ? false : undefined)
+            props.secure === true ||
+            props.keyboardType === "email-address" ||
+            props.keyboardType === "url"
+              ? false
+              : undefined
           }
           multiline={multiline}
           selectionColor={colors.primary}
@@ -496,7 +498,7 @@ function TextKindInput(props: TextKindProps): ReactNode {
         autoCapitalize={
           isUrl || IDENTITY_AUTO_COMPLETES.has(props.autoComplete) ? "none" : undefined
         }
-        {...(isUrl && { keyboardType: "url" as const, autoCorrect: false })}
+        {...(isUrl && { keyboardType: "url" as const })}
         submitOnReturn
         prefix={props.prefix}
         suffix={props.suffix}

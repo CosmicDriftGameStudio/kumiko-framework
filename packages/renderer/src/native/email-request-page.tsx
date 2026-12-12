@@ -83,6 +83,8 @@ export function EmailRequestPage({
   flow,
   initialEmail,
   onBack,
+  onSignIn = onBack,
+  arrowLabelKey = "kumiko.native.emailRequest.back",
   backLabelKey,
   links = [],
   offerMarketingConsent = false,
@@ -92,6 +94,10 @@ export function EmailRequestPage({
   /** The address already typed on the sign-in. */
   readonly initialEmail: string;
   readonly onBack: () => void;
+  /** "Done" and "I already have an account" lead to the sign-in. Default: `onBack`. */
+  readonly onSignIn?: () => void;
+  /** Label of the arrow at the top; the default says it leads to the sign-in, so pass another when `onBack` leads elsewhere. */
+  readonly arrowLabelKey?: string;
   /** Set under a screen header, which already holds an arrow: the way back is then a link with this text. Default: an arrow at the top. */
   readonly backLabelKey?: string;
   /** Legal pages under the form, already reduced to the ones the app may open. */
@@ -150,7 +156,7 @@ export function EmailRequestPage({
 
   const back = {
     testId: "email-request-back",
-    label: t(backLabelKey ?? "kumiko.native.emailRequest.back"),
+    label: t(backLabelKey ?? arrowLabelKey),
     onPress: onBack,
   };
   const backArrow = backLabelKey === undefined ? back : undefined;
@@ -177,7 +183,7 @@ export function EmailRequestPage({
             label={t("kumiko.native.emailRequest.done")}
             disabled={false}
             busy={false}
-            onPress={onBack}
+            onPress={onSignIn}
           />
         )}
         <LinkButton
@@ -233,7 +239,7 @@ export function EmailRequestPage({
           testId="email-request-have-account"
           prompt={t("kumiko.native.emailRequest.haveAccount")}
           label={t("kumiko.native.signIn.title")}
-          onPress={onBack}
+          onPress={onSignIn}
         />
       )}
     </SignInFrame>

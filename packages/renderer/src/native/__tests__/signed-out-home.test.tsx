@@ -68,6 +68,61 @@ test("openSignUp leads straight to the sign-up page", () => {
   expect(screen.getByTestId("email-request-intro").textContent).toContain("activation link");
 });
 
+test("from the directly opened sign-up the arrow leads back to the start page", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signedOutHome={SignUpWelcome}
+      accountActions={{ signUp: true }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("start-free"));
+  expect(screen.getByTestId("email-request-back").getAttribute("aria-label")).toBe("Back");
+  fireEvent.click(screen.getByTestId("email-request-back"));
+  screen.getByTestId("start-free");
+});
+
+test("from the directly opened sign-up the Android back key leads back to the start page", () => {
+  const previousOs = Platform.OS;
+  Platform.OS = "android";
+  let press: ((event: never) => boolean | null | undefined) | undefined;
+  const listen = spyOn(BackHandler, "addEventListener").mockImplementation((_event, handler) => {
+    press = handler;
+    return { remove: () => {} };
+  });
+  try {
+    render(
+      <KumikoNativeRoot
+        serverUrl={SERVER}
+        signedOutHome={SignUpWelcome}
+        accountActions={{ signUp: true }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("start-free"));
+    act(() => {
+      expect(press?.(undefined as never)).toBe(true);
+    });
+    screen.getByTestId("start-free");
+  } finally {
+    listen.mockRestore();
+    Platform.OS = previousOs;
+  }
+});
+
+test("from the directly opened sign-up, having an account leads to the sign-in", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signedOutHome={SignUpWelcome}
+      signInBrand={<Text>Acme</Text>}
+      accountActions={{ signUp: true }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("start-free"));
+  fireEvent.click(screen.getByTestId("email-request-have-account"));
+  screen.getByTestId("login-email");
+});
+
 test("openSignUp opens the sign-in when the app has no sign-up", () => {
   render(<KumikoNativeRoot serverUrl={SERVER} signedOutHome={SignUpWelcome} />);
   fireEvent.click(screen.getByTestId("start-free"));
