@@ -81,6 +81,8 @@ if (result.kind === "success") {
 if (result.kind === "failure") showError(result.reason, result.retryAfterSeconds);
 ```
 
+`loginWithPassword`, `verifyMfaCode` and `resendMfaEmailCode` take a last `{ locale }` option (the language of the page, for example `{ locale: "es" }`). It is sent as `X-Locale`, so the code mail of an e-mail second factor comes in the language of the page instead of the browser or account language. `mountStaticLoginForm` takes the same value as its `locale` option and passes it on to `loginWithPassword` and `verifyMfaCode`.
+
 The result is one union: `success`, `mfa-challenge`, `mfa-setup-required` and `failure`. A failure carries `login_failed`, `mfa_verify_failed`, `rate_limited` (with `retryAfterSeconds`) or `network`. `postLoginPath` follows `next` only when it passes `isSafeReturnPath` and `isAppPath`; otherwise it takes the landing path of the user, then the fallback. `forgotPasswordHref(path, search, isAppPath)` carries the same `next` into the reset link as `returnTo`.
 
 On the app side, `marketingLoginUrl` builds the `loginUrl` function for the auth gate. It picks the login path by locale, adds the visitor's place as `next` when it is an app path, and never redirects from a login page back to itself:

@@ -1,6 +1,10 @@
 // DOM binding of the static login for plain site scripts (Astro); same import limits as static-login.ts.
 
-import { STATIC_NETWORK_REASON, STATIC_RATE_LIMITED_REASON } from "./static-client.ts";
+import {
+  STATIC_NETWORK_REASON,
+  STATIC_RATE_LIMITED_REASON,
+  type StaticRequestOptions,
+} from "./static-client.ts";
 import {
   forgotPasswordHref,
   type IsAppPath,
@@ -58,6 +62,8 @@ export type StaticLoginFormOptions = {
   readonly isAppPath: IsAppPath;
   readonly fallbackPath: string;
   readonly navigate?: (path: string) => void;
+  /** Sent as X-Locale, picks the language of the code mail. */
+  readonly locale?: string;
 };
 
 function requireElement<T extends Element>(root: ParentNode, selector: string): T {
@@ -86,6 +92,8 @@ function setErrorText(form: HTMLFormElement, text: string): void {
 export function mountStaticLoginForm(root: ParentNode, options: StaticLoginFormOptions): void {
   const { messages, isAppPath, fallbackPath } = options;
   const navigate = options.navigate ?? ((path: string) => window.location.assign(path));
+  const requestOptions: StaticRequestOptions =
+    options.locale === undefined ? {} : { locale: options.locale };
   const credentials = requireElement<HTMLFormElement>(root, 'form[data-login-form="credentials"]');
   const mfa = requireElement<HTMLFormElement>(root, 'form[data-login-form="mfa"]');
   const mfaBack = requireElement<HTMLElement>(mfa, "[data-login-mfa-back]");
@@ -148,7 +156,7 @@ export function mountStaticLoginForm(root: ParentNode, options: StaticLoginFormO
       return;
     }
     setBusy(credentials, true);
-    finish(credentials, "credentials", await loginWithPassword(email, password));
+    finish(credentials, "credentials", await loginWithPassword(email, password, requestOptions));
   });
 
   mfa.addEventListener("submit", async (event) => {
@@ -160,7 +168,7 @@ export function mountStaticLoginForm(root: ParentNode, options: StaticLoginFormO
       return;
     }
     setBusy(mfa, true);
-    finish(mfa, "mfa", await verifyMfaCode(challengeToken, code));
+    finish(mfa, "mfa", await verifyMfaCode(challengeToken, code, requestOptions));
   });
 
   mfaBack.addEventListener("click", () => {

@@ -16,6 +16,7 @@ import {
   postJson,
   STATIC_UNAUTHENTICATED_REASON,
   STATIC_UNKNOWN_REASON,
+  type StaticRequestOptions,
 } from "./static-client.ts";
 
 export { NEXT_QUERY_PARAM };
@@ -69,8 +70,9 @@ async function postAuth(
   path: string,
   payload: Record<string, string>,
   fallbackReason: string,
+  options: StaticRequestOptions,
 ): Promise<StaticAuthResult> {
-  const result = await postJson(path, payload);
+  const result = await postJson(path, payload, options);
   if (result.kind === "success") return interpretBody(result.data, fallbackReason);
   if (result.reason === STATIC_MFA_SETUP_REQUIRED_REASON) return { kind: "mfa-setup-required" };
   // The flow-specific fallback names the failed step better than the core's generic reasons.
@@ -81,15 +83,24 @@ async function postAuth(
   return failure(reason, result.retryAfterSeconds);
 }
 
-export function loginWithPassword(email: string, password: string): Promise<StaticAuthResult> {
-  return postAuth("/api/auth/login", { email, password }, STATIC_LOGIN_FAILED_REASON);
+export function loginWithPassword(
+  email: string,
+  password: string,
+  options: StaticRequestOptions = {},
+): Promise<StaticAuthResult> {
+  return postAuth("/api/auth/login", { email, password }, STATIC_LOGIN_FAILED_REASON, options);
 }
 
-export function verifyMfaCode(challengeToken: string, code: string): Promise<StaticAuthResult> {
+export function verifyMfaCode(
+  challengeToken: string,
+  code: string,
+  options: StaticRequestOptions = {},
+): Promise<StaticAuthResult> {
   return postAuth(
     "/api/auth/mfa/verify",
     { challengeToken, code },
     STATIC_MFA_VERIFY_FAILED_REASON,
+    options,
   );
 }
 
@@ -114,8 +125,15 @@ export async function mfaChallengeFactor(
   return method === "totp" || method === "email" ? method : undefined;
 }
 
-export async function resendMfaEmailCode(challengeToken: string): Promise<StaticMfaResendResult> {
-  const result = await dispatchWrite(AUTH_MFA_EMAIL_CHALLENGE_RESEND_HANDLER, { challengeToken });
+export async function resendMfaEmailCode(
+  challengeToken: string,
+  options: StaticRequestOptions = {},
+): Promise<StaticMfaResendResult> {
+  const result = await dispatchWrite(
+    AUTH_MFA_EMAIL_CHALLENGE_RESEND_HANDLER,
+    { challengeToken },
+    options,
+  );
   if (result.kind === "failure") {
     const reason =
       result.reason === STATIC_UNKNOWN_REASON || result.reason === STATIC_UNAUTHENTICATED_REASON

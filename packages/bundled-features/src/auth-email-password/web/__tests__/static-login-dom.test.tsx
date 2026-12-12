@@ -58,13 +58,14 @@ const MARKUP = `
 
 const navigated: string[] = [];
 
-function mount(): { credentials: HTMLFormElement; mfa: HTMLFormElement } {
+function mount(locale?: string): { credentials: HTMLFormElement; mfa: HTMLFormElement } {
   document.body.innerHTML = MARKUP;
   mountStaticLoginForm(document.body, {
     messages,
     isAppPath: (path) => path.startsWith("/app"),
     fallbackPath: "/app",
     navigate: (path) => navigated.push(path),
+    ...(locale !== undefined && { locale }),
   });
   const credentials = document.querySelector<HTMLFormElement>('[data-login-form="credentials"]');
   const mfa = document.querySelector<HTMLFormElement>('[data-login-form="mfa"]');
@@ -97,6 +98,25 @@ beforeEach(() => {
 });
 
 describe("mountStaticLoginForm", () => {
+  test("the locale option rides on the login request as X-Locale, and is absent without it", async () => {
+    const headers: (HeadersInit | undefined)[] = [];
+    globalThis.fetch = Object.assign(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        headers.push(init?.headers);
+        return json(loginSuccess);
+      },
+      { preconnect: realFetch.preconnect },
+    );
+    const withLocale = mount("es");
+    fillCredentials(withLocale.credentials);
+    await submit(withLocale.credentials);
+    const without = mount();
+    fillCredentials(without.credentials);
+    await submit(without.credentials);
+    expect(headers[0]).toEqual({ "Content-Type": "application/json", "X-Locale": "es" });
+    expect(headers[1]).toEqual({ "Content-Type": "application/json" });
+  });
+
   test("an empty email shows the invalid-credentials message without a request", async () => {
     const fetchState = stubFetch();
     const { credentials } = mount();
