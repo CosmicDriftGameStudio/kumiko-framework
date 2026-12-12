@@ -5,7 +5,7 @@ import type { ChannelContext, ChannelMessage, DeliveryChannel } from "../deliver
 import { liveSessionIds } from "../sessions/index.ts";
 import { decryptStoredPii } from "../shared/index.ts";
 import { pushDeviceTable } from "./executor.ts";
-import type { PushTransport } from "./types.ts";
+import { isPushPermanentError, type PushTransport } from "./types.ts";
 
 export type PushChannelOptions = {
   readonly transport: PushTransport;
@@ -30,12 +30,18 @@ function createResolvedTokenChannel(
     },
 
     async send(address, message) {
-      await transport.send({
-        token: address,
-        title: message.title,
-        body: message.body,
-        data: message.data,
-      });
+      try {
+        await transport.send({
+          token: address,
+          title: message.title,
+          body: message.body,
+          data: message.data,
+        });
+      } catch (err) {
+        // A returned failure ends the job; a throw would have it retried three times for nothing.
+        if (isPushPermanentError(err)) return { status: "failed", error: "send_failed", address };
+        throw err;
+      }
       return { status: "sent", address };
     },
   };

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ChannelContext, ChannelMessage } from "../../delivery/index.ts";
 import { createPushChannel } from "../push-channel.ts";
-import { createInMemoryPushTransport } from "../types.ts";
+import { createInMemoryPushTransport, PushPermanentError } from "../types.ts";
 
 const message: ChannelMessage = {
   notificationType: "probe:notify:ping",
@@ -14,6 +14,31 @@ const message: ChannelMessage = {
 const unusedContext: ChannelContext = Object.create(null);
 
 describe("push channel with resolveToken", () => {
+  test("a permanent failure comes back as failed instead of a throw, a transient one still throws", async () => {
+    const permanent = createPushChannel({
+      transport: {
+        send: async () => {
+          throw new PushPermanentError("DeviceNotRegistered");
+        },
+      },
+      resolveToken: async () => "t",
+    });
+    expect(await permanent.send("t", message, unusedContext)).toEqual({
+      status: "failed",
+      error: "send_failed",
+      address: "t",
+    });
+    const transient = createPushChannel({
+      transport: {
+        send: async () => {
+          throw new Error("other");
+        },
+      },
+      resolveToken: async () => "t",
+    });
+    await expect(transient.send("t", message, unusedContext)).rejects.toThrow("other");
+  });
+
   test("the resolved token is the address and goes to the transport unchanged", async () => {
     const transport = createInMemoryPushTransport();
     const channel = createPushChannel({
