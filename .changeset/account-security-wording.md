@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-framework": patch
 "@cosmicdrift/kumiko-renderer": patch
 "@cosmicdrift/kumiko-types": patch
 "@cosmicdrift/kumiko-locale-de": patch
