@@ -64,6 +64,6 @@ describe("L2 429 body does not identify the caller", () => {
     // The not-contains checks only mean something if both values are part of
     // the raw key: changing either one must land in a fresh bucket.
     expect((await postLogin(CLIENT_IP, "other@example.com")).status).not.toBe(429);
-    expect((await postLogin("2001:db8::8", TARGET_EMAIL)).status).not.toBe(429);
+    expect((await postLogin("2001:db8:0:1::8", TARGET_EMAIL)).status).not.toBe(429);
   });
 });
