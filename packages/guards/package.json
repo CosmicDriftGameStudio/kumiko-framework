@@ -26,6 +26,10 @@
       "types": "./src/guard-migration-dml.ts",
       "default": "./src/guard-migration-dml.ts"
     },
+    "./native-parity": {
+      "types": "./src/native-parity-names.ts",
+      "default": "./src/native-parity-names.ts"
+    },
     "./repo-manifest": {
       "types": "./src/repo-manifest/index.ts",
       "default": "./src/repo-manifest/index.ts"

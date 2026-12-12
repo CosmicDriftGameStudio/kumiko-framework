@@ -1,0 +1,9 @@
+appId: rocks.kumiko.nativeshell
+---
+# Restart the signed-in app on its menu. Needs an earlier sp-01-login run on the same simulator.
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: nav-list
+    timeout: 20000
+- runFlow: sp-dismiss-toast.yaml

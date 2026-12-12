@@ -1,5 +1,5 @@
-import { describe, expect, mock, test } from "bun:test";
-import { createGapBoard, createGapCollector, formatGapLine } from "../gaps.ts";
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { createGapBoard, createGapCollector, formatGapLine, isDevelopmentBuild } from "../gaps.ts";
 
 describe("gap collector", () => {
   test("names are unique and sorted", () => {
@@ -46,5 +46,19 @@ describe("gap board", () => {
     expect(line).toBe(
       'KUMIKO_NATIVE_GAPS {"screen":"monitor-list","missing":["Banner","custom:x"]}',
     );
+  });
+});
+
+describe("isDevelopmentBuild", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "__DEV__");
+  });
+
+  test("is true only while React Native reports a development build", () => {
+    expect(isDevelopmentBuild()).toBe(false);
+    Reflect.set(globalThis, "__DEV__", true);
+    expect(isDevelopmentBuild()).toBe(true);
+    Reflect.set(globalThis, "__DEV__", false);
+    expect(isDevelopmentBuild()).toBe(false);
   });
 });

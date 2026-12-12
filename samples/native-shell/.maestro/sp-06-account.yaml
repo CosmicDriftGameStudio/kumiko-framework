@@ -1,0 +1,12 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: sp-open.yaml
+# The brand look puts the account row last in the menu, and the floating search pill sits over the
+# bottom rows, so the row is centred before the tap.
+- scrollUntilVisible:
+    element: ".*Show-Pony Host.*"
+    centerElement: true
+- tapOn: ".*Show-Pony Host.*"
+- waitForAnimationToEnd
+- runFlow: sp-dismiss-toast.yaml
+- takeScreenshot: account

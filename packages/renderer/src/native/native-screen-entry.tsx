@@ -14,6 +14,7 @@ import {
   useTranslation,
 } from "../index.ts";
 import { AndroidDialogHost } from "./android-dialog.tsx";
+import { DroppedToolbarGaps } from "./dropped-toolbar-gaps.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { NativeProjectionDetail } from "./projection-detail.tsx";
 import { RowsOpenOwnPageContext } from "./row-detail-store.ts";
@@ -63,50 +64,52 @@ export function ScreenEntry({
     : undefined;
   return (
     <GapCollectorProvider collector={board.collectorFor(routeKey(route))}>
-      <ErrorBoundary
-        scope="screen"
-        fallback={({ error, reset }) => (
-          <View style={styles.center} testID="screen-crashed">
-            <Text style={styles.message}>
-              {t("kumiko.native.screenCrashed", { message: error.message })}
-            </Text>
-            <Pressable role="button" style={styles.retry} onPress={reset}>
-              <Text style={styles.retryLabel}>{t("kumiko.native.retry")}</Text>
-            </Pressable>
-          </View>
-        )}
-      >
-        <SheetStackHost>
-          {Platform.OS === "android" ? <AndroidDialogHost /> : null}
-          {screen.type === "projectionDetail" ? (
-            <ScreenGates
-              schema={owner}
-              screen={screen}
-              qn={`${owner.featureName}:screen:${screen.id}`}
-              entityId={route.entityId}
-            >
-              <NativeProjectionDetail
-                key={route.entityId}
+      <DroppedToolbarGaps>
+        <ErrorBoundary
+          scope="screen"
+          fallback={({ error, reset }) => (
+            <View style={styles.center} testID="screen-crashed">
+              <Text style={styles.message}>
+                {t("kumiko.native.screenCrashed", { message: error.message })}
+              </Text>
+              <Pressable role="button" style={styles.retry} onPress={reset}>
+                <Text style={styles.retryLabel}>{t("kumiko.native.retry")}</Text>
+              </Pressable>
+            </View>
+          )}
+        >
+          <SheetStackHost>
+            {Platform.OS === "android" ? <AndroidDialogHost /> : null}
+            {screen.type === "projectionDetail" ? (
+              <ScreenGates
                 schema={owner}
                 screen={screen}
-                entityId={route.entityId}
-                sectionId={sectionId}
-              />
-            </ScreenGates>
-          ) : (
-            <RowsOpenOwnPageContext
-              value={screen.type === "entityList" && hasDetailScreen(features, screen.entity)}
-            >
-              <KumikoScreen
-                schema={owner}
                 qn={`${owner.featureName}:screen:${screen.id}`}
-                {...(route.entityId !== undefined && { entityId: route.entityId })}
-                {...(onRowClick !== undefined && { onRowClick })}
-              />
-            </RowsOpenOwnPageContext>
-          )}
-        </SheetStackHost>
-      </ErrorBoundary>
+                entityId={route.entityId}
+              >
+                <NativeProjectionDetail
+                  key={route.entityId}
+                  schema={owner}
+                  screen={screen}
+                  entityId={route.entityId}
+                  sectionId={sectionId}
+                />
+              </ScreenGates>
+            ) : (
+              <RowsOpenOwnPageContext
+                value={screen.type === "entityList" && hasDetailScreen(features, screen.entity)}
+              >
+                <KumikoScreen
+                  schema={owner}
+                  qn={`${owner.featureName}:screen:${screen.id}`}
+                  {...(route.entityId !== undefined && { entityId: route.entityId })}
+                  {...(onRowClick !== undefined && { onRowClick })}
+                />
+              </RowsOpenOwnPageContext>
+            )}
+          </SheetStackHost>
+        </ErrorBoundary>
+      </DroppedToolbarGaps>
     </GapCollectorProvider>
   );
 }

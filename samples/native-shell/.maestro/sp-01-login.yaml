@@ -1,0 +1,31 @@
+appId: rocks.kumiko.nativeshell
+---
+# The session survives launchApp and clearState (iOS keychain), so a signed-in app is signed out first.
+# Ends signed in again, which the other sp-* flows rely on.
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: nav-list
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: nav-list
+    commands:
+      - runFlow: sp-dismiss-toast.yaml
+      - scrollUntilVisible:
+          element: ".*Show-Pony Host.*"
+          centerElement: true
+      - tapOn: ".*Show-Pony Host.*"
+      - tapOn: "Sign out"
+      - tapOn:
+          text: "Sign out"
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 30000
+- runFlow: sp-dismiss-toast.yaml
+- takeScreenshot: login
+- runFlow: sp-login.yaml

@@ -1,0 +1,7 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: sp-open.yaml
+- tapOn: ".*Overview.*"
+- waitForAnimationToEnd
+- runFlow: sp-dismiss-toast.yaml
+- takeScreenshot: dashboard

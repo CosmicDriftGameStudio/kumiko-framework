@@ -1,0 +1,31 @@
+{
+  "nativeLook": "brand",
+  "color": {
+    "light": {
+      "bg": "#f8f6ff",
+      "surface": "#ffffff",
+      "surfaceMuted": "#ede9fe",
+      "fg": "#1e1033",
+      "fgMuted": "#6b5b8a",
+      "primary": "#7c3aed",
+      "primaryFg": "#ffffff",
+      "tint": "#7c3aed",
+      "tintFg": "#ffffff",
+      "lineStrong": "#c4b5fd",
+      "lineSoft": "#ede9fe"
+    },
+    "dark": {
+      "bg": "#140a24",
+      "surface": "#1f1235",
+      "surfaceMuted": "#261740",
+      "fg": "#f5f0ff",
+      "fgMuted": "#c4b5fd",
+      "primary": "#a78bfa",
+      "primaryFg": "#140a24",
+      "tint": "#a78bfa",
+      "tintFg": "#140a24",
+      "lineStrong": "#5b4785",
+      "lineSoft": "#2d1b4e"
+    }
+  }
+}

@@ -18,6 +18,7 @@ import {
   ExtensionSectionsProvider,
 } from "../app/extension-sections.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
+import { TimelineBodyProvider } from "../app/timeline-body.tsx";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
 import { CurrentUserProvider } from "../current-user.tsx";
@@ -42,7 +43,7 @@ import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.t
 import { NativeDashboardBody } from "./dashboard-body.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { createNativeFileServer, NativeFileServerContext } from "./file-server.ts";
-import { createGapBoard, formatGapLine, type GapBoard } from "./gaps.ts";
+import { createGapBoard, formatGapLine, type GapBoard, isDevelopmentBuild } from "./gaps.ts";
 import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
 import type { NativeAppUser } from "./native-session.ts";
@@ -56,6 +57,7 @@ import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
 import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { revokeServerSession } from "./sign-out.ts";
 import { nativeTextBundles } from "./text-bundles.ts";
+import { NativeTimelineBody } from "./timeline-body.tsx";
 import { NativeToastHost } from "./toast.tsx";
 
 export type { NativeAppUser };
@@ -105,7 +107,7 @@ export type KumikoNativeAppProps = {
   readonly translations?: readonly TranslationsByLocale[];
   /** Shown as the large title of the start page. */
   readonly appName?: string;
-  /** Footer with the placeholders met on the open screen. Default true. */
+  /** Footer with the placeholders met on the open screen, a build-time aid. Default: development builds only. */
   readonly showGaps?: boolean;
   /** Receives the machine-readable `KUMIKO_NATIVE_GAPS {...}` line whenever a screen reports gaps. */
   readonly onGapLine?: (line: string) => void;
@@ -229,7 +231,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
     appTheme,
     customScreens,
     extensionSections = NO_EXTENSION_SECTIONS,
-    showGaps = true,
+    showGaps = isDevelopmentBuild(),
   } = props;
   const board = useMemo(createGapBoard, []);
   const sessionSignal = useMemo(createSessionEndedSignal, []);
@@ -340,54 +342,56 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                       <NativePushRegistration />
                       <LiveEventsProvider value={liveEvents}>
                         <DashboardBodyProvider value={NativeDashboardBody}>
-                          <ExtensionSectionsProvider value={extensionSections}>
-                            <ExtensionSectionFallbackContext value={WebOnlySection}>
-                              <CustomScreensProvider value={customScreenComponents}>
-                                <WebOnlyScreensContext value={webOnlyScreenIds}>
-                                  <CurrentUserProvider user={account.currentUser}>
-                                    <NativeActionNotifier>
-                                      <ListCreateInToolbarProvider value>
-                                        {schema.kind === "loaded" ? (
-                                          <NativeShell
-                                            app={schema.app}
-                                            user={account.user}
-                                            showGaps={showGaps}
-                                            {...(props.appName !== undefined && {
-                                              appName: props.appName,
-                                            })}
-                                            {...(props.accountEntries !== undefined && {
-                                              accountEntries: props.accountEntries,
-                                            })}
-                                            {...(props.links !== undefined && {
-                                              links: props.links,
-                                            })}
-                                            serverUrl={props.serverUrl}
-                                            {...(props.accountActions !== undefined && {
-                                              accountActions: props.accountActions,
-                                            })}
-                                            {...(props.hiddenScreens !== undefined && {
-                                              hiddenScreens: props.hiddenScreens,
-                                            })}
-                                            {...(props.appVersion !== undefined && {
-                                              appVersion: props.appVersion,
-                                            })}
-                                            onSignOut={signOut}
-                                            onPasswordChanged={endAfterPasswordChange}
-                                          />
-                                        ) : (
-                                          <SchemaStatus
-                                            state={schema}
-                                            onRetry={reload}
-                                            onSignOut={signOut}
-                                          />
-                                        )}
-                                      </ListCreateInToolbarProvider>
-                                    </NativeActionNotifier>
-                                  </CurrentUserProvider>
-                                </WebOnlyScreensContext>
-                              </CustomScreensProvider>
-                            </ExtensionSectionFallbackContext>
-                          </ExtensionSectionsProvider>
+                          <TimelineBodyProvider value={NativeTimelineBody}>
+                            <ExtensionSectionsProvider value={extensionSections}>
+                              <ExtensionSectionFallbackContext value={WebOnlySection}>
+                                <CustomScreensProvider value={customScreenComponents}>
+                                  <WebOnlyScreensContext value={webOnlyScreenIds}>
+                                    <CurrentUserProvider user={account.currentUser}>
+                                      <NativeActionNotifier>
+                                        <ListCreateInToolbarProvider value>
+                                          {schema.kind === "loaded" ? (
+                                            <NativeShell
+                                              app={schema.app}
+                                              user={account.user}
+                                              showGaps={showGaps}
+                                              {...(props.appName !== undefined && {
+                                                appName: props.appName,
+                                              })}
+                                              {...(props.accountEntries !== undefined && {
+                                                accountEntries: props.accountEntries,
+                                              })}
+                                              {...(props.links !== undefined && {
+                                                links: props.links,
+                                              })}
+                                              serverUrl={props.serverUrl}
+                                              {...(props.accountActions !== undefined && {
+                                                accountActions: props.accountActions,
+                                              })}
+                                              {...(props.hiddenScreens !== undefined && {
+                                                hiddenScreens: props.hiddenScreens,
+                                              })}
+                                              {...(props.appVersion !== undefined && {
+                                                appVersion: props.appVersion,
+                                              })}
+                                              onSignOut={signOut}
+                                              onPasswordChanged={endAfterPasswordChange}
+                                            />
+                                          ) : (
+                                            <SchemaStatus
+                                              state={schema}
+                                              onRetry={reload}
+                                              onSignOut={signOut}
+                                            />
+                                          )}
+                                        </ListCreateInToolbarProvider>
+                                      </NativeActionNotifier>
+                                    </CurrentUserProvider>
+                                  </WebOnlyScreensContext>
+                                </CustomScreensProvider>
+                              </ExtensionSectionFallbackContext>
+                            </ExtensionSectionsProvider>
+                          </TimelineBodyProvider>
                         </DashboardBodyProvider>
                       </LiveEventsProvider>
                     </DispatcherProvider>

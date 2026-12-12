@@ -76,3 +76,8 @@ export const GAP_LOG_MARKER = "KUMIKO_NATIVE_GAPS";
 export function formatGapLine(screen: string, missing: readonly string[]): string {
   return `${GAP_LOG_MARKER} ${JSON.stringify({ screen, missing })}`;
 }
+
+/** React Native sets the global `__DEV__`; release builds and plain runtimes leave it false or unset. */
+export function isDevelopmentBuild(): boolean {
+  return Reflect.get(globalThis, "__DEV__") === true;
+}

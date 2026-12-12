@@ -106,6 +106,27 @@ describe("check.run — RepoCheck seam", () => {
     }
   });
 
+  test("ignores tag-like placeholders inside double-quoted strings", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
+    try {
+      const rendererSrc = join(dir, "packages/renderer/src");
+      mkdirSync(rendererSrc, { recursive: true });
+      writeFileSync(
+        join(rendererSrc, "table.ts"),
+        'export const missing = ["Input <kind> onFilesPicked", "a \\"<b>\\" c"];\n',
+      );
+      const root = fixtureRoot("kumiko-framework", dir, {
+        kind: "framework",
+        sourceRoots: ["packages/*/src"],
+        testGlobs: ["packages/*/src/**/*.test.ts"],
+      });
+      const outcome = await check.run([root]);
+      expect(outcome.violations).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("flags a lowercase JSX tag whose opening ends the line", async () => {
     const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
     try {

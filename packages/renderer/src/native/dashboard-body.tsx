@@ -49,6 +49,7 @@ const bodyStyles = createThemedStyles((colors) =>
       color: colors.mutedForeground,
       ...fontFamilyStyle(colors.fontFamily),
     },
+    hintMargin: { paddingHorizontal: 32, paddingVertical: 8 },
     bottom: { height: 32 },
   }),
 );
@@ -67,9 +68,10 @@ function CustomPanelView({
   readonly panel: Extract<DashboardPanelDefinition, { kind: "custom" }>;
   readonly screenId: string;
 }): ReactNode {
+  const styles = useThemedStyles(bodyStyles);
   const { Component, hint } = useMountableSlot(panel.component);
   if (Component === undefined) return <ReportGap name={UNDRAWN_PANEL_GAP.custom ?? "custom"} />;
-  return (
+  const slot = (
     <Component
       entityName={screenId}
       entityId={null}
@@ -77,6 +79,8 @@ function CustomPanelView({
       {...(hint !== undefined && { hint })}
     />
   );
+  // A hint is a bare footnote; it takes the page margin the section rows have.
+  return hint === undefined ? slot : <View style={styles.hintMargin}>{slot}</View>;
 }
 
 function PanelView({

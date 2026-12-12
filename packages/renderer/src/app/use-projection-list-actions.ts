@@ -9,6 +9,7 @@ import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import type { useDrawerAction } from "./action-form-body.tsx";
 import type { useAppFeatures } from "./app-features-context.tsx";
 import type { useClientActionRuntime } from "./client-actions.tsx";
+import { useReportDroppedToolbarActions } from "./dropped-toolbar-actions.ts";
 import { useListBulk } from "./list-bulk-actions.ts";
 import { useListEmptyContent } from "./list-empty-content.ts";
 import type { useNav } from "./nav.tsx";
@@ -56,6 +57,7 @@ export function useProjectionListActions(input: ProjectionListActionsInput) {
   } = input;
   const saveTextFile = useTextFileSaver();
   const downloadUrl = useUrlDownloader();
+  useReportDroppedToolbarActions(screen.toolbarActions, { saveTextFile, downloadUrl });
   // Entity targets: see EntityListBody.runNavigate for why the resolution happens
   // in the NavApi impl. Unlike there: NO row["id"]
   // fallback — projectionList rows come from an arbitrary query projection

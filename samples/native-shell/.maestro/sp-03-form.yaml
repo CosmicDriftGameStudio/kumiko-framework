@@ -1,0 +1,9 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: sp-open.yaml
+- scrollUntilVisible:
+    element: ".*New event.*"
+- tapOn: ".*New event.*"
+- waitForAnimationToEnd
+- runFlow: sp-dismiss-toast.yaml
+- takeScreenshot: form

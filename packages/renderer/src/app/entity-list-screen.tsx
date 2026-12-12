@@ -30,6 +30,7 @@ import { toggleSetMember } from "../toggle-set-member.ts";
 import { DrawerHost, useDrawerAction } from "./action-form-body.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
+import { useReportDroppedToolbarActions } from "./dropped-toolbar-actions.ts";
 import { EntityListExpandedRow } from "./entity-list-expanded-row.tsx";
 import { resolveEntityFacetSpecs } from "./entity-list-facet-specs.ts";
 import { FacetCountBridges, FacetValueCountBridges } from "./facet-count-bridge.tsx";
@@ -771,6 +772,7 @@ function EntityListBody({
   const bulk = trashActive ? undefined : declaredBulk;
 
   const saveTextFile = useTextFileSaver();
+  useReportDroppedToolbarActions(screen.toolbarActions, { saveTextFile, downloadUrl });
   // ToolbarActions: Schema → Resolved-Form (analog rowActions), shared with
   // projectionList and relatedList sections via buildProjectionToolbarActions.
   const resolvedToolbarActions = useMemo(

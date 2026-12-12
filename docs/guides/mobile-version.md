@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-12-11
-evidence: "packages/renderer/src/native/kumiko-native-root.tsx, system-controls.ts, control-contract.ts, gaps.ts, kumiko-native-app.tsx; packages/renderer/src/native-ios/index.ts, native-android/index.ts; packages/types/src/screen-custom-config.ts, screen.ts, select-field.ts, screen-entity-list.ts, nav.ts, action-intent.ts, screen-dashboard.ts; packages/cli/src/commands/native-screen-gaps.ts; packages/guards/src/guard-native-parity.ts; samples/native-shell; samples/recipes/list-table-options; samples/recipes/screens-nav"
+evidence: "packages/renderer/src/native/capabilities.ts, packages/renderer/src/native/kumiko-native-root.tsx, system-controls.ts, control-contract.ts, gaps.ts, kumiko-native-app.tsx; packages/renderer/src/native-ios/index.ts, native-android/index.ts; packages/types/src/screen-custom-config.ts, screen.ts, select-field.ts, screen-entity-list.ts, nav.ts, action-intent.ts, screen-dashboard.ts; packages/cli/src/commands/native-screen-gaps.ts; packages/guards/src/guard-native-parity.ts; samples/native-shell; samples/recipes/list-table-options; samples/recipes/screens-nav"
 ---
 
 # Kumiko mobile version
@@ -11,6 +11,8 @@ A Kumiko app gets a native iPhone, iPad and Android app from the schema it alrea
 ## What the shell draws
 
 The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. These are the schema pieces it covers without app code: lists, forms, settings, dashboards, action forms, row actions, file and image fields, audio recording (a file field that accepts `m4a`, `audio/mp4` or `audio/*`) and push registration.
+
+The full list of what works natively and what is web only, by what you write in the schema, is `NATIVE_CAPABILITIES` in `packages/renderer/src/native/capabilities.ts`. A test requires a row for every screen type, every field type and every gap the app reports; add other schema options by hand.
 
 Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)). Hand-built screens (`type: "custom"`) have no native counterpart unless you register one.
 
@@ -116,7 +118,7 @@ Credentials are Maestro variables, never part of a flow file. Always pass `--deb
 
 ### Checking gaps
 
-The footer of an open screen lists its placeholders, and the shell writes a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` per screen through `onGapLine`. A custom screen without a native component shows up as `custom:<id>`. Collect these lines during a walk through your app to see what is left.
+In a development build (`__DEV__`) the footer of an open screen lists its placeholders (`showGaps` overrides this; release builds hide it), and the shell writes a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` per screen through `onGapLine`. A custom screen without a native component shows up as `custom:<id>`. Collect these lines during a walk through your app to see what is left.
 
 For the framework itself, `.kumiko-native-parity-baseline.json` lists the web primitives that have no native binding. The list may only get shorter (`guard-native-parity`).
 
@@ -124,7 +126,7 @@ For the framework itself, `.kumiko-native-parity-baseline.json` lists the web pr
 
 The open points are listed in section 7 of `docs/plans/native-app-aus-dem-schema.md`. The ones that matter when you plan an app:
 
-- Hand-built screens need your own native component or show the "open in the browser" page; many such pages are a risk in Apple's app review, and the browser asks for a second sign-in.
+- Hand-built screens need your own native component or show the "Open on the web" page; many such pages are a risk in Apple's app review, and the browser asks for a second sign-in.
 - Bulk actions that ask for a typed word are not offered in the iOS multi-select yet.
 - Photo capture, opening and sharing files are verified in unit tests only; audio level on a real device is not measured yet.
 - Slide Over and Split View on the iPad are not measured.

@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { check, contractNames, nativeNames } from "../guard-native-parity";
+import { check } from "../guard-native-parity";
+import { contractNames, nativeGapNames, nativeNames } from "../native-parity-names";
 import { fixtureRoot } from "./parent-workspace-fixture";
 
 const CONTRACT = `export type CorePrimitives = {
@@ -111,5 +112,33 @@ describe("check.run", () => {
       baseline: { Text: 1, Chart: 1, Ghost: 1 },
     });
     expect(outcome.violations.map((v) => v.file)).toEqual(["Ghost"]);
+  });
+});
+
+const DOLLAR = "$";
+
+describe("nativeGapNames", () => {
+  test("reads the partial gaps a native source reports, sorted and without duplicates", () => {
+    const source = [
+      '{icon === undefined ? null : <ReportGap name="Banner icon" />}',
+      `<ReportGap name={\`Input ${DOLLAR}{props.kind} onFilesPicked\`} />`,
+      `<ReportGap key={kind} name={\`ProjectionDetail ${DOLLAR}{kind}\`} />`,
+      'useReportGap("RowAction typeToConfirm");',
+      'useReportGap("RowAction typeToConfirm");',
+      'gaps.push("DataTable facet search");',
+      "<ReportGap key={name} name={name} />",
+      '<Icon name="not-a-gap" />',
+    ].join("\n");
+    expect(nativeGapNames(source)).toEqual([
+      "Banner icon",
+      "DataTable facet search",
+      "Input <kind> onFilesPicked",
+      "ProjectionDetail <kind>",
+      "RowAction typeToConfirm",
+    ]);
+  });
+
+  test("a source without reports yields nothing", () => {
+    expect(nativeGapNames("export const x = 1;")).toEqual([]);
   });
 });

@@ -5,6 +5,7 @@ import {
   createElement,
   isValidElement,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useSyncExternalStore,
@@ -201,4 +202,10 @@ function HiddenSectionGap({ reportEmpty }: Pick<ExtensionSectionProps, "reportEm
     reportEmpty?.(true);
   }, [reportEmpty]);
   return null;
+}
+
+/** For reports made from a callback, where a hook or a ReportGap element cannot be used. */
+export function useGapReporter(): (name: string) => void {
+  const collector = useContext(GapCollectorContext);
+  return useCallback((name) => collector?.report(name), [collector]);
 }
