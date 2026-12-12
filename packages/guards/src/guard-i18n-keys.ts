@@ -14,7 +14,7 @@ import * as path from "node:path";
 import { Glob } from "bun";
 import {
   type Identifier,
-  type Node,
+  Node,
   type ObjectLiteralExpression,
   Project,
   type SourceFile,
@@ -343,7 +343,9 @@ function moduleFileCandidates(fromFile: string, specifier: string): string[] {
 const MAX_REEXPORT_DEPTH = 4;
 
 /** Resolves `keys: <identifier>` without a TypeScript program: only the files an identifier
- *  actually points to are parsed, each on its own. Relative imports and re-exports only. */
+ *  actually points to are parsed, each on its own. Follows relative imports (named and default),
+ *  local and re-exports (`export { a as b }`, `export * from`, `export default x`) to a depth of
+ *  MAX_REEXPORT_DEPTH. Package-name imports and namespace imports are not followed. */
 function createSyntacticResolver(project: Project): VariableDeclarationResolver {
   const loadModule = (fromFile: string, specifier: string): SourceFile | undefined => {
     if (!specifier.startsWith(".")) return undefined;
@@ -360,43 +362,67 @@ function createSyntacticResolver(project: Project): VariableDeclarationResolver 
 
   const findExported = (sf: SourceFile, exportedName: string, depth: number): Node | undefined => {
     if (depth > MAX_REEXPORT_DEPTH) return undefined;
+    if (exportedName === "default") {
+      const expression = sf.getExportAssignment((a) => !a.isExportEquals())?.getExpression();
+      if (expression?.isKind(SyntaxKind.Identifier)) {
+        return resolveName(sf, expression.getText(), depth + 1, undefined);
+      }
+    }
     const local = sf.getVariableDeclaration(exportedName);
     if (local?.isExported()) return local;
     for (const exportDecl of sf.getExportDeclarations()) {
       const specifier = exportDecl.getModuleSpecifierValue();
-      if (!specifier) continue;
-      const target = loadModule(sf.getFilePath(), specifier);
+      const target = specifier ? loadModule(sf.getFilePath(), specifier) : sf;
       if (!target) continue;
       if (exportDecl.isNamespaceExport()) {
-        const found = findExported(target, exportedName, depth + 1);
+        const found = specifier ? findExported(target, exportedName, depth + 1) : undefined;
         if (found) return found;
         continue;
       }
       for (const named of exportDecl.getNamedExports()) {
         const exposedAs = named.getAliasNode()?.getText() ?? named.getName();
         if (exposedAs !== exportedName) continue;
-        const found = findExported(target, named.getName(), depth + 1);
+        const found = specifier
+          ? findExported(target, named.getName(), depth + 1)
+          : resolveName(sf, named.getName(), depth + 1, undefined);
         if (found) return found;
       }
     }
     return undefined;
   };
 
-  return (identifier) => {
-    const name = identifier.getText();
-    const sf = identifier.getSourceFile();
+  // `from` is the use site: its enclosing blocks are searched before the file level and imports.
+  const resolveName = (
+    sf: SourceFile,
+    name: string,
+    depth: number,
+    from: Node | undefined,
+  ): Node | undefined => {
+    if (depth > MAX_REEXPORT_DEPTH) return undefined;
+    for (let scope = from?.getParent(); scope; scope = scope.getParent()) {
+      if (!Node.isStatemented(scope)) continue;
+      const declared = scope.getVariableDeclaration(name);
+      if (declared) return declared;
+    }
     const local = sf.getVariableDeclaration(name);
     if (local) return local;
     for (const importDecl of sf.getImportDeclarations()) {
-      for (const named of importDecl.getNamedImports()) {
-        const localName = named.getAliasNode()?.getText() ?? named.getName();
-        if (localName !== name) continue;
-        const target = loadModule(sf.getFilePath(), importDecl.getModuleSpecifierValue());
-        return target ? findExported(target, named.getName(), 0) : undefined;
-      }
+      const importedAs =
+        importDecl.getDefaultImport()?.getText() === name
+          ? "default"
+          : importDecl
+              .getNamedImports()
+              .find((named) => (named.getAliasNode()?.getText() ?? named.getName()) === name)
+              ?.getName();
+      if (!importedAs) continue;
+      const target = loadModule(sf.getFilePath(), importDecl.getModuleSpecifierValue());
+      return target ? findExported(target, importedAs, depth + 1) : undefined;
     }
     return undefined;
   };
+
+  return (identifier) =>
+    resolveName(identifier.getSourceFile(), identifier.getText(), 0, identifier);
 }
 
 // Cheap pre-filter: only these files can define keys; everything else is never parsed.

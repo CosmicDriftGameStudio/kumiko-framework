@@ -191,4 +191,57 @@ export const billingFeature = defineFeature("billing", (r) => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  describe("syntactic resolution of `keys` identifiers", () => {
+    const keysOf = (files: Record<string, string>): string[] => {
+      const root = mkdtempSync(join(tmpdir(), "i18n-resolve-"));
+      try {
+        const dist = join(root, "node_modules/@cosmicdrift/kumiko-x/dist/f");
+        mkdirSync(dist, { recursive: true });
+        for (const [name, code] of Object.entries(files)) writeFileSync(join(dist, name), code);
+        return [...collectInstalledFrameworkKeys(root)].sort();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const feature = (importLine: string, name: string) =>
+      `${importLine}
+export const f = defineFeature("f", (r) => { r.translations({ keys: ${name} }); });`;
+    const def = `{ "f.k": { en: "x" } }`;
+
+    test("constant declared inside the feature callback", () => {
+      const keys = keysOf({
+        "feature.js": `export const f = defineFeature("f", (r) => {
+  const LOCAL = ${def};
+  r.translations({ keys: LOCAL });
+});`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("export with an alias and no module path", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./c.js";`, "K"),
+        "c.js": `const J = ${def};\nexport { J as K };`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("imported name that is exported again", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./c.js";`, "K"),
+        "c.js": `import { K } from "./d.js";\nexport { K };`,
+        "d.js": `export const K = ${def};`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("default export imported as default", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import K from "./k.js";`, "K"),
+        "k.js": `const K = ${def};\nexport default K;`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+  });
 });
