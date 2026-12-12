@@ -260,10 +260,12 @@ export function terminationPagePath(
     : `${path}?${TERMINATION_TYPE_QUERY_PARAM}=${options.declarationType}`;
 }
 
-// Switching the radio needs no JavaScript: the kind, the earliest-date sentence and the reason
-// are hidden while "withdrawal" is checked, and the server drops them for a withdrawal anyway.
-const WITHDRAWAL_HIDES_TERMINATION_FIELDS_CSS =
-  'form:has(input[name="declarationType"][value="withdrawal"]:checked) .termination-only{display:none}';
+// Switching the radio needs no JavaScript: the heading, lead, kind, earliest-date sentence and reason
+// follow the checked declaration type, and the server drops the termination-only fields for a withdrawal anyway.
+// The selector sits on body because the heading is outside the form.
+const WITHDRAWAL_CHECKED_SELECTOR =
+  'body:has(input[name="declarationType"][value="withdrawal"]:checked)';
+const DECLARATION_TYPE_SWITCH_CSS = `${WITHDRAWAL_CHECKED_SELECTOR} .termination-only{display:none}body:not(:has(input[name="declarationType"][value="withdrawal"]:checked)) .withdrawal-only{display:none}`;
 
 function formPage(
   ctx: PageContext,
@@ -274,12 +276,12 @@ function formPage(
   const { locale, path } = ctx;
   const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
-  const isWithdrawal = values.declarationType === "withdrawal";
-  const title = isWithdrawal ? page.withdrawalTitle : page.title;
-  const lead = isWithdrawal ? page.withdrawalLead : page.lead;
-  const body = `<style>${WITHDRAWAL_HIDES_TERMINATION_FIELDS_CSS}</style>
-<h1>${escapeHtml(title)}</h1>
-<p>${escapeHtml(lead)}</p>
+  const title = values.declarationType === "withdrawal" ? page.withdrawalTitle : page.title;
+  const body = `<style>${DECLARATION_TYPE_SWITCH_CSS}</style>
+<div class="termination-only"><h1>${escapeHtml(page.title)}</h1>
+<p>${escapeHtml(page.lead)}</p></div>
+<div class="withdrawal-only"><h1>${escapeHtml(page.withdrawalTitle)}</h1>
+<p>${escapeHtml(page.withdrawalLead)}</p></div>
 ${errorsHtml(messages, page)}
 <form method="post" action="${escapeHtmlAttr(path)}" data-kumiko-form="contract-termination">
 <input type="hidden" name="step" value="review">

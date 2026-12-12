@@ -62,7 +62,8 @@ describe("termination page preselection", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(checkedRadio(html, "declarationType")).toBe(checked);
-    expect(html).toContain(`<h1>${title}</h1>`);
+    expect(html).toContain(`<div class="${checked}-only"><h1>${title}</h1>`);
+    expect(html).toContain(`<title>${title}`);
   });
 
   test("terminationPagePath builds the preselecting link and falls back to the default path", () => {
@@ -89,7 +90,47 @@ describe("termination page preselection", () => {
       nextClientIp(),
     );
     expect(res.status).toBe(400);
-    expect(await res.text()).toContain("<h1>Vertrag widerrufen</h1>");
+    const html = await res.text();
+    expect(html).toContain('<div class="withdrawal-only"><h1>Vertrag widerrufen</h1>');
+    expect(checkedRadio(html, "declarationType")).toBe("withdrawal");
+  });
+
+  test("the declaration type radio switches heading and lead through the same CSS selector", async () => {
+    const res = await stack.app.request("/legal/kuendigen?type=withdrawal", {}, nextClientIp());
+    const html = await res.text();
+    const withdrawalChecked = 'body:has(input[name="declarationType"][value="withdrawal"]:checked)';
+    expect(html).toContain(`${withdrawalChecked} .termination-only{display:none}`);
+    expect(html).toContain(
+      'body:not(:has(input[name="declarationType"][value="withdrawal"]:checked)) .withdrawal-only{display:none}',
+    );
+    expect(html).toContain(
+      '<div class="termination-only"><h1>Vertrag kündigen oder widerrufen</h1>',
+    );
+    expect(html).toContain('<div class="withdrawal-only"><h1>Vertrag widerrufen</h1>');
+  });
+
+  test("a rejected termination declaration keeps the termination heading as the visible variant", async () => {
+    const res = await stack.app.request(
+      "/legal/kuendigen",
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          declarationType: "termination",
+          terminationKind: "ordinary",
+          name: "",
+          email: "page@example.com",
+          step: "edit",
+        }).toString(),
+      },
+      nextClientIp(),
+    );
+    const html = await res.text();
+    expect(checkedRadio(html, "declarationType")).toBe("termination");
+    expect(html).toContain(
+      '<div class="termination-only"><h1>Vertrag kündigen oder widerrufen</h1>',
+    );
+    expect(html).toContain("<title>Vertrag kündigen oder widerrufen");
   });
 
   describe("a withdrawal carries no termination kind", () => {
@@ -118,7 +159,7 @@ describe("termination page preselection", () => {
       const res = await stack.app.request("/legal/kuendigen?type=withdrawal", {}, nextClientIp());
       const html = await res.text();
       expect(html).toContain(
-        'form:has(input[name="declarationType"][value="withdrawal"]:checked) .termination-only{display:none}',
+        'body:has(input[name="declarationType"][value="withdrawal"]:checked) .termination-only{display:none}',
       );
       expect(html).toContain('data-kumiko-field-group="terminationKind" class="termination-only"');
       expect(html).toContain('data-kumiko-field-group="reason" class="termination-only"');
