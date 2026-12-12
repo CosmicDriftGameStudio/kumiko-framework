@@ -12,7 +12,7 @@ import {
 } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { pageHelpButtonOf } from "./page-help-button.tsx";
-import { useListHeaderSlotRegistered } from "./render-list-header-slot.tsx";
+import { ListHeaderSlotMount, useListHeaderSlotRegistered } from "./render-list-header-slot.tsx";
 import { renderReferenceLookupBridges } from "./render-list-reference-bridge.tsx";
 import { rowMutedFromField, rowToneFromField } from "./render-list-row-tone.ts";
 import {
@@ -189,7 +189,6 @@ export function RenderList(props: RenderListProps): ReactNode {
     pageHeaderCompact,
     effectiveCreateLabel,
     split,
-    headerSlotRegistered,
   };
   const createButton = renderCreateButton(toolbarModel);
   const promotedMenuItems = buildPromotedMenuItems({
@@ -244,6 +243,7 @@ export function RenderList(props: RenderListProps): ReactNode {
         columns={enrichedVm.columns}
         rows={enrichedVm.rows}
         toolbarTitle={toolbarTitle}
+        headerSlot={headerSlotRegistered ? <ListHeaderSlotMount screen={screen} /> : undefined}
         {...tableChromeProps({
           onRowClick,
           composedEmptyState,

@@ -7,7 +7,6 @@ import {
   type ListEmptyStateContent,
   type NamedFilterEmptyContent,
 } from "./list-empty-state.tsx";
-import { ListHeaderSlotMount } from "./render-list-header-slot.tsx";
 import { ToolbarActionView } from "./render-list-toolbar-action.tsx";
 import { type ToolbarActionSplit, withPlusIconFallback } from "./render-list-toolbar-model.ts";
 
@@ -23,7 +22,6 @@ export type ListToolbarModel = {
   readonly pageHeaderCompact: boolean;
   readonly effectiveCreateLabel: string;
   readonly split: ToolbarActionSplit;
-  readonly headerSlotRegistered: boolean;
 };
 
 export function createIconOf(screen: Pick<EntityListScreenDefinition, "createIcon">): IconKey {
@@ -81,16 +79,12 @@ export function renderHeaderActions(model: ListToolbarModel, createButton: React
 }
 
 export function renderToolbarEnd(model: ListToolbarModel, createButton: ReactNode): ReactNode {
-  const { screen, Button, Dialog, Banner, onCreate, createInPageHeader, split } = model;
+  const { Button, Dialog, Banner, onCreate, createInPageHeader, split } = model;
   const { toolbarActionsInToolbar, hasToolbarActionsInToolbar, toolbarIconOnly, actionsInToolbar } =
     split;
-  const hasHeaderSlot = model.headerSlotRegistered;
   const createButtonFirst = actionsInToolbar && !createInPageHeader;
-  return hasHeaderSlot ||
-    hasToolbarActionsInToolbar ||
-    (onCreate !== undefined && !createInPageHeader) ? (
+  return hasToolbarActionsInToolbar || (onCreate !== undefined && !createInPageHeader) ? (
     <>
-      {hasHeaderSlot && <ListHeaderSlotMount screen={screen} />}
       {createButtonFirst && createButton}
       {hasToolbarActionsInToolbar &&
         toolbarActionsInToolbar.map((a) => (

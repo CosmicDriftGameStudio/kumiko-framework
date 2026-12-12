@@ -70,6 +70,7 @@ const tableStyles = createThemedStyles((colors) => {
     // The slices carry the side margins and the card colour, so the large title above them stays on the page.
     sliced: { marginBottom: 32 },
     belowFab: { marginBottom: FAB_CLEARANCE },
+    headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",
@@ -342,6 +343,7 @@ function sharedListPropsOf(args: {
     readonly inset: object;
     readonly sliced: object;
     readonly belowFab: object;
+    readonly headerSlot: object;
   };
   readonly collapsingTitle: CollapsingTitle;
   readonly toolbar: ReactNode;
@@ -364,6 +366,9 @@ function sharedListPropsOf(args: {
     ListHeaderComponent: (
       <>
         {collapsingTitle.largeTitle}
+        {props.headerSlot === undefined ? null : (
+          <View style={styles.headerSlot}>{props.headerSlot}</View>
+        )}
         {pageChips}
         {toolbar}
       </>
@@ -629,16 +634,18 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
 }
 
 function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): ReactNode {
-  const { toolbarTitle, toolbarStart, toolbarEnd } = props;
+  const { toolbarTitle, toolbarStart, toolbarEnd, headerSlot } = props;
   const controls = hasListControls(props, []);
   const hasToolbar =
-    controls || [toolbarTitle, toolbarStart, toolbarEnd].some((node) => isRenderedNode(node));
+    controls ||
+    [toolbarTitle, toolbarStart, toolbarEnd, headerSlot].some((node) => isRenderedNode(node));
   const toolbar = hasToolbar ? (
     <ListToolbar
       title={toolbarTitle}
       start={toolbarStart}
       end={
         <>
+          {headerSlot}
           {toolbarEnd}
           <ListControlButtons props={props} menuActions={[]} />
         </>
