@@ -63,6 +63,7 @@ function renderTextInput(
       {...affixProps}
       {...(icon !== undefined && { icon })}
       {...(field.autoComplete !== undefined && { autoComplete: field.autoComplete })}
+      {...(field.type === "text" && field.format === "url" && { format: "url" as const })}
     />
   );
 }

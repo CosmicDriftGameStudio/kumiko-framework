@@ -362,6 +362,8 @@ export type InputProps =
       /** Browser autofill / native keyboard hint. Web applies this to
        *  `<input autocomplete=...>`; native applies it to `textContentType`. */
       readonly autoComplete?: string;
+      /** "url": address keyboard, no auto-capitalisation or auto-correction. */
+      readonly format?: "url";
       /** Sets `data-testid` on the actual `<input>` so app tests can address the
        *  element directly (getByTestId + readOnly/disabled assertions). */
       readonly testId?: string;

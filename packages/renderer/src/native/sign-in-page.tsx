@@ -99,6 +99,7 @@ export function SignInPage({
   accountActions = NO_ACCOUNT_ACTIONS,
   links,
   onBack,
+  startOnSignUp = false,
   onSignedIn,
 }: {
   readonly serverUrl: string;
@@ -115,6 +116,8 @@ export function SignInPage({
   readonly links?: readonly AppLink[];
   /** Set when the app shows a page of its own without a session: an arrow at the top leads back to it. */
   readonly onBack?: () => void;
+  /** Opens on the sign-up page; ignored unless `accountActions.signUp` is on. */
+  readonly startOnSignUp?: boolean;
   readonly onSignedIn: (session: NativeSession) => void;
 }): ReactNode {
   const t = useTranslation();
@@ -125,7 +128,11 @@ export function SignInPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [locked, setLocked] = useState(false);
-  const [step, setStep] = useState<Step>(PASSWORD_STEP);
+  const [step, setStep] = useState<Step>(
+    startOnSignUp && accountActions.signUp === true
+      ? { kind: "email-request", flow: "sign-up" }
+      : PASSWORD_STEP,
+  );
 
   // A ref, because the keyboard's return key can fire twice before `busy` re-renders.
   const submitting = useRef(false);

@@ -47,6 +47,33 @@ test("without a session the app's own page shows, and the sign-in leads back to 
   screen.getByTestId("welcome");
 });
 
+function SignUpWelcome({ openSignUp }: { readonly openSignUp: () => void }): ReactNode {
+  return (
+    <Pressable testID="start-free" onPress={openSignUp}>
+      <Text>Start free</Text>
+    </Pressable>
+  );
+}
+
+test("openSignUp leads straight to the sign-up page", () => {
+  render(
+    <KumikoNativeRoot
+      serverUrl={SERVER}
+      signedOutHome={SignUpWelcome}
+      accountActions={{ signUp: true }}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("start-free"));
+  expect(screen.queryByTestId("login-email")).toBeNull();
+  expect(screen.getByTestId("email-request-intro").textContent).toContain("activation link");
+});
+
+test("openSignUp opens the sign-in when the app has no sign-up", () => {
+  render(<KumikoNativeRoot serverUrl={SERVER} signedOutHome={SignUpWelcome} />);
+  fireEvent.click(screen.getByTestId("start-free"));
+  screen.getByTestId("login-email");
+});
+
 test("without a page of its own the app starts on the sign-in, which leads nowhere back", () => {
   render(<KumikoNativeRoot serverUrl={SERVER} />);
   screen.getByTestId("login-email");
