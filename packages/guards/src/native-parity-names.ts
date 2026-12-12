@@ -41,5 +41,5 @@ export function nativeGapNames(source: string): string[] {
     if (text === undefined || text === "") continue;
     names.add(quote === "`" ? text.replace(TEMPLATE_HOLE, "<$1>") : text);
   }
-  return [...names].sort();
+  return [...names].sort((a, b) => a.localeCompare(b, "en"));
 }
