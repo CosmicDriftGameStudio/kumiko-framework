@@ -39,6 +39,18 @@ export function buildBehindFilterCluster(m: DataTableModel): ReactNode {
   });
 }
 
+/** The list header slot leads the end cluster; native draws it as its own block instead. */
+function toolbarEndOf(m: DataTableModel): ReactNode {
+  return m.headerSlot === undefined ? (
+    m.toolbarEnd
+  ) : (
+    <>
+      {m.headerSlot}
+      {m.toolbarEnd}
+    </>
+  );
+}
+
 export function buildModelFacetCluster(m: DataTableModel): ReactNode {
   return buildFacetCluster({
     filterFacets: m.filterFacets?.filter((facet) => !isBehindFilter(m, facet)),
@@ -63,7 +75,7 @@ export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): b
     facetCluster !== undefined ||
     hasBehindFilterFacets(m) ||
     hasVisibleSortOptions(m) ||
-    toolbarEndHasContent(m.view, m.exportList, m.toolbarEnd)
+    toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m))
   );
 }
 
@@ -136,7 +148,7 @@ export function toolbarMergesDescription(m: DataTableModel, facetCluster: ReactN
     m.toolbarDescription !== undefined &&
     m.toolbarStart === undefined &&
     facetCluster === undefined &&
-    toolbarEndHasContent(m.view, m.exportList, m.toolbarEnd)
+    toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m))
   );
 }
 
@@ -213,7 +225,7 @@ export function renderToolbar(m: DataTableModel, facetCluster: ReactNode): React
         view={m.view}
         columnLabels={new Map(m.schemaColumns.map((col) => [col.field, col.label]))}
         exportList={m.exportList}
-        toolbarEnd={m.toolbarEnd}
+        toolbarEnd={toolbarEndOf(m)}
       />
     </div>
   );

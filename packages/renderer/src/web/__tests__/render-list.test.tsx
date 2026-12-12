@@ -162,7 +162,7 @@ const ListHeader = (props: ExtensionSectionProps) => (
 
 const seenToolbarEnds: ReactNode[] = [];
 const CapturingTable = (props: DataTableProps): ReactNode => {
-  seenToolbarEnds.push(props.toolbarEnd);
+  seenToolbarEnds.push(props.headerSlot);
   return null;
 };
 
@@ -190,6 +190,7 @@ describe("RenderList — slots.header", () => {
     // screen title.
     const toolbar = screen.getByTestId("render-list-table-toolbar");
     expect(toolbar.contains(header)).toBe(true);
+    expect(screen.getAllByTestId("list-header-slot")).toHaveLength(1);
   });
 
   test("without slots.header, nothing is rendered (no crash)", () => {
@@ -207,7 +208,7 @@ describe("RenderList — slots.header", () => {
     expect(screen.queryByTestId("list-header-slot")).toBeNull();
   });
 
-  test("an unregistered header slot opens no toolbar end and still warns", () => {
+  test("an unregistered header slot passes no headerSlot and still warns", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     seenToolbarEnds.length = 0;
     render(
