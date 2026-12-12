@@ -117,6 +117,8 @@ const FORBIDDEN_SYMBOLS = [
 // `<string>` in a type-annotation context (the regex only matches right
 // after whitespace/newline/>, not after an identifier character).
 const FORBIDDEN_JSX_TAG = /(^|\s|>|\()<([a-z][a-zA-Z0-9-]*)(?=[\s/>]|$)/g;
+// JSX never sits inside a double-quoted string, but placeholders like "Input <kind>" do.
+const DOUBLE_QUOTED_STRING = /"(?:[^"\\]|\\.)*"/g;
 
 // A Tailwind arbitrary variant such as `[&>*]:pb-0` reaches into the DOM a web primitive renders;
 // the shared layer expresses the same look as a typed primitive prop.
@@ -214,7 +216,7 @@ function lineRuleNames(line: string): string[] {
   for (const pattern of FORBIDDEN_SYMBOLS) {
     if (pattern.test(line)) rules.push("forbidden-symbol");
   }
-  for (const jsxMatch of line.matchAll(FORBIDDEN_JSX_TAG)) {
+  for (const jsxMatch of line.replace(DOUBLE_QUOTED_STRING, '""').matchAll(FORBIDDEN_JSX_TAG)) {
     rules.push(`forbidden-jsx-tag (<${jsxMatch[2]}>)`);
   }
   if (HERMES_MISSING_ARRAY_METHODS.test(line)) {
