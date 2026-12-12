@@ -424,7 +424,7 @@
         "recipes-realtime-sse"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Entity writes that fan out over SSE - Client subscription shape for live lists - Presence: createPresenceFeature({ entities: [\"message\"] }) answers who else has a message open; the heartbeat is a write, the others get an SSE frame addressed to their user id (no names inside)"
+      "readmeSummary": "Entity writes that fan out over SSE - Client subscription shape for live lists - Menu counters as one request: many small live queries side by side (useQuery(..., { batch: true })) travel as one POST /api/query-batch; each is authorised on its own and a failing one leaves the others alone. The SSE signal stays the single live connection, a change refetches the batch - Presence: createPresenceFeature({ entities: [\"message\"] }) answers who else has a message open; the heartbeat is a write, the others get an SSE frame addressed to their user id (no names inside)"
     },
     "renderer-foundation": {
       "samples": [

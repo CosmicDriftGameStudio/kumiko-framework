@@ -10,6 +10,7 @@ Every call is a POST with a JSON body. The `type` field names the handler, `payl
 | Endpoint |  |
 | --- | --- |
 | `POST /api/query` | Reads data. Never changes anything. |
+| `POST /api/query-batch` | Runs several reads in one request. Each is checked on its own and a failing one does not affect the others. |
 | `POST /api/write` | Changes data: create, update, delete or a specific action. |
 | `POST /api/batch` | Runs several write calls in one transaction. |
 
