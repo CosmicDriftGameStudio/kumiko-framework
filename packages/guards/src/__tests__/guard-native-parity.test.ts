@@ -122,6 +122,7 @@ describe("nativeGapNames", () => {
     const source = [
       '{icon === undefined ? null : <ReportGap name="Banner icon" />}',
       `<ReportGap name={\`Input ${DOLLAR}{props.kind} onFilesPicked\`} />`,
+      `<ReportGap key={kind} name={\`ProjectionDetail ${DOLLAR}{kind}\`} />`,
       'useReportGap("RowAction typeToConfirm");',
       'useReportGap("RowAction typeToConfirm");',
       'gaps.push("DataTable facet search");',
@@ -132,6 +133,7 @@ describe("nativeGapNames", () => {
       "Banner icon",
       "DataTable facet search",
       "Input <kind> onFilesPicked",
+      "ProjectionDetail <kind>",
       "RowAction typeToConfirm",
     ]);
   });

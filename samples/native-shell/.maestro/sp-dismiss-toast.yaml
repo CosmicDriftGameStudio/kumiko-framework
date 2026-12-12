@@ -1,7 +1,7 @@
 appId: rocks.kumiko.nativeshell
 ---
 # The dev build's LogBox toast sits over the bottom of every screen; its X is at the right edge.
-# Release builds have no toast, so the tap is optional. The text is not exposed to the view hierarchy.
+# Release builds have no toast; there the tap lands on the app, so check the shot or use a release build. The text is not exposed to the view hierarchy.
 - tapOn:
     point: 92%,93%
     optional: true

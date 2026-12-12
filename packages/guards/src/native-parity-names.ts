@@ -26,7 +26,7 @@ export function nativeNames(source: string): Set<string> {
 }
 
 const GAP_REPORT_CALL =
-  /(?:<ReportGap\s+name=\{?|\buseReportGap\(|\bgaps\.push\()\s*(["'`])((?:(?!\1)[^\\])*)\1/g;
+  /(?:<ReportGap\b[^>]*?\bname=\{?|\buseReportGap\(|\bgaps\.push\()\s*(["'`])((?:(?!\1)[^\\])*)\1/g;
 const TEMPLATE_HOLE = /\$\{[^}]*?(\w+)\}/g;
 
 /**
