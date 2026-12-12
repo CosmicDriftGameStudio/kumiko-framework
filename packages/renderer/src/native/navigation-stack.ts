@@ -90,6 +90,10 @@ export function detailStackOfNarrow(
 
 /** The wide detail stack with the start page below it, so back walks the history and ends on the start page. */
 export function narrowStackOfDetail(detail: readonly StackRoute[]): readonly StackRoute[] {
+  const first = detail[0];
+  if (first !== undefined && isScreenRoute(first) && first.params.screenId === HOME_SCREEN_ID) {
+    return detail;
+  }
   return [{ key: HOME_ROUTE_KEY, name: "screen", params: { screenId: HOME_SCREEN_ID } }, ...detail];
 }
 

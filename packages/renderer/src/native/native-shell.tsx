@@ -306,9 +306,7 @@ export function NativeShell({
                       : selection.route.screenId
                   }
                   onSelect={select}
-                  renderDetail={(route, stack) =>
-                    navigationOf(route, stack ?? detailStackOf(selection))
-                  }
+                  renderDetail={(route) => navigationOf(route, detailStackOf(selection))}
                 />
               ) : (
                 navigationOf({ screenId: HOME_SCREEN_ID }, narrowStack)

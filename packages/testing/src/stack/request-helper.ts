@@ -52,7 +52,7 @@ export type RequestHelper = {
   ) => Promise<Response>;
   query: (type: string, payload: unknown, user: SessionUser) => Promise<Response>;
   command: (type: string, payload: unknown, user: SessionUser) => Promise<Response>;
-  /** POST /api/query-batch — raw Response; the body is `{ results: [{ data } | { error }, …] }`. */
+  /** POST /api/query-batch — raw Response; the body is `{ results: [{ data } | { error, httpStatus }, …] }`. */
   queryBatch: (
     queries: readonly { readonly type: string; readonly payload: unknown }[],
     user: SessionUser,

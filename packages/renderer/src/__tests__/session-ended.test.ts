@@ -135,3 +135,32 @@ describe("withSessionEndedDetection", () => {
     expect(notifications).toBe(0);
   });
 });
+
+describe("withSessionEndedDetection queryBatch", () => {
+  const BATCHED = [{ type: "a", payload: {} }];
+
+  test("is left out when the inner dispatcher cannot batch", () => {
+    const { dispatcher } = setup({});
+    expect(dispatcher.queryBatch).toBeUndefined();
+  });
+
+  test("passes the slots through and notifies when any slot ended the session", async () => {
+    const slots = [
+      { isSuccess: true as const, data: 1 },
+      { isSuccess: false as const, error: errorOf(401, "session_invalid") },
+    ];
+    const { dispatcher, notifications } = setup({ queryBatch: async () => slots });
+
+    expect(await dispatcher.queryBatch?.(BATCHED)).toBe(slots);
+    expect(notifications()).toBe(1);
+  });
+
+  test("does not notify for a forbidden slot", async () => {
+    const { dispatcher, notifications } = setup({
+      queryBatch: async () => [{ isSuccess: false, error: errorOf(403, "forbidden") }],
+    });
+
+    await dispatcher.queryBatch?.(BATCHED);
+    expect(notifications()).toBe(0);
+  });
+});

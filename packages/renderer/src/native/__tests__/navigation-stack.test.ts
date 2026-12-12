@@ -33,6 +33,12 @@ describe("wide to narrow", () => {
     expect(narrow.slice(1)).toEqual(detail);
     expect(narrow[0]).toMatchObject({ name: "screen", params: { screenId: HOME_SCREEN_ID } });
   });
+
+  test("a stack that already starts with the start page gets none added", () => {
+    const narrow = narrowStackOfDetail([home, screenRoute("a", "tickets")]);
+    expect(narrow.map((route) => route.key)).toEqual(["h", "a"]);
+    expect(narrowStackOfDetail(narrowStackOfDetail([screenRoute("a", "tickets")]))).toHaveLength(2);
+  });
 });
 
 describe("top screen", () => {

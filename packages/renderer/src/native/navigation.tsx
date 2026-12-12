@@ -301,6 +301,8 @@ export type NativeNavigationProps = {
   readonly ScreenFrame?: ComponentType<{ readonly children: ReactNode }>;
   /** Called with the whole stack whenever it changes, e.g. to mark the top page in a sidebar. */
   readonly onStackChange?: (stack: readonly StackRoute[]) => void;
+  /** Called with the screenId of the top screen page whenever the stack changes. */
+  readonly onTopScreenChange?: (screenId: string) => void;
   /** The pages paint no background of their own, so what lies behind (a system sidebar's glass, a drawn column's tone) shows. */
   readonly transparent?: boolean;
 };
@@ -342,6 +344,7 @@ export function NativeNavigation({
   footer,
   ScreenFrame = PlainFrame,
   onStackChange,
+  onTopScreenChange,
   transparent = false,
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
@@ -357,9 +360,12 @@ export function NativeNavigation({
       if (state === undefined) return;
       const top = state.routes[state.index];
       if (top !== undefined && isScreenParams(top.params)) setTopParams(top.params);
-      onStackChange?.(stackOfState(state));
+      const stack = stackOfState(state);
+      onStackChange?.(stack);
+      const topScreen = topScreenOf(stack);
+      if (topScreen !== undefined) onTopScreenChange?.(topScreen.screenId);
     },
-    [onStackChange],
+    [onStackChange, onTopScreenChange],
   );
 
   // Used by components outside a stack entry (e.g. a custom header); entries override it.

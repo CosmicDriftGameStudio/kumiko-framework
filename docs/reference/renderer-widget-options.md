@@ -33,7 +33,7 @@ const stats = useQuery<RowStats>("metrics:query:row-stats", { rowId }, { concurr
 const open = useQuery<{ total: number }>("tasks:query:task:list", { limit: 1, totalCount: true }, { batch: true, live: true });
 ```
 
-Wire shape: the body is `{ "queries": [{ "type", "payload" }, …] }` (1 to 50 entries, otherwise the whole request is a 400); the answer is `{ "results": [slot, …] }`, one slot per query in the same order. A slot is exactly the body `POST /api/query` gives for that query: `{ "data": … }` or `{ "error": … }`. A personal access token may use the route; each query is checked against its scope.
+Wire shape: the body is `{ "queries": [{ "type", "payload" }, …] }` (1 to 50 entries, otherwise the whole request is a 400); the answer is `{ "results": [slot, …] }`, one slot per query in the same order. A slot is `{ "data": … }` on success; a failed query gives `{ "error": …, "httpStatus": 403 }`, the error as `POST /api/query` returns it plus the HTTP status that call would have had. A personal access token may use the route; each query is checked against its scope.
 
 ## `TimeseriesChart`: `height`, `yAxis`, `xAxis`
 

@@ -90,7 +90,7 @@ export function SplitShell({
   /** The sidebar entry shown as selected: the detail stack's top page when it is a menu entry, else the picked one. */
   readonly markedScreenId: string;
   readonly onSelect: (route: NavRoute) => void;
-  readonly renderDetail: (route: NavRoute, stack: readonly StackRoute[] | undefined) => ReactNode;
+  readonly renderDetail: (route: NavRoute) => ReactNode;
 }): ReactNode {
   const { Split } = useSystemControls();
   const sidebar = (
@@ -114,9 +114,7 @@ export function SplitShell({
       )}
     />
   );
-  const detail = (
-    <Fragment key={selection.serial}>{renderDetail(selection.route, selection.stack)}</Fragment>
-  );
+  const detail = <Fragment key={selection.serial}>{renderDetail(selection.route)}</Fragment>;
   return Split === undefined ? (
     <DrawnColumns sidebar={sidebar} detail={detail} />
   ) : (

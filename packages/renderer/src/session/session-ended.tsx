@@ -62,9 +62,25 @@ export function withSessionEndedDetection(
     return result;
   }
 
+  const { queryBatch } = dispatcher;
+  // Omitted when the inner dispatcher cannot batch, so the hub falls back to single queries.
+  const batchQueries: Pick<Dispatcher, "queryBatch"> =
+    queryBatch === undefined
+      ? {}
+      : {
+          queryBatch: async (queries, opts) => {
+            const results = await queryBatch.call(dispatcher, queries, opts);
+            if (results.some((slot) => !slot.isSuccess && isSessionEndedError(slot.error))) {
+              signal.notify();
+            }
+            return results;
+          },
+        };
+
   return {
     write: (type, payload, opts) => detect(dispatcher.write(type, payload, opts)),
     query: (type, payload, opts) => detect(dispatcher.query(type, payload, opts)),
+    ...batchQueries,
     batch: (commands, opts) => detect(dispatcher.batch(commands, opts)),
     async *stream<TChunk = unknown>(
       type: string,
