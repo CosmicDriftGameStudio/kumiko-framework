@@ -4083,17 +4083,21 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrador",
   "screen:auth-mfa-admin-reset.title": "Restablecer la verificación en dos pasos",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Para el caso de que la persona ya no reciba el código del segundo paso y no le queden códigos de recuperación. La persona se desconecta y recibe un correo. Después vuelve a configurar la verificación en dos pasos. Confirma con tu propia contraseña y tu código.",
+    "Para el caso de que la persona ya no reciba el código del segundo paso y no le queden códigos de recuperación. Si la persona pertenece solo a esta organización, también se eliminan sus passkeys y se desconecta en todas partes. Si no, sus passkeys se conservan y se desconecta solo de esta organización. Recibe un correo. Después vuelve a configurar la verificación en dos pasos. Confirma con tu propia contraseña y tu código.",
   "mfa.adminReset.submit": "Restablecer",
   "mfa.adminReset.done":
-    "Se restableció la verificación en dos pasos. La persona se ha desconectado y ha recibido un correo.",
+    "Se restableció la verificación en dos pasos; la persona se ha desconectado de esta organización y ha recibido un correo. Los passkeys solo se eliminan si la persona no pertenece a ninguna otra organización; si no, se conservan y la persona elimina el passkey de un dispositivo perdido en Cuenta y seguridad.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Tu contraseña",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Tu código de la app de autenticación",
   "auth-mfa:entity:__action-form__:field:userId": "Persona",
   "auth-mfa.mail.adminReset.intro":
     "{admin} restableció la verificación en dos pasos de tu cuenta de {app}.",
   "auth-mfa.mail.adminReset.next":
-    "Se cerraron todas tus sesiones y tokens de acceso en esta organización. Inicia sesión con tu contraseña y vuelve a configurar la verificación en dos pasos en los ajustes de tu cuenta.",
+    "Se cerraron todas tus sesiones y tokens de acceso en esta organización. Inicia sesión con tu contraseña y vuelve a configurar la verificación en dos pasos en los ajustes de tu cuenta. {passkeys}",
+  "auth-mfa.mail.adminReset.passkeysRemoved":
+    "Tus passkeys se eliminaron y se cerró tu sesión en todas tus organizaciones. Vuelve a configurarlos en los ajustes de tu cuenta.",
+  "auth-mfa.mail.adminReset.passkeysKept":
+    "Tus passkeys se conservan porque perteneces a otras organizaciones. Si perdiste un dispositivo, elimina tú mismo su passkey en Cuenta y seguridad.",
   "auth-mfa.mail.adminReset.notYou":
     "Si no lo esperabas, ponte en contacto de inmediato con los administradores de tu organización.",
 };

@@ -47,6 +47,19 @@ describe("loginWithPassword", () => {
     expect(seen[0]?.init?.body).toBe(JSON.stringify({ email: "a@b.de", password: "pw" }));
   });
 
+  test("sends the page locale as X-Locale only when given", async () => {
+    const seen = stubFetch(() =>
+      json({ isSuccess: true, mfaRequired: true, challengeToken: "c1" }),
+    );
+    await loginWithPassword("a@b.de", "pw", { locale: "es" });
+    expect(seen[0]?.init?.headers).toEqual({
+      "Content-Type": "application/json",
+      "X-Locale": "es",
+    });
+    await loginWithPassword("a@b.de", "pw");
+    expect(seen[1]?.init?.headers).toEqual({ "Content-Type": "application/json" });
+  });
+
   test("success carries the landing path only when the server sent one", async () => {
     stubFetch(() =>
       json({ isSuccess: true, token: "t", user: { id: "u" }, landingPath: "/app/x" }),
@@ -284,6 +297,19 @@ describe("resendMfaEmailCode", () => {
         payload: { challengeToken: "c1" },
       }),
     );
+  });
+
+  test("sends the page locale as X-Locale only when given", async () => {
+    const seen = stubFetch(() =>
+      json({ isSuccess: true, data: { challengeToken: "c2", maskedEmail: "a***@b.de" } }),
+    );
+    await resendMfaEmailCode("c1", { locale: "es" });
+    expect(seen[0]?.init?.headers).toEqual({
+      "Content-Type": "application/json",
+      "X-Locale": "es",
+    });
+    await resendMfaEmailCode("c1");
+    expect(seen[1]?.init?.headers).toEqual({ "Content-Type": "application/json" });
   });
 
   test("a rate limit reports the wait", async () => {

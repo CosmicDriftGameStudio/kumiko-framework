@@ -14,6 +14,11 @@ import {
 import { mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
+import {
+  type AdminResetCredentialCount,
+  countAdminResetCredentials,
+  removeAdminResetCredentials,
+} from "../../auth-foundation/index.ts";
 import { sendBestEffort, verifyPassword } from "../../shared/index.ts";
 import {
   findRoleAboveActor,
@@ -26,6 +31,8 @@ import {
   ADMIN_RESET_UNKNOWN_ADMIN_KEY,
   AdminResetNotificationType,
   adminResetMailLocale,
+  adminResetPasskeysSentence,
+  type PasskeysOutcome,
 } from "../admin-reset-mail.ts";
 import { findUserMfaRow } from "../db/queries.ts";
 import {
@@ -95,7 +102,34 @@ type TargetFactor = { readonly kind: "totp" | "email"; readonly rowId: string };
 
 type ResetTarget =
   | { readonly failure: WriteFailure }
-  | { readonly targetUser: TargetUserRow; readonly factors: readonly TargetFactor[] };
+  | {
+      readonly targetUser: TargetUserRow;
+      readonly factors: readonly TargetFactor[];
+      readonly passkeys: AdminResetCredentialCount;
+    };
+
+function passkeysOutcome(passkeys: AdminResetCredentialCount): PasskeysOutcome {
+  if (passkeys.removable > 0) return "removed";
+  return passkeys.kept > 0 ? "kept" : "none";
+}
+
+async function findTargetFactors(
+  ctx: HandlerContext,
+  tenantId: string,
+  targetUserId: string,
+): Promise<TargetFactor[]> {
+  // Only the enable handlers enforce "one factor at most"; two concurrent confirmations can leave
+  // both rows, so every row goes. Presence lookups only, nothing here needs the decrypted secret.
+  const where = { userId: targetUserId, tenantId };
+  const [totpRow, emailRow] = await Promise.all([
+    fetchOne<{ id: string }>(ctx.db, userMfaTable, where),
+    fetchOne<{ id: string }>(ctx.db, userMfaEmailTable, where),
+  ]);
+  const factors: TargetFactor[] = [];
+  if (totpRow) factors.push({ kind: "totp", rowId: totpRow.id });
+  if (emailRow) factors.push({ kind: "email", rowId: emailRow.id });
+  return factors;
+}
 
 async function loadResetTarget(
   ctx: HandlerContext,
@@ -120,33 +154,51 @@ async function loadResetTarget(
   );
   if (outrankingRole !== undefined) return { failure: resetNotAllowed() };
 
-  // Only the enable handlers enforce "one factor at most"; two concurrent confirmations can leave
-  // both rows, so every row goes. Presence lookups only, nothing here needs the decrypted secret.
-  const where = { userId: targetUserId, tenantId };
-  const [totpRow, emailRow] = await Promise.all([
-    fetchOne<{ id: string }>(ctx.db, userMfaTable, where),
-    fetchOne<{ id: string }>(ctx.db, userMfaEmailTable, where),
-  ]);
-  const factors: TargetFactor[] = [];
-  if (totpRow) factors.push({ kind: "totp", rowId: totpRow.id });
-  if (emailRow) factors.push({ kind: "email", rowId: emailRow.id });
-  if (factors.length === 0) return { failure: mfaNotEnabled() };
-  return { targetUser, factors };
+  const factors = await findTargetFactors(ctx, tenantId, targetUserId);
+  const passkeys = await countAdminResetCredentials(
+    ctx.registry,
+    ctx.dispatch,
+    tenantId,
+    targetUserId,
+  );
+  // Passkeys that stay (the person belongs to other tenants) give the admin nothing to reset.
+  if (factors.length === 0 && passkeys.removable === 0) return { failure: mfaNotEnabled() };
+  return { targetUser, factors, passkeys };
 }
 
 // Sessions first: if they cannot be ended nothing is half-reset (the member keeps the factor); tokens likewise before the factor row goes.
+// Removable passkeys are global, so removing them signs the member out of every tenant, as a passkey
+// change does; the provider only allows that for a member of no other tenant.
 async function revokeTargetCredentials(
   ctx: HandlerContext,
   tenantId: string,
   targetUserId: string,
+  removePasskeys: boolean,
 ): Promise<WriteFailure | undefined> {
+  // The provider revokes the member's credentials in every tenant before removing the passkeys.
+  if (removePasskeys) {
+    return removeAdminResetCredentials(ctx.registry, ctx.dispatch, tenantId, targetUserId);
+  }
   const sessionFailure = await revokeMemberSessions(ctx, tenantId, targetUserId);
   if (sessionFailure !== undefined) return sessionFailure;
   return revokeMemberAccessTokens(ctx, tenantId, targetUserId);
 }
 
+async function deleteTargetFactors(
+  ctx: HandlerContext,
+  actor: SessionUser,
+  factors: readonly TargetFactor[],
+): Promise<WriteFailure | undefined> {
+  for (const factor of factors) {
+    const factorExecutor = factor.kind === "totp" ? executor : emailExecutor;
+    const deleted = await factorExecutor.delete({ id: factor.rowId }, actor, ctx.db);
+    if (!deleted.isSuccess) return deleted;
+  }
+  return undefined;
+}
+
 // An admin resets the second factor (TOTP or e-mail code) of a member of their own tenant who lost
-// access to it. The actor re-confirms with password and own TOTP code, so a hijacked admin session
+// access to it; the member's passkeys go with it when the member belongs to this tenant only, since one on the lost device would sign in alone; a member of other tenants keeps them, as a tenant admin must not sign someone out elsewhere. The actor re-confirms with password and own TOTP code, so a hijacked admin session
 // alone cannot strip a colleague's second factor; an admin with only the e-mail factor cannot reset.
 export function createAdminResetHandler(opts: AdminResetOptions) {
   return defineWriteHandler({
@@ -163,10 +215,11 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
       reason:
         "Reads the acting admin's own passwordHash (privileged-only field) via ctx.dispatch.queryAs(SYSTEM, " +
         "user:findForAuth) and revokes the target's sessions and access tokens in the admin's tenant " +
-        "through their handlers as the system user.",
+        "through their handlers as the system user. For a member of no other tenant with passkeys it dispatches the passkey provider's system " +
+        "handlers, which remove the member's global passkey rows and revoke their credentials across tenants.",
     },
     description:
-      "Removes the second factor (authenticator app or e-mail code) of a member of the admin's own tenant who lost their device, signs the member out in this tenant, revokes their access tokens for this tenant and tells them by mail who did it; the admin re-confirms with password and own authenticator code, so an admin who has only the e-mail factor cannot reset; use it for a locked-out employee.",
+      "Removes the second factor (authenticator app or e-mail code) of a member of the admin's own tenant who lost their device, signs the member out in this tenant, revokes their access tokens for this tenant and tells them by mail who did it; the member's passkeys are removed too and the member is signed out of every tenant, but only when the member belongs to no other tenant, otherwise the passkeys stay; the admin re-confirms with password and own authenticator code, so an admin who has only the e-mail factor cannot reset; use it for a locked-out employee.",
     agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
       const { userId: targetUserId, currentPassword, mfaCode } = event.payload;
@@ -179,16 +232,19 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
 
       const target = await loadResetTarget(ctx, event.user, targetUserId);
       if ("failure" in target) return target.failure;
-      const { targetUser, factors } = target;
+      const { targetUser, factors, passkeys } = target;
+      const passkeyOutcome = passkeysOutcome(passkeys);
 
-      const revokeFailure = await revokeTargetCredentials(ctx, tenantId, targetUserId);
+      const revokeFailure = await revokeTargetCredentials(
+        ctx,
+        tenantId,
+        targetUserId,
+        passkeys.removable > 0,
+      );
       if (revokeFailure !== undefined) return revokeFailure;
 
-      for (const factor of factors) {
-        const factorExecutor = factor.kind === "totp" ? executor : emailExecutor;
-        const deleted = await factorExecutor.delete({ id: factor.rowId }, event.user, ctx.db);
-        if (!deleted.isSuccess) return deleted;
-      }
+      const deleteFailure = await deleteTargetFactors(ctx, event.user, factors);
+      if (deleteFailure !== undefined) return deleteFailure;
 
       const locale = adminResetMailLocale(targetUser.locale);
       await sendBestEffort(ctx, "auth-mfa: admin-reset notification failed", async (notify) => {
@@ -202,11 +258,12 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
           data: {
             app: opts.appName,
             admin: adminName ?? mailT(locale, ADMIN_RESET_UNKNOWN_ADMIN_KEY),
+            passkeys: adminResetPasskeysSentence(locale, passkeyOutcome),
           },
         });
       });
 
-      return { isSuccess: true, data: { reset: true } };
+      return { isSuccess: true, data: { reset: true, passkeys: passkeyOutcome } };
     },
   });
 }

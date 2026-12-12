@@ -248,11 +248,11 @@ function useOnProtectedApiPaths(
   });
 }
 
-function collectTenantlessAnonymousWriteQns(registry: Registry): ReadonlySet<string> {
+function collectTenantlessAnonymousQns(
+  handlers: ReadonlyMap<string, { readonly tenantlessAnonymous?: boolean }>,
+): ReadonlySet<string> {
   return new Set<string>(
-    [...registry.getAllWriteHandlers()]
-      .filter(([, handler]) => handler.tenantlessAnonymous === true)
-      .map(([qn]) => qn),
+    [...handlers].filter(([, handler]) => handler.tenantlessAnonymous === true).map(([qn]) => qn),
   );
 }
 
@@ -262,10 +262,18 @@ function buildJwtGuard(
   tenantLifecycleResolver: TenantLifecycleStatusResolver | undefined,
   normalizedForeignCookieOrigins: ReadonlySet<string> | undefined,
 ): MiddlewareHandler {
-  const tenantlessAnonymousQns = collectTenantlessAnonymousWriteQns(options.registry);
+  const tenantlessAnonymousQns = {
+    write: collectTenantlessAnonymousQns(options.registry.getAllWriteHandlers()),
+    query: collectTenantlessAnonymousQns(options.registry.getAllQueryHandlers()),
+  };
+  const hasTenantlessAnonymous =
+    tenantlessAnonymousQns.write.size > 0 || tenantlessAnonymousQns.query.size > 0;
   return authMiddleware(jwt, {
-    ...(tenantlessAnonymousQns.size > 0
-      ? { isTenantlessAnonymousWrite: (qn: string) => tenantlessAnonymousQns.has(qn) }
+    ...(hasTenantlessAnonymous
+      ? {
+          isTenantlessAnonymousHandler: (kind: "write" | "query", qn: string) =>
+            tenantlessAnonymousQns[kind].has(qn),
+        }
       : {}),
     ...(options.auth?.sessionChecker ? { sessionChecker: options.auth.sessionChecker } : {}),
     ...(options.auth?.tokenVerifier ? { tokenVerifier: options.auth.tokenVerifier } : {}),

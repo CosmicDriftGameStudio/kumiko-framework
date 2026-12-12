@@ -5,7 +5,7 @@ import { TENANT_TEARDOWN_STATUSES } from "../engine/active-membership.ts";
 import { createAnonymousUser } from "../engine/system-user.ts";
 import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
-import { isSessionRequiredApiPath, TENANT_HEADER_NAME } from "./api-constants.ts";
+import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
 import type { JwtHelper } from "./jwt.ts";
 import { isForeignCookieOrigin } from "./origin-middleware.ts";
 import { setRequestIdentity } from "./request-context-internals.ts";
@@ -115,11 +115,23 @@ export type AuthMiddlewareOptions = {
   // even though those pages only ever make anonymous queries). Only
   // meaningful together with anonymousAccess.
   readonly foreignCookieOrigins?: ReadonlySet<string>;
-  // True for write-handler QNs declared `tenantlessAnonymous`. Consulted only
-  // where an anonymous `POST /api/write` would otherwise get tenant_required;
-  // a hit lets it run as the anonymous visitor under SYSTEM_TENANT_ID.
-  readonly isTenantlessAnonymousWrite?: (handlerQn: string) => boolean;
+  // True for handler QNs declared `tenantlessAnonymous`. Consulted only where
+  // an anonymous single `POST /api/write` or `POST /api/query` would otherwise
+  // get tenant_required; a hit lets it run as the anonymous visitor under
+  // SYSTEM_TENANT_ID.
+  readonly isTenantlessAnonymousHandler?: IsTenantlessAnonymousHandler;
 };
+
+export type TenantlessEntryKind = "write" | "query";
+export type IsTenantlessAnonymousHandler = (
+  kind: TenantlessEntryKind,
+  handlerQn: string,
+) => boolean;
+
+const TENANTLESS_ENTRY_KIND_BY_PATH: ReadonlyMap<string, TenantlessEntryKind> = new Map([
+  [`/api${Routes.write}`, "write"],
+  [`/api${Routes.query}`, "query"],
+]);
 
 // Resolves the tenant for an unauthenticated request. Returns null when no
 // tenant can be determined — the middleware rejects with 400 instead of
@@ -283,7 +295,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     tokenVerifier,
     resolveTenantLifecycleStatus,
     foreignCookieOrigins,
-    isTenantlessAnonymousWrite,
+    isTenantlessAnonymousHandler,
   } = options;
 
   // Fail loud at boot, not silently at request time: a tenantResolver
@@ -297,7 +309,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     );
   }
 
-  const anonymousExtras = { isTenantlessAnonymousWrite };
+  const anonymousExtras = { isTenantlessAnonymousHandler };
 
   return async (c: Context, next: Next) => {
     const extracted = extractToken(c);
@@ -386,6 +398,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
         c.set(STALE_CREDENTIAL_KEY, rejection.code);
         return await handleAnonymous(c, anonymousAccess, next, resolveTenantLifecycleStatus, {
           staleCredential: { rejectionIfTenantUnresolved: rejection },
+          isTenantlessAnonymousHandler,
         });
       }
       return middlewareReject(c, rejection);
@@ -535,10 +548,10 @@ async function handleAnonymous(
   resolveTenantLifecycleStatus?: TenantLifecycleStatusResolver,
   extras: {
     readonly staleCredential?: { readonly rejectionIfTenantUnresolved: RejectArgs };
-    readonly isTenantlessAnonymousWrite?: (handlerQn: string) => boolean;
+    readonly isTenantlessAnonymousHandler?: IsTenantlessAnonymousHandler;
   } = {},
 ): Promise<Response | undefined> {
-  const { staleCredential, isTenantlessAnonymousWrite } = extras;
+  const { staleCredential, isTenantlessAnonymousHandler } = extras;
   // A downgraded stale credential whose anonymous tenant can't be resolved or
   // is torn down answers with the credential's own 401: a tenant error would
   // hide the session end from the client.
@@ -564,8 +577,8 @@ async function handleAnonymous(
 
   // Step 3: pick the authoritative tenant.
   const resolved = await resolveTenantOrTenantless(c, config, clientTenant, {
-    allowTenantless: staleCredential === undefined,
-    isTenantlessAnonymousWrite,
+    staleCredential: staleCredential !== undefined,
+    isTenantlessAnonymousHandler,
   });
   if ("error" in resolved) return rejectTenant(resolved.error);
 
@@ -600,9 +613,15 @@ async function handleAnonymous(
   return;
 }
 
+// Queries have no route gate like assertWriteEntryAllowed: apps booted with
+// defaultTenantId: SYSTEM_TENANT_ID run every anonymous query under the system
+// tenant on purpose, so only this middleware tells the flagged ones apart.
 // The exemption applies only where resolveTenant answers tenant_required:
 // never on tenant_mismatch, never when the client named a tenant via X-Tenant,
-// never for a downgraded stale credential. An ambient tenant cookie does not
+// never for a downgraded stale credential, except a flagged query: it only reads,
+// and flagged means it reads no tenant data, so a sign-in page whose session just
+// expired keeps working on the apex. A junk cookie gains nothing the same request
+// without a cookie would not get. The write exemption stays closed. An ambient tenant cookie does not
 // block it: tenant_required with a client tenant only happens when an
 // authoritative resolver stayed silent, and that path ignores the cookie
 // anyway, so a customer who also uses the app on this host can still cancel.
@@ -611,33 +630,35 @@ async function resolveTenantOrTenantless(
   config: AnonymousAccessResolved,
   clientTenant: { id: TenantId; source: "header" | "cookie" } | null,
   tenantless: {
-    readonly allowTenantless: boolean;
-    readonly isTenantlessAnonymousWrite: ((handlerQn: string) => boolean) | undefined;
+    readonly staleCredential: boolean;
+    readonly isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler | undefined;
   },
 ): Promise<ResolvedTenant | ResolveError> {
   const resolved = await resolveTenant(c, config, clientTenant);
-  const { isTenantlessAnonymousWrite } = tenantless;
+  const { isTenantlessAnonymousHandler } = tenantless;
   if (
     "error" in resolved &&
     resolved.error.code === "tenant_required" &&
     clientTenant?.source !== "header" &&
-    tenantless.allowTenantless &&
-    isTenantlessAnonymousWrite !== undefined &&
-    (await isFlaggedTenantlessWrite(c, isTenantlessAnonymousWrite))
+    isTenantlessAnonymousHandler !== undefined &&
+    (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, tenantless.staleCredential))
   ) {
     return { tenantId: SYSTEM_TENANT_ID, source: "tenantless" };
   }
   return resolved;
 }
 
-// Body peek for the tenantless exemption: only a single-command POST
-// /api/write qualifies, never /api/batch. Parsing the clone leaves the body
-// intact for the dispatcher; the body-size limit already ran upstream.
-async function isFlaggedTenantlessWrite(
+// Body peek for the tenantless exemption: only a single POST /api/write or
+// /api/query qualifies, never /api/batch or /api/query-batch. Parsing the clone
+// leaves the body intact for the dispatcher; the body-size limit already ran upstream.
+async function isFlaggedTenantlessEntry(
   c: Context,
-  isTenantlessAnonymousWrite: (handlerQn: string) => boolean,
+  isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler,
+  staleCredential: boolean,
 ): Promise<boolean> {
-  if (c.req.method !== "POST" || c.req.path !== "/api/write") return false;
+  const kind = TENANTLESS_ENTRY_KIND_BY_PATH.get(c.req.path);
+  if (c.req.method !== "POST" || kind === undefined) return false;
+  if (staleCredential && kind !== "query") return false;
   try {
     const body: unknown = await c.req.raw.clone().json();
     return (
@@ -645,7 +666,7 @@ async function isFlaggedTenantlessWrite(
       body !== null &&
       "type" in body &&
       typeof body.type === "string" &&
-      isTenantlessAnonymousWrite(body.type)
+      isTenantlessAnonymousHandler(kind, body.type)
     );
   } catch {
     return false;

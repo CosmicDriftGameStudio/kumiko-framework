@@ -30,7 +30,7 @@ export function createDeleteHandler() {
     },
     description:
       "Removes one of the caller's own passkeys for good and signs their other sessions and access tokens out; use it when a device is lost or no longer trusted.",
-    agent: { risk: "high" },
+    agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
       const row = await findOwnPasskeyRow(
         ctx.systemDb.acknowledgeCrossTenant(PASSKEY_GLOBAL_ROWS_REASON),

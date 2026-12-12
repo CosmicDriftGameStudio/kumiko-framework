@@ -1126,6 +1126,8 @@ export type QueryHandlerDef = {
    *  entry only: its access rule still counts as a read grant on the entity for linked lists
    *  (parentRef rows) and derived values. */
   readonly dispatchOnly?: boolean;
+  /** The only way an anonymous POST /api/query runs under SYSTEM_TENANT_ID when the host resolves no tenant; without it that query fails with 400 tenant_required. For queries that read no tenant data. Boot requires an anonymous-only role list and an ip-scoped rateLimit. */
+  readonly tenantlessAnonymous?: boolean;
 };
 
 export type StreamHandlerDef = {

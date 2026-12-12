@@ -27,7 +27,7 @@ export function createDisableEmailConfirmHandler() {
     },
     description:
       "Turns off the caller's e-mail code two-factor factor for good after they enter the code mailed by disable-email-start, and signs their other sessions and access tokens out.",
-    agent: { risk: "high" },
+    agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
       if (!ctx.services.redis) {
         return writeFailure(

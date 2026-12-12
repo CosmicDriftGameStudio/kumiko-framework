@@ -158,6 +158,7 @@ export type QueryHandlerDefinition<
   readonly escapeHatch?: EscapeHatchDeclaration;
   readonly systemScope?: true;
   readonly dispatchOnly?: boolean;
+  readonly tenantlessAnonymous?: boolean;
   readonly handler: (
     query: QueryEvent<z.infer<TSchema>>,
     context: HandlerContext<TMap>,

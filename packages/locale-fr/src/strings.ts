@@ -4135,17 +4135,21 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un administrateur",
   "screen:auth-mfa-admin-reset.title": "Réinitialiser la vérification en deux étapes",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Pour le cas où la personne ne peut plus recevoir le code de la deuxième étape et n'a plus de code de récupération. La personne est déconnectée et reçoit un e-mail. Elle configure ensuite de nouveau la vérification en deux étapes. Confirmez avec votre propre mot de passe et votre code.",
+    "Pour le cas où la personne ne peut plus recevoir le code de la deuxième étape et n'a plus de code de récupération. Si la personne appartient uniquement à cette organisation, ses clés d'accès sont aussi supprimées et elle est déconnectée partout. Sinon, ses clés d'accès sont conservées et elle est déconnectée seulement de cette organisation. Elle reçoit un e-mail. Elle configure ensuite de nouveau la vérification en deux étapes. Confirmez avec votre propre mot de passe et votre code.",
   "mfa.adminReset.submit": "Réinitialiser",
   "mfa.adminReset.done":
-    "La vérification en deux étapes a été réinitialisée. La personne est déconnectée et a été informée par e-mail.",
+    "La vérification en deux étapes a été réinitialisée ; la personne est déconnectée de cette organisation et a été informée par e-mail. Les clés d'accès ne sont supprimées que si la personne n'appartient à aucune autre organisation ; sinon elles sont conservées et la personne supprime elle-même la clé d'accès d'un appareil perdu sous Compte et sécurité.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "Votre mot de passe",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Votre code de l'application d'authentification",
   "auth-mfa:entity:__action-form__:field:userId": "Personne",
   "auth-mfa.mail.adminReset.intro":
     "{admin} a réinitialisé la vérification en deux étapes de votre compte {app}.",
   "auth-mfa.mail.adminReset.next":
-    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous avec votre mot de passe et configurez à nouveau la vérification en deux étapes dans les paramètres de votre compte.",
+    "Toutes vos sessions et tous vos jetons d'accès dans cette organisation ont été fermés. Connectez-vous avec votre mot de passe et configurez à nouveau la vérification en deux étapes dans les paramètres de votre compte. {passkeys}",
+  "auth-mfa.mail.adminReset.passkeysRemoved":
+    "Vos clés d'accès ont été supprimées et vous avez été déconnecté de toutes vos organisations. Configurez-les de nouveau dans les paramètres de votre compte.",
+  "auth-mfa.mail.adminReset.passkeysKept":
+    "Vos clés d'accès sont conservées car vous appartenez à d'autres organisations. Si vous avez perdu un appareil, supprimez vous-même sa clé d'accès sous Compte et sécurité.",
   "auth-mfa.mail.adminReset.notYou":
     "Si vous ne vous y attendiez pas, contactez immédiatement les administrateurs de votre organisation.",
 };

@@ -9,6 +9,7 @@ import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { SYSTEM_TENANT_ID } from "../../engine/types/identifiers.ts";
 import { createTestUser } from "../../seeding/seed-users.ts";
+import { AUTH_COOKIE_BASE } from "../session-cookies.ts";
 
 const RECORD_STEP = "entry-gates:write:record-step";
 const RUN_FLOW = "entry-gates:write:run-flow";
@@ -16,6 +17,8 @@ const OPEN_INTAKE = "entry-gates:write:open-intake";
 const SYSTEM_INTAKE = "entry-gates:write:system-intake";
 const LOOKUP_SECRET = "entry-gates:query:lookup-secret";
 const SHOW_LOOKUP = "entry-gates:query:show-lookup";
+const OPEN_LOOKUP = "entry-gates:query:open-lookup";
+const SYSTEM_LOOKUP = "entry-gates:query:system-lookup";
 
 const NoteSchema = z.object({ note: z.string() });
 const INTAKE_RATE_LIMIT = { per: "ip", limit: 50, windowSeconds: 60 } as const;
@@ -50,6 +53,21 @@ const gatesFeature = defineFeature("entry-gates", (r) => {
     handler: async () => ({ isSuccess: true as const, data: {} }),
   });
   r.queryHandler({
+    name: "open-lookup",
+    schema: z.object({}),
+    access: { roles: ["anonymous"] },
+    rateLimit: INTAKE_RATE_LIMIT,
+    handler: async () => ({ ok: true }),
+  });
+  r.queryHandler({
+    name: "system-lookup",
+    schema: z.object({}),
+    access: { roles: ["anonymous"] },
+    rateLimit: INTAKE_RATE_LIMIT,
+    tenantlessAnonymous: true,
+    handler: async () => ({ ok: true }),
+  });
+  r.queryHandler({
     name: "lookup-secret",
     schema: z.object({}),
     access: { roles: ["User"] },
@@ -66,6 +84,7 @@ const gatesFeature = defineFeature("entry-gates", (r) => {
 
 const user = createTestUser({ id: 2, roles: ["User"] });
 let stack: TestStack;
+let noTenantStack: TestStack;
 let ipCounter = 0;
 
 beforeAll(async () => {
@@ -73,10 +92,12 @@ beforeAll(async () => {
     features: [gatesFeature],
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
   });
+  noTenantStack = await setupTestStack({ features: [gatesFeature], anonymousAccess: {} });
 });
 
 afterAll(async () => {
   await stack.cleanup();
+  await noTenantStack.cleanup();
 });
 
 function nextClientIp(): string {
@@ -84,12 +105,16 @@ function nextClientIp(): string {
   return `10.8.${Math.floor(ipCounter / 250)}.${(ipCounter % 250) + 1}`;
 }
 
-async function postAnonymous(path: string, body: unknown): Promise<Response> {
-  return stack.app.request(
+async function postAnonymous(
+  path: string,
+  body: unknown,
+  options: { readonly target?: TestStack; readonly headers?: Record<string, string> } = {},
+): Promise<Response> {
+  return (options.target ?? stack).app.request(
     path,
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...options.headers },
       body: JSON.stringify(body),
     },
     nextClientIp(),
@@ -169,5 +194,89 @@ describe("anonymous writes under SYSTEM_TENANT_ID", () => {
       payload: {},
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("anonymous queries on an app anchored at SYSTEM_TENANT_ID by defaultTenantId", () => {
+  test.each([OPEN_LOOKUP, SYSTEM_LOOKUP])("%s runs, flagged or not", async (type) => {
+    const res = await postAnonymous("/api/query", { type, payload: {} });
+    expect(res.status).toBe(200);
+  });
+
+  test("a client-named tenant gets no exemption", async () => {
+    const res = await postAnonymous(
+      "/api/query",
+      { type: SYSTEM_LOOKUP, payload: {} },
+      { headers: { "X-Tenant": crypto.randomUUID() } },
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("tenant_mismatch");
+  });
+});
+
+describe("anonymous queries on a host that resolves no tenant", () => {
+  test("a tenantlessAnonymous query runs under the system tenant", async () => {
+    const res = await postAnonymous(
+      "/api/query",
+      { type: SYSTEM_LOOKUP, payload: {} },
+      { target: noTenantStack },
+    );
+    expect(res.status).toBe(200);
+  });
+
+  test("any other anonymous query keeps 400 tenant_required", async () => {
+    const res = await postAnonymous(
+      "/api/query",
+      { type: OPEN_LOOKUP, payload: {} },
+      { target: noTenantStack },
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("tenant_required");
+  });
+
+  test("/api/query-batch gets no exemption", async () => {
+    const res = await postAnonymous(
+      "/api/query-batch",
+      { queries: [{ type: SYSTEM_LOOKUP, payload: {} }] },
+      { target: noTenantStack },
+    );
+    expect(res.status).toBe(400);
+  });
+
+  describe("with a stale auth cookie", () => {
+    const staleCookie = { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` };
+
+    test("a flagged query still runs", async () => {
+      const res = await postAnonymous(
+        "/api/query",
+        { type: SYSTEM_LOOKUP, payload: {} },
+        { target: noTenantStack, headers: staleCookie },
+      );
+      expect(res.status).toBe(200);
+    });
+
+    test("an unflagged query keeps 401 invalid_token", async () => {
+      const res = await postAnonymous(
+        "/api/query",
+        { type: OPEN_LOOKUP, payload: {} },
+        { target: noTenantStack, headers: staleCookie },
+      );
+      expect(res.status).toBe(401);
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("invalid_token");
+    });
+
+    test("a flagged write keeps 401 invalid_token", async () => {
+      const res = await postAnonymous(
+        "/api/write",
+        { type: SYSTEM_INTAKE, payload: {} },
+        { target: noTenantStack, headers: staleCookie },
+      );
+      expect(res.status).toBe(401);
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("invalid_token");
+    });
   });
 });

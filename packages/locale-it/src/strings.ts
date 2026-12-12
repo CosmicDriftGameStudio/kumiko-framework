@@ -4091,17 +4091,21 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-mfa.mail.adminReset.unknownAdmin": "Un amministratore",
   "screen:auth-mfa-admin-reset.title": "Reimposta la verifica in due passaggi",
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle":
-    "Per il caso in cui la persona non riceva più il codice del secondo passaggio e non abbia più codici di recupero. La persona viene disconnessa e riceve un'e-mail. Poi configura di nuovo la verifica in due passaggi. Conferma con la tua password e il tuo codice.",
+    "Per il caso in cui la persona non riceva più il codice del secondo passaggio e non abbia più codici di recupero. Se la persona appartiene solo a questa organizzazione, vengono rimosse anche le sue passkey e viene disconnessa ovunque. Altrimenti le passkey restano e viene disconnessa solo da questa organizzazione. Riceve un'e-mail. Poi configura di nuovo la verifica in due passaggi. Conferma con la tua password e il tuo codice.",
   "mfa.adminReset.submit": "Reimposta",
   "mfa.adminReset.done":
-    "La verifica in due passaggi è stata reimpostata. La persona è disconnessa e informata via e-mail.",
+    "La verifica in due passaggi è stata reimpostata; la persona è disconnessa da questa organizzazione e informata via e-mail. Le passkey vengono rimosse solo se la persona non appartiene ad altre organizzazioni; altrimenti restano e la persona rimuove da sola la passkey di un dispositivo perso in Account e sicurezza.",
   "auth-mfa:entity:__action-form__:field:currentPassword": "La tua password",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Il tuo codice dell'app di autenticazione",
   "auth-mfa:entity:__action-form__:field:userId": "Persona",
   "auth-mfa.mail.adminReset.intro":
     "{admin} ha reimpostato la verifica in due passaggi del tuo account {app}.",
   "auth-mfa.mail.adminReset.next":
-    "Tutte le tue sessioni e i token di accesso in questa organizzazione sono stati chiusi. Accedi con la tua password e configura di nuovo la verifica in due passaggi nelle impostazioni del tuo account.",
+    "Tutte le tue sessioni e i token di accesso in questa organizzazione sono stati chiusi. Accedi con la tua password e configura di nuovo la verifica in due passaggi nelle impostazioni del tuo account. {passkeys}",
+  "auth-mfa.mail.adminReset.passkeysRemoved":
+    "Le tue passkey sono state rimosse e sei stato disconnesso da tutte le tue organizzazioni. Configurale di nuovo nelle impostazioni del tuo account.",
+  "auth-mfa.mail.adminReset.passkeysKept":
+    "Le tue passkey restano perché appartieni ad altre organizzazioni. Se hai perso un dispositivo, rimuovi tu stesso la sua passkey in Account e sicurezza.",
   "auth-mfa.mail.adminReset.notYou":
     "Se non te lo aspettavi, contatta subito gli amministratori della tua organizzazione.",
 };

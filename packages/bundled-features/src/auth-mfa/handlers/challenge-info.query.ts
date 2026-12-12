@@ -15,6 +15,7 @@ export function createChallengeInfoQuery(opts: EmailChallengeOptions) {
       maskedEmail: z.string().optional(),
     }),
     access: { roles: ["anonymous"], anySignedIn: true },
+    tenantlessAnonymous: true,
     rateLimit: { per: "ip+handler", limit: 30, windowSeconds: 60 },
     description:
       "Reports which second-factor prompt a sign-in challenge token needs (authenticator code or code mailed to the account) and, for mailed codes, the masked address; readable before sign-in.",
