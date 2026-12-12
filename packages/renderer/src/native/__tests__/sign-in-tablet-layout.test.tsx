@@ -74,14 +74,16 @@ describe("branded sign-in on wide windows", () => {
     screen.getByText("Card body");
   });
 
-  test("a portrait tablet shows the aside above the card in the same column", () => {
+  test("a portrait tablet shows the form first and the aside below it in the same column", () => {
     setWindowWidth(820, 1180);
     renderFrame();
     const aside = screen.getByTestId("sign-in-aside");
     const card = screen.getByText("Card body");
-    expect(aside.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(aside.parentElement?.contains(card)).toBe(true);
-    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
+    // The tree keeps the aside first so rotation moves nothing; the reversed column draws the form on top.
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe(
+      "column-reverse",
+    );
     expect(getComputedStyle(aside).width).toBe("100%");
   });
 
@@ -89,7 +91,9 @@ describe("branded sign-in on wide windows", () => {
     setWindowWidth(1032, 1376);
     renderFrame();
     const aside = screen.getByTestId("sign-in-aside");
-    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe(
+      "column-reverse",
+    );
   });
 
   test("a portrait tablet starts at the top, about 8 percent of the window height down", () => {

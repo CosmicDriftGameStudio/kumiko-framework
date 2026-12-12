@@ -235,7 +235,7 @@ describe("account page change password", () => {
     expect(screen.getByTestId("account-change-password").textContent).toContain("Change password");
   });
 
-  test("under a screen header the subpage names itself there, repeats no title and has no back link", () => {
+  test("under a screen header without a page below the subpage names itself there, repeats no title and keeps its back link", () => {
     const titles: string[] = [];
     render(
       <ScreenHeaderContext
@@ -250,7 +250,7 @@ describe("account page change password", () => {
     );
     fireEvent.click(screen.getByTestId("account-change-password"));
     expect(titles).toEqual(["Change password"]);
-    expect(screen.queryByTestId("change-password-back")).toBeNull();
+    screen.getByTestId("change-password-back");
     expect(screen.queryByRole("heading")).toBeNull();
 
     fireEvent.click(screen.getByTestId("change-password-forgot"));
