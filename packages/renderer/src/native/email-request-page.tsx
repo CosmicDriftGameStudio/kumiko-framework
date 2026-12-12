@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useLocale, useTranslation } from "../index.ts";
 import { type AppLink, SignInLinks } from "./app-links.tsx";
 import {
@@ -21,7 +21,8 @@ import { useNativeTheme } from "./theme.tsx";
 
 const consentStyles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
-  label: { flex: 1, fontSize: 15, lineHeight: 20 },
+  labelTap: { flex: 1 },
+  label: { fontSize: 15, lineHeight: 20 },
 });
 
 function MarketingConsentRow({
@@ -40,7 +41,14 @@ function MarketingConsentRow({
   const label = t(labelKey);
   return (
     <View style={consentStyles.row}>
-      <Text style={[consentStyles.label, { color: colors.foreground }]}>{label}</Text>
+      <Pressable
+        accessible={false}
+        disabled={disabled}
+        onPress={() => onChange(!value)}
+        style={consentStyles.labelTap}
+      >
+        <Text style={[consentStyles.label, { color: colors.foreground }]}>{label}</Text>
+      </Pressable>
       <Switch
         testID="email-request-marketing-consent"
         accessibilityLabel={label}

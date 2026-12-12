@@ -197,4 +197,18 @@ describe("SignInPage links", () => {
       '/api/auth/signup-request {"email":"ada@example.com","marketingConsent":true,"source":"app"}',
     );
   });
+
+  test("tapping the consent text switches it on and sends marketingConsent", async () => {
+    const { requests } = serverAnswering(200, "auth.signup.marketingConsent");
+    const user = userEvent.setup();
+    render(page({ accountActions: { signUp: true, marketingConsent: true } }));
+    await user.click(screen.getByTestId("login-sign-up"));
+    const toggle = await screen.findByRole("switch");
+    await user.click(screen.getByText(toggle.getAttribute("aria-label") ?? ""));
+    expect(toggle.matches(":checked")).toBe(true);
+    await user.type(screen.getByTestId("email-request-email"), "ada@example.com");
+    await user.click(screen.getByTestId("email-request-submit"));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toContain('"marketingConsent":true');
+  });
 });

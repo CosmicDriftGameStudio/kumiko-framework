@@ -37,9 +37,12 @@ import { useNativeTheme } from "./theme.tsx";
 
 export const ROW_INSET = 16;
 const SUBMIT_HEIGHT = 50;
+// Keeps the auth pages from stretching into a phone layout on tablets.
+const AUTH_PAGE_MAX_WIDTH = 560;
 
 export const signInStyles = StyleSheet.create({
-  page: { flex: 1, paddingHorizontal: 24, gap: 14 },
+  pageBackdrop: { flex: 1, alignItems: "center" },
+  page: { flex: 1, width: "100%", maxWidth: AUTH_PAGE_MAX_WIDTH, paddingHorizontal: 24, gap: 14 },
   pageAndroid: { paddingHorizontal: 16 },
   title: { fontSize: 28, fontWeight: "700" },
   titleAndroid: { fontWeight: "400" },
@@ -87,7 +90,13 @@ const LINK_HIT_SLOP = 12;
 
 const brandedStyles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, gap: 20 },
+  content: {
+    width: "100%",
+    maxWidth: AUTH_PAGE_MAX_WIDTH,
+    alignSelf: "center",
+    paddingHorizontal: 20,
+    gap: 20,
+  },
   backRow: { alignSelf: "flex-start" },
   backIos: {
     width: 40,
@@ -338,70 +347,68 @@ export function SignInFrame({
     );
   }
   return (
-    <View
-      style={[
-        signInStyles.page,
-        Platform.OS === "android" && signInStyles.pageAndroid,
-        {
-          backgroundColor: colors.background,
-          paddingTop: insets.top + 48,
-          paddingBottom: insets.bottom,
-        },
-      ]}
-    >
-      {back === undefined ? null : (
-        <Pressable
-          role="button"
-          testID={back.testId}
-          accessibilityLabel={back.label}
-          onPress={back.onPress}
-          style={[signInStyles.back, { top: insets.top }]}
-        >
-          <ControlSymbol
-            name={Platform.OS === "android" ? "arrow-left" : "chevron-left"}
-            size={24}
-            color={colors.foreground}
-          />
-        </Pressable>
-      )}
-      <Text
+    <View style={[signInStyles.pageBackdrop, { backgroundColor: colors.background }]}>
+      <View
         style={[
-          signInStyles.title,
-          Platform.OS === "android" && signInStyles.titleAndroid,
-          { color: colors.foreground },
-          fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
+          signInStyles.page,
+          Platform.OS === "android" && signInStyles.pageAndroid,
+          { paddingTop: insets.top + 48, paddingBottom: insets.bottom },
         ]}
-        accessibilityRole="header"
       >
-        {title}
-      </Text>
-      {notice === undefined ? null : (
+        {back === undefined ? null : (
+          <Pressable
+            role="button"
+            testID={back.testId}
+            accessibilityLabel={back.label}
+            onPress={back.onPress}
+            style={[signInStyles.back, { top: insets.top }]}
+          >
+            <ControlSymbol
+              name={Platform.OS === "android" ? "arrow-left" : "chevron-left"}
+              size={24}
+              color={colors.foreground}
+            />
+          </Pressable>
+        )}
         <Text
           style={[
-            signInStyles.notice,
-            { color: colors.mutedForeground },
-            fontFamilyStyle(colors.fontFamily),
+            signInStyles.title,
+            Platform.OS === "android" && signInStyles.titleAndroid,
+            { color: colors.foreground },
+            fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
           ]}
-          testID={notice.testId}
+          accessibilityRole="header"
         >
-          {notice.text}
+          {title}
         </Text>
-      )}
-      {error === undefined ? null : (
-        <Text
-          style={[
-            signInStyles.error,
-            { color: colors.destructive },
-            fontFamilyStyle(colors.fontFamily),
-          ]}
-          testID="login-error"
-          accessibilityRole="alert"
-        >
-          {error}
-        </Text>
-      )}
-      {children}
-      {footer}
+        {notice === undefined ? null : (
+          <Text
+            style={[
+              signInStyles.notice,
+              { color: colors.mutedForeground },
+              fontFamilyStyle(colors.fontFamily),
+            ]}
+            testID={notice.testId}
+          >
+            {notice.text}
+          </Text>
+        )}
+        {error === undefined ? null : (
+          <Text
+            style={[
+              signInStyles.error,
+              { color: colors.destructive },
+              fontFamilyStyle(colors.fontFamily),
+            ]}
+            testID="login-error"
+            accessibilityRole="alert"
+          >
+            {error}
+          </Text>
+        )}
+        {children}
+        {footer}
+      </View>
     </View>
   );
 }
