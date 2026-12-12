@@ -850,8 +850,9 @@ type InputProps =
     disabled?: boolean;
     required?: boolean;
     hasError?: boolean;
-    placeholder?: string; // Hint text shown when the field is empty.
+    placeholder?: string; // Shown when the field is empty, e.g. toolbar search inputs where no label fits.
     autoComplete?: string; // Browser autofill / native keyboard hint.
+    format?: "url";
     testId?: string; // Sets `data-testid` on the actual `<input>` so app tests can address the element directly (getByTestId + readOnly/disabled assertions).
     readOnly?: boolean; // Read-only input (for example, a generated free-tier slug).
     icon?: FieldIconKey; // Closed FieldIconKey vocabulary (FIELD_ICONS registry, renderer/web).
