@@ -11,11 +11,9 @@ appId: rocks.kumiko.nativeshell
     index: 0
 - waitForAnimationToEnd
 - takeScreenshot: 10-historie-detail
-- tapOn:
-    point: 9%,9%
+- runFlow: back.yaml
 - waitForAnimationToEnd
-- tapOn:
-    point: 9%,9%
+- runFlow: back.yaml
 - scrollUntilVisible:
     element: Wartung
     timeout: 8000

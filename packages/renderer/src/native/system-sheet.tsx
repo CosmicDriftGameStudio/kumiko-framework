@@ -66,6 +66,7 @@ const noExtraOptions = (): NativeStackNavigationOptions => ({});
 
 function SheetBody({
   navigation,
+  title,
   search,
   addAction,
   children,
@@ -74,6 +75,7 @@ function SheetBody({
   onDirtyChange,
 }: {
   readonly navigation: Parameters<typeof useHeaderBridge>[0];
+  readonly title: string;
   readonly onDirtyChange: (dirty: boolean) => void;
   readonly search: HeaderSearchSpec | undefined;
   readonly addAction: SheetProps["addAction"];
@@ -83,6 +85,7 @@ function SheetBody({
 }): ReactNode {
   const styles = useThemedStyles(systemSheetStyles);
   const { setSpec } = useHeaderBridge(navigation, noExtraOptions);
+  const saveLabel = useTranslation()("kumiko.actions.save");
   const mainButtons = useRef<readonly HeaderButtonSpec[]>([]);
   const latestSearch = useRef(search);
   latestSearch.current = search;
@@ -103,15 +106,18 @@ function SheetBody({
   // A form in this sheet puts its main action into this sheet's bar, not into the bar of the sheet below.
   const ownHeader = useMemo(
     () => ({
-      ...sheetStoreOf({
-        setSpec: (spec) => {
-          mainButtons.current = spec.buttons ?? [];
-          showHeader();
+      ...sheetStoreOf(
+        {
+          setSpec: (spec) => {
+            mainButtons.current = spec.buttons ?? [];
+            showHeader();
+          },
         },
-      }),
+        { title, saveLabel },
+      ),
       setDirty: onDirtyChange,
     }),
-    [showHeader, onDirtyChange],
+    [showHeader, onDirtyChange, title, saveLabel],
   );
   // Runs every render: the bridge only touches the navigator when the look changes.
   useEffect(() => {
@@ -225,6 +231,7 @@ function SheetRoute({
   return (
     <SheetBody
       navigation={navigation}
+      title={entry.title}
       search={entry.search}
       addAction={entry.addAction}
       footer={entry.footer}

@@ -44,9 +44,8 @@ appId: rocks.kumiko.nativeshell
     point: 50%, 88%
 - waitForAnimationToEnd
 - takeScreenshot: 93-ende-verstellt
-# The sheet title carries the same words as the ✓ button, so the button is tapped by its place in the bar.
-- tapOn:
-    point: 90%, 11%
+# The ✓ announces itself as Save, so it does not clash with the sheet title.
+- tapOn: Speichern
 - extendedWaitUntil:
     notVisible: Abbrechen
     timeout: 10000

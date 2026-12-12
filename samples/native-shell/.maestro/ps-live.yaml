@@ -18,8 +18,7 @@ appId: rocks.kumiko.nativeshell
     visible: ".*${output.incidentTitle}.*"
     timeout: 15000
 - takeScreenshot: 21-vorfall-von-selbst
-- tapOn:
-    point: 9%,9%
+- runFlow: back.yaml
 # Signing out lives on the account page, opened from the first row of the start page.
 - tapOn:
     id: account-row

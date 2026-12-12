@@ -14,6 +14,7 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
+import { type MainActionLabelContext, mainActionLabelOf } from "./main-action-label.ts";
 import { headingFontOf, type ScreenHeaderControl, withHeadingFont } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
 import { surfaceContainerOf } from "./surface-container.ts";
@@ -297,6 +298,7 @@ export function useHeaderBridge(
   );
   return useMemo(
     () => ({
+      title,
       setSpec,
       setExtraButtons,
       enableLargeTitle: () => {
@@ -317,12 +319,15 @@ export function useHeaderBridge(
         }),
       collapsing,
     }),
-    [setSpec, setExtraButtons, navigation, extras, collapsing, show],
+    [title, setSpec, setExtraButtons, navigation, extras, collapsing, show],
   );
 }
 
 /** The sheet's store: the form's main action becomes the one prominent button on the right. */
-export function sheetStoreOf(control: Pick<ScreenHeaderControl, "setSpec">): SheetHeaderStore {
+export function sheetStoreOf(
+  control: Pick<ScreenHeaderControl, "setSpec">,
+  labelContext: MainActionLabelContext,
+): SheetHeaderStore {
   return {
     set: (action) =>
       control.setSpec({
@@ -332,7 +337,7 @@ export function sheetStoreOf(control: Pick<ScreenHeaderControl, "setSpec">): She
             : [
                 {
                   key: "main",
-                  label: action.label,
+                  label: mainActionLabelOf(action, labelContext),
                   symbol: "checkmark",
                   emphasis: "prominent",
                   ...(action.destructive === true && { destructive: true }),

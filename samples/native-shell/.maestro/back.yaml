@@ -1,0 +1,15 @@
+appId: rocks.kumiko.nativeshell
+---
+# The system back arrow of a pushed page: Android's back key, UIKit's own "BackButton" on iOS.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "BackButton"
+- waitForAnimationToEnd
