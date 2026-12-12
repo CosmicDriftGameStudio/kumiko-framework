@@ -32,6 +32,7 @@ import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
+import { isPortraitWindow } from "./sidebar-width.ts";
 import { mixHex } from "./surface-container.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { useNativeTheme } from "./theme.tsx";
@@ -42,6 +43,9 @@ const SUBMIT_HEIGHT = 50;
 const AUTH_PAGE_MAX_WIDTH = 560;
 // Window width (not the shorter side), so Split View and Slide Over pick the layout they really have.
 export const TWO_PANE_MIN_WIDTH = 1000;
+// From here a portrait tablet stacks the aside above the card instead of centring the card alone.
+export const STACKED_ASIDE_MIN_WIDTH = 700;
+const STACKED_TOP_SHARE = 0.08;
 const ASIDE_MAX_WIDTH = 440;
 const TWO_PANE_GAP = 48;
 const CONTENT_SIDE_PADDING = 20;
@@ -108,10 +112,12 @@ const brandedStyles = StyleSheet.create({
   bodyCentered: { flexGrow: 1, justifyContent: "center" },
   layoutRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "center",
     gap: TWO_PANE_GAP,
   },
+  layoutColumn: { gap: 20 },
+  asideStacked: { width: "100%" },
   main: { width: "100%", gap: 20 },
   backRow: { alignSelf: "flex-start" },
   backIos: {
@@ -288,6 +294,53 @@ function BackArrow({ back }: { readonly back: SignInFrameBack }): ReactNode {
   );
 }
 
+type SignInLayout = {
+  readonly twoPane: boolean;
+  readonly stackedAside: boolean;
+  readonly contentWidth: number;
+  readonly asideWidth: number;
+  readonly mainWidth: number;
+  readonly bodyStyle: StyleProp<ViewStyle>;
+  readonly groupStyle: StyleProp<ViewStyle>;
+};
+
+function signInLayoutOf(args: {
+  readonly hasAside: boolean;
+  readonly wide: boolean;
+  readonly width: number;
+  readonly height: number;
+}): SignInLayout {
+  const { hasAside, wide, width, height } = args;
+  const portrait = isPortraitWindow({ width, height });
+  const twoPane = hasAside && !portrait && width >= TWO_PANE_MIN_WIDTH;
+  const stackedAside = hasAside && portrait && width >= STACKED_ASIDE_MIN_WIDTH;
+  // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
+  const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
+  const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
+  const asideWidth = Math.round(
+    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
+  );
+  const bodyStyle: StyleProp<ViewStyle> = [
+    brandedStyles.body,
+    wide && !stackedAside && brandedStyles.bodyCentered,
+    stackedAside && { marginTop: Math.round(height * STACKED_TOP_SHARE) },
+  ];
+  const groupStyle = twoPane
+    ? brandedStyles.layoutRow
+    : stackedAside
+      ? brandedStyles.layoutColumn
+      : undefined;
+  return {
+    twoPane,
+    stackedAside,
+    contentWidth,
+    asideWidth,
+    mainWidth: paneSpace - asideWidth,
+    bodyStyle,
+    groupStyle,
+  };
+}
+
 function BrandedSignInFrame({
   look,
   title,
@@ -307,16 +360,10 @@ function BrandedSignInFrame({
 }): ReactNode {
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const wide = useIsWideLayout();
-  const twoPane = isRenderedNode(look.aside) && width >= TWO_PANE_MIN_WIDTH;
-  // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
-  const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
-  const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
-  const asideWidth = Math.round(
-    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
-  );
-  const mainWidth = paneSpace - asideWidth;
+  const { twoPane, stackedAside, contentWidth, asideWidth, mainWidth, bodyStyle, groupStyle } =
+    signInLayoutOf({ hasAside: isRenderedNode(look.aside), wide, width, height });
   // One tree for every width, only styles and the aside slot change: the card (and a focused input) must survive a resize.
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
@@ -326,19 +373,23 @@ function BrandedSignInFrame({
         contentContainerStyle={[
           brandedStyles.content,
           { width: contentWidth },
-          { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
+          {
+            paddingTop: insets.top + 8,
+            paddingBottom: insets.bottom + 24,
+          },
         ]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         {back === undefined ? null : <BackArrow back={back} />}
-        <View
-          testID="sign-in-body"
-          style={[brandedStyles.body, wide && brandedStyles.bodyCentered]}
-        >
-          <View style={twoPane ? brandedStyles.layoutRow : undefined}>
-            {twoPane ? (
-              <View key="aside" testID="sign-in-aside" style={{ width: asideWidth }}>
+        <View testID="sign-in-body" style={bodyStyle}>
+          <View style={groupStyle}>
+            {twoPane || stackedAside ? (
+              <View
+                key="aside"
+                testID="sign-in-aside"
+                style={twoPane ? { width: asideWidth } : brandedStyles.asideStacked}
+              >
                 {look.aside}
               </View>
             ) : null}

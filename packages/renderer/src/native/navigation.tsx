@@ -8,7 +8,14 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ComponentType, type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  type ComponentType,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
@@ -65,6 +72,7 @@ import { returnSubscriptionOf, ScreenReturnContext } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { stackEntryOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
+import { SidebarVisibleContext } from "./sidebar-visible-context.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 export type ScreenParams = {
@@ -148,6 +156,7 @@ type EntryProps = NativeStackScreenProps<NativeStackParams, "screen"> & {
   readonly presentationFor: ((route: NavRoute) => NativePresentation) | undefined;
   readonly rowDetails: RowDetailStore;
   readonly titleFor: (route: NavRoute) => string;
+  readonly hideBack: boolean;
 };
 
 type EntryNavigation = Dispatcher & {
@@ -238,13 +247,14 @@ function StackEntry({
   presentationFor,
   rowDetails,
   titleFor,
+  hideBack,
 }: EntryProps): ReactNode {
   const params = route.params;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useEntryNav(features, params, navigation, route.key, isSheet);
   const t = useTranslation();
   const title = titleFor(routeOf(params));
-  const header = useHeaderBridge(navigation, largeTitleOptions, title);
+  const header = useHeaderBridge(navigation, largeTitleOptions, title, hideBack);
   const saveLabel = t("kumiko.actions.save");
   const sheetStore = useMemo(
     () => sheetStoreOf(header, { title, saveLabel }),
@@ -299,6 +309,8 @@ export type NativeNavigationProps = {
   readonly footer?: ReactNode;
   /** Wraps the content of every page, e.g. to keep it clear of a floating sidebar. */
   readonly ScreenFrame?: ComponentType<{ readonly children: ReactNode }>;
+  /** Pages the sidebar beside this stack lists itself; while it is shown they need no back arrow. */
+  readonly isSidebarTarget?: (route: NavRoute) => boolean;
   /** Called with the whole stack whenever it changes, e.g. to mark the top page in a sidebar. */
   readonly onStackChange?: (stack: readonly StackRoute[]) => void;
   /** Called with the screenId of the top screen page whenever the stack changes. */
@@ -343,11 +355,34 @@ export function NativeNavigation({
   largeTitleFor,
   footer,
   ScreenFrame = PlainFrame,
+  isSidebarTarget,
   onStackChange,
   onTopScreenChange,
   transparent = false,
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
+  const sidebarVisible = useContext(SidebarVisibleContext);
+  // Every page below counts too: a record page or a section under a listed page must stay reachable by back.
+  const hidesBack = (
+    params: ScreenParams,
+    routeKey: string,
+    stateOf: () => NavigationState,
+  ): boolean => {
+    if (!sidebarVisible || isSidebarTarget === undefined) return false;
+    const routes = stateOf().routes;
+    const own = routes.findIndex((candidate) => candidate.key === routeKey);
+    const below = own === -1 ? [] : routes.slice(0, own);
+    return (
+      isSidebarTarget(routeOf(params)) &&
+      below.every(
+        (candidate) =>
+          candidate.name === "screen" &&
+          isScreenParams(candidate.params) &&
+          Object.keys(candidate.params.searchParams ?? {}).length === 0 &&
+          isSidebarTarget(routeOf(candidate.params)),
+      )
+    );
+  };
   const containerRef = useNavigationContainerRef<NativeStackParams>();
   const [topParams, setTopParams] = useState<ScreenParams>(
     () =>
@@ -434,6 +469,9 @@ export function NativeNavigation({
                     cancelLabel: t("kumiko.actions.cancel"),
                     onCancel: () => navigation.goBack(),
                   }),
+                  ...(hidesBack(route.params, route.key, navigation.getState) && {
+                    headerBackVisible: false,
+                  }),
                 })}
               >
                 {(props) => (
@@ -446,6 +484,11 @@ export function NativeNavigation({
                         presentationFor={presentationFor}
                         rowDetails={rowDetails}
                         titleFor={titleFor}
+                        hideBack={hidesBack(
+                          props.route.params,
+                          props.route.key,
+                          props.navigation.getState,
+                        )}
                       />
                     </RouteScope>
                   </ScreenFrame>

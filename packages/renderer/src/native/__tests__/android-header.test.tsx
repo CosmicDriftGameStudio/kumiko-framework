@@ -259,3 +259,69 @@ describe("a list's filter and more menus in the app bar", () => {
     expect(screen.getByTestId("list-more-f:type:weg").getAttribute("aria-checked")).toBe("false");
   });
 });
+
+function HideBackHarness({
+  navigation,
+  hideBack,
+  onBridge,
+}: Parameters<typeof BridgeHarness>[0] & { readonly hideBack: boolean }): ReactNode {
+  onBridge(useHeaderBridge(navigation, () => ({}), "Titel", hideBack));
+  return null;
+}
+
+describe("the back arrow the bridge keeps hidden", () => {
+  const selection = {
+    title: "2 ausgewählt",
+    endLabel: "Auswahl beenden",
+    onEnd: () => {},
+    overflowLabel: "Mehr",
+    overflow: [],
+  };
+  const editButton = { key: "edit", label: "Bearbeiten", onPress: () => {} };
+
+  // setOptions merges like React Navigation: a later key, even undefined, replaces the earlier one.
+  function mountBridge(hideBack: boolean): {
+    readonly bridge: () => Bridge;
+    readonly merged: () => NativeStackNavigationOptions;
+  } {
+    let options: NativeStackNavigationOptions = {};
+    const navigation = {
+      setOptions: (next: NativeStackNavigationOptions) => {
+        options = { ...options, ...next };
+      },
+    };
+    let bridge: Bridge | undefined;
+    render(
+      <HideBackHarness
+        navigation={navigation}
+        hideBack={hideBack}
+        onBridge={(made) => (bridge = made)}
+      />,
+    );
+    return {
+      bridge: () => {
+        if (bridge === undefined) throw new Error("no bridge");
+        return bridge;
+      },
+      merged: () => options,
+    };
+  }
+
+  test("stays hidden through header buttons and selection mode, on and off", () => {
+    const { bridge, merged } = mountBridge(true);
+    act(() => bridge().setSpec({ buttons: [editButton] }));
+    expect(merged().headerBackVisible).toBe(false);
+    act(() => bridge().setSpec({ selection }));
+    expect(merged().headerBackVisible).toBe(false);
+    act(() => bridge().setSpec({ buttons: [editButton] }));
+    expect(merged().headerBackVisible).toBe(false);
+  });
+
+  test("without the hint the arrow returns once selection mode ends", () => {
+    const { bridge, merged } = mountBridge(false);
+    act(() => bridge().setSpec({ selection }));
+    expect(merged().headerBackVisible).toBe(false);
+    act(() => bridge().setSpec({ buttons: [editButton] }));
+    expect(merged().headerBackVisible).toBeUndefined();
+  });
+});

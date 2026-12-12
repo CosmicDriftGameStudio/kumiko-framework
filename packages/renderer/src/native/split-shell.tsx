@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AppSchema } from "../app/feature-schema.ts";
 import type { NavRoute } from "../app/nav.tsx";
@@ -10,11 +10,11 @@ import { HomeList } from "./native-home.tsx";
 import { NativeNavigation } from "./navigation.tsx";
 import type { StackRoute } from "./navigation-stack.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
+import { SidebarVisibleContext } from "./sidebar-visible-context.ts";
+import { drawnSidebarWidthOf } from "./sidebar-width.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-
-const SIDEBAR_WIDTH = 320;
 
 /** What the detail column shows; a new serial rebuilds its stack even when the same entry is picked again. */
 export type SplitSelection = {
@@ -27,7 +27,7 @@ export type SplitSelection = {
 const columnStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     row: { flex: 1, flexDirection: "row", backgroundColor: colors.background },
-    sidebar: { width: SIDEBAR_WIDTH, backgroundColor: colors.secondary },
+    sidebar: { backgroundColor: colors.secondary },
     hidden: { display: "none" },
     divider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.borderStrong },
     detail: { flex: 1 },
@@ -48,9 +48,18 @@ function DrawnColumns({
   const t = useTranslation();
   const insets = useSafeAreaInsets();
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const windowSize = useWindowDimensions();
   return (
     <View style={styles.row} testID="split-drawn">
-      <View style={[styles.sidebar, !sidebarVisible && styles.hidden]}>{sidebar}</View>
+      <View
+        style={[
+          styles.sidebar,
+          { width: drawnSidebarWidthOf(windowSize) },
+          !sidebarVisible && styles.hidden,
+        ]}
+      >
+        {sidebar}
+      </View>
       {sidebarVisible ? <View style={styles.divider} /> : null}
       <View style={styles.detail}>
         <View style={[styles.toolbar, { paddingTop: insets.top }]}>
@@ -65,7 +74,7 @@ function DrawnColumns({
             <ControlSymbol name="sidebar-left" size={22} color={theme.primary} />
           </Pressable>
         </View>
-        {detail}
+        <SidebarVisibleContext value={sidebarVisible}>{detail}</SidebarVisibleContext>
       </View>
     </View>
   );
@@ -93,6 +102,7 @@ export function SplitShell({
   readonly renderDetail: (route: NavRoute) => ReactNode;
 }): ReactNode {
   const { Split } = useSystemControls();
+  const [systemSidebarShown, setSystemSidebarShown] = useState(true);
   const sidebar = (
     <NativeNavigation
       initialRoute={{ screenId: HOME_SCREEN_ID }}
@@ -114,10 +124,16 @@ export function SplitShell({
       )}
     />
   );
-  const detail = <Fragment key={selection.serial}>{renderDetail(selection.route)}</Fragment>;
+  const detailPages = <Fragment key={selection.serial}>{renderDetail(selection.route)}</Fragment>;
   return Split === undefined ? (
-    <DrawnColumns sidebar={sidebar} detail={detail} />
+    <DrawnColumns sidebar={sidebar} detail={detailPages} />
   ) : (
-    <Split sidebar={sidebar} detail={detail} />
+    <Split
+      sidebar={sidebar}
+      detail={
+        <SidebarVisibleContext value={systemSidebarShown}>{detailPages}</SidebarVisibleContext>
+      }
+      onSidebarVisibleChange={setSystemSidebarShown}
+    />
   );
 }

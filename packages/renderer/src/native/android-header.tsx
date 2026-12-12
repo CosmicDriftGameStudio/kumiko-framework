@@ -322,6 +322,8 @@ export function androidBarOptionsOf(
   latest: {
     readonly pressLatest: (key: string) => void;
     readonly closeLatest: () => void;
+    /** The page needs no back arrow, e.g. because a sidebar beside it lists it. */
+    readonly hideBack?: boolean;
   },
 ): NativeStackNavigationOptions {
   const { selection, collapse } = spec;
@@ -348,7 +350,7 @@ export function androidBarOptionsOf(
   const edit = buttons.find((button) => button.key === EDIT_KEY);
   return {
     ...barFill,
-    headerBackVisible: undefined,
+    headerBackVisible: latest.hideBack === true ? false : undefined,
     headerTitle:
       collapse === undefined ? undefined : () => <CollapsedBarTitle collapse={collapse} />,
     headerLeft: main === undefined ? undefined : () => <CloseButton onPress={latest.closeLatest} />,
