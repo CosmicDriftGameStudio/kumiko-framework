@@ -293,6 +293,52 @@ function BackArrow({ back }: { readonly back: SignInFrameBack }): ReactNode {
   );
 }
 
+type SignInLayout = {
+  readonly twoPane: boolean;
+  readonly stackedAside: boolean;
+  readonly contentWidth: number;
+  readonly asideWidth: number;
+  readonly mainWidth: number;
+  readonly bodyStyle: StyleProp<ViewStyle>;
+  readonly groupStyle: StyleProp<ViewStyle>;
+};
+
+function signInLayoutOf(args: {
+  readonly hasAside: boolean;
+  readonly wide: boolean;
+  readonly width: number;
+  readonly height: number;
+}): SignInLayout {
+  const { hasAside, wide, width, height } = args;
+  const twoPane = hasAside && width >= TWO_PANE_MIN_WIDTH;
+  const stackedAside = hasAside && !twoPane && width >= STACKED_ASIDE_MIN_WIDTH && height > width;
+  // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
+  const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
+  const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
+  const asideWidth = Math.round(
+    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
+  );
+  const bodyStyle: StyleProp<ViewStyle> = [
+    brandedStyles.body,
+    wide && !stackedAside && brandedStyles.bodyCentered,
+    stackedAside && { marginTop: Math.round(height * STACKED_TOP_SHARE) },
+  ];
+  const groupStyle = twoPane
+    ? brandedStyles.layoutRow
+    : stackedAside
+      ? brandedStyles.layoutColumn
+      : undefined;
+  return {
+    twoPane,
+    stackedAside,
+    contentWidth,
+    asideWidth,
+    mainWidth: paneSpace - asideWidth,
+    bodyStyle,
+    groupStyle,
+  };
+}
+
 function BrandedSignInFrame({
   look,
   title,
@@ -314,16 +360,8 @@ function BrandedSignInFrame({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const wide = useIsWideLayout();
-  const hasAside = isRenderedNode(look.aside);
-  const twoPane = hasAside && width >= TWO_PANE_MIN_WIDTH;
-  const stackedAside = hasAside && !twoPane && width >= STACKED_ASIDE_MIN_WIDTH && height > width;
-  // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
-  const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
-  const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
-  const asideWidth = Math.round(
-    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
-  );
-  const mainWidth = paneSpace - asideWidth;
+  const { twoPane, stackedAside, contentWidth, asideWidth, mainWidth, bodyStyle, groupStyle } =
+    signInLayoutOf({ hasAside: isRenderedNode(look.aside), wide, width, height });
   // One tree for every width, only styles and the aside slot change: the card (and a focused input) must survive a resize.
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
@@ -342,23 +380,8 @@ function BrandedSignInFrame({
         automaticallyAdjustKeyboardInsets
       >
         {back === undefined ? null : <BackArrow back={back} />}
-        <View
-          testID="sign-in-body"
-          style={[
-            brandedStyles.body,
-            wide && !stackedAside && brandedStyles.bodyCentered,
-            stackedAside && { marginTop: Math.round(height * STACKED_TOP_SHARE) },
-          ]}
-        >
-          <View
-            style={
-              twoPane
-                ? brandedStyles.layoutRow
-                : stackedAside
-                  ? brandedStyles.layoutColumn
-                  : undefined
-            }
-          >
+        <View testID="sign-in-body" style={bodyStyle}>
+          <View style={groupStyle}>
             {twoPane || stackedAside ? (
               <View
                 key="aside"
