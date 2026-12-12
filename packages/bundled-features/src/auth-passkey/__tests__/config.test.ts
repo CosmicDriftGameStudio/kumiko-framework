@@ -18,11 +18,42 @@ describe("validatePasskeyOptions", () => {
     expect(validatePasskeyOptions(localhost)).toEqual(localhost);
   });
 
+  test("accepts http on a *.localhost host, for rpId and origin alike", () => {
+    const appLocalhost = {
+      rpId: "app.localhost",
+      rpName: "Dev",
+      origins: ["http://app.localhost:4000"],
+    };
+    const underLocalhost = {
+      rpId: "localhost",
+      rpName: "Dev",
+      origins: ["http://app.localhost:4000"],
+    };
+    expect(validatePasskeyOptions(appLocalhost)).toEqual(appLocalhost);
+    expect(validatePasskeyOptions(underLocalhost)).toEqual(underLocalhost);
+  });
+
   test.each([
     ["rpId with scheme", { ...valid, rpId: "https://studio.example.com" }],
     ["rpId with port", { ...valid, rpId: "studio.example.com:443" }],
     ["empty origins", { ...valid, origins: [] }],
     ["http origin off localhost", { ...valid, origins: ["http://studio.example.com"] }],
+    [
+      "http origin on a host that only starts with localhost",
+      {
+        rpId: "localhost.example.eu",
+        rpName: "Dev",
+        origins: ["http://localhost.example.eu"],
+      },
+    ],
+    [
+      "http origin on a non-localhost app host",
+      {
+        rpId: "app.example.eu",
+        rpName: "Dev",
+        origins: ["http://app.example.eu"],
+      },
+    ],
     ["origin on another host", { ...valid, origins: ["https://evil.example.org"] }],
     ["origin with path", { ...valid, origins: ["https://studio.example.com/login"] }],
     ["empty rpName", { ...valid, rpName: " " }],

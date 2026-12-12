@@ -1,7 +1,7 @@
 ---
 status: reference
-verified: 2026-12-02
-evidence: "packages/bundled-features/src/shared/email-login-code.ts; auth-email-password/handlers/request-login-code.write.ts, login-with-code.write.ts; auth-mfa/handlers/enable-email-*.write.ts, email-challenge.write.ts; auth-passkey/feature.ts; packages/framework/src/api/auth-routes-login-code.ts, auth-routes-passkey.ts; integration tests login-with-code, email-factor, passkey"
+verified: 2026-12-12
+evidence: "packages/bundled-features/src/auth-passkey/web/static-login.ts, passkey-signin-core.ts, auth-email-password/web/static-login.ts (mfaChallengeFactor, resendMfaEmailCode) and their tests; packages/bundled-features/src/shared/email-login-code.ts; auth-email-password/handlers/request-login-code.write.ts, login-with-code.write.ts; auth-mfa/handlers/enable-email-*.write.ts, email-challenge.write.ts; auth-passkey/feature.ts; packages/framework/src/api/auth-routes-login-code.ts, auth-routes-passkey.ts; integration tests login-with-code, email-factor, passkey"
 ---
 
 # Login methods: password, code by mail, passkey
@@ -62,10 +62,17 @@ An account with the mail factor cannot create personal access tokens: confirming
 A passkey login requires user verification (PIN or biometrics on the device) and therefore counts as two factors: it skips the MFA challenge and satisfies `requiredPolicy`. Passkeys belong to the user, not to a tenant; after the login the tenant is chosen the same way as after a password login.
 
 - Routes: `POST /api/auth/passkey/login-options` and `POST /api/auth/passkey/login-verify`. Registration, rename and delete are signed-in handlers of the feature.
-- `rpId` must be the host of every origin or a parent domain of it; origins must be https except `localhost`.
+- `rpId` must be the host of every origin or a parent domain of it; origins must be https except `localhost` and `*.localhost`, which browsers treat as secure contexts (`http://app.localhost:4000` works, `http://app.example.eu` does not).
 - Credential ID and public key are marked sensitive and never leave through webhooks.
 - The browser side uses the native WebAuthn API (`PublicKeyCredential.parseCreationOptionsFromJSON` and friends) through `registerPasskey`, `signInWithPasskey` and `isPasskeySupported` from `auth-passkey/web`. Native apps are not covered yet.
 - With `composeAuthStack({ passkey: { rpId, rpName, origins } })` the stack mounts the feature and adds the passkey panels to the account security page. On the client, add `authPasskeyClient()` to the client features: it registers the account screens and puts the "Sign in with passkey" button and the browser's passkey autofill on the login screen. Apps that compose features by hand pass the feature to `createAccountSecurityFeature({ authPasskey })`.
+
+## Static login pages
+
+A login page that is a plain script on a static site (no React) uses the DOM-free entries instead of the web barrels: `auth-email-password/static-login` for password and second factor, `auth-passkey/static-login` for passkeys. Both import only pure modules.
+
+- Show the passkey button only when `isPasskeySupported()` is true. `signInWithPasskey()` answers like `loginWithPassword` (`success` with an optional `landingPath`, or `failure` with a `reason` and, on a rate limit, `retryAfterSeconds`) plus `{ kind: "cancelled" }` when the user dismisses the dialog; treat `cancelled` as no error. Pass `{ conditional: true, signal }` for browser autofill.
+- A `mfa-challenge` result carries a `challengeToken`. `mfaChallengeFactor(token)` answers `"totp"` or `"email"`, or `undefined` on any failure: then keep a neutral text that fits both. For `"email"`, offer "Send code again" with `resendMfaEmailCode(token)`; on `resent`, continue with the returned `challengeToken` and show `maskedEmail`. Entering the code uses `verifyMfaCode` for both factors.
 
 ## What the screens derive
 

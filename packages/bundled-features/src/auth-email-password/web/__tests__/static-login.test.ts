@@ -5,7 +5,9 @@ import {
   forgotPasswordHref,
   loginWithPassword,
   marketingLoginUrl,
+  mfaChallengeFactor,
   postLoginPath,
+  resendMfaEmailCode,
   verifyMfaCode,
 } from "../static-login.ts";
 
@@ -234,6 +236,82 @@ describe("marketingLoginUrl", () => {
   });
 });
 
+describe("mfaChallengeFactor", () => {
+  test("asks the anonymous challenge-info query and returns the active factor", async () => {
+    const seen = stubFetch(() => json({ data: { method: "email", maskedEmail: "a***@b.de" } }));
+    expect(await mfaChallengeFactor("c1")).toBe("email");
+    expect(seen[0]?.url).toBe("/api/query");
+    expect(seen[0]?.init?.body).toBe(
+      JSON.stringify({
+        type: "auth-mfa:query:challenge-info",
+        payload: { challengeToken: "c1" },
+      }),
+    );
+  });
+
+  test("a totp challenge answers totp", async () => {
+    stubFetch(() => json({ data: { method: "totp" } }));
+    expect(await mfaChallengeFactor("c1")).toBe("totp");
+  });
+
+  test("an unusable token, a server error and a network failure answer undefined", async () => {
+    stubFetch(() => json({ data: { method: null } }));
+    expect(await mfaChallengeFactor("c1")).toBeUndefined();
+    stubFetch(() => json({ error: "boom" }, { status: 500 }));
+    expect(await mfaChallengeFactor("c1")).toBeUndefined();
+    globalThis.fetch = (async () => {
+      throw new TypeError("offline");
+    }) as unknown as typeof fetch;
+    expect(await mfaChallengeFactor("c1")).toBeUndefined();
+  });
+});
+
+describe("resendMfaEmailCode", () => {
+  test("posts the resend handler anonymously and returns the replacement challenge", async () => {
+    const seen = stubFetch(() =>
+      json({ isSuccess: true, data: { challengeToken: "c2", maskedEmail: "a***@b.de" } }),
+    );
+    expect(await resendMfaEmailCode("c1")).toEqual({
+      kind: "resent",
+      challengeToken: "c2",
+      maskedEmail: "a***@b.de",
+    });
+    expect(seen[0]?.url).toBe("/api/write");
+    expect(seen[0]?.init?.headers).toEqual({ "Content-Type": "application/json" });
+    expect(seen[0]?.init?.body).toBe(
+      JSON.stringify({
+        type: "auth-mfa:write:email-challenge-resend",
+        payload: { challengeToken: "c1" },
+      }),
+    );
+  });
+
+  test("a rate limit reports the wait", async () => {
+    stubFetch(() => json({}, { status: 429, headers: { "Retry-After": "42" } }));
+    expect(await resendMfaEmailCode("c1")).toEqual({
+      kind: "failure",
+      reason: "rate_limited",
+      retryAfterSeconds: 42,
+    });
+  });
+
+  test("an unexplained refusal falls back to the verify failure reason", async () => {
+    stubFetch(() => json({}, { status: 500 }));
+    expect(await resendMfaEmailCode("c1")).toEqual({
+      kind: "failure",
+      reason: "mfa_verify_failed",
+    });
+  });
+
+  test("an answer without the new challenge is a failure", async () => {
+    stubFetch(() => json({ isSuccess: true, data: {} }));
+    expect(await resendMfaEmailCode("c1")).toEqual({
+      kind: "failure",
+      reason: "mfa_verify_failed",
+    });
+  });
+});
+
 describe("static-login import surface", () => {
   test("imports only pure sibling modules", () => {
     const dir = new URL("..", import.meta.url);
@@ -244,6 +322,7 @@ describe("static-login import surface", () => {
       [...source.matchAll(/^(?:import|export)[^;]*?from\s+"([^"]+)"/gms)].map((m) => m[1]),
     );
     const allowed = new Set([
+      "../../auth-foundation/web/index.ts",
       "./login-failure.ts",
       "./login-url.ts",
       "./return-path.ts",

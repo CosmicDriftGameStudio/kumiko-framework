@@ -105,6 +105,7 @@ export type { SignupCompleteScreenProps } from "./signup-complete-screen.tsx";
 export { SignupCompleteScreen } from "./signup-complete-screen.tsx";
 export type { SignupScreenProps } from "./signup-screen.tsx";
 export { SignupScreen } from "./signup-screen.tsx";
+export type { StaticAuthResult } from "./static-login.ts";
 export type { TenantMenuItemsProps } from "./tenant-menu-items.tsx";
 export { TenantMenuItems } from "./tenant-menu-items.tsx";
 export type { TenantSwitcherProps } from "./tenant-switcher.tsx";

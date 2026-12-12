@@ -1,6 +1,8 @@
 // Pure constants so auth-mfa/web/ may import handler QNs
 // and the screen id without pulling the feature's server runtime barrel.
 import {
+  AUTH_MFA_CHALLENGE_INFO_QUERY,
+  AUTH_MFA_EMAIL_CHALLENGE_RESEND_HANDLER,
   AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
   AUTH_MFA_FEATURE,
 } from "../../auth-foundation/web/index.ts";
@@ -24,7 +26,7 @@ export const AuthMfaHandlers = {
   enableEmailStartPreauth: "auth-mfa:write:enable-email-start-preauth",
   disableEmailStart: "auth-mfa:write:disable-email-start",
   disableEmailConfirm: "auth-mfa:write:disable-email-confirm",
-  emailChallengeResend: "auth-mfa:write:email-challenge-resend",
+  emailChallengeResend: AUTH_MFA_EMAIL_CHALLENGE_RESEND_HANDLER,
   adminReset: "auth-mfa:write:admin-reset",
 } as const;
 
@@ -33,7 +35,7 @@ export type MfaFactor = (typeof MFA_FACTORS)[number];
 
 export const AuthMfaQueries = {
   status: "auth-mfa:query:user-mfa:status",
-  challengeInfo: "auth-mfa:query:challenge-info",
+  challengeInfo: AUTH_MFA_CHALLENGE_INFO_QUERY,
   mfaOptions: "auth-mfa:query:mfa-options",
 } as const;
 
