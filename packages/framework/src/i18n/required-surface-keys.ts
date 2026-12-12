@@ -587,6 +587,7 @@ function collectSecretMintKeys(
   pushActionFormShapedKeys(out, featureName, mint);
   pushKey(out, mint.reveal.title);
   pushKey(out, mint.reveal.warning);
+  pushKey(out, mint.reveal.hint);
   pushKey(out, mint.reveal.confirmLabel);
   pushKey(out, mint.reveal.acknowledge);
   for (const revealField of mint.reveal.fields) {

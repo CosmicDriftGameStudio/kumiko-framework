@@ -163,7 +163,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.login.codeSubmit": "Accedi",
   "auth.login.codeOtherEmail": "Usa un altro indirizzo",
   "auth.login.codeUsePassword": "Accedi invece con la password",
-  "auth.login.passkeyHint": "Impronta, volto o PIN del dispositivo",
+  "auth.login.passkeyHint":
+    "Impronta, volto o PIN del dispositivo. Non hai ancora una passkey? Accedi prima in un altro modo, poi creane una nel tuo account, in Sicurezza.",
   "auth.login.codeIncomplete": "Inserisci tutte le 6 cifre.",
   "auth.login.passkeySignIn": "Accedi con una passkey",
   "auth.login.passkeyFailed": "Accesso con passkey non riuscito.",
@@ -1486,7 +1487,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "mfa.enable.reveal.title": "Configura la tua app di autenticazione",
   "mfa.enable.reveal.warning":
     "Salva ora i tuoi codici di recupero: per motivi di sicurezza, tutto ciò che vedi in questa schermata viene mostrato una sola volta.",
-  "mfa.enable.start": "Avvia la configurazione",
+  "mfa.enable.start": "Configura l'app di autenticazione",
   "mfa.regenerate.reveal.title": "I tuoi nuovi codici di recupero",
   "mfa.regenerate.reveal.warning":
     "Salva ora questi codici: vengono mostrati una sola volta e i codici precedenti non funzionano più.",
@@ -2207,9 +2208,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Disattiva la verifica in due passaggi. Le altre sessioni e i token di accesso vengono disconnessi.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "All'accesso, inserisci anche un codice di un'app di autenticazione.",
+    "Quando accedi, inserisci anche un codice da un'app sul tuo telefono, per esempio Google Authenticator o 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "All'accesso, inserisci anche un codice via e-mail o di un'app di autenticazione.",
+    "Quando accedi, inserisci anche un codice da un'app sul tuo telefono, per esempio Google Authenticator o 1Password. Te ne basta uno dei due: l'app o il codice via e-mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Sostituisci tutti i codici di recupero. I nuovi codici vengono mostrati una sola volta.",
   "jobs.screen.job-run-detail.subtitle":
@@ -3902,12 +3903,12 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailSentTo":
     "Abbiamo inviato un codice di 6 cifre a {email}. Inseriscilo per completare.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "Ricevi un codice via e-mail all'accesso invece di usare un'app di autenticazione.",
+    "A ogni accesso ti mandiamo anche un codice via e-mail. È la scelta più semplice se non usi un'app di autenticazione. Per attivarlo, confermi una volta con un codice che ti mandiamo subito.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "All'accesso ricevi un codice via e-mail. Per disattivarlo lo confermi prima con un codice.",
   "screen:auth-mfa-enable-email.title": "Codice via e-mail",
   "screen:auth-mfa-disable-email.title": "Codice via e-mail: attivo",
-  "mfa.enableEmail.start": "Invia codice",
+  "mfa.enableEmail.start": "Attiva il codice via e-mail",
   "mfa.enableEmail.reveal.title": "Controlla la tua posta",
   "mfa.enableEmail.reveal.hint":
     "Abbiamo inviato un codice di 6 cifre a questo indirizzo. Inseriscilo qui sotto per attivare il codice via e-mail.",
@@ -3928,8 +3929,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "screen:my-passkeys.title": "Passkey",
   "screen:passkey-rename.title": "Rinomina passkey",
   "auth.passkey.list.description":
-    "Accedi senza password con l'impronta, il volto o il PIN del dispositivo.",
-  "auth.passkey.list.empty": "Ancora nessuna passkey",
+    "Accedi senza password con impronta, volto o PIN del dispositivo. Con una passkey non ti serve nessun codice aggiuntivo all'accesso.",
+  "auth.passkey.list.empty": "Ancora nessuna passkey. Crea la prima qui sotto.",
   "auth.passkey.list.col.name": "Nome",
   "auth.passkey.list.col.createdAt": "Aggiunta",
   "auth.passkey.list.col.lastUsedAt": "Ultimo utilizzo",
@@ -3975,15 +3976,21 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Abbiamo inviato un link a {email}. Fai clic per confermare l'account e accedere.",
   "auth.signupComplete.titlePasswordless": "Attiva l'account",
   "auth.passkey.add.nameHint": "ad es. Il mio portatile",
+  "auth.passkey.add.nameHelp":
+    "Così riconoscerai questa passkey nell'elenco più avanti. Puoi lasciare il suggerimento.",
+  "auth.passkey.add.nextHint": "Poi il dispositivo ti chiederà impronta, volto o PIN.",
   "auth.passkey.add.addedHint":
     "Su questo dispositivo ora puoi accedere con impronta, volto o PIN del dispositivo.",
-  "auth.passkey.add.confirmPassword": "Per sicurezza, conferma con la tua password.",
-  "auth.passkey.add.confirmMail": "Per sicurezza, conferma con il codice ricevuto via e-mail.",
+  "auth.passkey.add.confirmPassword":
+    "Inserisci la password una volta, così solo tu puoi creare una passkey per il tuo account.",
+  "auth.passkey.add.confirmMail":
+    "Inserisci il codice ricevuto via e-mail, così solo tu puoi creare una passkey per il tuo account.",
   "auth.passkey.add.confirmPasswordMail":
-    "Per sicurezza, conferma con la tua password e il codice ricevuto via e-mail.",
+    "Inserisci la password e il codice ricevuto via e-mail, così solo tu puoi creare una passkey per il tuo account.",
   "auth.passkey.add.confirmPasswordMfa":
-    "Per sicurezza, conferma con la tua password e il codice della tua app.",
-  "auth.passkey.add.confirmMfa": "Per sicurezza, conferma con il codice della tua app.",
+    "Inserisci la password e il codice della tua app di autenticazione, così solo tu puoi creare una passkey per il tuo account.",
+  "auth.passkey.add.confirmMfa":
+    "Inserisci il codice della tua app di autenticazione, così solo tu puoi creare una passkey per il tuo account.",
   "auth.passkey.add.password": "Password (per confermare)",
   "auth.passkey.add.mfaCode": "Codice dell'app",
   "auth.passkey.errors.reauthRequired": "La password o il codice dell'app non è corretto.",

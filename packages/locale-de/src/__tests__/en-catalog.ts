@@ -651,7 +651,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "mfa.enable.reveal.title": "Set up your authenticator app",
   "mfa.enable.reveal.warning":
     "Save your recovery codes now — for security everything on this screen is shown only this once.",
-  "mfa.enable.start": "Start setup",
+  "mfa.enable.start": "Set up authenticator app",
   "mfa.regenerate.reveal.title": "Your new recovery codes",
   "mfa.regenerate.reveal.warning":
     "Save these codes now — they are shown only this once, and your previous codes no longer work.",
@@ -1097,9 +1097,9 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Turn off two-step verification. Other sessions and access tokens are signed out.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Enter an additional code from an authenticator app when you sign in.",
+    "When you sign in, you also enter a code from an app on your phone, for example Google Authenticator or 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Enter an additional code by e-mail or from an authenticator app when you sign in.",
+    "When you sign in, you also enter a code from an app on your phone, for example Google Authenticator or 1Password. You only need one of the two: the app or the code by e-mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Replace all recovery codes. The new codes are shown only once.",
   "jobs.screen.job-run-detail.subtitle": "Status, timings, error and log lines of one job run.",
@@ -1360,10 +1360,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailIntro": "We will send a code to your account e-mail address.",
   "auth.mfa.setup.emailSentTo": "We sent a 6-digit code to {email}. Enter it to finish.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "Receive a sign-in code by e-mail instead of using an authenticator app.",
+    "Every time you sign in, we also send you a code by e-mail. The simplest choice without an authenticator app. To turn it on, you confirm once with a code we send you in a moment.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",
-  "mfa.enableEmail.start": "Send code",
+  "mfa.enableEmail.start": "Turn on e-mail code",
   "mfa.enableEmail.reveal.title": "Check your inbox",
   "mfa.enableEmail.reveal.hint":
     "We sent a 6-digit code to this address. Enter it below to turn on the e-mail code.",
@@ -1376,8 +1376,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "screen:my-passkeys.title": "Passkeys",
   "screen:passkey-rename.title": "Rename passkey",
   "auth.passkey.list.description":
-    "Sign in without a password using your fingerprint, face or device PIN.",
-  "auth.passkey.list.empty": "No passkeys yet",
+    "Sign in without a password using your fingerprint, face or device PIN. With a passkey you do not need an extra code when you sign in.",
+  "auth.passkey.list.empty": "No passkeys yet. Create your first one below.",
   "auth.passkey.list.col.name": "Name",
   "auth.passkey.list.col.createdAt": "Added",
   "auth.passkey.list.col.lastUsedAt": "Last used",

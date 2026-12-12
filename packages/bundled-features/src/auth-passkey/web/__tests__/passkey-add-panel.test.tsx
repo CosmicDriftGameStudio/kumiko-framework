@@ -259,6 +259,20 @@ describe("PasskeyAddPanel", () => {
     expect(name.disabled).toBe(false);
   });
 
+  test("the name field explains itself and the button area says what the device asks next", async () => {
+    const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
+    await view.findByLabelText(/^Password/);
+    const help = view.getByText(
+      "This is how you recognize this passkey in the list later. You can keep the suggestion.",
+    );
+    const name = view.getByLabelText(/^Name/);
+    expect(name.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    view.getByText("Your device will then ask for your fingerprint, face or PIN.");
+    expect(
+      view.queryByText("Follow your device's instructions (fingerprint, face or PIN)."),
+    ).toBeNull();
+  });
+
   test("an empty password is reported on click, not by a disabled button", async () => {
     const view = renderPanel([], undefined, { password: true, mfa: false, mailCode: false });
     await view.findByLabelText(/^Password/);

@@ -243,12 +243,12 @@ const exportJobListFlow = () => async (page: Page) => {
 };
 
 // auth-mfa-enable is unlisted in any workspace's nav — reach it via an
-// explicit workspace prefix. Click "Start setup" so the screenshot shows the
+// explicit workspace prefix. Click "Set up authenticator app" so the screenshot shows the
 // QR/recovery-code step, not just the entry button.
 const adminMfaEnroll = () => async (page: Page) => {
   await loginAsAdmin(page);
   await page.goto("/tenant-admin/auth-mfa-enable");
-  await page.getByRole("button", { name: "Start setup" }).click();
+  await page.getByRole("button", { name: "Set up authenticator app" }).click();
   await page.locator("svg").first().waitFor();
 };
 
