@@ -477,6 +477,10 @@ export type SecretReveal = {
   /** i18n key for the "this is the only time you see it" warning.
    *  Default "kumiko.secretMint.warning". */
   readonly warning?: string;
+  /** i18n key for a neutral note shown as an info banner instead of the
+   *  warning, for reveals that are not a one-time secret (e.g. "we sent a code
+   *  to your inbox"). When set, `warning` is not shown. */
+  readonly hint?: string;
   /** i18n key for the acknowledge button. Default "kumiko.secretMint.confirm". */
   readonly confirmLabel?: string;
   /** i18n key for a checkbox on the reveal card ("I have saved my recovery

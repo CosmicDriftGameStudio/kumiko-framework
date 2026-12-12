@@ -260,12 +260,18 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
     const acknowledgeBlocked = acknowledgeKey !== undefined && !acknowledged;
     const revealContent = (
       <>
-        <Heading variant="page">
+        <Heading variant="section">
           {effectiveTranslate(screen.reveal.title ?? "kumiko.secretMint.title")}
         </Heading>
-        <Banner variant="warning" testId="kumiko-screen-secret-mint-warning">
-          {effectiveTranslate(screen.reveal.warning ?? "kumiko.secretMint.warning")}
-        </Banner>
+        {screen.reveal.hint !== undefined ? (
+          <Banner variant="info" testId="kumiko-screen-secret-mint-hint">
+            {effectiveTranslate(screen.reveal.hint)}
+          </Banner>
+        ) : (
+          <Banner variant="warning" testId="kumiko-screen-secret-mint-warning">
+            {effectiveTranslate(screen.reveal.warning ?? "kumiko.secretMint.warning")}
+          </Banner>
+        )}
         <SecretReveal
           values={values}
           copyLabel={effectiveTranslate("kumiko.secretMint.copy")}

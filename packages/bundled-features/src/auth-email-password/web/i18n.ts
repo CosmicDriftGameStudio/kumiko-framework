@@ -34,7 +34,8 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.codeSubmit": "Sign in",
     "auth.login.codeOtherEmail": "Use a different address",
     "auth.login.codeUsePassword": "Sign in with password instead",
-    "auth.login.passkeyHint": "Fingerprint, face or device PIN",
+    "auth.login.passkeyHint":
+      "Fingerprint, face or device PIN. No passkey yet? Sign in with your password first, then create one in your account under Security.",
     "auth.login.codeIncomplete": "Please enter all 6 digits.",
     "auth.login.passkeySignIn": "Sign in with a passkey",
     "auth.login.passkeyFailed": "Passkey sign-in failed.",

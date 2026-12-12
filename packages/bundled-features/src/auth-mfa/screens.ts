@@ -174,7 +174,7 @@ export const mfaEnableEmailScreen: SecretMintScreenDefinition = {
   description: "auth-mfa.screen.auth-mfa-enable-email.subtitle",
   reveal: {
     title: i18nKey("mfa.enableEmail.reveal.title"),
-    warning: i18nKey("mfa.enableEmail.reveal.hint"),
+    hint: i18nKey("mfa.enableEmail.reveal.hint"),
     fields: [
       {
         field: "maskedEmail",
@@ -213,7 +213,7 @@ export const mfaDisableEmailScreen: SecretMintScreenDefinition = {
   description: "auth-mfa.screen.auth-mfa-disable-email.subtitle",
   reveal: {
     title: i18nKey("mfa.disableEmail.reveal.title"),
-    warning: i18nKey("mfa.disableEmail.reveal.hint"),
+    hint: i18nKey("mfa.disableEmail.reveal.hint"),
     fields: [
       {
         field: "maskedEmail",

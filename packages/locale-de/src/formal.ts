@@ -205,7 +205,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.passkey.list.delete.confirm":
     "Passkey „{name}“ löschen? Sie können sich mit diesem Passkey nicht mehr anmelden. Zur Sicherheit werden Sie auf Ihren anderen Geräten abgemeldet.",
   "auth.passkey.list.description":
-    "Melden Sie sich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
+    "Melden Sie sich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an. Mit einem Passkey brauchen Sie bei der Anmeldung keinen zusätzlichen Code.",
   "auth.signupComplete.intro":
     "Wählen Sie ein Passwort mit mindestens 8 Zeichen für Ihren neuen Account.",
   "auth.signupComplete.missingToken":
@@ -481,13 +481,26 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ein letzter Klick zur Sicherheit, ein Passwort brauchen Sie nicht.",
   "auth.passkey.add.addedHint":
     "Auf diesem Gerät können Sie sich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
-  "auth.passkey.add.confirmPassword": "Bestätigen Sie zur Sicherheit mit Ihrem Passwort.",
-  "auth.passkey.add.confirmMail": "Bestätigen Sie zur Sicherheit mit dem Code aus Ihrer E-Mail.",
+  "auth.passkey.add.confirmPassword":
+    "Geben Sie einmal Ihr Passwort ein, damit nur Sie einen Passkey für Ihr Konto anlegen können.",
+  "auth.passkey.add.confirmMail":
+    "Geben Sie den Code aus Ihrer E-Mail ein, damit nur Sie einen Passkey für Ihr Konto anlegen können.",
   "auth.passkey.add.confirmPasswordMail":
-    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und dem Code aus Ihrer E-Mail.",
+    "Geben Sie Ihr Passwort und den Code aus Ihrer E-Mail ein, damit nur Sie einen Passkey für Ihr Konto anlegen können.",
   "auth.passkey.add.confirmPasswordMfa":
-    "Bestätigen Sie zur Sicherheit mit Ihrem Passwort und dem Code aus Ihrer App.",
-  "auth.passkey.add.confirmMfa": "Bestätigen Sie zur Sicherheit mit dem Code aus Ihrer App.",
+    "Geben Sie Ihr Passwort und den Code aus Ihrer Authenticator-App ein, damit nur Sie einen Passkey für Ihr Konto anlegen können.",
+  "auth.passkey.add.confirmMfa":
+    "Geben Sie den Code aus Ihrer Authenticator-App ein, damit nur Sie einen Passkey für Ihr Konto anlegen können.",
+  "auth-mfa.screen.auth-mfa-enable.subtitle":
+    "Bei der Anmeldung mit Passwort geben Sie zusätzlich einen Code aus einer App auf Ihrem Handy ein, zum Beispiel Google Authenticator oder 1Password.",
+  "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
+    "Bei der Anmeldung mit Passwort geben Sie zusätzlich einen Code aus einer App auf Ihrem Handy ein, zum Beispiel Google Authenticator oder 1Password. Sie brauchen nur eines von beiden: die App oder den Code per E-Mail.",
+  "auth-mfa.screen.auth-mfa-enable-email.subtitle":
+    "Bei jeder Anmeldung mit Passwort schicken wir Ihnen zusätzlich einen Code per E-Mail. Die einfachste Wahl ohne Authenticator-App. Zum Einschalten bestätigen Sie einmal mit einem Code, den wir Ihnen gleich schicken.",
+  "auth.passkey.list.empty": "Noch keine Passkeys. Legen Sie unten Ihren ersten an.",
+  "auth.passkey.add.nameHelp":
+    "Daran erkennen Sie diesen Passkey später in der Liste. Sie können den Vorschlag so lassen.",
+  "auth.passkey.add.nextHint": "Danach fragt Ihr Gerät nach Fingerabdruck, Gesicht oder PIN.",
   "auth.mail.loginCode.title": "Ihr Anmeldecode",
   "auth.mfa.mail.code.subject": "{code} ist Ihr Code",
   "auth.mfa.mail.code.title": "Ihr Code",

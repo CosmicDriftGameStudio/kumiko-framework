@@ -1023,7 +1023,8 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.login.codeResend": "Send a new code",
   "auth.login.codeResendIn": "Send a new code ({seconds} s)",
   "auth.login.codeSpamHint": "No email? Check your spam folder too.",
-  "auth.login.passkeyHint": "Fingerprint, face or device PIN",
+  "auth.login.passkeyHint":
+    "Fingerprint, face or device PIN. No passkey yet? Sign in with your password first, then create one in your account under Security.",
   "auth.login.codeIncomplete": "Please enter all 6 digits.",
   "auth.login.codeSendIn": "Send code ({wait})",
   "auth.login.codeStartHint": "No password needed, by code to your email",
@@ -1036,15 +1037,21 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.setup.chooseAppHint": "A code from an app such as Google Authenticator or 1Password.",
   "auth.mfa.setup.emailDone": "Code by e-mail is on",
   "auth.passkey.add.nameHint": "e.g. My laptop",
+  "auth.passkey.add.nameHelp":
+    "This is how you recognize this passkey in the list later. You can keep the suggestion.",
+  "auth.passkey.add.nextHint": "Your device will then ask for your fingerprint, face or PIN.",
   "auth.passkey.add.addedHint":
     "On this device you can now sign in with fingerprint, face or device PIN.",
-  "auth.passkey.add.confirmPassword": "For security, confirm with your password.",
-  "auth.passkey.add.confirmMail": "For security, confirm with the code from your e-mail.",
+  "auth.passkey.add.confirmPassword":
+    "Enter your password once so that only you can create a passkey for your account.",
+  "auth.passkey.add.confirmMail":
+    "Enter the code from your e-mail so that only you can create a passkey for your account.",
   "auth.passkey.add.confirmPasswordMail":
-    "For security, confirm with your password and the code from your e-mail.",
+    "Enter your password and the code from your e-mail so that only you can create a passkey for your account.",
   "auth.passkey.add.confirmPasswordMfa":
-    "For security, confirm with your password and the code from your app.",
-  "auth.passkey.add.confirmMfa": "For security, confirm with the code from your app.",
+    "Enter your password and the code from your authenticator app so that only you can create a passkey for your account.",
+  "auth.passkey.add.confirmMfa":
+    "Enter the code from your authenticator app so that only you can create a passkey for your account.",
   "auth.passkey.list.delete.title": "Delete passkey",
   "auth.passkey.list.delete.done": "Passkey deleted",
   "auth.signup.haveAccountPrompt": "Already have an account?",

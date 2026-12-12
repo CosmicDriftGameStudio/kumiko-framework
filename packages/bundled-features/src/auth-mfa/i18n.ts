@@ -26,10 +26,10 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   },
 
   "auth-mfa.screen.auth-mfa-enable.subtitle": {
-    en: "Enter an additional code from an authenticator app when you sign in.",
+    en: "When you sign in with a password, you also enter a code from an app on your phone, for example Google Authenticator or 1Password.",
   },
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail": {
-    en: "Enter an additional code by e-mail or from an authenticator app when you sign in.",
+    en: "When you sign in with a password, you also enter a code from an app on your phone, for example Google Authenticator or 1Password. You only need one of the two: the app or the code by e-mail.",
   },
   "auth-mfa.screen.auth-mfa-disable.subtitle": {
     en: "Turn off two-step verification. Other sessions and access tokens are signed out.",
@@ -38,7 +38,7 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
     en: "Replace all recovery codes. The new codes are shown only once.",
   },
 
-  "mfa.enable.start": { en: "Start setup" },
+  "mfa.enable.start": { en: "Set up authenticator app" },
 
   "mfa.enable.reveal.title": { en: "Set up your authenticator app" },
   "mfa.enable.reveal.warning": {
@@ -70,7 +70,7 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "auth-mfa:entity:__action-form__:field:code": { en: "Code" },
 
   "auth-mfa.screen.auth-mfa-enable-email.subtitle": {
-    en: "Receive a sign-in code by e-mail instead of using an authenticator app.",
+    en: "Every time you sign in with a password, we also send you a code by e-mail. The simplest choice without an authenticator app. To turn it on, you confirm once with a code we send you in a moment.",
   },
   "auth-mfa.screen.auth-mfa-disable-email.subtitle": {
     en: "You get a code by e-mail when you sign in. To turn it off you first confirm with a code.",
@@ -79,7 +79,7 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
     en: "Code by e-mail",
   },
   "screen:auth-mfa-disable-email.title": { en: "Code by e-mail: on" },
-  "mfa.enableEmail.start": { en: "Send code" },
+  "mfa.enableEmail.start": { en: "Turn on e-mail code" },
   "mfa.enableEmail.reveal.title": { en: "Check your inbox" },
   "mfa.enableEmail.reveal.hint": {
     en: "We sent a 6-digit code to this address. Enter it below to turn on the e-mail code.",

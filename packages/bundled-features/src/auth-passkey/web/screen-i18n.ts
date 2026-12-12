@@ -7,10 +7,13 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:my-passkeys.title": { en: "Passkeys", de: "Passkeys" },
   "screen:passkey-rename.title": { en: "Rename passkey", de: "Passkey umbenennen" },
   "auth.passkey.list.description": {
-    en: "Sign in without a password using your fingerprint, face or device PIN.",
-    de: "Melde dich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
+    en: "Sign in without a password using your fingerprint, face or device PIN. With a passkey you do not need an extra code when you sign in.",
+    de: "Melde dich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an. Mit einem Passkey brauchst du bei der Anmeldung keinen zusätzlichen Code.",
   },
-  "auth.passkey.list.empty": { en: "No passkeys yet", de: "Noch keine Passkeys" },
+  "auth.passkey.list.empty": {
+    en: "No passkeys yet. Create your first one below.",
+    de: "Noch keine Passkeys. Lege unten deinen ersten an.",
+  },
   "auth.passkey.list.col.name": { en: "Name", de: "Name" },
   "auth.passkey.list.col.createdAt": { en: "Added", de: "Angelegt" },
   "auth.passkey.list.col.lastUsedAt": { en: "Last used", de: "Zuletzt benutzt" },
@@ -37,24 +40,24 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
     de: "Auf diesem Gerät kannst du dich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
   },
   "auth.passkey.add.confirmPassword": {
-    en: "For security, confirm with your password.",
-    de: "Bestätige zur Sicherheit mit deinem Passwort.",
+    en: "Enter your password once so that only you can create a passkey for your account.",
+    de: "Gib einmal dein Passwort ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   },
   "auth.passkey.add.confirmMail": {
-    en: "For security, confirm with the code from your e-mail.",
-    de: "Bestätige zur Sicherheit mit dem Code aus deiner E-Mail.",
+    en: "Enter the code from your e-mail so that only you can create a passkey for your account.",
+    de: "Gib den Code aus deiner E-Mail ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   },
   "auth.passkey.add.confirmPasswordMail": {
-    en: "For security, confirm with your password and the code from your e-mail.",
-    de: "Bestätige zur Sicherheit mit deinem Passwort und dem Code aus deiner E-Mail.",
+    en: "Enter your password and the code from your e-mail so that only you can create a passkey for your account.",
+    de: "Gib dein Passwort und den Code aus deiner E-Mail ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   },
   "auth.passkey.add.confirmPasswordMfa": {
-    en: "For security, confirm with your password and the code from your app.",
-    de: "Bestätige zur Sicherheit mit deinem Passwort und dem Code aus deiner App.",
+    en: "Enter your password and the code from your authenticator app so that only you can create a passkey for your account.",
+    de: "Gib dein Passwort und den Code aus deiner Authenticator-App ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   },
   "auth.passkey.add.confirmMfa": {
-    en: "For security, confirm with the code from your app.",
-    de: "Bestätige zur Sicherheit mit dem Code aus deiner App.",
+    en: "Enter the code from your authenticator app so that only you can create a passkey for your account.",
+    de: "Gib den Code aus deiner Authenticator-App ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   },
   "auth.passkey.add.password": { en: "Password (to confirm)", de: "Passwort (zur Bestätigung)" },
   "auth.passkey.add.mfaCode": { en: "Code from your app", de: "Code aus der App" },
@@ -74,6 +77,14 @@ export const AUTH_PASSKEY_I18N: Readonly<Record<string, LocalizedString>> = {
     de: "Der Passkey konnte nicht hinzugefügt werden.",
   },
   "auth.passkey.add.defaultName": { en: "Passkey", de: "Passkey" },
+  "auth.passkey.add.nameHelp": {
+    en: "This is how you recognize this passkey in the list later. You can keep the suggestion.",
+    de: "Daran erkennst du diesen Passkey später in der Liste. Du kannst den Vorschlag so lassen.",
+  },
+  "auth.passkey.add.nextHint": {
+    en: "Your device will then ask for your fingerprint, face or PIN.",
+    de: "Danach fragt dein Gerät nach Fingerabdruck, Gesicht oder PIN.",
+  },
   "auth.passkey.add.deviceHint": {
     en: "Follow your device's instructions (fingerprint, face or PIN).",
     de: "Folge den Anweisungen deines Geräts (Fingerabdruck, Gesicht oder PIN).",

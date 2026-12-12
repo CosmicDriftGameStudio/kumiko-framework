@@ -92,8 +92,10 @@ const testInput: ComponentType<InputProps> = (props) => {
 const testSection: ComponentType<SectionProps> = ({ testId, children }) => (
   <div data-testid={testId}>{children}</div>
 );
-const testBanner: ComponentType<BannerProps> = ({ children, testId }) => (
-  <div data-testid={testId}>{children}</div>
+const testBanner: ComponentType<BannerProps> = ({ children, testId, variant }) => (
+  <div data-testid={testId} data-variant={variant}>
+    {children}
+  </div>
 );
 const testText: ComponentType<TextProps> = ({ children, testId }) => (
   <span data-testid={testId}>{children}</span>
@@ -321,6 +323,23 @@ describe("SecretMintBody", () => {
     await waitFor(() => expect(navigateCalls.length).toBe(1));
     expect(navigateCalls[0]).toEqual({ screenId: "after-mint" });
     expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-done")).toBeNull();
+  });
+
+  test("a reveal with a hint shows an info banner and no warning banner", async () => {
+    const hintScreen: SecretMintScreenDefinition = {
+      ...mintScreen,
+      reveal: { fields: [{ field: "token", label: "Token" }], hint: "We sent a code" },
+    };
+    const { dispatcher } = stubDispatcher({ token: "abc", id: "x" });
+    renderMintScreen(dispatcher, hintScreen);
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+
+    const hint = await rtlScreen.findByTestId("kumiko-screen-secret-mint-hint");
+    expect(hint.getAttribute("data-variant")).toBe("info");
+    expect(hint.textContent).toBe("We sent a code");
+    expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-warning")).toBeNull();
   });
 
   test("a reveal field with display 'qr' reaches the SecretReveal primitive with qr: true", async () => {

@@ -378,6 +378,8 @@ export function PasskeyAddPanel(): ReactNode {
           id="passkey-add-name"
           label={t("auth.passkey.add.name")}
           required
+          appendixPlacement="below-control"
+          fieldAppendix={<Text variant="muted">{t("auth.passkey.add.nameHelp")}</Text>}
           issues={issuesOf(missing, FIELD_IDS.name)}
         >
           <Input
@@ -406,7 +408,9 @@ export function PasskeyAddPanel(): ReactNode {
         />
         {status.kind === "error" && <AuthNotice tone="error">{t(status.messageKey)}</AuthNotice>}
         <div className="flex items-center justify-end gap-3">
-          {registering && <Text variant="muted">{t("auth.passkey.add.deviceHint")}</Text>}
+          <Text variant="muted">
+            {t(registering ? "auth.passkey.add.deviceHint" : "auth.passkey.add.nextHint")}
+          </Text>
           <Button type="button" loading={busy} disabled={waiting} onClick={onAdd}>
             {t("auth.passkey.add.submit")}
           </Button>

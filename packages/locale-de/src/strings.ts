@@ -162,7 +162,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.login.codeSubmit": "Einloggen",
   "auth.login.codeOtherEmail": "Andere Adresse verwenden",
   "auth.login.codeUsePassword": "Stattdessen mit Passwort einloggen",
-  "auth.login.passkeyHint": "Fingerabdruck, Gesicht oder Geräte-PIN",
+  "auth.login.passkeyHint":
+    "Fingerabdruck, Gesicht oder Geräte-PIN. Noch keinen Passkey? Erst mit Passwort anmelden, dann im Konto unter Sicherheit anlegen.",
   "auth.login.codeIncomplete": "Bitte alle 6 Ziffern eingeben.",
   "auth.login.passkeySignIn": "Mit Passkey anmelden",
   "auth.login.passkeyFailed": "Die Anmeldung mit Passkey ist fehlgeschlagen.",
@@ -1493,7 +1494,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mfa.enable.reveal.title": "Authenticator-App einrichten",
   "mfa.enable.reveal.warning":
     "Recovery-Codes jetzt speichern — aus Sicherheitsgründen wird alles auf diesem Bildschirm nur ein einziges Mal angezeigt.",
-  "mfa.enable.start": "Einrichtung starten",
+  "mfa.enable.start": "Authenticator-App einrichten",
   "mfa.regenerate.reveal.title": "Neue Recovery-Codes",
   "mfa.regenerate.reveal.warning":
     "Diese Codes jetzt speichern — sie werden nur ein einziges Mal angezeigt, die bisherigen Codes funktionieren nicht mehr.",
@@ -2226,9 +2227,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa.screen.auth-mfa-disable.subtitle":
     "Bestätigung in zwei Schritten ausschalten. Andere Sitzungen und Zugriffstoken werden abgemeldet.",
   "auth-mfa.screen.auth-mfa-enable.subtitle":
-    "Bei der Anmeldung zusätzlich einen Code aus einer Authenticator-App eingeben.",
+    "Bei der Anmeldung mit Passwort gibst du zusätzlich einen Code aus einer App auf deinem Handy ein, zum Beispiel Google Authenticator oder 1Password.",
   "auth-mfa.screen.auth-mfa-enable.subtitleWithEmail":
-    "Bei der Anmeldung zusätzlich einen Code per E-Mail oder aus einer Authenticator-App eingeben.",
+    "Bei der Anmeldung mit Passwort gibst du zusätzlich einen Code aus einer App auf deinem Handy ein, zum Beispiel Google Authenticator oder 1Password. Du brauchst nur eines von beiden: die App oder den Code per E-Mail.",
   "auth-mfa.screen.auth-mfa-regenerate-recovery.subtitle":
     "Alle Recovery-Codes ersetzen. Die neuen Codes werden nur einmal angezeigt.",
   "jobs.screen.job-run-detail.subtitle": "Status, Zeiten, Fehler und Logzeilen eines Job-Laufs.",
@@ -3901,12 +3902,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.setup.emailSentTo":
     "Zum Abschluss den 6-stelligen Code eingeben, den wir an {email} gesendet haben.",
   "auth-mfa.screen.auth-mfa-enable-email.subtitle":
-    "Beim Anmelden einen Code per E-Mail erhalten statt einer Authenticator-App.",
+    "Bei jeder Anmeldung mit Passwort schicken wir dir zusätzlich einen Code per E-Mail. Die einfachste Wahl ohne Authenticator-App. Zum Einschalten bestätigst du einmal mit einem Code, den wir dir gleich schicken.",
   "auth-mfa.screen.auth-mfa-disable-email.subtitle":
     "Bei der Anmeldung bekommst du einen Code per E-Mail. Zum Ausschalten bestätigst du zuerst mit einem Code.",
   "screen:auth-mfa-enable-email.title": "Code per E-Mail",
   "screen:auth-mfa-disable-email.title": "Code per E-Mail: aktiv",
-  "mfa.enableEmail.start": "Code senden",
+  "mfa.enableEmail.start": "Code per E-Mail einschalten",
   "mfa.enableEmail.reveal.title": "Postfach prüfen",
   "mfa.enableEmail.reveal.hint":
     "Wir haben einen 6-stelligen Code an diese Adresse gesendet. Unten eingeben, um den Code per E-Mail einzuschalten.",
@@ -3926,8 +3927,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "screen:my-passkeys.title": "Passkeys",
   "screen:passkey-rename.title": "Passkey umbenennen",
   "auth.passkey.list.description":
-    "Melde dich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an.",
-  "auth.passkey.list.empty": "Noch keine Passkeys",
+    "Melde dich ohne Passwort mit Fingerabdruck, Gesicht oder Geräte-PIN an. Mit einem Passkey brauchst du bei der Anmeldung keinen zusätzlichen Code.",
+  "auth.passkey.list.empty": "Noch keine Passkeys. Lege unten deinen ersten an.",
   "auth.passkey.list.col.name": "Name",
   "auth.passkey.list.col.createdAt": "Angelegt",
   "auth.passkey.list.col.lastUsedAt": "Zuletzt benutzt",
@@ -3977,15 +3978,21 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Wir haben einen Link an {email} geschickt. Klicke ihn an, um dein Konto zu bestätigen und dich einzuloggen.",
   "auth.signupComplete.titlePasswordless": "Konto aktivieren",
   "auth.passkey.add.nameHint": "z. B. Mein Laptop",
+  "auth.passkey.add.nameHelp":
+    "Daran erkennst du diesen Passkey später in der Liste. Du kannst den Vorschlag so lassen.",
+  "auth.passkey.add.nextHint": "Danach fragt dein Gerät nach Fingerabdruck, Gesicht oder PIN.",
   "auth.passkey.add.addedHint":
     "Auf diesem Gerät kannst du dich jetzt mit Fingerabdruck, Gesicht oder Geräte-PIN anmelden.",
-  "auth.passkey.add.confirmPassword": "Bestätige zur Sicherheit mit deinem Passwort.",
-  "auth.passkey.add.confirmMail": "Bestätige zur Sicherheit mit dem Code aus deiner E-Mail.",
+  "auth.passkey.add.confirmPassword":
+    "Gib einmal dein Passwort ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
+  "auth.passkey.add.confirmMail":
+    "Gib den Code aus deiner E-Mail ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   "auth.passkey.add.confirmPasswordMail":
-    "Bestätige zur Sicherheit mit deinem Passwort und dem Code aus deiner E-Mail.",
+    "Gib dein Passwort und den Code aus deiner E-Mail ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   "auth.passkey.add.confirmPasswordMfa":
-    "Bestätige zur Sicherheit mit deinem Passwort und dem Code aus deiner App.",
-  "auth.passkey.add.confirmMfa": "Bestätige zur Sicherheit mit dem Code aus deiner App.",
+    "Gib dein Passwort und den Code aus deiner Authenticator-App ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
+  "auth.passkey.add.confirmMfa":
+    "Gib den Code aus deiner Authenticator-App ein, damit nur du einen Passkey für dein Konto anlegen kannst.",
   "auth.passkey.add.password": "Passwort (zur Bestätigung)",
   "auth.passkey.add.mfaCode": "Code aus der App",
   "auth.passkey.errors.reauthRequired": "Das Passwort oder der Code aus der App ist nicht korrekt.",
