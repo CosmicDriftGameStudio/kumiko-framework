@@ -116,7 +116,7 @@ Credentials are Maestro variables, never part of a flow file. Always pass `--deb
 
 ### Checking gaps
 
-The footer of an open screen lists its placeholders, and the shell writes a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` per screen through `onGapLine`. A custom screen without a native component shows up as `custom:<id>`. Collect these lines during a walk through your app to see what is left.
+In a development build (`__DEV__`) the footer of an open screen lists its placeholders (`showGaps` overrides this; release builds hide it), and the shell writes a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` per screen through `onGapLine`. A custom screen without a native component shows up as `custom:<id>`. Collect these lines during a walk through your app to see what is left.
 
 For the framework itself, `.kumiko-native-parity-baseline.json` lists the web primitives that have no native binding. The list may only get shorter (`guard-native-parity`).
 

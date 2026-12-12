@@ -42,7 +42,7 @@ import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.t
 import { NativeDashboardBody } from "./dashboard-body.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { createNativeFileServer, NativeFileServerContext } from "./file-server.ts";
-import { createGapBoard, formatGapLine, type GapBoard } from "./gaps.ts";
+import { createGapBoard, formatGapLine, type GapBoard, isDevelopmentBuild } from "./gaps.ts";
 import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
 import type { NativeAppUser } from "./native-session.ts";
@@ -105,7 +105,7 @@ export type KumikoNativeAppProps = {
   readonly translations?: readonly TranslationsByLocale[];
   /** Shown as the large title of the start page. */
   readonly appName?: string;
-  /** Footer with the placeholders met on the open screen. Default true. */
+  /** Footer with the placeholders met on the open screen, a build-time aid. Default: development builds only. */
   readonly showGaps?: boolean;
   /** Receives the machine-readable `KUMIKO_NATIVE_GAPS {...}` line whenever a screen reports gaps. */
   readonly onGapLine?: (line: string) => void;
@@ -229,7 +229,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
     appTheme,
     customScreens,
     extensionSections = NO_EXTENSION_SECTIONS,
-    showGaps = true,
+    showGaps = isDevelopmentBuild(),
   } = props;
   const board = useMemo(createGapBoard, []);
   const sessionSignal = useMemo(createSessionEndedSignal, []);

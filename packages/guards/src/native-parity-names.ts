@@ -24,3 +24,22 @@ export function nativeNames(source: string): Set<string> {
   }
   return bound;
 }
+
+const GAP_REPORT_CALL =
+  /(?:<ReportGap\s+name=\{?|\buseReportGap\(|\bgaps\.push\()\s*(["'`])((?:(?!\1)[^\\])*)\1/g;
+const TEMPLATE_HOLE = /\$\{[^}]*?(\w+)\}/g;
+
+/**
+ * The partial-gap names a native source file reports (`<ReportGap name="X" />`, `useReportGap("X")`,
+ * `gaps.push("X")`), sorted. A template hole becomes `<name>` of its last identifier. Names built from
+ * variables or maps (dashboard gaps, `ReportGap name={name}`) are not readable statically and are left out.
+ */
+export function nativeGapNames(source: string): string[] {
+  const names = new Set<string>();
+  for (const m of source.matchAll(GAP_REPORT_CALL)) {
+    const [, quote, text] = m;
+    if (text === undefined || text === "") continue;
+    names.add(quote === "`" ? text.replace(TEMPLATE_HOLE, "<$1>") : text);
+  }
+  return [...names].sort();
+}
