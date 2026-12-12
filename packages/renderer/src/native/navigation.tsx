@@ -8,7 +8,14 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { type ComponentType, type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  type ComponentType,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { StyleSheet, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import {
@@ -65,6 +72,7 @@ import { returnSubscriptionOf, ScreenReturnContext } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { stackEntryOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
+import { SidebarVisibleContext } from "./sidebar-visible-context.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 export type ScreenParams = {
@@ -299,6 +307,8 @@ export type NativeNavigationProps = {
   readonly footer?: ReactNode;
   /** Wraps the content of every page, e.g. to keep it clear of a floating sidebar. */
   readonly ScreenFrame?: ComponentType<{ readonly children: ReactNode }>;
+  /** Pages the sidebar beside this stack lists itself; while it is shown they need no back arrow. */
+  readonly isSidebarTarget?: (route: NavRoute) => boolean;
   /** Called with the whole stack whenever it changes, e.g. to mark the top page in a sidebar. */
   readonly onStackChange?: (stack: readonly StackRoute[]) => void;
   /** Called with the screenId of the top screen page whenever the stack changes. */
@@ -343,11 +353,13 @@ export function NativeNavigation({
   largeTitleFor,
   footer,
   ScreenFrame = PlainFrame,
+  isSidebarTarget,
   onStackChange,
   onTopScreenChange,
   transparent = false,
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
+  const sidebarVisible = useContext(SidebarVisibleContext);
   const containerRef = useNavigationContainerRef<NativeStackParams>();
   const [topParams, setTopParams] = useState<ScreenParams>(
     () =>
@@ -434,6 +446,10 @@ export function NativeNavigation({
                     cancelLabel: t("kumiko.actions.cancel"),
                     onCancel: () => navigation.goBack(),
                   }),
+                  ...(sidebarVisible &&
+                    isSidebarTarget?.(routeOf(route.params)) === true && {
+                      headerBackVisible: false,
+                    }),
                 })}
               >
                 {(props) => (

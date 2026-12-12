@@ -10,6 +10,7 @@ import { HomeList } from "./native-home.tsx";
 import { NativeNavigation } from "./navigation.tsx";
 import type { StackRoute } from "./navigation-stack.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
+import { SidebarVisibleContext } from "./sidebar-visible-context.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -65,7 +66,7 @@ function DrawnColumns({
             <ControlSymbol name="sidebar-left" size={22} color={theme.primary} />
           </Pressable>
         </View>
-        {detail}
+        <SidebarVisibleContext value={sidebarVisible}>{detail}</SidebarVisibleContext>
       </View>
     </View>
   );
@@ -114,10 +115,14 @@ export function SplitShell({
       )}
     />
   );
-  const detail = <Fragment key={selection.serial}>{renderDetail(selection.route)}</Fragment>;
+  const detailPages = <Fragment key={selection.serial}>{renderDetail(selection.route)}</Fragment>;
+  // The system split keeps its fold state to itself; its sidebar counts as shown.
   return Split === undefined ? (
-    <DrawnColumns sidebar={sidebar} detail={detail} />
+    <DrawnColumns sidebar={sidebar} detail={detailPages} />
   ) : (
-    <Split sidebar={sidebar} detail={detail} />
+    <Split
+      sidebar={sidebar}
+      detail={<SidebarVisibleContext value>{detailPages}</SidebarVisibleContext>}
+    />
   );
 }

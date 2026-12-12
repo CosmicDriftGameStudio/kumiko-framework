@@ -6,9 +6,8 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
-const { SignInBrandProvider, SignInFrame, TWO_PANE_MIN_WIDTH } = await import(
-  "../sign-in-parts.tsx"
-);
+const { SignInBrandProvider, SignInFrame, STACKED_ASIDE_MIN_WIDTH, TWO_PANE_MIN_WIDTH } =
+  await import("../sign-in-parts.tsx");
 const { TextInput } = await import("react-native");
 const { Dimensions, Text } = await import("react-native");
 
@@ -29,9 +28,12 @@ function setWindowWidth(width: number): void {
   });
 }
 
-function frame(): ReactElement {
+function frame(withAside = true): ReactElement {
   return (
-    <SignInBrandProvider brand={<Text>Brand</Text>} aside={<Text>Aside</Text>}>
+    <SignInBrandProvider
+      brand={<Text>Brand</Text>}
+      {...(withAside && { aside: <Text>Aside</Text> })}
+    >
       <SignInFrame
         title="Sign in"
         error={undefined}
@@ -44,8 +46,8 @@ function frame(): ReactElement {
   );
 }
 
-function renderFrame(): void {
-  render(frame());
+function renderFrame(withAside = true): void {
+  render(frame(withAside));
 }
 
 describe("branded sign-in on wide windows", () => {
@@ -65,11 +67,45 @@ describe("branded sign-in on wide windows", () => {
     screen.getByText("Card body");
   });
 
-  test("a mid width keeps one column without the aside", () => {
-    setWindowWidth(TWO_PANE_MIN_WIDTH - 1);
+  test("a width below the stacked threshold keeps one column without the aside", () => {
+    setWindowWidth(STACKED_ASIDE_MIN_WIDTH - 1);
     renderFrame();
     expect(screen.queryByTestId("sign-in-aside")).toBeNull();
     screen.getByText("Card body");
+  });
+
+  test("a portrait tablet shows the aside above the card in the same column", () => {
+    setWindowWidth(820);
+    renderFrame();
+    const aside = screen.getByTestId("sign-in-aside");
+    const card = screen.getByText("Card body");
+    expect(aside.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(aside.parentElement?.contains(card)).toBe(true);
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
+    expect(getComputedStyle(aside).width).toBe("100%");
+  });
+
+  test("a portrait tablet starts at the top, about 8 percent of the window height down", () => {
+    setWindowWidth(820);
+    renderFrame();
+    const body = screen.getByTestId("sign-in-body");
+    expect(getComputedStyle(body).justifyContent).not.toBe("center");
+    const content = body.parentElement as HTMLElement;
+    expect(getComputedStyle(content).paddingTop).toBe("64px");
+  });
+
+  test("a landscape tablet aligns both columns at the top edge", () => {
+    setWindowWidth(1180);
+    renderFrame();
+    const row = screen.getByTestId("sign-in-aside").parentElement as HTMLElement;
+    expect(getComputedStyle(row).flexDirection).toBe("row");
+    expect(getComputedStyle(row).alignItems).toBe("flex-start");
+  });
+
+  test("a phone shows no aside even when the look has one", () => {
+    setWindowWidth(390);
+    renderFrame();
+    expect(screen.queryByTestId("sign-in-aside")).toBeNull();
   });
 
   test("the back arrow stays above the centred body in the two-pane layout", () => {
@@ -78,9 +114,9 @@ describe("branded sign-in on wide windows", () => {
     expect(screen.getByTestId("sign-in-body").contains(screen.getByTestId("back"))).toBe(false);
   });
 
-  test("on a wide window the body is a centered, growing block in a growing content box", () => {
+  test("on a wide window without an aside the body is a centered, growing block in a growing content box", () => {
     setWindowWidth(820);
-    renderFrame();
+    renderFrame(false);
     const body = screen.getByTestId("sign-in-body");
     expect(getComputedStyle(body).justifyContent).toBe("center");
     expect(getComputedStyle(body).flexGrow).toBe("1");

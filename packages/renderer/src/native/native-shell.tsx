@@ -202,6 +202,7 @@ export function NativeShell({
       routeMemory={routeMemory}
       rowDetails={rowDetails}
       onStackChange={onStackChange}
+      isSidebarTarget={(route) => labels.has(route.screenId)}
       {...(wide && Split !== undefined && SplitInset !== undefined && { ScreenFrame: SplitInset })}
       features={app.features}
       titleFor={(route) =>
