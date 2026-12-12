@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-10T00:00:56.309Z",
+  "generatedAt": "2026-12-12T07:24:41.094Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -6496,6 +6496,82 @@
       "source": "unmanaged"
     },
     {
+      "tableName": "store_lifecycle_mail_step",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "step_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "status",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "at",
+          "pgType": "timestamptz",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_lifecycle_mail_step_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "store_lifecycle_mail_step_unique",
+          "columns": ["tenant_id", "user_id", "step_id"],
+          "unique": true
+        }
+      ],
+      "source": "unmanaged"
+    },
+    {
       "tableName": "store_mail_ingest_failures",
       "columns": [
         {
@@ -8081,6 +8157,18 @@
         }
       ]
     },
+    "store_lifecycle_mail_step": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "store_mail_ingest_failures": {
       "policies": [
         {
@@ -8200,6 +8288,264 @@
           "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'"
         }
       ]
+    }
+  },
+  "eventSchemas": {
+    "audit:event:escape-hatch-used": {
+      "version": 1,
+      "fingerprint": "56fac77fdc76847e4c3820e715ef6218b69f912f14ec37de08198ed3fb368b63"
+    },
+    "billing-foundation:event:checkout-opened": {
+      "version": 1,
+      "fingerprint": "a67dc2cb35e4e3d790ec6d4eef9393bdc02311560bda27c67b382f460ccbd1e6"
+    },
+    "billing-foundation:event:invoice-paid": {
+      "version": 1,
+      "fingerprint": "29e28f81e750bcb59e8cc21e82641c86d9903805692ce2fc171fec2a5f8b622c"
+    },
+    "billing-foundation:event:invoice-payment-failed": {
+      "version": 1,
+      "fingerprint": "29e28f81e750bcb59e8cc21e82641c86d9903805692ce2fc171fec2a5f8b622c"
+    },
+    "billing-foundation:event:payment-received": {
+      "version": 1,
+      "fingerprint": "5c5765b8c6e81299c79c282bddefb7eabde617e19bd7dda4748aace6a7f69ac3"
+    },
+    "billing-foundation:event:subscription-canceled": {
+      "version": 1,
+      "fingerprint": "29e28f81e750bcb59e8cc21e82641c86d9903805692ce2fc171fec2a5f8b622c"
+    },
+    "billing-foundation:event:subscription-created": {
+      "version": 1,
+      "fingerprint": "29e28f81e750bcb59e8cc21e82641c86d9903805692ce2fc171fec2a5f8b622c"
+    },
+    "billing-foundation:event:subscription-updated": {
+      "version": 1,
+      "fingerprint": "29e28f81e750bcb59e8cc21e82641c86d9903805692ce2fc171fec2a5f8b622c"
+    },
+    "cap-counter:event:rolling-incremented": {
+      "version": 1,
+      "fingerprint": "9daaccb7bf71a2b60ff099e4f0e25cf203e150bd2c9d96d91503b7846bd76ac9"
+    },
+    "cap-counter:event:rolling-released": {
+      "version": 1,
+      "fingerprint": "b4d491cfca74b5964ed550566f23ba871514930b1569a06d54b03c80945e85cd"
+    },
+    "channel-whatsapp:event:message-received": {
+      "version": 1,
+      "fingerprint": "7fc57c8d9c2b7664b7bd68caed8c68fc2450814dd8f7c4e75c11b879ff0a7e63"
+    },
+    "channel-whatsapp:event:status-updated": {
+      "version": 1,
+      "fingerprint": "cba016188aec7fd0c95709bfd1941f7fc3e5e6d6e10cb459edafae16c49c519e"
+    },
+    "channel-whatsapp:event:throttled": {
+      "version": 1,
+      "fingerprint": "94d843414cdfcac985fbd084dab890a81f8ae4c8d6ccabb01d252fba1c7040d9"
+    },
+    "crypto-shredding:event:forget-denied": {
+      "version": 1,
+      "fingerprint": "6c4ab16b438a399f7848b1cc400f1fb3222104a4b1d48c28107624ca836b8959"
+    },
+    "crypto-shredding:event:subject-forgotten": {
+      "version": 1,
+      "fingerprint": "5c6e14f07ac144b5133ea22cd26c7bb37e90450fd7cc3223fcfb7fa6605ad45d"
+    },
+    "custom-fields:event:custom-field-cleared": {
+      "version": 1,
+      "fingerprint": "0c63d4477288d1feac4cf9896257fb3ae303c4337964db4e68c71c7c101bc674"
+    },
+    "custom-fields:event:custom-field-set": {
+      "version": 1,
+      "fingerprint": "345c2ff0677466c623d9581e4e84f19014577530b1bbaed649b5a611718a5168"
+    },
+    "custom-fields:event:field-definition-deleted": {
+      "version": 2,
+      "fingerprint": "91bc6e3a804427509784eb3e9437b52b2437d6aadd97c110eaaed2115cddb01f"
+    },
+    "delivery:event:address-unsubscribed": {
+      "version": 1,
+      "fingerprint": "9d6151922f77fd55a90e766144081eebddf2bf3925a005bbecf71f2a9aa8cc16"
+    },
+    "delivery:event:attempt": {
+      "version": 1,
+      "fingerprint": "a2667d7f6b2a22742bb089c2ae4edf37d38d70330dfef84e6fdb8e3b42687e54"
+    },
+    "delivery:event:attempt-address-erased": {
+      "version": 1,
+      "fingerprint": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892"
+    },
+    "document-ingest-foundation:event:document-ingest-requested": {
+      "version": 2,
+      "fingerprint": "d3409301c680614cd4943e539d00ed5be8a7be1ebc0136e8777ec66112bbc61d"
+    },
+    "document-ingest-foundation:event:document-ingest-skipped": {
+      "version": 1,
+      "fingerprint": "c094a835ee663fd69efe1d9d99326aa3006fcb8945ba4510d8a94aab4485fd6c"
+    },
+    "feature-toggles:event:toggle-set": {
+      "version": 1,
+      "fingerprint": "98d540571be0a8a070e6200c0e9806fab8f35274f112695681fbd069e59de9fb"
+    },
+    "inbound-mail-foundation:event:inbound-message-content-fetched": {
+      "version": 4,
+      "fingerprint": "f26f8196f737c783b808a396bacad6891b4235cb2566f2952d6a21fdf634078c"
+    },
+    "inbound-mail-foundation:event:inbound-message-received": {
+      "version": 4,
+      "fingerprint": "56aced091e952f6f73bff90a0d30869dce54366baf2ac1e3a1a2354370ac8827"
+    },
+    "inbound-mail-foundation:event:mail-account-connected": {
+      "version": 2,
+      "fingerprint": "3f671cdd4628b2c0964b6251e75720a792003c0fca1a44ac56ed1d7aefac3f8a"
+    },
+    "inbound-mail-foundation:event:mail-account-disconnected": {
+      "version": 2,
+      "fingerprint": "3f671cdd4628b2c0964b6251e75720a792003c0fca1a44ac56ed1d7aefac3f8a"
+    },
+    "inbound-mail-foundation:event:mail-account-updated": {
+      "version": 2,
+      "fingerprint": "3f671cdd4628b2c0964b6251e75720a792003c0fca1a44ac56ed1d7aefac3f8a"
+    },
+    "jobs:event:consumer-state-changed": {
+      "version": 1,
+      "fingerprint": "f1cd54f4d782924c3f0e3a27ba122889d26dd21bfefef3a49b5aa2c0bd3fb7dd"
+    },
+    "letter-foundation:event:accepted": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:approved": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:canceled": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:created": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:failed": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:handover-restart-requested": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:on-hold": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:returned": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:sent": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:submission-unknown": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "letter-foundation:event:submitting": {
+      "version": 1,
+      "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "personal-access-tokens:event:pat-revoked": {
+      "version": 1,
+      "fingerprint": "02dbcd06873292f5b79dfbf7242ab4001983d0ceec25953b5ce0a12bc83b3281"
+    },
+    "secrets:event:read": {
+      "version": 1,
+      "fingerprint": "20c07d4496602b4e738b3be83d6e7269baa50ebf1f8b705dad2fcaf050c7b298"
+    },
+    "sessions:event:session-revoked": {
+      "version": 1,
+      "fingerprint": "e1e4c90448b332f92d7fa72b3e6ee8a5f9cfaaa427f8fd0315eea156fc8046e5"
+    },
+    "signature:event:completed": {
+      "version": 1,
+      "fingerprint": "d89f1a16590c93872bdede513ccbb1e45b10c02b1dfe2aea2668a833144c5e7e"
+    },
+    "signature:event:declined": {
+      "version": 1,
+      "fingerprint": "775c11400d3557148a8fb52f80f91fcce7c93d2fd016e70e982e09a96a58f569"
+    },
+    "signature:event:expired": {
+      "version": 1,
+      "fingerprint": "69489ac60e27b6e0c20dce42d8d796393d091fb09179336de4ad59e02b8f5840"
+    },
+    "signature:event:failed": {
+      "version": 1,
+      "fingerprint": "7c1947ca2d3c85718ce94b2e58c65a7ecd9284f5f95ead5beb36b025b2a1499c"
+    },
+    "subscription-paddle:event:ledger-backfill-sweep-completed": {
+      "version": 1,
+      "fingerprint": "89a09ffbecf83d471df81465c0ebb15310f3b1a20dcc35298f77f99b91ed5883"
+    },
+    "tenant-handover:event:claimed": {
+      "version": 1,
+      "fingerprint": "c6dd41cac5fbbbdb68597e1950bf3d456c67f4df0872747659b948645fc8caf8"
+    },
+    "tenant-lifecycle:event:destruction-cancelled": {
+      "version": 1,
+      "fingerprint": "b47f0609495591be1170837a7388e923795848dfddf42d4f524ec59afeb62fa2"
+    },
+    "tenant-lifecycle:event:destruction-requested": {
+      "version": 1,
+      "fingerprint": "34c0a29eff59fb706aced52e1ffba5ad9e2cfcf161b18251dae6dc86abf503f6"
+    },
+    "tenant-lifecycle:event:tenant-destruction-completed": {
+      "version": 1,
+      "fingerprint": "e0db6fe53006623f39b60b68e2211192470a6e32a3a878763a61d42bd9a4b79f"
+    },
+    "tenant-lifecycle:event:tenant-destruction-failed": {
+      "version": 1,
+      "fingerprint": "3d36f5e42fb415d581a29aa224c34571b128f9f1ad417602c17e1a5cece73905"
+    },
+    "tenant-lifecycle:event:tenant-destruction-stage-abandoned": {
+      "version": 1,
+      "fingerprint": "2d719d16c7cdadd1323b2c542974e72837409213c01fe690b5449c80b3a4e7b7"
+    },
+    "tenant-lifecycle:event:tenant-destruction-stage-failed": {
+      "version": 1,
+      "fingerprint": "2d719d16c7cdadd1323b2c542974e72837409213c01fe690b5449c80b3a4e7b7"
+    },
+    "tenant-lifecycle:event:tenant-destruction-stage-progressed": {
+      "version": 1,
+      "fingerprint": "6c67363f710b1f26f904978955e773f0a4fc0d469c23da3b8710c837d92395a7"
+    },
+    "tenant-lifecycle:event:tenant-destruction-stage-started": {
+      "version": 1,
+      "fingerprint": "6c1c380bed83e6e795b39b6fbfda04cd5df79b97729177a5276fa39c2667f46f"
+    },
+    "tenant-lifecycle:event:tenant-destruction-stage-succeeded": {
+      "version": 1,
+      "fingerprint": "94fde50117bca8940187fd65ca6c746e7114ec01dd57e9a47f9b5e4891f5ec17"
+    },
+    "tenant-lifecycle:event:tenant-destruction-started": {
+      "version": 1,
+      "fingerprint": "1617e9a2bcac48957af5e7d5ece50412b54522d2b654e61455e805bc6e8e0e69"
+    },
+    "tenant:event:member-signed-out": {
+      "version": 1,
+      "fingerprint": "c40e3da1e04121422a71b6a657322277de3f200525ad52e5dfca32edf5041676"
+    },
+    "user-data-rights:event:deletion-requested-for-user": {
+      "version": 1,
+      "fingerprint": "d88e9030353abae460e45d10afd137e99646e24a7bb54033b19ca1e66e297ace"
+    },
+    "waitlist:event:exported": {
+      "version": 1,
+      "fingerprint": "d51d272ce48df7383538bc81dd8e6e0d0edd2dd58740dd796c7788a5d146629e"
+    },
+    "waitlist:event:purged": {
+      "version": 1,
+      "fingerprint": "d51d272ce48df7383538bc81dd8e6e0d0edd2dd58740dd796c7788a5d146629e"
     }
   }
 }

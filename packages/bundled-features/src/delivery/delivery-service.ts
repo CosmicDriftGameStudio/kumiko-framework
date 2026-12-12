@@ -46,6 +46,7 @@ import {
 } from "./delivery-rate-limit.ts";
 import { sealJobContent } from "./job-content-seal.ts";
 import {
+  hasExplicitOptIn,
   isChannelEnabledByPreferences,
   loadPreferencesByUser,
   type PreferencesByUser,
@@ -466,6 +467,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     return addressHash !== undefined && suppressed.has(addressOptOutKey(addressHash, channelName));
   }
 
+  const requiresOptIn = (notificationType: string) =>
+    registry.getAllNotifications().get(notificationType)?.requiresOptIn === true;
+
   const recipientChannelKey = (userId: string, channelName: string) => `${userId}|${channelName}`;
 
   const isChannelSelected = (run: NotifyRun, channelName: string) =>
@@ -506,6 +510,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   ): Promise<ChannelGate> {
     if (await killSwitchVerdict(run, tenantId, channelName)) {
       return "channel_disabled";
+    }
+    // Consent is not a preference: critical priority cannot send marketing without opt-in.
+    if (
+      requiresOptIn(notificationType) &&
+      !hasExplicitOptIn(registry, preferences.get(userId) ?? [], notificationType, channelName)
+    ) {
+      return "preference_disabled";
     }
     // Critical priority skips the preference check
     if (
@@ -753,6 +764,21 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       const message = buildMessage(notificationType, data, channel.name, run.locale);
       if (!address) continue;
 
+      // An address without an account can never have given the explicit consent.
+      if (requiresOptIn(notificationType)) {
+        await logDelivery(run, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId,
+          recipientAddress: null,
+          status: "skipped",
+          error: "preference_disabled",
+          priority,
+        });
+        continue;
+      }
+
       // Address opt-out (critical priority skips it, same rule as user
       // preferences).
       if (priority !== "critical" && isAddressSuppressed(suppressed, address, channel.name)) {
@@ -858,7 +884,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       }
 
       const prefetched: PrefetchedRecipients =
-        priority === "critical"
+        priority === "critical" && !requiresOptIn(notificationType)
           ? { addresses: new Map(), gates: new Map(), preferences: new Map() }
           : await prefetchRecipients(run, userIds, tenantId, notificationType, priority);
       const suppressed = await loadSuppressedAddresses(

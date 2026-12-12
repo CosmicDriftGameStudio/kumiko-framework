@@ -26,6 +26,8 @@ export type IssueSignupActivationArgs = {
   readonly timeZone?: string;
   readonly tokenTtlMinutes?: number;
   readonly returnTo?: string;
+  /** Adds the note that the confirmation click also confirms the marketing consent given on the form. */
+  readonly marketingConsent?: boolean;
   /** Runs after the token is stored and before the mail goes out. */
   readonly onTokenStored?: (stored: {
     readonly token: string;
@@ -74,6 +76,7 @@ export async function issueSignupActivation(
       ...(args.appName !== undefined && { appName: args.appName }),
       ...(args.locale !== undefined && { locale: args.locale }),
       ...(args.returnTo !== undefined && { returnTo: args.returnTo }),
+      ...(args.marketingConsent === true && { marketingConsent: true }),
     },
   );
 

@@ -116,6 +116,8 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-inmemory"`; requires `letter-foundation`
 - `letter-provider-letterxpress`: Registers a `letterxpress` provider for `letter-foundation` that prints and posts letters within Germany through the LetterXpress API v3.
   `import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress"`; requires `letter-foundation`, `config`, `secrets`; config without default `api-key`, `username`
+- `lifecycle-mails`: Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so.
+  `import { createLifecycleMailsFeature } from "@cosmicdrift/kumiko-bundled-features/lifecycle-mails"`; requires `tenant`, `tenant-lifecycle`, `user`, `delivery`
 - `locale-de`: German UI and mail copy for framework screens.
   `import { localeDe } from "@cosmicdrift/kumiko-locale-de"`
 - `mail-foundation`: Defines the `mailTransport` extension point and a per-tenant `provider` config key that selects which registered transport plugin to use at runtime.

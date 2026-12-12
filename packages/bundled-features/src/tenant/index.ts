@@ -14,6 +14,7 @@ export { type LiveTenantRoles, resolveLiveTenantRoles } from "./live-tenant-role
 export { revokeMemberAccessTokens, revokeMemberSessions } from "./member-revocation.ts";
 export { findRoleAboveActor } from "./membership-roles.ts";
 export { tenantMembershipEntity, tenantMembershipsTable } from "./membership-table.ts";
+export { readTenantName } from "./read-tenant-name.ts";
 export {
   TENANT_LIFECYCLE_STATUSES,
   type TenantLifecycleStatus,

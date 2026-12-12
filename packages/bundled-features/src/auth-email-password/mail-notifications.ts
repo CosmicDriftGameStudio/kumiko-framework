@@ -97,6 +97,11 @@ export const AUTH_MAIL_VARIABLES: TemplateVariables = {
   validUntil: templateVariable.text(),
 };
 
+export const SIGNUP_ACTIVATION_MAIL_VARIABLES: TemplateVariables = {
+  ...AUTH_MAIL_VARIABLES,
+  consentNote: templateVariable.text(),
+};
+
 export const INVITE_MAIL_VARIABLES: TemplateVariables = {
   ...AUTH_MAIL_VARIABLES,
   role: templateVariable.text({ required: true }),
@@ -143,6 +148,9 @@ function mailBody(locale: string, translationKey: string, introPart = "intro"): 
     `<p>${translatedHtml(locale, "auth.mail.linkFallback")}</p>`,
     `<p><a href="{{actionUrl}}"><span data-variable="actionUrl"></span></a></p>`,
     `<p>${html("expiry")}</p>`,
+    ...(translationKey === "activation"
+      ? [`<p><span data-variable="consentNote"></span></p>`]
+      : []),
     `<p>${html("ignore")}</p>`,
   ].join("");
 }

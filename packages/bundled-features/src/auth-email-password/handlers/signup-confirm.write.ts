@@ -48,6 +48,11 @@ import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { invalidSignupToken, signupEmailAlreadyRegistered } from "../errors.ts";
 import { INITIAL_SIGNUP_ROLES, provisionSignupAccount } from "../seeding.ts";
 import {
+  deletePendingSignupConsent,
+  getPendingSignupConsent,
+  type SignupConsentOptions,
+} from "../signup-consent.ts";
+import {
   burnSignupToken,
   deleteSignupHandover,
   deleteSignupToken,
@@ -61,6 +66,7 @@ import {
   newAccountPassword,
   optionalNewPasswordSchema,
 } from "./new-account-password.ts";
+import { RECORD_SIGNUP_CONSENT_HANDLER } from "./record-signup-consent.write.ts";
 
 const SignupConfirmSchema = z.object({
   token: z.string().min(8),
@@ -92,7 +98,10 @@ export type SignupConfirmData =
     });
 
 export type SignupConfirmOptions = Pick<LoginHandlerOptions, "mfaStatusChecker"> &
-  NewAccountPasswordMode;
+  NewAccountPasswordMode & {
+    /** The consent a signup may carry; its proof event is written by record-signup-consent. */
+    readonly consent?: SignupConsentOptions;
+  };
 
 const SIGNUP_CONFIRM_PROVISION_REASON =
   "provisions a new tenant, its first user and membership before any tenant context exists";
@@ -201,6 +210,44 @@ async function provisionAccountWithTenant(
   return { ok: true, provisioned, tenantKey, registrationLocale };
 }
 
+const SET_PREFERENCE_HANDLER = "delivery:write:set-preference";
+
+async function recordSignupConsent(
+  ctx: HandlerContext,
+  consent: SignupConsentOptions | undefined,
+  token: string,
+  session: SessionUser,
+  fallbackLocale: string | undefined,
+): Promise<void> {
+  const redis = ctx.services.redis;
+  if (!consent || !redis) return;
+  const pending = await getPendingSignupConsent(redis, token);
+  if (!pending) return;
+
+  // Only the frozen request-time choice counts; a type the app has dropped since is left out.
+  const notificationTypes = pending.notificationTypes.filter((type) =>
+    ctx.registry.getAllNotifications().has(type),
+  );
+  if (notificationTypes.length === 0) return;
+  const recorded = await ctx.dispatch.writeAs(session, RECORD_SIGNUP_CONSENT_HANDLER, {
+    source: pending.source,
+    labelKey: pending.labelKey,
+    locale: pending.locale ?? fallbackLocale ?? "en",
+    notificationTypes,
+  });
+  if (!recorded.isSuccess) throw reraiseAsKumikoError(recorded.error);
+  // The confirm handler is not system-scoped (no ctx.systemDb), so the opt-ins go through the
+  // user's own preference handler, in this transaction, as the freshly minted session.
+  for (const notificationType of notificationTypes) {
+    const result = await ctx.dispatch.writeAs(session, SET_PREFERENCE_HANDLER, {
+      notificationType,
+      channel: "email",
+      enabled: true,
+    });
+    if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
+  }
+}
+
 export function createSignupConfirmHandler(opts: SignupConfirmOptions = {}) {
   return defineWriteHandler<"signup-confirm", typeof SignupConfirmSchema, SignupConfirmData>({
     name: "signup-confirm",
@@ -251,6 +298,16 @@ export function createSignupConfirmHandler(opts: SignupConfirmOptions = {}) {
           locale: registrationLocale.locale,
         });
 
+        // Same transaction as the account: a failure here rolls the signup back instead of leaving an
+        // account whose consent proof or opt-ins are missing.
+        await recordSignupConsent(
+          ctx,
+          opts.consent,
+          event.payload.token,
+          session,
+          registrationLocale.locale,
+        );
+
         // Claim BEFORE spending the signup token or the binding below and
         // before `committed` flips: if the claim throws, the `finally` still
         // unburns and the activation link stays retryable.
@@ -271,6 +328,7 @@ export function createSignupConfirmHandler(opts: SignupConfirmOptions = {}) {
         // Drop both token lookup keys; the burn key stays for its remaining
         // TTL as replay protection.
         await deleteSignupToken(ctx.services.redis, { email, token: event.payload.token });
+        await deletePendingSignupConsent(ctx.services.redis, event.payload.token);
         if (handoverBinding) await deleteSignupHandover(ctx.services.redis, event.payload.token);
 
         if (mfaGate !== undefined) {

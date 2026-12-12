@@ -4,6 +4,7 @@ import {
   AUTH_MFA_FEATURE,
 } from "../auth-foundation/web/index.ts";
 import { AUTH_EMAIL_PASSWORD_BOOT_RULES } from "./boot-rules.ts";
+import type { SignupConsentOptions } from "./signup-consent.ts";
 import { type LoginMethod, MIN_HMAC_SECRET_LENGTH } from "./web/constants.ts";
 
 type SignedTokenFlowOptions = { readonly hmacSecret: string } | undefined;
@@ -61,5 +62,38 @@ export function assertCodeLoginHasNoEmailMfaFactor(features: readonly FeatureDef
       message:
         '[auth-email-password] loginMethods "code" cannot be combined with auth-mfa factors "email": both prove the same mailbox',
     });
+  }
+}
+
+// A type that is unknown or sent without opt-in would make the checkbox promise something the app does not keep.
+export function assertSignupConsentTypesRequireOptIn(
+  consent: SignupConsentOptions,
+  features: readonly FeatureDefinition[],
+): void {
+  const fail = (message: string): never => {
+    throw bootRuleError(AUTH_EMAIL_PASSWORD_BOOT_RULES.signupConsentNotificationTypes, { message });
+  };
+  if (consent.notificationTypes.length === 0) {
+    fail("[auth-email-password] signupConsent.notificationTypes must list at least one type");
+  }
+  for (const type of consent.notificationTypes) {
+    const [featureName, kind, name] = type.split(":");
+    const notification =
+      kind === "notify" && name !== undefined
+        ? features.find((feature) => feature.name === featureName)?.notifications[name]
+        : undefined;
+    if (notification === undefined) {
+      fail(
+        `[auth-email-password] signupConsent.notificationTypes: "${type}" is not a registered notification (expected "feature:notify:name")`,
+      );
+    } else if (notification.requiresOptIn !== true) {
+      fail(
+        `[auth-email-password] signupConsent.notificationTypes: "${type}" does not declare requiresOptIn: true, so it would reach users who never ticked the box`,
+      );
+    } else if (notification.unsubscribe !== true) {
+      fail(
+        `[auth-email-password] signupConsent.notificationTypes: "${type}" does not declare unsubscribe: true, but the activation mail promises an unsubscribe link in every mail`,
+      );
+    }
   }
 }

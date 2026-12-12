@@ -19,6 +19,7 @@ import {
   assertLoginMethodsValid,
   assertPasswordlessHasNoPasswordOptions,
   assertSignedTokenSecretsLongEnough,
+  assertSignupConsentTypesRequireOptIn,
 } from "./validate-options.ts";
 import { DEFAULT_LOGIN_METHODS } from "./web/constants.ts";
 import { AUTH_EMAIL_PASSWORD_MAIL_I18N } from "./web/mail-i18n.ts";
@@ -117,6 +118,10 @@ export function createAuthEmailPasswordFeature(
 
     registerAuthNotifications(r, codeLogin, passwordless);
     if (codeLogin) r.bootCheck(({ features }) => assertCodeLoginHasNoEmailMfaFactor(features));
+    const signupConsent = opts.signup ? opts.signupConsent : undefined;
+    if (signupConsent) {
+      r.bootCheck(({ features }) => assertSignupConsentTypesRequireOptIn(signupConsent, features));
+    }
 
     const flags = { passwordLogin, passwordless, codeLogin, strictVerification };
     const handlers = registerLoginHandlers(r, opts, flags);

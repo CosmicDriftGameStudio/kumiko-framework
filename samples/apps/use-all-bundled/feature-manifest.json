@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled APP_FEATURES (composeFeatures includeBundled + signup)",
-  "featureCount": 97,
+  "featureCount": 98,
   "features": [
     {
       "name": "account-security",
@@ -2254,6 +2254,35 @@
       "writeHandlers": [],
       "uiHints": {
         "displayLabel": "Letter Provider · LetterXpress",
+        "category": "notifications",
+        "recommended": false
+      }
+    },
+    {
+      "name": "lifecycle-mails",
+      "description": "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing.",
+      "toggleableDefault": null,
+      "requires": [
+        "tenant",
+        "tenant-lifecycle",
+        "user",
+        "delivery"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "tenantData",
+          "entityName": "lifecycle-mail-step"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "Lifecycle Mails",
         "category": "notifications",
         "recommended": false
       }

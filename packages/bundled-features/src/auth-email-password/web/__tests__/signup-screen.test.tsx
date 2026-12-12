@@ -142,3 +142,53 @@ describe("SignupScreen in a passwordless app", () => {
     );
   });
 });
+
+describe("SignupScreen marketing consent", () => {
+  function consentDispatcher(withConsent: boolean, labelKey = "auth.signup.marketingConsent") {
+    return createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: {
+          enabled: true,
+          ...(withConsent && { marketingConsent: { labelKey } }),
+        },
+      }),
+    });
+  }
+
+  test("without the option there is no checkbox", async () => {
+    renderWithProviders(<SignupScreen />, { dispatcher: consentDispatcher(false) });
+    await screen.findByRole("button", { name: "Send activation link" });
+    expect(document.getElementById("signup-marketing-consent")).toBeNull();
+  });
+
+  test("the checkbox shows the text of the server's labelKey", async () => {
+    renderWithProviders(<SignupScreen />, {
+      dispatcher: consentDispatcher(true, "shop.signup.promoConsent"),
+    });
+    await screen.findByText("shop.signup.promoConsent");
+  });
+
+  test("with the option the checkbox shows unticked and a tick is sent with source web", async () => {
+    const fetchMock = mock(async () => new Response(null, { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    renderWithProviders(<SignupScreen />, { dispatcher: consentDispatcher(true) });
+    await screen.findByText("Tips and offers by email (optional, unsubscribe any time)");
+    const box = document.getElementById("signup-marketing-consent") as HTMLElement;
+    expect(box.getAttribute("aria-checked")).toBe("false");
+
+    fillEmail("new@example.com");
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Send activation link" }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/auth/signup-request",
+        expect.objectContaining({
+          body: JSON.stringify({ email: "new@example.com", marketingConsent: true, source: "web" }),
+          // The locale the form is shown in travels as the header the consent proof is stored from.
+          headers: expect.objectContaining({ "X-Locale": expect.any(String) }),
+        }),
+      );
+    });
+  });
+});

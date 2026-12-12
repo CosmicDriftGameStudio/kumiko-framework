@@ -127,6 +127,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.login.resendRateLimited": "Bitte warten Sie kurz und versuchen Sie es erneut.",
   "auth.login.resendSuccess": "Wir haben Ihnen eine neue Bestätigungs-Mail geschickt.",
   "auth.login.sessionEnded": "Ihre Sitzung wurde beendet. Bitte melden Sie sich erneut an.",
+  "auth.mail.activation.consentNote":
+    "Sie haben zugestimmt, Tipps und Angebote per Mail zu bekommen. Abmelden können Sie sich in jeder dieser Mails.",
   "auth.mail.activation.ignore":
     "Falls Sie sich nicht registriert haben, können Sie diese E-Mail ignorieren. Es wird kein Account erstellt, solange Sie den Link nicht öffnen.",
   "auth.mail.activation.intro":

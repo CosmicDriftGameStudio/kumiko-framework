@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { bootRuleViolationOf } from "../../shared/__tests__/boot-rule-violation-of.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
-import { assertCodeLoginHasNoEmailMfaFactor } from "../validate-options.ts";
+import {
+  assertCodeLoginHasNoEmailMfaFactor,
+  assertSignupConsentTypesRequireOptIn,
+} from "../validate-options.ts";
 import { MIN_HMAC_SECRET_LENGTH } from "../web/constants.ts";
 
 describe("auth-email-password boot rules", () => {
@@ -44,5 +47,60 @@ describe("auth-email-password code login with the e-mail MFA factor", () => {
     expect(() =>
       assertCodeLoginHasNoEmailMfaFactor([fakeMfa(false) as unknown as FeatureDefinition]),
     ).not.toThrow();
+  });
+});
+
+describe("auth-email-password signup consent notification types", () => {
+  const fakeFeature = (requiresOptIn: boolean, unsubscribe = true) =>
+    ({
+      name: "promo",
+      notifications: { news: { requiresOptIn, unsubscribe } },
+    }) as unknown as FeatureDefinition;
+  const ruleOf = (types: readonly string[], features: readonly FeatureDefinition[]) =>
+    bootRuleViolationOf(() =>
+      assertSignupConsentTypesRequireOptIn({ notificationTypes: types }, features),
+    );
+
+  test("an empty list violates the rule", () => {
+    expect(ruleOf([], [fakeFeature(true)]).rule.id).toBe(
+      "auth-email-password/signup-consent-notification-types",
+    );
+  });
+
+  test("an unregistered type violates the rule and names the type", () => {
+    expect(ruleOf(["promo:notify:nope"], [fakeFeature(true)]).message).toContain(
+      "promo:notify:nope",
+    );
+  });
+
+  test("a type without requiresOptIn violates the rule", () => {
+    expect(ruleOf(["promo:notify:news"], [fakeFeature(false)]).message).toContain("requiresOptIn");
+  });
+
+  test("a type without an unsubscribe link violates the rule", () => {
+    expect(ruleOf(["promo:notify:news"], [fakeFeature(true, false)]).message).toContain(
+      "unsubscribe",
+    );
+  });
+
+  test("a registered opt-in type passes", () => {
+    expect(() =>
+      assertSignupConsentTypesRequireOptIn({ notificationTypes: ["promo:notify:news"] }, [
+        fakeFeature(true),
+      ]),
+    ).not.toThrow();
+  });
+});
+
+describe("auth-email-password signup consent boot wiring", () => {
+  test("the feature runs the check, so an empty type list stops the boot", () => {
+    const feature = createAuthEmailPasswordFeature({
+      signup: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/signup/complete" },
+      signupConsent: { notificationTypes: [] },
+    });
+    const error = bootRuleViolationOf(() => {
+      for (const check of feature.bootChecks) check({ features: [feature] });
+    });
+    expect(error.rule.id).toBe("auth-email-password/signup-consent-notification-types");
   });
 });

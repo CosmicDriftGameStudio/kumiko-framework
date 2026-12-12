@@ -32,6 +32,9 @@ export const SignupRequestBody = z.object({
     })
     .optional(),
   returnTo: returnToField,
+  // Consent fields are checked by the handler; a malformed value reads as "no consent" instead of voiding the signup.
+  marketingConsent: z.boolean().optional().catch(undefined),
+  source: z.enum(["web", "app"]).optional().catch(undefined),
 });
 
 // Shape guard for "handler not registered" — the only legitimate reason to
