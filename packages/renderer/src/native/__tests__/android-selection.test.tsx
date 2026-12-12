@@ -499,6 +499,26 @@ describe("the floating create button on Android", () => {
     });
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
+
+  test("a disabled create action greys the button out and does not open it", async () => {
+    const onCreate = mock(() => {});
+    renderScreenList(
+      tableWith(() => {}, {
+        toolbarEnd: (
+          <NativeButton testId="render-list-create" disabled onClick={onCreate}>
+            Neu
+          </NativeButton>
+        ),
+      }),
+      [],
+    );
+    const fab = screen.getByTestId("fab");
+    expect(fab.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      fireEvent.click(fab);
+    });
+    expect(onCreate).not.toHaveBeenCalled();
+  });
 });
 
 function Both(): ReactNode {

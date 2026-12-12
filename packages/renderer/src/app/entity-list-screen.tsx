@@ -23,6 +23,7 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import { computeRelatedListSectionViewModel } from "../headless/index.ts";
+import { useCreateCapReached } from "../hooks/use-create-cap-reached.ts";
 import { useTranslation } from "../i18n.tsx";
 import { type DataTableFacet, type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
@@ -182,15 +183,17 @@ function toolbarAndCreatePropsFor({
   trashActive,
   toolbarActions,
   onCreate,
+  createDisabled,
 }: {
   readonly trashActive: boolean;
   readonly toolbarActions: RenderListProps["toolbarActions"];
   readonly onCreate: RenderListProps["onCreate"];
+  readonly createDisabled: boolean;
 }): RenderListProps {
   if (trashActive) return {};
   return {
     ...(toolbarActions !== undefined && toolbarActions.length > 0 && { toolbarActions }),
-    ...(onCreate !== undefined && { onCreate }),
+    ...(onCreate !== undefined && { onCreate, createDisabled }),
   };
 }
 
@@ -514,6 +517,7 @@ function EntityListBody({
     screen.createUnavailable,
   );
   const onCreate = screen.allowCreate === false ? undefined : resolvedCreate;
+  const createCapReached = useCreateCapReached(screen.createCap);
   const queryType = entityQueryCommand(featureName, screen.entity, "list");
   const nav = useNav();
   const host = useReturnHost();
@@ -889,7 +893,12 @@ function EntityListBody({
     onFilterReset,
     onShowAll,
   });
-  const toolbarAndCreateProps = toolbarAndCreatePropsFor({ trashActive, toolbarActions, onCreate });
+  const toolbarAndCreateProps = toolbarAndCreatePropsFor({
+    trashActive,
+    toolbarActions,
+    onCreate,
+    createDisabled: createCapReached,
+  });
   const expandableRowProps = expandableRowPropsFor({
     trashActive,
     expandableSection,

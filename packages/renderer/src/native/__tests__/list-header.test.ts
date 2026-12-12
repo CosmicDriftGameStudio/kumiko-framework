@@ -3,7 +3,7 @@ import { createElement, isValidElement } from "react";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
-const { splitCreateAction } = await import("../list-header.tsx");
+const { createButtonSpec, splitCreateAction } = await import("../list-header.tsx");
 
 type ToolbarAction = Parameters<typeof ToolbarActionView>[0]["action"];
 
@@ -34,5 +34,12 @@ describe("splitCreateAction", () => {
     expect(create).toBeUndefined();
     expect(rest).toHaveLength(1);
     expect(isValidElement<{ readonly action: { readonly id: string } }>(rest[0])).toBe(true);
+  });
+});
+
+describe("createButtonSpec", () => {
+  test("a disabled create action gives a disabled header button", () => {
+    const spec = createButtonSpec({ label: "New", run: () => {}, disabled: true }, () => {});
+    expect(spec.disabled).toBe(true);
   });
 });

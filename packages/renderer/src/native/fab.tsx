@@ -50,6 +50,7 @@ const fabStyles = createThemedStyles((colors) => {
       backgroundColor: colors.primary,
       elevation: 6,
     },
+    fabDisabled: { opacity: 0.38, elevation: 0 },
     backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)", justifyContent: "flex-end" },
     sheet: {
       backgroundColor: colors.card,
@@ -91,9 +92,12 @@ const fabStyles = createThemedStyles((colors) => {
 export function NativeFab({
   label,
   targets,
+  disabled = false,
 }: {
   readonly label: string;
   readonly targets: readonly FabTarget[];
+  /** Greyed out and not pressable; the list's create cap is reached. */
+  readonly disabled?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(fabStyles);
   const theme = useNativeTheme();
@@ -112,9 +116,12 @@ export function NativeFab({
         role="button"
         testID="fab"
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
         onPress={press}
         style={[
           styles.fab,
+          disabled && styles.fabDisabled,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
           {
             backgroundColor:

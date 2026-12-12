@@ -872,6 +872,8 @@ export type EntityListScreenDefinition = {
   readonly createLabel?: string;
   /** Icon of the create button, default "plus". */
   readonly createIcon?: IconKey;
+  /** Name of a cap (as in the `cap-overview` usage query, e.g. "monitors"). While its usage has reached its limit, the create button is disabled instead of opening a form that only fails on save. Needs the `cap-overview` feature; without it, or while the usage is unknown, the button stays enabled and the server still rejects. */
+  readonly createCap?: string;
   /** Emphasis of the create button next to the list header, default "primary". "secondary" lets another header action (a toolbar action with `style: "primary"`) be the main button while create stays reachable. */
   readonly createVariant?: "primary" | "secondary";
   /** "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header. Default "header". Needs a create button (no `allowCreate: false`). */

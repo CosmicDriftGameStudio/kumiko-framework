@@ -33,8 +33,7 @@ export function ListFrame({
   const reportFailure = useReportRowFailure();
   if (selection === undefined) return children;
   // iOS lists put create in the navigation bar (headerButtonsOf); a floating button would repeat it under the search.
-  const showFab =
-    Platform.OS === "android" && create !== undefined && !create.disabled && !selecting;
+  const showFab = Platform.OS === "android" && create !== undefined && !selecting;
   return (
     <RowSelectionContext value={selection}>
       <View style={frameStyles.fill}>
@@ -44,6 +43,7 @@ export function ListFrame({
         {showFab ? (
           <NativeFab
             label={create.label}
+            disabled={create.disabled}
             targets={[
               {
                 key: "create",
