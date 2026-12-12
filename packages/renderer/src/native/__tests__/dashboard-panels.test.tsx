@@ -58,6 +58,7 @@ function inDashboard(
     readonly navigations?: unknown[];
     readonly gaps?: ReturnType<typeof createGapCollector>;
     readonly withFallback?: boolean;
+    readonly translate?: (key: string) => string;
   } = {},
 ): ReactElement {
   const nav: NavApi = {
@@ -79,7 +80,7 @@ function inDashboard(
     <NativeDashboardBody
       featureName="demo"
       screen={screenDefinition}
-      translate={(key) => key}
+      translate={options.translate ?? ((key) => key)}
       asHome={false}
     />
   );
@@ -172,6 +173,21 @@ describe("screen panel", () => {
     fireEvent.click(row);
     expect(navigations).toEqual([{ screenId: "profile" }]);
   });
+
+  test("without a label it is titled like the web tile, by the screen's own title", () => {
+    const titles: Readonly<Record<string, string>> = { "screen:my-passkeys.title": "Passkeys" };
+    render(
+      inDashboard(
+        [
+          { kind: "screen", id: "passkeys", screen: "auth-passkey:screen:my-passkeys" },
+          { kind: "screen", id: "untitled", screen: "demo:screen:no-title" },
+        ],
+        { translate: (key) => titles[key] ?? key },
+      ),
+    );
+    expect(screen.getByTestId("dashboard-panel-passkeys").textContent).toContain("Passkeys");
+    expect(screen.getByTestId("dashboard-panel-untitled").textContent).toContain("no-title");
+  });
 });
 
 describe("custom panel without a native component", () => {
@@ -197,6 +213,17 @@ describe("custom panel without a native component", () => {
       ),
     );
     expect(screen.getByText("demo.hint").textContent).toBe("demo.hint");
+  });
+
+  test("keeps the note inside the page margin", () => {
+    render(
+      inDashboard(
+        [{ ...custom, component: { react: { __component: "X" }, native: { hint: "demo.hint" } } }],
+        { withFallback: true },
+      ),
+    );
+    const margin = screen.getByText("demo.hint").parentElement;
+    expect(margin === null ? "" : getComputedStyle(margin).paddingLeft).toBe("32px");
   });
 });
 

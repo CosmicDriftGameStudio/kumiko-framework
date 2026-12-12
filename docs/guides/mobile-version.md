@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-12-11
-evidence: "packages/renderer/src/native/kumiko-native-root.tsx, system-controls.ts, control-contract.ts, gaps.ts, kumiko-native-app.tsx; packages/renderer/src/native-ios/index.ts, native-android/index.ts; packages/types/src/screen-custom-config.ts, screen.ts, select-field.ts, screen-entity-list.ts, nav.ts, action-intent.ts, screen-dashboard.ts; packages/cli/src/commands/native-screen-gaps.ts; packages/guards/src/guard-native-parity.ts; samples/native-shell; samples/recipes/list-table-options; samples/recipes/screens-nav"
+evidence: "packages/renderer/src/native/capabilities.ts, packages/renderer/src/native/kumiko-native-root.tsx, system-controls.ts, control-contract.ts, gaps.ts, kumiko-native-app.tsx; packages/renderer/src/native-ios/index.ts, native-android/index.ts; packages/types/src/screen-custom-config.ts, screen.ts, select-field.ts, screen-entity-list.ts, nav.ts, action-intent.ts, screen-dashboard.ts; packages/cli/src/commands/native-screen-gaps.ts; packages/guards/src/guard-native-parity.ts; samples/native-shell; samples/recipes/list-table-options; samples/recipes/screens-nav"
 ---
 
 # Kumiko mobile version
@@ -11,6 +11,8 @@ A Kumiko app gets a native iPhone, iPad and Android app from the schema it alrea
 ## What the shell draws
 
 The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. These are the schema pieces it covers without app code: lists, forms, settings, dashboards, action forms, row actions, file and image fields, audio recording (a file field that accepts `m4a`, `audio/mp4` or `audio/*`) and push registration.
+
+The full list of what works natively and what is web only, by what you write in the schema, is `NATIVE_CAPABILITIES` in `packages/renderer/src/native/capabilities.ts`. A new schema option needs an entry there; a test enforces it.
 
 Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)). Hand-built screens (`type: "custom"`) have no native counterpart unless you register one.
 

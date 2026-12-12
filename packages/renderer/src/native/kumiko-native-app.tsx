@@ -18,6 +18,7 @@ import {
   ExtensionSectionsProvider,
 } from "../app/extension-sections.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
+import { TimelineBodyProvider } from "../app/timeline-body.tsx";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
 import { CurrentUserProvider } from "../current-user.tsx";
@@ -56,6 +57,7 @@ import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
 import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { revokeServerSession } from "./sign-out.ts";
 import { nativeTextBundles } from "./text-bundles.ts";
+import { NativeTimelineBody } from "./timeline-body.tsx";
 import { NativeToastHost } from "./toast.tsx";
 
 export type { NativeAppUser };
@@ -340,54 +342,56 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                       <NativePushRegistration />
                       <LiveEventsProvider value={liveEvents}>
                         <DashboardBodyProvider value={NativeDashboardBody}>
-                          <ExtensionSectionsProvider value={extensionSections}>
-                            <ExtensionSectionFallbackContext value={WebOnlySection}>
-                              <CustomScreensProvider value={customScreenComponents}>
-                                <WebOnlyScreensContext value={webOnlyScreenIds}>
-                                  <CurrentUserProvider user={account.currentUser}>
-                                    <NativeActionNotifier>
-                                      <ListCreateInToolbarProvider value>
-                                        {schema.kind === "loaded" ? (
-                                          <NativeShell
-                                            app={schema.app}
-                                            user={account.user}
-                                            showGaps={showGaps}
-                                            {...(props.appName !== undefined && {
-                                              appName: props.appName,
-                                            })}
-                                            {...(props.accountEntries !== undefined && {
-                                              accountEntries: props.accountEntries,
-                                            })}
-                                            {...(props.links !== undefined && {
-                                              links: props.links,
-                                            })}
-                                            serverUrl={props.serverUrl}
-                                            {...(props.accountActions !== undefined && {
-                                              accountActions: props.accountActions,
-                                            })}
-                                            {...(props.hiddenScreens !== undefined && {
-                                              hiddenScreens: props.hiddenScreens,
-                                            })}
-                                            {...(props.appVersion !== undefined && {
-                                              appVersion: props.appVersion,
-                                            })}
-                                            onSignOut={signOut}
-                                            onPasswordChanged={endAfterPasswordChange}
-                                          />
-                                        ) : (
-                                          <SchemaStatus
-                                            state={schema}
-                                            onRetry={reload}
-                                            onSignOut={signOut}
-                                          />
-                                        )}
-                                      </ListCreateInToolbarProvider>
-                                    </NativeActionNotifier>
-                                  </CurrentUserProvider>
-                                </WebOnlyScreensContext>
-                              </CustomScreensProvider>
-                            </ExtensionSectionFallbackContext>
-                          </ExtensionSectionsProvider>
+                          <TimelineBodyProvider value={NativeTimelineBody}>
+                            <ExtensionSectionsProvider value={extensionSections}>
+                              <ExtensionSectionFallbackContext value={WebOnlySection}>
+                                <CustomScreensProvider value={customScreenComponents}>
+                                  <WebOnlyScreensContext value={webOnlyScreenIds}>
+                                    <CurrentUserProvider user={account.currentUser}>
+                                      <NativeActionNotifier>
+                                        <ListCreateInToolbarProvider value>
+                                          {schema.kind === "loaded" ? (
+                                            <NativeShell
+                                              app={schema.app}
+                                              user={account.user}
+                                              showGaps={showGaps}
+                                              {...(props.appName !== undefined && {
+                                                appName: props.appName,
+                                              })}
+                                              {...(props.accountEntries !== undefined && {
+                                                accountEntries: props.accountEntries,
+                                              })}
+                                              {...(props.links !== undefined && {
+                                                links: props.links,
+                                              })}
+                                              serverUrl={props.serverUrl}
+                                              {...(props.accountActions !== undefined && {
+                                                accountActions: props.accountActions,
+                                              })}
+                                              {...(props.hiddenScreens !== undefined && {
+                                                hiddenScreens: props.hiddenScreens,
+                                              })}
+                                              {...(props.appVersion !== undefined && {
+                                                appVersion: props.appVersion,
+                                              })}
+                                              onSignOut={signOut}
+                                              onPasswordChanged={endAfterPasswordChange}
+                                            />
+                                          ) : (
+                                            <SchemaStatus
+                                              state={schema}
+                                              onRetry={reload}
+                                              onSignOut={signOut}
+                                            />
+                                          )}
+                                        </ListCreateInToolbarProvider>
+                                      </NativeActionNotifier>
+                                    </CurrentUserProvider>
+                                  </WebOnlyScreensContext>
+                                </CustomScreensProvider>
+                              </ExtensionSectionFallbackContext>
+                            </ExtensionSectionsProvider>
+                          </TimelineBodyProvider>
                         </DashboardBodyProvider>
                       </LiveEventsProvider>
                     </DispatcherProvider>

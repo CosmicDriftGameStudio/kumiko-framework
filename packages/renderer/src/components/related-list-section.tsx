@@ -13,6 +13,7 @@ import {
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useClientActionRuntime } from "../app/client-actions.tsx";
+import { useReportDroppedToolbarActions } from "../app/dropped-toolbar-actions.ts";
 import { type ErrorNotice, ErrorReference } from "../app/error-reference.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { useListBulk } from "../app/list-bulk-actions.ts";
@@ -938,6 +939,10 @@ export function RelatedListSection({
   const serverSort = relatedListServerSort(section, sort);
   const payload = useRelatedListPayload({ section, parentId, search, filterPayload, serverSort });
   const downloadUrl = useUrlDownloader();
+  useReportDroppedToolbarActions(section.toolbarActions, {
+    saveTextFile: undefined,
+    downloadUrl,
+  });
 
   const listRows = useRelatedListRows({
     section,

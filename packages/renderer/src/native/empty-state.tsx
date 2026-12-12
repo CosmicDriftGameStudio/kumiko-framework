@@ -70,11 +70,12 @@ export function NativeEmptyState({
   description,
   actions,
   testId,
+  icon,
 }: EmptyStateProps): ReactNode {
   const styles = useThemedStyles(emptyStateStyles);
   return (
     <EmptyStateLayout symbol="inbox" title={title} description={description} testId={testId}>
-      <ReportGap name="EmptyState icon" />
+      {icon === undefined ? null : <ReportGap name="EmptyState icon" />}
       {actions === undefined ? null : <View style={styles.actions}>{actions}</View>}
     </EmptyStateLayout>
   );
