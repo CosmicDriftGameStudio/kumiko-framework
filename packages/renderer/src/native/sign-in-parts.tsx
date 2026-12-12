@@ -102,6 +102,7 @@ const brandedStyles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: 20,
     gap: 20,
+    flexGrow: 1,
   },
   contentTwoPane: { maxWidth: TWO_PANE_CONTENT_MAX_WIDTH },
   body: { width: "100%" },
