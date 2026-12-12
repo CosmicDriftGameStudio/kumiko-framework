@@ -156,4 +156,39 @@ describe("guard-i18n-keys — keys of installed framework packages", () => {
       rmSync(parent, { recursive: true, force: true });
     }
   });
+
+  test("resolves `keys` imported from a sibling file and skips files that cannot define keys", () => {
+    const root = mkdtempSync(join(tmpdir(), "i18n-imported-"));
+    try {
+      const dist = join(root, "node_modules/@cosmicdrift/kumiko-x/dist/billing");
+      mkdirSync(join(dist, "keys"), { recursive: true });
+      writeFileSync(
+        join(dist, "feature.js"),
+        `import { BILLING_KEYS as KEYS } from "./keys/index.js";
+export const billingFeature = defineFeature("billing", (r) => {
+    r.translations({ keys: KEYS });
+});`,
+      );
+      writeFileSync(join(dist, "keys/index.js"), `export { BILLING_KEYS } from "./catalog.js";`);
+      writeFileSync(
+        join(dist, "keys/catalog.js"),
+        `export const BILLING_KEYS = { "billing.invoice.title": { en: "Invoice" } };`,
+      );
+      writeFileSync(
+        join(dist, "i18n.js"),
+        `export const bundle = { "billing:billing.bundle.title": { en: "Bundle" } };`,
+      );
+      writeFileSync(
+        join(dist, "unrelated.js"),
+        `export const BILLING_OTHER = { "billing.other": {} };`,
+      );
+      const keys = collectInstalledFrameworkKeys(root);
+      expect([...keys].sort()).toEqual([
+        "billing:billing.bundle.title",
+        "billing:billing.invoice.title",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
