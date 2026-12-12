@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { Glob } from "bun";
 import {
+  type ExportDeclaration,
   type Identifier,
   Node,
   type ObjectLiteralExpression,
@@ -360,33 +361,47 @@ function createSyntacticResolver(project: Project): VariableDeclarationResolver 
     return undefined;
   };
 
+  const findDefaultExport = (sf: SourceFile, depth: number): Node | undefined => {
+    const expression = sf.getExportAssignment((a) => !a.isExportEquals())?.getExpression();
+    return expression?.isKind(SyntaxKind.Identifier)
+      ? resolveName(sf, expression.getText(), depth + 1, undefined)
+      : undefined;
+  };
+
+  const findInExportDeclaration = (
+    sf: SourceFile,
+    exportDecl: ExportDeclaration,
+    exportedName: string,
+    depth: number,
+  ): Node | undefined => {
+    const specifier = exportDecl.getModuleSpecifierValue();
+    const target = specifier ? loadModule(sf.getFilePath(), specifier) : sf;
+    if (!target) return undefined;
+    if (exportDecl.isNamespaceExport()) {
+      return specifier ? findExported(target, exportedName, depth + 1) : undefined;
+    }
+    for (const named of exportDecl.getNamedExports()) {
+      const exposedAs = named.getAliasNode()?.getText() ?? named.getName();
+      if (exposedAs !== exportedName) continue;
+      const found = specifier
+        ? findExported(target, named.getName(), depth + 1)
+        : resolveName(sf, named.getName(), depth + 1, undefined);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
   const findExported = (sf: SourceFile, exportedName: string, depth: number): Node | undefined => {
     if (depth > MAX_REEXPORT_DEPTH) return undefined;
     if (exportedName === "default") {
-      const expression = sf.getExportAssignment((a) => !a.isExportEquals())?.getExpression();
-      if (expression?.isKind(SyntaxKind.Identifier)) {
-        return resolveName(sf, expression.getText(), depth + 1, undefined);
-      }
+      const found = findDefaultExport(sf, depth);
+      if (found) return found;
     }
     const local = sf.getVariableDeclaration(exportedName);
     if (local?.isExported()) return local;
     for (const exportDecl of sf.getExportDeclarations()) {
-      const specifier = exportDecl.getModuleSpecifierValue();
-      const target = specifier ? loadModule(sf.getFilePath(), specifier) : sf;
-      if (!target) continue;
-      if (exportDecl.isNamespaceExport()) {
-        const found = specifier ? findExported(target, exportedName, depth + 1) : undefined;
-        if (found) return found;
-        continue;
-      }
-      for (const named of exportDecl.getNamedExports()) {
-        const exposedAs = named.getAliasNode()?.getText() ?? named.getName();
-        if (exposedAs !== exportedName) continue;
-        const found = specifier
-          ? findExported(target, named.getName(), depth + 1)
-          : resolveName(sf, named.getName(), depth + 1, undefined);
-        if (found) return found;
-      }
+      const found = findInExportDeclaration(sf, exportDecl, exportedName, depth);
+      if (found) return found;
     }
     return undefined;
   };
