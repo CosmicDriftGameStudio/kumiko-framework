@@ -186,10 +186,18 @@ function navigation(): NavigationHelpers<ParamListBase> {
   return activeNavigation;
 }
 
-function pushScreen(screenId: string, entityId?: string): void {
+function pushScreen(
+  screenId: string,
+  entityId?: string,
+  searchParams?: Readonly<Record<string, string>>,
+): void {
   act(() => {
     navigation().dispatch(
-      StackActions.push("screen", { screenId, ...(entityId !== undefined && { entityId }) }),
+      StackActions.push("screen", {
+        screenId,
+        ...(entityId !== undefined && { entityId }),
+        ...(searchParams !== undefined && { searchParams }),
+      }),
     );
   });
 }
@@ -287,6 +295,16 @@ describe("back arrow of the detail column", () => {
     render(shell());
     await waitFor(() => screen.getByText("Ticket one"));
     pushScreen("tickets", "t1");
+    pushScreen("notes");
+    await waitFor(() => screen.getByText("Note one"));
+    expect(topOptions.headerBackVisible).not.toBe(false);
+  });
+
+  test("a listed page opened from a filtered listed page keeps the back arrow", async () => {
+    setWindowWidth(WIDE);
+    render(shell());
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("tickets", undefined, { status: "open" });
     pushScreen("notes");
     await waitFor(() => screen.getByText("Note one"));
     expect(topOptions.headerBackVisible).not.toBe(false);

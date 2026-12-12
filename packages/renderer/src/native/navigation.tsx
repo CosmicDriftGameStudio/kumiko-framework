@@ -378,6 +378,7 @@ export function NativeNavigation({
         (candidate) =>
           candidate.name === "screen" &&
           isScreenParams(candidate.params) &&
+          Object.keys(candidate.params.searchParams ?? {}).length === 0 &&
           isSidebarTarget(routeOf(candidate.params)),
       )
     );
