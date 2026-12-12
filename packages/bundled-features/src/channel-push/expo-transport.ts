@@ -1,0 +1,196 @@
+import { egress } from "@cosmicdrift/kumiko-framework/http";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import * as z from "zod";
+import { pushTokenHashOf } from "./token-hash.ts";
+import type { PushTransport } from "./types.ts";
+export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+export const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
+export const EXPO_PUSH_ERROR_CODES = [
+  "DeviceNotRegistered",
+  "InvalidCredentials",
+  "MessageTooBig",
+  "MessageRateExceeded",
+  "MismatchSenderId",
+] as const;
+
+const RECEIPT_DELAY_MS = 60_000;
+const RECEIPT_RETRY_DELAY_MS = 300_000;
+const RECEIPT_MAX_ATTEMPTS = 3;
+const RECEIPT_FETCH_TIMEOUT_MS = 10_000;
+const RECEIPT_BATCH_SIZE = 1000;
+const HASH_PREFIX_LENGTH = 8;
+const externalFetch = egress({ kind: "external" });
+
+const detailsSchema = z.object({ error: z.string().optional() });
+
+const ticketSchema = z.object({
+  data: z.object({
+    id: z.string().optional(),
+    status: z.enum(["ok", "error"]),
+    details: detailsSchema.optional(),
+  }),
+});
+
+const receiptsSchema = z.object({
+  data: z.record(
+    z.string(),
+    z.object({
+      status: z.enum(["ok", "error"]),
+      details: detailsSchema.optional(),
+    }),
+  ),
+});
+
+type ExpoPushErrorCode = (typeof EXPO_PUSH_ERROR_CODES)[number] | "other";
+
+export function expoErrorCodeOf(raw: string | undefined): ExpoPushErrorCode {
+  return EXPO_PUSH_ERROR_CODES.find((code) => code === raw) ?? "other";
+}
+
+interface PendingTicket {
+  readonly id: string;
+  readonly tokenHash: string;
+  readonly attempts: number;
+}
+
+export interface ExpoPushTransportOptions {
+  readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  readonly schedule?: (run: () => Promise<void>, delayMs: number) => void;
+  readonly log?: { info(message: string): void; warn(message: string): void };
+  readonly onDeviceNotRegistered?: (tokenHash: string) => Promise<void>;
+}
+
+function hashPrefixOf(tokenHash: string): string {
+  return tokenHash.slice(0, HASH_PREFIX_LENGTH);
+}
+
+function scheduleWithTimer(run: () => Promise<void>, delayMs: number): void {
+  const timer = setTimeout(() => void run(), delayMs);
+  timer.unref?.();
+}
+
+interface ChunkResult {
+  ok: number;
+  error: number;
+  unresolved: PendingTicket[];
+}
+
+export function createExpoPushTransport(options?: ExpoPushTransportOptions): PushTransport {
+  const doFetch = options?.fetch ?? externalFetch;
+  const schedule = options?.schedule ?? scheduleWithTimer;
+  const log = options?.log ?? createFallbackLogger("push");
+  const onDeviceNotRegistered = options?.onDeviceNotRegistered;
+
+  // Expo asks senders to stop sending to a token it reports as unregistered.
+  async function removeDeadDevice(tokenHash: string): Promise<boolean> {
+    if (onDeviceNotRegistered === undefined) return false;
+    try {
+      await onDeviceNotRegistered(tokenHash);
+      return true;
+    } catch (err) {
+      const reason = err instanceof Error ? err.name : "unknown";
+      log.warn(`push.unregister_failed ${hashPrefixOf(tokenHash)} ${reason}`);
+      return false;
+    }
+  }
+  // ponytail: tickets live in memory only, a restart inside the wait loses them; a table only once that hurts.
+  // An unresolved receipt is asked for again (60 s, +5 min, +5 min); only after the last try it counts as pending.
+  let fresh: PendingTicket[] = [];
+  let flushScheduled = false;
+
+  async function resolveChunk(chunk: readonly PendingTicket[]): Promise<ChunkResult> {
+    const result: ChunkResult = { ok: 0, error: 0, unresolved: [] };
+    try {
+      const response = await doFetch(EXPO_RECEIPTS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ ids: chunk.map((ticket) => ticket.id) }),
+        signal: AbortSignal.timeout(RECEIPT_FETCH_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        log.warn(`push.receipts fetch_failed ${response.status}`);
+        result.unresolved.push(...chunk);
+        return result;
+      }
+      const { data } = receiptsSchema.parse(await response.json());
+      for (const ticket of chunk) {
+        const receipt = data[ticket.id];
+        if (receipt === undefined) {
+          result.unresolved.push(ticket);
+        } else if (receipt.status === "ok") {
+          result.ok += 1;
+        } else {
+          result.error += 1;
+          const code = expoErrorCodeOf(receipt.details?.error);
+          log.warn(`push.receipt ${code} ${hashPrefixOf(ticket.tokenHash)}`);
+          if (code === "DeviceNotRegistered") await removeDeadDevice(ticket.tokenHash);
+        }
+      }
+    } catch (err) {
+      log.warn(`push.receipts fetch_failed ${err instanceof Error ? err.name : "unknown"}`);
+      return { ok: 0, error: 0, unresolved: [...chunk] };
+    }
+    return result;
+  }
+
+  async function flush(batch: readonly PendingTicket[]): Promise<void> {
+    let ok = 0;
+    let error = 0;
+    const unresolved: PendingTicket[] = [];
+    for (let start = 0; start < batch.length; start += RECEIPT_BATCH_SIZE) {
+      const chunk = await resolveChunk(batch.slice(start, start + RECEIPT_BATCH_SIZE));
+      ok += chunk.ok;
+      error += chunk.error;
+      unresolved.push(...chunk.unresolved);
+    }
+    const retries = unresolved
+      .map((ticket) => ({ ...ticket, attempts: ticket.attempts + 1 }))
+      .filter((ticket) => ticket.attempts < RECEIPT_MAX_ATTEMPTS);
+    log.info(
+      `push.receipts ok=${ok} error=${error} retrying=${retries.length} gave_up=${unresolved.length - retries.length}`,
+    );
+    if (retries.length > 0) schedule(() => flush(retries), RECEIPT_RETRY_DELAY_MS);
+  }
+
+  function scheduleFirstFlush() {
+    if (flushScheduled) return;
+    flushScheduled = true;
+    schedule(() => {
+      const batch = fresh;
+      fresh = [];
+      flushScheduled = false;
+      return flush(batch);
+    }, RECEIPT_DELAY_MS);
+  }
+
+  return {
+    async send(message) {
+      const response = await doFetch(EXPO_PUSH_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          to: message.token,
+          title: message.title,
+          body: message.body,
+          data: message.data,
+        }),
+      });
+      if (!response.ok) throw new Error(`expo push failed with status ${response.status}`);
+      const { data: ticket } = ticketSchema.parse(await response.json());
+      const tokenHash = pushTokenHashOf(message.token);
+      if (ticket.status === "ok") {
+        if (ticket.id !== undefined) {
+          fresh.push({ id: ticket.id, tokenHash, attempts: 0 });
+          scheduleFirstFlush();
+        }
+        return;
+      }
+      const code = expoErrorCodeOf(ticket.details?.error);
+      log.warn(`push.ticket ${code} ${hashPrefixOf(tokenHash)}`);
+      // A removed device is final: throwing would only make the send job retry a token that is gone.
+      if (code === "DeviceNotRegistered" && (await removeDeadDevice(tokenHash))) return;
+      // The code, never Expo's free text: that can carry the push token and delivery logs the message.
+      throw new Error(code);
+    },
+  };
+}

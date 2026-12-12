@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { fetchOne, requireSystemDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { failUnprocessable, isUniqueConstraintFailure } from "@cosmicdrift/kumiko-framework/errors";
@@ -10,6 +9,7 @@ import {
   PUSH_DEVICE_TOKEN_MAX_LENGTH,
 } from "../constants.ts";
 import { pushDeviceExecutor, pushDeviceTable } from "../executor.ts";
+import { pushTokenHashOf } from "../token-hash.ts";
 
 type DeviceLookupRow = { readonly id: string; readonly version: number };
 
@@ -52,7 +52,7 @@ export const registerDeviceWrite = defineWriteHandler({
         db,
       );
 
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const tokenHash = pushTokenHashOf(token);
     // Without the lock, two sessions registering the same token at once both miss the other's
     // uncommitted row and leave two devices behind.
     await db.advisoryXactLock(PUSH_DEVICE_TOKEN_LOCK_NAMESPACE, tokenHash);
