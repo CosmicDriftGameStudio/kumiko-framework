@@ -26,6 +26,7 @@ export type AuthOptionsCarrier = {
   readonly accountLockout?: AccountLockoutOptions;
   readonly loginMethods?: readonly LoginMethod[];
   readonly loginCode?: LoginCodeOptions;
+  readonly signupConsent?: AuthEmailPasswordOptions["signupConsent"];
 };
 
 /** Builds the authOptions block for composeFeatures from a wrapper auth
@@ -98,6 +99,9 @@ export function buildComposeAuthOptions(
   }
   if (auth.accountLockout) {
     opts.accountLockout = auth.accountLockout;
+  }
+  if (auth.signupConsent) {
+    opts.signupConsent = auth.signupConsent;
   }
   return hasAnyAuthFlow(opts) ? opts : undefined;
 }

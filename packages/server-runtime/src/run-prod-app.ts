@@ -37,6 +37,7 @@
 import type {
   AccountLockoutOptions,
   AccountUnlockOptions,
+  AuthEmailPasswordOptions,
   AuthMailLocale,
   AuthPaths,
   EmailVerificationOptions,
@@ -283,6 +284,8 @@ export type AppRuntimeAuthOptions = {
   readonly loginMethods?: readonly LoginMethod[];
   /** Mail link and locale of the sign-in code mail; only read with loginMethods "code". */
   readonly loginCode?: LoginCodeOptions;
+  /** Marketing-consent checkbox on the self-signup form (see AuthEmailPasswordOptions.signupConsent). */
+  readonly signupConsent?: AuthEmailPasswordOptions["signupConsent"];
   /** Domain attribute for both auth cookies (see
    *  AuthRoutesConfig.cookieDomain). Set to the registrable parent
    *  domain when login and app live on different subdomains. */
