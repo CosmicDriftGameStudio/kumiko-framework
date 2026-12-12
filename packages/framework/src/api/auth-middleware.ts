@@ -398,6 +398,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
         c.set(STALE_CREDENTIAL_KEY, rejection.code);
         return await handleAnonymous(c, anonymousAccess, next, resolveTenantLifecycleStatus, {
           staleCredential: { rejectionIfTenantUnresolved: rejection },
+          isTenantlessAnonymousHandler,
         });
       }
       return middlewareReject(c, rejection);
@@ -576,7 +577,7 @@ async function handleAnonymous(
 
   // Step 3: pick the authoritative tenant.
   const resolved = await resolveTenantOrTenantless(c, config, clientTenant, {
-    allowTenantless: staleCredential === undefined,
+    staleCredential: staleCredential !== undefined,
     isTenantlessAnonymousHandler,
   });
   if ("error" in resolved) return rejectTenant(resolved.error);
@@ -617,7 +618,10 @@ async function handleAnonymous(
 // tenant on purpose, so only this middleware tells the flagged ones apart.
 // The exemption applies only where resolveTenant answers tenant_required:
 // never on tenant_mismatch, never when the client named a tenant via X-Tenant,
-// never for a downgraded stale credential. An ambient tenant cookie does not
+// never for a downgraded stale credential, except a flagged query: it only reads,
+// and flagged means it reads no tenant data, so a sign-in page whose session just
+// expired keeps working on the apex. A junk cookie gains nothing the same request
+// without a cookie would not get. The write exemption stays closed. An ambient tenant cookie does not
 // block it: tenant_required with a client tenant only happens when an
 // authoritative resolver stayed silent, and that path ignores the cookie
 // anyway, so a customer who also uses the app on this host can still cancel.
@@ -626,7 +630,7 @@ async function resolveTenantOrTenantless(
   config: AnonymousAccessResolved,
   clientTenant: { id: TenantId; source: "header" | "cookie" } | null,
   tenantless: {
-    readonly allowTenantless: boolean;
+    readonly staleCredential: boolean;
     readonly isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler | undefined;
   },
 ): Promise<ResolvedTenant | ResolveError> {
@@ -636,9 +640,8 @@ async function resolveTenantOrTenantless(
     "error" in resolved &&
     resolved.error.code === "tenant_required" &&
     clientTenant?.source !== "header" &&
-    tenantless.allowTenantless &&
     isTenantlessAnonymousHandler !== undefined &&
-    (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler))
+    (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, tenantless.staleCredential))
   ) {
     return { tenantId: SYSTEM_TENANT_ID, source: "tenantless" };
   }
@@ -651,9 +654,11 @@ async function resolveTenantOrTenantless(
 async function isFlaggedTenantlessEntry(
   c: Context,
   isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler,
+  staleCredential: boolean,
 ): Promise<boolean> {
   const kind = TENANTLESS_ENTRY_KIND_BY_PATH.get(c.req.path);
   if (c.req.method !== "POST" || kind === undefined) return false;
+  if (staleCredential && kind !== "query") return false;
   try {
     const body: unknown = await c.req.raw.clone().json();
     return (

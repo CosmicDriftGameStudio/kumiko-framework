@@ -9,6 +9,7 @@ import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { SYSTEM_TENANT_ID } from "../../engine/types/identifiers.ts";
 import { createTestUser } from "../../seeding/seed-users.ts";
+import { AUTH_COOKIE_BASE } from "../session-cookies.ts";
 
 const RECORD_STEP = "entry-gates:write:record-step";
 const RUN_FLOW = "entry-gates:write:run-flow";
@@ -242,5 +243,40 @@ describe("anonymous queries on a host that resolves no tenant", () => {
       { target: noTenantStack },
     );
     expect(res.status).toBe(400);
+  });
+
+  describe("with a stale auth cookie", () => {
+    const staleCookie = { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` };
+
+    test("a flagged query still runs", async () => {
+      const res = await postAnonymous(
+        "/api/query",
+        { type: SYSTEM_LOOKUP, payload: {} },
+        { target: noTenantStack, headers: staleCookie },
+      );
+      expect(res.status).toBe(200);
+    });
+
+    test("an unflagged query keeps 401 invalid_token", async () => {
+      const res = await postAnonymous(
+        "/api/query",
+        { type: OPEN_LOOKUP, payload: {} },
+        { target: noTenantStack, headers: staleCookie },
+      );
+      expect(res.status).toBe(401);
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("invalid_token");
+    });
+
+    test("a flagged write keeps 401 invalid_token", async () => {
+      const res = await postAnonymous(
+        "/api/write",
+        { type: SYSTEM_INTAKE, payload: {} },
+        { target: noTenantStack, headers: staleCookie },
+      );
+      expect(res.status).toBe(401);
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("invalid_token");
+    });
   });
 });
