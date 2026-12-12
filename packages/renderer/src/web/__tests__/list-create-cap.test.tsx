@@ -49,7 +49,7 @@ async function settled(queried: readonly string[], expectUsageQuery: boolean): P
 }
 
 function taskListWithWrite(
-  usageAnswers: readonly { used: number; limit: number }[],
+  usageAnswers: readonly ({ used: number; limit: number } | "error")[],
   subscribers: Map<string, Set<(event: LiveEvent) => void>>,
 ) {
   let usageCalls = 0;
@@ -66,6 +66,17 @@ function taskListWithWrite(
       if (type === CAPS_USAGE) {
         const answer = usageAnswers[Math.min(usageCalls, usageAnswers.length - 1)];
         usageCalls += 1;
+        if (answer === "error") {
+          return {
+            isSuccess: false,
+            error: {
+              code: "forbidden",
+              httpStatus: 403,
+              i18nKey: "errors.forbidden",
+              message: "no",
+            },
+          };
+        }
         return { isSuccess: true, data: { rows: [{ id: "tasks", ...answer }] } };
       }
       return {
@@ -130,6 +141,25 @@ describe("entityList createCap staleness", () => {
         emit({
           type: "event",
           data: { aggregateType: "task", eventType: "task.deleted", createdAt: "2026-01-01" },
+        });
+      }
+    });
+    await waitFor(() => expect(createButton().disabled).toBe(false));
+  });
+});
+
+describe("entityList createCap after a failed reload", () => {
+  test("the button is active again instead of keeping the last full answer", async () => {
+    const subscribers = new Map<string, Set<(event: LiveEvent) => void>>();
+    taskListWithWrite([{ used: 3, limit: 3 }, "error"], subscribers);
+    await waitFor(() => expect(createButton().disabled).toBe(true));
+    const listeners = subscribers.get("task");
+    if (listeners === undefined) throw new Error("the list did not subscribe to its entity");
+    act(() => {
+      for (const emit of listeners) {
+        emit({
+          type: "event",
+          data: { aggregateType: "task", eventType: "task.created", createdAt: "2026-01-01" },
         });
       }
     });

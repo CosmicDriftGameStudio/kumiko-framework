@@ -56,7 +56,8 @@ export function useCapUsage(
     // The hub entry is shared by every view of this query: one reload per burst, however many watch.
     return hub.watchLive(CAPS_USAGE_KEY, subscribe, entitiesKey.split("\n"));
   }, [enabled, entitiesKey, subscribe, hub]);
-  return enabled ? (usage.data?.rows ?? NO_ROWS) : NO_ROWS;
+  // A failed reload must not keep the last answer: a stale "full" would lock Create for good.
+  return enabled && usage.error === null ? (usage.data?.rows ?? NO_ROWS) : NO_ROWS;
 }
 
 /** Whether the list's create cap is full; `refetch` reloads the usage after a write of this list. */

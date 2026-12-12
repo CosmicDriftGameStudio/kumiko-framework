@@ -160,7 +160,11 @@ export function NativeFab({
                 <Pressable
                   role="menuitem"
                   testID={`fab-target-${target.key}`}
-                  accessibilityLabel={target.label}
+                  accessibilityLabel={
+                    target.disabled === true && target.subtitle !== undefined
+                      ? `${target.label}, ${target.subtitle}`
+                      : target.label
+                  }
                   accessibilityState={{ disabled: target.disabled === true }}
                   disabled={target.disabled === true}
                   style={[

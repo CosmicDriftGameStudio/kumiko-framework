@@ -78,6 +78,11 @@ export const SCREEN_KIND_RULES = {
       'createPlacement "toolbar" moves the create button, so the list has one (no allowCreate: false).',
     fix: "Remove createPlacement or drop allowCreate: false.",
   },
+  createCapWithoutCreate: {
+    id: "entity-list/create-cap-without-create",
+    summary: "createCap locks the create button, so the list has one (no allowCreate: false).",
+    fix: "Remove createCap or drop allowCreate: false.",
+  },
   toolbarSortWithoutSortOptions: {
     id: "entity-list/toolbar-sort-without-sort-options",
     summary:

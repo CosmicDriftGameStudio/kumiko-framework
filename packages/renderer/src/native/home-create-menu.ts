@@ -45,8 +45,11 @@ export function createMenuButtonOf(
   const labelCount = new Map<string, number>();
   for (const { label } of named) labelCount.set(label, (labelCount.get(label) ?? 0) + 1);
   const entries = named.map(({ listName, ...entry }) =>
-    (labelCount.get(entry.label) ?? 0) > 1 && entry.subtitle === undefined
-      ? { ...entry, subtitle: listName }
+    (labelCount.get(entry.label) ?? 0) > 1
+      ? {
+          ...entry,
+          subtitle: entry.subtitle === undefined ? listName : `${listName} · ${entry.subtitle}`,
+        }
       : entry,
   );
   return entries.length === 0

@@ -74,6 +74,15 @@ function projectionListFeature(screen: Record<string, unknown>) {
 }
 
 describe("projection list toolbar options", () => {
+  test("createCap needs a create button", () => {
+    expect(ruleIdsOf([entityListFeature({ createCap: "tasks", allowCreate: false })])).toContain(
+      "entity-list/create-cap-without-create",
+    );
+    expect(ruleIdsOf([entityListFeature({ createCap: "tasks" })])).not.toContain(
+      "entity-list/create-cap-without-create",
+    );
+  });
+
   test("toolbarSort needs sortOptions", () => {
     expect(ruleIdsOf([projectionListFeature({ toolbarSort: true })])).toContain(
       "entity-list/toolbar-sort-without-sort-options",

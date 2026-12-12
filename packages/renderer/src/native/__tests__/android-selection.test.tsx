@@ -520,6 +520,28 @@ describe("the floating create button on Android", () => {
     expect(onCreate).not.toHaveBeenCalled();
   });
 
+  test("the sheet names the reason of a blocked target in its label", () => {
+    render(
+      <NativeFab
+        label="New"
+        targets={[
+          {
+            key: "a",
+            label: "New rule",
+            subtitle: "Mail · Limit reached",
+            disabled: true,
+            onPress: () => {},
+          },
+          { key: "b", label: "New note", onPress: () => {} },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("fab"));
+    expect(screen.getByTestId("fab-target-a").getAttribute("aria-label")).toBe(
+      "New rule, Mail · Limit reached",
+    );
+  });
+
   test("a plus with one disabled target is greyed out and does not fire it", () => {
     const onPress = mock(() => {});
     render(
