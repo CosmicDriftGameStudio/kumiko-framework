@@ -6,13 +6,13 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-An admin reset of a member's second factor now also removes the member's passkeys, and five account-security handlers are no longer visible to the AI assistant.
+An admin reset of a second factor now also removes the passkeys of a member who belongs to no other tenant, and five account-security handlers are no longer visible to the AI assistant.
 
 <!-- kumiko-changes
 feature: auth-mfa
 type: fix
-title: admin reset of the second factor also removes the member's passkeys
-detail: A passkey on the lost device would let someone sign in with the device PIN alone, without password and second factor. The reset now counts the member's passkeys through the new `adminResetCleanup` extension (declared by `user`, implemented by auth-passkey); when there are any, it removes them and signs the member out of every tenant, as a passkey change does. A member with only a passkey can be reset too. Without auth-passkey mounted nothing changes. The mail and the reset screen say that passkeys are removed too.
+title: admin reset of the second factor removes the passkeys of a member of this tenant only
+detail: A passkey on the lost device would let someone sign in with the device PIN alone, without password and second factor. The reset asks the passkey provider through the new `adminResetCleanup` extension (declared by `user`, implemented by auth-passkey with two system handlers). Only when the member belongs to no other tenant, the passkeys are removed and the member is signed out of every tenant; a member of other tenants keeps the passkeys and the sessions elsewhere, because a tenant admin must not act across tenants. The provider checks this itself, so no caller can skip it. A member with only a removable passkey can be reset too; one with only a kept passkey gets `mfa_not_enabled`. The handler now answers `{ reset: true, passkeys: "none" | "removed" | "kept" }`; the mail, the reset screen and the screen texts say which case applied. Without auth-passkey mounted nothing changes.
 -->
 
 <!-- kumiko-changes

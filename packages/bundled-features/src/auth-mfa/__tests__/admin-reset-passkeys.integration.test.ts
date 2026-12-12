@@ -1,6 +1,6 @@
 // A tenant admin's second-factor reset also removes the member's passkeys: one on the lost device
 // would sign in with the device PIN alone. Passkeys are global, so the member is then signed out
-// in every tenant; without passkeys the reset stays tenant-bound.
+// in every tenant. A member of other tenants keeps the passkeys; without passkeys the reset stays tenant-bound.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -12,6 +12,7 @@ import {
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
+  createSystemUser,
   type SessionUser,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -37,6 +38,7 @@ import { createAuthEmailPasswordFeature } from "../../auth-email-password/featur
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthPasskeyFeature } from "../../auth-passkey/feature.ts";
 import { userPasskeyEntity, userPasskeyTable } from "../../auth-passkey/schema/user-passkey.ts";
+import { AuthPasskeyHandlers } from "../../auth-passkey/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -228,36 +230,92 @@ function resetPayload(admin: { secret: Buffer }, userId: string) {
 }
 
 describe("auth-mfa:write:admin-reset with passkeys", () => {
-  test("removes the factor and the passkey and ends the member's session in a second tenant", async () => {
+  test("a member of this tenant only loses factor and passkey and every session", async () => {
     const admin = await seedEnrolledAdmin();
-    const member = await seedMember("Max Member", [TENANT_A, TENANT_B], ["User"]);
+    const member = await seedMember("Max Member", [TENANT_A], ["User"]);
     await enrollTotp(member);
     await seedPasskey(member);
-    const sessionInOtherTenant = await newSession({ ...member, tenantId: TENANT_B });
+    const session = await newSession(member);
 
-    await stack.http.writeOk(
+    const result = await stack.http.writeOk<{ reset: boolean; passkeys: string }>(
       AuthMfaHandlers.adminReset,
       resetPayload(admin, member.id),
       admin.user,
     );
 
+    expect(result).toMatchObject({ reset: true, passkeys: "removed" });
     expect(await hasMfa(member)).toBe(false);
     expect(await passkeyCount(member)).toBe(0);
-    expect(await sessionStatus(sessionInOtherTenant, member.id)).toBe("revoked");
+    expect(await sessionStatus(session, member.id)).toBe("revoked");
   });
 
-  test("a member with only a passkey is reset too", async () => {
+  test("a member of this tenant only with just a passkey is reset too", async () => {
     const admin = await seedEnrolledAdmin();
     const member = await seedMember("Max Member", [TENANT_A], ["User"]);
     await seedPasskey(member);
 
-    await stack.http.writeOk(
+    const result = await stack.http.writeOk<{ passkeys: string }>(
       AuthMfaHandlers.adminReset,
       resetPayload(admin, member.id),
       admin.user,
     );
 
+    expect(result.passkeys).toBe("removed");
     expect(await passkeyCount(member)).toBe(0);
+  });
+
+  test("a member of two tenants keeps the passkey and the session in the other tenant", async () => {
+    const admin = await seedEnrolledAdmin();
+    const member = await seedMember("Max Member", [TENANT_A, TENANT_B], ["User"]);
+    await enrollTotp(member);
+    await seedPasskey(member);
+    const sessionInA = await newSession(member);
+    const sessionInB = await newSession({ ...member, tenantId: TENANT_B });
+
+    const result = await stack.http.writeOk<{ reset: boolean; passkeys: string }>(
+      AuthMfaHandlers.adminReset,
+      resetPayload(admin, member.id),
+      admin.user,
+    );
+
+    expect(result).toMatchObject({ reset: true, passkeys: "kept" });
+    expect(await hasMfa(member)).toBe(false);
+    expect(await passkeyCount(member)).toBe(1);
+    expect(await sessionStatus(sessionInA, member.id)).toBe("revoked");
+    expect(await sessionStatus(sessionInB, member.id)).not.toBe("revoked");
+  });
+
+  test("a member of two tenants with only a passkey has nothing to reset", async () => {
+    const admin = await seedEnrolledAdmin();
+    const member = await seedMember("Max Member", [TENANT_A, TENANT_B], ["User"]);
+    await seedPasskey(member);
+    const session = await newSession(member);
+
+    const err = await stack.http.writeErr(
+      AuthMfaHandlers.adminReset,
+      resetPayload(admin, member.id),
+      admin.user,
+    );
+
+    expect(err.details).toMatchObject({ reason: AuthMfaErrorCodes.mfaNotEnabled });
+    expect(await passkeyCount(member)).toBe(1);
+    expect(await sessionStatus(session, member.id)).not.toBe("revoked");
+  });
+
+  test("the passkey provider itself refuses to remove the passkeys of a member of two tenants", async () => {
+    const member = await seedMember("Max Member", [TENANT_A, TENANT_B], ["User"]);
+    await seedPasskey(member);
+    const session = await newSession(member);
+
+    const result = await stack.dispatcher.write(
+      AuthPasskeyHandlers.adminResetRemove,
+      { userId: member.id, actingTenantId: TENANT_A },
+      createSystemUser(TENANT_A),
+    );
+
+    expect(result.isSuccess).toBe(true);
+    expect(await passkeyCount(member)).toBe(1);
+    expect(await sessionStatus(session, member.id)).not.toBe("revoked");
   });
 
   test("a member with neither factor nor passkey stays untouched and keeps the session", async () => {

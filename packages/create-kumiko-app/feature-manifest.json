@@ -315,6 +315,10 @@
           "entityName": "user-passkey"
         },
         {
+          "extensionName": "adminResetCleanup",
+          "entityName": "user-passkey"
+        },
+        {
           "extensionName": "userData",
           "entityName": "user-passkey"
         }
@@ -322,6 +326,7 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [
+        "auth-passkey:write:admin-reset-remove",
         "auth-passkey:write:delete",
         "auth-passkey:write:login-options",
         "auth-passkey:write:login-verify",

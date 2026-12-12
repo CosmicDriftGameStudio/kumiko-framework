@@ -1606,7 +1606,7 @@ type QueryHandlerDef = {
   escapeHatch?: EscapeHatchDeclaration;
   systemScope?: true; // Declared via `systemScope: true` on defineQueryHandler; boot requires the owning feature to call r.systemScope().
   dispatchOnly?: boolean; // Reachable only from server code (ctx.dispatch.query/queryAs, jobs, server routes), never through the generic HTTP entry: POST /api/query and the screen export answer 404 as for an unknown handler.
-  tenantlessAnonymous?: boolean; // The only way an anonymous POST /api/query runs under SYSTEM_TENANT_ID when the host resolves no tenant; without it that query fails with 422 tenant_required.
+  tenantlessAnonymous?: boolean; // The only way an anonymous POST /api/query runs under SYSTEM_TENANT_ID when the host resolves no tenant; without it that query fails with 400 tenant_required.
 };
 type QueryHandlerDefinition<TName extends string = string, TSchema extends ZodType = ZodType, TResult = unknown, TMap extends object = KumikoEventTypeMap> = {
   name: TName;

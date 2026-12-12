@@ -116,11 +116,11 @@ export const AUTH_MFA_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = 
   "auth-mfa:notify.admin-reset.label": { en: "Two-step verification reset by an administrator" },
   "screen:auth-mfa-admin-reset.title": { en: "Reset two-step verification" },
   "auth-mfa.screen.auth-mfa-admin-reset.subtitle": {
-    en: "For when the person can no longer get the code for the second step and has no recovery codes left. Any passkeys of the person are removed too, which signs them out everywhere. Otherwise they are signed out of this organization only. They receive an email and then set up two-step verification again. Confirm with your own password and code.",
+    en: "For when the person can no longer get the code for the second step and has no recovery codes left. If the person belongs to this organization only, their passkeys are removed too and they are signed out everywhere. Otherwise their passkeys stay and they are signed out of this organization only. They receive an email and then set up two-step verification again. Confirm with your own password and code.",
   },
   "mfa.adminReset.submit": { en: "Reset" },
   "mfa.adminReset.done": {
-    en: "Two-step verification was reset and any passkeys were removed. The person is signed out and has been notified by email.",
+    en: "Two-step verification was reset, and the person is signed out of this organization and notified by email. Passkeys are removed only if the person belongs to no other organization; otherwise they stay, and the person removes the passkey of a lost device under Account & Security.",
   },
   "auth-mfa:entity:__action-form__:field:currentPassword": { en: "Your password" },
   "auth-mfa:entity:__action-form__:field:mfaCode": { en: "Your code from the authenticator app" },

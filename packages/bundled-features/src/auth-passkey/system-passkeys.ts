@@ -9,17 +9,18 @@ const executor = createEventStoreExecutor(userPasskeyTable, userPasskeyEntity, {
   entityName: "user-passkey",
 });
 
-function systemPasskeyDb(runner: DbRunner, reason: string) {
-  return createTenantDb({ db: runner, tenantId: SYSTEM_TENANT_ID, mode: "system", reason });
-}
-
 export async function removePasskeysOfUser(
   runner: DbRunner,
   userId: string,
   reason: string,
   failureContext: string,
 ): Promise<number> {
-  const tenantDb = systemPasskeyDb(runner, reason);
+  const tenantDb = createTenantDb({
+    db: runner,
+    tenantId: SYSTEM_TENANT_ID,
+    mode: "system",
+    reason,
+  });
   const rows = await tenantDb.global(userPasskeyTable).selectMany<{ id: string }>({ userId });
   for (const row of rows) {
     const result = await executor.delete(

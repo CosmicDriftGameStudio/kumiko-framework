@@ -21,13 +21,27 @@ export const AdminResetNotificationType = qn(
 const SUBJECT_KEY = "auth-mfa.mail.adminReset.subject";
 export const ADMIN_RESET_UNKNOWN_ADMIN_KEY = "auth-mfa.mail.adminReset.unknownAdmin";
 
-const SLOTS = { app: "{app}", admin: "{admin}" } as const;
+const SLOTS = { app: "{app}", admin: "{admin}", passkeys: "{passkeys}" } as const;
 const SUBJECT_SLOTS = { app: "{{app}}", admin: "{{admin}}" } as const;
 
 const ADMIN_RESET_VARIABLES: TemplateVariables = {
   app: templateVariable.text({ required: true }),
   admin: templateVariable.text({ required: true }),
+  // Sentence about the passkeys; empty when the person has none.
+  passkeys: templateVariable.text({ required: false }),
 };
+
+export type PasskeysOutcome = "none" | "removed" | "kept";
+
+export function adminResetPasskeysSentence(locale: string, outcome: PasskeysOutcome): string {
+  if (outcome === "none") return "";
+  return mailT(
+    locale,
+    outcome === "removed"
+      ? "auth-mfa.mail.adminReset.passkeysRemoved"
+      : "auth-mfa.mail.adminReset.passkeysKept",
+  );
+}
 
 function body(locale: string): string {
   return ["intro", "next", "notYou"]
