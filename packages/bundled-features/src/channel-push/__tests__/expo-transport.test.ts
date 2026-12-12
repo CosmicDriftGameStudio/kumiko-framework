@@ -42,6 +42,25 @@ function setup(
 const acceptTicket = (id = "t1") => jsonResponse({ data: { status: "ok", id } });
 
 describe("expo push transport", () => {
+  test("a push request Expo rejects with 4xx is permanent, so the send job does not retry it", async () => {
+    for (const status of [400, 401, 403]) {
+      const { transport } = setup(() => jsonResponse({}, status));
+      await expect(transport.send(MESSAGE)).rejects.toBeInstanceOf(PushPermanentError);
+    }
+  });
+
+  test("timeouts, rate limits and server errors stay retryable", async () => {
+    for (const status of [408, 429, 500, 503]) {
+      const { transport } = setup(() => jsonResponse({}, status));
+      const failure = await transport.send(MESSAGE).then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(PushPermanentError);
+    }
+  });
+
   test("a rejected ticket throws and logs the fixed code with the token hash", async () => {
     const { transport, logs } = setup(() =>
       jsonResponse({ data: { status: "error", details: { error: "DeviceNotRegistered" } } }),

@@ -69,7 +69,7 @@ export interface ExpoPushTransportOptions {
 }
 
 function isClientRejection(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 429;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
 function hashPrefixOf(tokenHash: string): string {
@@ -187,7 +187,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
       });
       if (!response.ok) {
         const reason = `expo push failed with status ${response.status}`;
-        // A 4xx other than 429 rejects this request itself; sending it again cannot help.
+        // A 4xx other than 408 and 429 rejects this request itself; sending it again cannot help.
         if (isClientRejection(response.status)) throw new PushPermanentError(reason);
         throw new Error(reason);
       }
