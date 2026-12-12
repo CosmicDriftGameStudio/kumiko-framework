@@ -80,7 +80,7 @@ export function AccountRow({ onPress }: { readonly onPress: () => void }): React
             {summary.title}
           </Text>
           {summary.subtitle === undefined ? null : (
-            <Text numberOfLines={1} style={styles.subtitle}>
+            <Text numberOfLines={2} ellipsizeMode="middle" style={styles.subtitle}>
               {summary.subtitle}
             </Text>
           )}
