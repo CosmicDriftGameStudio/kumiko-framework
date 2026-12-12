@@ -38,7 +38,7 @@ import { useNativeTheme } from "./theme.tsx";
 export const ROW_INSET = 16;
 const SUBMIT_HEIGHT = 50;
 // Keeps the auth pages from stretching into a phone layout on tablets.
-export const AUTH_PAGE_MAX_WIDTH = 560;
+const AUTH_PAGE_MAX_WIDTH = 560;
 
 export const signInStyles = StyleSheet.create({
   pageBackdrop: { flex: 1, alignItems: "center" },
