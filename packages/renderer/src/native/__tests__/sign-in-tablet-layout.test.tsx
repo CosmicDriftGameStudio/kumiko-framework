@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 import type { ScaledSize } from "react-native";
 import { act, cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
@@ -29,7 +29,7 @@ function setWindowWidth(width: number): void {
   });
 }
 
-function frame(): ReactNode {
+function frame(): ReactElement {
   return (
     <SignInBrandProvider brand={<Text>Brand</Text>} aside={<Text>Aside</Text>}>
       <SignInFrame
@@ -97,7 +97,7 @@ describe("branded sign-in on wide windows", () => {
     setWindowWidth(820);
     const handlers: Array<(change: { window: ScaledSize }) => void> = [];
     const listen = spyOn(Dimensions, "addEventListener").mockImplementation((_type, handler) => {
-      handlers.push(handler);
+      handlers.push((change) => handler(change));
       return { remove: () => {} };
     });
     try {
