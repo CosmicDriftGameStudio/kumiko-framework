@@ -149,6 +149,7 @@ const dispatcher = createMockDispatcher({
 function shell(
   controls: NativeSystemControls = {},
   hiddenScreens?: readonly string[],
+  accountActions?: { readonly resetPassword?: boolean },
 ): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
@@ -170,6 +171,7 @@ function shell(
                       showGaps={false}
                       appName="Ops"
                       {...(hiddenScreens !== undefined && { hiddenScreens })}
+                      {...(accountActions !== undefined && { accountActions })}
                       onSignOut={() => {}}
                     />
                   </DashboardBodyProvider>
@@ -240,6 +242,39 @@ describe("back arrow of the detail column", () => {
     pushScreen("archive");
     await waitFor(() => screen.getByText("Note one"));
     expect(topOptions.headerBackVisible).not.toBe(false);
+  });
+
+  // The account page keeps its arrow: its password subpages reuse the page's header back as their only way out.
+  test("the account page keeps the back arrow, the sidebar row breaks the mail after @", async () => {
+    setWindowWidth(WIDE);
+    render(shell());
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("__account");
+    await waitFor(() => screen.getByText("a@example.test"));
+    expect(screen.getByTestId("account-row").textContent).toContain("a@\u200Bexample.test");
+    expect(topOptions.headerBackVisible).not.toBe(false);
+  });
+
+  test("the password page under the account row keeps a way back", async () => {
+    setWindowWidth(WIDE);
+    render(shell({}, undefined, { resetPassword: true }));
+    await waitFor(() => screen.getByText("Ticket one"));
+    fireEvent.click(screen.getByTestId("account-row"));
+    fireEvent.click(await waitFor(() => screen.getByTestId("account-change-password")));
+    await waitFor(() => screen.getByTestId("change-password-page"));
+    const headerBack = topOptions.headerBackVisible !== false && navigation().canGoBack();
+    expect(headerBack || screen.queryByTestId("change-password-back") !== null).toBe(true);
+  });
+
+  test("the password page above a page below relies on the header arrow alone", async () => {
+    setWindowWidth(WIDE);
+    render(shell({}, undefined, { resetPassword: true }));
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("__account");
+    fireEvent.click(await waitFor(() => screen.getByTestId("account-change-password")));
+    await waitFor(() => screen.getByTestId("change-password-page"));
+    expect(topOptions.headerBackVisible).not.toBe(false);
+    expect(screen.queryByTestId("change-password-back")).toBeNull();
   });
 
   test("a folded sidebar brings the back arrow back", async () => {

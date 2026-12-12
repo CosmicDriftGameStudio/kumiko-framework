@@ -1,3 +1,4 @@
+import { NavigationContext } from "@react-navigation/native";
 import { type ReactNode, useContext, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
@@ -64,8 +65,10 @@ export function ChangePasswordPage({
   const t = useTranslation();
   const dispatcher = useDispatcher();
   const shell = useThemedStyles(shellStyles);
-  // The header's back arrow (guarded in the account page) leads back, so no link is needed.
-  const hasHeaderBack = useContext(ScreenHeaderContext)?.setTitle !== undefined;
+  // The header's back arrow (guarded in the account page) leads back, so no link is needed; an account page at the stack's root has no arrow.
+  const navigation = useContext(NavigationContext);
+  const hasHeaderBack =
+    useContext(ScreenHeaderContext)?.setTitle !== undefined && navigation?.canGoBack() === true;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [repeatedPassword, setRepeatedPassword] = useState("");

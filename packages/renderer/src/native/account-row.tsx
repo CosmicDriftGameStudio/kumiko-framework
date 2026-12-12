@@ -58,6 +58,11 @@ function useSummary(): AccountSummary | undefined {
     : accountSummaryOf(account.user, t("kumiko.native.account"));
 }
 
+// A mail address has no spaces, so a narrow sidebar would split it mid-word; a zero-width space after "@" gives the line a clean break point.
+function breakableAfterAt(text: string): string {
+  return text.replace("@", "@\u200B");
+}
+
 /** The first row of the start page, like the Apple account row of the iOS settings: opens the account page. */
 export function AccountRow({ onPress }: { readonly onPress: () => void }): ReactNode {
   const styles = useThemedStyles(accountStyles);
@@ -81,7 +86,7 @@ export function AccountRow({ onPress }: { readonly onPress: () => void }): React
           </Text>
           {summary.subtitle === undefined ? null : (
             <Text numberOfLines={2} style={styles.subtitle}>
-              {summary.subtitle}
+              {breakableAfterAt(summary.subtitle)}
             </Text>
           )}
         </View>

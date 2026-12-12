@@ -116,7 +116,8 @@ const brandedStyles = StyleSheet.create({
     justifyContent: "center",
     gap: TWO_PANE_GAP,
   },
-  layoutColumn: { gap: 20 },
+  // Reversed rather than reordered: the form shows first in portrait while the tree (and a focused input) stays put on rotation.
+  layoutColumn: { flexDirection: "column-reverse", gap: 20 },
   asideStacked: { width: "100%" },
   main: { width: "100%", gap: 20 },
   backRow: { alignSelf: "flex-start" },
