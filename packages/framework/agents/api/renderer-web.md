@@ -504,6 +504,7 @@ type DataTableProps = DataTableTableBlock & {
   toolbarTitle?: ReactNode; // Optional title slot at the left of the toolbar, typically the screen title ("Items", "Bestellungen").
   toolbarStart?: ReactNode; // Toolbar slot in the middle, typically a search input.
   toolbarEnd?: ReactNode; // Toolbar slot on the right, typically for a + New button, filters, or a view switch.
+  headerSlot?: ReactNode; // The list header slot, kept out of `toolbarEnd`: every DataTable renders it itself (web leads the toolbar end with it, native draws its own block above the rows).
   filterFacets?: DataTableFacet[]; // Faceted filter dropdowns for select/boolean fields beside the search input; empty or undefined renders none.
   filterValues?: Readonly<Record<string, string[]>>; // Currently selected values for each facet field, supplied by URL state.
   defaultFilterValues?: Readonly<Record<string, string[]>>; // The selection the facets open with (`defaultFilters`); a chip facet without "All" is deselectable only without a default.

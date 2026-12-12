@@ -160,9 +160,9 @@ const ListHeader = (props: ExtensionSectionProps) => (
   </div>
 );
 
-const seenToolbarEnds: ReactNode[] = [];
+const seenHeaderSlots: ReactNode[] = [];
 const CapturingTable = (props: DataTableProps): ReactNode => {
-  seenToolbarEnds.push(props.headerSlot);
+  seenHeaderSlots.push(props.headerSlot);
   return null;
 };
 
@@ -210,7 +210,7 @@ describe("RenderList — slots.header", () => {
 
   test("an unregistered header slot passes no headerSlot and still warns", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
-    seenToolbarEnds.length = 0;
+    seenHeaderSlots.length = 0;
     render(
       <PrimitivesProvider value={createStubPrimitives({ DataTable: CapturingTable })}>
         <ExtensionSectionsProvider value={{}}>
@@ -218,7 +218,7 @@ describe("RenderList — slots.header", () => {
         </ExtensionSectionsProvider>
       </PrimitivesProvider>,
     );
-    expect(seenToolbarEnds.at(-1)).toBeUndefined();
+    expect(seenHeaderSlots.at(-1)).toBeUndefined();
     expect(String(warn.mock.calls[0]?.[0])).toContain('"list-cap-header"');
   });
 });

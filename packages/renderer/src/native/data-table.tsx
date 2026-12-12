@@ -70,7 +70,7 @@ const tableStyles = createThemedStyles((colors) => {
     // The slices carry the side margins and the card colour, so the large title above them stays on the page.
     sliced: { marginBottom: 32 },
     belowFab: { marginBottom: FAB_CLEARANCE },
-    headerSlot: { marginHorizontal: 16, marginTop: 12 },
+    headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",

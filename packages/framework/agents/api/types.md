@@ -2699,6 +2699,12 @@ type ActionMenuItemSpec = { // One item in an `ActionOverflowMenu` (header/row a
 };
 ```
 
+## packages/renderer/src/primitives-data-table-types.ts
+
+```ts
+type DataTableTableBlockProps = Pick<DataTableProps, keyof DataTableTableBlock>;
+```
+
 ## packages/renderer/src/primitives-drawer-types.ts
 
 ```ts
@@ -2908,7 +2914,6 @@ type ConfigSourceBadgeProps = { // Source-badge for one cascade step (User / Ten
   screenScope?: ConfigScope; // Scope of the hosting screen.
 };
 type DataAttributes = Readonly<Record<`data-${string}`, string>>; // Escape hatch for `data-*` test hooks (e.g. an E2E selector) that don't warrant a dedicated typed prop.
-type DataTableTableBlockProps = Pick<DataTableProps, keyof DataTableTableBlock>;
 type DialogProps = { // Modal dialog for confirmations or compact sub-forms.
   open: boolean;
   onOpenChange: (open: boolean) => void;
