@@ -187,7 +187,7 @@ describe("resolvePlatformKeks", () => {
     expect(error instanceof Error ? error.cause : undefined).toBe(rootCause);
   });
 
-  test("the resolved env keeps the consumed ciphertext, so a second pass reports it as ignored", async () => {
+  test("a second pass over the resolved env does not report its own decrypt as a plaintext leftover", async () => {
     const { fetch } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
     const lines: string[] = [];
     const env: KekSourceEnv = {
@@ -202,6 +202,46 @@ describe("resolvePlatformKeks", () => {
       slots: ["PLATFORM_KEK"],
       log: (line) => lines.push(line),
     });
+
+    expect(first.PLATFORM_KEK_CIPHERTEXT).toBe(CIPHERTEXT_A);
+    expect(lines).toEqual([]);
+  });
+
+  test("a second pass still reports a real plaintext leftover beside another slot's decrypt", async () => {
+    const { fetch } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
+    const lines: string[] = [];
+    const env: KekSourceEnv = {
+      PLATFORM_KEK: PLAINTEXT_A,
+      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
+      KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_B,
+      PLATFORM_KEK_KMS_KEY_ID: "key-1",
+      PLATFORM_KEK_KMS_TOKEN: TOKEN,
+    };
+
+    const first = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS, log: () => {} });
+    await resolvePlatformKeks(first, {
+      fetch,
+      slots: PLATFORM_SLOTS,
+      log: (line) => lines.push(line),
+    });
+
+    expect(lines).toEqual(["PLATFORM_KEK source=plaintext-env (ciphertext present and ignored)"]);
+  });
+
+  test("a copied env loses the origin of its slots and reports plaintext-env again", async () => {
+    const { fetch } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
+    const lines: string[] = [];
+    const env: KekSourceEnv = {
+      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
+      PLATFORM_KEK_KMS_KEY_ID: "key-1",
+      PLATFORM_KEK_KMS_TOKEN: TOKEN,
+    };
+
+    const first = await resolvePlatformKeks(env, { fetch, slots: ["PLATFORM_KEK"], log: () => {} });
+    await resolvePlatformKeks(
+      { ...first },
+      { fetch, slots: ["PLATFORM_KEK"], log: (line) => lines.push(line) },
+    );
 
     expect(lines).toEqual(["PLATFORM_KEK source=plaintext-env (ciphertext present and ignored)"]);
   });

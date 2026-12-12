@@ -193,6 +193,11 @@ async function resolveSlot(
   };
 }
 
+// Slots this module decrypted into an env it returned. A later pass over that
+// env finds its own decrypt in the plaintext slot, which is no leftover.
+// ponytail: tracked by object identity; a copied env reports plaintext-env again.
+const slotsDecryptedInto = new WeakMap<KekSourceEnv, ReadonlySet<string>>();
+
 // Each slot resolves independently so a rollback that clears one slot's
 // plaintext (leaving its ciphertext/_VERSION behind or gone) never blocks
 // another slot's fallback path — the trio check downstream still applies.
@@ -222,17 +227,20 @@ export async function resolvePlatformKeks(
   );
 
   const log = options.log ?? ((message: string) => kekLog.info(message));
+  const decryptedEarlier = slotsDecryptedInto.get(env);
   const resolved: Record<string, string | undefined> = {};
   slots.forEach((name, index) => {
     const result = results[index];
     // skip: slot without a resolved result stays unset
     if (!result) return;
     resolved[name] = result.value;
-    if (result.sourceLine) log(`${prefix}${result.sourceLine}`);
+    if (result.sourceLine && !decryptedEarlier?.has(name)) log(`${prefix}${result.sourceLine}`);
   });
 
-  const changed = Object.keys(resolved).some((name) => resolved[name] !== env[name]);
-  if (!changed) return env;
+  const decryptedNow = slots.filter((name) => !env[name] && resolved[name] !== undefined);
+  if (decryptedNow.length === 0) return env;
 
-  return { ...env, ...resolved };
+  const resolvedEnv = { ...env, ...resolved };
+  slotsDecryptedInto.set(resolvedEnv, new Set([...(decryptedEarlier ?? []), ...decryptedNow]));
+  return resolvedEnv;
 }
