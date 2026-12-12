@@ -1,5 +1,56 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Sign in with a code sent by mail"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Shared e-mail sign-in code store and mail body"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Deep-link detection trims trailing slashes in linear time"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Sign-in routes for code and passkey login"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Mail button with link text, footer reason per auth mail, own two-step setup and turn-off mails"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Passwordless apps and passkey button on the login screen"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Mail-sending auth requests are limited per address and IP"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Optional marketing consent checkbox at self-signup",
+    "migration": "runProdApp and runDevApp take it as auth.signupConsent. Only apps that turn on signupConsent: every type in signupConsent.notificationTypes must be a registered notification with requiresOptIn: true and unsubscribe: true, otherwise boot stops (rule auth-email-password/signup-consent-notification-types)."
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "static sign-in helpers send the page language"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Mail-code second factor on static login pages"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "Login on a deep link no longer jumps to the post-auth landing"

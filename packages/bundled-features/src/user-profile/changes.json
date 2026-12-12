@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native hints for email and password"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native profile names the right place to change the password"
+  },
+  {
     "version": "0.391.0",
     "type": "improvement",
     "title": "The profile can link to account security"

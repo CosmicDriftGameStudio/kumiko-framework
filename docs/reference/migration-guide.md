@@ -2,13 +2,159 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-01
+verified: 2026-12-12
 ---
 
 # Migration Guide
 
 This document lists breaking changes across all bundled features.
 Use `kumiko upgrade` to check what's new since your current version.
+
+## 0.428.0
+
+### @cosmicdrift/kumiko-dev-server
+
+**The server bundle build fails for a runtime dependency without a version pin (since 0.427.0)**
+
+A runtime dependency no source pins used to get the range "*"; since 0.427.0 the build stops and names every package without a pin, which that release listed only as a fix. The pin sources are the installed @cosmicdrift/kumiko-framework and @cosmicdrift/kumiko-bundled-features and the app's package.json. sharp and @node-rs/argon2 are always runtime externals and only bundled-features pins them, so an app without @cosmicdrift/kumiko-bundled-features fails even when it imports neither. A package named in `kumiko.extraRuntimeExternals` that the app lists only transitively or in devDependencies fails the same way.
+
+**Migration:** Declare every package the build names in `dependencies` of the app's package.json, including each package of `kumiko.extraRuntimeExternals`, and add sharp and @node-rs/argon2 if the app does not depend on @cosmicdrift/kumiko-bundled-features.
+
+### @cosmicdrift/kumiko-guards
+
+**New Migration-DML Guard: SQL migrations must not run DML on read_* and kumiko_* tables without a marker**
+
+The new Migration-DML Guard fails an INSERT, UPDATE, DELETE or TRUNCATE on a read_* table or any other kumiko_* table (except the event-store tables, which stay with the RLS-Session-Settings Guard) in a .sql file under migrations/. Hits in migrations that already ran are counted per file in .kumiko-migration-dml-baseline.json and may not grow, because a run migration is pinned by checksum and cannot get a comment. A deliberate backfill in a new migration passes with the comment -- kumiko-lint-ignore migration-dml <reason> on the statement's first line or the line above; one marker covers one statement and needs a reason.
+
+**Migration:** In an app with old migrations that do DML, freeze them once with bunx kumiko-guards guards --write-baseline --guard="Migration-DML Guard" and commit .kumiko-migration-dml-baseline.json. For a new migration let a projection rebuild fill the table, or add the migration-dml marker with the reason the rebuild does not do it.
+
+**guard-direct-entity-writes scans app testing folders, scripts and bin, and accepts apply only inside a projection registration**
+
+Only the testing helpers of framework packages (packages/testing, packages/<pkg>/src/**/testing and testing.ts) are excluded now; a testing/ folder or testing.ts in app code is scanned. scripts/ and bin/ are scanned (packages/*/bin too in the framework repo). A tx receiver counts as projection apply only when the apply property belongs to a definition passed to r.projection, r.multiStreamProjection or r.extendEntityProjection (directly or through a variable), or sits inside defineApply.
+
+**Migration:** Write event-fed tables through the entity write handlers or an r.projection apply, also in test helpers of the app, scripts and bin.
+
+**guard-raw-sql finds every spelling of .unsafe and asRawClient, and ignores comments properly**
+
+The scan parses the file instead of matching a line. raw.unsafe.bind(raw), const { unsafe } = raw, raw["unsafe"](...), a line break before the parenthesis, an aliased or referenced asRawClient and a call after a block comment on the same line are all reported. Names inside comments and strings are not.
+
+**Migration:** Replace the raw call with a typed db/query helper or add the usual raw-sql marker and freeze it in .kumiko-raw-sql-baseline.json. Code that hid behind one of these spellings now fails the guard.
+
+**guard-direct-entity-writes sees aliased, namespaced and method-form helpers and scans .tsx**
+
+import { updateMany as um }, queries.updateMany(db, table), db.insertOne(table, row) and ctx.db.updateMany(table, ...) on an event-fed table are reported like the bare helper call. .tsx files (and seeds/**/*.tsx) are scanned, .test.tsx files are excluded like .test.ts.
+
+**Migration:** Write event-fed tables through the entity write handlers or inside an r.projection apply; the guard now fails the spellings that slipped through.
+
+**SQL migrations are checked for writes to the event store and for RLS weakening**
+
+RLS-Session-Settings Guard now also fails any .sql file under a migrations/ directory that runs INSERT, UPDATE, DELETE, MERGE, TRUNCATE, COPY FROM, DROP TABLE, DISABLE TRIGGER or DROP CONSTRAINT on kumiko_events, kumiko_snapshots or kumiko_archived_streams, that runs DISABLE or NO FORCE ROW LEVEL SECURITY without turning it back on in the same file, or that drops a policy without creating one of the same name on the same table afterwards (dropping kumiko_system_tenant_read is allowed).
+
+**Migration:** Move event-store changes into a framework migration step. Keep a policy drop together with its CREATE POLICY in the same migration.
+
+**pre-push refuses the push when the kumiko-guards binary cannot be resolved**
+
+The worktree branch used to skip an unresolvable guard binary and report green.
+
+**Migration:** Run bun install so node_modules/.bin/kumiko-guards exists.
+
+### auth-mfa
+
+**auth-mfa needs the read_user_mfa_email table in every app**
+
+createAuthMfaFeature registers the user-mfa-email entity for every factor set, and the status query, the challenge check and the enable guards read read_user_mfa_email, so MFA status and login fail until the table exists. auth-passkey, new in the same release, adds read_user_passkey for apps that mount it.
+
+**Migration:** Run `bunx kumiko-schema generate` in the app, review the generated migration (it creates read_user_mfa_email, plus read_user_passkey if auth-passkey is mounted) and apply it before deploying; `bunx kumiko-schema validate` reports the drift until then.
+
+### billing-foundation
+
+**Subscriptions carry several positions with settable quantities**
+
+read_subscriptions gains an items column (run the consumer drizzle migration). subscription-stripe takes quantityPriceIds, setSubscriptionQuantities(ctx, { quantities }) adds, changes or removes positions with create_prorations, create-checkout-session accepts lineItems and automaticTax, and switch-plan swaps only the plan position; Mollie and Paddle stay single-position.
+
+**Migration:** Generate and apply a drizzle migration in the consumer app (items jsonb with an empty-array default); old rows read as no positions until the next webhook or sync.
+
+### framework-core
+
+**kumiko_events, kumiko_snapshots and kumiko_archived_streams refuse writes from application runners**
+
+eventsTable, snapshotsTable and archivedStreamsTable are executor-managed, so insertOne, updateMany, deleteMany and the other free writers throw AccessDeniedError unless the runner holds the framework write capability. A second table object with the same physical name as a managed table is refused too. unsafeProjectionUpsert and unsafeProjectionDelete reject r.entity tables and kumiko_* tables at run time, and unsafeProjectionDelete adds the ctx.db tenantId to a where that has none. The boot allowlist check now knows entity tables with a backingTable.
+
+**Migration:** Read access is unchanged. Remove direct writes to the three tables; seed test events with append() instead.
+
+**Application code cannot call the raw append, archiveStream and transferAggregateStreams**
+
+The new Biome plugin restricted-event-store-appenders reports a direct call of append, archiveStream or transferAggregateStreams outside the framework and the allowlisted bundled-feature files. Tests are excluded. ctx.events.append and ctx.events.unsafeAppend (and the multi-stream apply context) reject every kumiko:system:* type when a feature is the caller, and the search consumer ignores an aggregate.transferred marker whose tenant is not its destinationTenantId.
+
+**Migration:** Use ctx.events.append or a write handler. A consumer that needs the raw primitive needs an entry in the plugin includes of its own biome config.
+
+**Boot rejects personal embedded fields, unreasoned embedded text sub-fields, mistyped keepFor and renames of PII event fields**
+
+personal on an embedded field is a boot error. A text sub-field of an embedded field needs allowPlaintext with a reason. A retention keepFor that does not parse is a boot error instead of a warning. A declarative event migration that renames a field listed in piiFields is a boot error, because the AAD of the ciphertext contains the field name. The PII name hints also cover ip, ipaddress and useragent.
+
+**Migration:** Remove personal from embedded fields and set allowPlaintext: "<reason>" on their text sub-fields (or move the data to a personal entity field). Fix keepFor typos. Add a new field and a copy migration instead of renaming a PII field.
+
+**ctx.events.archive needs expectedVersion or blindArchiveReason**
+
+Like append, archive now takes exactly one of expectedVersion (checked against the committed stream version, otherwise a version_conflict 409) or blindArchiveReason (a concrete reason; empty or placeholder reasons are rejected). Archiving takes no per-stream lock, so an append committing after the check can still land in an archived stream.
+
+**Migration:** Pass `expectedVersion: <version you loaded>` to ctx.events.archive, or `blindArchiveReason: "<why the current state does not matter>"` for a final archive.
+
+**ctx.events.archive and ctx.events.restore need the streamArchive escape-hatch grant**
+
+A handler calling them without escapeHatch grants ["streamArchive"] fails with access_denied. Each use is reported to the escape-hatch audit log as stream-archive or stream-restore (handler, actor, tenant, reason, aggregate); nothing is written into the archived stream itself.
+
+**Migration:** Add `escapeHatch: { reason: "<why this handler archives>", grants: ["streamArchive"] }` to every write handler, hook or job that calls ctx.events.archive or ctx.events.restore. Run `bun run gen:agent-docs` if you vendor the agent docs.
+
+**Event-store tables are append-only in the database**
+
+A trigger on kumiko_events (UPDATE, DELETE, TRUNCATE), kumiko_snapshots (DELETE, TRUNCATE) and kumiko_archived_streams (DELETE, TRUNCATE) rejects those statements unless the transaction sets kumiko.es_maintenance. INSERT is never blocked; snapshots and archived streams stay updatable because they are upserted. Retention, forget, scrub, stream transfer, PII backfill, aggregate-type removal, restoreStream and the test reset set the exception themselves. It is a second lock against accidental or injected raw SQL, not a security boundary: the app role owns the tables and can drop the trigger. The trigger is installed by `kumiko schema apply` (createEventsTable); until then nothing is blocked.
+
+**Migration:** Run `kumiko schema apply` to install the trigger. A maintenance script or a test that writes these tables with raw SQL (including `TRUNCATE kumiko_events` in a test reset) must wrap the statement in `withEsMaintenance(db, (tx) => ...)` from `@cosmicdrift/kumiko-framework/db`; tests should prefer `resetTestTables(db, [..., eventsTable])`. Only the guard-checked helper may set kumiko.es_maintenance. Before going back to an older framework version, drop the six triggers (DROP TRIGGER IF EXISTS kumiko_events_guard_rows, kumiko_events_guard_truncate, kumiko_snapshots_guard_rows, kumiko_snapshots_guard_truncate, kumiko_archived_streams_guard_rows, kumiko_archived_streams_guard_truncate, each ON its table), otherwise retention, forget, cleanup and PII re-encryption fail. During a rolling deploy, pods on the old code can abort such a maintenance run briefly; it works again after the rollout. A manual psql fix runs SET LOCAL kumiko.es_maintenance = on in the same transaction.
+
+**Text sub-fields of embedded fields need allowPlaintext with a reason**
+
+Boot rejects a text sub-field of an embedded field without allowPlaintext (pii/embedded-sub-field-without-personal-stance). Plaintext jsonb is never erased by key, so personal values belong in personal text fields.
+
+**Migration:** Add allowPlaintext with a truthful reason to every text sub-field of embedded fields, for example allowPlaintext: "checklist wording, no personal data".
+
+**Transferable entities reject tenant-keyed personal fields**
+
+Boot fails with transfer/tenant-bound-pii for a transferable entity with personal "tenant", whenAbsent "tenant" or tenantOwned, because the handover moves events unchanged and the ciphertext stays tied to the source tenant key.
+
+**Migration:** Use personal "self" or { of } for these fields, or drop transferable from the entity.
+
+**kumiko events prune defaults to a dry run**
+
+`kumiko events prune` no longer deletes unless `--apply` is given; `--dry-run` stays accepted and restates the default. The production bundle's events command also accepts `--aggregate-types a,b` and `--dry-run`. `schema generate` warns when an entity loses softDelete, because a rebuild then turns old soft deletes into hard deletes.
+
+**Migration:** Add `--apply` to every scripted `kumiko events prune` call that is meant to delete.
+
+**The kumiko_ table prefix is reserved for framework tables, and ctx.events.snapshot validates its input**
+
+defineUnmanagedTable and r.storeTable metas derived through deriveEntityTableMeta refuse names starting with kumiko_ and _kumiko_migrations. ctx.events.snapshot throws when the version is not an existing version of the stream or the aggregateType differs from the stream's. unsafeProjectionUpsert throws when the table has a tenantId column and tenantId is not part of the conflict key on. transferAggregateStreams refuses an aggregate id that also carries events of another aggregate type.
+
+**Migration:** Rename store tables to store_<name>. Add "tenantId" to the on list of unsafeProjectionUpsert steps (the table needs a matching unique index). Snapshot only versions that exist on the stream.
+
+**Lint covers aliased imports of the raw event-store primitives, seed folders, and getUnscopedStreamMaxVersionForSeed**
+
+restricted-event-store-appenders and admin-api now report the import or re-export of append, archiveStream, transferAggregateStreams, appendRaw and appendRawBatch, so import { append as x } cannot hide the call. es-literal-writes also applies to seeds folders outside src. restricted-event-store-symbols lists getUnscopedStreamMaxVersionForSeed. ctx.dispatch.write in a post-commit context logs a warning because such a write has no retry.
+
+**Migration:** Move raw primitive imports out of application code, or allowlist the file in the biome config.
+
+**Boot rejects typeToConfirm, confirm, banner and layout options that had no effect**
+
+New boot errors for configurations that were silently ineffective. An actionForm `typeToConfirm.inputField` equal to `field`, naming a field the layout does not show or a non-text field is `action-form-preview/type-to-confirm-input-field-same` or `.../type-to-confirm-input-field-not-typeable`; a `bannerAction` without `bannerField` is `action-form-preview/banner-action-without-field`; whitespace-only strings count as blank. `confirmTitle` or `typeToConfirm` on a banner or steps action without `confirm` is rejected like on other actions, `typeToConfirm.field` of relatedList and projectionList row actions must exist in the query row, `stepList.subtitleField` must exist in the outputSchema, and a section `tabBadge` needs `layout.mode: "tabs"`. A bulk `ids` field piped through a transform before its `.max()` no longer counts as bounded. `entity-edit/cards-option-unsupported` is now `screen-kind/cards-option-unsupported` and also rejects `layout.sectionStyle` and section `width` on configEdit and actionForm.
+
+**Migration:** Boot names the screen and option. Remove the option, or fix it: point `typeToConfirm.inputField` at another visible text field, add `confirm` to the action, add `bannerField`, correct the field name, add `mode: "tabs"` to the layout, or bound the ids array before any transform.
+
+### user-data-rights
+
+**Export download tokens record their owner, and my-audit-log hides payloads of former tenants**
+
+read_export_download_tokens gets a nullable ownerUserId column; lastUsedFromIp and lastUsedUserAgent are personal fields keyed by it and no longer findable. my-audit-log returns the full payload only for tenants where the user is an active member; for former tenants it keeps type and time and returns null for payload, aggregateId and version.
+
+**Migration:** Add the nullable ownerUserId column to read_export_download_tokens in the app migration. Old download events keep their plaintext IP until the app's PII backfill runs. Callers of my-audit-log handle null payload, aggregateId and version.
 
 ## 0.427.0
 

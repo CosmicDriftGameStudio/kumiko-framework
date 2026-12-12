@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Export download tokens are exported and erased with the user"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "forgetOwnRowsDeleteHook erases rows on any owner field"

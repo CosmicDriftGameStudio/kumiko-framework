@@ -1,5 +1,243 @@
 # @cosmicdrift/kumiko-document-designer
 
+## 0.428.0
+
+### Patch Changes
+
+- 109b4fd: Native lists and forms follow the iOS system apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native lists follow the iOS system apps
+  detail: Lists show their large title again; a header background on a large-title screen hid it on iOS 26. A row shows its title and one subtitle line with localized arrays, enum labels and short timestamps, the time sits in the title line. Context menus put destructive actions last in their own group. An empty list or a search without results shows a centered empty state with a symbol. A primary list action that is not called "create" goes into the bar as plus. The page behind a tapped row shows "Edit" in the navigation bar instead of as a row.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native forms follow the iOS system apps
+  detail: A sheet with unsaved input asks before it closes and cannot be swiped away; action forms and create pages report unsaved input, so leaving a create page with input asks as well. Config forms group their fields in one card and show an inherited value as the placeholder instead of a note under every field. A multi-select is one group of switch rows. Edit forms whose side actions confirm or carry an icon get rows at the end instead of the footer bar. A field error shows one message without a frame, and the form scrolls to the first error only when it is hidden. Leaving a field runs its blur check, an input icon is drawn in the row, and the web section navigation is left out on purpose.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native text for list columns with a React cell
+  detail: A column renderer can carry `native` next to `react`: a format spec the native list uses for its text, since React cells do not run there. `i18nText` takes an optional `field`, the row field that holds the key. With `fallbackField` the native list shows that row field when the key has no translation. Members (roles, status) and the template list (title, kind, origin, status) declare it; the template overview returns `titleKey` and `titleFallback`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Extension sections in native forms
+  detail: `KumikoNativeRoot` and `KumikoNativeApp` take `extensionSections`, the same name-to-component map the web app gets from its client features, so a framework section such as custom fields runs natively. A section without a native component can declare `component.native: { hint: "<i18n key>" }`; the native form then shows its title with that text as a footnote instead of the "not native yet" gap.
+  -->
+  
+  <!-- kumiko-changes
+  feature: custom-fields
+  type: improvement
+  title: No empty custom fields section
+  detail: The custom fields form section reports itself empty when the entity has no field definitions, so the form leaves out the whole section with its title. Before, it showed "No custom fields defined for <entity>" with the raw entity name; the key `custom-fields.form.empty` is gone.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [1023332]
+- Updated dependencies [1428764]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [53b09ce]
+- Updated dependencies [42c7194]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [15a4b66]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [3b7de79]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [49977a3]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [5de87f2]
+- Updated dependencies [6000bcf]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [cb84d80]
+- Updated dependencies [1c8c3fd]
+- Updated dependencies [cc6d025]
+- Updated dependencies [93ac6c2]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [5644c0a]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [2f17ed3]
+- Updated dependencies [e4490b9]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [5644c0a]
+- Updated dependencies [5e3f480]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [247d155]
+- Updated dependencies [bf811d2]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [31b8167]
+- Updated dependencies [a00b56f]
+- Updated dependencies [aee0f85]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [042de7c]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [146cfa7]
+- Updated dependencies [cc6d025]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [d25cb87]
+- Updated dependencies [fe84333]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [400ecf3]
+- Updated dependencies [a0561bf]
+- Updated dependencies [801c8a6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e311684]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [247d155]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [f820238]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4a08a65]
+- Updated dependencies [320a5ad]
+- Updated dependencies [acd7b23]
+- Updated dependencies [26f3ef6]
+- Updated dependencies [6b41812]
+- Updated dependencies [0ba3911]
+- Updated dependencies [4d5f072]
+- Updated dependencies [1e85332]
+- Updated dependencies [50a51a7]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [b5f1311]
+- Updated dependencies [50a51a7]
+- Updated dependencies [5686c21]
+- Updated dependencies [50a51a7]
+- Updated dependencies [d3282e1]
+- Updated dependencies [a398bad]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [fc250e3]
+- Updated dependencies [a37e1ed]
+- Updated dependencies [afcdb07]
+- Updated dependencies [109b4fd]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [aea65c3]
+- Updated dependencies [0ba3911]
+- Updated dependencies [50a51a7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [50a51a7]
+- Updated dependencies [2c9833b]
+- Updated dependencies [094d266]
+- Updated dependencies [41450da]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [546aeb0]
+- Updated dependencies [bc4ef75]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [9578e23]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [172d927]
+- Updated dependencies [cc6d025]
+- Updated dependencies [60330e1]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2a69592]
+- Updated dependencies [2a69592]
+- Updated dependencies [808de2c]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e8602cb]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [1e986f7]
+- Updated dependencies [f6850e3]
+- Updated dependencies [c0cd59e]
+- Updated dependencies [50a51a7]
+- Updated dependencies [515cadd]
+- Updated dependencies [ae571b4]
+- Updated dependencies [da00556]
+- Updated dependencies [801c8a6]
+- Updated dependencies [462c45b]
+- Updated dependencies [2df32db]
+- Updated dependencies [247d155]
+- Updated dependencies [42c7194]
+- Updated dependencies [9755237]
+- Updated dependencies [7f36555]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [42c7194]
+- Updated dependencies [5644c0a]
+- Updated dependencies [4f1ee30]
+- Updated dependencies [c1b9f91]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [d25cb87]
+- Updated dependencies [c1d3342]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [7007046]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-bundled-features@0.428.0
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-renderer@0.428.0
+  - @cosmicdrift/kumiko-types@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

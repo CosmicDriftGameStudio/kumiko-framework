@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "archiveTenantStreamsOfTypes archives tenant streams without an entity row"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Tenant destruction erases the self and record subject keys of the tenant's rows"
+  },
+  {
     "version": "0.425.0",
     "type": "fix",
     "title": "TenantAdmin is no longer locked out of tenant administration"

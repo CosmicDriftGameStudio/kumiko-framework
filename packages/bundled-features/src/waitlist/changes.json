@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Waitlist entries are deleted after 12 months by default",
+    "migration": "Existing entries older than 12 months are deleted by the next data-retention run once the app is upgraded. Export or purge entries you still need first, or set retention: { keepFor } to a longer period."
+  },
+  {
     "version": "0.426.0",
     "type": "improvement",
     "title": "Waitlist entries can expire automatically"

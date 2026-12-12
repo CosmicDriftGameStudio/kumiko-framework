@@ -1,5 +1,635 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "actionForm with a submitThrough handoff is submittable without edits"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "actionForm load reads its record id from load.idParam in the prefill and URL params"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Action-form preview hidden under the success box"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Optional icon on the action-form preview banner"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Multiline option on action-form preview list columns"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Preview list shows select values as labels"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Action form toasts its success message on redirect"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Status badge on screen panels, success toast on row actions, secondary secretMint button"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Banner with an icon gets a colored bar for ok and error, and stays one row beside its text"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Banner aligns its icon and actions to the first text line"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "relatedList facets over text blocks and photo grid, showHeader, facet allLabel"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "download header action, header placements for toolbar actions and the time range, timeseries plotHeight, list footnotes, facet allLabel false"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Detail page layout options for sections, related lists and steps"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Nav badges, heading groups, merged nav rows and dashboard options for backoffice screens"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Bulk actions that apply to no selected row are hidden"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "timeseries y axis, whole-number ticks and yAxisLabel on dashboard charts"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Dashboard list panels take a dynamic title through labelParams"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Panel icon from iconKey"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "dashboard list rowLink paramField passes the record id"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Drawer header keeps clear of its corner buttons"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Empty paged lists drop the \"0 of 0\" pager"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "entityList can open with a default named filter"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "facet reset link ignores mandatory-choice facets"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Own wording for the empty choice"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "fillAction on date fields and an optional visible condition"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Locked header buttons keep the header line, reasons show once under it; empty lists drop the 0-count line"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "ActionFormPreview submitStyleField lets the preview query set the submit button look"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Same-origin image URLs in photo grids and image columns"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Translated message for invalid state transitions"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Letterhead preview lines no longer run together, format errors show on tabbing to the info icon"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "WorkspaceDefinition.note can be hidden per role"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "NavDefinition.collapsedByDefault starts a collapsible group closed"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "List columns with icon, badge detail line, info and violet tones, image URLs"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "createCap on entityList disables Create at the cap limit"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A row write reloads the list query shown at completion"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "download row action for lists"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native: no [object Object] on the page behind a list row"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native sign-in: sign-up, password reset and unlock"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native legal links and app version"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native: hide screens from the menu, letter headings from ten rows"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native: field section actions and change password on the account page"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native: app texts win over the server's"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native: a list tap opens the entity's own detail page"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native: long texts and status colors in list rows"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell follows Android"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Material 3 look on Android"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Control contract tests for both bindings"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Unregistered list header slot opens no empty toolbar"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native lists and dashboard tiles reuse their date formatters"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Material 3 colour roles and switch on Android"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Readable search hits and named delete question"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Confirming a shown date or time no longer marks the field as changed"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Branded native sign-in fits tablets"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "native auth pages centered on tablets, consent text toggles the switch"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native sign-in in the app's brand, change password in the app"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native capability table for screens, fields, list options and device services"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native choice cards, page descriptions, export section and fonts"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native date, time and money fields"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native control DOM tests independent of file order"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native detail pages and account subpages follow the design"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native file, image, copy and share"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native session storage, audio recording and push"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native forms follow the iOS system apps"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native audio and swipe DOM tests independent of file order and timing"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native forms: hints, inherited values and section symbols"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native forms: discard and destructive submit"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native gap footer only in development builds"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Haptics on a full swipe and VoiceOver labels"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native check mark no longer repeats the sheet title"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "React Native layer published as @cosmicdrift/kumiko-renderer/native, /native-ios and /native-android"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native record page and layout, guidance and display pieces"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "native entity lists show the list header slot"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native lists follow the iOS system apps"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native text for list columns with a React cell"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Extension sections in native forms"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native lists: sections, filters, facets and sorting"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native lists: toolbar, bulk actions and selection"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native cells and detail rows show reference labels and files"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native dashboards draw chart panels"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native start page and iPad sidebar"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Counted narrow labels on dashboard tiles"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native charts and image viewer"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Web-only page for hand-built screens in the native shell"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native charts, tiles and swipe rows behave like the platform"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native lists, files, forms and account polish"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native list rows offer their actions on both platforms"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native accent colour is its own theme role, tint"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native gap reports for timeline and list export, screen titles in dashboard rows"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "iPhone reference picker offers \"New\" again"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell: account page and web-only screens"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native sign-in with a second factor"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native audio playback and dashboard panels"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native sign-in pages: legal links and a back arrow"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native: a page of the app's own without a session"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native: a record page reloads when its form sheet closes"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "start page opens the sign-up directly, url fields get the address keyboard"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native DOM tests independent of load order"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native time series chart matches the web chart"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Resizing the window keeps your page and unsaved input"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "configEdit tells why Save is locked, checks formats after leaving a field, shows a live preview"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Icons inbox, wrench and target, createVariant on entityList, WorkspaceDefinition.note"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The preview banner link of an action form opens in a new tab"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "facet chips over text blocks sit inside a framed card"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Disabled actions show their reason everywhere; banners, drawer values and tiles use the full layout"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A disabled page-header action shows its reason as a tooltip, not as a line under the button"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native binding (preview) under @cosmicdrift/kumiko-renderer/native"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell (preview): dialog, select, reference picker, action forms as sheets"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell (preview): iPhone system controls, sheets with header bar, row detail page"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native shell (preview): sign-in, app theme, device language, live updates, toast"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Cell text, input helpers, row selection and navigation helpers live in the shared layer"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Custom panels can reload the lists on their screen"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Card sections, previews, carried input, overflow menu and tab focus behave as declared"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Visible disabled reasons on header actions, check icon on chips"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Web renderer surface polish for tables, drawers, previews, chips and menus"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Toast viewport clears the sticky footer only when there is one"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Unreadable native money and date text clears the value"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Collapsible nav groups, multi-line and checked config keys, document list toolbar actions"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Show all in an empty list clears the default filters again"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Sidebar navigation fades only where content is hidden"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Two-column native sign-in keeps its width on first open"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "timeline screen: header row, rolling quarter, chips, pin labels, lane icons"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Stat panels and header actions on timeline screens"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "New timeline screen type with lanes, gaps and month/quarter/year views"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Timeseries charts get an x axis with time labels and an optional range switch"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Type-to-confirm text quotes the value in typographic quotation marks"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Queries with a search term refetch on the index-commit signal"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Action form preview options and byField texts"

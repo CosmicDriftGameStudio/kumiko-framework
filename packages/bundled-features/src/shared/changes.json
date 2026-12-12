@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "mailHeading takes a level, mailButton takes paragraph options"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Row-bound grants verify the signature before the row lookup",

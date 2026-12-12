@@ -1,5 +1,73 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "clearer texts for second factor, passkeys and the sign-in hint"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "admin reset of the second factor removes the passkeys of a member of this tenant only"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "five account-security handlers are hidden from the AI assistant"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tokens and sign-ins from before a credential change are refused"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Admins reset a member's two-factor authentication"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenant admins can tighten the two-factor requirement"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "E-mail code as second factor"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "auth-mfa needs the read_user_mfa_email table in every app",
+    "detail": "createAuthMfaFeature registers the user-mfa-email entity for every factor set, and the status query, the challenge check and the enable guards read read_user_mfa_email, so MFA status and login fail until the table exists. auth-passkey, new in the same release, adds read_user_passkey for apps that mount it.",
+    "migration": "Run `bunx kumiko-schema generate` in the app, review the generated migration (it creates read_user_mfa_email, plus read_user_passkey if auth-passkey is mounted) and apply it before deploying; `bunx kumiko-schema validate` reports the drift until then.",
+    "affects": ["createAuthMfaFeature"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "A code login that claims an unconfirmed account removes its second factors"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "The MFA code verifier reports the factor method"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Two-step verification wording matches the rest of the UI"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "One plain name for the second login step"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Admin reset, tenant policy and reset mail say \"two-step verification\""
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Re-authentication handlers are rate limited per user"
