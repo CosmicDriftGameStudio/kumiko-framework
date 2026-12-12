@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createExpoPushTransport, expoErrorCodeOf } from "../expo-transport.ts";
 import { pushTokenHashOf } from "../token-hash.ts";
+import { PushPermanentError } from "../types.ts";
 
 const MESSAGE = { token: "ExponentPushToken[abc]", title: "t", body: "b", data: {} };
 const HASH8 = pushTokenHashOf(MESSAGE.token).slice(0, 8);
@@ -69,7 +70,7 @@ describe("expo push transport", () => {
     await expect(transport.send(MESSAGE)).rejects.toThrow(/^other$/);
   });
 
-  test("a ticket for an unregistered device removes the device and does not throw, so the send job does not retry", async () => {
+  test("a ticket for an unregistered device removes the device and still throws a permanent error, so nothing counts it as delivered", async () => {
     const removed: string[] = [];
     const { transport } = setup(
       () => jsonResponse({ data: { status: "error", details: { error: "DeviceNotRegistered" } } }),
@@ -77,7 +78,7 @@ describe("expo push transport", () => {
         removed.push(tokenHash);
       },
     );
-    await transport.send(MESSAGE);
+    await expect(transport.send(MESSAGE)).rejects.toBeInstanceOf(PushPermanentError);
     expect(removed).toEqual([pushTokenHashOf(MESSAGE.token)]);
   });
 

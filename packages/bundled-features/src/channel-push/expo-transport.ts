@@ -1,10 +1,11 @@
 import { egress } from "@cosmicdrift/kumiko-framework/http";
-import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { createFallbackLogger, errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
 import { pushTokenHashOf } from "./token-hash.ts";
-import type { PushTransport } from "./types.ts";
-export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
-export const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
+import { PushPermanentError, type PushTransport } from "./types.ts";
+
+const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
 export const EXPO_PUSH_ERROR_CODES = [
   "DeviceNotRegistered",
   "InvalidCredentials",
@@ -13,10 +14,17 @@ export const EXPO_PUSH_ERROR_CODES = [
   "MismatchSenderId",
 ] as const;
 
+// A retry cannot fix these: the token is gone, the credentials are wrong or the message is too big.
+const PERMANENT_ERROR_CODES: ReadonlySet<string> = new Set([
+  "DeviceNotRegistered",
+  "InvalidCredentials",
+  "MessageTooBig",
+  "MismatchSenderId",
+]);
 const RECEIPT_DELAY_MS = 60_000;
 const RECEIPT_RETRY_DELAY_MS = 300_000;
 const RECEIPT_MAX_ATTEMPTS = 3;
-const RECEIPT_FETCH_TIMEOUT_MS = 10_000;
+const FETCH_TIMEOUT_MS = 10_000;
 const RECEIPT_BATCH_SIZE = 1000;
 const HASH_PREFIX_LENGTH = 8;
 const externalFetch = egress({ kind: "external" });
@@ -88,8 +96,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
       await onDeviceNotRegistered(tokenHash);
       return true;
     } catch (err) {
-      const reason = err instanceof Error ? err.name : "unknown";
-      log.warn(`push.unregister_failed ${hashPrefixOf(tokenHash)} ${reason}`);
+      log.warn(`push.unregister_failed ${hashPrefixOf(tokenHash)} ${errorKindOf(err)}`);
       return false;
     }
   }
@@ -105,7 +112,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ ids: chunk.map((ticket) => ticket.id) }),
-        signal: AbortSignal.timeout(RECEIPT_FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {
         log.warn(`push.receipts fetch_failed ${response.status}`);
@@ -127,7 +134,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
         }
       }
     } catch (err) {
-      log.warn(`push.receipts fetch_failed ${err instanceof Error ? err.name : "unknown"}`);
+      log.warn(`push.receipts fetch_failed ${errorKindOf(err)}`);
       return { ok: 0, error: 0, unresolved: [...chunk] };
     }
     return result;
@@ -174,6 +181,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
           body: message.body,
           data: message.data,
         }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`expo push failed with status ${response.status}`);
       const { data: ticket } = ticketSchema.parse(await response.json());
@@ -187,9 +195,9 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
       }
       const code = expoErrorCodeOf(ticket.details?.error);
       log.warn(`push.ticket ${code} ${hashPrefixOf(tokenHash)}`);
-      // A removed device is final: throwing would only make the send job retry a token that is gone.
-      if (code === "DeviceNotRegistered" && (await removeDeadDevice(tokenHash))) return;
+      if (code === "DeviceNotRegistered") await removeDeadDevice(tokenHash);
       // The code, never Expo's free text: that can carry the push token and delivery logs the message.
+      if (PERMANENT_ERROR_CODES.has(code)) throw new PushPermanentError(code);
       throw new Error(code);
     },
   };
