@@ -38,6 +38,10 @@
       "types": "./src/search-indexed-event-type.ts",
       "default": "./src/search-indexed-event-type.ts"
     },
+    "./query-batch": {
+      "types": "./src/query-batch.ts",
+      "default": "./src/query-batch.ts"
+    },
     "./collapse-line-breaks": {
       "types": "./src/collapse-line-breaks.ts",
       "default": "./src/collapse-line-breaks.ts"
@@ -376,6 +380,10 @@
       "./search-indexed-event-type": {
         "types": "./dist/search-indexed-event-type.d.ts",
         "default": "./dist/search-indexed-event-type.js"
+      },
+      "./query-batch": {
+        "types": "./dist/query-batch.d.ts",
+        "default": "./dist/query-batch.js"
       },
       "./collapse-line-breaks": {
         "types": "./dist/collapse-line-breaks.d.ts",

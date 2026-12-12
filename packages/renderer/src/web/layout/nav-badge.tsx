@@ -25,7 +25,7 @@ function NavCountBadge({ badge }: { readonly badge: NonNullable<NavNode["badge"]
   const { data, error } = useQuery<Readonly<Record<string, unknown>>>(
     badge.query,
     {},
-    { live: true },
+    { live: true, batch: true },
   );
   const count = data?.[badge.field];
   if (error !== null || typeof count !== "number" || !(count > 0)) return null;

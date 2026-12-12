@@ -1,3 +1,4 @@
+import { QUERY_BATCH_MAX_SIZE } from "@cosmicdrift/kumiko-types/query-batch";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { compareIds } from "../labels.ts";
 import { documentedErrorRows } from "./error-table.ts";
@@ -178,7 +179,25 @@ export function renderOpenApi(input: OpenApiInput): string {
   const queries = model.handlers.filter((handler) => handler.kind === "query");
   const writes = model.handlers.filter((handler) => handler.kind === "write");
   const paths: Record<string, unknown> = {
-    ...(queries.length > 0 && { "/api/query": operation("Query", oneOfRequests(queries), {}) }),
+    ...(queries.length > 0 && {
+      "/api/query": operation("Query", oneOfRequests(queries), {}),
+      "/api/query-batch": operation(
+        "Query batch",
+        {
+          type: "object",
+          required: ["queries"],
+          properties: {
+            queries: {
+              type: "array",
+              minItems: 1,
+              maxItems: QUERY_BATCH_MAX_SIZE,
+              items: oneOfRequests(queries),
+            },
+          },
+        },
+        { type: "array" },
+      ),
+    }),
     ...(writes.length > 0 && {
       "/api/write": operation("Write", oneOfRequests(writes), {}),
       "/api/batch": operation(

@@ -1,3 +1,4 @@
+import { QUERY_BATCH_MAX_SIZE } from "@cosmicdrift/kumiko-types/query-batch";
 import {
   type BatchResult,
   type Command,
@@ -19,6 +20,8 @@ import { CSRF_HEADER_NAME, readCsrfToken } from "./csrf.ts";
 import {
   batchEnvelopeSchema,
   errorOnlyEnvelopeSchema,
+  queryBatchEnvelopeSchema,
+  queryBatchSlotStatusSchema,
   queryEnvelopeSchema,
   type ServerErrorLike,
   writeEnvelopeSchema,
@@ -69,6 +72,7 @@ export type LiveDispatcherOptions = {
 // server) flag a mismatch here in a code review instead of at runtime.
 const PATH_WRITE = "/api/write";
 const PATH_QUERY = "/api/query";
+const PATH_QUERY_BATCH = "/api/query-batch";
 const PATH_BATCH = "/api/batch";
 const PATH_STREAM = "/api/stream";
 
@@ -93,7 +97,12 @@ export function createLiveDispatcher(options: LiveDispatcherOptions = {}): Dispa
 
   type CallResult =
     | { readonly ok: true; readonly body: unknown; readonly status: number }
-    | { readonly ok: false; readonly networkFailure: DispatcherError };
+    | {
+        readonly ok: false;
+        readonly networkFailure: DispatcherError;
+        // Set when the server answered but the body was not JSON.
+        readonly status?: number;
+      };
 
   async function callJson(
     path: string,
@@ -161,9 +170,67 @@ export function createLiveDispatcher(options: LiveDispatcherOptions = {}): Dispa
             e instanceof Error ? e.message : String(e)
           }`,
         ),
+        status: response.status,
       };
     }
     return { ok: true, body: parsed, status: response.status };
+  }
+
+  async function query<TData = unknown>(
+    type: string,
+    payload: unknown,
+    opts?: QueryOpts,
+  ): Promise<QueryResult<TData>> {
+    const call = await callJson(PATH_QUERY, { type, payload }, opts?.signal);
+    return normalizeQueryResponse<TData>(call);
+  }
+
+  // An older server has no batch route; native apps can be newer than the server they talk to.
+  let batchRouteMissing = false;
+
+  async function queryBatchChunk(
+    queries: readonly Command[],
+    opts: QueryOpts | undefined,
+  ): Promise<readonly QueryResult[]> {
+    const asSingleQueries = (): Promise<readonly QueryResult[]> =>
+      Promise.all(queries.map((q) => query(q.type, q.payload, opts)));
+    if (batchRouteMissing) return asSingleQueries();
+    const call = await callJson(PATH_QUERY_BATCH, { queries }, opts?.signal);
+    if (!call.ok) {
+      if (call.status !== ROUTE_NOT_FOUND_STATUS) {
+        return queries.map(() => ({ isSuccess: false, error: call.networkFailure }));
+      }
+      batchRouteMissing = true;
+      return asSingleQueries();
+    }
+    const envelope = queryBatchEnvelopeSchema.safeParse(call.body);
+    if (!envelope.success || envelope.data.results.length !== queries.length) {
+      if (call.status === ROUTE_NOT_FOUND_STATUS) {
+        batchRouteMissing = true;
+        return asSingleQueries();
+      }
+      const error = gateOrShapeError(call.body, call.status);
+      return queries.map(() => ({ isSuccess: false, error }));
+    }
+    return envelope.data.results.map((slot) => {
+      const slotStatus = queryBatchSlotStatusSchema.safeParse(slot);
+      return normalizeQueryBody(
+        slot,
+        (slotStatus.success ? slotStatus.data.httpStatus : undefined) ?? call.status,
+      );
+    });
+  }
+
+  async function queryBatch(
+    queries: readonly Command[],
+    opts?: QueryOpts,
+  ): Promise<readonly QueryResult[]> {
+    const chunks: Command[][] = [];
+    for (let i = 0; i < queries.length; i += QUERY_BATCH_MAX_SIZE) {
+      chunks.push(queries.slice(i, i + QUERY_BATCH_MAX_SIZE));
+    }
+    const answers = await Promise.all(chunks.map((chunk) => queryBatchChunk(chunk, opts)));
+    return answers.flat();
   }
 
   return {
@@ -182,15 +249,9 @@ export function createLiveDispatcher(options: LiveDispatcherOptions = {}): Dispa
       return normalizeWriteResult<TData>(call);
     },
 
-    async query<TData = unknown>(
-      type: string,
-      payload: unknown,
-      opts?: QueryOpts,
-    ): Promise<QueryResult<TData>> {
-      const body = { type, payload };
-      const call = await callJson(PATH_QUERY, body, opts?.signal);
-      return normalizeQueryResponse<TData>(call);
-    },
+    query,
+
+    queryBatch,
 
     async batch(commands: readonly Command[], opts?: WriteOpts): Promise<BatchResult> {
       const body: Record<string, unknown> = { commands };
@@ -292,7 +353,9 @@ const EMPTY_PENDING_FILES: readonly PendingFile[] = Object.freeze([]);
 
 type CallOutcome =
   | { readonly ok: true; readonly body: unknown; readonly status: number }
-  | { readonly ok: false; readonly networkFailure: DispatcherError };
+  | { readonly ok: false; readonly networkFailure: DispatcherError; readonly status?: number };
+
+const ROUTE_NOT_FOUND_STATUS = 404;
 
 function buildUnexpectedShapeError(status: number): DispatcherError {
   // The server did answer: keep its status so 401/5xx handling still applies.
@@ -355,13 +418,18 @@ function normalizeBatchResponse(call: CallOutcome): BatchResult {
 // (the query route handler that emits `c.json({ data: result })`).
 function normalizeQueryResponse<TData>(call: CallOutcome): QueryResult<TData> {
   if (!call.ok) return { isSuccess: false, error: call.networkFailure };
-  const envelope = queryEnvelopeSchema.safeParse(call.body);
+  return normalizeQueryBody<TData>(call.body, call.status);
+}
+
+// One /api/query body, also the shape of each slot of /api/query-batch.
+function normalizeQueryBody<TData>(rawBody: unknown, status: number): QueryResult<TData> {
+  const envelope = queryEnvelopeSchema.safeParse(rawBody);
   if (!envelope.success) {
-    return { isSuccess: false, error: buildUnexpectedShapeError(call.status) };
+    return { isSuccess: false, error: buildUnexpectedShapeError(status) };
   }
   const body = envelope.data;
   if (body.error) {
-    return { isSuccess: false, error: mapServerErrorWithStatus(body.error, call.status) };
+    return { isSuccess: false, error: mapServerErrorWithStatus(body.error, status) };
   }
   return { isSuccess: true, data: body.data as TData };
 }

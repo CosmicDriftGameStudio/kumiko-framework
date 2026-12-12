@@ -46,6 +46,7 @@ export function renderOverview(input: OverviewInput): RenderedPage {
       ["Endpoint", ""],
       [
         [codeSpan("POST /api/query"), text["overview.endpoints.query"]],
+        [codeSpan("POST /api/query-batch"), text["overview.endpoints.queryBatch"]],
         [codeSpan("POST /api/write"), text["overview.endpoints.write"]],
         [codeSpan("POST /api/batch"), text["overview.endpoints.batch"]],
       ],

@@ -6,6 +6,7 @@ import {
   type LiveRefetchScheduler,
 } from "../hooks/live-refetch-scheduler.ts";
 import type { LiveEventSubscriber } from "../sse/live-events.tsx";
+import { createBatchLiveReloader, createQueryBatchCollector } from "./query-hub-batch.ts";
 import type { QueryPools, QuerySlot } from "./query-pool.ts";
 
 export type QueryEntryState = {
@@ -25,6 +26,8 @@ export type QueryHubRequest = {
   readonly payload: unknown;
   readonly concurrency: number | undefined;
   readonly autoLoad: boolean;
+  // Loads together with the other batch entries of the same tick when the dispatcher can batch.
+  readonly batch: boolean;
 };
 
 export type QueryHub = {
@@ -95,15 +98,27 @@ export function selectQueryData<TData>(
 
 export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): QueryHub {
   const entries = new Map<string, Entry>();
+  const collector =
+    dispatcher.queryBatch === undefined
+      ? undefined
+      : createQueryBatchCollector(dispatcher.queryBatch.bind(dispatcher));
+  const batchLive = createBatchLiveReloader((key) => load(key, "live"));
 
   function setState(entry: Entry, state: QueryEntryState): void {
     entry.state = state;
     for (const listener of [...entry.listeners]) listener();
   }
 
+  function send(request: QueryHubRequest, signal: AbortSignal): Promise<QueryResult<unknown>> {
+    const { type, payload, concurrency, batch } = request;
+    return batch && collector !== undefined && !isValidConcurrency(concurrency)
+      ? collector.enqueue(type, payload, signal)
+      : dispatcher.query(type, payload, { signal });
+  }
+
   async function execute(entry: Entry, run: Run): Promise<void> {
     const { ctrl } = run;
-    const { type, payload, concurrency } = entry.request;
+    const { type, concurrency } = entry.request;
     let slot: QuerySlot | null = null;
     let result: QueryResult<unknown>;
     try {
@@ -114,7 +129,7 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
         // skip: slot granted just as the run was superseded, finally frees it
         if (ctrl.signal.aborted) return;
       }
-      result = await dispatcher.query(type, payload, { signal: ctrl.signal });
+      result = await send(entry.request, ctrl.signal);
     } finally {
       slot?.release();
       if (entry.running === run) entry.running = undefined;
@@ -218,7 +233,10 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
       const entry = entries.get(key);
       if (entry === undefined) return () => {};
       if (entry.live === undefined) {
-        const scheduler = createLiveRefetchScheduler(() => load(key, "live"));
+        const scheduler =
+          entry.request.batch && collector !== undefined
+            ? batchLive.forKey(key)
+            : createLiveRefetchScheduler(() => load(key, "live"));
         entry.live = {
           watchers: 0,
           scheduler,

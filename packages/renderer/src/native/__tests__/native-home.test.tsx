@@ -7,7 +7,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactElement } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
-import type { NavNode } from "../../headless/index.ts";
+import type { NavNode, QueryResult } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { AppFeaturesProvider, DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
 import {
@@ -112,34 +112,46 @@ const nodes: readonly NavNode[] = [
   node("notes", "Notes"),
 ];
 
-const dispatcher = createMockDispatcher({
-  query: async (qn: string, payload: unknown) => {
-    const search =
-      typeof payload === "object" && payload !== null && "search" in payload
-        ? payload.search
-        : undefined;
-    if (qn === "ops:query:failed") return { isSuccess: true, data: { count: 2 } };
-    if (qn === "ops:query:tickets") {
-      if (search === "printer") {
-        return {
-          isSuccess: true,
-          data: { rows: [{ id: "t-1", title: "Printer jam", state: "open" }], nextCursor: null },
-        };
-      }
-      return { isSuccess: true, data: { rows: [], nextCursor: null, total: 7 } };
-    }
-    if (qn === "ops:query:note:list") {
+const batchRequests: string[][] = [];
+const singleQueries: string[] = [];
+
+async function answer(qn: string, payload: unknown): Promise<QueryResult<unknown>> {
+  const search =
+    typeof payload === "object" && payload !== null && "search" in payload
+      ? payload.search
+      : undefined;
+  if (qn === "ops:query:failed") return { isSuccess: true, data: { count: 2 } };
+  if (qn === "ops:query:tickets") {
+    if (search === "printer") {
       return {
-        isSuccess: false,
-        error: {
-          code: "forbidden",
-          httpStatus: 403,
-          i18nKey: "errors.forbidden",
-          message: "no",
-        },
+        isSuccess: true,
+        data: { rows: [{ id: "t-1", title: "Printer jam", state: "open" }], nextCursor: null },
       };
     }
-    return { isSuccess: true, data: {} };
+    return { isSuccess: true, data: { rows: [], nextCursor: null, total: 7 } };
+  }
+  if (qn === "ops:query:note:list") {
+    return {
+      isSuccess: false,
+      error: {
+        code: "forbidden",
+        httpStatus: 403,
+        i18nKey: "errors.forbidden",
+        message: "no",
+      },
+    };
+  }
+  return { isSuccess: true, data: {} };
+}
+
+const dispatcher = createMockDispatcher({
+  query: async (qn, payload) => {
+    singleQueries.push(qn);
+    return answer(qn, payload);
+  },
+  queryBatch: async (queries) => {
+    batchRequests.push(queries.map((query) => query.type));
+    return Promise.all(queries.map((query) => answer(query.type, query.payload)));
   },
 });
 
@@ -245,6 +257,18 @@ describe("HomeList start page", () => {
       expect(screen.getByTestId("list-count-ops:nav:tickets").textContent).toBe("7"),
     );
     expect(screen.queryByTestId("list-count-ops:nav:notes")).toBeNull();
+  });
+
+  test("the counters of all menu lists load in one batch request", async () => {
+    batchRequests.length = 0;
+    singleQueries.length = 0;
+    render(startPage([], [], false));
+    await waitFor(() =>
+      expect(screen.getByTestId("list-count-ops:nav:tickets").textContent).toBe("7"),
+    );
+    expect(batchRequests).toHaveLength(1);
+    expect(batchRequests[0]).toEqual(["ops:query:tickets", "ops:query:note:list"]);
+    expect(singleQueries).toEqual([]);
   });
 
   test("the plus menu lists the create targets of the menu lists", () => {
