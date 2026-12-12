@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { NativeFab } from "./fab.tsx";
-import { type CreateAction, runCreateAction } from "./list-header.tsx";
+import { type CreateAction, createLabelOf, runCreateAction } from "./list-header.tsx";
 import { useReportRowFailure } from "./row-actions.ts";
 import { type RowSelection, RowSelectionContext, type SelectionBarModel } from "./row-selection.ts";
 import { SelectionBar } from "./selection-bar.tsx";
@@ -42,7 +42,7 @@ export function ListFrame({
         {toolbar === undefined ? null : <SelectionToolbar bar={toolbar} />}
         {showFab ? (
           <NativeFab
-            label={create.label}
+            label={createLabelOf(create)}
             disabled={create.disabled}
             targets={[
               {

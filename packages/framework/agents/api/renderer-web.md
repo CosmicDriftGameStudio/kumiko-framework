@@ -1585,7 +1585,7 @@ type RenderListProps = DataTableTableBlockProps & {
   onRowClick?: (row: ListRowViewModel) => void;
   emptyState?: ReactNode; // Overrides the default empty box.
   onCreate?: () => void; // Adds a "+ New" button to the toolbar and uses it as the CTA in the default empty box.
-  createDisabled?: boolean; // Disables the create button (toolbar, header, floating button, empty state); `onCreate` stays set so the button is still shown.
+  createDisabledReason?: string; // Disables the create button (toolbar, header, floating button, empty state) and says why; `onCreate` stays set so the button is still shown.
   createLabel?: string; // Label for the + New button.
   searchable?: boolean; // Enables a search input in the toolbar.
   searchPlaceholder?: string; // Placeholder for the search input.

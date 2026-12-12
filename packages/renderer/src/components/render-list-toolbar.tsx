@@ -18,12 +18,19 @@ export type ListToolbarModel = {
   readonly Dialog: Primitives["Dialog"];
   readonly Banner: Primitives["Banner"];
   readonly onCreate: (() => void) | undefined;
-  readonly createDisabled: boolean;
+  readonly createDisabledReason: string | undefined;
   readonly createInPageHeader: boolean;
   readonly pageHeaderCompact: boolean;
   readonly effectiveCreateLabel: string;
   readonly split: ToolbarActionSplit;
 };
+
+function disabledPropsOf(reason: string | undefined): {
+  readonly disabled?: true;
+  readonly disabledReason?: string;
+} {
+  return reason === undefined ? {} : { disabled: true, disabledReason: reason };
+}
 
 export function createIconOf(screen: Pick<EntityListScreenDefinition, "createIcon">): IconKey {
   return screen.createIcon ?? "plus";
@@ -33,7 +40,7 @@ export function renderCreateButton(model: ListToolbarModel): ReactNode {
   const {
     Button,
     onCreate,
-    createDisabled,
+    createDisabledReason,
     createInPageHeader,
     pageHeaderCompact,
     effectiveCreateLabel,
@@ -49,7 +56,7 @@ export function renderCreateButton(model: ListToolbarModel): ReactNode {
       ariaLabel={effectiveCreateLabel}
       title={effectiveCreateLabel}
       onClick={onCreate}
-      disabled={createDisabled}
+      {...disabledPropsOf(createDisabledReason)}
       testId="render-list-create"
     />
   ) : onCreate !== undefined ? (
@@ -57,7 +64,7 @@ export function renderCreateButton(model: ListToolbarModel): ReactNode {
       variant={variant}
       icon={createIcon}
       onClick={onCreate}
-      disabled={createDisabled}
+      {...disabledPropsOf(createDisabledReason)}
       testId="render-list-create"
       className="px-3.5"
     >
@@ -134,7 +141,7 @@ type EmptyStateModel = {
   readonly Button: Primitives["Button"];
   readonly emptyState: ReactNode;
   readonly onCreate: (() => void) | undefined;
-  readonly createDisabled?: boolean;
+  readonly createDisabledReason?: string | undefined;
   readonly emptyContent: ListEmptyStateContent | undefined;
   readonly narrowed: boolean;
   readonly namedFilterEmpty: NamedFilterEmptyContent | undefined;
@@ -156,7 +163,7 @@ export function composeEmptyState(model: EmptyStateModel): ReactNode {
     Button,
     emptyState,
     onCreate,
-    createDisabled = false,
+    createDisabledReason,
     emptyContent,
     narrowed,
     namedFilterEmpty,
@@ -188,7 +195,7 @@ export function composeEmptyState(model: EmptyStateModel): ReactNode {
               variant="primary"
               icon={createIcon}
               onClick={onCreate}
-              disabled={createDisabled}
+              {...disabledPropsOf(createDisabledReason)}
               testId="render-list-empty-create"
             >
               {effectiveCreateLabel}

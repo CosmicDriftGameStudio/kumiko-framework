@@ -19,6 +19,7 @@ import { type NavApi, type NavRoute, type NavTarget, resolveTarget, useNav } fro
 import { navigateWithReturnTo } from "../app/return-to.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
+import { isCapReached, useCapUsage } from "../hooks/use-create-cap-reached.ts";
 import { useTranslation } from "../index.ts";
 import { AccountRow } from "./account-row.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
@@ -234,9 +235,15 @@ export function HomeList({
   const onSelect = sidebar?.onSelect;
   const inSidebar = sidebar !== undefined;
   const { openScreen, openTarget } = useOpeners(nav, onSelect, features);
+  const capUsage = useCapUsage(
+    lists.some((list) => list.creates.some((create) => create.createCap !== undefined)),
+  );
   const createButton = useMemo(
-    () => createMenuButtonOf(lists, t, t("kumiko.native.home.create"), openScreen, sfSymbolFor),
-    [lists, t, openScreen, sfSymbolFor],
+    () =>
+      createMenuButtonOf(lists, t, t("kumiko.native.home.create"), openScreen, sfSymbolFor, (cap) =>
+        isCapReached(capUsage, cap),
+      ),
+    [lists, t, openScreen, sfSymbolFor, capUsage],
   );
   const collapsingTitle = useCollapsingTitle(!inSidebar);
   const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);

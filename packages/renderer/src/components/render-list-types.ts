@@ -30,8 +30,8 @@ export type RenderListProps = {
    *  default empty box. The caller provides the action (for example,
    *  navigation to the edit screen). */
   readonly onCreate?: () => void;
-  /** Disables the create button (toolbar, header, floating button, empty state); `onCreate` stays set so the button is still shown. */
-  readonly createDisabled?: boolean;
+  /** Disables the create button (toolbar, header, floating button, empty state) and says why; `onCreate` stays set so the button is still shown. */
+  readonly createDisabledReason?: string;
   /** Label for the + New button. Defaults to the i18n bundle key
    *  (`kumiko.actions.create`). The caller can override it. */
   readonly createLabel?: string;

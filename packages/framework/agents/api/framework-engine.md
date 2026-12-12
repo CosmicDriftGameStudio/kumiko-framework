@@ -747,7 +747,7 @@ type EntityListScreenDefinition = {
   emptyState?: ListEmptyStateSpec; // Replaces the default empty-list title/hint; the create button stays when the list can create.
   createLabel?: string; // i18n key for the primary create button label (default `kumiko.actions.create`).
   createIcon?: IconKey; // Icon of the create button, default "plus".
-  createCap?: string; // Name of a cap (as in the `cap-overview` usage query, e.g. "monitors").
+  createCap?: string; // `CapSpec.id` of a `cap-overview` cap this list's create counts against.
   createVariant?: "primary" | "secondary"; // Emphasis of the create button next to the list header, default "primary".
   createPlacement?: "header" | "toolbar"; // "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header.
   toolbarSort?: true; // From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable.

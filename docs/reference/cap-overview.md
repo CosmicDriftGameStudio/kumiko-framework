@@ -54,6 +54,23 @@ nutzen: Buchen per `ctx.dispatch.write(CapCounterHandlers.incrementRolling, { ca
 verdrahtet das für Handler), `readRollingCapUsage(db, tenantId, { capName, windowDays })`
 als `usage`-Callback.
 
+### Anlegen sperren bei vollem Kontingent
+
+`createCap: "<CapSpec.id>"` auf einem `entityList`-Screen koppelt dessen
+Anlegen-Knopf (Web „Neu“, native Kopfleiste, Android-Button, leerer Zustand und
+Eintrag im Anlegen-Menü der Startseite) an die Query `caps:usage`. Ist
+`used >= limit`, ist der Knopf deaktiviert und nennt „Grenze erreicht“, statt ein
+Formular zu öffnen, das erst beim Speichern scheitert. Die Usage lädt nach jedem
+Write der Liste und bei Live-Events ihrer Entity neu.
+
+- Passt nur zu Kontingenten ohne Toleranz (harter Slot oder eigene harte
+  Zählung). Bei `burstable`, `storage` oder `egress` nimmt der Server über dem
+  Limit noch Writes an.
+- Ohne `usageVisibleTo` an `createCapOverviewFeature` lesen nur Admin-Rollen die
+  Usage; für normale Mitglieder bleibt der Knopf aktiv.
+- Ohne `cap-overview`, bei Fehler oder solange die Usage lädt, bleibt der Knopf
+  aktiv; der Server lehnt weiterhin ab.
+
 ## Registrierte Screens
 
 | Screen | Zweck |

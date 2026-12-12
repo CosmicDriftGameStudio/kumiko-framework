@@ -32,6 +32,15 @@ describe("createTargetsOf", () => {
     ]);
   });
 
+  test("a create screen carries the list's createCap", () => {
+    const capped = { ...list, createCap: "incidents" };
+    expect(createTargetsOf(capped, feature, [feature], undefined)[0]).toEqual({
+      screenId: "incident-edit",
+      label: "New incident",
+      createCap: "incidents",
+    });
+  });
+
   test("placement header takes every navigate action; allowCreate false drops the create screen", () => {
     const header = { ...list, allowCreate: false, toolbarActionsPlacement: "header" } as const;
     expect(createTargetsOf(header, feature, [feature], undefined).map((t) => t.label)).toEqual([

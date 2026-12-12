@@ -19,7 +19,16 @@ export type CreateAction = {
   readonly label: string;
   readonly run: () => void | Promise<void>;
   readonly disabled: boolean;
+  /** Why the action is disabled; spoken after the label. */
+  readonly disabledReason?: string;
 };
+
+/** The label a screen reader gets: the action's own, plus why it is disabled. */
+export function createLabelOf(create: CreateAction): string {
+  return create.disabledReason === undefined
+    ? create.label
+    : `${create.label}, ${create.disabledReason}`;
+}
 
 type ToolbarActionProps = ComponentProps<typeof ToolbarActionView>;
 
@@ -39,13 +48,14 @@ function createActionOf(node: ReactNode): CreateAction | undefined {
     return { label: action.label, run: action.onTrigger, disabled: action.disabled === true };
   }
   if (isValidElement<ButtonProps>(node) && node.props.testId === LIST_CREATE_TEST_ID) {
-    const { ariaLabel, children, onClick, disabled, loading } = node.props;
+    const { ariaLabel, children, onClick, disabled, loading, disabledReason } = node.props;
     const label = ariaLabel ?? (typeof children === "string" ? children : undefined);
     if (onClick === undefined || label === undefined) return undefined;
     return {
       label,
       run: onClick,
       disabled: disabled === true || loading === true,
+      ...(disabledReason !== undefined && { disabledReason }),
     };
   }
   return undefined;
@@ -135,7 +145,7 @@ export function createButtonSpec(
 ): HeaderButtonSpec {
   return {
     key: "create",
-    label: create.label,
+    label: createLabelOf(create),
     symbol: "plus",
     disabled: create.disabled,
     onPress: () => runCreateAction(create, reportFailure),

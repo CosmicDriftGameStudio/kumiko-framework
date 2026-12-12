@@ -183,17 +183,20 @@ function toolbarAndCreatePropsFor({
   trashActive,
   toolbarActions,
   onCreate,
-  createDisabled,
+  createDisabledReason,
 }: {
   readonly trashActive: boolean;
   readonly toolbarActions: RenderListProps["toolbarActions"];
   readonly onCreate: RenderListProps["onCreate"];
-  readonly createDisabled: boolean;
+  readonly createDisabledReason: string | undefined;
 }): RenderListProps {
   if (trashActive) return {};
   return {
     ...(toolbarActions !== undefined && toolbarActions.length > 0 && { toolbarActions }),
-    ...(onCreate !== undefined && { onCreate, createDisabled }),
+    ...(onCreate !== undefined && {
+      onCreate,
+      ...(createDisabledReason !== undefined && { createDisabledReason }),
+    }),
   };
 }
 
@@ -517,7 +520,10 @@ function EntityListBody({
     screen.createUnavailable,
   );
   const onCreate = screen.allowCreate === false ? undefined : resolvedCreate;
-  const createCapReached = useCreateCapReached(screen.createCap);
+  const { reached: createCapReached, refetch: refetchCreateCap } = useCreateCapReached(
+    screen.createCap,
+    screen.entity,
+  );
   const queryType = entityQueryCommand(featureName, screen.entity, "list");
   const nav = useNav();
   const host = useReturnHost();
@@ -630,8 +636,11 @@ function EntityListBody({
   const { refreshAfterWrite: refreshListAfterWrite } = listRows;
   const refreshRowsAfterWrite = useCallback(async () => {
     refreshFacetCounts();
-    await refreshListAfterWrite();
-  }, [refreshFacetCounts, refreshListAfterWrite]);
+    await Promise.all([
+      refreshListAfterWrite(),
+      screen.createCap === undefined ? undefined : refetchCreateCap(),
+    ]);
+  }, [refreshFacetCounts, refreshListAfterWrite, refetchCreateCap, screen.createCap]);
   const [entityReferenceFacetOptions, setEntityReferenceFacetOptions] = useState<
     Record<string, ReferenceFacetState>
   >({});
@@ -897,7 +906,9 @@ function EntityListBody({
     trashActive,
     toolbarActions,
     onCreate,
-    createDisabled: createCapReached,
+    createDisabledReason: createCapReached
+      ? effectiveTranslate("kumiko.list.createCapReached")
+      : undefined,
   });
   const expandableRowProps = expandableRowPropsFor({
     trashActive,

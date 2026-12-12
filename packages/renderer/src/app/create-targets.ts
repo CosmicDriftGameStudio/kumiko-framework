@@ -12,6 +12,8 @@ export type CreateTarget = {
   readonly screenId: string;
   /** i18n key of the button; absent, the list's own name stands for it. */
   readonly label: string | undefined;
+  /** Cap the create screen counts against; the entry is disabled while it is full. */
+  readonly createCap?: string;
 };
 
 /** The list page puts primary toolbar actions into its header, every one with placement "header". */
@@ -43,6 +45,8 @@ export function createTargetsOf(
           {
             screenId: createScreenId,
             label: screen.type === "entityList" ? screen.createLabel : undefined,
+            ...(screen.type === "entityList" &&
+              screen.createCap !== undefined && { createCap: screen.createCap }),
           },
         ]),
     ...(screen.toolbarActions ?? []).flatMap((action) =>

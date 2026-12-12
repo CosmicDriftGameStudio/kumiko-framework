@@ -25,6 +25,8 @@ export type FabTarget = {
   readonly iconKey?: string | undefined;
   /** Targets of one section stand together under this title. */
   readonly section?: string | undefined;
+  /** Greyed out and not pressable. */
+  readonly disabled?: boolean | undefined;
   readonly onPress: () => void;
 };
 
@@ -159,7 +161,13 @@ export function NativeFab({
                   role="menuitem"
                   testID={`fab-target-${target.key}`}
                   accessibilityLabel={target.label}
-                  style={[styles.item, target.subtitle !== undefined && styles.itemWithSubtitle]}
+                  accessibilityState={{ disabled: target.disabled === true }}
+                  disabled={target.disabled === true}
+                  style={[
+                    styles.item,
+                    target.subtitle !== undefined && styles.itemWithSubtitle,
+                    target.disabled === true && styles.fabDisabled,
+                  ]}
                   onPress={() => {
                     setOpen(false);
                     target.onPress();

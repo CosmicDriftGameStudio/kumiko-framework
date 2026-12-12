@@ -291,6 +291,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Reset",
   "kumiko.list.filter.toggle": "Filters",
   "kumiko.list.no-entries": "No entries.",
+  "kumiko.list.createCapReached": "Limit reached",
   "kumiko.list.no-results": "No results for “{query}”",
   "kumiko.list.no-results.hint": "Check the spelling or try another term.",
   "kumiko.list.related-list-truncated":

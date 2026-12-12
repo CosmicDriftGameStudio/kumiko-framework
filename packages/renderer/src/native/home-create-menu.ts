@@ -10,6 +10,7 @@ export function createMenuButtonOf(
   menuLabel: string,
   open: (createScreenId: string) => void,
   symbolFor: (iconKey: string) => SFSymbol | undefined = () => undefined,
+  capReached: (capName: string) => boolean = () => false,
 ): HeaderButtonSpec | undefined {
   const seen = new Set<string>();
   const named = targets.flatMap((target) => {
@@ -25,6 +26,7 @@ export function createMenuButtonOf(
           ...(target.entry.icon !== undefined && { iconKey: target.entry.icon }),
           ...(target.section !== undefined && { section: target.section }),
           listName: target.entry.label,
+          ...(create.createCap !== undefined && capReached(create.createCap) && { disabled: true }),
           onPress: () => open(create.screenId),
         },
       ];
@@ -49,6 +51,7 @@ export function createFabTargetsOf(button: HeaderButtonSpec | undefined): readon
     subtitle: entry.subtitle,
     iconKey: entry.iconKey,
     section: entry.section,
+    disabled: entry.disabled,
     onPress: entry.onPress,
   }));
 }
