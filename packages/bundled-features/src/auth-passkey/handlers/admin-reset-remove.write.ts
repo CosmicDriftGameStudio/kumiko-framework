@@ -1,4 +1,5 @@
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineWriteHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import * as z from "zod";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { belongsOnlyToTenant } from "../admin-reset-scope.ts";
@@ -33,9 +34,13 @@ export function createAdminResetRemoveHandler() {
         afterCommit: ctx.lifecycle.afterCommit,
       });
       const removed = await removePasskeysOfUser(
-        runner,
+        createTenantDb({
+          db: runner,
+          tenantId: SYSTEM_TENANT_ID,
+          mode: "system",
+          reason: "a tenant admin's second-factor reset removes the member's global passkey rows",
+        }),
         userId,
-        "a tenant admin's second-factor reset removes the member's global passkey rows",
         "admin reset",
       );
       return { isSuccess: true, data: { removed } };

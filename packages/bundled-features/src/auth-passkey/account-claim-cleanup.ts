@@ -1,3 +1,5 @@
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { AccountClaimCleanup } from "../auth-foundation/index.ts";
 import { removePasskeysOfUser } from "./system-passkeys.ts";
 
@@ -6,9 +8,13 @@ import { removePasskeysOfUser } from "./system-passkeys.ts";
 export const passkeyAccountClaimCleanup: AccountClaimCleanup = {
   removeFactorsOfUser: (runner, userId) =>
     removePasskeysOfUser(
-      runner,
+      createTenantDb({
+        db: runner,
+        tenantId: SYSTEM_TENANT_ID,
+        mode: "system",
+        reason: "an e-mail ownership claim removes the user's global passkey rows",
+      }),
       userId,
-      "an e-mail ownership claim removes the user's global passkey rows",
       "e-mail ownership claim",
     ),
 };
