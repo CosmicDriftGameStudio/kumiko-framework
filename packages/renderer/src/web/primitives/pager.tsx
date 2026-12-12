@@ -131,6 +131,7 @@ export function Pager({
   return (
     <div
       data-testid={testId}
+      {...(pinned === true && plain !== true && { "data-kumiko-sticky-footer": "" })}
       className={
         plain === true
           ? "flex items-center justify-between px-4 pb-3 pt-1 text-[12.5px] tabular-nums text-muted-foreground"

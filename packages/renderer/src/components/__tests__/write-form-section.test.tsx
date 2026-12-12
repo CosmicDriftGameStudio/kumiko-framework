@@ -14,6 +14,7 @@ import {
 } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
+import { InsideDrawerProvider } from "../../inside-drawer.ts";
 import {
   type BannerProps,
   type ButtonProps,
@@ -32,6 +33,10 @@ import { WriteFormSection } from "../write-form-section.tsx";
 
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
 const noop = () => {};
+
+const testFillContainer: CorePrimitives["FillContainer"] = ({ children, dataAttributes }) => (
+  <div {...dataAttributes}>{children}</div>
+);
 
 const testButton: ComponentType<ButtonProps> = ({ children, onClick, testId, disabled, icon }) => (
   <button type="button" data-testid={testId} data-icon={icon} onClick={onClick} disabled={disabled}>
@@ -102,6 +107,7 @@ function testPrimitives(): CorePrimitives {
     Card: testCard,
     Grid: passChildren,
     GridCell: passChildren,
+    FillContainer: testFillContainer,
   });
 }
 
@@ -445,5 +451,34 @@ describe("WriteFormSection — section.description as subtitle", () => {
     const subtitle = rtlScreen.getByTestId("write-form-Add note-subtitle");
     expect(subtitle.textContent).toBe("Notes are visible to the whole team.");
     expect(subtitle.textContent).not.toBe("orders:write-form.explainer");
+  });
+
+  describe("footer placement", () => {
+    const footerSection: EditWriteFormSectionViewModel = { ...noteSection, placement: "footer" };
+
+    test("a sticky footer carries the sticky-footer marker the toast offset keys on", () => {
+      const { dispatcher } = stubDispatcher();
+      const { container } = renderWriteForm(footerSection, dispatcher, noop);
+      expect(container.querySelector("[data-kumiko-sticky-footer]")).not.toBeNull();
+    });
+
+    test("a footer inside a drawer is not sticky and carries no marker", () => {
+      const { dispatcher } = stubDispatcher();
+      const { container } = render(
+        <LocaleProvider
+          resolver={createStaticLocaleResolver({ locale: "en-US" })}
+          fallbackBundles={[kumikoDefaultTranslations]}
+        >
+          <DispatcherProvider dispatcher={dispatcher}>
+            <PrimitivesProvider value={testPrimitives()}>
+              <InsideDrawerProvider value={true}>
+                <WriteFormSection section={footerSection} featureName="orders" onSubmitted={noop} />
+              </InsideDrawerProvider>
+            </PrimitivesProvider>
+          </DispatcherProvider>
+        </LocaleProvider>,
+      );
+      expect(container.querySelector("[data-kumiko-sticky-footer]")).toBeNull();
+    });
   });
 });

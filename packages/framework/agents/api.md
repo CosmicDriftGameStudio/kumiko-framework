@@ -8,9 +8,9 @@ Format: one line per function or constant, object and options types as property 
 
 | Import path | File | Exports |
 | --- | --- | --- |
-| `@cosmicdrift/kumiko-framework/engine` | `api/framework-engine.md` | 468 |
+| `@cosmicdrift/kumiko-framework/engine` | `api/framework-engine.md` | 469 |
 | `@cosmicdrift/kumiko-framework/errors` | `api/framework-errors.md` | 33 |
-| `@cosmicdrift/kumiko-framework/ui-types` | `api/framework-ui-types.md` | 240 |
+| `@cosmicdrift/kumiko-framework/ui-types` | `api/framework-ui-types.md` | 241 |
 | `@cosmicdrift/kumiko-framework/db` | `api/framework-db.md` | 185 |
 | `@cosmicdrift/kumiko-framework/event-store` | `api/framework-event-store.md` | 45 |
 | `@cosmicdrift/kumiko-framework/seeding` | `api/framework-seeding.md` | 6 |

@@ -274,6 +274,7 @@ export function createBillingFoundationFeature<TTier extends string = string>(
         destroy: paymentTenantDestroyHook,
         escapeHatch: { reason: PAYMENT_TENANT_DESTROY_ARCHIVE_REASON },
       });
+      return { consumerProtectionAddressForm: widened.consumerProtection?.addressForm };
     },
     Object.keys(options).length === 0 ? { dedupeOptions: {} } : undefined,
   );

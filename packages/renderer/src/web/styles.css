@@ -311,6 +311,14 @@
      offline banner counts — a consumer offsetting by this variable then gets
      today's edge-to-edge behavior for free. */
   --shell-header-height: var(--kumiko-offline-banner-height);
+  --shell-footer-height: 0px;
+}
+
+/* A pinned form footer (primitives/form.tsx FormFooter, components/write-form-section.tsx) or pinned
+   list pagination (primitives/pager.tsx) is one padded row on sm and up; the toast viewport stacks above it. Presence-driven like the
+   offline banner, so no JS measures it. A footer with a second action row is taller than this. */
+:root:has([data-kumiko-sticky-footer]) {
+  --shell-footer-height: 4rem;
 }
 
 /* The offline banner (app/offline-banner.tsx) sits in the page flow above the shell: viewport-fit

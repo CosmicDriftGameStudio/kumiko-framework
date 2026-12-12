@@ -30,7 +30,6 @@ export const PAT_MINT_SCREEN_ID = "api-token-create";
 export const PatHandlers = {
   create: "personal-access-tokens:write:create",
   revoke: "personal-access-tokens:write:revoke",
-  revokeForUser: "personal-access-tokens:write:revoke-for-user",
 } as const;
 
 export const PatQueries = {

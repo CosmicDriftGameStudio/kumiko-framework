@@ -20,7 +20,11 @@ import {
   type ContractTerminationDeclarationType,
 } from "../events.ts";
 import { SubscriptionFoundationHandlers } from "../web/constants.ts";
-import { type ConsumerAddressForm, DEFAULT_CONSUMER_ADDRESS_FORM } from "./address-form.ts";
+import {
+  type ConsumerAddressForm,
+  configuredConsumerAddressForm,
+  DEFAULT_CONSUMER_ADDRESS_FORM,
+} from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
 import { formatReceivedAt } from "./termination-mail.ts";
 import { requestContractTerminationSchema } from "./termination-request.ts";
@@ -38,7 +42,8 @@ export type ContractTerminationRoutesOptions = {
    *  `script-src 'none'`, framing, no-store) stay with the framework, so the
    *  layout must work without JavaScript and only returns the HTML string. */
   readonly wrapLayout?: PublicPageWrapLayout;
-  /** German wording: `"informal"` (default, "du") or `"formal"` ("Sie"). English is unaffected. */
+  /** Overrides the German wording of the pages. Without it the pages follow
+   *  `consumerProtection.addressForm` of billing-foundation (default `"informal"`, "du"). */
   readonly addressForm?: ConsumerAddressForm;
 };
 
@@ -260,10 +265,12 @@ export function terminationPagePath(
     : `${path}?${TERMINATION_TYPE_QUERY_PARAM}=${options.declarationType}`;
 }
 
-// Switching the radio needs no JavaScript: the kind, the earliest-date sentence and the reason
-// are hidden while "withdrawal" is checked, and the server drops them for a withdrawal anyway.
-const WITHDRAWAL_HIDES_TERMINATION_FIELDS_CSS =
-  'form:has(input[name="declarationType"][value="withdrawal"]:checked) .termination-only{display:none}';
+// Switching the radio needs no JavaScript: the heading, lead, kind, earliest-date sentence and reason
+// follow the checked declaration type, and the server drops the termination-only fields for a withdrawal anyway.
+// The selector sits on body because the heading is outside the form.
+const WITHDRAWAL_CHECKED_SELECTOR =
+  'body:has(input[name="declarationType"][value="withdrawal"]:checked)';
+const DECLARATION_TYPE_SWITCH_CSS = `${WITHDRAWAL_CHECKED_SELECTOR} .termination-only{display:none}body:not(:has(input[name="declarationType"][value="withdrawal"]:checked)) .withdrawal-only{display:none}`;
 
 function formPage(
   ctx: PageContext,
@@ -274,12 +281,12 @@ function formPage(
   const { locale, path } = ctx;
   const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
-  const isWithdrawal = values.declarationType === "withdrawal";
-  const title = isWithdrawal ? page.withdrawalTitle : page.title;
-  const lead = isWithdrawal ? page.withdrawalLead : page.lead;
-  const body = `<style>${WITHDRAWAL_HIDES_TERMINATION_FIELDS_CSS}</style>
-<h1>${escapeHtml(title)}</h1>
-<p>${escapeHtml(lead)}</p>
+  const title = values.declarationType === "withdrawal" ? page.withdrawalTitle : page.title;
+  const body = `<style>${DECLARATION_TYPE_SWITCH_CSS}</style>
+<div class="termination-only"><h1>${escapeHtml(page.title)}</h1>
+<p>${escapeHtml(page.lead)}</p></div>
+<div class="withdrawal-only"><h1>${escapeHtml(page.withdrawalTitle)}</h1>
+<p>${escapeHtml(page.withdrawalLead)}</p></div>
 ${errorsHtml(messages, page)}
 <form method="post" action="${escapeHtmlAttr(path)}" data-kumiko-form="contract-termination">
 <input type="hidden" name="step" value="review">
@@ -639,14 +646,23 @@ export function createContractTerminationRoutes(
     en: options.paths?.en ?? DEFAULT_PATHS.en,
   };
   const wrapLayout = options.wrapLayout ?? wrapInLayout;
-  return (["de", "en"] as const).flatMap((locale) => {
-    const pageContext = {
-      locale,
-      addressForm: options.addressForm ?? DEFAULT_CONSUMER_ADDRESS_FORM,
-      path: alternates[locale],
-      wrapLayout,
-      alternates,
-    };
-    return [...routesFor(pageContext), ...revokeRoutesFor(pageContext)];
-  });
+  const routesForForm = (addressForm: ConsumerAddressForm) =>
+    (["de", "en"] as const).flatMap((locale) => {
+      const pageContext = { locale, addressForm, path: alternates[locale], wrapLayout, alternates };
+      return [...routesFor(pageContext), ...revokeRoutesFor(pageContext)];
+    });
+  const informalRoutes = routesForForm("informal");
+  const formalRoutes = routesForForm("formal");
+  // The form is only known at request time, from the registered billing-foundation feature.
+  return informalRoutes.map((route, index) => ({
+    ...route,
+    handler: (c, deps) => {
+      const addressForm =
+        options.addressForm ??
+        configuredConsumerAddressForm(deps.registry) ??
+        DEFAULT_CONSUMER_ADDRESS_FORM;
+      const formal = formalRoutes[index];
+      return (addressForm === "formal" && formal !== undefined ? formal : route).handler(c, deps);
+    },
+  }));
 }

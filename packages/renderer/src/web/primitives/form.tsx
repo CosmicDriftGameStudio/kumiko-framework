@@ -370,7 +370,7 @@ export function FormFooter({
     fixedFooterStyle,
   };
   return (
-    <div className={footerRowClassName(model)}>
+    <div className={footerRowClassName(model)} {...(pinned && { "data-kumiko-sticky-footer": "" })}>
       {unsavedCount !== undefined && renderUnsavedStatus(model, unsavedCount)}
       {(secondaryActions !== undefined || hasNonPrimaryOverflow) &&
         renderSecondaryActionsGroup(model)}

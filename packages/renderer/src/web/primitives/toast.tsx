@@ -98,8 +98,8 @@ export function ToastProvider({ children }: ToastProviderProps): ReactNode {
           label={t("kumiko.toast.viewport-label")}
           className={cn(
             "fixed top-(--shell-header-height) right-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-2 p-4",
-            // Clears the sticky footer (form submit, list pagination) so a toast never sits on the next click.
-            "sm:bottom-16 sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
+            // Clears a sticky form footer or pinned pagination (see --shell-footer-height in styles.css) so a toast never sits on the next click.
+            "sm:bottom-(--shell-footer-height) sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
           )}
         />
       </Primitive.Provider>

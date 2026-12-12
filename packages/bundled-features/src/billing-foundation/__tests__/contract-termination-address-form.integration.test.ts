@@ -1,5 +1,5 @@
-// consumerProtection.addressForm "formal" reaches the receipt mail of a declaration sent through
-// the public page, through real HTTP.
+// consumerProtection.addressForm "formal" alone (no option on the routes) drives both the public
+// page and the receipt mail of a declaration sent through it, through real HTTP.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
@@ -26,7 +26,7 @@ beforeAll(async () => {
         privacy: "https://example.com/privacy",
       },
     },
-    routes: createContractTerminationRoutes({ addressForm: "formal" }),
+    routes: createContractTerminationRoutes(),
     anonymousAccess: { defaultTenantId: "00000000-0000-4000-8000-000000008110" },
     queueNameSuffix: "termination-address-form",
   });
@@ -38,6 +38,14 @@ afterAll(async () => {
 });
 
 describe("formal address form through the public page", () => {
+  test("the form page follows consumerProtection.addressForm without a route option", async () => {
+    const res = await stack.app.request("/legal/kuendigen", {}, "10.9.7.2");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Sie brauchen dafür kein Kundenkonto");
+    expect(html).not.toContain("Du brauchst dafür kein Kundenkonto");
+  });
+
   test("the receipt subject and body address the declarant with Sie", async () => {
     const res = await stack.app.request(
       "/legal/kuendigen",

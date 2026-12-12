@@ -254,6 +254,7 @@ export type {
 } from "../i18n/required-surface-keys.ts";
 export {
   ACTION_FORM_ENTITY,
+  CONFIG_EDIT_ENTITY,
   handlerFieldLabelKey,
   handlerTitleKey,
   handlerTranslationKeys,

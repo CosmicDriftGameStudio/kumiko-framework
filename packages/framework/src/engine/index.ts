@@ -186,6 +186,7 @@ export type {
   HandlerTranslationTexts,
 } from "../i18n/required-surface-keys.ts";
 export {
+  CONFIG_EDIT_ENTITY,
   handlerDescriptionKey,
   handlerFieldLabelKey,
   handlerTitleKey,

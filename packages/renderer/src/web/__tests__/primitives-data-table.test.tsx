@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { type ColumnRendererProps, ColumnRenderersProvider } from "../../index.ts";
 import { defaultPrimitives, END_LABEL_MIN_ROWS, FormScreenShell } from "../primitives/index.tsx";
 import { PageSection } from "../primitives/layout.tsx";
+import { Pager } from "../primitives/pager.tsx";
 import { DataTable, paddingClasses, paddingOf } from "./_primitives-helpers.tsx";
 import { fireEvent, render, screen } from "./test-utils.tsx";
 
@@ -498,6 +499,24 @@ describe("DataTable", () => {
   describe("scrollBody layout", () => {
     const cols = [{ field: "name", label: "Name", type: "string", sortable: false }] as const;
     const threeRows = [1, 2, 3].map((n) => ({ id: `r${n}`, values: { name: `A${n}` } }));
+
+    test("a pinned pager carries the sticky-footer marker, an unpinned one does not", () => {
+      const pager = { page: 1, limit: 50, total: 3, onPageChange: mock() };
+      const { unmount } = render(
+        <DataTable columns={cols} rows={threeRows} testId="dt" scrollBody pager={pager} />,
+      );
+      expect(screen.getByTestId("dt-pager").hasAttribute("data-kumiko-sticky-footer")).toBe(true);
+      unmount();
+      render(<DataTable columns={cols} rows={threeRows} testId="dt" pager={pager} />);
+      expect(screen.getByTestId("dt-pager").hasAttribute("data-kumiko-sticky-footer")).toBe(false);
+    });
+
+    test("a plain pager is no footer bar even when pinned, so it carries no marker", () => {
+      render(
+        <Pager testId="pg" page={1} limit={50} total={3} onPageChange={mock()} pinned plain />,
+      );
+      expect(screen.getByTestId("pg").hasAttribute("data-kumiko-sticky-footer")).toBe(false);
+    });
 
     test("Pager is a sibling of the scroll container, not its child", () => {
       render(
