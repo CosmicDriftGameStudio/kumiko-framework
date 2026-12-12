@@ -53,7 +53,6 @@ type Run = {
 type LiveWatch = {
   watchers: number;
   readonly scheduler: LiveRefetchScheduler;
-  readonly unsubscribe: () => void;
 };
 
 type Entry = {
@@ -183,7 +182,6 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     queueMicrotask(() => {
       if (entry.refCount > 0 || entries.get(key) !== entry) return;
       entry.running?.ctrl.abort();
-      entry.live?.unsubscribe();
       entry.live?.scheduler.dispose();
       entry.live = undefined;
       entries.delete(key);
@@ -229,28 +227,34 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
       await Promise.all(keys.map((key) => load(key, "refetch")));
     },
 
+    // Every watcher of a key listens on its own entities but they share one scheduler, so one
+    // event burst is one request however many views watch the key.
     watchLive(key, subscribeLive, liveEntities) {
       const entry = entries.get(key);
       if (entry === undefined) return () => {};
       if (entry.live === undefined) {
-        const scheduler =
-          entry.request.batch && collector !== undefined
-            ? batchLive.forKey(key)
-            : createLiveRefetchScheduler(() => load(key, "live"));
         entry.live = {
           watchers: 0,
-          scheduler,
-          unsubscribe: subscribeToEntities(subscribeLive, liveEntities, scheduler.trigger, {
-            includeSearchIndexed: payloadHasSearchTerm(entry.request.payload),
-          }),
+          scheduler:
+            entry.request.batch && collector !== undefined
+              ? batchLive.forKey(key)
+              : createLiveRefetchScheduler(() => load(key, "live")),
         };
       }
       const watch = entry.live;
       watch.watchers += 1;
+      const unsubscribe = subscribeToEntities(
+        subscribeLive,
+        liveEntities,
+        watch.scheduler.trigger,
+        {
+          includeSearchIndexed: payloadHasSearchTerm(entry.request.payload),
+        },
+      );
       return () => {
+        unsubscribe();
         watch.watchers -= 1;
         if (watch.watchers > 0 || entry.live !== watch) return;
-        watch.unsubscribe();
         watch.scheduler.dispose();
         entry.live = undefined;
       };

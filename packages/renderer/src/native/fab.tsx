@@ -94,12 +94,9 @@ const fabStyles = createThemedStyles((colors) => {
 export function NativeFab({
   label,
   targets,
-  disabled = false,
 }: {
   readonly label: string;
   readonly targets: readonly FabTarget[];
-  /** Greyed out and not pressable; the list's create cap is reached. */
-  readonly disabled?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(fabStyles);
   const theme = useNativeTheme();
@@ -108,7 +105,7 @@ export function NativeFab({
   const android = Platform.OS === "android";
   const [only] = targets;
   if (only === undefined) return null;
-  const blocked = disabled || (targets.length === 1 && only.disabled === true);
+  const blocked = targets.length === 1 && only.disabled === true;
   const press = (): void => {
     if (targets.length === 1) only.onPress();
     else setOpen(true);
@@ -118,7 +115,9 @@ export function NativeFab({
       <Pressable
         role="button"
         testID="fab"
-        accessibilityLabel={label}
+        accessibilityLabel={
+          blocked && only.subtitle !== undefined ? `${label}, ${only.subtitle}` : label
+        }
         accessibilityState={{ disabled: blocked }}
         disabled={blocked}
         onPress={press}

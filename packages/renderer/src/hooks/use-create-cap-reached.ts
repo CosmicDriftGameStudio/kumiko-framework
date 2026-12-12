@@ -1,20 +1,24 @@
 import { useCallback, useEffect } from "react";
 import { toKebab } from "../app/qn.ts";
+import { useQueryHub } from "../context/dispatcher-context.tsx";
+import { queryHubKey } from "../context/query-hub.ts";
 import { useLiveEvents } from "../sse/live-events.tsx";
-import { subscribeToEntities } from "./live-query-entities.ts";
-import { createLiveRefetchScheduler } from "./live-refetch-scheduler.ts";
 import { useQuery } from "./use-query.ts";
 import { useReloadQueries } from "./use-reload-queries.ts";
 
 // bundled-features depends on the renderer, so importing CapOverviewQueries.capsUsage
 // from there would be a package cycle; the query name is repeated here.
 const CAPS_USAGE_QUERY = "cap-overview:query:caps:usage";
+const CAPS_USAGE_KEY = queryHubKey(CAPS_USAGE_QUERY, JSON.stringify({}));
 
 type CapUsageRow = {
   readonly id: string;
   readonly used: number | null;
   readonly limit: number | null;
 };
+
+// One array for every "nothing known" case: a fresh one per render would defeat the callers' memos.
+const NO_ROWS: readonly CapUsageRow[] = [];
 
 type CapsUsageData = { readonly rows: readonly CapUsageRow[] };
 
@@ -41,22 +45,18 @@ export function useCapUsage(
   entities: readonly string[] = [],
 ): readonly CapUsageRow[] {
   const usage = useQuery<CapsUsageData>(CAPS_USAGE_QUERY, {}, { enabled });
-  const reload = useReloadCapUsage();
   const subscribe = useLiveEvents();
   const entitiesKey = [...new Set(entities.flatMap((entity) => [entity, toKebab(entity)]))]
     .sort()
     .join("\n");
+  const hub = useQueryHub();
   useEffect(() => {
     // skip: no cap to keep fresh
     if (!enabled || entitiesKey === "") return;
-    const scheduler = createLiveRefetchScheduler(reload);
-    const unsubscribe = subscribeToEntities(subscribe, entitiesKey.split("\n"), scheduler.trigger);
-    return () => {
-      unsubscribe();
-      scheduler.dispose();
-    };
-  }, [enabled, entitiesKey, subscribe, reload]);
-  return enabled ? (usage.data?.rows ?? []) : [];
+    // The hub entry is shared by every view of this query: one reload per burst, however many watch.
+    return hub.watchLive(CAPS_USAGE_KEY, subscribe, entitiesKey.split("\n"));
+  }, [enabled, entitiesKey, subscribe, hub]);
+  return enabled ? (usage.data?.rows ?? NO_ROWS) : NO_ROWS;
 }
 
 /** Whether the list's create cap is full; `refetch` reloads the usage after a write of this list. */

@@ -34,6 +34,16 @@ describe("RenderList — empty state", () => {
     getByTestId("render-list-empty-create");
   });
 
+  test("a blocked create prints its reason once, under the disabled button", () => {
+    const { getAllByTestId, getByTestId } = renderEmptyList({
+      onCreate: () => {},
+      createDisabledReason: "Limit reached",
+    });
+    expect((getByTestId("render-list-empty-create") as HTMLButtonElement).disabled).toBe(true);
+    expect(getAllByTestId("render-list-empty-create-reason")).toHaveLength(1);
+    expect(getByTestId("render-list-empty-create-reason").textContent).toBe("Limit reached");
+  });
+
   test("an authored empty state replaces title and hint but keeps the create button", () => {
     const { getByText, queryByText, getByTestId } = renderEmptyList({
       onCreate: () => {},

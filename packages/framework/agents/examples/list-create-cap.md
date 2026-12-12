@@ -27,6 +27,7 @@ when `used >= limit`, with the reason "Limit reached".
 - The server side is not shown: a write over the limit is only rejected if the
   app enforces the cap itself (a stock-cap guard on the create handler). Pick a
   cap without tolerance; `burstable`, `storage` and `egress` accept writes over it.
+- A cap with `showLimit: false` never locks Create: `caps:usage` sends no limit for it.
 - Without `usageVisibleTo` on `createCapOverviewFeature`, only admin roles read
   the usage; for other roles the button stays enabled.
 

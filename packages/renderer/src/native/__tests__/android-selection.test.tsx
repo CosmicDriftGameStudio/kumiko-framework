@@ -523,10 +523,14 @@ describe("the floating create button on Android", () => {
   test("a plus with one disabled target is greyed out and does not fire it", () => {
     const onPress = mock(() => {});
     render(
-      <NativeFab label="New" targets={[{ key: "a", label: "New", disabled: true, onPress }]} />,
+      <NativeFab
+        label="New"
+        targets={[{ key: "a", label: "New", subtitle: "Limit reached", disabled: true, onPress }]}
+      />,
     );
     const fab = screen.getByTestId("fab");
     expect(fab.getAttribute("aria-disabled")).toBe("true");
+    expect(fab.getAttribute("aria-label")).toBe("New, Limit reached");
     fireEvent.click(fab);
     expect(onPress).not.toHaveBeenCalled();
   });

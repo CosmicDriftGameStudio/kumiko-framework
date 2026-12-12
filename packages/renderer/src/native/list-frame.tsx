@@ -43,11 +43,11 @@ export function ListFrame({
         {showFab ? (
           <NativeFab
             label={createLabelOf(create)}
-            disabled={create.disabled}
             targets={[
               {
                 key: "create",
                 label: create.label,
+                disabled: create.disabled,
                 onPress: () => runCreateAction(create, reportFailure),
               },
             ]}

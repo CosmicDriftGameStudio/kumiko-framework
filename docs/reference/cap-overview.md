@@ -72,6 +72,8 @@ Menüeintrags auf der Startseite. Beispiel: `samples/recipes/list-create-cap`.
 - Passt nur zu Kontingenten ohne Toleranz (harter Slot oder eigene harte
   Zählung). Bei `burstable`, `storage` oder `egress` nimmt der Server über dem
   Limit noch Writes an.
+- Ein Kontingent mit `showLimit: false` sperrt nie: `caps:usage` sendet dafür kein
+  Limit, der Knopf bleibt aktiv.
 - Ohne `usageVisibleTo` an `createCapOverviewFeature` lesen nur Admin-Rollen die
   Usage; für normale Mitglieder bleibt der Knopf aktiv.
 - Ohne `cap-overview`, bei Fehler oder solange die Usage lädt, bleibt der Knopf

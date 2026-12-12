@@ -139,6 +139,7 @@ export function renderSearchInput(
 
 type EmptyStateModel = {
   readonly Button: Primitives["Button"];
+  readonly Text: Primitives["Text"];
   readonly emptyState: ReactNode;
   readonly onCreate: (() => void) | undefined;
   readonly createDisabledReason?: string | undefined;
@@ -161,6 +162,7 @@ type EmptyStateModel = {
 export function composeEmptyState(model: EmptyStateModel): ReactNode {
   const {
     Button,
+    Text,
     emptyState,
     onCreate,
     createDisabledReason,
@@ -191,15 +193,23 @@ export function composeEmptyState(model: EmptyStateModel): ReactNode {
           !defaultFilterActive &&
           !createInPageHeader &&
           !createInToolbar ? (
-            <Button
-              variant="primary"
-              icon={createIcon}
-              onClick={onCreate}
-              {...disabledPropsOf(createDisabledReason)}
-              testId="render-list-empty-create"
-            >
-              {effectiveCreateLabel}
-            </Button>
+            <>
+              <Button
+                variant="primary"
+                icon={createIcon}
+                onClick={onCreate}
+                {...(createDisabledReason !== undefined && { disabled: true })}
+                testId="render-list-empty-create"
+              >
+                {effectiveCreateLabel}
+              </Button>
+              {/* The reason is printed here, not as the button's own disabledReason, so it is read once. */}
+              {createDisabledReason !== undefined && (
+                <Text variant="muted" testId="render-list-empty-create-reason">
+                  {createDisabledReason}
+                </Text>
+              )}
+            </>
           ) : undefined
         }
       />

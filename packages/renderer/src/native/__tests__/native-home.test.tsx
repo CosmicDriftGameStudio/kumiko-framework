@@ -304,6 +304,17 @@ describe("HomeList start page", () => {
   });
 });
 
+describe("HomeList without a create cap", () => {
+  test("a re-render does not rebuild the header spec", () => {
+    const specs: Specs = [];
+    const page = startPage([], specs, true);
+    const view = render(page);
+    const before = specs.length;
+    view.rerender(page);
+    expect(specs.length).toBe(before);
+  });
+});
+
 describe("HomeList create cap", () => {
   const cappedNotes: EntityListScreenDefinition = { ...notes, createCap: "notes" };
   const cappedFeature: FeatureSchema = { ...feature, screens: [cappedNotes, ticketEdit] };
