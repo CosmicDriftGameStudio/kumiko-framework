@@ -8,6 +8,7 @@ import { useTranslation } from "../index.ts";
 import type { HomeDashboard } from "./home-groups.ts";
 import { HomeList } from "./native-home.tsx";
 import { NativeNavigation } from "./navigation.tsx";
+import type { StackRoute } from "./navigation-stack.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -16,7 +17,12 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 const SIDEBAR_WIDTH = 320;
 
 /** What the detail column shows; a new serial rebuilds its stack even when the same entry is picked again. */
-export type SplitSelection = { readonly route: NavRoute; readonly serial: number };
+export type SplitSelection = {
+  readonly route: NavRoute;
+  readonly serial: number;
+  /** Pages the detail column starts with instead of just the route, e.g. carried over from the narrow layout. */
+  readonly stack?: readonly StackRoute[];
+};
 
 const columnStyles = createThemedStyles((colors) =>
   StyleSheet.create({
@@ -84,7 +90,7 @@ export function SplitShell({
   /** The sidebar entry shown as selected: the detail stack's top page when it is a menu entry, else the picked one. */
   readonly markedScreenId: string;
   readonly onSelect: (route: NavRoute) => void;
-  readonly renderDetail: (route: NavRoute) => ReactNode;
+  readonly renderDetail: (route: NavRoute, stack: readonly StackRoute[] | undefined) => ReactNode;
 }): ReactNode {
   const { Split } = useSystemControls();
   const sidebar = (
@@ -108,7 +114,9 @@ export function SplitShell({
       )}
     />
   );
-  const detail = <Fragment key={selection.serial}>{renderDetail(selection.route)}</Fragment>;
+  const detail = (
+    <Fragment key={selection.serial}>{renderDetail(selection.route, selection.stack)}</Fragment>
+  );
   return Split === undefined ? (
     <DrawnColumns sidebar={sidebar} detail={detail} />
   ) : (

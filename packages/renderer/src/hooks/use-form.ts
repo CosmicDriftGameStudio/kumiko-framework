@@ -1,5 +1,7 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
+import { useRouteMemory } from "../context/route-memory-context.tsx";
 import type {
   FormController,
   FormControllerOptions,
@@ -26,7 +28,14 @@ import { createFormController } from "../headless/index.ts";
 export type UseFormOptions<TValues extends FormValues, TCtx = unknown> = FormControllerOptions<
   TValues,
   TCtx
->;
+> & {
+  /** Names the form among its page's forms; unsaved edits then survive the page being rebuilt. Defaults to `submit.type`. */
+  readonly memoryKey?: string;
+};
+
+function isValuesPatch<TValues extends FormValues>(value: unknown): value is Partial<TValues> {
+  return isPlainObject(value);
+}
 
 export type UseFormResult<TValues extends FormValues> = {
   readonly controller: FormController<TValues>;
@@ -40,6 +49,9 @@ export function useForm<TValues extends FormValues, TCtx = unknown>(
   // dispatcher) never needs the ambient one, and mounting without a
   // DispatcherProvider must not crash just because useForm was called.
   const contextDispatcher = useOptionalDispatcher();
+  const memory = useRouteMemory();
+  const memorySlot = `form:${options.memoryKey ?? options.submit?.type ?? ""}`;
+  const remembers = (options.memoryKey ?? options.submit?.type) !== undefined;
 
   // The controller is created once per mount. `options` mutates across
   // renders in normal React usage (closures get new references), but
@@ -63,7 +75,11 @@ export function useForm<TValues extends FormValues, TCtx = unknown>(
       ...(options as FullOptions),
       ...(submitConfig !== undefined && { submit: submitConfig }),
     };
-    return createFormController<TValues, TCtx>(controllerOptions);
+    const created = createFormController<TValues, TCtx>(controllerOptions);
+    // Unsaved edits of an earlier mount of this page go onto the fresh baseline, so the form stays dirty.
+    const remembered = remembers ? memory?.read(memorySlot) : undefined;
+    if (isValuesPatch<TValues>(remembered)) created.setValues(remembered);
+    return created;
   }, []);
 
   const snapshot = useSyncExternalStore(
@@ -73,6 +89,13 @@ export function useForm<TValues extends FormValues, TCtx = unknown>(
     // snapshot is deterministic from options.initial, safe for server.
     () => controller.getSnapshot(),
   );
+
+  const { isDirty, changes } = snapshot;
+  useEffect(() => {
+    if (memory === undefined || !remembers) return;
+    if (isDirty) memory.write(memorySlot, changes);
+    else memory.clear(memorySlot);
+  }, [memory, remembers, memorySlot, isDirty, changes]);
 
   return { controller, snapshot };
 }

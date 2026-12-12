@@ -173,6 +173,7 @@ export function WriteFormSection({
   const schema = useMemo(() => buildWriteFormSchema(section.fields), [section.fields]);
   const { controller, snapshot } = useForm({
     initial,
+    memoryKey: `write-form:${section.handler ?? "footer"}:${section.title ?? ""}`,
     ...(section.handler !== undefined && {
       submit: { type: section.handler, payloadMode: "values" as const },
     }),

@@ -90,6 +90,7 @@ export function useRenderEditForm<TValues extends FormValues, TCtx>(
 
   const { controller, snapshot } = useForm<TValues, TCtx>({
     initial,
+    memoryKey: `render-edit:${screen.id}`,
     fields,
     ...(schema !== undefined && { schema }),
     ...(ctx !== undefined && { ctx }),
