@@ -11,10 +11,13 @@ const LOGIN_METHOD_HANDLERS: Readonly<Record<LoginMethod, string>> = {
 // Anonymous-readable so the (unauthenticated) login screen can show the
 // forgot-password and unlock links only when the matching mail flows are
 // actually mounted, without every app having to pass hrefs by hand.
+// tenantlessAnonymous: it reads only ctx.registry, so a login page on a host
+// that resolves no tenant (apex) can still ask.
 export const loginOptionsQuery = defineQueryHandler({
   name: "login-options",
   schema: z.object({}),
   access: { roles: ["anonymous"], anySignedIn: true },
+  tenantlessAnonymous: true,
   rateLimit: { per: "ip+handler", limit: 30, windowSeconds: 60 },
   description:
     "Reports which optional login-page flows (password reset, account unlock), which login methods (password, code) and whether passkey sign-in are available, readable without signing in, so the login screen links only to flows that exist.",

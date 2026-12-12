@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { WriteHandlerDefinition } from "@cosmicdrift/kumiko-types/define-handler";
+import type {
+  QueryHandlerDefinition,
+  WriteHandlerDefinition,
+} from "@cosmicdrift/kumiko-types/define-handler";
 import * as z from "zod";
 import { defineFeature } from "../../define-feature.ts";
 
@@ -66,5 +69,45 @@ describe("validateHandlerAccess — tenantlessAnonymous", () => {
   test("a disabled rateLimit does not count", () => {
     const feature = featureWith({ rateLimit: { disabled: true, reason: "no limit please" } });
     expect(() => validateHandlerAccess(feature)).toThrow(/without a rateLimit/);
+  });
+});
+
+describe("validateHandlerAccess — tenantlessAnonymous on a query handler", () => {
+  function queryFeatureWith(
+    overrides: Partial<Pick<QueryHandlerDefinition, "access" | "rateLimit">>,
+  ) {
+    return defineFeature("tenantless", (r) => {
+      r.queryHandler({
+        name: "options",
+        schema: z.object({}),
+        access: { roles: ["anonymous"], anySignedIn: true },
+        rateLimit: { per: "ip+handler", limit: 30, windowSeconds: 60 },
+        tenantlessAnonymous: true,
+        handler: async () => ({}),
+        ...overrides,
+      });
+    });
+  }
+
+  test("anonymous access with anySignedIn and an ip rateLimit boots", () => {
+    expect(() => validateHandlerAccess(queryFeatureWith({}))).not.toThrow();
+  });
+
+  test("a missing rateLimit is rejected", () => {
+    const feature = defineFeature("tenantless", (r) => {
+      r.queryHandler({
+        name: "options",
+        schema: z.object({}),
+        access: { roles: ["anonymous"] },
+        tenantlessAnonymous: true,
+        handler: async () => ({}),
+      });
+    });
+    expect(() => validateHandlerAccess(feature)).toThrow(/tenantless:query:options/);
+  });
+
+  test("a query that is not anonymous-only is rejected", () => {
+    const feature = queryFeatureWith({ access: { roles: ["anonymous", "Admin"] } });
+    expect(() => validateHandlerAccess(feature)).toThrow(/not exactly/);
   });
 });

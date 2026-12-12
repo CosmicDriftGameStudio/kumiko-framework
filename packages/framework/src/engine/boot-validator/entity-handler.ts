@@ -171,7 +171,7 @@ export function validateHandlerAccess(feature: FeatureDefinition): void {
     }
   }
   for (const [name, handler] of Object.entries(feature.writeHandlers)) {
-    validateTenantlessAnonymous(feature.name, name, handler);
+    validateTenantlessAnonymous(feature.name, "write", name, handler);
     validateDispatchOnly(feature.name, "write", name, handler);
     validateAdditionalRateLimits(feature.name, "write", name, handler);
     validateRateLimitCost(feature.name, name, handler);
@@ -180,6 +180,7 @@ export function validateHandlerAccess(feature: FeatureDefinition): void {
     validateAgentProposalEffect(feature.name, "write", name, handler.agent);
   }
   for (const [name, handler] of Object.entries(feature.queryHandlers)) {
+    validateTenantlessAnonymous(feature.name, "query", name, handler);
     validateDispatchOnly(feature.name, "query", name, handler);
     validateAdditionalRateLimits(feature.name, "query", name, handler);
     validateAgentProposalEffect(feature.name, "query", name, handler.agent);
@@ -279,12 +280,13 @@ const IP_SCOPED_RATE_LIMIT_PER: readonly RateLimitPer[] = ["ip", "ip+handler"];
 
 export function validateTenantlessAnonymous(
   featureName: string,
+  kind: "write" | "query",
   handlerName: string,
-  handler: FeatureDefinition["writeHandlers"][string],
+  handler: FeatureDefinition["writeHandlers"][string] | FeatureDefinition["queryHandlers"][string],
 ): void {
   // skip: handler does not opt into tenantless anonymous calls
   if (!handler.tenantlessAnonymous) return;
-  const where = `write handler "${featureName}:write:${handlerName}" declares tenantlessAnonymous`;
+  const where = `${kind} handler "${featureName}:${kind}:${handlerName}" declares tenantlessAnonymous`;
   const { access } = handler;
   const isAnonymousOnly =
     "roles" in access && access.roles.length === 1 && access.roles[0] === "anonymous";

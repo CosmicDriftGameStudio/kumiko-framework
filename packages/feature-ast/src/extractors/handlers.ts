@@ -123,6 +123,7 @@ const QUERY_HANDLER_KEY_KINDS: Record<keyof QueryHandlerDef, KeyClassification> 
   escapeHatch: "modeled",
   systemScope: "opaque",
   dispatchOnly: "opaque",
+  tenantlessAnonymous: "opaque",
 };
 
 const STREAM_HANDLER_KEY_KINDS: Record<keyof StreamHandlerDef, KeyClassification> = {
