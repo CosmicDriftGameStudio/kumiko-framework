@@ -32,6 +32,7 @@ import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
+import { isPortraitWindow } from "./sidebar-width.ts";
 import { mixHex } from "./surface-container.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { useNativeTheme } from "./theme.tsx";
@@ -311,7 +312,8 @@ function signInLayoutOf(args: {
 }): SignInLayout {
   const { hasAside, wide, width, height } = args;
   const twoPane = hasAside && width >= TWO_PANE_MIN_WIDTH;
-  const stackedAside = hasAside && !twoPane && width >= STACKED_ASIDE_MIN_WIDTH && height > width;
+  const stackedAside =
+    hasAside && !twoPane && width >= STACKED_ASIDE_MIN_WIDTH && isPortraitWindow({ width, height });
   // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
   const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
   const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
