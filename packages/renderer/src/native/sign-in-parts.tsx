@@ -21,6 +21,7 @@ import {
   Text,
   TextInput,
   type TextInputProps,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -39,6 +40,11 @@ export const ROW_INSET = 16;
 const SUBMIT_HEIGHT = 50;
 // Keeps the auth pages from stretching into a phone layout on tablets.
 const AUTH_PAGE_MAX_WIDTH = 560;
+// Window width (not the shorter side), so Split View and Slide Over pick the layout they really have.
+export const WIDE_WINDOW_MIN_WIDTH = 700;
+export const TWO_PANE_MIN_WIDTH = 1000;
+const ASIDE_MAX_WIDTH = 440;
+const TWO_PANE_GAP = 48;
 
 export const signInStyles = StyleSheet.create({
   pageBackdrop: { flex: 1, alignItems: "center" },
@@ -97,6 +103,18 @@ const brandedStyles = StyleSheet.create({
     paddingHorizontal: 20,
     gap: 20,
   },
+  twoPaneContent: { width: "100%", alignItems: "center" },
+  contentCentered: { flexGrow: 1, justifyContent: "center" },
+  twoPane: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: TWO_PANE_GAP,
+    width: "100%",
+    paddingHorizontal: 20,
+  },
+  asidePane: { flex: 1, maxWidth: ASIDE_MAX_WIDTH, justifyContent: "center" },
+  mainPane: { flex: 1, maxWidth: AUTH_PAGE_MAX_WIDTH, gap: 20 },
   backRow: { alignSelf: "flex-start" },
   backIos: {
     width: 40,
@@ -143,7 +161,11 @@ const brandedStyles = StyleSheet.create({
   footer: { alignItems: "center" },
 });
 
-type SignInLook = { readonly brand: ReactNode; readonly backdrop?: ReactNode };
+type SignInLook = {
+  readonly brand: ReactNode;
+  readonly backdrop?: ReactNode;
+  readonly aside?: ReactNode;
+};
 
 // Present = the branded card look; `brand` is the logo above the card, null for pages that sit under a header.
 const SignInBrandContext = createContext<SignInLook | undefined>(undefined);
@@ -153,16 +175,19 @@ const HEADERLESS_LOOK: SignInLook = { brand: null };
 export function SignInBrandProvider({
   brand,
   backdrop,
+  aside,
   children,
 }: {
   readonly brand: ReactNode;
   /** Fills the page behind the card; shown only together with a brand. */
   readonly backdrop?: ReactNode;
+  /** Beside the card on windows wide enough for two columns; shown only together with a brand. */
+  readonly aside?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   const look = useMemo(
-    () => (brand === undefined || brand === null ? undefined : { brand, backdrop }),
-    [brand, backdrop],
+    () => (brand === undefined || brand === null ? undefined : { brand, backdrop, aside }),
+    [brand, backdrop, aside],
   );
   return <SignInBrandContext value={look}>{children}</SignInBrandContext>;
 }
@@ -284,24 +309,47 @@ function BrandedSignInFrame({
 }): ReactNode {
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_WINDOW_MIN_WIDTH;
+  const hasAside = look.aside !== undefined && look.aside !== null;
+  const twoPane = hasAside && width >= TWO_PANE_MIN_WIDTH;
+  const backArrow = back === undefined ? null : <BackArrow back={back} />;
+  const column = (
+    <>
+      {twoPane ? null : backArrow}
+      {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
+      <BrandedCard title={title} notice={notice} error={error}>
+        {children}
+      </BrandedCard>
+      {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
+    </>
+  );
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
       {look.backdrop}
       <ScrollView
         style={brandedStyles.scroll}
         contentContainerStyle={[
-          brandedStyles.content,
+          twoPane ? brandedStyles.twoPaneContent : brandedStyles.content,
+          wide && brandedStyles.contentCentered,
           { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        {back === undefined ? null : <BackArrow back={back} />}
-        {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
-        <BrandedCard title={title} notice={notice} error={error}>
-          {children}
-        </BrandedCard>
-        {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
+        {twoPane ? (
+          <>
+            {backArrow}
+            <View style={brandedStyles.twoPane}>
+              <View testID="sign-in-aside" style={brandedStyles.asidePane}>
+                {look.aside}
+              </View>
+              <View style={brandedStyles.mainPane}>{column}</View>
+            </View>
+          </>
+        ) : (
+          column
+        )}
       </ScrollView>
     </View>
   );
