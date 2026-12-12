@@ -47,7 +47,7 @@ export function useCapUsage(
   const usage = useQuery<CapsUsageData>(CAPS_USAGE_QUERY, {}, { enabled });
   const subscribe = useLiveEvents();
   const entitiesKey = [...new Set(entities.flatMap((entity) => [entity, toKebab(entity)]))]
-    .sort()
+    .sort((left, right) => left.localeCompare(right))
     .join("\n");
   const hub = useQueryHub();
   useEffect(() => {
