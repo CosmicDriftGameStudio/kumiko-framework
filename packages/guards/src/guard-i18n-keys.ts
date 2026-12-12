@@ -9,11 +9,13 @@
  *   bun guards/guard-i18n-keys.ts
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { Glob } from "bun";
 import {
-  type Node,
+  type ExportDeclaration,
+  type Identifier,
+  Node,
   type ObjectLiteralExpression,
   Project,
   type SourceFile,
@@ -217,12 +219,21 @@ function collectBundleDefinedKeys(sf: SourceFile): DefinedKey[] {
   return defined;
 }
 
+type VariableDeclarationResolver = (identifier: Identifier) => Node | undefined;
+
+// getDefinitionNodes() follows "go to definition" through an import alias to the real
+// declaration (possibly in another file) instead of stopping at the ImportSpecifier;
+// plain getSymbol().getDeclarations() only resolved a same-file const.
+const resolveByLanguageService: VariableDeclarationResolver = (identifier) =>
+  identifier.getDefinitionNodes().find((n) => n.isKind(SyntaxKind.VariableDeclaration));
+
 // Collects the entries of one `keys:` initializer of an inline `.translations({...})` call.
 function collectInlineKeysInitializer(
   defined: DefinedKey[],
   initializer: Node | undefined,
   featureName: string,
   file: string,
+  resolveDeclaration: VariableDeclarationResolver,
 ): void {
   if (initializer?.isKind(SyntaxKind.ObjectLiteralExpression)) {
     for (const entry of extractKeysFromTranslationsObject(initializer)) {
@@ -232,13 +243,7 @@ function collectInlineKeysInitializer(
       }
     }
   } else if (initializer?.isKind(SyntaxKind.Identifier)) {
-    // getDefinitionNodes() follows "go to definition" through an
-    // import alias to the real declaration (possibly in another
-    // file) instead of stopping at the ImportSpecifier — plain
-    // getSymbol().getDeclarations() only resolved a same-file const.
-    const decl = initializer
-      .getDefinitionNodes()
-      .find((n) => n.isKind(SyntaxKind.VariableDeclaration));
+    const decl = resolveDeclaration(initializer);
     if (decl?.isKind(SyntaxKind.VariableDeclaration)) {
       const bundleInit = decl.getInitializer();
       if (bundleInit?.isKind(SyntaxKind.ObjectLiteralExpression)) {
@@ -250,7 +255,10 @@ function collectInlineKeysInitializer(
   }
 }
 
-function collectInlineTranslationsDefinedKeys(sf: SourceFile): DefinedKey[] {
+function collectInlineTranslationsDefinedKeys(
+  sf: SourceFile,
+  resolveDeclaration: VariableDeclarationResolver = resolveByLanguageService,
+): DefinedKey[] {
   const defined: DefinedKey[] = [];
   for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
     const expr = call.getExpression();
@@ -265,7 +273,13 @@ function collectInlineTranslationsDefinedKeys(sf: SourceFile): DefinedKey[] {
     for (const prop of first.getProperties()) {
       if (!prop.isKind(SyntaxKind.PropertyAssignment)) continue;
       if (prop.getNameNode().getText() !== "keys") continue;
-      collectInlineKeysInitializer(defined, prop.getInitializer(), featureName, relFile(sf));
+      collectInlineKeysInitializer(
+        defined,
+        prop.getInitializer(),
+        featureName,
+        relFile(sf),
+        resolveDeclaration,
+      );
     }
   }
   return defined;
@@ -314,21 +328,145 @@ function findInstalledScopeDirs(root: string): string[] {
   }
 }
 
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js"];
+
+function moduleFileCandidates(fromFile: string, specifier: string): string[] {
+  const base = path.resolve(path.dirname(fromFile), specifier);
+  // Compiled output imports "./x.js" while a workspace link may only carry "./x.ts".
+  const stem = base.replace(/\.(js|ts|tsx)$/, "");
+  return [
+    base,
+    ...SOURCE_EXTENSIONS.map((ext) => stem + ext),
+    ...SOURCE_EXTENSIONS.map((ext) => path.join(base, `index${ext}`)),
+  ];
+}
+
+const MAX_REEXPORT_DEPTH = 4;
+
+/** Resolves `keys: <identifier>` without a TypeScript program: only the files an identifier
+ *  actually points to are parsed, each on its own. Follows relative imports (named and default),
+ *  local and re-exports (`export { a as b }`, `export * from`, `export default x`) to a depth of
+ *  MAX_REEXPORT_DEPTH. Package-name imports and namespace imports are not followed. */
+function createSyntacticResolver(project: Project): VariableDeclarationResolver {
+  const loadModule = (fromFile: string, specifier: string): SourceFile | undefined => {
+    if (!specifier.startsWith(".")) return undefined;
+    for (const candidate of moduleFileCandidates(fromFile, specifier)) {
+      const known = project.getSourceFile(candidate);
+      if (known) return known;
+      if (!existsSync(candidate) || !SOURCE_EXTENSIONS.some((ext) => candidate.endsWith(ext))) {
+        continue;
+      }
+      return project.createSourceFile(candidate, readFileSync(candidate, "utf8"));
+    }
+    return undefined;
+  };
+
+  const findDefaultExport = (sf: SourceFile, depth: number): Node | undefined => {
+    const expression = sf.getExportAssignment((a) => !a.isExportEquals())?.getExpression();
+    return expression?.isKind(SyntaxKind.Identifier)
+      ? resolveName(sf, expression.getText(), depth + 1, undefined)
+      : undefined;
+  };
+
+  const findInExportDeclaration = (
+    sf: SourceFile,
+    exportDecl: ExportDeclaration,
+    exportedName: string,
+    depth: number,
+  ): Node | undefined => {
+    const specifier = exportDecl.getModuleSpecifierValue();
+    const target = specifier ? loadModule(sf.getFilePath(), specifier) : sf;
+    if (!target) return undefined;
+    if (exportDecl.isNamespaceExport()) {
+      return specifier ? findExported(target, exportedName, depth + 1) : undefined;
+    }
+    for (const named of exportDecl.getNamedExports()) {
+      const exposedAs = named.getAliasNode()?.getText() ?? named.getName();
+      if (exposedAs !== exportedName) continue;
+      const found = specifier
+        ? findExported(target, named.getName(), depth + 1)
+        : resolveName(sf, named.getName(), depth + 1, undefined);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  const findExported = (sf: SourceFile, exportedName: string, depth: number): Node | undefined => {
+    if (depth > MAX_REEXPORT_DEPTH) return undefined;
+    if (exportedName === "default") {
+      const found = findDefaultExport(sf, depth);
+      if (found) return found;
+    }
+    const local = sf.getVariableDeclaration(exportedName);
+    if (local?.isExported()) return local;
+    for (const exportDecl of sf.getExportDeclarations()) {
+      const found = findInExportDeclaration(sf, exportDecl, exportedName, depth);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  // `from` is the use site: its enclosing blocks are searched before the file level and imports.
+  const resolveName = (
+    sf: SourceFile,
+    name: string,
+    depth: number,
+    from: Node | undefined,
+  ): Node | undefined => {
+    if (depth > MAX_REEXPORT_DEPTH) return undefined;
+    for (let scope = from?.getParent(); scope; scope = scope.getParent()) {
+      if (!Node.isStatemented(scope)) continue;
+      const declared = scope.getVariableDeclaration(name);
+      if (declared) return declared;
+    }
+    const local = sf.getVariableDeclaration(name);
+    if (local) return local;
+    for (const importDecl of sf.getImportDeclarations()) {
+      const importedAs =
+        importDecl.getDefaultImport()?.getText() === name
+          ? "default"
+          : importDecl
+              .getNamedImports()
+              .find((named) => (named.getAliasNode()?.getText() ?? named.getName()) === name)
+              ?.getName();
+      if (!importedAs) continue;
+      const target = loadModule(sf.getFilePath(), importDecl.getModuleSpecifierValue());
+      return target ? findExported(target, importedAs, depth + 1) : undefined;
+    }
+    return undefined;
+  };
+
+  return (identifier) =>
+    resolveName(identifier.getSourceFile(), identifier.getText(), 0, identifier);
+}
+
+// Cheap pre-filter: only these files can define keys; everything else is never parsed.
+function mayDefineKeys(filePath: string, text: string): boolean {
+  return isI18nBundleFile(filePath) || text.includes(".translations");
+}
+
 /** Keys the installed framework packages define, so an app may use them without redefining. */
 export function collectInstalledFrameworkKeys(root: string = ROOT): Set<string> {
   if (isFrameworkMonorepo(root)) return new Set();
-  // allowJs: definition lookup through imports must follow into the compiled .js files.
+  // Files are parsed one by one into an in-memory project and never type-checked: loading the
+  // thousands of installed files as one program needs gigabytes.
   const project = new Project({
+    useInMemoryFileSystem: true,
     skipAddingFilesFromTsConfig: true,
     compilerOptions: { allowJs: true },
   });
-  for (const scopeDir of findInstalledScopeDirs(root)) {
-    for (const file of findInstalledFrameworkSources(scopeDir)) project.addSourceFileAtPath(file);
-  }
+  const resolveDeclaration = createSyntacticResolver(project);
   const keys = new Set<string>();
-  for (const sf of project.getSourceFiles()) {
-    for (const entry of collectInlineTranslationsDefinedKeys(sf)) keys.add(entry.fullKey);
-    for (const entry of collectBundleDefinedKeys(sf)) keys.add(entry.fullKey);
+  for (const scopeDir of findInstalledScopeDirs(root)) {
+    for (const file of findInstalledFrameworkSources(scopeDir)) {
+      const text = readFileSync(file, "utf8");
+      if (!mayDefineKeys(file, text)) continue;
+      const sf = project.getSourceFile(file) ?? project.createSourceFile(file, text);
+      for (const entry of collectInlineTranslationsDefinedKeys(sf, resolveDeclaration)) {
+        keys.add(entry.fullKey);
+      }
+      for (const entry of collectBundleDefinedKeys(sf)) keys.add(entry.fullKey);
+    }
   }
   return keys;
 }

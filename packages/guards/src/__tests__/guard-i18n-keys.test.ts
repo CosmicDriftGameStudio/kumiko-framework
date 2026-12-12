@@ -156,4 +156,92 @@ describe("guard-i18n-keys — keys of installed framework packages", () => {
       rmSync(parent, { recursive: true, force: true });
     }
   });
+
+  test("resolves `keys` imported from a sibling file and skips files that cannot define keys", () => {
+    const root = mkdtempSync(join(tmpdir(), "i18n-imported-"));
+    try {
+      const dist = join(root, "node_modules/@cosmicdrift/kumiko-x/dist/billing");
+      mkdirSync(join(dist, "keys"), { recursive: true });
+      writeFileSync(
+        join(dist, "feature.js"),
+        `import { BILLING_KEYS as KEYS } from "./keys/index.js";
+export const billingFeature = defineFeature("billing", (r) => {
+    r.translations({ keys: KEYS });
+});`,
+      );
+      writeFileSync(join(dist, "keys/index.js"), `export { BILLING_KEYS } from "./catalog.js";`);
+      writeFileSync(
+        join(dist, "keys/catalog.js"),
+        `export const BILLING_KEYS = { "billing.invoice.title": { en: "Invoice" } };`,
+      );
+      writeFileSync(
+        join(dist, "i18n.js"),
+        `export const bundle = { "billing:billing.bundle.title": { en: "Bundle" } };`,
+      );
+      writeFileSync(
+        join(dist, "unrelated.js"),
+        `export const BILLING_OTHER = { "billing.other": {} };`,
+      );
+      const keys = collectInstalledFrameworkKeys(root);
+      expect([...keys].sort()).toEqual([
+        "billing:billing.bundle.title",
+        "billing:billing.invoice.title",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  describe("syntactic resolution of `keys` identifiers", () => {
+    const keysOf = (files: Record<string, string>): string[] => {
+      const root = mkdtempSync(join(tmpdir(), "i18n-resolve-"));
+      try {
+        const dist = join(root, "node_modules/@cosmicdrift/kumiko-x/dist/f");
+        mkdirSync(dist, { recursive: true });
+        for (const [name, code] of Object.entries(files)) writeFileSync(join(dist, name), code);
+        return [...collectInstalledFrameworkKeys(root)].sort();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const feature = (importLine: string, name: string) =>
+      `${importLine}
+export const f = defineFeature("f", (r) => { r.translations({ keys: ${name} }); });`;
+    const def = `{ "f.k": { en: "x" } }`;
+
+    test("constant declared inside the feature callback", () => {
+      const keys = keysOf({
+        "feature.js": `export const f = defineFeature("f", (r) => {
+  const LOCAL = ${def};
+  r.translations({ keys: LOCAL });
+});`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("export with an alias and no module path", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./c.js";`, "K"),
+        "c.js": `const J = ${def};\nexport { J as K };`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("imported name that is exported again", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./c.js";`, "K"),
+        "c.js": `import { K } from "./d.js";\nexport { K };`,
+        "d.js": `export const K = ${def};`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("default export imported as default", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import K from "./k.js";`, "K"),
+        "k.js": `const K = ${def};\nexport default K;`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+  });
 });
