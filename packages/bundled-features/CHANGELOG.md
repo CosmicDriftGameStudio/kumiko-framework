@@ -1,5 +1,1212 @@
 # @cosmicdrift/kumiko-bundled-features
 
+## 0.428.0
+
+### Minor Changes
+
+- 2679df6: auth-mfa can offer a code sent by e-mail as a second factor next to the authenticator app, with its own setup, sign-in step, resend and disable flow.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: E-mail code as second factor
+  detail: createAuthMfaFeature accepts factors (default ["totp"], or ["totp", "email"]). The e-mail factor is a presence-only user-mfa-email row; setup, sign-in and disable run on 6-digit codes mailed to the account address, with the same attempt lockout and credential revocation as TOTP. A user has at most one active factor and requiredPolicy is met by either. Needs the delivery feature and a table for the new entity. The status query also reports the active method. New anonymous queries challenge-info and mfa-options let MfaVerifyScreen and MfaSetupPreauthScreen follow the server config without props; createAccountSecurityFeature takes the mounted auth-mfa feature as authMfa to derive its panels (mfaFactorsFromFeature).
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: breaking
+  title: auth-mfa needs the read_user_mfa_email table in every app
+  detail: createAuthMfaFeature registers the user-mfa-email entity for every factor set, and the status query, the challenge check and the enable guards read read_user_mfa_email, so MFA status and login fail until the table exists. auth-passkey, new in the same release, adds read_user_passkey for apps that mount it.
+  migration: Run `bunx kumiko-schema generate` in the app, review the generated migration (it creates read_user_mfa_email, plus read_user_passkey if auth-passkey is mounted) and apply it before deploying; `bunx kumiko-schema validate` reports the drift until then.
+  affects: createAuthMfaFeature
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: A code login that claims an unconfirmed account removes its second factors
+  detail: When a mailed code proves the mailbox of an account whose address was never confirmed, auth-mfa and auth-passkey delete the TOTP, e-mail-code and passkey rows of that user through the credentialRevoker extension (reason "email-ownership-claimed"). Normal password and MFA changes leave those rows alone.
+  -->
+- cb84d80: A subscription can carry several positions (plan plus seats or add-ons). The projection and `SubscriptionView` expose `items`, the Stripe webhook and sync job write every item, `setSubscriptionQuantities` sets target quantities with proration, checkout accepts `lineItems` and `automaticTax`, and a plan switch swaps only the plan position (a Stripe subscription with several positions is rejected with `planSwitchWithQuantities` instead, since the portal flow cannot swap one of several). `setSubscriptionQuantities` takes an optional `tenantId` for a system-scoped handler, and `billing.stripe.quantityPriceIds` passes through the boot option. Breaking for consumers only through the new `items` column on `read_subscriptions`: generate and apply a drizzle migration (`items jsonb` with an empty-array default); old rows read as no positions until the next webhook or sync.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: breaking
+  title: Subscriptions carry several positions with settable quantities
+  detail: read_subscriptions gains an items column (run the consumer drizzle migration). subscription-stripe takes quantityPriceIds, setSubscriptionQuantities(ctx, { quantities }) adds, changes or removes positions with create_prorations, create-checkout-session accepts lineItems and automaticTax, and switch-plan swaps only the plan position; Mollie and Paddle stay single-position.
+  migration: Generate and apply a drizzle migration in the consumer app (items jsonb with an empty-array default); old rows read as no positions until the next webhook or sync.
+  affects: read_subscriptions, SubscriptionView, subscription-stripe
+  -->
+- f1d2e7b: PII lifecycle gaps closed: tenant destroy also erases self and record subject keys, forget-subject nulls blind indexes after the key erase, download-token IPs are owner-keyed, my-audit-log only shows payloads of active tenants, and boot rejects PII shapes that cannot be erased or migrated safely.
+  
+  <!-- kumiko-changes
+  feature: tenant-lifecycle
+  type: fix
+  title: Tenant destruction erases the self and record subject keys of the tenant's rows
+  detail: The subject-key stage now also collects user:<id> keys of self-keyed rows and record:<entity>:<id> keys of the tenant's entities from kumiko_events, besides the tenant key and the members' keys that no other live tenant still holds.
+  -->
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: fix
+  title: forget-subject nulls blind indexes after the key erase
+  detail: The subject-key-eraser consumer nulls the blind index columns of the forgotten subject right after eraseKey, so no lookup hash outlives the key.
+  -->
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: breaking
+  title: Export download tokens record their owner, and my-audit-log hides payloads of former tenants
+  detail: read_export_download_tokens gets a nullable ownerUserId column; lastUsedFromIp and lastUsedUserAgent are personal fields keyed by it and no longer findable. my-audit-log returns the full payload only for tenants where the user is an active member; for former tenants it keeps type and time and returns null for payload, aggregateId and version.
+  migration: Add the nullable ownerUserId column to read_export_download_tokens in the app migration. Old download events keep their plaintext IP until the app's PII backfill runs. Callers of my-audit-log handle null payload, aggregateId and version.
+  affects: read_export_download_tokens, my-audit-log
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Boot rejects personal embedded fields, unreasoned embedded text sub-fields, mistyped keepFor and renames of PII event fields
+  detail: personal on an embedded field is a boot error. A text sub-field of an embedded field needs allowPlaintext with a reason. A retention keepFor that does not parse is a boot error instead of a warning. A declarative event migration that renames a field listed in piiFields is a boot error, because the AAD of the ciphertext contains the field name. The PII name hints also cover ip, ipaddress and useragent.
+  migration: Remove personal from embedded fields and set allowPlaintext: "<reason>" on their text sub-fields (or move the data to a personal entity field). Fix keepFor typos. Add a new field and a copy migration instead of renaming a PII field.
+  affects: embedded, allowPlaintext, keepFor, piiFields, eventMigrations
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: Embedded sub-fields accept allowPlaintext
+  detail: EmbeddedSubFieldBase.allowPlaintext holds the reason a text sub-field stays unencrypted.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: guard-raw-sql sees tagged-template writes and scans seeds, guard-direct-entity-writes scans seeds
+  detail: A write verb inside a tagged template on a raw runner (raw`UPDATE ...`) counts as raw SQL, also with the verb on the next line; reads and untagged template strings do not. seeds/ is scanned by both guards even when the manifest does not list it as a source root.
+  -->
+- 2ca6d03: ctx.events.archive and ctx.events.restore need the streamArchive grant, archive states its concurrency expectation, and an event payload schema changed without a version bump fails validate and generate.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: ctx.events.archive needs expectedVersion or blindArchiveReason
+  detail: Like append, archive now takes exactly one of expectedVersion (checked against the committed stream version, otherwise a version_conflict 409) or blindArchiveReason (a concrete reason; empty or placeholder reasons are rejected). Archiving takes no per-stream lock, so an append committing after the check can still land in an archived stream.
+  migration: Pass `expectedVersion: <version you loaded>` to ctx.events.archive, or `blindArchiveReason: "<why the current state does not matter>"` for a final archive.
+  affects: ctx.events.archive, ArchiveConcurrency, blindArchiveReason, expectedVersion
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: ctx.events.archive and ctx.events.restore need the streamArchive escape-hatch grant
+  detail: A handler calling them without escapeHatch grants ["streamArchive"] fails with access_denied. Each use is reported to the escape-hatch audit log as stream-archive or stream-restore (handler, actor, tenant, reason, aggregate); nothing is written into the archived stream itself.
+  migration: Add `escapeHatch: { reason: "<why this handler archives>", grants: ["streamArchive"] }` to every write handler, hook or job that calls ctx.events.archive or ctx.events.restore. Run `bun run gen:agent-docs` if you vendor the agent docs.
+  affects: ctx.events.restore, streamArchive, stream-archive, stream-restore, EscapeHatchKind
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Event schema fingerprints in .snapshot.json catch a payload change without a version bump in validate and generate
+  detail: kumiko-schema generate records a fingerprint per event schema and version in .snapshot.json. When the payload schema differs at the same version, generate aborts and kumiko-schema validate fails, naming two ways out: raise the version and register an upcaster when the shape changed, or run `kumiko schema generate <name> --accept-event-schemas` when the stored events still fit (e.g. after a framework or Zod update). The flag re-records the fingerprints in .snapshot.json, logs each accepted event and writes no migration file when no table changed. The check runs in development and CI only; the boot drift gate (assertKumikoSchemaCurrent) ignores fingerprints, so a framework or Zod update never blocks a production start. Snapshots without fingerprints pass; the next generate records them. Label-only edits (description, title) do not count; additive optional fields still need the bump.
+  migration: Run `bunx kumiko-schema generate` once after upgrading and commit the updated .snapshot.json.
+  -->
+- 2ca6d03: The database now refuses UPDATE, DELETE and TRUNCATE on the event-store tables outside the framework's own maintenance primitives.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Event-store tables are append-only in the database
+  detail: A trigger on kumiko_events (UPDATE, DELETE, TRUNCATE), kumiko_snapshots (DELETE, TRUNCATE) and kumiko_archived_streams (DELETE, TRUNCATE) rejects those statements unless the transaction sets kumiko.es_maintenance. INSERT is never blocked; snapshots and archived streams stay updatable because they are upserted. Retention, forget, scrub, stream transfer, PII backfill, aggregate-type removal, restoreStream and the test reset set the exception themselves. It is a second lock against accidental or injected raw SQL, not a security boundary: the app role owns the tables and can drop the trigger. The trigger is installed by `kumiko schema apply` (createEventsTable); until then nothing is blocked.
+  migration: Run `kumiko schema apply` to install the trigger. A maintenance script or a test that writes these tables with raw SQL (including `TRUNCATE kumiko_events` in a test reset) must wrap the statement in `withEsMaintenance(db, (tx) => ...)` from `@cosmicdrift/kumiko-framework/db`; tests should prefer `resetTestTables(db, [..., eventsTable])`. Only the guard-checked helper may set kumiko.es_maintenance. Before going back to an older framework version, drop the six triggers (DROP TRIGGER IF EXISTS kumiko_events_guard_rows, kumiko_events_guard_truncate, kumiko_snapshots_guard_rows, kumiko_snapshots_guard_truncate, kumiko_archived_streams_guard_rows, kumiko_archived_streams_guard_truncate, each ON its table), otherwise retention, forget, cleanup and PII re-encryption fail. During a rolling deploy, pods on the old code can abort such a maintenance run briefly; it works again after the rollout. A manual psql fix runs SET LOCAL kumiko.es_maintenance = on in the same transaction.
+  affects: withEsMaintenance, enableEsMaintenance, resetTestTables
+  -->
+- f1d2e7b: PII wave 2: download tokens take part in export and erasure, text sub-fields of embedded fields must state their plaintext stance, transferable entities reject tenant-keyed personal fields, and the guard runner can run a chosen subset.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights-defaults
+  type: improvement
+  title: Export download tokens are exported and erased with the user
+  detail: A default EXT_USER_DATA hook exports the token metadata of the user (times, use count, IP, user agent; never the token hash) and forgets the rows on erasure.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Text sub-fields of embedded fields need allowPlaintext with a reason
+  detail: Boot rejects a text sub-field of an embedded field without allowPlaintext (pii/embedded-sub-field-without-personal-stance). Plaintext jsonb is never erased by key, so personal values belong in personal text fields.
+  migration: Add allowPlaintext with a truthful reason to every text sub-field of embedded fields, for example allowPlaintext: "checklist wording, no personal data".
+  affects: embedded
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Transferable entities reject tenant-keyed personal fields
+  detail: Boot fails with transfer/tenant-bound-pii for a transferable entity with personal "tenant", whenAbsent "tenant" or tenantOwned, because the handover moves events unchanged and the ciphertext stays tied to the source tenant key.
+  migration: Use personal "self" or { of } for these fields, or drop transferable from the entity.
+  affects: transferable
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Event subjects ignore erased or encrypted owner values, and triggered jobs survive a forgotten subject
+  detail: resolveEventSubject treats the erased sentinel and ciphertext in an owner field as absent, like the entity path. triggeredEventOf parses with the relaxed stored schema when a personal field decrypted to the erased sentinel.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: kumiko-guards guards accepts --only=<name>[,<name>]
+  detail: Runs just the named guards; an unknown name fails with the list of valid names. restricted-event-store-appenders is now a protected security plugin name.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: pre-push refuses the push when the kumiko-guards binary cannot be resolved
+  detail: The worktree branch used to skip an unresolvable guard binary and report green.
+  migration: Run bun install so node_modules/.bin/kumiko-guards exists.
+  affects: kumiko-guards, pre-push
+  -->
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: improvement
+  title: Forgetting a subject also removes its snapshots and re-indexed search documents
+  detail: forget-subject deletes the snapshots of the streams that reached the subject. The key eraser purges search documents indexed again between forget and key erase; the multi-stream apply context gets an optional searchAdapter for it.
+  -->
+
+### Patch Changes
+
+- 7ee834c: Clearer wording on the account security screens: which block turns on which second factor, what a passkey does and what happens next, and a hint on the sign-in page. A reveal can now carry a neutral `hint` shown as an info banner instead of the warning, and reveal headings are section-sized.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: clearer texts for second factor, passkeys and the sign-in hint
+  detail: The authenticator app and e-mail code blocks say what they turn on, the passkey section says a passkey needs no extra code, the add form explains the name and what the device asks next, and the sign-in hint tells users without a passkey where to create one. A secretMint reveal accepts `hint` (info banner, replaces the warning) and its heading is section-sized. Two new keys, auth.passkey.add.nameHelp and auth.passkey.add.nextHint, in all bundled languages.
+  -->
+- 42c7194: An admin reset of a second factor now also removes the passkeys of a member who belongs to no other tenant, and five account-security handlers are no longer visible to the AI assistant.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: admin reset of the second factor removes the passkeys of a member of this tenant only
+  detail: A passkey on the lost device would let someone sign in with the device PIN alone, without password and second factor. The reset asks the passkey provider through the new `adminResetCleanup` extension (declared by `user`, implemented by auth-passkey with two system handlers). Only when the member belongs to no other tenant, the passkeys are removed and the member is signed out of every tenant; a member of other tenants keeps the passkeys and the sessions elsewhere, because a tenant admin must not act across tenants. The provider checks this itself, so no caller can skip it. A member with only a removable passkey can be reset too; one with only a kept passkey gets `mfa_not_enabled`. The handler now answers `{ reset: true, passkeys: "none" | "removed" | "kept" }`; the mail, the reset screen and the screen texts say which case applied. Without auth-passkey mounted nothing changes.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: five account-security handlers are hidden from the AI assistant
+  detail: auth-mfa disable, disable-email-confirm, enable-confirm and enable-email-confirm and auth-passkey delete now carry `agent: { expose: false, risk: "high" }`. Their start handlers and rename were already hidden; an assistant must neither weaken the sign-in of the person it acts for nor delete credentials. Apps that block them through `denyQns` can keep the entry. Sessions and personal access tokens are unchanged.
+  -->
+- a5bfa04: FILTER_OPS includes containsIgnoreCase.
+  
+  <!-- kumiko-changes
+  feature: agent-tools
+  type: fix
+  title: The list op containsIgnoreCase is documented and accepted by agent tools
+  detail: FILTER_OPS now includes containsIgnoreCase, so the generated API docs and the agent tool catalog name every op the list schema accepts.
+  -->
+- 15a4b66: Generated API docs explain the browser login with session cookie and CSRF token.
+  
+  <!-- kumiko-changes
+  feature: agent-tools
+  type: improvement
+  title: API docs describe sign-in for a browser frontend
+  detail: The Authentication section of the generated overview page now covers POST /api/auth/login, the kumiko_auth and kumiko_csrf cookies, the second-factor steps (mfaRequired, POST /api/auth/mfa/verify), when the cookie names carry the __Host- prefix (auth.secureCookies, no cookieDomain), the X-CSRF-Token header, auth.allowedOrigins (without it: the app's public origin and the API's own host), auth.unsafeSkipOriginCheck and the missing CORS headers, in all five languages. Run `bun kumiko api-docs` after the upgrade.
+  -->
+- a5bfa04: Generated API docs leave out fields a handler excludes.
+  
+  <!-- kumiko-changes
+  feature: agent-tools
+  type: fix
+  title: API docs leave out fields a handler excludes
+  detail: A field named in `excludeFields` is no longer a row of type `any` in the field table and no longer part of the example payload, which the handler rejected. A nullable type names `null` once. Run `bun kumiko api-docs` after the upgrade.
+  -->
+- 3b7de79: `archiveTenantStreamsOfTypes` archives event streams that have no entity row when a tenant is destroyed.
+  
+  <!-- kumiko-changes
+  feature: tenant-lifecycle
+  type: improvement
+  title: archiveTenantStreamsOfTypes archives tenant streams without an entity row
+  detail: Tenant-data destroy hooks for event-only aggregates (for example export logs) can call archiveTenantStreamsOfTypes(ctx, aggregateTypes, escapeHatchReason) instead of the raw archiveStream, which app code may no longer import. It reads the stream ids of the destroyed tenant per aggregate type from the event log, archives each stream and returns the ids; a rerun is harmless.
+  -->
+- 146cfa7: List screens can export their current filtered selection as CSV through the new `exportCsv` toolbar action, and the audit log uses it.
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: improvement
+  title: CSV export for the audit log and a reusable exportCsv toolbar action
+  detail: ToolbarAction gains kind "exportCsv" (query returns { fileName, csv }, called with the list's filter input without paging or sorting; shown on web only, boot rejects an unknown query). audit:query:export reuses the list's filters and tenant scope, writes time, event, object, object id and actor without payload, refuses more than 10 000 rows, and the tenant audit log shows "Export as CSV".
+  -->
+- 146cfa7: The audit log screens filter by acting person and by object.
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: improvement
+  title: Audit log facets for person and object
+  detail: audit:query:list and list-all-tenants accept filters on createdBy (user ids) and aggregateType, both still bound to the caller's tenant. The audit screens show a Person and an Object facet; createAuditFeature({ objectFacetOptions }) adds the app's own entity types to the Object facet.
+  -->
+- 2679df6: auth-email-password gets an optional sign-in by 6-digit code that arrives by mail, chosen with the new `loginMethods` option.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign in with a code sent by mail
+  detail: Pass loginMethods ["password", "code"] to register request-login-code and login-with-code; the code runs through the same status, membership and MFA gates as the password login, and request-login-code answers every address alike. The default stays ["password"]. The login screen shows "Email me a sign-in code" as a secondary button; a mail link carries the requestId in the query and the code in the fragment; it pre-fills the code only when the browser started that request and waits for the Sign in button, so opening a link never signs in by itself and a foreign link cannot sign the visitor in to another account. There is no hard lockout: an account with 10 wrong codes in 24 hours gets one guess per requestId instead of 5, and a correct code resets that. Code requests are limited to 3 per 15 minutes per address and IP and 10 per hour per address; an IP that signed in to the account in the last 30 days skips the hourly limit, so strangers cannot lock the owner out. login-options reports the offered methods. Needs the delivery feature and, for the HTTP routes, matching auth-route wiring.
+  -->
+- 2679df6: A password change, an MFA change or an account claim now also ends sign-ins and setup tokens that began before it.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: Tokens and sign-ins from before a credential change are refused
+  detail: revokeAllUserCredentials now also stamps a per-user credentials epoch in Redis (when given redis, and again after the handler commits when given afterCommit; every bundled caller passes both). Login (password, code and passkey), the MFA challenge, setup and pre-auth tokens, and passkey ceremonies that started before the stamp are refused, so a token minted by an earlier holder of the account does not survive a password change, an MFA change or the claim of an unconfirmed address. The MFA token codec carries its issue time; tokens signed by an older version count as issued at 0 and stop working at the next credential change. mfaVerifier callbacks read through ctx.systemDb in a system-scope handler and inside the caller's own tenant otherwise, and fail closed when the context has neither.
+  -->
+- 2679df6: New shared building block for 6-digit e-mail sign-in codes: a Redis code store with attempt limit and single use, plus the mail body.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Shared e-mail sign-in code store and mail body
+  detail: createEmailLoginCodeStore issues 6-digit codes bound to a requestId, stores only hashes in Redis and verifies them atomically with an attempt limit and single use. Exported as ./shared/email-login-code for apps with their own login; buildLoginCodeMailBody builds the matching mail.
+  -->
+- a5bfa04: auth-gate trims trailing slashes with a loop.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: Deep-link detection trims trailing slashes in linear time
+  detail: A long run of slashes in the browser URL no longer makes the login deep-link check quadratic.
+  -->
+- 2679df6: Auth routes for the new sign-in ways: `POST /api/auth/request-login-code`, `/api/auth/login-with-code` and `/api/auth/passkey/login-options` + `/login-verify`, mounted when the matching handlers are registered.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign-in routes for code and passkey login
+  detail: createAuthRoutes takes loginCode and passkey, and every sign-in route answers through one shared outcome helper (session cookie, MFA challenge or MFA setup). runProdApp and runDevApp mount the routes from the registered handlers, so loginMethods is chosen once, on the auth-email-password feature or in the auth block that builds it. Passkey sign-in no longer goes through session-exchange, which still refuses to run next to auth-mfa. loginMethods with "code" next to the auth-mfa e-mail factor fails the boot.
+  -->
+- 2679df6: Auth mails show the link as text under every button, carry a short reason in the footer, and the two-step verification setup and turn-off codes have their own subject and text.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Mail button with link text, footer reason per auth mail, own two-step setup and turn-off mails
+  detail: mailButton accepts fallbackText and adds a paragraph with the address under the button, so recipients whose mail client hides the button can still open the link. NotificationTemplateMeta.footerNote (rendered by renderer-mail-html above the card links) is set for the password reset, initial password, unlock, verification, activation, invite, sign-in code, two-step and passkey mails. auth-mfa registers mfa-email-setup-code and mfa-email-disable-code with their own subjects; sign-in keeps mfa-email-code. The activation mail gets a heading. Texts are in en, de, es, fr and it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer-mail-html
+  type: improvement
+  title: Links in mail bodies carry the layout's link color inline
+  detail: Every link in a mail body that is not a button now gets an inline style with the layout's link color (the button color, by default #1f5468), because mail clients do not reliably inherit link colors from CSS. Tests that match mail HTML with a bare `<a href="...">` pattern need to allow the style attribute.
+  -->
+- 146cfa7: auth-mfa: admins can reset a member's second factor, and tenants can tighten the MFA requirement. Both are opt-in.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: Admins reset a member's two-factor authentication
+  detail: With `createAuthMfaFeature({ adminReset: { appName } })` (needs the delivery feature) a tenant admin removes the second factor of a member who lost the device through `auth-mfa:write:admin-reset` `{ userId, currentPassword, mfaCode }`. The reset removes the second factor of the affected person, whether authenticator app or e-mail code, and removes every factor row the person has. `adminReset` requires `"totp"` in `factors` (the feature throws at creation otherwise). The admin re-confirms with password and own authenticator code; an admin who has only the e-mail factor cannot reset. The form (`auth-mfa-admin-reset`, opened from the members list through a `memberRowActions` entry) shows the person by name in the field "Person"; the only parameter is `userId`. A member who holds a role above the admin (global or in the tenant) is refused. The member's sessions in that tenant are ended first, then their access tokens of this tenant (not those of other tenants; through the new system-only handler personal-access-tokens:write:revoke-for-user) are revoked, and only if both work the second factor is removed, so nothing stays half reset; then a mail says who did it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: Tenant admins can tighten the two-factor requirement
+  detail: With `createAuthMfaFeature({ tenantMayTightenRequiredPolicy: true })` the `auth-mfa:config:required` key becomes writable by tenant admins and appears in the tenant settings. A tenant can only choose a requirement at least as strict as the app default or system value it inherits, never a weaker one. With the option, a system value raised later also applies to tenants with their own weaker row: the effective requirement at login is the stricter of the tenant value and the inherited one. Without the option the key stays system-only. With the option the tenant row belongs to the tenant's admins, so a value an operator writes into it is not a floor: an admin can lower it to the inherited level or reset it. Operators set a floor through the app default or the system row.
+  -->
+- 2679df6: Passkey management in the account dashboard, and composeAuthStack hands auth-mfa to account-security.
+  
+  <!-- kumiko-changes
+  feature: auth-passkey
+  type: improvement
+  title: Manage passkeys in account-security
+  detail: Pass authPasskey (the mounted auth-passkey feature) to createAccountSecurityFeature to show a list of your passkeys with rename and delete, plus an add button; add authPasskeyClient() from ./auth-passkey/web to your client features. composeAuthStack now passes the auth-mfa feature to account-security itself, so the MFA panels follow its factors without a second option. Passkey sign-in checks the user's roles as a string array.
+  -->
+- 2679df6: New auth-passkey feature: register passkeys and sign in with them, with browser helpers.
+  
+  <!-- kumiko-changes
+  feature: auth-passkey
+  type: improvement
+  title: Passkey sign-in with auth-passkey
+  detail: createAuthPasskeyFeature({ rpId, rpName, origins }) stores WebAuthn credentials per user, registers and verifies them with required user verification, and signs in through POST /api/auth/passkey/login-options and /login-verify, which are mounted when the feature is. A passkey login counts as two factors and skips the MFA step. Removing a passkey signs out all other sessions and access tokens. Adding one needs a confirmed address and a fresh confirmation (the current password, plus the 2FA code when the user has one; an account with neither confirms with a code mailed to its address), keeps the other sessions signed in and mails the owner "A new passkey was added". The feature requires the delivery feature; pass mfaVerifier (composeAuthStack wires it from auth-mfa) so enrolled users are asked for their code. The ./auth-passkey/web subpath offers registerPasskey, signInWithPasskey and isPasskeySupported on the native browser API.
+  -->
+- 2679df6: auth-email-password runs without passwords when `loginMethods` has no `"password"`, and the login screen offers a passkey button and autofill.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Passwordless apps and passkey button on the login screen
+  detail: With loginMethods ["code"] signup-confirm and invite-signup-complete create the account without a password (a password in the request is ignored), invite-accept-with-login takes requestId and code from request-login-code instead of a password, and login, change-password, request-password-reset, reset-password, request-initial-password and the account-unlock handlers are not registered. Combining passwordReset, accountLockout or accountUnlock with loginMethods without "password" fails at boot (auth-email-password/passwordless-with-password-option). The activation mail asks to confirm the account instead of promising a password. An existing account with a password signs in by code as before; its hash stays untouched. login-options reports passkey next to loginMethods; the login screen shows "Sign in with a passkey" and, where the browser supports it, passkey autofill on the address field. The routes for signup-confirm, invite-accept-with-login and invite-signup-complete must accept a request without password.
+  -->
+- 2679df6: Address mail limits count per caller IP with an hourly ceiling, access tokens and passkeys share one re-authentication step, and the mail blocks take a heading level and button options.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Mail-sending auth requests are limited per address and IP
+  detail: Password reset, e-mail verification, signup and code requests used one bucket per address across all callers (3 per 15 minutes), which let anyone who knew an address block its owner. They now count 3 per 15 minutes per address and caller IP, plus a loose ceiling of 10 per hour per address across IPs against mail bombing. Needs trustedProxyHops behind a proxy, otherwise all callers share one IP.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: The MFA code verifier reports the factor method
+  detail: createMfaCodeVerifier results carry an optional method ("totp" or "email"); an e-mail-factor user is reported as enrolled with method "email" so the caller asks for a mailed code. MfaCodeVerifyResult and personal-access-tokens' PatMfaVerifyResult gain the optional field; custom verifiers that return only enrolled and ok keep working.
+  -->
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: improvement
+  title: Creating an access token uses the shared re-authentication step
+  detail: The create handler now runs the password and MFA check through the same step as adding a passkey. Behavior for accounts with a password and an authenticator app is unchanged; an account whose second factor is the mailed code is refused, since the token screen has no mail-code path.
+  -->
+  
+  <!-- kumiko-changes
+  feature: shared
+  type: improvement
+  title: mailHeading takes a level, mailButton takes paragraph options
+  detail: mailHeading(text, level) renders h1 to h3 (default 2, as before); mailButton(label, linkVariable, options) accepts the same paragraph options as mailParagraph. Existing calls render the same HTML.
+  -->
+- 49977a3: The native sign-in message for an account with two-step verification, the German API login text and the auth-mfa feature label use the same "two-step verification" wording as the rest of the UI.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: Two-step verification wording matches the rest of the UI
+  detail: The native sign-in message for an account with two-step verification, the German API login text and the auth-mfa feature label now say "two-step verification" like every other screen.
+  -->
+- 2679df6: The second login step is called "two-step verification" in every user-facing text.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: improvement
+  title: One plain name for the second login step
+  detail: Account panel, setup, verify, disable dialogs, success and error messages now say "Two-step verification" (de "Bestätigung in zwei Schritten", es "Verificación en dos pasos", fr "Vérification en deux étapes", it "Verifica in due passaggi") instead of "two-factor authentication". End-to-end tests that select these screens by heading or button text need the new wording.
+  -->
+- 5de87f2: billing-foundation exports `cancelSubscriptionForTenant` so a platform app can end another tenant's provider subscription from a system-scope handler, without the termination flow.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: cancelSubscriptionForTenant ends a tenant's provider subscription without the termination flow
+  detail: cancelSubscriptionForTenant(ctx, { tenantId, when }) cancels the tenant's subscription at its provider ("immediately" or "period-end") for a platform app that moves an account to a plan without provider billing. A foreign tenantId needs a handler with r.systemScope(). It records no contract-termination-requested event and sends no confirmation or mail; no subscription or an already canceled one returns { cancelled: false, reason }, a provider without cancelSubscription throws cancel_subscription_not_supported. The local state follows the provider webhook.
+  -->
+- 6000bcf: An app with quantity prices names its target quantities and billing-foundation keeps the provider in line.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: desiredQuantities option sets and reconciles quantity positions
+  detail: createBillingFoundationFeature takes desiredQuantities(ctx) returning the target SubscriptionLineItem list of the tenant. A new job sets them on subscription-created and on a subscription-updated that moves the status to active or trialing from another one (sequential, retried), and a daily maintenance job (perTenant, own retries) compares them with the stored subscription, logs each difference as a warning and corrects it. A provider without setQuantities, billing not live or a price outside quantityPriceIds ends the run with applied false instead of failing. Equal quantities cause no provider call; without the option nothing changes.
+  -->
+- a5bfa04: billing-foundation applies a provider tier change even when usage exceeds the plan, and flags it.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Over-limit tier is applied and shown as a warning
+  detail: A tier the provider already applied stays in effect when the stock exceeds its cap; the process-event handler logs a warning and billing:query:plans returns currentTier.overLimitReasons, derived live from the stock (no stored status). The billing plans panel shows a warning banner.
+  -->
+- 1c8c3fd: Billing: the charge consent dialog clears both consent boxes after a successful charge without redirect; the quantity reconcile answers `invalid_desired_quantities` for fractional, negative or duplicate quantities instead of failing the job; `cancelSubscriptionForTenant` treats a stale `incomplete` subscription as already canceled and turns a provider failure into 422 `provider_cancel_failed`; checkout with more `lineItems` than fit next to the plan position answers 422 `too_many_line_items`.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Billing answers bad quantities and stale subscriptions with clear errors
+  detail: The charge consent dialog clears both consent boxes after a successful charge without redirect. The quantity reconcile answers invalid_desired_quantities for fractional, negative or duplicate quantities instead of failing the job. cancelSubscriptionForTenant treats a stale incomplete subscription as canceled and turns a provider failure into 422 provider_cancel_failed. Checkout with more lineItems than fit next to the plan position answers 422 too_many_line_items.
+  -->
+- 93ac6c2: The branding feature exports `sniffLogoMimeType`, `isLogoMimeType` and `LogoMimeType`.
+  
+  <!-- kumiko-changes
+  feature: branding
+  type: improvement
+  title: Branding exports the logo MIME sniffer
+  detail: `sniffLogoMimeType`, `isLogoMimeType` and the `LogoMimeType` type are exported from the branding entry point, so consumers no longer keep a copy of the byte-signature check.
+  -->
+- a5bfa04: The branding settings screen can upload a logo, and only logo uploads can be served as the logo.
+  
+  <!-- kumiko-changes
+  feature: branding
+  type: fix
+  title: Logo upload from the branding settings screen works; the public logo route serves only logo uploads
+  detail: POST /files now accepts a configEdit screen QN in `actionForm` (with `fieldName` naming a file field of that screen). The caller needs the screen access and write access to the config key behind the field; the file is stored with the screen QN as entityType and the config key as entityId. The branding settings screen sends this, so uploading a logo there no longer fails with 400. Setting `branding:config:logo-file` now requires a file of the same tenant that came in through the logo write route or this screen upload, and GET /branding/logo (including If-None-Match revalidation) answers 404 for any other file. Logos stored before this change stay served. Apps that set the key to a plain upload must upload through the settings screen field (`actionForm: "branding:screen:branding-settings"`, `fieldName: "logoFile"`) or the logo write route instead.
+  migration: upload the logo with actionForm "branding:screen:branding-settings" and fieldName "logoFile" before setting branding:config:logo-file
+  -->
+- 5644c0a: Cap overview shows `cents` caps as a euro amount with the currency symbol instead of a bare number.
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: fix
+  title: Cap overview shows cents caps as a euro amount
+  detail: A cap with unit cents renders as a euro amount with the currency symbol instead of a bare number.
+  -->
+- eceeb1b: cap-overview: a quota that is exactly full (5/5, 100 %) now shows the warn tone on badge and bar; the critical tone is reserved for an overdrawn quota above 100 %.
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: fix
+  title: A quota that is exactly full shows the warn tone, not critical
+  detail: cap-overview shows the warn tone on badge and bar for a quota at exactly 100 percent (5/5); the critical tone is reserved for an overdrawn quota above 100 percent.
+  -->
+- 2f17ed3: channel-push ships an Expo push transport, so native apps no longer write their own.
+  
+  <!-- kumiko-changes
+  feature: channel-push
+  type: improvement
+  title: createExpoPushTransport sends through the Expo push service
+  detail: createExpoPushTransport() is a ready PushTransport for Expo push tokens. It checks delivery receipts after 60 seconds with retries, reports DeviceNotRegistered tokens through onDeviceNotRegistered(tokenHash) and throws only error codes, never Expo's free text; permanent failures throw PushPermanentError, which the channel does not retry. pushTokenHashOf(token) is the one tokenHash definition used by register-device and the transport.
+  -->
+- e4490b9: `requireChargeConsent` gives an app the consumer consent for an extra charge that is not a checkout, such as raising the quantity of a running subscription.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: requireChargeConsent for charges outside a checkout
+  detail: Exported from billing-foundation. An app write handler calls `requireChargeConsent(ctx, consent, { tier, priceId, providerName, orderItem })` before the provider call; amount, currency and interval come from the provider's live price, an unknown price gives 422; it throws the checkout's 422 errors (consent_required, consent_text_outdated, terms_unavailable), records the checkout-consent-recorded event in the handler's transaction and the § 312f confirmation mail follows through the new `confirm-on-charge-consent` job. The consumerProtection options come from the mounted billing-foundation, the app does not pass them again. `CheckoutConsentDialog` accepts an `onOrder` answer without url plus `onOrdered`, so it works for a charge without redirect.
+  -->
+- a5bfa04: Connector inbound moves are version-checked and idempotent.
+  
+  <!-- kumiko-changes
+  feature: connectors
+  type: fix
+  title: Inbound item moves and the duplicate merge no longer race
+  detail: Redelivery with sub-millisecond source times writes no update, the duplicate merge re-reads each group and moves only against the version it read, a vanished upload answers a retryable 409, and folders emptied by a move disappear from the tree.
+  -->
+- 5644c0a: The early-performance consent checkbox names the proportionate compensation (Wertersatz) owed on withdrawal. The contract confirmation mail repeats the wording of the recorded consent version, superseded wordings stay resolvable.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Consent checkbox names the compensation owed on withdrawal
+  detail: The first checkbox of the order dialog now states that a withdrawal after an early start costs a proportionate amount (Wertersatz). The consent text hash changes, so an open dialog reloads once. The confirmation mail shows the wording of the stored consent version, older wordings stay in a frozen list.
+  -->
+- 5e3f480: billing-foundation can address German customers formally. `consumerProtection.addressForm: "formal"` and `createContractTerminationRoutes({ addressForm: "formal" })` switch the termination pages, receipt mail, contract confirmation mail and consent submit messages to "Sie". The default `"informal"` keeps the current wording.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Formal German address for consumer-protection texts
+  detail: New option addressForm ("informal" default, "formal") on consumerProtection and createContractTerminationRoutes; formal switches the German termination pages, receipt mail, contract confirmation mail and consent submit messages to "Sie". English and operator mails are unchanged.
+  -->
+- a5bfa04: notify keeps the idempotency key when the attempt log write fails after an inline send.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: fix
+  title: A sent inline mail keeps its idempotency key when the attempt log fails
+  detail: If the delivery attempt row cannot be written after an inline channel sent, the send is recorded under the idempotency key anyway, so a retry no longer sends the message twice.
+  -->
+- 247d155: A notification with `requiresOptIn: true` reaches a user only through an explicit enabled preference for the channel.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: requiresOptIn notifications are sent only to users who explicitly opted in
+  detail: A notification declared with requiresOptIn: true is delivered only when the user has an enabled preference row for exactly that type and channel; no preference, a wildcard preference, critical priority or an address-only route never counts as consent. Consent is the existing set-preference handler with enabled: true.
+  -->
+- bf811d2: Dependency updates (non-major) and Biome 2.6.10 in the app scaffold and presets.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Non-major dependency updates
+  detail: Patch and minor updates of the runtime and dev dependencies. New apps are scaffolded with Biome 2.6.10, and the Biome presets point at the 2.6.10 schema.
+  -->
+- 31b8167: An empty paged list shows only its empty state, without the "0 of 0" pager bar. The helpdesk hint no longer names the tenant.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Empty paged lists drop the "0 of 0" pager
+  detail: The pager of a server-paged list no longer renders when the query total is zero: there is no page to reach, and the empty block already says the list is empty. A page that comes back empty while the total is above zero keeps its pager, so the user can still page back.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: fix
+  title: The helpdesk hint no longer names the tenant
+  detail: "We attach account, app version and browser automatically." The tenant was an internal term for customers.
+  -->
+- 2ca6d03: In-app message texts are stored encrypted under the user's key and deleted after 12 months, waitlist entries and tenant invitations get a 12-month default retention, the pairing request keeps only the IPv4 /24, and custom fields and ledger narrations carry a no-personal-data notice.
+  
+  <!-- kumiko-changes
+  feature: channel-in-app
+  type: fix
+  title: In-app message title, body and data are encrypted and expire after 12 months
+  detail: channel-in-app encrypts title, body and data of every new in_app_messages row with the recipient's user key; the inbox query and the user-data export decrypt them, and forgetting the user makes them unreadable. The daily job delete-expired-messages removes rows older than 12 months per tenant.
+  migration: No schema change. Rows written before the upgrade keep plaintext title, body and data and are read as before; they are not re-encrypted and stay in plaintext until the 12-month job deletes them (up to 12 months). Needs a wired subject KMS; without one (local dev with allowPlaintextPii) texts stay plaintext.
+  -->
+  
+  <!-- kumiko-changes
+  feature: connectors
+  type: fix
+  title: Device pairing request stores the IPv4 /24
+  detail: requestIp of a pairing request is cut to the network prefix for IPv4 (203.0.113.0/24) like IPv6 (/64); IPv4-mapped IPv6 addresses too. Loopback addresses stay whole. The confirm step shows the prefix. The rate limit is unaffected, it uses the full address.
+  migration: Pending requests created before the upgrade keep their full IPv4 address until they are redeemed or swept; no action needed.
+  -->
+  
+  <!-- kumiko-changes
+  feature: waitlist
+  type: fix
+  title: Waitlist entries are deleted after 12 months by default
+  detail: Without the retention option, createWaitlistFeature now declares keepFor "1y" counted from createdAt with hardDelete (was: no retention). Pass retention: { keepFor } to change it. The data-retention feature must be mounted for the cleanup job to run.
+  migration: Existing entries older than 12 months are deleted by the next data-retention run once the app is upgraded. Export or purge entries you still need first, or set retention: { keepFor } to a longer period.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: fix
+  title: Tenant invitations are deleted 12 months after they were created
+  detail: The tenant-invitation entity declares retention keepFor "1y", strategy hardDelete, reference createdAt, so cancelled, expired and accepted invitations and their encrypted email address no longer stay forever. Tenant or preset overrides of the data-retention feature apply as for any entity.
+  migration: Existing invitations older than 12 months are deleted by the next data-retention run after the upgrade. Mount the data-retention feature to run the cleanup.
+  -->
+  
+  <!-- kumiko-changes
+  feature: custom-fields
+  type: improvement
+  title: Notice that custom field values are stored unencrypted
+  detail: The feature description says that custom field values are stored unencrypted in the event and the jsonb column and must not hold personal data.
+  -->
+  
+  <!-- kumiko-changes
+  feature: ledger
+  type: improvement
+  title: Ledger narration is marked as plaintext business data
+  detail: The description fields of transaction and schedule carry the field description "Do not enter personal data." and the feature description explains that narrations stay plaintext because of statutory retention.
+  -->
+- 146cfa7: The Excel export of a projectionList shows what the list shows: translated headers and option values, and timestamps and dates as Excel dates.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Excel export of a projectionList matches the web list
+  detail: The audit log keeps only its CSV export when an app sets the xlsx list default. Column labels and enumOption values are resolved like the list does (keys as the feature declares them, without the "<feature>:" prefix), enumOption renderers become option cells, timestamp and date renderers become date cells, and a timestamp renderer's timeZone applies. An untranslated option keeps its raw value.
+  -->
+- 8c1f67f: File downloads answer byte-range requests and serve audio and video with their declared type, so native players can stream them.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Byte ranges and media types for file downloads
+  detail: GET /api/files/:id and shared file links send Accept-Ranges, answer a single Range with 206 or 416, and keep a declared audio/* or video/* type instead of application/octet-stream. Markup bytes still go out as octet-stream. Storage providers can set `readsByteRanges: true` and honor the optional `range` of `readStream` (built-in local, in-memory and S3 do); other providers get the full stream sliced by the route.
+  -->
+- 05eb61c: handbook-knowledge gets a guides screen for people: search over the task pages, areas, guides that fit the last page, and a reading view per guide with "Start with AI". `HandbookHelpAction` is a header button that opens the guides for the page on screen in a side panel. helpdesk lists a signed-in user's own requests with status and the latest answer (`helpdesk:screen:my-requests`), and a report takes the page it came from. The renderer exports `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`. `renderSafeMarkdown` takes optional `gfm` and `rewriteHref`.
+  
+  <!-- kumiko-changes
+  feature: handbook-knowledge
+  type: improvement
+  title: Guides screen with search, areas and a reading view, plus a "help for this page" panel
+  detail: The screen is mounted with handbookKnowledgeClient() and navved by the app; exampleSearches, reportScreen and readerAccess (who may read the guides; defaults to access, which gates the AI tools) are new options. Screen pages in the handbook set the order of their guides with `prozesse` in the frontmatter (the catalog carries it as `processes`, guide ids like `prozess-mahnung`). Search ranks by the number of matching words; guides without a nav screen are placed by their feature. HandbookHelpAction goes into the shell's topbarActions. The AI tools list-pages and read-page are unchanged. renderSafeMarkdown accepts gfm and rewriteHref.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: "My requests" for signed-in users and the page a report came from
+  detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer text without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+  -->
+- 11f2112: Locked buttons in the shell header look and sit like any other button again: their reason shows once as a muted line under the header (same sentence once, different reasons one under the other) instead of stacking under each button. An empty list no longer shows an "0 entries" count under its empty state. The upload size hint reads "10 MB" instead of "10MB". The helpdesk form is titled "Contact support" instead of "Report a problem", since it also carries wishes and add-on requests. The threshold label of a dashboard line chart sits on the left, away from the newest values.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Locked header buttons keep the header line, reasons show once under it; empty lists drop the 0-count line
+  detail: A locked header action rendered its reason under the button and pushed the shell header out of line. The button now renders like any locked button (tooltip and screen-reader text unchanged) and the reasons stand once, deduplicated, in a text-xs muted line under the header; form action rows and the overflow menu are unchanged. A list that shows its empty state no longer renders the "0 entries" footer below it. The dropzone size hint spaces number and unit ("10 MB"). The threshold label of a timeseries panel is left-aligned so it does not cover the newest values.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: ActionFormPreview submitStyleField lets the preview query set the submit button look
+  detail: A flat result field holding "primary" or "danger" wins over the screen's `submitStyle`. A failed or incomplete preview, a missing field or any other value falls back to `submitStyle`. Why: only the preview query knows whether the action is risky.
+  -->
+- d25cb87: The helpdesk report form asks "What would you like?" for a wish and "What would you like to know?" for a question instead of "What happened?"; German has a formal variant.
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: Report form message label follows the kind
+  detail: The required message field of the report form is labelled by the selected kind through a byField label ref; a wish gets helpdesk:report.field.message.wish, a question helpdesk:report.field.message.question, a bug keeps helpdesk:report.field.message. locale-de carries both keys in informal and formal address.
+  -->
+- 146cfa7: The mail supervisor no longer fetches personal mailboxes whose owner left the tenant.
+  
+  <!-- kumiko-changes
+  feature: inbound-mail-foundation
+  type: fix
+  title: Personal mailboxes of former tenant members are no longer fetched
+  detail: The sync supervisor skips accounts with an owner who holds no membership in the account's tenant. Shared mailboxes are unaffected. Stored credentials of such a mailbox are not deleted; disconnect the account to remove them.
+  -->
+- 400ecf3: A SystemAdmin can invite with the global role SystemAdmin from the members screen; the invitee receives it on accepting.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: SystemAdmin can invite a platform admin from the members screen
+  detail: invite-create takes an optional globalRoles list, accepted only from a SystemAdmin caller (403 otherwise). The members screen gets a SystemAdmin-only "Invite platform admin" drawer.
+  -->
+- 801c8a6: ledger joins the GDPR export, forget and tenant-destroy flows, and folders now purges its rows on tenant destroy. The ledger export only returns rows to a member whom the ledger access rule admits, and tenant-lifecycle's delegated destroy hooks no longer count as coverage for an app entity that merely shares the name `account`, `transaction`, `schedule`, `folder` or `folder-assignment`.
+  
+  <!-- kumiko-changes
+  feature: ledger
+  type: fix
+  title: ledger and folders data are exported, erased and destroyed with the account
+  detail: tenant-lifecycle now hosts tenantData destroy hooks for ledger and folders (archive first, so a rebuild cannot restore rows; they no-op when the feature is not mounted, so neither needs tenant-lifecycle). ledger also registers userData export and delete hooks for account, transaction and schedule; the delete only acts for a single-user tenant and never on anonymize. Destroying a tenant no longer leaves its folders or ledger rows behind.
+  -->
+- a5bfa04: poll-letters counts all groups.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: Letters in flight count over all poll groups
+  detail: The in-flight warning counts the letters of every poll group, so unknown submissions are no longer missed while the live switch is off.
+  -->
+- a5bfa04: poll-letters stops a group on providerBusy.
+  
+  <!-- kumiko-changes
+  feature: letter-foundation
+  type: fix
+  title: A spent provider budget stops the poll group once
+  detail: When preparing a letter again hits the provider budget, the poll group stops and the requests already spent still count, instead of retrying every letter of the group.
+  -->
+- a5bfa04: letterxpress budget gate logs counter failures.
+  
+  <!-- kumiko-changes
+  feature: letter-provider-letterxpress
+  type: fix
+  title: An unreachable request counter is logged
+  detail: The account budget gate still throttles when its counter is unreachable, and now logs a warning so the cause is visible.
+  -->
+- 247d155: New lifecycle-mails feature: an automatic mail series by tenant age that sends the owners the newest due step and skips older ones.
+  
+  <!-- kumiko-changes
+  feature: lifecycle-mails
+  type: improvement
+  title: Mail series by tenant age, newest due step only
+  detail: createLifecycleMailsFeature({ steps, stopWhen, startDate, data, ownerRoles }) (requires tenant, tenant-lifecycle, user and delivery) mails each owner of an active tenant, over email only and in the owner's own locale, the newest step due for that owner by tenant age; older due steps are marked skipped so a pause causes no burst, tenants created before startDate get nothing, and the state is kept per recipient so a transient failure retries only that owner and nobody gets a mail twice. data returns per-tenant template values such as links and replyTo. Marketing steps rely on requiresOptIn in delivery: consent must exist before the run that makes the step due, a step skipped for lack of consent is not sent later.
+  -->
+- acd7b23: The admin reset, the tenant policy and the reset mail of auth-mfa use the same term as the rest of the feature: "two-step verification".
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: Admin reset, tenant policy and reset mail say "two-step verification"
+  detail: The admin reset screen, its messages, the tenant policy and the reset mail used "two-factor authentication" or "second factor" while the rest of the feature says "two-step verification". They now use that term in every language. The nav entry and the screen title of the tenant policy now carry the same name. The English account button ("Manage two-step verification") and the code field of the access token form follow. Screen titles, the nav entry and the account button change their text: an e2e test that selects by heading or button text needs the new wording.
+  -->
+- 50a51a7: Native radio cards, descriptions on detail pages, a native export section and the app font everywhere.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native choice cards, page descriptions, export section and fonts
+  detail: A select field with display radio and radioVariant card draws grouped rows on the native app, with a tone dot, a description line and a check on the chosen row. The new optionDescriptions on select fields (translation keys, like optionTones) feed the description on web and native. radioVariant now reaches the client schema. Native record pages show the screen description above and each section description as a footnote. The privacy export section is platform neutral; the native app mounts NativeExportSection from bundled-features/user-data-rights/native with its own URL opener. Headers, tab bar, sidebar and inputs on native use the app font.
+  -->
+- 50a51a7: The signed-in devices list names the native iOS and Android apps.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: fix
+  title: Native apps have a device name
+  detail: A session started in a native app had no device name, because React Native sends no browser user agent. It now reads iOS or Android.
+  -->
+- d3282e1: Native session storage, audio recording and push registration; push devices per session in `channel-push`.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native session storage, audio recording and push
+  detail: `NativeSystemControls` gains the optional entries `secureStorage`, `startAudioRecording` and `push`. With `secureStorage` the native root keeps the session token on the device, checks it against the new `GET /api/auth/session` on start and deletes it on sign-out or a 401. A file field that accepts audio offers "Record" next to "Choose file" and records in a sheet. With `push` the app asks for permission after sign-in, registers the device token through `channel-push:write:register-device` and opens the screen named in a tapped notification.
+  -->
+  
+  <!-- kumiko-changes
+  feature: files
+  type: fix
+  title: Upload file name from a plain form field
+  detail: `POST /api/files` reads an optional text field `fileName` and stores it instead of the multipart filename, which React Native percent-encodes ("Sprachnotiz%2007.12.m4a"). The native file server sends it with every upload; without the field the multipart name is used as before.
+  -->
+  
+  <!-- kumiko-changes
+  feature: channel-push
+  type: improvement
+  title: Push devices per session
+  detail: `channel-push` stores one push device per session (`register-device`) and removes it when the session is revoked. Without `resolveToken` the push channel sends to every device of the user; with `resolveToken` it behaves as before.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native forms follow the iOS system apps
+  detail: On a pushed iOS form page the submit action moves into the navigation bar as a check mark, delete and other side actions become rows at the end of the form, and the footer with cancel disappears. Back or a swipe with unsaved changes asks through the system action sheet before discarding. A changed text field keeps its row shape, the bar shows the record's title instead of the "New …" menu label when an id is present, the bar has no hairline, and the sign-in page groups e-mail and password in one card.
+  -->
+- 8c1f67f: Bundled features declare native hints and formats, and the helpdesk text says "device".
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: Native hint for notes and device wording
+  detail: The request detail notes section tells native users that notes are written on the web, and the report text names the device instead of the browser.
+  -->
+  
+  <!-- kumiko-changes
+  feature: user-profile
+  type: improvement
+  title: Native hints for email and password
+  detail: The email and password sections tell native users that both are changed on the web.
+  -->
+  
+  <!-- kumiko-changes
+  feature: handbook-knowledge
+  type: improvement
+  title: Hand-built screens declare native web-only
+  detail: The guides screen, the page editor (managed-pages), the connector files screen (connectors) and the document draft editor (document-draft) declare native web-only, so a native shell shows them as "on the web" without a development warning.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cap-overview
+  type: improvement
+  title: Native hints on account panels
+  detail: The cap cards, the plan panel (billing-foundation), adding a passkey (account-security), the compliance catalog (compliance-profiles) and the data export (user-data-rights) tell native users that these steps happen on the web.
+  -->
+- 109b4fd: Native lists and forms follow the iOS system apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native lists follow the iOS system apps
+  detail: Lists show their large title again; a header background on a large-title screen hid it on iOS 26. A row shows its title and one subtitle line with localized arrays, enum labels and short timestamps, the time sits in the title line. Context menus put destructive actions last in their own group. An empty list or a search without results shows a centered empty state with a symbol. A primary list action that is not called "create" goes into the bar as plus. The page behind a tapped row shows "Edit" in the navigation bar instead of as a row.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native forms follow the iOS system apps
+  detail: A sheet with unsaved input asks before it closes and cannot be swiped away; action forms and create pages report unsaved input, so leaving a create page with input asks as well. Config forms group their fields in one card and show an inherited value as the placeholder instead of a note under every field. A multi-select is one group of switch rows. Edit forms whose side actions confirm or carry an icon get rows at the end instead of the footer bar. A field error shows one message without a frame, and the form scrolls to the first error only when it is hidden. Leaving a field runs its blur check, an input icon is drawn in the row, and the web section navigation is left out on purpose.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native text for list columns with a React cell
+  detail: A column renderer can carry `native` next to `react`: a format spec the native list uses for its text, since React cells do not run there. `i18nText` takes an optional `field`, the row field that holds the key. With `fallbackField` the native list shows that row field when the key has no translation. Members (roles, status) and the template list (title, kind, origin, status) declare it; the template overview returns `titleKey` and `titleFallback`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Extension sections in native forms
+  detail: `KumikoNativeRoot` and `KumikoNativeApp` take `extensionSections`, the same name-to-component map the web app gets from its client features, so a framework section such as custom fields runs natively. A section without a native component can declare `component.native: { hint: "<i18n key>" }`; the native form then shows its title with that text as a footnote instead of the "not native yet" gap.
+  -->
+  
+  <!-- kumiko-changes
+  feature: custom-fields
+  type: improvement
+  title: No empty custom fields section
+  detail: The custom fields form section reports itself empty when the entity has no field definitions, so the form leaves out the whole section with its title. Before, it showed "No custom fields defined for <entity>" with the raw entity name; the key `custom-fields.form.empty` is gone.
+  -->
+- aea65c3: Native start page with the home dashboard, iPad sidebar following the system apps, plus menu with every create action.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native start page and iPad sidebar
+  detail: The native shell opens on the nav marked `home`: a status card from the first stat group, the tiles, list panels and further stat groups. On the iPad the menu becomes the system sidebar (search row and plus menu in the list, rows on the glass surface, the open page marked as a pill), the detail column shows lists as an inset card. The plus menu holds every create screen and header-promoted create action the user may run, grouped by menu section.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Counted narrow labels on dashboard tiles
+  detail: A stat's `narrowLabel` may be a plural entry with `{count}`; the native status card and the narrow web strip render it with the value ("1 incident open", "2 incidents open").
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Plural forms without Intl.PluralRules
+  detail: Where Intl lacks PluralRules (Hermes on iOS), a count of exactly 1 picks the `one` form instead of always `other`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: admin-shell
+  type: improvement
+  title: Tenant KPI group reusable in app dashboards
+  detail: `tenantKpiGroup(metrics, { id, label })` and `OVERVIEW_TIME_RANGE` are exported from `@cosmicdrift/kumiko-bundled-features/admin-shell`, so an app can show the operations figures inside its own overview and switch the bundled overview off.
+  -->
+- 50a51a7: The profile's password hint in native apps names the account page too, where the password changes now.
+  
+  <!-- kumiko-changes
+  feature: user-profile
+  type: fix
+  title: Native profile names the right place to change the password
+  detail: The hint under "Password" on the native profile said the password changes only on the web. It now also names the app's account page.
+  -->
+- 546aeb0: Settings screens and lists, round two: more icons, a clearer save lock, per-field reset icon, a live letterhead preview, a secondary create button and a workspace note.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: configEdit tells why Save is locked, checks formats after leaving a field, shows a live preview
+  detail: A locked Save shows "1 field to check" or "N fields to check", counting every invalid changed field including ones not left yet. Format and bounds errors appear once the field is left and then follow the typing. The per-field reset link became a small undo icon button with aria-label and title. ConfigMask.preview (ConfigEditScreenDefinition.preview) draws a card beside the form from the live, unsaved values (below it on narrow screens); lines without values drop out. RenderEdit takes sidebarContent for this. The company details screen uses it as a letterhead preview. German reset text is now "Auf Vorgabe zurücksetzen".
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Icons inbox, wrench and target, createVariant on entityList, WorkspaceDefinition.note
+  detail: NavIconKey gains inbox, wrench and target (receipt already existed). entityList takes createVariant "primary" | "secondary" for the header create button, so another header action can be the main button. WorkspaceDefinition.note { label, roles } shows a muted hint below the nav for users with one of the roles.
+  -->
+- bc4ef75: `personal-access-tokens:write:revoke-for-user` is dispatch-only: other features still call it through the dispatcher, HTTP answers 404.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: fix
+  title: revoke-for-user is reachable only through the dispatcher
+  detail: The handler that revokes a member's access tokens is meant for tenant remove-member and the MFA admin reset. Over HTTP it now answers 404, so the role-access contract test also passes in apps that switch the feature off.
+  -->
+- 9578e23: Push delivery logs a failed device send (without the token) and serializes concurrent registrations of the same device token. The helpdesk "my requests" list pages with a cursor instead of cutting off, and the admin-report label reads the same in every locale. page-render exports `createSafeMarkdownRenderer` to build the markdown renderer once per page kind. The handbook re-scrolls when the same anchor is clicked twice.
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: fix
+  title: Helpdesk request list pages with a cursor and push logs failed sends
+  detail: The helpdesk "my requests" list pages with a cursor instead of cutting off, and the admin-report label reads the same in every locale. Push delivery logs a failed device send (without the token) and serializes concurrent registrations of the same device token. page-render exports createSafeMarkdownRenderer to build the markdown renderer once per page kind. The handbook re-scrolls when the same anchor is clicked twice.
+  -->
+- a2b7e08: Many small queries can travel as one request: `POST /api/query-batch` and `useQuery(..., { batch: true })`.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Query batch route for menu counters and other small live queries
+  detail: POST /api/query-batch takes up to 50 queries and answers one slot per query, a slot is the data or, on failure, the error plus the httpStatus /api/query would have answered; every query is authorised on its own and an error stays in its slot. useQuery takes batch true to bundle queries of the same moment into one request. The generated API docs list the route, stack.http.queryBatch is the test helper.
+  -->
+- 1e986f7: Review fixes: termination pages share the configured address form and switch heading with the chosen declaration type, cancelling a tenant's subscription takes the termination lock, the toast viewport only clears a sticky footer or pagination when one is on the page, unreadable native money and date text no longer keeps the previous value, and `CONFIG_EDIT_ENTITY` is exported.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Termination pages follow the configured address form
+  detail: `createContractTerminationRoutes()` without an `addressForm` option now uses `consumerProtection.addressForm` of billing-foundation, so the public pages and the receipt mail address the customer the same way. The route option still overrides it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Termination form heading matches the chosen declaration type
+  detail: The public termination form renders the termination and the withdrawal heading and lead and shows the one that matches the checked declaration type, without JavaScript. Before, a visitor who came through the withdrawal link and switched to termination still read "withdraw your contract".
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: cancelSubscriptionForTenant waits for the termination lock
+  detail: `cancelSubscriptionForTenant` reads the subscription and cancels it at the provider under the same per-tenant advisory lock as the contract termination flow, so the two no longer both cancel the same subscription.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Toast viewport clears the sticky footer only when there is one
+  detail: The desktop toast viewport offsets by the new CSS variable `--shell-footer-height` (0px by default, the footer row height while a pinned form footer or pinned list pagination is on the page) instead of a fixed `bottom-16`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Unreadable native money and date text clears the value
+  detail: The native money input and the typed date input report an empty value while the text cannot be read, instead of keeping the last valid value, so a save does not send an amount or date the field no longer shows.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: CONFIG_EDIT_ENTITY is exported
+  detail: `CONFIG_EDIT_ENTITY` is exported from `@cosmicdrift/kumiko-framework/engine` and, for browser code, from `@cosmicdrift/kumiko-framework/ui-types`, so translation keys of config-edit fields can be built without a copied constant.
+  -->
+- 50a51a7: The signed-in devices list shows an IPv4 address without its IPv6 mapping.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: fix
+  title: Device list shows plain IPv4 addresses
+  detail: An address a dual-stack socket reported as "::ffff:192.0.2.7" now reads "192.0.2.7" in the list of signed-in devices; real IPv6 addresses stay as they are.
+  -->
+- 515cadd: A top-level nav group can opt in to `collapsible: true` and is then drawn as a row with icon and chevron that opens and closes, instead of a static heading. A config key mask takes `multiline: true` (type "text" only) for a multi-line input. A config key and a text field take `format` (`email`, `url`, `website`, `iban`, `bic`, `vatId`; the field formats `website`, `bic` and `vatId` are new): the value is checked on write and, in generated settings forms, while typing, with a message at the field. The company details settings have three sections, multi-line address and management, and checked email, website, VAT ID, IBAN and BIC. The documents feature takes `listToolbarActions` to put header buttons (for example a primary "Upload document") on the document list. Switching workspace now lands on the first screen of the first nav group (children in nav-tree order) instead of skipping groups; `qualifyNavId` leaves an already qualified nav id unchanged and `firstNavScreenId` is exported from the web entry. A workspace with `placement: "sidebar-footer"` (for example settings) leaves the workspace dropdown and shows as an icon entry at the bottom of the sidebar; inside it the sidebar shows its title and a "Back to work" link to the default workspace. A configEdit form keeps Save disabled while a field shows a validation error, confirms a save with a "Saved" notice, and offers "Reset to default" only where the field holds a value of its own. `WorkspaceShell` takes `navIcons="top-level"`: with `navStyle="plain"` the nav icons then show on top-level entries and groups (children stay without). The bank section of the company details is ordered bank name, IBAN, BIC.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Collapsible nav groups, multi-line and checked config keys, document list toolbar actions
+  detail: NavDefinition accepts collapsible (true) on a top-level group; ConfigMask accepts multiline (true); ConfigKeyDefinition and TextFieldDef accept format (website, bic and vatId are new TextFieldDef formats), validated by set.write and by the generated settings form with a per-format message. Tenant company details gain three sections and format checks. WorkspaceDefinition accepts placement: "sidebar-footer". documents accepts listToolbarActions for the list screen header.
+  -->
+- ae571b4: The termination integration tests share one test stack helper instead of a copied setup.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Shared termination test stack
+  detail: Test-only. The contract-termination and preselect integration tests build their stack through one helper, so the setup is not duplicated.
+  -->
+- 247d155: Self-signup can offer an unticked, voluntary "tips and offers by email" checkbox; a tick is recorded as a provable event and opts the new user in after the address is confirmed.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Optional marketing consent checkbox at self-signup
+  detail: The new signupConsent option adds an unticked checkbox on the web and native sign-up. After the address is confirmed, a tick stores a signup-marketing-consent-given event in the new tenant's stream with the source and the label key, notification types and UI locale as they were when the user signed up, and opts the user in for those types; the activation mail names the consent.
+  migration: runProdApp and runDevApp take it as auth.signupConsent. Only apps that turn on signupConsent: every type in signupConsent.notificationTypes must be a registered notification with requiresOptIn: true and unsubscribe: true, otherwise boot stops (rule auth-email-password/signup-consent-notification-types).
+  -->
+- 42c7194: The static sign-in helpers accept the page language, so the e-mail code arrives in the language of the page.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: static sign-in helpers send the page language
+  detail: `loginWithPassword`, `verifyMfaCode` and `resendMfaEmailCode` from `auth-email-password/static-login` take an optional last `{ locale }` argument and send it as `X-Locale`. A Spanish sign-in page in a German browser now gets the e-mail code in Spanish. `mountStaticLoginForm` takes a `locale` option and passes it on. Calls without the argument behave as before.
+  -->
+- 9755237: Static login pages can sign in with a passkey and handle the mail code as second factor, and passkey origins may use http on `*.localhost`.
+  
+  <!-- kumiko-changes
+  feature: auth-passkey
+  type: improvement
+  title: Passkey sign-in for static login pages
+  detail: The new subpath auth-passkey/static-login exports isPasskeySupported and signInWithPasskey, which answers like loginWithPassword (success with landingPath, failure with reason and retryAfterSeconds) or cancelled. It imports only pure modules, so a plain script can use it without React or the renderer; the React client shares the same core. createAuthPasskeyFeature now accepts http origins on any *.localhost host as well as localhost.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Mail-code second factor on static login pages
+  detail: auth-email-password/static-login exports mfaChallengeFactor (totp, email or undefined) and resendMfaEmailCode (resent with the replacement challengeToken and maskedEmail, or a failure with reason and retryAfterSeconds), both callable anonymously with the challenge token.
+  -->
+- 7f36555: Subscription checkouts no longer fail at Stripe
+  
+  submit_type is only sent in payment mode. Stripe rejects it for subscriptions, so every subscription checkout failed with an internal error.
+  
+  <!-- kumiko-changes
+  feature: subscription-stripe
+  type: fix
+  title: Subscription checkouts no longer fail at Stripe
+  -->
+- a5bfa04: template-resolver: codeManagedTextBlocks option; the text-block editor turns writing off for code-managed system blocks.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: App-seeded text blocks can be locked against editing
+  detail: createTemplateResolverFeature({ codeManagedTextBlocks: [slug] }) makes every text-block write path on the system tenant refuse those slugs with text_block_code_managed, even for a SystemAdmin: set, collection-set, toggle-status (archive and publish) and discard-draft. A user-owned collection is not affected, its entries are the user's own. by-slug and the collection item query report codeManaged, and the text-block editor says that the text is maintained centrally and shows no save bar for such a block.
+  -->
+- a5bfa04: Template editor paste and date variable fixes.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: fix
+  title: Pasted line breaks and shadowed date variables behave
+  detail: Source line breaks in pasted HTML collapse like in rendered text, and a list item field that shadows a top-level date variable is no longer offered as a date.
+  -->
+- 146cfa7: tenant:write:remove-member is open to the admin roles of a tenant for members of their own tenant. This holds for every app that mounts `tenant`, without an opt-in. The removal now ends the member's sessions and revokes their access tokens for the tenant first and stops when either fails.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Tenant admins can remove members of their own tenant
+  detail: tenant:write:remove-member now also accepts TenantAdmin and Admin. They act on the tenant of their session (a different tenantId is refused with 403), cannot remove themselves, and cannot remove a member who holds a role above their own, whether a global role of the account or a role in the tenant (the same rule as the second-factor reset). The last TenantAdmin stays protected, the audit trail names the acting admin. SystemAdmin keeps the cross-tenant path and still passes tenantId. Behaviour changes for existing apps: the handler is exposed to the assistant with risk "high", so an admin's assistant can now propose a removal too. A member holding a platform role without an assignable rank (DataProtectionOfficer) can only be removed by a SystemAdmin. The member's sessions and personal access tokens for the tenant are revoked before the membership row goes; if one of the two fails, the removal fails and the membership stays, also on the SystemAdmin path (before, the session revocation ran on the side and a failure did not stop the removal).
+  -->
+- 146cfa7: The member list has an "End sessions" row action (`tenant:write:sign-out-member`) that ends all sessions of a member in the session tenant without removing them; personal API tokens stay valid.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Tenant admins sign a member out everywhere
+  detail: tenant:write:sign-out-member ends all sessions of a member in the caller's session tenant only (also for SystemAdmins, there is no cross-tenant path); the member stays and signs in again, personal access tokens stay valid. Fails with 422 sessions_not_mounted when the sessions feature is not mounted. Same rank rules as remove-member (not oneself, not a member above the admin's rank; SystemAdmins skip only the rank check), without the last-admin check. The default members list shows it as a row action on active members for every app that mounts tenant; the handler is exposed to the assistant with risk "high".
+  -->
+- a5bfa04: createTenantFeature takes protectedTenantIds.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Tenants can be protected from rename and disable
+  detail: createTenantFeature({ protectedTenantIds }) makes tenant:write:update, the entity-convention tenant:write:tenant:update behind the generated tenant edit screen, and tenant:write:disable reject the listed tenants with tenant_protected before any write; enable stays open. A TenantAdmin of another tenant still gets tenant_not_found for a protected id, so the guard reveals nothing about which tenants exist.
+  -->
+- 42c7194: A query handler can declare `tenantlessAnonymous: true`, like a write handler. An anonymous single `POST /api/query` on a host that resolves no tenant then runs under SYSTEM_TENANT_ID instead of failing with 400 `tenant_required`. `auth-email-password:query:login-options` and `auth-mfa:query:challenge-info` declare it, so a sign-in page on the apex can show the passkey button and the second-factor prompt.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: anonymous queries can run without a tenant
+  detail: defineQueryHandler accepts `tenantlessAnonymous: true`. An anonymous single POST /api/query without a resolvable tenant runs under SYSTEM_TENANT_ID for such a handler; /api/query-batch and a client-named X-Tenant get no exemption. Boot requires an anonymous-only access rule and an ip-scoped rateLimit, as for writes. Other anonymous queries keep answering 400 `tenant_required` on such a host. login-options and challenge-info are marked, so the sign-in page works on a host without a tenant.
+  -->
+- 5644c0a: The public termination form gets an optional contract field, clearer reason and end-of-period wording, and the receipt for an ordinary termination names the contract end date. Every page root carries `data-kumiko-page-step` so a wrapping layout can tell form, review and result apart.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Termination form: contract field, end-of-period wording, contract end in the receipt, page-step attribute
+  detail: The form takes an optional contract reference (max 200, shown on the review page and in the operator mail, never in the receipt). The reason hint reads "only needed for an extraordinary termination". The receipt of a matched ordinary termination lists the contract end (end of the running billing period); unmatched and ambiguous receipts stay identical apart from that row and the revoke link. The page root gets data-kumiko-page-step (form, review, result, rate-limited, revoke-confirm, revoke-result).
+  -->
+- 4f1ee30: The public termination page preselects the declaration type with `?type=withdrawal` (or `termination`), so an app can link a § 356a withdrawal button straight to it.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Termination page opens with the withdrawal preselected
+  detail: `/legal/kuendigen?type=withdrawal` (de) and `/legal/cancel?type=withdrawal` (en) check "withdrawal" and show the heading "Vertrag widerrufen" / "Withdraw from your contract"; `?type=termination`, no parameter or an unknown value keep today's form. The new `terminationPagePath(locale, { declarationType, paths })` builds the link.
+  -->
+- 7007046: A withdrawal on the public termination page no longer shows or sends a termination kind: the form hides kind, earliest-date sentence and reason while "withdrawal" is checked, the server drops both for a withdrawal, and the review page and the receipt mail leave the kind out.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Withdrawal declarations carry no termination kind
+  detail: On `/legal/kuendigen` and `/legal/cancel`, choosing "withdrawal" (or opening with `?type=withdrawal`) hides "Art der Kündigung", the end-of-billing-period sentence and the reason through CSS `:has`, without JavaScript. The server ignores `terminationKind` and `reason` of a withdrawal (stored as the placeholder "ordinary" with no reason), the review page omits the kind and reason rows, and the receipt and operator mails no longer list a termination kind for a withdrawal.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [1023332]
+- Updated dependencies [1428764]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [53b09ce]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [49977a3]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [247d155]
+- Updated dependencies [bf811d2]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [31b8167]
+- Updated dependencies [a00b56f]
+- Updated dependencies [aee0f85]
+- Updated dependencies [2679df6]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [042de7c]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [146cfa7]
+- Updated dependencies [cc6d025]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [fe84333]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [a0561bf]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [f820238]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4a08a65]
+- Updated dependencies [320a5ad]
+- Updated dependencies [26f3ef6]
+- Updated dependencies [6b41812]
+- Updated dependencies [0ba3911]
+- Updated dependencies [4d5f072]
+- Updated dependencies [1e85332]
+- Updated dependencies [50a51a7]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [b5f1311]
+- Updated dependencies [50a51a7]
+- Updated dependencies [5686c21]
+- Updated dependencies [d3282e1]
+- Updated dependencies [a398bad]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [fc250e3]
+- Updated dependencies [a37e1ed]
+- Updated dependencies [afcdb07]
+- Updated dependencies [109b4fd]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [aea65c3]
+- Updated dependencies [0ba3911]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [50a51a7]
+- Updated dependencies [2c9833b]
+- Updated dependencies [094d266]
+- Updated dependencies [41450da]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [b807208]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [172d927]
+- Updated dependencies [cc6d025]
+- Updated dependencies [60330e1]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2a69592]
+- Updated dependencies [2a69592]
+- Updated dependencies [808de2c]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e8602cb]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [1e986f7]
+- Updated dependencies [f6850e3]
+- Updated dependencies [c0cd59e]
+- Updated dependencies [515cadd]
+- Updated dependencies [da00556]
+- Updated dependencies [801c8a6]
+- Updated dependencies [462c45b]
+- Updated dependencies [2df32db]
+- Updated dependencies [247d155]
+- Updated dependencies [42c7194]
+- Updated dependencies [c1b9f91]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [d25cb87]
+- Updated dependencies [c1d3342]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-renderer@0.428.0
+  - @cosmicdrift/kumiko-types@0.428.0
+  - @cosmicdrift/kumiko-testing@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

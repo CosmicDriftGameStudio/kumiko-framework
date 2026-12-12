@@ -1,5 +1,112 @@
 # create-kumiko-app
 
+## 0.428.0
+
+### Patch Changes
+
+- 05eb61c: handbook-knowledge gets a guides screen for people: search over the task pages, areas, guides that fit the last page, and a reading view per guide with "Start with AI". `HandbookHelpAction` is a header button that opens the guides for the page on screen in a side panel. helpdesk lists a signed-in user's own requests with status and the latest answer (`helpdesk:screen:my-requests`), and a report takes the page it came from. The renderer exports `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`. `renderSafeMarkdown` takes optional `gfm` and `rewriteHref`.
+  
+  <!-- kumiko-changes
+  feature: handbook-knowledge
+  type: improvement
+  title: Guides screen with search, areas and a reading view, plus a "help for this page" panel
+  detail: The screen is mounted with handbookKnowledgeClient() and navved by the app; exampleSearches, reportScreen and readerAccess (who may read the guides; defaults to access, which gates the AI tools) are new options. Screen pages in the handbook set the order of their guides with `prozesse` in the frontmatter (the catalog carries it as `processes`, guide ids like `prozess-mahnung`). Search ranks by the number of matching words; guides without a nav screen are placed by their feature. HandbookHelpAction goes into the shell's topbarActions. The AI tools list-pages and read-page are unchanged. renderSafeMarkdown accepts gfm and rewriteHref.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: "My requests" for signed-in users and the page a report came from
+  detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer text without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+  -->
+- 4a08a65: Boot and repo-scan tests no longer depend on machine load.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Boot and repo-scan tests run without depending on machine load
+  detail: The scaffold boot tests scaffold once per file and keep one real bin/main.ts start for the boot and production-KMS contract; the env-contract cases run in-process. The env-composition dry-run tests keep two real starts and check the rest in-process, capturing every console and stdio stream for the no-value-leak check. The unscoped stream primitives guard test pre-filters files with git grep. No change to shipped code.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [cb3344d]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [247d155]
+- Updated dependencies [bf811d2]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [aee0f85]
+- Updated dependencies [2679df6]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [042de7c]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [a0561bf]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4a08a65]
+- Updated dependencies [320a5ad]
+- Updated dependencies [50a51a7]
+- Updated dependencies [d3282e1]
+- Updated dependencies [109b4fd]
+- Updated dependencies [aea65c3]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [b807208]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [172d927]
+- Updated dependencies [1e986f7]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [f6850e3]
+- Updated dependencies [c0cd59e]
+- Updated dependencies [515cadd]
+- Updated dependencies [2df32db]
+- Updated dependencies [247d155]
+- Updated dependencies [42c7194]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [c1d3342]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [15a4b66]
+- Updated dependencies [9c7a859]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-dev-server@0.428.0
+  - @cosmicdrift/kumiko-server-runtime@0.428.0
+  - @cosmicdrift/kumiko-testing@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

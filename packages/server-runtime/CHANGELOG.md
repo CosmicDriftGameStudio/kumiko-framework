@@ -1,5 +1,302 @@
 # @cosmicdrift/kumiko-server-runtime
 
+## 0.428.0
+
+### Patch Changes
+
+- 2679df6: Auth routes for the new sign-in ways: `POST /api/auth/request-login-code`, `/api/auth/login-with-code` and `/api/auth/passkey/login-options` + `/login-verify`, mounted when the matching handlers are registered.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign-in routes for code and passkey login
+  detail: createAuthRoutes takes loginCode and passkey, and every sign-in route answers through one shared outcome helper (session cookie, MFA challenge or MFA setup). runProdApp and runDevApp mount the routes from the registered handlers, so loginMethods is chosen once, on the auth-email-password feature or in the auth block that builds it. Passkey sign-in no longer goes through session-exchange, which still refuses to run next to auth-mfa. loginMethods with "code" next to the auth-mfa e-mail factor fails the boot.
+  -->
+- f1d2e7b: Event-store write path, rebuild and boot hardening.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Delete events record hard or soft, executor rejects foreign tenant ids and unknown keys
+  detail: A deleted event now carries `hard`, so a rebuild removes a hard-deleted row even if the entity later gains softDelete (events without the flag keep using the current setting). The executor rejects a tenantId in create or update payloads that is not the stream tenant for non-system users, rejects a changed id, and rejects payload keys that are neither fields nor columns. Rebuilds abort on a KMS outage instead of quarantining the event, set statement_timeout 0 for multi-stream rebuilds, count quarantined events in kumiko_projection_rebuild_events_skipped_total and log them. runProdApp and the worker refuse to boot while kumiko_pending_rebuilds has open entries for a table of the registry; entries for unknown tables are logged. Seed runners keep the marker in the same transaction as the seed on the sibling pool; the migration table and the pending-rebuild table are created under a lock.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: kumiko events prune defaults to a dry run
+  detail: `kumiko events prune` no longer deletes unless `--apply` is given; `--dry-run` stays accepted and restates the default. The production bundle's events command also accepts `--aggregate-types a,b` and `--dry-run`. `schema generate` warns when an entity loses softDelete, because a rebuild then turns old soft deletes into hard deletes.
+  migration: Add `--apply` to every scripted `kumiko events prune` call that is meant to delete.
+  affects: events prune
+  -->
+- d48ec23: The boot rule file-storage/provider-env-missing accepts a provider chosen through appOverrides, not only the FILE_STORAGE_PROVIDER environment variable.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Boot accepts a file provider set through appOverrides
+  detail: An app that selects its file provider with appOverrides for file-foundation:config:provider no longer aborts boot with file-storage/provider-env-missing. A non-empty override counts like the env variable; with neither, the rule still rejects.
+  -->
+- 247d155: Self-signup can offer an unticked, voluntary "tips and offers by email" checkbox; a tick is recorded as a provable event and opts the new user in after the address is confirmed.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Optional marketing consent checkbox at self-signup
+  detail: The new signupConsent option adds an unticked checkbox on the web and native sign-up. After the address is confirmed, a tick stores a signup-marketing-consent-given event in the new tenant's stream with the source and the label key, notification types and UI locale as they were when the user signed up, and opts the user in for those types; the activation mail names the consent.
+  migration: runProdApp and runDevApp take it as auth.signupConsent. Only apps that turn on signupConsent: every type in signupConsent.notificationTypes must be a registered notification with requiresOptIn: true and unsubscribe: true, otherwise boot stops (rule auth-email-password/signup-consent-notification-types).
+  -->
+- a5bfa04: An aborted request no longer crashes the process, `rewrapSubjectKeys` skips subjects a concurrent run is rewrapping, boot seeds can run once per key, and a worker writes a heartbeat file.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A request abort during parallel reads no longer raises an unhandled rejection
+  detail: The tenant-db statement runner returned a synchronous throw for an already aborted request signal, so sibling reads inside `Promise.all` were left without a handler and the process crashed. It now returns a rejected promise. The fatal handler is unchanged and still treats an AbortError like any other.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Write-result masking keeps binary values intact
+  detail: `ArrayBuffer` and typed-array values in a write result are passed through instead of being walked as objects and emptied.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A failing auth-claims or principal lookup no longer poisons the handler transaction
+  detail: Claims resolution, the active-membership lookup and the member profile read run in a savepoint on a handler transaction, so a failed statement does not leave the transaction in 25P02. A failing claims factory is logged without values and the request continues without those claims.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: KEK rewrap reports concurrent runs and failures without leaking secrets
+  detail: `rewrapSubjectKeys` counts a row that a parallel run already moved as `skippedConcurrent` instead of erased, refuses a target version below the source version or the same KEK on both sides, checks a target-version row against the target KEK even in a dry run, names the side (source or target) in KEK configuration errors, and reports a failed UPDATE by its SQLSTATE only, never key material or database message text.
+  -->
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: Boot seeds can be keyed and run until they report done
+  detail: A seed entry in `runProdApp` and `runDevApp` can be `{ key, run }` where `run` resolves "done" or "retry". The marker `boot-seed:<key>` is stored in `kumiko_es_operations` (operation type `boot-seed`), so the app needs no migration. A throw or "retry" leaves no marker and the seed runs again on the next boot; parallel replicas run it once. Duplicate or empty keys fail the boot. Plain seed functions still run on every boot.
+  -->
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: The worker writes a heartbeat file for an exec readiness probe
+  detail: With `KUMIKO_WORKER_HEARTBEAT_FILE` set, the worker writes that file after a successful boot immediately and every 10 seconds, and deletes it on shutdown. A write failure logs one warning and never crashes the worker. A probe such as `find <file> -mmin -1` works only on a writable path. Without the variable no file is written.
+  -->
+  
+  `runInOwnSavepoint` is exported from `@cosmicdrift/kumiko-framework/db`.
+- 9c7a859: runWorkerApp and runBootstrap pass appOverrides to the boot validator, so a file provider chosen there satisfies file-storage/provider-env-missing.
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: fix
+  title: Worker boot accepts a file provider set through appOverrides
+  detail: runWorkerApp and runBootstrap no longer abort the boot-mode validation with file-storage/provider-env-missing when appOverrides sets file-foundation:config:provider, as runProdApp and runDevApp already allowed.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [1023332]
+- Updated dependencies [1428764]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [53b09ce]
+- Updated dependencies [42c7194]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [15a4b66]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [3b7de79]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [49977a3]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [5de87f2]
+- Updated dependencies [6000bcf]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [cb84d80]
+- Updated dependencies [1c8c3fd]
+- Updated dependencies [cc6d025]
+- Updated dependencies [93ac6c2]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [5644c0a]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [2f17ed3]
+- Updated dependencies [e4490b9]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [5644c0a]
+- Updated dependencies [5e3f480]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [247d155]
+- Updated dependencies [bf811d2]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [31b8167]
+- Updated dependencies [a00b56f]
+- Updated dependencies [aee0f85]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [042de7c]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [146cfa7]
+- Updated dependencies [cc6d025]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [d25cb87]
+- Updated dependencies [fe84333]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [400ecf3]
+- Updated dependencies [a0561bf]
+- Updated dependencies [801c8a6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e311684]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [247d155]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [f820238]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4a08a65]
+- Updated dependencies [320a5ad]
+- Updated dependencies [acd7b23]
+- Updated dependencies [26f3ef6]
+- Updated dependencies [6b41812]
+- Updated dependencies [0ba3911]
+- Updated dependencies [4d5f072]
+- Updated dependencies [1e85332]
+- Updated dependencies [50a51a7]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [b5f1311]
+- Updated dependencies [50a51a7]
+- Updated dependencies [5686c21]
+- Updated dependencies [50a51a7]
+- Updated dependencies [d3282e1]
+- Updated dependencies [a398bad]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [fc250e3]
+- Updated dependencies [a37e1ed]
+- Updated dependencies [afcdb07]
+- Updated dependencies [109b4fd]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [aea65c3]
+- Updated dependencies [0ba3911]
+- Updated dependencies [50a51a7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [50a51a7]
+- Updated dependencies [2c9833b]
+- Updated dependencies [094d266]
+- Updated dependencies [41450da]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [546aeb0]
+- Updated dependencies [bc4ef75]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [9578e23]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [172d927]
+- Updated dependencies [cc6d025]
+- Updated dependencies [60330e1]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2a69592]
+- Updated dependencies [2a69592]
+- Updated dependencies [808de2c]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e8602cb]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [1e986f7]
+- Updated dependencies [f6850e3]
+- Updated dependencies [c0cd59e]
+- Updated dependencies [50a51a7]
+- Updated dependencies [515cadd]
+- Updated dependencies [ae571b4]
+- Updated dependencies [da00556]
+- Updated dependencies [801c8a6]
+- Updated dependencies [462c45b]
+- Updated dependencies [2df32db]
+- Updated dependencies [247d155]
+- Updated dependencies [42c7194]
+- Updated dependencies [9755237]
+- Updated dependencies [7f36555]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [42c7194]
+- Updated dependencies [5644c0a]
+- Updated dependencies [4f1ee30]
+- Updated dependencies [c1b9f91]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [d25cb87]
+- Updated dependencies [c1d3342]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [7007046]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-bundled-features@0.428.0
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-renderer@0.428.0
+  - @cosmicdrift/kumiko-types@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

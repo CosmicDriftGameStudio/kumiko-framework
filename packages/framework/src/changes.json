@@ -1,5 +1,381 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Boot rule action-form-preview/select-column-options"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "sortOptions check sees through catch on the sort schema"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "createFileRefFromStream for files too big to buffer"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Boot rule dashboard/stat-icon-key-invalid covers list and stat-group panels"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The defineEvent pattern comment shows piiFields as required"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Non-major dependency updates"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "One validity check for checked text formats"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "kumiko_events, kumiko_snapshots and kumiko_archived_streams refuse writes from application runners",
+    "detail": "eventsTable, snapshotsTable and archivedStreamsTable are executor-managed, so insertOne, updateMany, deleteMany and the other free writers throw AccessDeniedError unless the runner holds the framework write capability. A second table object with the same physical name as a managed table is refused too. unsafeProjectionUpsert and unsafeProjectionDelete reject r.entity tables and kumiko_* tables at run time, and unsafeProjectionDelete adds the ctx.db tenantId to a where that has none. The boot allowlist check now knows entity tables with a backingTable.",
+    "migration": "Read access is unchanged. Remove direct writes to the three tables; seed test events with append() instead.",
+    "affects": [
+      "eventsTable",
+      "snapshotsTable",
+      "archivedStreamsTable",
+      "unsafeProjectionUpsert",
+      "unsafeProjectionDelete"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Application code cannot call the raw append, archiveStream and transferAggregateStreams",
+    "detail": "The new Biome plugin restricted-event-store-appenders reports a direct call of append, archiveStream or transferAggregateStreams outside the framework and the allowlisted bundled-feature files. Tests are excluded. ctx.events.append and ctx.events.unsafeAppend (and the multi-stream apply context) reject every kumiko:system:* type when a feature is the caller, and the search consumer ignores an aggregate.transferred marker whose tenant is not its destinationTenantId.",
+    "migration": "Use ctx.events.append or a write handler. A consumer that needs the raw primitive needs an entry in the plugin includes of its own biome config.",
+    "affects": [
+      "archiveStream",
+      "transferAggregateStreams",
+      "appendRaw",
+      "appendRawBatch",
+      "event-store"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Snapshots are keyed per tenant, and a rebuild with thousands of skipped events keeps its dead letters"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Live r.projection on entity events sees the stored event, like a rebuild",
+    "migration": "A custom r.projection that reads a personal, encrypted or sensitive field from an entity event payload now receives ciphertext for pii and encrypted fields and the sensitive field itself, exactly as a rebuild always did. Decrypt in the apply or stop copying the field into the projection table. A hand-edited or broken NNNN_*.rebuild.json now fails the migration run instead of being ignored."
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Boot rejects personal embedded fields, unreasoned embedded text sub-fields, mistyped keepFor and renames of PII event fields",
+    "detail": "personal on an embedded field is a boot error. A text sub-field of an embedded field needs allowPlaintext with a reason. A retention keepFor that does not parse is a boot error instead of a warning. A declarative event migration that renames a field listed in piiFields is a boot error, because the AAD of the ciphertext contains the field name. The PII name hints also cover ip, ipaddress and useragent.",
+    "migration": "Remove personal from embedded fields and set allowPlaintext: \"<reason>\" on their text sub-fields (or move the data to a personal entity field). Fix keepFor typos. Add a new field and a copy migration instead of renaming a PII field.",
+    "affects": [
+      "embedded",
+      "allowPlaintext",
+      "keepFor",
+      "piiFields",
+      "eventMigrations"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Events newer than this release are held, not skipped"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Metric for the fenced re-replay of a rebuild"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A long seed keeps its lock past the idle-in-transaction limit"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "ctx.events.archive needs expectedVersion or blindArchiveReason",
+    "detail": "Like append, archive now takes exactly one of expectedVersion (checked against the committed stream version, otherwise a version_conflict 409) or blindArchiveReason (a concrete reason; empty or placeholder reasons are rejected). Archiving takes no per-stream lock, so an append committing after the check can still land in an archived stream.",
+    "migration": "Pass `expectedVersion: <version you loaded>` to ctx.events.archive, or `blindArchiveReason: \"<why the current state does not matter>\"` for a final archive.",
+    "affects": [
+      "ctx.events.archive",
+      "ArchiveConcurrency",
+      "blindArchiveReason",
+      "expectedVersion"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "ctx.events.archive and ctx.events.restore need the streamArchive escape-hatch grant",
+    "detail": "A handler calling them without escapeHatch grants [\"streamArchive\"] fails with access_denied. Each use is reported to the escape-hatch audit log as stream-archive or stream-restore (handler, actor, tenant, reason, aggregate); nothing is written into the archived stream itself.",
+    "migration": "Add `escapeHatch: { reason: \"<why this handler archives>\", grants: [\"streamArchive\"] }` to every write handler, hook or job that calls ctx.events.archive or ctx.events.restore. Run `bun run gen:agent-docs` if you vendor the agent docs.",
+    "affects": [
+      "ctx.events.restore",
+      "streamArchive",
+      "stream-archive",
+      "stream-restore",
+      "EscapeHatchKind"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Event schema fingerprints in .snapshot.json catch a payload change without a version bump in validate and generate",
+    "migration": "Run `bunx kumiko-schema generate` once after upgrading and commit the updated .snapshot.json."
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Event-store tables are append-only in the database",
+    "detail": "A trigger on kumiko_events (UPDATE, DELETE, TRUNCATE), kumiko_snapshots (DELETE, TRUNCATE) and kumiko_archived_streams (DELETE, TRUNCATE) rejects those statements unless the transaction sets kumiko.es_maintenance. INSERT is never blocked; snapshots and archived streams stay updatable because they are upserted. Retention, forget, scrub, stream transfer, PII backfill, aggregate-type removal, restoreStream and the test reset set the exception themselves. It is a second lock against accidental or injected raw SQL, not a security boundary: the app role owns the tables and can drop the trigger. The trigger is installed by `kumiko schema apply` (createEventsTable); until then nothing is blocked.",
+    "migration": "Run `kumiko schema apply` to install the trigger. A maintenance script or a test that writes these tables with raw SQL (including `TRUNCATE kumiko_events` in a test reset) must wrap the statement in `withEsMaintenance(db, (tx) => ...)` from `@cosmicdrift/kumiko-framework/db`; tests should prefer `resetTestTables(db, [..., eventsTable])`. Only the guard-checked helper may set kumiko.es_maintenance. Before going back to an older framework version, drop the six triggers (DROP TRIGGER IF EXISTS kumiko_events_guard_rows, kumiko_events_guard_truncate, kumiko_snapshots_guard_rows, kumiko_snapshots_guard_truncate, kumiko_archived_streams_guard_rows, kumiko_archived_streams_guard_truncate, each ON its table), otherwise retention, forget, cleanup and PII re-encryption fail. During a rolling deploy, pods on the old code can abort such a maintenance run briefly; it works again after the rollout. A manual psql fix runs SET LOCAL kumiko.es_maintenance = on in the same transaction.",
+    "affects": ["withEsMaintenance", "enableEsMaintenance", "resetTestTables"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Update and restore events leave secret fields out of previous"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Rebuild column-drift check for projections without an entity"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "TenantDb.advisoryXactLockByKey"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Text sub-fields of embedded fields need allowPlaintext with a reason",
+    "detail": "Boot rejects a text sub-field of an embedded field without allowPlaintext (pii/embedded-sub-field-without-personal-stance). Plaintext jsonb is never erased by key, so personal values belong in personal text fields.",
+    "migration": "Add allowPlaintext with a truthful reason to every text sub-field of embedded fields, for example allowPlaintext: \"checklist wording, no personal data\".",
+    "affects": ["embedded"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Transferable entities reject tenant-keyed personal fields",
+    "detail": "Boot fails with transfer/tenant-bound-pii for a transferable entity with personal \"tenant\", whenAbsent \"tenant\" or tenantOwned, because the handover moves events unchanged and the ciphertext stays tied to the source tenant key.",
+    "migration": "Use personal \"self\" or { of } for these fields, or drop transferable from the entity.",
+    "affects": ["transferable"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Event subjects ignore erased or encrypted owner values, and triggered jobs survive a forgotten subject"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Delete events record hard or soft, executor rejects foreign tenant ids and unknown keys"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "kumiko events prune defaults to a dry run",
+    "detail": "`kumiko events prune` no longer deletes unless `--apply` is given; `--dry-run` stays accepted and restates the default. The production bundle's events command also accepts `--aggregate-types a,b` and `--dry-run`. `schema generate` warns when an entity loses softDelete, because a rebuild then turns old soft deletes into hard deletes.",
+    "migration": "Add `--apply` to every scripted `kumiko events prune` call that is meant to delete.",
+    "affects": ["events prune"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "The kumiko_ table prefix is reserved for framework tables, and ctx.events.snapshot validates its input",
+    "detail": "defineUnmanagedTable and r.storeTable metas derived through deriveEntityTableMeta refuse names starting with kumiko_ and _kumiko_migrations. ctx.events.snapshot throws when the version is not an existing version of the stream or the aggregateType differs from the stream's. unsafeProjectionUpsert throws when the table has a tenantId column and tenantId is not part of the conflict key on. transferAggregateStreams refuses an aggregate id that also carries events of another aggregate type.",
+    "migration": "Rename store tables to store_<name>. Add \"tenantId\" to the on list of unsafeProjectionUpsert steps (the table needs a matching unique index). Snapshot only versions that exist on the stream.",
+    "affects": [
+      "defineUnmanagedTable",
+      "r.storeTable",
+      "ctx.events.snapshot",
+      "unsafeProjectionUpsert",
+      "transferAggregateStreams"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "pruneEvents also removes snapshots and archive markers of the deleted streams, and a failed automatic snapshot no longer aborts the handler transaction"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Lint covers aliased imports of the raw event-store primitives, seed folders, and getUnscopedStreamMaxVersionForSeed",
+    "detail": "restricted-event-store-appenders and admin-api now report the import or re-export of append, archiveStream, transferAggregateStreams, appendRaw and appendRawBatch, so import { append as x } cannot hide the call. es-literal-writes also applies to seeds folders outside src. restricted-event-store-symbols lists getUnscopedStreamMaxVersionForSeed. ctx.dispatch.write in a post-commit context logs a warning because such a write has no retry.",
+    "migration": "Move raw primitive imports out of application code, or allowlist the file in the biome config.",
+    "affects": [
+      "archiveStream",
+      "appendRaw",
+      "appendRawBatch",
+      "transferAggregateStreams",
+      "getUnscopedStreamMaxVersionForSeed"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Excel export of a projectionList matches the web list"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Boot rule form/empty-label-field-type"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Byte ranges and media types for file downloads"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Boot accepts a file provider set through appOverrides"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "keyCategory marks an app's own files in the storage key"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "kumiko-upgrade writes the CHANGELOG section for a canary-to-release bump and keeps its manual statuses current"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The affects scan double-checks what git does not find"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The KEK source line no longer reports the boot's own decrypt as a plaintext leftover"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Boot and repo-scan tests run without depending on machine load"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "m4a recordings play on iPhones and upload from Android"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Plural forms without Intl.PluralRules"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "additionalRateLimits supports scope \"ip\" and works on query handlers"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Boot rejects typeToConfirm, confirm, banner and layout options that had no effect",
+    "detail": "New boot errors for configurations that were silently ineffective. An actionForm `typeToConfirm.inputField` equal to `field`, naming a field the layout does not show or a non-text field is `action-form-preview/type-to-confirm-input-field-same` or `.../type-to-confirm-input-field-not-typeable`; a `bannerAction` without `bannerField` is `action-form-preview/banner-action-without-field`; whitespace-only strings count as blank. `confirmTitle` or `typeToConfirm` on a banner or steps action without `confirm` is rejected like on other actions, `typeToConfirm.field` of relatedList and projectionList row actions must exist in the query row, `stepList.subtitleField` must exist in the outputSchema, and a section `tabBadge` needs `layout.mode: \"tabs\"`. A bulk `ids` field piped through a transform before its `.max()` no longer counts as bounded. `entity-edit/cards-option-unsupported` is now `screen-kind/cards-option-unsupported` and also rejects `layout.sectionStyle` and section `width` on configEdit and actionForm.",
+    "migration": "Boot names the screen and option. Remove the option, or fix it: point `typeToConfirm.inputField` at another visible text field, add `confirm` to the action, add `bannerField`, correct the field name, add `mode: \"tabs\"` to the layout, or bound the ids array before any transform.",
+    "affects": [
+      "typeToConfirm",
+      "bannerAction",
+      "confirmTitle",
+      "subtitleField",
+      "tabBadge",
+      "sectionStyle"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "PII owner re-key handles jsonb fields"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Query batch route for menu counters and other small live queries"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "IPv6 clients are counted per network, not per address"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "CONFIG_EDIT_ENTITY is exported"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Optional hints optionIcons, cardTitle, cardTime, intent, home and iconKey"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "sequential jobs wait for their lock without piling up completed jobs"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Signature routes get the raw request URL in verify()"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "anonymous queries can run without a tenant"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "New timeline screen type with lanes, gaps and month/quarter/year views"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A request abort during parallel reads no longer raises an unhandled rejection"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Write-result masking keeps binary values intact"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A failing auth-claims or principal lookup no longer poisons the handler transaction"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "KEK rewrap reports concurrent runs and failures without leaking secrets"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Search lists no longer refetch before the search index holds the write"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "createZipStream can stream large entries"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Boot rejects preview card options that have no effect"

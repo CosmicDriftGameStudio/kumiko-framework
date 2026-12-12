@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "forget-subject nulls blind indexes after the key erase"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Forgetting a subject also removes its snapshots and re-indexed search documents"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "forget-subject erases the key after commit and forgets forgetWithSubject rows",

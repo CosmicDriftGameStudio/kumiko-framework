@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The script check does not require prepare below another git root"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "kumiko check warns about hand-built screens without a native decision"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "kek rewrap reports subjects skipped because a concurrent run moved them"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "kumiko-cli declares framework, bundled-features and renderer as dependencies"

@@ -1,5 +1,133 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "guard-raw-sql sees tagged-template writes and scans seeds, guard-direct-entity-writes scans seeds"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "New Migration-DML Guard: SQL migrations must not run DML on read_* and kumiko_* tables without a marker",
+    "detail": "The new Migration-DML Guard fails an INSERT, UPDATE, DELETE or TRUNCATE on a read_* table or any other kumiko_* table (except the event-store tables, which stay with the RLS-Session-Settings Guard) in a .sql file under migrations/. Hits in migrations that already ran are counted per file in .kumiko-migration-dml-baseline.json and may not grow, because a run migration is pinned by checksum and cannot get a comment. A deliberate backfill in a new migration passes with the comment -- kumiko-lint-ignore migration-dml <reason> on the statement's first line or the line above; one marker covers one statement and needs a reason.",
+    "migration": "In an app with old migrations that do DML, freeze them once with bunx kumiko-guards guards --write-baseline --guard=\"Migration-DML Guard\" and commit .kumiko-migration-dml-baseline.json. For a new migration let a projection rebuild fill the table, or add the migration-dml marker with the reason the rebuild does not do it.",
+    "affects": [
+      "migration-dml",
+      "INSERT INTO read_",
+      "UPDATE read_",
+      "DELETE FROM read_",
+      "kumiko_pending_rebuilds"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "guard-direct-entity-writes scans app testing folders, scripts and bin, and accepts apply only inside a projection registration",
+    "detail": "Only the testing helpers of framework packages (packages/testing, packages/<pkg>/src/**/testing and testing.ts) are excluded now; a testing/ folder or testing.ts in app code is scanned. scripts/ and bin/ are scanned (packages/*/bin too in the framework repo). A tx receiver counts as projection apply only when the apply property belongs to a definition passed to r.projection, r.multiStreamProjection or r.extendEntityProjection (directly or through a variable), or sits inside defineApply.",
+    "migration": "Write event-fed tables through the entity write handlers or an r.projection apply, also in test helpers of the app, scripts and bin.",
+    "affects": [
+      "testing.ts",
+      "defineApply",
+      "r.multiStreamProjection",
+      "r.extendEntityProjection",
+      "apply"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A standalone pre-push runs the guards when the repo declares kumiko-guards"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "guard-raw-sql finds every spelling of .unsafe and asRawClient, and ignores comments properly",
+    "detail": "The scan parses the file instead of matching a line. raw.unsafe.bind(raw), const { unsafe } = raw, raw[\"unsafe\"](...), a line break before the parenthesis, an aliased or referenced asRawClient and a call after a block comment on the same line are all reported. Names inside comments and strings are not.",
+    "migration": "Replace the raw call with a typed db/query helper or add the usual raw-sql marker and freeze it in .kumiko-raw-sql-baseline.json. Code that hid behind one of these spellings now fails the guard.",
+    "affects": [".unsafe", "asRawClient"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "guard-direct-entity-writes sees aliased, namespaced and method-form helpers and scans .tsx",
+    "detail": "import { updateMany as um }, queries.updateMany(db, table), db.insertOne(table, row) and ctx.db.updateMany(table, ...) on an event-fed table are reported like the bare helper call. .tsx files (and seeds/**/*.tsx) are scanned, .test.tsx files are excluded like .test.ts.",
+    "migration": "Write event-fed tables through the entity write handlers or inside an r.projection apply; the guard now fails the spellings that slipped through.",
+    "affects": [
+      "insertOne",
+      "updateMany",
+      "deleteMany",
+      "insertMany",
+      "upsertOne"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "SQL migrations are checked for writes to the event store and for RLS weakening",
+    "detail": "RLS-Session-Settings Guard now also fails any .sql file under a migrations/ directory that runs INSERT, UPDATE, DELETE, MERGE, TRUNCATE, COPY FROM, DROP TABLE, DISABLE TRIGGER or DROP CONSTRAINT on kumiko_events, kumiko_snapshots or kumiko_archived_streams, that runs DISABLE or NO FORCE ROW LEVEL SECURITY without turning it back on in the same file, or that drops a policy without creating one of the same name on the same table afterwards (dropping kumiko_system_tenant_read is allowed).",
+    "migration": "Move event-store changes into a framework migration step. Keep a policy drop together with its CREATE POLICY in the same migration.",
+    "affects": [
+      "kumiko_events",
+      "kumiko_snapshots",
+      "kumiko_archived_streams",
+      "ROW LEVEL SECURITY",
+      "POLICY"
+    ]
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "kumiko-guards guards accepts --only=<name>[,<name>]"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "pre-push refuses the push when the kumiko-guards binary cannot be resolved",
+    "detail": "The worktree branch used to skip an unresolvable guard binary and report green.",
+    "migration": "Run bun install so node_modules/.bin/kumiko-guards exists.",
+    "affects": ["kumiko-guards", "pre-push"]
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "guard-raw-sql accepts a typeof check on the raw runner"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "kumiko-guards checks accepts --only=<name>[,<name>]"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Licence scan of a worktree without node_modules reads the hoisting parent workspace"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "nativeGapNames reads partial native gaps from source"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Native-parity name readers as a subpath export"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Renderer boundaries guard skips placeholders in strings"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "i18n keys guard reads installed packages without a TypeScript program"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "kumiko-upgrade decides the Migration-DML Guard entry with the guard's own rule",
+    "migration": "If kumiko-upgrade already marked the Migration-DML Guard entry as not applicable and the guard fails, freeze the old migrations once with bunx kumiko-guards guards --write-baseline --guard=\"Migration-DML Guard\" and commit .kumiko-migration-dml-baseline.json."
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "License scan reads the repo's own install and Bun's isolated store"

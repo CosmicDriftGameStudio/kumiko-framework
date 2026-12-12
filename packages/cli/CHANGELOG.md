@@ -1,5 +1,319 @@
 # @cosmicdrift/kumiko-cli
 
+## 0.428.0
+
+### Patch Changes
+
+- a5bfa04: `kumiko check` no longer reports a missing `prepare` script for an app that sits below another git root.
+  
+  <!-- kumiko-changes
+  feature: cli
+  type: fix
+  title: The script check does not require prepare below another git root
+  detail: In a monorepo subfolder `kumiko-managed` does not own `.husky`, so the standard script `prepare` (which points `core.hooksPath` at it) is only required for an app at its git root.
+  -->
+- bf811d2: Dependency updates (non-major) and Biome 2.6.10 in the app scaffold and presets.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Non-major dependency updates
+  detail: Patch and minor updates of the runtime and dev dependencies. New apps are scaffolded with Biome 2.6.10, and the Biome presets point at the 2.6.10 schema.
+  -->
+- 05eb61c: handbook-knowledge gets a guides screen for people: search over the task pages, areas, guides that fit the last page, and a reading view per guide with "Start with AI". `HandbookHelpAction` is a header button that opens the guides for the page on screen in a side panel. helpdesk lists a signed-in user's own requests with status and the latest answer (`helpdesk:screen:my-requests`), and a report takes the page it came from. The renderer exports `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`. `renderSafeMarkdown` takes optional `gfm` and `rewriteHref`.
+  
+  <!-- kumiko-changes
+  feature: handbook-knowledge
+  type: improvement
+  title: Guides screen with search, areas and a reading view, plus a "help for this page" panel
+  detail: The screen is mounted with handbookKnowledgeClient() and navved by the app; exampleSearches, reportScreen and readerAccess (who may read the guides; defaults to access, which gates the AI tools) are new options. Screen pages in the handbook set the order of their guides with `prozesse` in the frontmatter (the catalog carries it as `processes`, guide ids like `prozess-mahnung`). Search ranks by the number of matching words; guides without a nav screen are placed by their feature. HandbookHelpAction goes into the shell's topbarActions. The AI tools list-pages and read-page are unchanged. renderSafeMarkdown accepts gfm and rewriteHref.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: "My requests" for signed-in users and the page a report came from
+  detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer text without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+  -->
+- 0ba3911: The native shell draws charts and opens images full screen. A hand-built screen without a native component shows an "open on the web" page, and `kumiko check` warns about hand-built screens without a native decision.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native charts and image viewer
+  detail: The native shell draws line, stacked column and segment bar charts and opens images in a full-screen viewer with paging and swipe-down to close.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Web-only page for hand-built screens in the native shell
+  detail: A custom screen without a native component shows "Only available on the web" with an "Open on the web" button that opens the screen's web address (`webUrl` of the shell, default the server address). In development the shell logs the affected screens once.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cli
+  type: improvement
+  title: kumiko check warns about hand-built screens without a native decision
+  detail: The agent step of `kumiko check` lists custom screens that declare neither `native: "web-only"` nor `native: "implemented"`. The warning does not fail the run.
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: native field on custom screens
+  detail: A custom screen can declare `native: "web-only"` or `native: "implemented"` to state whether the native app has its own component.
+  -->
+- c1d3342: kumiko-upgrade no longer marks the Migration-DML Guard entry as not applicable for apps the guard fails.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: kumiko-upgrade decides the Migration-DML Guard entry with the guard's own rule
+  detail: The upgrade scan resolved the Migration-DML Guard entry as not applicable when no file contained the text INSERT INTO read_ or a similar phrase, which misses quoted and multi-line statements in old migrations; the push hook then failed. The entry now stays open whenever the guard finds DML on a read_* or kumiko_* table in a migration, and the upgrade output names the baseline command.
+  migration: If kumiko-upgrade already marked the Migration-DML Guard entry as not applicable and the guard fails, freeze the old migrations once with bunx kumiko-guards guards --write-baseline --guard="Migration-DML Guard" and commit .kumiko-migration-dml-baseline.json.
+  -->
+- a5bfa04: Search lists refetch after the index holds the write, and `kek rewrap` prints how many subjects a concurrent run took over.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Search lists no longer refetch before the search index holds the write
+  detail: The search consumer sends a `search.indexed` frame per tenant and entity type once the index accepted the write, because the entity's own event frame often arrives earlier. Held events send nothing, and a failing publish is logged without holding the cursor. `SearchEventConsumerOptions.onIndexed` exposes the hook.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Queries with a search term refetch on the index-commit signal
+  detail: `useQuery({ live: true })` refetches on `search.indexed` only when the payload has a non-empty `search`; other queries ignore it. `useLiveRefetch` refetches on it by default and takes `refetchOnSearchIndexed: false` to opt out. The event type is exported as `SEARCH_INDEXED_EVENT_TYPE`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cli
+  type: fix
+  title: kek rewrap reports subjects skipped because a concurrent run moved them
+  detail: The summary of `kumiko kek rewrap` has a `skipped concurrent` line next to `skipped erased`.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [1023332]
+- Updated dependencies [1428764]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [53b09ce]
+- Updated dependencies [42c7194]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [15a4b66]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [cb3344d]
+- Updated dependencies [3b7de79]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [49977a3]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [5de87f2]
+- Updated dependencies [6000bcf]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [cb84d80]
+- Updated dependencies [1c8c3fd]
+- Updated dependencies [cc6d025]
+- Updated dependencies [93ac6c2]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [5644c0a]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [2f17ed3]
+- Updated dependencies [e4490b9]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [5644c0a]
+- Updated dependencies [5e3f480]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [247d155]
+- Updated dependencies [bf811d2]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d2d3dca]
+- Updated dependencies [31b8167]
+- Updated dependencies [a00b56f]
+- Updated dependencies [aee0f85]
+- Updated dependencies [2679df6]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [042de7c]
+- Updated dependencies [042de7c]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [146cfa7]
+- Updated dependencies [cc6d025]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [3b7de79]
+- Updated dependencies [3b7de79]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [d25cb87]
+- Updated dependencies [e8d68e8]
+- Updated dependencies [fe84333]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [400ecf3]
+- Updated dependencies [a0561bf]
+- Updated dependencies [801c8a6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e311684]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [247d155]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [f820238]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4a08a65]
+- Updated dependencies [320a5ad]
+- Updated dependencies [acd7b23]
+- Updated dependencies [26f3ef6]
+- Updated dependencies [6b41812]
+- Updated dependencies [0ba3911]
+- Updated dependencies [4d5f072]
+- Updated dependencies [1e85332]
+- Updated dependencies [50a51a7]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [b5f1311]
+- Updated dependencies [50a51a7]
+- Updated dependencies [5686c21]
+- Updated dependencies [50a51a7]
+- Updated dependencies [d3282e1]
+- Updated dependencies [a398bad]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [fc250e3]
+- Updated dependencies [a37e1ed]
+- Updated dependencies [afcdb07]
+- Updated dependencies [109b4fd]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [aea65c3]
+- Updated dependencies [0ba3911]
+- Updated dependencies [50a51a7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [a46ce0d]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [50a51a7]
+- Updated dependencies [2c9833b]
+- Updated dependencies [094d266]
+- Updated dependencies [41450da]
+- Updated dependencies [50a51a7]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [546aeb0]
+- Updated dependencies [bc4ef75]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [b807208]
+- Updated dependencies [9578e23]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [172d927]
+- Updated dependencies [cc6d025]
+- Updated dependencies [60330e1]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2a69592]
+- Updated dependencies [2a69592]
+- Updated dependencies [808de2c]
+- Updated dependencies [f6850e3]
+- Updated dependencies [2679df6]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [e8602cb]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [1e986f7]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [f6850e3]
+- Updated dependencies [c0cd59e]
+- Updated dependencies [50a51a7]
+- Updated dependencies [515cadd]
+- Updated dependencies [ae571b4]
+- Updated dependencies [da00556]
+- Updated dependencies [801c8a6]
+- Updated dependencies [462c45b]
+- Updated dependencies [2df32db]
+- Updated dependencies [247d155]
+- Updated dependencies [42c7194]
+- Updated dependencies [9755237]
+- Updated dependencies [7f36555]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [146cfa7]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [42c7194]
+- Updated dependencies [5644c0a]
+- Updated dependencies [4f1ee30]
+- Updated dependencies [c1b9f91]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [d25cb87]
+- Updated dependencies [c1d3342]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [15a4b66]
+- Updated dependencies [7007046]
+- Updated dependencies [9c7a859]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-bundled-features@0.428.0
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-renderer@0.428.0
+  - @cosmicdrift/kumiko-dev-server@0.428.0
+  - @cosmicdrift/kumiko-server-runtime@0.428.0
+  - @cosmicdrift/kumiko-feature-ast@0.428.0
+  - @cosmicdrift/kumiko-testing@0.428.0
+  - @cosmicdrift/kumiko-guards@0.428.0
+  - create-kumiko-app@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

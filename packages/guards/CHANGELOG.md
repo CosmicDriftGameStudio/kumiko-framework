@@ -1,5 +1,379 @@
 # @cosmicdrift/kumiko-guards
 
+## 0.428.0
+
+### Minor Changes
+
+- f1d2e7b: PII lifecycle gaps closed: tenant destroy also erases self and record subject keys, forget-subject nulls blind indexes after the key erase, download-token IPs are owner-keyed, my-audit-log only shows payloads of active tenants, and boot rejects PII shapes that cannot be erased or migrated safely.
+  
+  <!-- kumiko-changes
+  feature: tenant-lifecycle
+  type: fix
+  title: Tenant destruction erases the self and record subject keys of the tenant's rows
+  detail: The subject-key stage now also collects user:<id> keys of self-keyed rows and record:<entity>:<id> keys of the tenant's entities from kumiko_events, besides the tenant key and the members' keys that no other live tenant still holds.
+  -->
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: fix
+  title: forget-subject nulls blind indexes after the key erase
+  detail: The subject-key-eraser consumer nulls the blind index columns of the forgotten subject right after eraseKey, so no lookup hash outlives the key.
+  -->
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: breaking
+  title: Export download tokens record their owner, and my-audit-log hides payloads of former tenants
+  detail: read_export_download_tokens gets a nullable ownerUserId column; lastUsedFromIp and lastUsedUserAgent are personal fields keyed by it and no longer findable. my-audit-log returns the full payload only for tenants where the user is an active member; for former tenants it keeps type and time and returns null for payload, aggregateId and version.
+  migration: Add the nullable ownerUserId column to read_export_download_tokens in the app migration. Old download events keep their plaintext IP until the app's PII backfill runs. Callers of my-audit-log handle null payload, aggregateId and version.
+  affects: read_export_download_tokens, my-audit-log
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Boot rejects personal embedded fields, unreasoned embedded text sub-fields, mistyped keepFor and renames of PII event fields
+  detail: personal on an embedded field is a boot error. A text sub-field of an embedded field needs allowPlaintext with a reason. A retention keepFor that does not parse is a boot error instead of a warning. A declarative event migration that renames a field listed in piiFields is a boot error, because the AAD of the ciphertext contains the field name. The PII name hints also cover ip, ipaddress and useragent.
+  migration: Remove personal from embedded fields and set allowPlaintext: "<reason>" on their text sub-fields (or move the data to a personal entity field). Fix keepFor typos. Add a new field and a copy migration instead of renaming a PII field.
+  affects: embedded, allowPlaintext, keepFor, piiFields, eventMigrations
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: Embedded sub-fields accept allowPlaintext
+  detail: EmbeddedSubFieldBase.allowPlaintext holds the reason a text sub-field stays unencrypted.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: guard-raw-sql sees tagged-template writes and scans seeds, guard-direct-entity-writes scans seeds
+  detail: A write verb inside a tagged template on a raw runner (raw`UPDATE ...`) counts as raw SQL, also with the verb on the next line; reads and untagged template strings do not. seeds/ is scanned by both guards even when the manifest does not list it as a source root.
+  -->
+- 042de7c: Guards rest of the event-sourcing round: migrations are checked for DML on projection tables, testing folders in app code, scripts and bin are scanned, and a standalone push runs the guards.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: New Migration-DML Guard: SQL migrations must not run DML on read_* and kumiko_* tables without a marker
+  detail: The new Migration-DML Guard fails an INSERT, UPDATE, DELETE or TRUNCATE on a read_* table or any other kumiko_* table (except the event-store tables, which stay with the RLS-Session-Settings Guard) in a .sql file under migrations/. Hits in migrations that already ran are counted per file in .kumiko-migration-dml-baseline.json and may not grow, because a run migration is pinned by checksum and cannot get a comment. A deliberate backfill in a new migration passes with the comment -- kumiko-lint-ignore migration-dml <reason> on the statement's first line or the line above; one marker covers one statement and needs a reason.
+  migration: In an app with old migrations that do DML, freeze them once with bunx kumiko-guards guards --write-baseline --guard="Migration-DML Guard" and commit .kumiko-migration-dml-baseline.json. For a new migration let a projection rebuild fill the table, or add the migration-dml marker with the reason the rebuild does not do it.
+  affects: migration-dml, INSERT INTO read_, UPDATE read_, DELETE FROM read_, kumiko_pending_rebuilds
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: guard-direct-entity-writes scans app testing folders, scripts and bin, and accepts apply only inside a projection registration
+  detail: Only the testing helpers of framework packages (packages/testing, packages/<pkg>/src/**/testing and testing.ts) are excluded now; a testing/ folder or testing.ts in app code is scanned. scripts/ and bin/ are scanned (packages/*/bin too in the framework repo). A tx receiver counts as projection apply only when the apply property belongs to a definition passed to r.projection, r.multiStreamProjection or r.extendEntityProjection (directly or through a variable), or sits inside defineApply.
+  migration: Write event-fed tables through the entity write handlers or an r.projection apply, also in test helpers of the app, scripts and bin.
+  affects: testing.ts, defineApply, r.multiStreamProjection, r.extendEntityProjection, apply
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: A standalone pre-push runs the guards when the repo declares kumiko-guards
+  detail: The pre-push hook of a clone without a parent workspace and without scripts/check-wt.sh ran only bun run test. It now also runs guards, ui (with uiRoots) and checks, and refuses the push when the declared kumiko-guards bin cannot be resolved.
+  -->
+- f1d2e7b: Guards wave 2: raw-SQL and direct-entity-write guards no longer miss common spellings, and SQL migrations are checked for event-store writes and RLS weakening.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: guard-raw-sql finds every spelling of .unsafe and asRawClient, and ignores comments properly
+  detail: The scan parses the file instead of matching a line. raw.unsafe.bind(raw), const { unsafe } = raw, raw["unsafe"](...), a line break before the parenthesis, an aliased or referenced asRawClient and a call after a block comment on the same line are all reported. Names inside comments and strings are not.
+  migration: Replace the raw call with a typed db/query helper or add the usual raw-sql marker and freeze it in .kumiko-raw-sql-baseline.json. Code that hid behind one of these spellings now fails the guard.
+  affects: .unsafe, asRawClient
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: guard-direct-entity-writes sees aliased, namespaced and method-form helpers and scans .tsx
+  detail: import { updateMany as um }, queries.updateMany(db, table), db.insertOne(table, row) and ctx.db.updateMany(table, ...) on an event-fed table are reported like the bare helper call. .tsx files (and seeds/**/*.tsx) are scanned, .test.tsx files are excluded like .test.ts.
+  migration: Write event-fed tables through the entity write handlers or inside an r.projection apply; the guard now fails the spellings that slipped through.
+  affects: insertOne, updateMany, deleteMany, insertMany, upsertOne
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: SQL migrations are checked for writes to the event store and for RLS weakening
+  detail: RLS-Session-Settings Guard now also fails any .sql file under a migrations/ directory that runs INSERT, UPDATE, DELETE, MERGE, TRUNCATE, COPY FROM, DROP TABLE, DISABLE TRIGGER or DROP CONSTRAINT on kumiko_events, kumiko_snapshots or kumiko_archived_streams, that runs DISABLE or NO FORCE ROW LEVEL SECURITY without turning it back on in the same file, or that drops a policy without creating one of the same name on the same table afterwards (dropping kumiko_system_tenant_read is allowed).
+  migration: Move event-store changes into a framework migration step. Keep a policy drop together with its CREATE POLICY in the same migration.
+  affects: kumiko_events, kumiko_snapshots, kumiko_archived_streams, ROW LEVEL SECURITY, POLICY
+  -->
+- f1d2e7b: PII wave 2: download tokens take part in export and erasure, text sub-fields of embedded fields must state their plaintext stance, transferable entities reject tenant-keyed personal fields, and the guard runner can run a chosen subset.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights-defaults
+  type: improvement
+  title: Export download tokens are exported and erased with the user
+  detail: A default EXT_USER_DATA hook exports the token metadata of the user (times, use count, IP, user agent; never the token hash) and forgets the rows on erasure.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Text sub-fields of embedded fields need allowPlaintext with a reason
+  detail: Boot rejects a text sub-field of an embedded field without allowPlaintext (pii/embedded-sub-field-without-personal-stance). Plaintext jsonb is never erased by key, so personal values belong in personal text fields.
+  migration: Add allowPlaintext with a truthful reason to every text sub-field of embedded fields, for example allowPlaintext: "checklist wording, no personal data".
+  affects: embedded
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Transferable entities reject tenant-keyed personal fields
+  detail: Boot fails with transfer/tenant-bound-pii for a transferable entity with personal "tenant", whenAbsent "tenant" or tenantOwned, because the handover moves events unchanged and the ciphertext stays tied to the source tenant key.
+  migration: Use personal "self" or { of } for these fields, or drop transferable from the entity.
+  affects: transferable
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Event subjects ignore erased or encrypted owner values, and triggered jobs survive a forgotten subject
+  detail: resolveEventSubject treats the erased sentinel and ciphertext in an owner field as absent, like the entity path. triggeredEventOf parses with the relaxed stored schema when a personal field decrypted to the erased sentinel.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: kumiko-guards guards accepts --only=<name>[,<name>]
+  detail: Runs just the named guards; an unknown name fails with the list of valid names. restricted-event-store-appenders is now a protected security plugin name.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: pre-push refuses the push when the kumiko-guards binary cannot be resolved
+  detail: The worktree branch used to skip an unresolvable guard binary and report green.
+  migration: Run bun install so node_modules/.bin/kumiko-guards exists.
+  affects: kumiko-guards, pre-push
+  -->
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: improvement
+  title: Forgetting a subject also removes its snapshots and re-indexed search documents
+  detail: forget-subject deletes the snapshots of the streams that reached the subject. The key eraser purges search documents indexed again between forget and key erase; the multi-stream apply context gets an optional searchAdapter for it.
+  -->
+
+### Patch Changes
+
+- 3b7de79: `guard-raw-sql` no longer reports a `typeof raw.unsafe` check; calling or passing the runner is still reported.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: guard-raw-sql accepts a typeof check on the raw runner
+  detail: A type predicate such as `typeof value.unsafe === "function"` only asks whether the runner exists, so it is no raw SQL access. Seeds that narrow `ctx.db` this way no longer need a marker on the predicate line; the call itself is reported as before.
+  -->
+- 3b7de79: `kumiko-guards checks` accepts `--only=<name>[,<name>]` like `guards`.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: kumiko-guards checks accepts --only=<name>[,<name>]
+  detail: Runs just the named repo checks, so a repo with legacy findings in other checks can enforce the clean ones in CI. An unknown name fails with the list of known check names, and --only cannot be combined with --write-baseline.
+  -->
+- a5bfa04: The licence scan of a worktree without its own `node_modules` also reads the parent workspace that hoists the repo it fell back to, and negated workspace patterns are honoured.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Licence scan of a worktree without node_modules reads the hoisting parent workspace
+  detail: A `.wt/` worktree before install fell back to the repo's `node_modules` but skipped the parent workspace that lists the repo as a member, so hoisted packages were never scanned. The parent workspace of the fallback install is read now. A negated workspace pattern such as `!repo` removes its matches, so a parent that excludes the repo is no longer read. README and the check-licenses header describe the scan scope.
+  -->
+- 8f5f6eb: `nativeGapNames(source)` in the native-parity subpath lists the partial gaps a native source reports.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: nativeGapNames reads partial native gaps from source
+  detail: nativeGapNames(source) returns the statically readable names passed to ReportGap, useReportGap and gaps.push (e.g. "DataTable facet search"), with template holes as <name>, so docs can list partial gaps beside the CorePrimitives coverage.
+  -->
+- 8f5f6eb: `contractNames` and `nativeNames` of the native-parity guard live in their own module, exported as `@cosmicdrift/kumiko-guards/native-parity`.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: Native-parity name readers as a subpath export
+  detail: contractNames(source) reads the CorePrimitives entries and nativeNames(source) the natively bound ones. Both are pure regex functions in native-parity-names.ts without ts-morph or the guard kit, so tools such as docgen can import them instead of copying them.
+  -->
+- 8f5f6eb: The renderer boundaries guard no longer reads tag-like placeholders inside double-quoted strings as JSX tags.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Renderer boundaries guard skips placeholders in strings
+  detail: A string such as "Input <kind> onFilesPicked" in packages/renderer/src was reported as a forbidden <kind> JSX tag. The JSX check now ignores the contents of double-quoted strings; real JSX tags outside strings are still reported.
+  -->
+- e8d68e8: The i18n keys guard no longer loads the installed `@cosmicdrift` packages as one TypeScript program, so it needs a fraction of the memory and time, and it now also finds keys that compiled packages import from a sibling file.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: i18n keys guard reads installed packages without a TypeScript program
+  detail: When an app used a key it does not define itself, the guard loaded every installed @cosmicdrift source file as one TypeScript program (several gigabytes, enough to kill a 3 GiB CI runner). It now parses only files that can define keys, one by one, and resolves `keys: <identifier>` syntactically through relative imports and re-exports. Keys that compiled packages import from a sibling file are found as well.
+  -->
+- 0ba3911: Android binding for the native shell (`./native-android`) and Android variants of forms, lists, choices and feedback.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native shell follows Android
+  detail: New export `./native-android` with `androidSystemControls` (Material symbols for every symbol key, date and time as system dialogs, swipe row). On Android the form saves from a filled text button in the bar with X on the left and no footer; leaving with changes asks in a dialog (Discard/Save); New opens as a full page; Edit in the detail bar is a pencil. Lists: long press starts multi-select with an "n selected" bar (delete, overflow), swipe deletes without asking and offers Undo in a snackbar. Choices open as a page with radio rows or checkboxes, long option lists search full screen with the hit highlighted. iOS is unchanged.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Material 3 look on Android
+  detail: Discard and delete questions use a rounded Material 3 dialog with Cancel, single choices with up to five options open as a radio dialog, edit and create forms use outlined text fields with a floating label, home and lists get a collapsing medium title, the search pill opens a full-screen search and create sits on a floating action button. Swipe delete names the row in the snackbar and runs only when it expires.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Control contract tests for both bindings
+  detail: Every meaning of the native control contract has a behaviour test against the iOS and the Android binding, and the guard `native-control-contract` reports meanings without a binding. Closed swipe actions and fallback symbols are hidden from assistive technology; iOS rows without a status show an initials avatar.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Unregistered list header slot opens no empty toolbar
+  detail: A list screen whose `slots.header` component is not registered on the current platform (for example a web-only component in the native app) no longer reserves an empty toolbar above the rows. The dev warning about the missing registration stays.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Native lists and dashboard tiles reuse their date formatters
+  detail: Timestamp cells and dashboard figures no longer build a new `Intl.DateTimeFormat` on every render. Hermes on Android creates an ICU calendar per construction, which stalled the JS thread on longer lists.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Material 3 colour roles and switch on Android
+  detail: The native theme derives primaryContainer, secondaryContainer, surfaceContainerHighest and outline from the app's primary, light and dark. On Android the floating button, the selection and the date and time dialogs use them, and switches follow the Material 3 shape. iOS keeps its system look.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Readable search hits and named delete question
+  detail: Search hits on the native start page show the same text as the list row (translated keys, option labels, formatted values) instead of raw values. A search without hits adds a hint line on Android, and deleting one selected entry names it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Confirming a shown date or time no longer marks the field as changed
+  detail: Confirming the date or time a native date, timestamp or located-timestamp field already shows (iOS and Android) emits nothing, so a stored instant with seconds is not rewritten. The Android selection mode ends when the selected row disappears after a refetch, and the default note of a money setting uses the field's own currency instead of EUR.
+  -->
+- f6850e3: First part of the native binding: Button, DataTable, Text and Heading render on React Native from the server schema, and a guard counts how many primitives are bound.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native binding (preview) under @cosmicdrift/kumiko-renderer/native
+  detail: The binding uses React Native and React Navigation and no Expo package. Four of the 45 CorePrimitives are bound, the rest render a placeholder. guard-native-parity reports "native n of N" and keeps the web-only list in .kumiko-native-parity-baseline.json from growing. guard-renderer-boundaries forbids Expo, react-dom and web imports inside src/native. samples/native-shell shows the shell against a running server.
+  -->
+- c1d3342: kumiko-upgrade no longer marks the Migration-DML Guard entry as not applicable for apps the guard fails.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: kumiko-upgrade decides the Migration-DML Guard entry with the guard's own rule
+  detail: The upgrade scan resolved the Migration-DML Guard entry as not applicable when no file contained the text INSERT INTO read_ or a similar phrase, which misses quoted and multi-line statements in old migrations; the push hook then failed. The entry now stays open whenever the guard finds DML on a read_* or kumiko_* table in a migration, and the upgrade output names the baseline command.
+  migration: If kumiko-upgrade already marked the Migration-DML Guard entry as not applicable and the guard fails, freeze the old migrations once with bunx kumiko-guards guards --write-baseline --guard="Migration-DML Guard" and commit .kumiko-migration-dml-baseline.json.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [247d155]
+- Updated dependencies [bf811d2]
+- Updated dependencies [a00b56f]
+- Updated dependencies [aee0f85]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [042de7c]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [a0561bf]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4a08a65]
+- Updated dependencies [320a5ad]
+- Updated dependencies [50a51a7]
+- Updated dependencies [d3282e1]
+- Updated dependencies [109b4fd]
+- Updated dependencies [aea65c3]
+- Updated dependencies [0ba3911]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [172d927]
+- Updated dependencies [60330e1]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [1e986f7]
+- Updated dependencies [f6850e3]
+- Updated dependencies [c0cd59e]
+- Updated dependencies [515cadd]
+- Updated dependencies [2df32db]
+- Updated dependencies [247d155]
+- Updated dependencies [42c7194]
+- Updated dependencies [c1b9f91]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [c1d3342]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-types@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes
