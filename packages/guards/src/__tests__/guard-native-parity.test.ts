@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { check, contractNames, nativeNames } from "../guard-native-parity";
+import { check } from "../guard-native-parity";
+import { contractNames, nativeNames } from "../native-parity-names";
 import { fixtureRoot } from "./parent-workspace-fixture";
 
 const CONTRACT = `export type CorePrimitives = {

@@ -1,0 +1,84 @@
+---
+status: reference
+verified: 2026-12-12
+evidence: "packages/bundled-features/src/handbook-knowledge/feature.ts, constants.ts, web/constants.ts, web/index.ts, web/help-panel.tsx, web/guides-navigation.ts, handlers/catalog.query.ts, handlers/page-html.query.ts; packages/bundled-features/src/helpdesk/screens.ts, web/constants.ts, handlers/my-requests.query.ts, payloads.ts; packages/cli/src/handbuch/knowledge.ts; packages/renderer/src/web/layout/workspace-shell.tsx; packages/renderer/src/web/index.ts; samples/apps/use-all-bundled (run-config.ts, client.tsx, shell.tsx); kumiko-framework#4473"
+---
+
+# Help center
+
+The help center gives the people who use your app three ways to get help without leaving it: a guides screen with search, a side panel with the guides for the page they are on, and a list of the requests they sent to support. It is built from two bundled features, `handbook-knowledge` and `helpdesk`, and from the handbook your app already ships.
+
+The same handbook data also feeds the AI assistant. This guide covers the part for people. For the AI tools (`list-pages`, `read-page`) see the README of `packages/bundled-features/src/handbook-knowledge`.
+
+## What you need
+
+- A handbook built with `kumiko handbuch`. Task pages (`kind: "process"`) answer "how do I ...", screen pages (`kind: "screen"`) describe one screen. `kumiko handbuch knowledge handbuch.json --out src/handbook-knowledge.json` writes the JSON the feature reads (`packages/cli/src/handbuch/knowledge.ts`).
+- Optional: the `helpdesk` feature, for the report form and the list of own requests.
+
+## Mount the feature on the server
+
+```ts illustration
+createHandbookKnowledgeFeature({
+  pages, // the JSON from `kumiko handbuch knowledge`
+  access: { roles: ["TenantAdmin", "TenantMember", "SystemAdmin"] }, // gates the AI tools
+  readerAccess: { roles: ["TenantAdmin", "TenantMember", "SystemAdmin"] }, // gates catalog, page HTML and the guides screen
+  exampleSearches: ["app.guides.example.dunning"], // i18n keys, you write the texts
+  reportScreen: HelpdeskScreens.report, // enables the report buttons
+});
+```
+
+- `readerAccess` is optional and defaults to `access`. The roles in the example are those of `samples/apps/use-all-bundled`.
+- `exampleSearches` are translation keys of the chips under the search field.
+- `reportScreen` is the screen that takes a report. Without it, the report buttons stay hidden.
+- `publicPath` is optional and sets the links of the public handbook (`<publicPath>/<page id>`).
+
+The feature adds two queries for the screens, `handbook-knowledge:query:catalog` (no body, no payload) and `handbook-knowledge:query:page-html` (payload `{ id }`, answers sanitized HTML). They are not agent tools.
+
+## Guides screen
+
+The feature registers the screen `handbook-knowledge:screen:guides`, also exported as `HandbookKnowledgeScreens.guides`. It is `dormant`, so your app puts it into a nav entry, usually in a help workspace.
+
+The screen shows:
+
+- A search over the task pages. Every word you type must match the title or a question. Results are ranked by the number of matching words.
+- The example searches as chips.
+- The guides that fit the last page the user worked on.
+- All guides, grouped by the areas of your nav. A guide whose first screen is in no area goes to "Other".
+- A reading view per guide, opened with the search parameter `page=<guide id>`. It shows the guide as sanitized HTML rendered from the Markdown, including GitHub tables and task lists. If the page names a `start` handler that the user may dispatch, the view offers "Start with AI".
+
+Screen pages choose the order of their guides with `prozesse` in the frontmatter. The catalog carries it as `processes`, with ids such as `prozess-mahnung`.
+
+The client needs the plugin, which mounts the screen component:
+
+```ts illustration
+import { handbookKnowledgeClient } from "@cosmicdrift/kumiko-bundled-features/handbook-knowledge/web";
+
+createKumikoApp({ clientFeatures: [handbookKnowledgeClient()] });
+```
+
+## Help for this page
+
+`HandbookHelpAction` is a header button. A click opens a side panel, 380 px wide, with the guides for the screen the user has open. The work underneath stays open. Put it into the `topbarActions` of the shell:
+
+```tsx illustration
+<WorkspaceShell
+  topbarActions={
+    <>
+      <HandbookHelpAction reportScreen={HelpdeskScreens.report} />
+      <DefaultTopbarActions />
+    </>
+  }
+/>
+```
+
+`reportScreen` is optional. When set, the panel can open the report form with the active screen as the search parameter `page`. The component is exported from `@cosmicdrift/kumiko-bundled-features/handbook-knowledge/web`. The renderer exports the hooks it uses, `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`, for your own help components.
+
+## My requests
+
+`helpdesk:screen:my-requests` (`HelpdeskScreens.myRequests`) lists the requests of the signed-in user with status and the latest answer. It is `dormant`, so you add a nav entry. The backing query `helpdesk:query:my-requests` is open to every signed-in user and returns only the caller's own requests. The answer text comes without author or delivery data. No column and no migration were added.
+
+The report form `helpdesk:screen:report` prefills the field `page` from the search parameter `?page=` and shows it read-only. A report therefore says which page the user came from.
+
+## Check it
+
+`samples/apps/use-all-bundled` mounts `handbook-knowledge`, `helpdesk` and `handbookKnowledgeClient()` (`src/run-config.ts`, `src/app/client.tsx`). Its handbook has one page, enough to see the wiring.
