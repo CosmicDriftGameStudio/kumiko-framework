@@ -99,6 +99,8 @@ afterEach(() => {
   } else {
     Object.defineProperty(window, "visualViewport", originalVisualViewport);
   }
+  // react-native-web keeps the last size until the next resize; later files must see the real window again.
+  window.dispatchEvent(new Event("resize"));
 });
 
 const tickets: ProjectionListScreenDefinition = {
