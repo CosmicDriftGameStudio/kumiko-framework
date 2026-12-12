@@ -52,15 +52,39 @@ export function passkeyUnsupportedFailure(): PasskeyResult<never> {
   return { kind: "failure", error: { reason: "passkey_unsupported" } };
 }
 
-function rateLimitedFailure(res: Response): Extract<PasskeyResult<never>, { kind: "failure" }> {
-  const retryAfterSeconds = parseRetryAfterSeconds(res.headers.get("Retry-After"));
-  return {
-    kind: "failure",
-    error: {
-      reason: "rate_limited",
-      ...(retryAfterSeconds !== undefined && { retryAfterSeconds }),
-    },
-  };
+type PostedJson =
+  | { readonly kind: "success"; readonly body: unknown }
+  | { readonly kind: "failure"; readonly error: LoginFailure };
+
+// Not postJson from auth-email-password: a feature may import another one only through its barrel,
+// which pulls React into static pages.
+async function postJsonAnonymously(path: string, payload: unknown): Promise<PostedJson> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    return { kind: "failure", error: { reason: "network" } };
+  }
+  const body: unknown = await res.json().catch(() => ({}));
+  if (res.status === 429) {
+    // The handler limit answers with the wait in the body, the IP limit in the header.
+    const retryAfterSeconds =
+      parseRetryAfterSeconds(res.headers.get("Retry-After")) ??
+      failureFromErrorField(propertyOf(body, "error"), "rate_limited").retryAfterSeconds;
+    return {
+      kind: "failure",
+      error: {
+        reason: "rate_limited",
+        ...(retryAfterSeconds !== undefined && { retryAfterSeconds }),
+      },
+    };
+  }
+  return { kind: "success", body };
 }
 
 export async function signInWithPasskeyCore(
@@ -93,17 +117,9 @@ async function exchangeForSession(
   challengeId: string,
   response: unknown,
 ): Promise<PasskeyResult<PasskeySession>> {
-  const res = await fetch(LOGIN_VERIFY_PATH, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      challengeId,
-      response,
-    }),
-  });
-  if (res.status === 429) return rateLimitedFailure(res);
-  const body: unknown = await res.json().catch(() => ({}));
+  const posted = await postJsonAnonymously(LOGIN_VERIFY_PATH, { challengeId, response });
+  if (posted.kind === "failure") return posted;
+  const { body } = posted;
   const token = propertyOf(body, "token");
   const user = loginUserOf(propertyOf(body, "user"));
   if (propertyOf(body, "isSuccess") === true && typeof token === "string" && user !== undefined) {
@@ -142,14 +158,9 @@ async function fetchLoginOptions(): Promise<
   | { readonly kind: "success"; readonly data: LoginStart }
   | { readonly kind: "failure"; readonly error: LoginFailure }
 > {
-  const res = await fetch(LOGIN_OPTIONS_PATH, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  });
-  if (res.status === 429) return rateLimitedFailure(res);
-  const body: unknown = await res.json().catch(() => ({}));
+  const posted = await postJsonAnonymously(LOGIN_OPTIONS_PATH, {});
+  if (posted.kind === "failure") return posted;
+  const { body } = posted;
   const challengeId = propertyOf(body, "challengeId");
   const options = propertyOf(body, "options");
   if (

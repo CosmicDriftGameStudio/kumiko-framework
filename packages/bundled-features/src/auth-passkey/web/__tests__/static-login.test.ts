@@ -106,6 +106,36 @@ describe("static passkey sign-in", () => {
     });
   });
 
+  test("a rate limit from the handler carries the wait in the body", async () => {
+    stubFetch(() =>
+      Response.json(
+        { isSuccess: false, error: { code: "rate_limited", details: { retryAfterSeconds: 30 } } },
+        { status: 429 },
+      ),
+    );
+    expect(await signInWithPasskey()).toEqual({
+      kind: "failure",
+      reason: "rate_limited",
+      retryAfterSeconds: 30,
+    });
+  });
+
+  test("a network failure while fetching the options is a result, not a throw", async () => {
+    globalThis.fetch = (async () => {
+      throw new TypeError("offline");
+    }) as unknown as typeof fetch;
+    expect(await signInWithPasskey()).toEqual({ kind: "failure", reason: "network" });
+  });
+
+  test("a network failure while verifying is a result, not a throw", async () => {
+    stubCredentialsGet(async () => new FakePublicKeyCredential());
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("login-options")) return optionsResponse();
+      throw new TypeError("offline");
+    }) as unknown as typeof fetch;
+    expect(await signInWithPasskey()).toEqual({ kind: "failure", reason: "network" });
+  });
+
   test("a server refusal keeps its reason", async () => {
     stubCredentialsGet(async () => new FakePublicKeyCredential());
     stubFetch((url) =>

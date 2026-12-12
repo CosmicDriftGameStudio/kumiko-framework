@@ -57,6 +57,11 @@ export function validatePasskeyOptions(opts: AuthPasskeyFeatureOptions): AuthPas
         `origin "${origin}" must use https (http is allowed only for localhost and *.localhost)`,
       );
     }
+    if (opts.rpId === LOCALHOST && url.hostname !== LOCALHOST) {
+      fail(
+        `origin "${origin}": the browser rejects rpId "localhost" for another host, set rpId to "${url.hostname}"`,
+      );
+    }
     if (!isHostOrSubdomainOf(url.hostname, opts.rpId)) {
       fail(`origin "${origin}" host must equal rpId "${opts.rpId}" or be a subdomain of it`);
     }

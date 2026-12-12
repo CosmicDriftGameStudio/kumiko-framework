@@ -24,13 +24,7 @@ describe("validatePasskeyOptions", () => {
       rpName: "Dev",
       origins: ["http://app.localhost:4000"],
     };
-    const underLocalhost = {
-      rpId: "localhost",
-      rpName: "Dev",
-      origins: ["http://app.localhost:4000"],
-    };
     expect(validatePasskeyOptions(appLocalhost)).toEqual(appLocalhost);
-    expect(validatePasskeyOptions(underLocalhost)).toEqual(underLocalhost);
   });
 
   test.each([
@@ -52,6 +46,14 @@ describe("validatePasskeyOptions", () => {
         rpId: "app.example.eu",
         rpName: "Dev",
         origins: ["http://app.example.eu"],
+      },
+    ],
+    [
+      "rpId localhost with an app.localhost origin",
+      {
+        rpId: "localhost",
+        rpName: "Dev",
+        origins: ["http://app.localhost:4000"],
       },
     ],
     ["origin on another host", { ...valid, origins: ["https://evil.example.org"] }],
