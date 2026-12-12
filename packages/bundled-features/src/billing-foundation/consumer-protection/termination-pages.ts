@@ -20,7 +20,11 @@ import {
   type ContractTerminationDeclarationType,
 } from "../events.ts";
 import { SubscriptionFoundationHandlers } from "../web/constants.ts";
-import { type ConsumerAddressForm, DEFAULT_CONSUMER_ADDRESS_FORM } from "./address-form.ts";
+import {
+  type ConsumerAddressForm,
+  configuredConsumerAddressForm,
+  DEFAULT_CONSUMER_ADDRESS_FORM,
+} from "./address-form.ts";
 import type { ConsentLocale } from "./consent-text.ts";
 import { formatReceivedAt } from "./termination-mail.ts";
 import { requestContractTerminationSchema } from "./termination-request.ts";
@@ -38,7 +42,8 @@ export type ContractTerminationRoutesOptions = {
    *  `script-src 'none'`, framing, no-store) stay with the framework, so the
    *  layout must work without JavaScript and only returns the HTML string. */
   readonly wrapLayout?: PublicPageWrapLayout;
-  /** German wording: `"informal"` (default, "du") or `"formal"` ("Sie"). English is unaffected. */
+  /** Overrides the German wording of the pages. Without it the pages follow
+   *  `consumerProtection.addressForm` of billing-foundation (default `"informal"`, "du"). */
   readonly addressForm?: ConsumerAddressForm;
 };
 
@@ -641,14 +646,23 @@ export function createContractTerminationRoutes(
     en: options.paths?.en ?? DEFAULT_PATHS.en,
   };
   const wrapLayout = options.wrapLayout ?? wrapInLayout;
-  return (["de", "en"] as const).flatMap((locale) => {
-    const pageContext = {
-      locale,
-      addressForm: options.addressForm ?? DEFAULT_CONSUMER_ADDRESS_FORM,
-      path: alternates[locale],
-      wrapLayout,
-      alternates,
-    };
-    return [...routesFor(pageContext), ...revokeRoutesFor(pageContext)];
-  });
+  const routesForForm = (addressForm: ConsumerAddressForm) =>
+    (["de", "en"] as const).flatMap((locale) => {
+      const pageContext = { locale, addressForm, path: alternates[locale], wrapLayout, alternates };
+      return [...routesFor(pageContext), ...revokeRoutesFor(pageContext)];
+    });
+  const informalRoutes = routesForForm("informal");
+  const formalRoutes = routesForForm("formal");
+  // The form is only known at request time, from the registered billing-foundation feature.
+  return informalRoutes.map((route, index) => ({
+    ...route,
+    handler: (c, deps) => {
+      const addressForm =
+        options.addressForm ??
+        configuredConsumerAddressForm(deps.registry) ??
+        DEFAULT_CONSUMER_ADDRESS_FORM;
+      const formal = formalRoutes[index];
+      return (addressForm === "formal" && formal !== undefined ? formal : route).handler(c, deps);
+    },
+  }));
 }

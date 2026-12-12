@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { AnonymousExtraRouteDeps } from "@cosmicdrift/kumiko-framework/api";
 import { type Context, Hono } from "hono";
 import { confirmationLabels } from "../consumer-protection/confirmation-mail.ts";
 import { consentTexts, submitMessageFor } from "../consumer-protection/consent-text.ts";
@@ -17,8 +18,8 @@ async function germanFormHtml(addressForm?: "formal"): Promise<string> {
   const form = routes.find((route) => route.method === "GET" && route.path === "/legal/kuendigen");
   if (!form) throw new Error("german form route missing");
   const app = new Hono();
-  // The form route reads only the request, never the deps.
-  app.get(form.path, form.handler as (c: Context) => Response | Promise<Response>);
+  const deps = { registry: { getFeature: () => undefined } } as unknown as AnonymousExtraRouteDeps; // only the registry lookup is read
+  app.get(form.path, (c: Context) => form.handler(c, deps));
   const response = await app.request(form.path);
   return response.text();
 }

@@ -568,8 +568,8 @@ export type ConsumerProtectionOptions = {
   readonly operatorEmail: string;
   /** German wording of the customer-facing consumer-protection texts (submit
    *  messages, contract confirmation and termination receipt mails). `"informal"`
-   *  (default) says "du", `"formal"` says "Sie". English is unaffected. Pass the
-   *  same value to `createContractTerminationRoutes` for the public pages. */
+   *  (default) says "du", `"formal"` says "Sie". English is unaffected. The public
+   *  pages of `createContractTerminationRoutes` follow this value too. */
   readonly addressForm?: ConsumerAddressForm;
   /** Where the public § 312k declaration is reachable. `"tenant-host"`
    *  (default): on a host that resolves a tenant. `"platform"`: also on a
