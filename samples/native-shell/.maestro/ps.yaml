@@ -8,8 +8,7 @@ appId: rocks.kumiko.nativeshell
     env:
       ITEM: ".*Komponente \\+ Monitor.*"
 - takeScreenshot: 03-komponente-monitor
-- tapOn:
-    point: 9%,9%
+- tapOn: Abbrechen
 - runFlow:
     file: open-menu-item.yaml
     env:
@@ -20,11 +19,9 @@ appId: rocks.kumiko.nativeshell
 - tapOn: ".*Public API.*"
 - waitForAnimationToEnd
 - takeScreenshot: 05-monitor-detail
-- tapOn:
-    point: 9%,9%
+- runFlow: back.yaml
 - waitForAnimationToEnd
-- tapOn:
-    point: 9%,9%
+- runFlow: back.yaml
 - runFlow:
     file: open-menu-item.yaml
     env:

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import type { AppSchema } from "../app/feature-schema.ts";
 import type { NavRoute } from "../app/nav.tsx";
@@ -8,6 +8,7 @@ import {
   filterByAccess,
   resolveActiveWorkspaceId,
 } from "../app/workspace-access.ts";
+import { createRouteMemoryStore } from "../context/route-memory-context.tsx";
 import { type NavNode, resolveNavigation } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
 import {
@@ -29,7 +30,9 @@ import { ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { collectScreenIcons } from "./nav-icons.ts";
 import { NativeNavigation } from "./navigation.tsx";
+import type { StackRoute } from "./navigation-stack.ts";
 import { NativePushOpener } from "./push.tsx";
+import { createRowDetailStore } from "./row-detail-store.ts";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { screenTitle } from "./screen-title.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
@@ -40,6 +43,7 @@ import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { type SplitSelection, SplitShell } from "./split-shell.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { SheetStackHost, SystemHeaderSheet } from "./system-sheet.tsx";
+import { detailStackOf, useLayoutCarriedStack } from "./use-layout-carried-stack.ts";
 
 function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string>): void {
   for (const node of nodes) {
@@ -169,17 +173,36 @@ export function NativeShell({
   const [picked, setPicked] = useState<SplitSelection | undefined>(undefined);
   // The detail stack's top page: a tile or link can land on a page that is itself a menu entry, and the sidebar follows it.
   const [topScreenId, setTopScreenId] = useState<string | undefined>(undefined);
-  const select = useCallback((route: NavRoute) => {
-    setTopScreenId(undefined);
-    setPicked((previous) => ({ route, serial: (previous?.serial ?? 0) + 1 }));
-  }, []);
+  // Both layouts share these, so a page's records and unsaved input outlive the swap between them.
+  const [rowDetails] = useState(createRowDetailStore);
+  const [routeMemory] = useState(createRouteMemoryStore);
+  // An empty menu leaves nothing to select, so it keeps the plain start page.
+  const selection: SplitSelection | undefined =
+    picked ??
+    (startEntry === undefined
+      ? undefined
+      : { route: { screenId: lastSegment(startEntry.screen) }, serial: 0 });
+  const splitActive = wide && selection !== undefined;
   const title = appName ?? t("kumiko.native.menu");
   const { Split, SplitInset } = useSystemControls();
-  const navigationOf = (initialRoute: NavRoute): ReactNode => (
+  const { narrowStack, select, onStackChange } = useLayoutCarriedStack({
+    routeMemory,
+    selection,
+    splitActive,
+    setPicked,
+    setTopScreenId,
+  });
+  const navigationOf = (
+    initialRoute: NavRoute,
+    initialStack?: readonly StackRoute[],
+  ): ReactNode => (
     <NativeNavigation
       initialRoute={initialRoute}
+      {...(initialStack !== undefined && { initialStack })}
+      routeMemory={routeMemory}
+      rowDetails={rowDetails}
+      onStackChange={onStackChange}
       {...(wide && Split !== undefined && SplitInset !== undefined && { ScreenFrame: SplitInset })}
-      {...(wide && { onTopScreenChange: setTopScreenId })}
       features={app.features}
       titleFor={(route) =>
         route.screenId === HOME_SCREEN_ID ? title : accountOrScreenTitle(route, labels, t)
@@ -214,12 +237,6 @@ export function NativeShell({
       }
     />
   );
-  // An empty menu leaves nothing to select, so it keeps the plain start page.
-  const selection: SplitSelection | undefined =
-    picked ??
-    (startEntry === undefined
-      ? undefined
-      : { route: { screenId: lastSegment(startEntry.screen) }, serial: 0 });
   return (
     <SheetChromeContext value={Platform.OS === "ios" ? SystemHeaderSheet : undefined}>
       <AccountContext value={account}>
@@ -230,7 +247,7 @@ export function NativeShell({
             <SheetStackHost>
               {/* Home and account pages run outside NativeScreenEntry, which has its own host. */}
               {Platform.OS === "android" ? <AndroidDialogHost /> : null}
-              {wide && selection !== undefined ? (
+              {selection !== undefined && splitActive ? (
                 <SplitShell
                   features={app.features}
                   nodes={menuNodes}
@@ -243,10 +260,10 @@ export function NativeShell({
                       : selection.route.screenId
                   }
                   onSelect={select}
-                  renderDetail={navigationOf}
+                  renderDetail={(route) => navigationOf(route, detailStackOf(selection))}
                 />
               ) : (
-                navigationOf({ screenId: HOME_SCREEN_ID })
+                navigationOf({ screenId: HOME_SCREEN_ID }, narrowStack)
               )}
             </SheetStackHost>
           </HomeDashboardContext>

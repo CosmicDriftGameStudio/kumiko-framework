@@ -7,6 +7,7 @@ import { RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
+import { useRememberedScroll } from "./remembered-scroll.ts";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
@@ -151,6 +152,7 @@ export function RowDetailView({
   readonly onActionDone: () => void;
 }): ReactNode {
   const styles = useThemedStyles(detailStyles);
+  const rememberedScroll = useRememberedScroll();
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
   const header = useContext(ScreenHeaderContext);
@@ -183,6 +185,7 @@ export function RowDetailView({
   }, [header]);
   return (
     <ScrollView
+      {...rememberedScroll}
       testID="row-detail"
       style={styles.root}
       contentContainerStyle={styles.content}

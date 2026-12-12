@@ -1,7 +1,7 @@
 ---
 status: reference
-verified: 2026-11-17
-evidence: "packages/server-runtime/src/list-defaults.ts (listDefaults); packages/framework/src/engine/boot-validator/list-defaults.ts; packages/renderer/src/web/primitives/lightbox.tsx (actions, showPosition); packages/renderer/src/web/app/nav.tsx (searchParams); kumiko-framework#3570 (chart axes and height, ModeSwitch pill, LanguageSwitcher chip, useQuery concurrency); d5b87a19e (Lightbox paging); packages/renderer/src/hooks/use-query.ts; packages/renderer/src/web/widgets/charts.tsx; packages/renderer/src/web/widgets/mode-switch.tsx; packages/renderer/src/web/layout/language-switcher.tsx; packages/renderer/src/primitives.tsx; packages/types/src/screen-list-table.ts; packages/renderer/src/web/primitives/data-table/; packages/renderer/src/web/app/session-list-state-store.ts; packages/types/src/screen-list-bulk.ts; packages/renderer/src/app/list-bulk-actions.ts; packages/renderer/src/hooks/use-bulk-run.ts; samples/recipes/list-table-options"
+verified: 2026-12-12
+evidence: "packages/server-runtime/src/list-defaults.ts (listDefaults); packages/framework/src/engine/boot-validator/list-defaults.ts; packages/renderer/src/web/primitives/lightbox.tsx (actions, showPosition); packages/renderer/src/web/app/nav.tsx (searchParams); kumiko-framework#3570 (chart axes and height, ModeSwitch pill, LanguageSwitcher chip, useQuery concurrency); d5b87a19e (Lightbox paging); packages/renderer/src/hooks/use-query.ts; packages/renderer/src/web/widgets/charts.tsx; packages/renderer/src/web/widgets/mode-switch.tsx; packages/renderer/src/web/layout/language-switcher.tsx; packages/renderer/src/primitives.tsx; packages/types/src/screen-list-table.ts; packages/renderer/src/web/primitives/data-table/; packages/renderer/src/web/app/session-list-state-store.ts; packages/types/src/screen-list-bulk.ts; packages/renderer/src/app/list-bulk-actions.ts; packages/renderer/src/hooks/use-bulk-run.ts; samples/recipes/list-table-options; packages/framework/src/api/routes.ts (query-batch)"
 ---
 
 # Renderer widget options
@@ -20,6 +20,20 @@ Options of a few renderer hooks and widgets that are easy to miss because the de
 ```ts
 const stats = useQuery<RowStats>("metrics:query:row-stats", { rowId }, { concurrency: 4 });
 ```
+
+## `useQuery`: `batch`
+
+`useQuery(type, payload, { batch: true })` sends the query together with the other `batch: true` queries of the same moment as one `POST /api/query-batch` instead of one request each. Use it for many small queries side by side, for example the counters of a menu. Each query is authorised on its own, as if it had gone through `POST /api/query`, and an error stays in its own answer: it does not fail the others. The live signal is unchanged, still the one SSE connection; a signal refetches the queries again as one batch.
+
+- One request carries at most 50 queries (`QUERY_BATCH_MAX_SIZE` from `@cosmicdrift/kumiko-types/query-batch`); a longer list is split into several requests.
+- The server runs at most four of the queries of one request at the same time.
+- Unset or `false`: one request per query, as before.
+
+```ts
+const open = useQuery<{ total: number }>("tasks:query:task:list", { limit: 1, totalCount: true }, { batch: true, live: true });
+```
+
+Wire shape: the body is `{ "queries": [{ "type", "payload" }, …] }` (1 to 50 entries, otherwise the whole request is a 400); the answer is `{ "results": [slot, …] }`, one slot per query in the same order. A slot is `{ "data": … }` on success; a failed query gives `{ "error": …, "httpStatus": 403 }`, the error as `POST /api/query` returns it plus the HTTP status that call would have had. A personal access token may use the route; each query is checked against its scope.
 
 ## `TimeseriesChart`: `height`, `yAxis`, `xAxis`
 

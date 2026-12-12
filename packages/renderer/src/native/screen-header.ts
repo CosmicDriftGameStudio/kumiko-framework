@@ -6,6 +6,8 @@ import { fontFamilyStyle, type NativeTheme } from "./palette.ts";
 
 /** Set by a card stack entry: what a list on it may do to the navigation header. */
 export type ScreenHeaderControl = {
+  /** Title of the page; the check mark of a form on it is named against it. */
+  readonly title?: string;
   readonly setSpec: (spec: HeaderSpec) => void;
   /** Buttons that stay in the bar next to those of `setSpec`, e.g. the page help; absent in a bare control. */
   readonly setExtraButtons?: (buttons: readonly HeaderButtonSpec[]) => void;

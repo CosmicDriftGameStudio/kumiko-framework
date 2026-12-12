@@ -8,6 +8,7 @@ import { useTranslation } from "../index.ts";
 import type { HomeDashboard } from "./home-groups.ts";
 import { HomeList } from "./native-home.tsx";
 import { NativeNavigation } from "./navigation.tsx";
+import type { StackRoute } from "./navigation-stack.ts";
 import { HOME_SCREEN_ID } from "./shell-shared.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -16,7 +17,12 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 const SIDEBAR_WIDTH = 320;
 
 /** What the detail column shows; a new serial rebuilds its stack even when the same entry is picked again. */
-export type SplitSelection = { readonly route: NavRoute; readonly serial: number };
+export type SplitSelection = {
+  readonly route: NavRoute;
+  readonly serial: number;
+  /** Pages the detail column starts with instead of just the route, e.g. carried over from the narrow layout. */
+  readonly stack?: readonly StackRoute[];
+};
 
 const columnStyles = createThemedStyles((colors) =>
   StyleSheet.create({

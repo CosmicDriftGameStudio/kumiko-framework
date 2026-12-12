@@ -57,6 +57,10 @@ export type UseQueryOptions = {
   // Reads only this top-level field of the answer; hooks with the same type
   // and payload share one request whatever their resultField.
   readonly resultField?: string;
+  // Bundles the query with the other batch queries of the same moment into one request, live
+  // refetches included. For many small queries side by side, like menu counters; without
+  // dispatcher or server support each one is its own request.
+  readonly batch?: boolean;
 };
 
 export function useQuery<TPayload, TResult>(
@@ -76,7 +80,14 @@ export function useQuery<TData>(
 ): UseQueryResult<TData> {
   const type = qualifiedNameOf(target);
   const hub = useQueryHub();
-  const { enabled = true, live = false, refetchIntervalMs, concurrency, resultField } = options;
+  const {
+    enabled = true,
+    live = false,
+    refetchIntervalMs,
+    concurrency,
+    resultField,
+    batch = false,
+  } = options;
   const validConcurrency = isValidConcurrency(concurrency) ? concurrency : undefined;
 
   // Serialize payload so object-identity-changes across renders (the
@@ -91,10 +102,16 @@ export function useQuery<TData>(
     (listener: () => void) =>
       hub.subscribe(
         key,
-        { type, payload: payloadRef.current, concurrency: validConcurrency, autoLoad: enabled },
+        {
+          type,
+          payload: payloadRef.current,
+          concurrency: validConcurrency,
+          autoLoad: enabled,
+          batch,
+        },
         listener,
       ),
-    [hub, key, type, enabled, validConcurrency],
+    [hub, key, type, enabled, validConcurrency, batch],
   );
   const getSnapshot = useCallback(() => hub.getState(key), [hub, key]);
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);

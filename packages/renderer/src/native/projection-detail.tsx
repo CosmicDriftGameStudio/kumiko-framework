@@ -32,6 +32,7 @@ import {
   type SectionRowModel,
   SectionRows,
 } from "./projection-detail-parts.tsx";
+import { useRememberedScroll } from "./remembered-scroll.ts";
 import { ActionGroup, detailStyles } from "./row-detail.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { useReloadOnReturn } from "./screen-return.ts";
@@ -315,6 +316,7 @@ function DetailContent({
 // large title and the bar inset to the scroll view it finds when the screen appears.
 function DetailPage({ model }: { readonly model: NativeDetailModel }): ReactNode {
   const base = useThemedStyles(detailStyles);
+  const rememberedScroll = useRememberedScroll();
   const header = useContext(ScreenHeaderContext);
   const { record } = model;
   const title = record === null ? undefined : recordTitleOf(model.screen, record);
@@ -354,6 +356,7 @@ function DetailPage({ model }: { readonly model: NativeDetailModel }): ReactNode
   }, [header]);
   return (
     <ScrollView
+      {...rememberedScroll}
       testID="projection-detail"
       style={base.root}
       contentContainerStyle={base.content}

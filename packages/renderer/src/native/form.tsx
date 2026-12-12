@@ -13,6 +13,7 @@ import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
+import { useRememberedScroll } from "./remembered-scroll.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
 import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
@@ -190,6 +191,7 @@ export function NativeForm({
 }: FormProps): ReactNode {
   const styles = useThemedStyles(formStyles);
   const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey);
+  const rememberedScroll = useRememberedScroll(scrollRef);
   const pinned = stickyActions === true;
   const placement = useFormBarPlacement({
     actions,
@@ -223,7 +225,7 @@ export function NativeForm({
             )}
             <FormGaps sideRail={sideRail} />
             <ScrollView
-              ref={scrollRef}
+              {...rememberedScroll}
               style={styles.scroll}
               contentContainerStyle={styles.content}
               keyboardShouldPersistTaps="handled"

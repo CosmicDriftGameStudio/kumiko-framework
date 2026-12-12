@@ -22,6 +22,7 @@ import {
   resolveTarget,
 } from "../app/nav.tsx";
 import { lastSegment } from "../app/qn.ts";
+import { RouteMemoryScope, type RouteMemoryStore } from "../context/route-memory-context.tsx";
 import { useTranslation } from "../i18n.tsx";
 import { CollapsingTitleContext } from "./collapsing-title.tsx";
 import {
@@ -38,6 +39,13 @@ import {
   type SearchParams,
 } from "./navigation-plan.ts";
 import { type Dispatcher, runNavigation, type StackPosition } from "./navigation-run.ts";
+import {
+  initialStateOf,
+  isScreenParams,
+  type StackRoute,
+  stackOfState,
+  topScreenOf,
+} from "./navigation-stack.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
 import { RowDetailScreen } from "./row-detail-screen.tsx";
 import {
@@ -80,18 +88,7 @@ const NO_SEARCH_PARAMS: SearchParams = {};
 const Stack = createNativeStackNavigator<NativeStackParams>();
 const layoutStyles = StyleSheet.create({ fill: { flex: 1 } });
 
-// A detail section carries a screenId too but is a page of its record, not a screen the plan may return to.
-function isScreenParams(value: unknown): value is ScreenParams {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "screenId" in value &&
-    typeof value.screenId === "string" &&
-    !("sectionId" in value)
-  );
-}
-
-function routeOf(params: ScreenParams): NavRoute {
+export function routeOf(params: ScreenParams): NavRoute {
   return {
     ...(params.workspaceId !== undefined && { workspaceId: params.workspaceId }),
     screenId: params.screenId,
@@ -245,8 +242,14 @@ function StackEntry({
   const params = route.params;
   const isSheet = presentationFor?.(routeOf(params)) === "sheet";
   const nav = useEntryNav(features, params, navigation, route.key, isSheet);
-  const header = useHeaderBridge(navigation, largeTitleOptions, titleFor(routeOf(params)));
-  const sheetStore = useMemo(() => sheetStoreOf(header), [header]);
+  const t = useTranslation();
+  const title = titleFor(routeOf(params));
+  const header = useHeaderBridge(navigation, largeTitleOptions, title);
+  const saveLabel = t("kumiko.actions.save");
+  const sheetStore = useMemo(
+    () => sheetStoreOf(header, { title, saveLabel }),
+    [header, title, saveLabel],
+  );
   const onReturn = useMemo(() => returnSubscriptionOf(navigation), [navigation]);
   const openRowDetail = useCallback(
     (detail: RowDetail) => navigation.navigate("rowDetail", { detailKey: rowDetails.put(detail) }),
@@ -277,6 +280,12 @@ function StackEntry({
 
 export type NativeNavigationProps = {
   readonly initialRoute: NavRoute;
+  /** Pages to start with instead of `initialRoute`, keys included, so their route memory stays theirs. */
+  readonly initialStack?: readonly StackRoute[];
+  /** The page memory pages keep through the navigation being rebuilt; without one they keep nothing. */
+  readonly routeMemory?: RouteMemoryStore;
+  /** Row detail pages are looked up here; pass one that outlives the navigation to carry its pages over. */
+  readonly rowDetails?: RowDetailStore;
   readonly features: readonly FeatureSchema[];
   readonly renderScreen: (route: NavRoute) => ReactNode;
   /** The page behind a row of a record's detail, which lists one related section. */
@@ -290,11 +299,31 @@ export type NativeNavigationProps = {
   readonly footer?: ReactNode;
   /** Wraps the content of every page, e.g. to keep it clear of a floating sidebar. */
   readonly ScreenFrame?: ComponentType<{ readonly children: ReactNode }>;
-  /** Called with the page on top whenever the stack changes, e.g. to mark it in a sidebar. */
+  /** Called with the whole stack whenever it changes, e.g. to mark the top page in a sidebar. */
+  readonly onStackChange?: (stack: readonly StackRoute[]) => void;
+  /** Called with the screenId of the top screen page whenever the stack changes. */
   readonly onTopScreenChange?: (screenId: string) => void;
   /** The pages paint no background of their own, so what lies behind (a system sidebar's glass, a drawn column's tone) shows. */
   readonly transparent?: boolean;
 };
+
+function RouteScope({
+  store,
+  routeKey,
+  children,
+}: {
+  readonly store: RouteMemoryStore | undefined;
+  readonly routeKey: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  return store === undefined ? (
+    children
+  ) : (
+    <RouteMemoryScope store={store} routeKey={routeKey}>
+      {children}
+    </RouteMemoryScope>
+  );
+}
 
 function PlainFrame({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
@@ -303,6 +332,9 @@ function PlainFrame({ children }: { readonly children: ReactNode }): ReactNode {
 // No deep linking, no tabs, no workspace switching; one stack screen carries every route.
 export function NativeNavigation({
   initialRoute,
+  initialStack,
+  routeMemory,
+  rowDetails: sharedRowDetails,
   features,
   renderScreen,
   renderDetailSection,
@@ -311,22 +343,29 @@ export function NativeNavigation({
   largeTitleFor,
   footer,
   ScreenFrame = PlainFrame,
+  onStackChange,
   onTopScreenChange,
   transparent = false,
 }: NativeNavigationProps): ReactNode {
   const t = useTranslation();
   const containerRef = useNavigationContainerRef<NativeStackParams>();
-  const [topParams, setTopParams] = useState<ScreenParams>(() => paramsOf(initialRoute));
+  const [topParams, setTopParams] = useState<ScreenParams>(
+    () =>
+      (initialStack === undefined ? undefined : topScreenOf(initialStack)) ??
+      paramsOf(initialRoute),
+  );
 
   const onStateChange = useCallback(
     (state: NavigationState | undefined): void => {
-      const top = state?.routes[state.index];
-      if (top !== undefined && isScreenParams(top.params)) {
-        setTopParams(top.params);
-        onTopScreenChange?.(top.params.screenId);
-      }
+      if (state === undefined) return;
+      const top = state.routes[state.index];
+      if (top !== undefined && isScreenParams(top.params)) setTopParams(top.params);
+      const stack = stackOfState(state);
+      onStackChange?.(stack);
+      const topScreen = topScreenOf(stack);
+      if (topScreen !== undefined) onTopScreenChange?.(topScreen.screenId);
     },
-    [onTopScreenChange],
+    [onStackChange, onTopScreenChange],
   );
 
   // Used by components outside a stack entry (e.g. a custom header); entries override it.
@@ -353,7 +392,13 @@ export function NativeNavigation({
   );
 
   const theme = useNativeTheme();
-  const [rowDetails] = useState(createRowDetailStore);
+  const [ownRowDetails] = useState(createRowDetailStore);
+  const rowDetails = sharedRowDetails ?? ownRowDetails;
+  // A stack that starts with several pages brings its own params; initialParams would be merged into every one of them.
+  const [startsWithSeveralPages] = useState((initialStack?.length ?? 0) > 1);
+  const [initialState] = useState(() =>
+    initialStack === undefined ? undefined : initialStateOf(initialStack),
+  );
   const navigationTheme = useMemo(
     () => navigationThemeOf(theme, transparent),
     [theme, transparent],
@@ -364,14 +409,19 @@ export function NativeNavigation({
   );
 
   return (
-    <NavigationContainer ref={containerRef} onStateChange={onStateChange} theme={navigationTheme}>
+    <NavigationContainer
+      ref={containerRef}
+      onStateChange={onStateChange}
+      theme={navigationTheme}
+      {...(initialState !== undefined && { initialState })}
+    >
       <NavProvider value={outerNav}>
         <View style={layoutStyles.fill}>
           <View style={layoutStyles.fill}>
             <Stack.Navigator screenOptions={pageLook}>
               <Stack.Screen
                 name="screen"
-                initialParams={paramsOf(initialRoute)}
+                {...(!startsWithSeveralPages && { initialParams: paramsOf(initialRoute) })}
                 options={({ route, navigation }) => ({
                   ...(largeTitleFor?.(routeOf(route.params)) === true &&
                     withHeadingFont(
@@ -388,14 +438,16 @@ export function NativeNavigation({
               >
                 {(props) => (
                   <ScreenFrame>
-                    <StackEntry
-                      {...props}
-                      features={features}
-                      renderScreen={renderScreen}
-                      presentationFor={presentationFor}
-                      rowDetails={rowDetails}
-                      titleFor={titleFor}
-                    />
+                    <RouteScope store={routeMemory} routeKey={props.route.key}>
+                      <StackEntry
+                        {...props}
+                        features={features}
+                        renderScreen={renderScreen}
+                        presentationFor={presentationFor}
+                        rowDetails={rowDetails}
+                        titleFor={titleFor}
+                      />
+                    </RouteScope>
                   </ScreenFrame>
                 )}
               </Stack.Screen>
@@ -408,7 +460,9 @@ export function NativeNavigation({
               >
                 {(props) => (
                   <ScreenFrame>
-                    <RowDetailScreen {...props} rowDetails={rowDetails} />
+                    <RouteScope store={routeMemory} routeKey={props.route.key}>
+                      <RowDetailScreen {...props} rowDetails={rowDetails} />
+                    </RouteScope>
                   </ScreenFrame>
                 )}
               </Stack.Screen>
@@ -421,12 +475,14 @@ export function NativeNavigation({
               >
                 {(props) => (
                   <ScreenFrame>
-                    <DetailSectionScreen
-                      {...props}
-                      features={features}
-                      renderDetailSection={renderDetailSection}
-                      rowDetails={rowDetails}
-                    />
+                    <RouteScope store={routeMemory} routeKey={props.route.key}>
+                      <DetailSectionScreen
+                        {...props}
+                        features={features}
+                        renderDetailSection={renderDetailSection}
+                        rowDetails={rowDetails}
+                      />
+                    </RouteScope>
                   </ScreenFrame>
                 )}
               </Stack.Screen>

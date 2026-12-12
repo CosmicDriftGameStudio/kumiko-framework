@@ -9,10 +9,12 @@ import {
   screen,
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
+import { mockNativeStack } from "../test-setup/native-stack-fake.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
+mockNativeStack();
 await import("../test-setup/react-native-web-alias.ts");
 const { KumikoNativeRoot } = await import("../kumiko-native-root.tsx");
 const { settledEndReason } = await import("../kumiko-native-app.tsx");

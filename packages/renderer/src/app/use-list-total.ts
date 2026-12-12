@@ -11,6 +11,7 @@ export function useListTotal(
   const { data, error } = useQuery<TotalAnswer>(query ?? "", namedFilterCountPayload(listPayload), {
     enabled: query !== undefined,
     live: true,
+    batch: true,
   });
   if (query === undefined || error !== null) return undefined;
   return typeof data?.total === "number" ? data.total : undefined;

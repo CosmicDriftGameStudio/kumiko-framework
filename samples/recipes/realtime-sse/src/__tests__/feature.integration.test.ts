@@ -110,6 +110,35 @@ describe("SSE broadcast on delete", () => {
   });
 });
 
+describe("Counters as one batch", () => {
+  const messageCount = { type: "chat:query:message:list", payload: { limit: 1, totalCount: true } };
+
+  async function totalsOf(count: number): Promise<number[]> {
+    const res = await stack.http.queryBatch(
+      Array.from({ length: count }, () => messageCount),
+      user,
+    );
+    expect(res.status).toBe(200);
+    const { results } = (await res.json()) as { results: Array<{ data: { total: number } }> };
+    return results.map((slot) => slot.data.total);
+  }
+
+  test("a write sends the live signal, the next batch carries the new count", async () => {
+    const [before] = await totalsOf(2);
+    stack.events.reset();
+
+    await stack.http.writeOk<SaveContext>(
+      "chat:write:message:create",
+      { channel: "general", text: "One more" },
+      user,
+    );
+    await stack.eventDispatcher?.runOnce();
+
+    expect(stack.events.sse.map((e) => e.type)).toContain("message.created");
+    expect(await totalsOf(2)).toEqual([(before ?? 0) + 1, (before ?? 0) + 1]);
+  });
+});
+
 describe("Presence frames", () => {
   test("a user opening a message they share signals the others on it, by user id", async () => {
     const created = await stack.http.writeOk<SaveContext>(

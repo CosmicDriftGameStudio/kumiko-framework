@@ -38,7 +38,8 @@ type FakeScreenProps = {
   readonly children: (props: unknown) => ReactNode;
 };
 
-// The real native stack needs native modules; this one shows the stack's first route, enough for the shell's wiring.
+// The real native stack needs native modules; this one shows the start page, enough for the shell's wiring.
+// A stack that starts with several pages carries its own params and no initialParams; width-change-keeps-state.test.tsx covers those.
 function FakeNavigator({ children }: { readonly children: ReactNode }): ReactNode {
   const first = Children.toArray(children).find(
     (child): child is ReactElement<FakeScreenProps> =>
@@ -47,7 +48,11 @@ function FakeNavigator({ children }: { readonly children: ReactNode }): ReactNod
   if (first === undefined) return null;
   const noop = (): void => {};
   return first.props.children({
-    route: { key: "route-1", name: "screen", params: first.props.initialParams },
+    route: {
+      key: "route-1",
+      name: "screen",
+      params: first.props.initialParams ?? { screenId: "__home" },
+    },
     navigation: {
       setOptions: noop,
       setParams: noop,
@@ -317,7 +322,7 @@ describe("wide window", () => {
 });
 
 describe("resizing", () => {
-  test("narrowing falls back to the start page and widening keeps the pick", async () => {
+  test("narrowing and widening again keeps the pick", async () => {
     setWindowWidth(WIDE);
     render(shell());
     fireEvent.click(screen.getByTestId("nav-ops:nav:notes"));

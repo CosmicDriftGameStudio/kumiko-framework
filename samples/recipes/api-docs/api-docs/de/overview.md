@@ -10,6 +10,7 @@ Jeder Aufruf ist ein POST mit JSON-Body. Das Feld `type` nennt den Handler, `pay
 | Endpoint |  |
 | --- | --- |
 | `POST /api/query` | Liest Daten. Ändert nie etwas. |
+| `POST /api/query-batch` | Führt mehrere Abfragen in einem Request aus. Jede wird einzeln geprüft, eine fehlgeschlagene beeinflusst die anderen nicht. |
 | `POST /api/write` | Ändert Daten: anlegen, ändern, löschen oder eine bestimmte Aktion. |
 | `POST /api/batch` | Führt mehrere Schreibaufrufe in einer Transaktion aus. |
 

@@ -1,6 +1,9 @@
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { rendererWarn } from "../dev-console.ts";
+import { buildNetworkError } from "../headless/dispatcher/network-error.ts";
 import type { DispatcherError, FieldIssue } from "../headless/index.ts";
+
+export { buildNetworkError };
 
 // The server returns failure envelopes whose shape is nearly — but not
 // exactly — DispatcherError. Kumiko's error-contract (see
@@ -85,22 +88,6 @@ function normalizeDetails(details: unknown, i18nKey: string): DispatcherError["d
     });
   }
   return { ...otherDetails, fields: mappedFields };
-}
-
-// Builds a DispatcherError for a failure that never reached the server —
-// network dropped, DNS error, CORS block, fetch() threw. The UI should
-// surface this differently (offline indicator, retry button) from a
-// typed server-rejection; callers key off `code === "network_error"`.
-export function buildNetworkError(cause: unknown): DispatcherError {
-  const message = cause instanceof Error ? cause.message : String(cause ?? "network error");
-  return {
-    code: "network_error",
-    // 0 is the JS fetch-failure convention (xhr.status is 0 on abort/fail
-    // too). Distinguishes network from typed 5xx server errors.
-    httpStatus: 0,
-    i18nKey: "dispatcher.errors.network",
-    message,
-  };
 }
 
 // Abort-specific error — used when the caller canceled via AbortSignal.

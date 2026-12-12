@@ -6,6 +6,7 @@ import type { ErrorNotice } from "../app/error-reference.tsx";
 import { useExtensionFormHost } from "../app/extension-form-submit.tsx";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import { useDraftStorage } from "../context/draft-storage-context.tsx";
+import { useRouteMemoryState } from "../context/route-memory-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { Dispatcher, DispatcherError, FieldIssue, Translate } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
@@ -60,8 +61,12 @@ function useSubmitFeedbackState() {
   };
 }
 
-function useStepState() {
-  const [rawStep, setRawStep] = useState(0);
+const isStep = (value: unknown): value is number => typeof value === "number";
+const isTabId = (value: unknown): value is string | undefined =>
+  value === undefined || typeof value === "string";
+
+function useStepState(screenId: string) {
+  const [rawStep, setRawStep] = useRouteMemoryState(`edit-step:${screenId}`, 0, isStep);
   const [passedStepKeys, setPassedStepKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [extensionStepComplete, setExtensionStepComplete] = useState<
     Readonly<Record<string, boolean>>
@@ -73,7 +78,11 @@ function useStepState() {
   }, []);
   // Tabs have stable ids, so the active tab follows its id: a field change
   // that hides an earlier tab must not shift the index onto another tab.
-  const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
+  const [activeTabId, setActiveTabId] = useRouteMemoryState<string | undefined>(
+    `edit-tab:${screenId}`,
+    undefined,
+    isTabId,
+  );
   return {
     rawStep,
     setRawStep,
@@ -248,7 +257,7 @@ export function useRenderEditState({
     entityId,
     fieldApprovalMounted && approvalEnabled,
   );
-  const stepState = useStepState();
+  const stepState = useStepState(screen.id);
   const draftState = useWizardFormDraftState({
     screenId: screen.id,
     entityId,

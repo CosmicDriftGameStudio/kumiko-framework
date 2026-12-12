@@ -41,4 +41,9 @@ export const queryEnvelopeSchema = z.object({
   error: serverErrorSchema.nullish(),
 });
 
+export const queryBatchEnvelopeSchema = z.object({ results: z.array(z.unknown()) });
+
+// Failed slots carry the status /api/query would have answered; the response itself is 200.
+export const queryBatchSlotStatusSchema = z.object({ httpStatus: z.number().optional() });
+
 export const errorOnlyEnvelopeSchema = z.object({ error: serverErrorSchema });

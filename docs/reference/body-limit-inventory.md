@@ -99,6 +99,7 @@ Bestandsaufnahme mit rein.
 | `write` | `/api/write` | POST | **ja** | direkt in `BODY_LIMIT_PATHS` |
 | `batch` | `/api/batch` | POST | **ja** | direkt in `BODY_LIMIT_PATHS` |
 | `query` | `/api/query` | POST | **ja** | direkt in `BODY_LIMIT_PATHS` |
+| `queryBatch` | `/api/query-batch` | POST | **ja** | Default-Limit für `/api/*` (`registerBodyLimit`) |
 | `command` | `/api/command` | POST | **ja** | direkt in `BODY_LIMIT_PATHS` |
 | `sse` | `/api/sse` | GET | nein | — (Broker-basiert, kein Body-Read) |
 | `stream` | `/api/stream` | POST | **nein** | — nicht in `BODY_LIMIT_PATHS`, obwohl `{type, payload}`-Shape identisch zu `command`/`query` |

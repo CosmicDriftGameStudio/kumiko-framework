@@ -55,6 +55,7 @@ export const paragraphTextKeys = [
   "overview.endpoints.query",
   "overview.endpoints.write",
   "overview.endpoints.batch",
+  "overview.endpoints.queryBatch",
   "overview.auth.body",
   "overview.body.body",
   "overview.responses.success",

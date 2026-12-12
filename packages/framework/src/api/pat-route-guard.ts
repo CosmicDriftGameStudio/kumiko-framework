@@ -13,6 +13,7 @@ const PAT_ALLOWED_API_PATHS: ReadonlySet<string> = new Set([
   `/api${Routes.write}`,
   `/api${Routes.batch}`,
   `/api${Routes.query}`,
+  `/api${Routes.queryBatch}`,
   `/api${Routes.command}`,
   `/api${Routes.stream}`,
 ]);
@@ -30,7 +31,7 @@ export function patRouteGuard(): MiddlewareHandler {
     if (user?.pat && !isDispatcherPath(c.req.path)) {
       const denied = new AccessDeniedError({
         message:
-          "personal access tokens are only valid for the dispatcher API (write, batch, query, command, stream)",
+          "personal access tokens are only valid for the dispatcher API (write, batch, query, query-batch, command, stream)",
         details: { reason: "pat_dispatcher_routes_only" },
       });
       return c.json(

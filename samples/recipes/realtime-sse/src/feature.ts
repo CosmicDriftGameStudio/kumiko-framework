@@ -18,12 +18,14 @@ export const messageEntity = createEntity({
 });
 
 const userWrite = { access: { roles: ["Admin", "User"] } } as const;
+const userRead = { access: { roles: ["Admin", "User"] } } as const;
 const adminWrite = { access: { roles: ["Admin"] } } as const;
 
 export const chatFeature = defineFeature("chat", (r) => {
   r.crud(messageEntity, {
     write: userWrite,
-    verbs: { list: false, detail: false, restore: false, delete: false },
+    read: userRead,
+    verbs: { detail: false, restore: false, delete: false },
   });
   r.writeHandler(defineEntityDeleteHandler("message", messageEntity, adminWrite));
 });

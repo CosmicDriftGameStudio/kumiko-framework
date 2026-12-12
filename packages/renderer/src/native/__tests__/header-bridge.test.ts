@@ -191,12 +191,25 @@ describe("headerOptionsOf", () => {
 describe("sheetStoreOf", () => {
   test("the main action is one prominent button, locked while it loads, and null removes it", () => {
     const specs: unknown[] = [];
-    const store = sheetStoreOf({ setSpec: (spec) => void specs.push(spec) });
+    const store = sheetStoreOf(
+      { setSpec: (spec) => void specs.push(spec) },
+      { title: "Detail", saveLabel: "Speichern" },
+    );
     store.set({ label: "Öffnen", disabled: false, loading: true, onPress: () => {} });
     store.set(null);
     expect(specs[0]).toMatchObject({
       buttons: [{ key: "main", label: "Öffnen", emphasis: "prominent", disabled: true }],
     });
     expect(specs[1]).toEqual({ buttons: [] });
+  });
+
+  test("a label that repeats the sheet title is announced as Save", () => {
+    const specs: unknown[] = [];
+    const store = sheetStoreOf(
+      { setSpec: (spec) => void specs.push(spec) },
+      { title: "Wartung planen", saveLabel: "Speichern" },
+    );
+    store.set({ label: "Wartung planen", disabled: false, loading: false, onPress: () => {} });
+    expect(specs[0]).toMatchObject({ buttons: [{ key: "main", label: "Speichern" }] });
   });
 });

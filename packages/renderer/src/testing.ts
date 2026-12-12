@@ -31,6 +31,11 @@ export type MockBatchHandler = (
   opts?: WriteOpts,
 ) => BatchResult | Promise<BatchResult>;
 
+export type MockQueryBatchHandler = (
+  queries: readonly Command[],
+  opts?: QueryOpts,
+) => readonly QueryResult<unknown>[] | Promise<readonly QueryResult<unknown>[]>;
+
 export type MockStreamHandler = (
   type: string,
   payload: unknown,
@@ -41,6 +46,8 @@ export type MockDispatcherOptions = {
   readonly initialStatus?: DispatcherStatus;
   readonly write?: MockWriteHandler;
   readonly query?: MockQueryHandler;
+  // Absent = the dispatcher has no queryBatch, as an older one.
+  readonly queryBatch?: MockQueryBatchHandler;
   readonly batch?: MockBatchHandler;
   readonly stream?: MockStreamHandler;
 };
@@ -48,6 +55,10 @@ export type MockDispatcherOptions = {
 export type MockDispatcher = Dispatcher & {
   readonly statusStore: WritableStore<DispatcherStatus>;
 };
+
+function mockQueryBatch(handler: MockQueryBatchHandler): NonNullable<Dispatcher["queryBatch"]> {
+  return async (...args: Parameters<MockQueryBatchHandler>) => handler(...args);
+}
 
 export function createMockDispatcher(options: MockDispatcherOptions = {}): MockDispatcher {
   const writeHandler: MockWriteHandler = options.write ?? (() => ({ isSuccess: true, data: {} }));
@@ -91,6 +102,7 @@ export function createMockDispatcher(options: MockDispatcherOptions = {}): MockD
     query,
     batch: async (...args: Parameters<MockBatchHandler>) =>
       options.batch ? options.batch(...args) : { isSuccess: true, results: [] },
+    ...(options.queryBatch !== undefined && { queryBatch: mockQueryBatch(options.queryBatch) }),
     stream,
     statusStore: createStore<DispatcherStatus>(options.initialStatus ?? "online"),
     pendingWrites: () => [],

@@ -11,8 +11,7 @@ appId: rocks.kumiko.nativeshell
     visible: Hinzufügen
     timeout: 10000
 - takeScreenshot: 31-formular-dunkel
-- tapOn:
-    point: 9%,9%
+- tapOn: Abbrechen
 - runFlow:
     file: open-menu-item.yaml
     env:

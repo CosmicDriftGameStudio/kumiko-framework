@@ -23,10 +23,12 @@ function _PassthroughProvider({ children }: { children?: ReactNode }): ReactNode
   return children;
 }
 
+import { mockNativeStack } from "../test-setup/native-stack-fake.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
+mockNativeStack();
 await import("../test-setup/react-native-web-alias.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
 const { ScreenEntry } = await import("../native-screen-entry.tsx");

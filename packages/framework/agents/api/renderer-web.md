@@ -1990,7 +1990,9 @@ type UploadZoneProps = {
   trackUpload?: TrackFormUpload; // Wraps the whole per-file work, image resize included, so a surrounding form can hold back submit while the file is still being prepared.
   labelForValue?: (value: string) => ReactNode; // Row label of a value the owner already held (e.g. a FileRef id resolved to its file name).
 };
-type UseFormOptions<TValues extends FormValues, TCtx = unknown> = FormControllerOptions<TValues, TCtx>;
+type UseFormOptions<TValues extends FormValues, TCtx = unknown> = FormControllerOptions<TValues, TCtx> & {
+  memoryKey?: string; // Names the form among its page's forms; unsaved edits then survive the page being rebuilt.
+};
 type UseFormResult<TValues extends FormValues> = {
   controller: FormController<TValues>;
   snapshot: FormSnapshot<TValues>;
@@ -2019,6 +2021,7 @@ type UseQueryOptions = {
   refetchIntervalMs?: number;
   concurrency?: number;
   resultField?: string;
+  batch?: boolean;
 };
 type UseQueryResult<TData> = {
   data: TData | null;

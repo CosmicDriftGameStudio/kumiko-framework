@@ -189,6 +189,10 @@ export type Dispatcher = {
 
   batch(commands: readonly Command[], opts?: WriteOpts): Promise<BatchResult>;
 
+  // Several queries in one round trip. Resolves index-aligned with `queries` and never rejects:
+  // a failure of the whole request lands in every slot. Optional; callers fall back to `query`.
+  queryBatch?(queries: readonly Command[], opts?: QueryOpts): Promise<readonly QueryResult[]>;
+
   // Dispatcher-driven SSE (`POST /api/stream`). Yields one
   // value per `chunk` frame. Terminal `done` ends the generator; terminal
   // `error` rejects with a DispatcherError (thrown). Heartbeat `ping`

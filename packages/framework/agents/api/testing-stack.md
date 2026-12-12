@@ -51,6 +51,7 @@ type RequestHelper = {
   write: (type: string, payload: unknown, user: SessionUser, requestId?: string) => Promise<Response>;
   query: (type: string, payload: unknown, user: SessionUser) => Promise<Response>;
   command: (type: string, payload: unknown, user: SessionUser) => Promise<Response>;
+  queryBatch: (queries: { type: string; payload: unknown; }[], user: SessionUser) => Promise<Response>; // POST /api/query-batch — raw Response; the body is `{ results: [{ data } | { error, httpStatus }, …] }`.
   batch: (commands: BatchCommand[], user: SessionUser, requestId?: string) => Promise<Response>;
   raw: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<Response>;
   writeOk: <T = Record<string, unknown>>(type: string, payload: unknown, user: SessionUser, requestId?: string) => Promise<T>; // write + json + assert isSuccess — returns data directly

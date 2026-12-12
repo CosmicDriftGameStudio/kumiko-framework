@@ -1,3 +1,4 @@
+import { QUERY_BATCH_MAX_SIZE } from "@cosmicdrift/kumiko-types/query-batch";
 import type { Clock } from "@cosmicdrift/kumiko-types/tz-context";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -25,6 +26,7 @@ import { scrubLogValue } from "../logging/scrub.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { wrapToKumiko } from "../pipeline/dispatcher-utils.ts";
 import { isPlainObject } from "../utils/is-plain-object.ts";
+import { mapWithConcurrency } from "../utils/map-with-concurrency.ts";
 import { stringifyJson } from "../utils/safe-json.ts";
 import { APP_NOW_HEADER_NAME, Routes } from "./api-constants.ts";
 import { getAuthTokenExpiry, getUser, type MiddlewareRejectCode } from "./auth-middleware.ts";
@@ -46,6 +48,9 @@ export const StreamFrame = {
 // Non-standard but widely used for "client hung up" — distinct from a real
 // 5xx so a disconnect never gets logged as a server fault.
 const CLIENT_CLOSED_REQUEST_STATUS = 499;
+
+// Keeps one batch request from taking more than a few DB connections of the pool at once.
+const QUERY_BATCH_CONCURRENCY = 4;
 
 export type ApiRoutesOptions = {
   // Override the SSE heartbeat interval (ms). Default SSE_HEARTBEAT_INTERVAL_MS.
@@ -163,14 +168,59 @@ export function createApiRoutes(
     const body = await readDispatchBody(c);
 
     try {
-      assertPayloadDepthAllowed(body.payload);
-      assertPatAllowed(user, body.type);
-      assertQueryEntryAllowed(registry, body.type);
-      const result = await dispatcher.query(body.type, body.payload, user);
+      const result = await runGatedQuery(dispatcher, registry, user, body.type, body.payload);
       return jsonResponse(c, { data: result });
     } catch (e) {
       return queryErrorResponse(c, toKumiko(e), body.type);
     }
+  });
+
+  api.post(Routes.queryBatch, async (c) => {
+    const user = getUser(c);
+    const body = await readJsonObject(c);
+    const rawQueries = body["queries"];
+
+    if (!Array.isArray(rawQueries)) {
+      return queryErrorResponse(c, invalidBodyError("queries", "array", typeof rawQueries));
+    }
+    if (rawQueries.length === 0 || rawQueries.length > QUERY_BATCH_MAX_SIZE) {
+      return queryErrorResponse(
+        c,
+        new ValidationError({
+          fields: [
+            {
+              path: "queries",
+              code: rawQueries.length === 0 ? "too_small" : "too_big",
+              i18nKey: "errors.validation.invalid_value",
+              params: { minItems: 1, maxItems: QUERY_BATCH_MAX_SIZE },
+            },
+          ],
+        }),
+      );
+    }
+
+    const signal = requestContext.get()?.signal ?? c.req.raw.signal;
+    const results = await mapWithConcurrency(
+      rawQueries,
+      QUERY_BATCH_CONCURRENCY,
+      async (raw, index): Promise<QueryBatchSlot> => {
+        // skip: client hung up, the response is 499 and no further query should start
+        if (signal.aborted) return failedSlot(toKumiko(signal.reason), undefined, false);
+        let type: string | undefined;
+        try {
+          const entry = parseDispatchCommand(raw, `queries.${index}`);
+          type = entry.type;
+          const data = await runGatedQuery(dispatcher, registry, user, type, entry.payload);
+          return { data };
+        } catch (e) {
+          const err = toKumiko(e);
+          return failedSlot(err, type, !isClientAbort(err));
+        }
+      },
+    );
+
+    if (signal.aborted) return clientAbortResponse(c, requestContext.get()?.requestId);
+    return jsonResponse(c, { results });
   });
 
   api.post(Routes.command, async (c) => {
@@ -268,6 +318,34 @@ export function createApiRoutes(
   });
 
   return api;
+}
+
+// A failed slot carries the status /api/query would answer, so the client keeps the error class.
+type QueryBatchSlot =
+  | { readonly data: unknown }
+  | (ReturnType<typeof serializeError> & { readonly httpStatus: number });
+
+function failedSlot(err: KumikoError, type: string | undefined, log: boolean): QueryBatchSlot {
+  const requestId = requestContext.get()?.requestId;
+  if (log) logServerFault(err, requestId, type);
+  return {
+    ...serializeError(err, requestId, requestContext.get()?.errorDocs),
+    httpStatus: toContentfulStatus(err.httpStatus),
+  };
+}
+
+// The gate chain of every client query dispatch, shared by /query and /query-batch.
+async function runGatedQuery(
+  dispatcher: Dispatcher,
+  registry: Registry,
+  user: SessionUser,
+  type: string,
+  payload: unknown,
+): Promise<unknown> {
+  assertPayloadDepthAllowed(payload);
+  assertPatAllowed(user, type);
+  assertQueryEntryAllowed(registry, type);
+  return dispatcher.query(type, payload, user);
 }
 
 export type SseWriter = {
