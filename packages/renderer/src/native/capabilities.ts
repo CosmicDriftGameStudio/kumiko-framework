@@ -71,7 +71,7 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
     ios: "no",
     android: "no",
     missing: ["timeline screen"],
-    note: "The shell registers no timeline body; the screen shows a placeholder banner and reports the gap.",
+    note: "The native timeline body is a placeholder that reports the gap; lanes are not drawn.",
   },
   {
     group: "screen",

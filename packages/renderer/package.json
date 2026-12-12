@@ -152,6 +152,7 @@
     }
   },
   "devDependencies": {
+    "@cosmicdrift/kumiko-guards": "workspace:*",
     "@cosmicdrift/kumiko-locale-de": "workspace:*",
     "@cosmicdrift/kumiko-testing": "workspace:*",
     "@react-native-community/datetimepicker": "^9.3.0",

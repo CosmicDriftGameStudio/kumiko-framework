@@ -939,10 +939,10 @@ export function RelatedListSection({
   const serverSort = relatedListServerSort(section, sort);
   const payload = useRelatedListPayload({ section, parentId, search, filterPayload, serverSort });
   const downloadUrl = useUrlDownloader();
-  useReportDroppedToolbarActions(section.toolbarActions, {
-    saveTextFile: undefined,
-    downloadUrl,
-  });
+  useReportDroppedToolbarActions(
+    section.toolbarActions?.filter((action) => action.kind !== "exportCsv"),
+    { saveTextFile: undefined, downloadUrl },
+  );
 
   const listRows = useRelatedListRows({
     section,
