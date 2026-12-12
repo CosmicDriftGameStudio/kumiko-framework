@@ -115,3 +115,14 @@ describe("branded sign-in on wide windows", () => {
     }
   });
 });
+
+describe("two-column widths", () => {
+  test("the aside and the card get pixel widths that fill the window, not flex", () => {
+    setWindowWidth(1180);
+    renderFrame();
+    const aside = screen.getByTestId("sign-in-aside");
+    const main = aside.nextElementSibling as HTMLElement;
+    expect(getComputedStyle(aside).width).toBe("440px");
+    expect(getComputedStyle(main).width).toBe("560px");
+  });
+});

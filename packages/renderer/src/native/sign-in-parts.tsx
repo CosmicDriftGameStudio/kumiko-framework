@@ -313,8 +313,10 @@ function BrandedSignInFrame({
   // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
   const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
   const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
-  const asideWidth = Math.min(ASIDE_MAX_WIDTH, Math.round(paneSpace * 0.44));
-  const mainWidth = Math.min(AUTH_PAGE_MAX_WIDTH, paneSpace - asideWidth);
+  const asideWidth = Math.round(
+    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
+  );
+  const mainWidth = paneSpace - asideWidth;
   // One tree for every width, only styles and the aside slot change: the card (and a focused input) must survive a resize.
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
