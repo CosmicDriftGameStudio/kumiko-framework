@@ -13,6 +13,12 @@ export type AuthPasskeyFeatureOptions = {
 const HOSTNAME_PATTERN =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const LOCALHOST = "localhost";
+const LOCALHOST_SUFFIX = ".localhost";
+
+// Browsers treat localhost and every *.localhost name as a secure context, so WebAuthn works over http there.
+function isLocalhostHost(hostname: string): boolean {
+  return hostname === LOCALHOST || hostname.endsWith(LOCALHOST_SUFFIX);
+}
 
 function fail(message: string): never {
   throw new Error(`[auth-passkey] ${message}`);
@@ -45,9 +51,16 @@ export function validatePasskeyOptions(opts: AuthPasskeyFeatureOptions): AuthPas
   if (opts.origins.length === 0) fail("origins must contain at least one origin");
   for (const origin of opts.origins) {
     const url = parseOrigin(origin);
-    const isLocalhost = url.hostname === LOCALHOST;
+    const isLocalhost = isLocalhostHost(url.hostname);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
-      fail(`origin "${origin}" must use https (http is allowed only for localhost)`);
+      fail(
+        `origin "${origin}" must use https (http is allowed only for localhost and *.localhost)`,
+      );
+    }
+    if (opts.rpId === LOCALHOST && url.hostname !== LOCALHOST) {
+      fail(
+        `origin "${origin}": the browser rejects rpId "localhost" for another host, set rpId to "${url.hostname}"`,
+      );
     }
     if (!isHostOrSubdomainOf(url.hostname, opts.rpId)) {
       fail(`origin "${origin}" host must equal rpId "${opts.rpId}" or be a subdomain of it`);
