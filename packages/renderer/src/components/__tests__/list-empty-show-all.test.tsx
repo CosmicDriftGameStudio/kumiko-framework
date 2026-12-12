@@ -156,6 +156,7 @@ describe("empty state create button", () => {
     render(
       <PrimitivesProvider value={primitives}>
         {composeEmptyState({
+          Text: primitives.Text,
           Button: primitives.Button,
           emptyState: undefined,
           onCreate: () => {},

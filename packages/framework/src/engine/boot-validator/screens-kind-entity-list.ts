@@ -413,6 +413,11 @@ function validateToolbarOptions(where: string, screen: EntityListScreenDefinitio
       message: `${where} sets createPlacement "toolbar" with allowCreate: false — there is no create button to place. Remove createPlacement or allowCreate: false.`,
     });
   }
+  if (screen.createCap !== undefined && screen.allowCreate === false) {
+    throw bootRuleError(SCREEN_KIND_RULES.createCapWithoutCreate, {
+      message: `${where} sets createCap "${screen.createCap}" with allowCreate: false — there is no create button to lock. Remove createCap or allowCreate: false.`,
+    });
+  }
   validateListToolbarOptions(where, screen);
 }
 

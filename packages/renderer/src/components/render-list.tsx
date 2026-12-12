@@ -72,6 +72,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     onRowClick,
     emptyState,
     onCreate,
+    createDisabledReason,
     createLabel,
     searchable = false,
     searchPlaceholder,
@@ -124,7 +125,7 @@ export function RenderList(props: RenderListProps): ReactNode {
   const appFeatures = useAppFeatures();
   const translate: Translate = translateProp ?? t;
   const isStandIn = useIsStandInScreen();
-  const { DataTable, Button, Dialog, Input, Banner, PageHeader } = usePrimitives();
+  const { DataTable, Button, Dialog, Input, Banner, PageHeader, Text } = usePrimitives();
   const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
   const pageHeaderCompact = usePageHeaderCompact();
   const createInToolbar = useListCreateInToolbar();
@@ -185,6 +186,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     Dialog,
     Banner,
     onCreate,
+    createDisabledReason,
     createInPageHeader,
     pageHeaderCompact,
     effectiveCreateLabel,
@@ -209,8 +211,10 @@ export function RenderList(props: RenderListProps): ReactNode {
   const toolbarEnd = renderToolbarEnd(toolbarModel, createButton);
   const composedEmptyState = composeEmptyState({
     Button,
+    Text,
     emptyState,
     onCreate,
+    createDisabledReason,
     emptyContent,
     narrowed,
     namedFilterEmpty,

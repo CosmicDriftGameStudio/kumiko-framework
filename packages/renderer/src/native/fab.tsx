@@ -25,6 +25,8 @@ export type FabTarget = {
   readonly iconKey?: string | undefined;
   /** Targets of one section stand together under this title. */
   readonly section?: string | undefined;
+  /** Greyed out and not pressable. */
+  readonly disabled?: boolean | undefined;
   readonly onPress: () => void;
 };
 
@@ -50,6 +52,7 @@ const fabStyles = createThemedStyles((colors) => {
       backgroundColor: colors.primary,
       elevation: 6,
     },
+    fabDisabled: { opacity: 0.38, elevation: 0 },
     backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)", justifyContent: "flex-end" },
     sheet: {
       backgroundColor: colors.card,
@@ -102,6 +105,7 @@ export function NativeFab({
   const android = Platform.OS === "android";
   const [only] = targets;
   if (only === undefined) return null;
+  const blocked = targets.length === 1 && only.disabled === true;
   const press = (): void => {
     if (targets.length === 1) only.onPress();
     else setOpen(true);
@@ -111,10 +115,15 @@ export function NativeFab({
       <Pressable
         role="button"
         testID="fab"
-        accessibilityLabel={label}
+        accessibilityLabel={
+          blocked && only.subtitle !== undefined ? `${label}, ${only.subtitle}` : label
+        }
+        accessibilityState={{ disabled: blocked }}
+        disabled={blocked}
         onPress={press}
         style={[
           styles.fab,
+          blocked && styles.fabDisabled,
           { bottom: Math.max(FAB_BOTTOM, toastClearance ?? 0) },
           {
             backgroundColor:
@@ -151,8 +160,18 @@ export function NativeFab({
                 <Pressable
                   role="menuitem"
                   testID={`fab-target-${target.key}`}
-                  accessibilityLabel={target.label}
-                  style={[styles.item, target.subtitle !== undefined && styles.itemWithSubtitle]}
+                  accessibilityLabel={
+                    target.disabled === true && target.subtitle !== undefined
+                      ? `${target.label}, ${target.subtitle}`
+                      : target.label
+                  }
+                  accessibilityState={{ disabled: target.disabled === true }}
+                  disabled={target.disabled === true}
+                  style={[
+                    styles.item,
+                    target.subtitle !== undefined && styles.itemWithSubtitle,
+                    target.disabled === true && styles.fabDisabled,
+                  ]}
                   onPress={() => {
                     setOpen(false);
                     target.onPress();

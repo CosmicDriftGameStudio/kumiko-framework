@@ -105,7 +105,7 @@
     },
     "cap-overview": {
       "samples": [
-        "apps-use-all-bundled"
+        "recipes-list-create-cap"
       ],
       "hasVisualOutput": true,
       "readmeSummary": "Canonical smoke-sample. Mounts every bundled-feature so framework-CI catches feature-coverage gaps that real apps (which mount only what they use) silently miss.",

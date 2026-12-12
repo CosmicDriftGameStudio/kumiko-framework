@@ -190,6 +190,7 @@ describe("RenderList createIcon", () => {
     render(
       <PrimitivesProvider value={testPrimitives}>
         {composeEmptyState({
+          Text: testPrimitives.Text,
           Button: TestButton,
           emptyState: undefined,
           onCreate: () => {},

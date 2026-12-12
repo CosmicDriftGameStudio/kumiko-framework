@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { NativeFab } from "./fab.tsx";
-import { type CreateAction, runCreateAction } from "./list-header.tsx";
+import { type CreateAction, createLabelOf, runCreateAction } from "./list-header.tsx";
 import { useReportRowFailure } from "./row-actions.ts";
 import { type RowSelection, RowSelectionContext, type SelectionBarModel } from "./row-selection.ts";
 import { SelectionBar } from "./selection-bar.tsx";
@@ -33,8 +33,7 @@ export function ListFrame({
   const reportFailure = useReportRowFailure();
   if (selection === undefined) return children;
   // iOS lists put create in the navigation bar (headerButtonsOf); a floating button would repeat it under the search.
-  const showFab =
-    Platform.OS === "android" && create !== undefined && !create.disabled && !selecting;
+  const showFab = Platform.OS === "android" && create !== undefined && !selecting;
   return (
     <RowSelectionContext value={selection}>
       <View style={frameStyles.fill}>
@@ -43,11 +42,12 @@ export function ListFrame({
         {toolbar === undefined ? null : <SelectionToolbar bar={toolbar} />}
         {showFab ? (
           <NativeFab
-            label={create.label}
+            label={createLabelOf(create)}
             targets={[
               {
                 key: "create",
                 label: create.label,
+                disabled: create.disabled,
                 onPress: () => runCreateAction(create, reportFailure),
               },
             ]}

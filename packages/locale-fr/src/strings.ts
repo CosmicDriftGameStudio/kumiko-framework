@@ -1112,6 +1112,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.reset": "Réinitialiser",
   "kumiko.list.filter.toggle": "Filtres",
   "kumiko.list.no-entries": "Aucune entrée.",
+  "kumiko.list.createCapReached": "Limite atteinte",
   "kumiko.list.no-results": "Aucun résultat pour « {query} »",
   "kumiko.list.no-results.hint": "Vérifiez l’orthographe ou essayez un autre terme.",
   "kumiko.list.related-list-truncated":

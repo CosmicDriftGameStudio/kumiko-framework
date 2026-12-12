@@ -3,6 +3,14 @@ import type { FabTarget } from "./fab.tsx";
 import type { HeaderButtonSpec } from "./header-bridge.ts";
 import type { HomeListTarget } from "./home-lists.ts";
 
+function blockOf(
+  cap: string | undefined,
+  reasonOf: (capName: string) => string | undefined,
+): { readonly disabled: true; readonly subtitle: string } | undefined {
+  const reason = cap === undefined ? undefined : reasonOf(cap);
+  return reason === undefined ? undefined : { disabled: true, subtitle: reason };
+}
+
 /** The start page's plus: one menu entry per list that can create a record, with the symbol of its menu entry; none, no plus. */
 export function createMenuButtonOf(
   targets: readonly HomeListTarget[],
@@ -10,6 +18,8 @@ export function createMenuButtonOf(
   menuLabel: string,
   open: (createScreenId: string) => void,
   symbolFor: (iconKey: string) => SFSymbol | undefined = () => undefined,
+  /** Why a create is blocked, when its cap is full; the entry is then disabled and shows it as subtitle. */
+  capBlockReason: (capName: string) => string | undefined = () => undefined,
 ): HeaderButtonSpec | undefined {
   const seen = new Set<string>();
   const named = targets.flatMap((target) => {
@@ -25,6 +35,7 @@ export function createMenuButtonOf(
           ...(target.entry.icon !== undefined && { iconKey: target.entry.icon }),
           ...(target.section !== undefined && { section: target.section }),
           listName: target.entry.label,
+          ...blockOf(create.createCap, capBlockReason),
           onPress: () => open(create.screenId),
         },
       ];
@@ -34,7 +45,12 @@ export function createMenuButtonOf(
   const labelCount = new Map<string, number>();
   for (const { label } of named) labelCount.set(label, (labelCount.get(label) ?? 0) + 1);
   const entries = named.map(({ listName, ...entry }) =>
-    (labelCount.get(entry.label) ?? 0) > 1 ? { ...entry, subtitle: listName } : entry,
+    (labelCount.get(entry.label) ?? 0) > 1
+      ? {
+          ...entry,
+          subtitle: entry.subtitle === undefined ? listName : `${listName} · ${entry.subtitle}`,
+        }
+      : entry,
   );
   return entries.length === 0
     ? undefined
@@ -49,6 +65,7 @@ export function createFabTargetsOf(button: HeaderButtonSpec | undefined): readon
     subtitle: entry.subtitle,
     iconKey: entry.iconKey,
     section: entry.section,
+    disabled: entry.disabled,
     onPress: entry.onPress,
   }));
 }

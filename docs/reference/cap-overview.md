@@ -54,6 +54,31 @@ nutzen: Buchen per `ctx.dispatch.write(CapCounterHandlers.incrementRolling, { ca
 verdrahtet das für Handler), `readRollingCapUsage(db, tenantId, { capName, windowDays })`
 als `usage`-Callback.
 
+### Anlegen sperren bei vollem Kontingent
+
+`createCap: "<CapSpec.id>"` auf einem `entityList`-Screen koppelt dessen
+Anlegen-Knopf (Web „Neu“, native Kopfleiste, Android-Button, leerer Zustand und
+Eintrag im Anlegen-Menü der Startseite) an die Query `caps:usage`. Ist
+`used >= limit`, ist der Knopf deaktiviert und nennt „Grenze erreicht“, statt ein
+Formular zu öffnen, das erst beim Speichern scheitert. Die Usage lädt nach jedem
+Write der Liste und bei Live-Events der Entity neu (ein Schwall als eine Anfrage);
+auf der nativen Startseite folgen die Live-Events aller Listen mit `createCap`.
+
+Den Grund „Grenze erreicht“ zeigt das Web als Tooltip und beschreibt den Knopf
+damit. Nativ ist der Knopf ausgegraut und trägt den Grund im Accessibility-Label;
+als Text steht er nur unter dem Knopf im leeren Zustand und als Untertitel des
+Menüeintrags auf der Startseite. Beispiel: `samples/recipes/list-create-cap`.
+
+- Passt nur zu Kontingenten ohne Toleranz (harter Slot oder eigene harte
+  Zählung). Bei `burstable`, `storage` oder `egress` nimmt der Server über dem
+  Limit noch Writes an.
+- Ein Kontingent mit `showLimit: false` sperrt nie: `caps:usage` sendet dafür kein
+  Limit, der Knopf bleibt aktiv.
+- Ohne `usageVisibleTo` an `createCapOverviewFeature` lesen nur Admin-Rollen die
+  Usage; für normale Mitglieder bleibt der Knopf aktiv.
+- Ohne `cap-overview`, bei Fehler oder solange die Usage lädt, bleibt der Knopf
+  aktiv; der Server lehnt weiterhin ab.
+
 ## Registrierte Screens
 
 | Screen | Zweck |

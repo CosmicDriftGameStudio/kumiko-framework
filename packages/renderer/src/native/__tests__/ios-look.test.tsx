@@ -2,8 +2,9 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import type { NavNode } from "../../headless/index.ts";
+import { DispatcherProvider } from "../../index.ts";
 import type { DataTableRowAction } from "../../primitives.tsx";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, createMockDispatcher, render, screen } from "../../web/__tests__/test-utils.tsx";
 import type { NativeSystemControls, SystemMenuAction } from "../system-controls.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
@@ -201,7 +202,9 @@ describe("start page", () => {
             setSearchParams: noop,
           }}
         >
-          <HomeList nodes={NAV} features={[]} homeDashboard={undefined} />
+          <DispatcherProvider dispatcher={createMockDispatcher({})}>
+            <HomeList nodes={NAV} features={[]} homeDashboard={undefined} />
+          </DispatcherProvider>
         </NavProvider>
       </GapBoardContext>,
     );

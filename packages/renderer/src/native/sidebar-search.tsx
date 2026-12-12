@@ -91,12 +91,16 @@ export function SidebarSearchRow({
         id: entry.key,
         title: entry.label,
         ...(entry.subtitle !== undefined && { subtitle: entry.subtitle }),
+        ...(entry.disabled === true && { disabled: true }),
         ...(entry.section !== undefined && { section: entry.section }),
         ...(entry.iconKey !== undefined && { symbol: entry.iconKey }),
       })),
     [entries],
   );
-  const pick = (id: string): void => entries?.find((entry) => entry.key === id)?.onPress();
+  const pick = (id: string): void => {
+    const entry = entries?.find((candidate) => candidate.key === id);
+    if (entry?.disabled !== true) entry?.onPress();
+  };
   return (
     <View style={styles.row} testID="sidebar-search-row">
       {Platform.OS === "android" && onOpen !== undefined ? (

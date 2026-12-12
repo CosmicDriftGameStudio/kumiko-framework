@@ -10,6 +10,7 @@ import type { FeatureSchema } from "../../app/feature-schema.ts";
 import type { NavNode, QueryResult } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { AppFeaturesProvider, DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import { type LiveEvent, LiveEventsProvider } from "../../sse/live-events.tsx";
 import {
   cleanup,
   createMockDispatcher,
@@ -300,6 +301,102 @@ describe("HomeList start page", () => {
 
     specs.at(-1)?.search?.onChangeText("zzz");
     await waitFor(() => screen.getByTestId("home-search-empty"));
+  });
+});
+
+describe("HomeList without a create cap", () => {
+  test("a re-render does not rebuild the header spec", () => {
+    const specs: Specs = [];
+    const page = startPage([], specs, true);
+    const view = render(page);
+    const before = specs.length;
+    view.rerender(page);
+    expect(specs.length).toBe(before);
+  });
+});
+
+describe("HomeList create cap", () => {
+  const cappedNotes: EntityListScreenDefinition = { ...notes, createCap: "notes" };
+  const cappedFeature: FeatureSchema = { ...feature, screens: [cappedNotes, ticketEdit] };
+  const cappedNodes = [node("notes", "Notes")];
+
+  test("a full cap greys the menu entry with its reason; a live event of the entity reloads it once", async () => {
+    let used = 1;
+    let usageRequests = 0;
+    const listeners = new Set<(event: LiveEvent) => void>();
+    const capDispatcher = createMockDispatcher({
+      query: async (qn) => {
+        if (qn === "cap-overview:query:caps:usage") {
+          usageRequests += 1;
+          return { isSuccess: true, data: { rows: [{ id: "notes", used, limit: 2 }] } };
+        }
+        return { isSuccess: true, data: { rows: [], nextCursor: null, total: 0 } };
+      },
+    });
+    const specs: Specs = [];
+    const nav: NavApi = {
+      route: undefined,
+      navigate: () => {},
+      replace: () => {},
+      hrefFor: () => "",
+      searchParams: {},
+      setSearchParams: () => {},
+    };
+    render(
+      <LocaleProvider resolver={createStaticLocaleResolver()}>
+        <LiveEventsProvider
+          value={(entity, listener) => {
+            if (entity !== "note") return () => {};
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          }}
+        >
+          <AppFeaturesProvider features={[cappedFeature]}>
+            <NavProvider value={nav}>
+              <DispatcherProvider dispatcher={capDispatcher}>
+                <GapBoardContext value={createGapBoard()}>
+                  <ScreenHeaderContext
+                    value={{
+                      setSpec: (spec) => specs.push(spec),
+                      enableLargeTitle: () => {},
+                      setTitle: () => {},
+                    }}
+                  >
+                    <HomeList
+                      nodes={cappedNodes}
+                      features={[cappedFeature]}
+                      homeDashboard={undefined}
+                    />
+                  </ScreenHeaderContext>
+                </GapBoardContext>
+              </DispatcherProvider>
+            </NavProvider>
+          </AppFeaturesProvider>
+        </LiveEventsProvider>
+      </LocaleProvider>,
+    );
+    const entry = () => {
+      const button = specs.at(-1)?.buttons?.[0] as
+        | { menu?: { disabled?: boolean; subtitle?: string }[] }
+        | undefined;
+      return button?.menu?.[0];
+    };
+    await waitFor(() => expect(usageRequests).toBe(1));
+    expect(entry()?.disabled).toBeUndefined();
+
+    used = 2;
+    const event: LiveEvent = {
+      type: "entity",
+      data: { aggregateType: "note", eventType: "note.created", createdAt: "2026-01-01" },
+    };
+    for (const emit of listeners) {
+      emit(event);
+      emit(event);
+      emit(event);
+    }
+    await waitFor(() => expect(entry()?.disabled).toBe(true));
+    expect(entry()?.subtitle).toBe("kumiko.list.createCapReached");
+    expect(usageRequests).toBe(2);
   });
 });
 

@@ -370,6 +370,7 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="entity-list-create-cap-without-create"></a>`entity-list/create-cap-without-create` | createCap locks the create button, so the list has one (no allowCreate: false). | Remove createCap or drop allowCreate: false. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-create-placement-without-create"></a>`entity-list/create-placement-without-create` | createPlacement "toolbar" moves the create button, so the list has one (no allowCreate: false). | Remove createPlacement or drop allowCreate: false. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-create-screen-unresolved"></a>`entity-list/create-screen-unresolved` | createScreen resolves to a registered screen in the same feature. | Point createScreen at a screen of this feature. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="entity-list-cross-feature-edit-needs-entity-id"></a>`entity-list/cross-feature-edit-needs-entity-id` | A rowAction navigating to a cross-feature entityEdit screen sets entityId. | Set entityId to the row field naming the target entity's id. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |

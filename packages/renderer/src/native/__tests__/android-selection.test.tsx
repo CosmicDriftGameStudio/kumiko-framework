@@ -499,6 +499,63 @@ describe("the floating create button on Android", () => {
     });
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
+
+  test("a disabled create action greys the button out and does not open it", async () => {
+    const onCreate = mock(() => {});
+    renderScreenList(
+      tableWith(() => {}, {
+        toolbarEnd: (
+          <NativeButton testId="render-list-create" disabled onClick={onCreate}>
+            Neu
+          </NativeButton>
+        ),
+      }),
+      [],
+    );
+    const fab = screen.getByTestId("fab");
+    expect(fab.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      fireEvent.click(fab);
+    });
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  test("the sheet names the reason of a blocked target in its label", () => {
+    render(
+      <NativeFab
+        label="New"
+        targets={[
+          {
+            key: "a",
+            label: "New rule",
+            subtitle: "Mail · Limit reached",
+            disabled: true,
+            onPress: () => {},
+          },
+          { key: "b", label: "New note", onPress: () => {} },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("fab"));
+    expect(screen.getByTestId("fab-target-a").getAttribute("aria-label")).toBe(
+      "New rule, Mail · Limit reached",
+    );
+  });
+
+  test("a plus with one disabled target is greyed out and does not fire it", () => {
+    const onPress = mock(() => {});
+    render(
+      <NativeFab
+        label="New"
+        targets={[{ key: "a", label: "New", subtitle: "Limit reached", disabled: true, onPress }]}
+      />,
+    );
+    const fab = screen.getByTestId("fab");
+    expect(fab.getAttribute("aria-disabled")).toBe("true");
+    expect(fab.getAttribute("aria-label")).toBe("New, Limit reached");
+    fireEvent.click(fab);
+    expect(onPress).not.toHaveBeenCalled();
+  });
 });
 
 function Both(): ReactNode {

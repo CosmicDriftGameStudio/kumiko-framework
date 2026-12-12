@@ -23,6 +23,7 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import { computeRelatedListSectionViewModel } from "../headless/index.ts";
+import { useCreateCapReached } from "../hooks/use-create-cap-reached.ts";
 import { useTranslation } from "../i18n.tsx";
 import { type DataTableFacet, type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
@@ -182,15 +183,20 @@ function toolbarAndCreatePropsFor({
   trashActive,
   toolbarActions,
   onCreate,
+  createDisabledReason,
 }: {
   readonly trashActive: boolean;
   readonly toolbarActions: RenderListProps["toolbarActions"];
   readonly onCreate: RenderListProps["onCreate"];
+  readonly createDisabledReason: string | undefined;
 }): RenderListProps {
   if (trashActive) return {};
   return {
     ...(toolbarActions !== undefined && toolbarActions.length > 0 && { toolbarActions }),
-    ...(onCreate !== undefined && { onCreate }),
+    ...(onCreate !== undefined && {
+      onCreate,
+      ...(createDisabledReason !== undefined && { createDisabledReason }),
+    }),
   };
 }
 
@@ -514,6 +520,10 @@ function EntityListBody({
     screen.createUnavailable,
   );
   const onCreate = screen.allowCreate === false ? undefined : resolvedCreate;
+  const { reached: createCapReached, refetch: refetchCreateCap } = useCreateCapReached(
+    screen.createCap,
+    screen.entity,
+  );
   const queryType = entityQueryCommand(featureName, screen.entity, "list");
   const nav = useNav();
   const host = useReturnHost();
@@ -626,8 +636,11 @@ function EntityListBody({
   const { refreshAfterWrite: refreshListAfterWrite } = listRows;
   const refreshRowsAfterWrite = useCallback(async () => {
     refreshFacetCounts();
-    await refreshListAfterWrite();
-  }, [refreshFacetCounts, refreshListAfterWrite]);
+    await Promise.all([
+      refreshListAfterWrite(),
+      screen.createCap === undefined ? undefined : refetchCreateCap(),
+    ]);
+  }, [refreshFacetCounts, refreshListAfterWrite, refetchCreateCap, screen.createCap]);
   const [entityReferenceFacetOptions, setEntityReferenceFacetOptions] = useState<
     Record<string, ReferenceFacetState>
   >({});
@@ -889,7 +902,14 @@ function EntityListBody({
     onFilterReset,
     onShowAll,
   });
-  const toolbarAndCreateProps = toolbarAndCreatePropsFor({ trashActive, toolbarActions, onCreate });
+  const toolbarAndCreateProps = toolbarAndCreatePropsFor({
+    trashActive,
+    toolbarActions,
+    onCreate,
+    createDisabledReason: createCapReached
+      ? effectiveTranslate("kumiko.list.createCapReached")
+      : undefined,
+  });
   const expandableRowProps = expandableRowPropsFor({
     trashActive,
     expandableSection,
