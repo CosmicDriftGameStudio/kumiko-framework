@@ -1,0 +1,39 @@
+appId: rocks.kumiko.nativeshell
+---
+# English counterpart of login.yaml for show-pony runs (EXPO_PUBLIC_KUMIKO_LOCALE=en).
+- runFlow: sp-dismiss-toast.yaml
+- tapOn:
+    id: login-email
+- inputText: ${EMAIL}
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible: "Sign in"
+    timeout: 20000
+- tapOn:
+    text: "Allow|Erlauben|Zulassen"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: nav-list
+    timeout: 10000
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: nav-list
+    timeout: 6000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: nav-list
+    commands:
+      - tapOn:
+          point: 32%,63%
+- extendedWaitUntil:
+    visible:
+      id: nav-list
+    timeout: 10000
+- runFlow: sp-dismiss-toast.yaml

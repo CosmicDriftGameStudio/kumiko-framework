@@ -1,0 +1,7 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: sp-open.yaml
+- tapOn: ".*Show-Pony Host.*"
+- waitForAnimationToEnd
+- runFlow: sp-dismiss-toast.yaml
+- takeScreenshot: account

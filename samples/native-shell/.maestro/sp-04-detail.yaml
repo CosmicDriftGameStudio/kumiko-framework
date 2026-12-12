@@ -1,0 +1,8 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: sp-open.yaml
+- tapOn: ".*Events.*"
+- tapOn: ".*Rooftop Launch Party.*"
+- waitForAnimationToEnd
+- runFlow: sp-dismiss-toast.yaml
+- takeScreenshot: detail

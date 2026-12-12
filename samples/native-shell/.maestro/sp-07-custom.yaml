@@ -1,0 +1,15 @@
+appId: rocks.kumiko.nativeshell
+---
+# Templates -> the template's detail page -> Edit opens the custom PDF editor screen, which has no
+# native counterpart and shows the placeholder.
+- runFlow: sp-open.yaml
+- scrollUntilVisible:
+    element: ".*Templates.*"
+- tapOn: ".*Templates.*"
+- waitForAnimationToEnd
+- tapOn: ".*RSVP confirmation.*"
+- waitForAnimationToEnd
+- tapOn: "Edit"
+- waitForAnimationToEnd
+- runFlow: sp-dismiss-toast.yaml
+- takeScreenshot: custom
