@@ -15,6 +15,8 @@ import {
   createClientIpResolver,
   extractSocketAddress,
   parseTrustedProxyHopsEnv,
+  rateLimitKeyOfClientIp,
+  UNKNOWN_CLIENT_IP,
 } from "../client-ip.ts";
 
 describe("extractSocketAddress", () => {
@@ -197,5 +199,42 @@ describe("parseTrustedProxyHopsEnv", () => {
     expect(() => parseTrustedProxyHopsEnv("x", "runProdApp")).toThrow(
       'runProdApp: KUMIKO_TRUSTED_PROXY_HOPS must be a non-negative integer, got "x".',
     );
+  });
+});
+
+describe("rateLimitKeyOfClientIp", () => {
+  test("addresses in the same /64 share a key, another /64 differs", () => {
+    expect(rateLimitKeyOfClientIp("2001:db8:1:2::1")).toBe(
+      rateLimitKeyOfClientIp("2001:db8:1:2:ffff:ffff:ffff:ffff"),
+    );
+    expect(rateLimitKeyOfClientIp("2001:db8:1:2::1")).not.toBe(
+      rateLimitKeyOfClientIp("2001:db8:1:3::1"),
+    );
+  });
+
+  test("compact and fully written forms of an address agree", () => {
+    expect(rateLimitKeyOfClientIp("2001:db8::1")).toBe(
+      rateLimitKeyOfClientIp("2001:0DB8:0000:0000:0000:0000:0000:0001"),
+    );
+    expect(rateLimitKeyOfClientIp("2001:db8:1:2::1")).toBe("2001:db8:1:2::/64");
+  });
+
+  test("an IPv4-mapped address becomes the plain IPv4 in dotted and hex form", () => {
+    expect(rateLimitKeyOfClientIp("::ffff:1.2.3.4")).toBe("1.2.3.4");
+    expect(rateLimitKeyOfClientIp("::ffff:102:304")).toBe("1.2.3.4");
+  });
+
+  test("IPv4 and non-IP values stay unchanged", () => {
+    expect(rateLimitKeyOfClientIp("203.0.113.9")).toBe("203.0.113.9");
+    expect(rateLimitKeyOfClientIp(UNKNOWN_CLIENT_IP)).toBe(UNKNOWN_CLIENT_IP);
+  });
+
+  test("a zone id is dropped before taking the prefix", () => {
+    expect(rateLimitKeyOfClientIp("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+  });
+
+  test("loopback and the unspecified address map to the all-zero prefix", () => {
+    expect(rateLimitKeyOfClientIp("::1")).toBe("0:0:0:0::/64");
+    expect(rateLimitKeyOfClientIp("::")).toBe("0:0:0:0::/64");
   });
 });

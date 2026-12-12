@@ -56,7 +56,14 @@ function preauthTokenKeyOf(token: string): string {
 }
 
 export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getClientIp, mintSessionAndRespond, landingPathFragment } = ctx;
+  const {
+    api,
+    dispatcher,
+    config,
+    getRateLimitClientKey,
+    mintSessionAndRespond,
+    landingPathFragment,
+  } = ctx;
   // POST /auth/mfa/verify — completes a two-step login. Mirrors /auth/login
   // structurally (public, anonymous identity dispatch, mintSessionAndRespond on
   // success) but with its OWN rate limiter (mfaVerifyRateLimit) — this route
@@ -84,7 +91,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getClientIp(c);
+      const clientIp = getRateLimitClientKey(c);
 
       if (rateLimiter) {
         const allowed = await rateLimiter.check(clientIp);
@@ -119,7 +126,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
 }
 
 export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getClientIp } = ctx;
+  const { api, dispatcher, config, getRateLimitClientKey } = ctx;
   // POST /auth/mfa/preauth-enable-start — lets a user blocked at login by
   // MFA enforcement (mfa-setup-required) generate a TOTP secret + QR
   // without a session, using the preauthSetupToken login.write.ts issued.
@@ -149,7 +156,7 @@ export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void 
       }
       const body = parsed.data;
 
-      const clientIp = getClientIp(c);
+      const clientIp = getRateLimitClientKey(c);
 
       if (rateLimiter) {
         const allowed = await rateLimiter.check(clientIp);
@@ -181,7 +188,14 @@ export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void 
 }
 
 export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getClientIp, mintSessionAndRespond, landingPathFragment } = ctx;
+  const {
+    api,
+    dispatcher,
+    config,
+    getRateLimitClientKey,
+    mintSessionAndRespond,
+    landingPathFragment,
+  } = ctx;
   // POST /auth/mfa/preauth-confirm — completes both the enrollment started
   // by preauth-enable-start AND the login mfa-setup-required blocked.
   // Mirrors /auth/mfa/verify structurally (public, anonymous identity dispatch,
@@ -209,7 +223,7 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getClientIp(c);
+      const clientIp = getRateLimitClientKey(c);
 
       if (rateLimiter) {
         const allowed = await rateLimiter.check(clientIp);

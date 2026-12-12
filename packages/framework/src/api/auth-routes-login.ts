@@ -77,7 +77,7 @@ export async function loginOutcomeResponse(
 }
 
 export function registerLoginRoute(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config, getClientIp } = ctx;
+  const { api, dispatcher, config, getRateLimitClientKey } = ctx;
   // POST /auth/login — public endpoint (bypasses auth middleware via PUBLIC_API_PATHS).
   // The configured login handler authenticates and returns a SessionUser;
   // the route signs the JWT and hands it back to the client.
@@ -98,7 +98,7 @@ export function registerLoginRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getClientIp(c);
+      const clientIp = getRateLimitClientKey(c);
       const rateLimitKey = `${clientIp}|${body.email.toLowerCase()}`;
 
       if (rateLimiter) {

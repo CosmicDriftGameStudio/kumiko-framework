@@ -22,6 +22,7 @@
 
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { canonicalIPv6, decodeEmbeddedV4, expandGroups } from "./ipv6-groups.ts";
 
 export type EgressPolicy =
   | { readonly kind: "external" }
@@ -74,58 +75,11 @@ function isBlockedV4(ip: string): boolean {
   );
 }
 
-// WHATWG URL host-parsing always serializes IPv6 into the canonical
-// compressed lowercase form (RFC 5952) regardless of the input shape —
-// uncompressed groups, embedded IPv4-dotted notation, mixed case all collapse
-// to one string. isBlockedV6 below only has to handle that one shape, so any
-// caller-supplied IPv6 literal is normalized through `new URL()` first.
-function canonicalIPv6(ip: string): string {
-  try {
-    return new URL(`http://[${ip}]/`).hostname.replace(/^\[/, "").replace(/\]$/, "");
-  } catch {
-    return ip; // unparsable — falls through to the (fail-closed) checks below
-  }
-}
-
-const HEX_GROUP_RE = /^[0-9a-f]{1,4}$/;
-
-// Expands a canonicalized (RFC 5952) IPv6 literal into its 8 explicit
-// 16-bit groups. Compression ("::") swallows a variable number of the
-// trailing zero groups an embedded IPv4 address produces — e.g.
-// `64:ff9b::0.0.0.1` canonicalizes to `64:ff9b::1` (one group, not two) —
-// so matching by regex on the compressed string misses those forms.
-// Expanding first lets every embedded-v4 check below match by fixed group
-// *position* regardless of how much of the address compressed away.
-// Returns null for anything that isn't well-formed hex-group IPv6 (e.g. a
-// zone id), which isBlockedV6 treats as fail-closed.
-function expandGroups(ip: string): number[] | null {
-  const parts = ip.split("::");
-  if (parts.length > 2) return null;
-  const toGroups = (segment: string | undefined) => (segment ? segment.split(":") : []);
-  const head = toGroups(parts[0]);
-  if (parts.length === 1) {
-    if (head.length !== 8 || !head.every((g) => HEX_GROUP_RE.test(g))) return null;
-    return head.map((g) => Number.parseInt(g, 16));
-  }
-  const tail = toGroups(parts[1]);
-  const missing = 8 - head.length - tail.length;
-  if (missing < 0 || ![...head, ...tail].every((g) => HEX_GROUP_RE.test(g))) return null;
-  return [...head, ...Array(missing).fill("0"), ...tail].map((g) => Number.parseInt(g, 16));
-}
-
-// Decodes the two 16-bit groups at `at`/`at+1` back into dotted-decimal, for
-// the v4 range rules.
-function decodeEmbeddedV4(groups: readonly number[], at: number): string {
-  const hi = groups[at] ?? 0;
-  const lo = groups[at + 1] ?? 0;
-  return `${hi >>> 8}.${hi & 0xff}.${lo >>> 8}.${lo & 0xff}`;
-}
-
 // Every "IPv4-in-IPv6" encoding a URL literal can carry, as the fixed
 // leading groups (in expanded, 8-group form) and the group index the
 // embedded IPv4 address starts at. Matching by expanded position instead of
 // regex on the compressed string is what makes a single-group-compressed
-// embed (see expandGroups above) match the same as an uncompressed one.
+// embed (see expandGroups in ipv6-groups.ts) match the same as an uncompressed one.
 const EMBEDDED_V4_FORMS: readonly { readonly prefix: readonly number[]; readonly at: number }[] = [
   { prefix: [0, 0, 0, 0, 0, 0], at: 6 }, // ::a.b.c.d — deprecated IPv4-compatible (RFC 4291)
   { prefix: [0, 0, 0, 0, 0, 0xffff], at: 6 }, // ::ffff:a.b.c.d — IPv4-mapped (RFC 4291)

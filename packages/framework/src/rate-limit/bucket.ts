@@ -2,6 +2,7 @@ import type {
   PayloadBucketNormalization,
   RateLimitOption,
 } from "@cosmicdrift/kumiko-types/handlers";
+import { rateLimitKeyOfClientIp } from "../api/client-ip.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 
 import { createPurposeDigest } from "../secrets/derive-purpose-secret.ts";
@@ -31,14 +32,17 @@ export function buildBucketKey(option: RateLimitOption, ctx: BucketContext): Buc
       return { kind: "key", key: `tenant:${ctx.user.tenantId}` };
     case "ip":
       if (!ctx.ip) return { kind: "skip", reason: "no_ip" };
-      return { kind: "key", key: `ip:${ctx.ip}` };
+      return { kind: "key", key: `ip:${rateLimitKeyOfClientIp(ctx.ip)}` };
     case "user+handler":
       return { kind: "key", key: `user+handler:${ctx.user.id}:${ctx.handlerName}` };
     case "tenant+handler":
       return { kind: "key", key: `tenant+handler:${ctx.user.tenantId}:${ctx.handlerName}` };
     case "ip+handler":
       if (!ctx.ip) return { kind: "skip", reason: "no_ip" };
-      return { kind: "key", key: `ip+handler:${ctx.ip}:${ctx.handlerName}` };
+      return {
+        kind: "key",
+        key: `ip+handler:${rateLimitKeyOfClientIp(ctx.ip)}:${ctx.handlerName}`,
+      };
   }
 }
 
@@ -77,7 +81,7 @@ export function buildPayloadBucketKey(
 }
 
 export function digestOfCallerIp(digest: (value: string) => string, ip: string): string {
-  return digest(`caller-ip:${ip}`);
+  return digest(`caller-ip:${rateLimitKeyOfClientIp(ip)}`);
 }
 
 // Everything after the scope tag identifies the caller (IP, user/tenant id,

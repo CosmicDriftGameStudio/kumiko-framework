@@ -144,3 +144,27 @@ describe("toPublicBucketName", () => {
     expect(toPublicBucketName(key)).toBe("payload+handler");
   });
 });
+
+describe("ip bucket keys", () => {
+  const user = createAnonymousUser(SYSTEM_TENANT_ID);
+
+  test.each(["ip", "ip+handler"] as const)(
+    "a %s key is the same for two addresses in one IPv6 /64",
+    (per) => {
+      const keyOf = (ip: string) =>
+        buildBucketKey(
+          { per, limit: 1, windowSeconds: 60 },
+          { handlerName: "a:write:x", user, ip },
+        );
+      expect(keyOf("2001:db8:1:2::1")).toEqual(keyOf("2001:db8:1:2:ffff::7"));
+      expect(keyOf("2001:db8:1:2::1")).not.toEqual(keyOf("2001:db8:1:3::1"));
+    },
+  );
+
+  test("the caller-IP digest ignores the interface half of an IPv6 address", () => {
+    const digest = createPayloadDigest("secret-a-with-enough-length-0123456789");
+    expect(digestOfCallerIp(digest, "2001:db8:1:2::1")).toBe(
+      digestOfCallerIp(digest, "2001:db8:1:2:ffff::7"),
+    );
+  });
+});
