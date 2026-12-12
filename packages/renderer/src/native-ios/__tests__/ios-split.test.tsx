@@ -30,7 +30,12 @@ await import("../../native/test-setup/react-native-web-alias.ts");
 const { Dimensions } = await import("react-native");
 const { IosSplit, IosSplitInset } = await import("../ios-split.tsx");
 
-afterEach(cleanup);
+let windowSpy: { mockRestore(): void } | undefined;
+afterEach(() => {
+  windowSpy?.mockRestore();
+  windowSpy = undefined;
+  cleanup();
+});
 
 describe("IosSplitInset", () => {
   test("keeps a detail screen clear of the sidebar on both sides", () => {
@@ -76,19 +81,24 @@ describe("IosSplit", () => {
   });
 
   test("a portrait window narrows the sidebar to about 270 points, landscape keeps the wide one", () => {
-    const sized = (width: number, height: number) =>
-      spyOn(Dimensions, "get").mockReturnValue({ width, height, scale: 2, fontScale: 1 });
-    const portrait = sized(820, 1180);
+    const sized = (width: number, height: number): void => {
+      windowSpy?.mockRestore();
+      windowSpy = spyOn(Dimensions, "get").mockReturnValue({
+        width,
+        height,
+        scale: 2,
+        fontScale: 1,
+      });
+    };
+    sized(820, 1180);
     render(<IosSplit sidebar={<i />} detail={<i />} />);
     expect(hostProps.at(-1)?.["columnMetrics"]).toMatchObject({
       maximumPrimaryColumnWidth: 280,
       preferredPrimaryColumnWidthOrFraction: 270,
     });
-    portrait.mockRestore();
     cleanup();
-    const landscape = sized(1180, 820);
+    sized(1180, 820);
     render(<IosSplit sidebar={<i />} detail={<i />} />);
     expect(hostProps.at(-1)?.["columnMetrics"]).toMatchObject({ maximumPrimaryColumnWidth: 400 });
-    landscape.mockRestore();
   });
 });

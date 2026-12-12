@@ -85,6 +85,13 @@ describe("branded sign-in on wide windows", () => {
     expect(getComputedStyle(aside).width).toBe("100%");
   });
 
+  test("a large tablet in portrait stacks the aside too, even above the two-pane width", () => {
+    setWindowWidth(1032, 1376);
+    renderFrame();
+    const aside = screen.getByTestId("sign-in-aside");
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
+  });
+
   test("a portrait tablet starts at the top, about 8 percent of the window height down", () => {
     setWindowWidth(820, 1180);
     renderFrame();
