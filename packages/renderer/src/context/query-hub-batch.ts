@@ -1,9 +1,9 @@
+import { buildNetworkError } from "../headless/dispatcher/network-error.ts";
 import type { Command, Dispatcher, QueryResult } from "../headless/index.ts";
 import {
   createLiveRefetchScheduler,
   type LiveRefetchScheduler,
 } from "../hooks/live-refetch-scheduler.ts";
-import { buildNetworkError } from "../live/error-mapping.ts";
 
 type Ticket = {
   readonly query: Command;

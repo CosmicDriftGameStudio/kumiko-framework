@@ -144,6 +144,10 @@ function WriteFormFeedback({
   );
 }
 
+function writeFormMemoryKey(section: WriteFormSectionProps["section"]): string {
+  return `write-form:${section.handler ?? "footer"}:${section.title ?? ""}`;
+}
+
 // A self-persisting form section for projectionDetail (see
 // EditWriteFormSection's doc). Deliberately NOT a nested <RenderEdit> — that
 // would render a second, invalid nested <form> inside the host's own form
@@ -173,7 +177,7 @@ export function WriteFormSection({
   const schema = useMemo(() => buildWriteFormSchema(section.fields), [section.fields]);
   const { controller, snapshot } = useForm({
     initial,
-    memoryKey: `write-form:${section.handler ?? "footer"}:${section.title ?? ""}`,
+    memoryKey: writeFormMemoryKey(section),
     ...(section.handler !== undefined && {
       submit: { type: section.handler, payloadMode: "values" as const },
     }),

@@ -2275,6 +2275,7 @@ type Dispatcher = {
   write<TData = unknown>(type: string, payload: unknown, opts?: WriteOpts): Promise<WriteResult<TData>>;
   query<TData = unknown>(type: string, payload: unknown, opts?: QueryOpts): Promise<QueryResult<TData>>;
   batch(commands: Command[], opts?: WriteOpts): Promise<BatchResult>;
+  queryBatch?(queries: Command[], opts?: QueryOpts): Promise<QueryResult[]>;
   stream<TChunk = unknown>(type: string, payload: unknown, opts?: StreamOpts): AsyncGenerator<TChunk, void, undefined>;
   statusStore: Store<DispatcherStatus>;
   pendingWrites(): PendingWrite[];

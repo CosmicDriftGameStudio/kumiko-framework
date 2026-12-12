@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import type { AppSchema } from "../app/feature-schema.ts";
 import type { NavRoute } from "../app/nav.tsx";
@@ -29,14 +29,8 @@ import { HomeList } from "./native-home.tsx";
 import { ScreenEntry } from "./native-screen-entry.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { collectScreenIcons } from "./nav-icons.ts";
-import { NativeNavigation, routeOf } from "./navigation.tsx";
-import {
-  detailStackOfNarrow,
-  narrowStackOfDetail,
-  type StackRoute,
-  stackOfRoute,
-  topScreenOf,
-} from "./navigation-stack.ts";
+import { NativeNavigation } from "./navigation.tsx";
+import type { StackRoute } from "./navigation-stack.ts";
 import { NativePushOpener } from "./push.tsx";
 import { createRowDetailStore } from "./row-detail-store.ts";
 import { ScreenIconContext } from "./screen-icon-context.ts";
@@ -49,6 +43,7 @@ import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { type SplitSelection, SplitShell } from "./split-shell.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { SheetStackHost, SystemHeaderSheet } from "./system-sheet.tsx";
+import { detailStackOf, useLayoutCarriedStack } from "./use-layout-carried-stack.ts";
 
 function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string>): void {
   for (const node of nodes) {
@@ -96,11 +91,6 @@ function accountOrScreenTitle(
   return route.screenId === ACCOUNT_SCREEN_ID
     ? t("kumiko.native.account")
     : screenTitle(route, labels, t);
-}
-
-// The key is fixed per pick so the page's route memory is findable before the navigation reports its first change.
-function detailStackOf(selection: SplitSelection): readonly StackRoute[] {
-  return selection.stack ?? stackOfRoute(`detail-${selection.serial}`, selection.route);
 }
 
 const NO_ACCOUNT_ENTRIES: readonly AccountEntry[] = [];
@@ -186,17 +176,6 @@ export function NativeShell({
   // Both layouts share these, so a page's records and unsaved input outlive the swap between them.
   const [rowDetails] = useState(createRowDetailStore);
   const [routeMemory] = useState(createRouteMemoryStore);
-  const stackRef = useRef<readonly StackRoute[] | undefined>(undefined);
-  const [narrowStack, setNarrowStack] = useState<readonly StackRoute[] | undefined>(undefined);
-  const select = useCallback(
-    (route: NavRoute) => {
-      setTopScreenId(undefined);
-      stackRef.current = undefined;
-      routeMemory.prune(new Set());
-      setPicked((previous) => ({ route, serial: (previous?.serial ?? 0) + 1 }));
-    },
-    [routeMemory],
-  );
   // An empty menu leaves nothing to select, so it keeps the plain start page.
   const selection: SplitSelection | undefined =
     picked ??
@@ -204,40 +183,15 @@ export function NativeShell({
       ? undefined
       : { route: { screenId: lastSegment(startEntry.screen) }, serial: 0 });
   const splitActive = wide && selection !== undefined;
-  const [wasSplit, setWasSplit] = useState(splitActive);
-  if (wasSplit !== splitActive) {
-    // The window changed layout: the other layout continues where this one stood instead of starting over.
-    setWasSplit(splitActive);
-    if (selection !== undefined && splitActive) {
-      const detail =
-        stackRef.current === undefined ? undefined : detailStackOfNarrow(stackRef.current);
-      const first = detail?.[0];
-      stackRef.current = detail;
-      setNarrowStack(undefined);
-      setTopScreenId(detail === undefined ? undefined : topScreenOf(detail)?.screenId);
-      setPicked({
-        route: first?.name === "screen" ? routeOf(first.params) : selection.route,
-        serial: selection.serial + 1,
-        ...(detail !== undefined && { stack: detail }),
-      });
-    } else {
-      const detail = stackRef.current ?? (selection === undefined ? [] : detailStackOf(selection));
-      const carried = narrowStackOfDetail(detail);
-      stackRef.current = carried;
-      setNarrowStack(carried);
-    }
-  }
   const title = appName ?? t("kumiko.native.menu");
   const { Split, SplitInset } = useSystemControls();
-  const onStackChange = useCallback(
-    (stack: readonly StackRoute[]) => {
-      stackRef.current = stack;
-      routeMemory.prune(new Set(stack.map((route) => route.key)));
-      const top = topScreenOf(stack);
-      if (splitActive && top !== undefined) setTopScreenId(top.screenId);
-    },
-    [routeMemory, splitActive],
-  );
+  const { narrowStack, select, onStackChange } = useLayoutCarriedStack({
+    routeMemory,
+    selection,
+    splitActive,
+    setPicked,
+    setTopScreenId,
+  });
   const navigationOf = (
     initialRoute: NavRoute,
     initialStack?: readonly StackRoute[],
