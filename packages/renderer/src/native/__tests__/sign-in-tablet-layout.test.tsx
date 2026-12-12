@@ -57,7 +57,7 @@ describe("branded sign-in on wide windows", () => {
   });
 
   test("a tablet width from the two-pane threshold shows the aside beside the card", () => {
-    setWindowWidth(1180);
+    setWindowWidth(TWO_PANE_MIN_WIDTH);
     renderFrame();
     screen.getByTestId("sign-in-aside");
     screen.getByText("Aside");
@@ -66,17 +66,16 @@ describe("branded sign-in on wide windows", () => {
   });
 
   test("a mid width keeps one column without the aside", () => {
-    setWindowWidth(820);
-    expect(820).toBeLessThan(TWO_PANE_MIN_WIDTH);
+    setWindowWidth(TWO_PANE_MIN_WIDTH - 1);
     renderFrame();
     expect(screen.queryByTestId("sign-in-aside")).toBeNull();
     screen.getByText("Card body");
   });
 
-  test("the back arrow stays on the page in the two-pane layout", () => {
+  test("the back arrow stays above the centred body in the two-pane layout", () => {
     setWindowWidth(1180);
     renderFrame();
-    screen.getByTestId("back");
+    expect(screen.getByTestId("sign-in-body").contains(screen.getByTestId("back"))).toBe(false);
   });
 
   test("on a wide window the body is a centered, growing block in a growing content box", () => {
