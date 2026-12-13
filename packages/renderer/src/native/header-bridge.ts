@@ -28,7 +28,7 @@ export type {
   HeaderSelectionSpec,
   HeaderSpec,
 } from "./header-spec.ts";
-export { SELECTION_DELETE_KEY, SELECTION_END_KEY } from "./header-spec.ts";
+export { SELECTION_DELETE_KEY, SELECTION_END_KEY, searchHintOf } from "./header-spec.ts";
 
 /** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. `destructiveColor` is the theme tint of destructive buttons: a light/dark switch must reset the header. */
 export function headerSignature(
@@ -40,12 +40,24 @@ export function headerSignature(
     destructiveColor,
     accentColor,
     (spec.buttons ?? []).map(
-      ({ key, label, symbol, iconKey, active, emphasis, destructive, disabled, menu }) => [
+      ({
         key,
         label,
         symbol,
         iconKey,
         active,
+        opensPopover,
+        emphasis,
+        destructive,
+        disabled,
+        menu,
+      }) => [
+        key,
+        label,
+        symbol,
+        iconKey,
+        active,
+        opensPopover,
         emphasis,
         destructive,
         disabled,
@@ -75,6 +87,9 @@ export function headerSignature(
   ]);
 }
 
+/** The shell's react-native-screens patch looks for this identifier; without the patch the sheet stays centred. */
+const POPOVER_ITEM_IDENTIFIER = "kumiko-popover";
+
 function itemOf(
   button: HeaderButtonSpec,
   pressLatest: (key: string) => void,
@@ -98,7 +113,12 @@ function itemOf(
     }),
   };
   if (button.menu === undefined) {
-    return { type: "button", ...shared, onPress: () => pressLatest(button.key) };
+    return {
+      type: "button",
+      ...shared,
+      ...(button.opensPopover === true && { identifier: POPOVER_ITEM_IDENTIFIER }),
+      onPress: () => pressLatest(button.key),
+    };
   }
   return {
     type: "menu",
@@ -329,11 +349,16 @@ export function useHeaderBridge(
         show();
       },
       // The size of a large title depends on its length, so a title that arrives later sets it again.
-      setTitle: (next: string) =>
+      setTitle: (next: string, look?: "small") =>
         navigation.setOptions({
           title: next,
           ...(largeTitleOn.current &&
             withHeadingFont(extras(next), headingFontOf(themeRef.current))),
+          // Without a large title the bar falls back to the card colour unless it names the page's.
+          ...(look === "small" && {
+            headerLargeTitleEnabled: false,
+            headerStyle: { backgroundColor: themeRef.current.background },
+          }),
         }),
       collapsing,
     }),
@@ -366,6 +391,3 @@ export function sheetStoreOf(
       }),
   };
 }
-
-/** The system search field draws its own magnifier; a trailing ellipsis in the hint only repeats it. */
-export const searchHintOf = (text: string): string => text.replace(/[.…]+$/, "");

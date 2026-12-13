@@ -8,8 +8,9 @@ import { useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { ModalShell } from "./modal-shell.tsx";
 
-const NAV_BUTTON_CLASS =
-  "absolute top-1/2 -translate-y-1/2 flex size-9 items-center justify-center rounded-full border border-border bg-card text-foreground opacity-80 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring";
+const ROUND_BUTTON_CLASS =
+  "flex size-9 items-center justify-center rounded-full border border-border bg-card text-foreground opacity-80 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring";
+const NAV_BUTTON_CLASS = cn("absolute top-1/2 -translate-y-1/2", ROUND_BUTTON_CLASS);
 
 export function DefaultLightbox(props: LightboxProps): ReactNode {
   const { open, onOpenChange, testId, actions, showPosition = true } = props;
@@ -47,6 +48,7 @@ export function DefaultLightbox(props: LightboxProps): ReactNode {
       onOpenChange={onOpenChange}
       testId={testId}
       closeLabel={t("kumiko.dialog.close")}
+      closeButtonClassName={cn("right-2 top-2", ROUND_BUTTON_CLASS)}
       noAriaDescription
       {...(canNavigate && { onContentKeyDown: handleKeyDown })}
       contentClassName={cn(

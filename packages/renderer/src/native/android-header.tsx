@@ -13,8 +13,8 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
-import { SectionedMenuSheet } from "./list-controls.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { SectionedMenuSheet } from "./sectioned-menu-sheet.tsx";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -128,6 +128,33 @@ function menuActionsOf(menu: readonly HeaderMenuEntrySpec[]): readonly SystemMen
   }));
 }
 
+/** A bar button that opens a page of its own, e.g. the filter sheet. */
+function BarButton({
+  button,
+  onPress,
+}: {
+  readonly button: HeaderButtonSpec;
+  readonly onPress: () => void;
+}): ReactNode {
+  const styles = useThemedStyles(barStyles);
+  const theme = useNativeTheme();
+  return (
+    <Pressable
+      role="button"
+      testID={`bar-${button.key}`}
+      accessibilityLabel={button.label}
+      onPress={onPress}
+      style={styles.icon}
+    >
+      <ControlSymbol
+        name={button.iconKey ?? "more-horizontal"}
+        size={ICON_SIZE}
+        color={button.active === true ? theme.primary : theme.foreground}
+      />
+    </Pressable>
+  );
+}
+
 /** A list's filter or "more" menu in the app bar: the system menu with checks and sections, else a sheet with the same groups. */
 function BarMenu({
   button,
@@ -197,11 +224,21 @@ function BarMenus({
   const styles = useThemedStyles(barStyles);
   return (
     <View style={styles.actions}>
-      {buttons.map((button) =>
-        button.menu === undefined ? null : (
-          <BarMenu key={button.key} button={button} menu={button.menu} pressLatest={pressLatest} />
-        ),
-      )}
+      {buttons.map((button) => {
+        if (button.menu !== undefined) {
+          return (
+            <BarMenu
+              key={button.key}
+              button={button}
+              menu={button.menu}
+              pressLatest={pressLatest}
+            />
+          );
+        }
+        return button.opensPopover === true ? (
+          <BarButton key={button.key} button={button} onPress={() => pressLatest(button.key)} />
+        ) : null;
+      })}
     </View>
   );
 }
@@ -359,7 +396,7 @@ export function androidBarOptionsOf(
         ? () => <SaveButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
         : edit !== undefined
           ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
-          : buttons.some((button) => button.menu !== undefined)
+          : buttons.some((button) => button.menu !== undefined || button.opensPopover === true)
             ? () => <BarMenus buttons={buttons} pressLatest={latest.pressLatest} />
             : undefined,
   };

@@ -114,7 +114,7 @@ describe("an Android list page", () => {
 });
 
 describe("an iOS empty state", () => {
-  test("keeps the button's own corner radius", () => {
+  test("draws its button as a capsule, like the system", () => {
     render(
       <NativeDataTable
         {...listProps}
@@ -125,7 +125,7 @@ describe("an iOS empty state", () => {
     const radius = Number.parseFloat(
       getComputedStyle(screen.getByRole("button", { name: "Add monitor" })).borderRadius,
     );
-    expect(radius).toBeLessThan(18);
+    expect(radius).toBeGreaterThanOrEqual(18);
   });
 });
 
@@ -165,7 +165,7 @@ describe("the full-page search", () => {
         onOpen={() => {}}
       />,
     );
-    expect(screen.getAllByText("TEMPLATES")).toHaveLength(1);
+    expect(screen.getAllByText("Templates")).toHaveLength(1);
     const hit = screen.getByText("Incident update · app:notify:a:one");
     expect(getComputedStyle(hit).whiteSpace).toBe("nowrap");
     screen.getByText("Incident update · app:notify:a:two");

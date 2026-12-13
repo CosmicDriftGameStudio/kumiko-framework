@@ -4,7 +4,11 @@ import type { CardProps } from "../primitives.tsx";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
-import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
+import {
+  androidSectionHeading,
+  iosSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const CARD_PADDING = 16;
@@ -46,11 +50,7 @@ const cardStyles = createThemedStyles((colors) => {
     titles: { flexShrink: 1, gap: 4 },
     titleHeading: { fontSize: 16, fontWeight: "600", color: colors.foreground, ...headingFont },
     titleLabel: {
-      fontSize: 12,
-      fontWeight: "600",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...headingFont,
     },
     titleLabelAndroid: androidSectionHeading(colors),

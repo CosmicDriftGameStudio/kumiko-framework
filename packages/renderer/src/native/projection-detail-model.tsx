@@ -27,11 +27,13 @@ import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import {
   computeEditViewModel,
+  computeStepListSectionViewModel,
   type EditSectionViewModel,
   type Translate,
 } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
+import type { StepListSectionModel } from "./detail-data-section.tsx";
 import type { SubtitleContext } from "./projection-detail-parts.tsx";
 
 export type NativeDetailModel = {
@@ -46,7 +48,8 @@ export type NativeDetailModel = {
   /** What the edit view model calls the host entity; extension sections default to it. */
   readonly entityName: string;
   readonly sections: readonly EditSectionViewModel[];
-  readonly aboveTabsStepLists: number;
+  /** Step lists the web puts above the tab strip. */
+  readonly leadingStepLists: readonly StepListSectionModel[];
   readonly hasFooterForm: boolean;
   readonly headerActions: readonly RenderEditAction[];
   readonly buildSectionActions: ReturnType<
@@ -218,7 +221,12 @@ export function useNativeDetailModel(input: {
     featureName: schema.featureName,
     entityName: allSectionsScreen.entity,
     sections,
-    aboveTabsStepLists: data.aboveTabsStepLists.length,
+    leadingStepLists:
+      record === null
+        ? []
+        : data.aboveTabsStepLists.map((section) =>
+            computeStepListSectionViewModel(section, record, translate),
+          ),
     hasFooterForm: footerSection !== undefined,
     headerActions: layout.headerActionsList,
     buildSectionActions: actions.buildSectionActions,

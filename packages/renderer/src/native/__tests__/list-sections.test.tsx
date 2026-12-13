@@ -24,6 +24,10 @@ afterEach(cleanup);
 
 const { COLORS } = await import("../palette.ts");
 
+function SymbolName({ name }: { readonly name: string }): ReactNode {
+  return <span data-testid={`symbol-${name}`} />;
+}
+
 function rgbOf(css: string): string {
   return (css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).join(",");
 }
@@ -123,10 +127,37 @@ describe("a grouped native list", () => {
     expect(groups.onToggle).toHaveBeenCalledWith("active");
   });
 
+  test("the heading shows whether its group is folded", () => {
+    const groups = owner([
+      group("active", 2, { label: "Laufend", collapsed: true }),
+      group("rest", 4, { label: "Übrige" }),
+    ]);
+    render(
+      <SystemControlsContext value={{ Symbol: SymbolName }}>
+        <NativeDataTable {...groupedProps(groups)} />
+      </SystemControlsContext>,
+    );
+    const symbolIn = (key: string) =>
+      screen
+        .getByTestId(`list-section-${key}`)
+        .querySelector("[data-testid^=symbol-]")
+        ?.getAttribute("data-testid");
+    expect(symbolIn("active")).toBe("symbol-chevron-right");
+    expect(symbolIn("rest")).toBe("symbol-chevron-down");
+  });
+
   test("a heading that appears reports itself so its rows get loaded", () => {
     const groups = owner([group("active", 0, { label: "Laufend" })]);
     render(<NativeDataTable {...baseProps} rows={[]} serverGroups={groups} />);
     expect(groups.onHeaderVisible).toHaveBeenCalledWith("active");
+  });
+
+  test("a heading that stays on screen reports again after a filter change", () => {
+    const before = owner([group("active", 0, { label: "Laufend" })]);
+    const after = owner([group("active", 0, { label: "Laufend" })]);
+    const { rerender } = render(<NativeDataTable {...baseProps} rows={[]} serverGroups={before} />);
+    rerender(<NativeDataTable {...baseProps} rows={[]} serverGroups={after} />);
+    expect(after.onHeaderVisible).toHaveBeenCalledWith("active");
   });
 
   test("a group with more rows on the server offers to load them", async () => {

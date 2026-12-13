@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MetricProps } from "../metric-types.ts";
+import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
+import { MetricRowContext } from "./metric-row-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -17,6 +19,18 @@ const metricStyles = createThemedStyles((colors) => {
       borderRadius: radiusScale(colors.radius).lg + 4,
       backgroundColor: colors.card,
     },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 16,
+      minHeight: 44,
+      paddingVertical: 11,
+      paddingHorizontal: 16,
+    },
+    rowLabel: { flexShrink: 1, fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
+    rowValue: { flexShrink: 0, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
+    rowEmphasized: { fontWeight: "600", color: colors.foreground },
     emphasized: { borderWidth: 2, borderColor: colors.primary },
     label: { fontSize: 13, color: colors.mutedForeground, ...font },
     value: { fontSize: 20, fontWeight: "600", color: colors.foreground, ...font },
@@ -25,7 +39,28 @@ const metricStyles = createThemedStyles((colors) => {
   });
 });
 
-export function NativeMetric({
+function MetricRow({ label, value, testId, emphasize }: MetricProps): ReactNode {
+  const styles = useThemedStyles(metricStyles);
+  const emphasized = emphasize === true ? styles.rowEmphasized : undefined;
+  return (
+    <View testID={testId} accessible accessibilityLabel={`${label}: ${value}`} style={styles.row}>
+      <Text style={[styles.rowLabel, emphasized]}>{label}</Text>
+      <Text
+        style={[styles.rowValue, emphasized]}
+        testID={testId === undefined ? undefined : `${testId}-value`}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+export function NativeMetric(props: MetricProps): ReactNode {
+  const asRow = useContext(MetricRowContext) && props.onPress === undefined;
+  return asRow ? <MetricRow {...props} /> : <MetricFigure {...props} />;
+}
+
+function MetricFigure({
   label,
   value,
   testId,

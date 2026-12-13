@@ -8,8 +8,7 @@ import { type ButtonProps, PrimitivesProvider, usePrimitives } from "../primitiv
 import { NativeButton } from "./button.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
-import { fieldValueText, ValueRow } from "./projection-detail-parts.tsx";
+import { FieldValueRow } from "./projection-detail-parts.tsx";
 import { detailStyles } from "./row-detail.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -47,22 +46,19 @@ function FullWidthButton(props: ButtonProps): ReactNode {
   return <NativeButton {...props} width="full" />;
 }
 
-// typeToConfirm needs a text field in the dialog, which the native confirm cannot offer.
 function CardActions({ actions }: { readonly actions: readonly RenderEditAction[] }): ReactNode {
   const styles = useThemedStyles(cardStyles);
   const { Banner, Dialog } = usePrimitives();
   const [error, setError] = useState<ErrorNotice | null>(null);
-  const offered = actions.filter((action) => action.typeToConfirm === undefined);
   if (actions.length === 0) return null;
   return (
     <View style={styles.actions}>
-      {offered.length < actions.length ? <ReportGap name="RowAction typeToConfirm" /> : null}
       {error === null ? null : (
         <Banner variant="error" testId="render-edit-action-error">
           {error.message}
         </Banner>
       )}
-      {offered.map((action) => (
+      {actions.map((action) => (
         <RenderEditActionButton
           key={action.id}
           action={action}
@@ -173,12 +169,7 @@ export function CardFieldRows({
   return (
     <RuledRows>
       {visible.map((field) => (
-        <ValueRow
-          key={field.field}
-          testId={`projection-detail-field-${field.field}`}
-          label={field.label}
-          value={fieldValueText(field, locale, translate)}
-        />
+        <FieldValueRow key={field.field} field={field} locale={locale} translate={translate} />
       ))}
     </RuledRows>
   );

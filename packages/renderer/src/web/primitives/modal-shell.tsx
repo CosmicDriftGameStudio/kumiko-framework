@@ -16,6 +16,7 @@ export type ModalShellProps = {
   readonly noAriaDescription?: boolean;
   readonly closeLabel?: string;
   readonly showCloseButton?: boolean;
+  readonly closeButtonClassName?: string;
   /** Lets the caller take over Radix's initial-focus target — call
    *  `event.preventDefault()` and focus the desired element yourself. */
   readonly onOpenAutoFocus?: (event: Event) => void;
@@ -31,6 +32,7 @@ export function ModalShell({
   noAriaDescription,
   closeLabel,
   showCloseButton = true,
+  closeButtonClassName,
   onOpenAutoFocus,
   onContentKeyDown,
 }: ModalShellProps): ReactNode {
@@ -57,7 +59,10 @@ export function ModalShell({
               <button
                 type="button"
                 aria-label={closeLabel}
-                className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none"
+                className={cn(
+                  "absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none",
+                  closeButtonClassName,
+                )}
               >
                 <X className="size-4" />
               </button>

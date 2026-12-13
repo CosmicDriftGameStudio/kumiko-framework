@@ -2,30 +2,28 @@ import { type ReactNode, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ToolbarActionButton } from "../components/render-list-toolbar-action.tsx";
 import type { DataTableFacetChip } from "../data-table-facet-types.ts";
-import { selectionDiffersFromDefaults } from "../hooks/use-list-url-state.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableFacet, DataTableProps } from "../primitives.tsx";
 import { OverflowTrigger } from "./action-overflow-menu.tsx";
 import {
-  activeFacetCount,
+  activeFilterCount,
   type ChipFacet,
   chipLabelOf,
   chipLookOf,
-  isChipFacet,
-  menuGroupsOf,
+  hasRangeFilters,
+  optionFacetsOf,
+  pageFacetsOf,
   selectedChipOf,
   sortMenuEntriesOf,
   sortOfEntry,
-  toggledValues,
-  unsupportedListPropsOf,
   valuesAfterChipTap,
   visibleChipsOf,
 } from "./list-controls-model.ts";
+import { FilterSheet } from "./list-filter-sheet.tsx";
 import { runToolbarAction } from "./list-header.tsx";
 import { fontFamilyStyle } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
 import { useReportRowFailure } from "./row-actions.ts";
-import { NativeSheet } from "./sheet.tsx";
+import { SectionedMenuSheet } from "./sectioned-menu-sheet.tsx";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -37,6 +35,7 @@ const PAGE_INSET = 16;
 const controlStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
+    facetStack: { gap: Platform.OS === "ios" ? 8 : 0 },
     chipScroll: { marginHorizontal: -TOOLBAR_INSET },
     chipRow: {
       flexDirection: "row",
@@ -88,29 +87,6 @@ const controlStyles = createThemedStyles((colors) => {
     pillOn: { backgroundColor: colors.primary },
     pillLabel: { fontSize: 14, color: colors.foreground, ...font },
     pillLabelOn: { color: colors.primaryForeground },
-    group: { paddingVertical: 8 },
-    groupTitle: {
-      paddingHorizontal: 16,
-      paddingVertical: 6,
-      fontSize: 13,
-      color: colors.mutedForeground,
-      ...font,
-    },
-    option: {
-      minHeight: 44,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 16,
-      backgroundColor: colors.card,
-    },
-    optionTexts: { flex: 1, paddingVertical: 8 },
-    optionDim: { opacity: 0.5 },
-    optionLabel: { fontSize: 16, color: colors.foreground, ...font },
-    optionDestructive: { color: colors.destructive },
-    optionSubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
-    reset: { padding: 16 },
-    resetLabel: { fontSize: 16, color: colors.primary, ...font },
   });
 });
 
@@ -243,107 +219,15 @@ export function ListChipFacets({
   /** Android draws the chips on the page background, outside the list card. */
   readonly onPage?: boolean;
 }): ReactNode {
-  const chipFacets = (props.filterFacets ?? []).filter(isChipFacet);
+  const styles = useThemedStyles(controlStyles);
+  const chipFacets = pageFacetsOf(props);
   if (chipFacets.length === 0) return null;
   return (
-    <View testID="list-filter-chips">
+    <View testID="list-filter-chips" style={styles.facetStack}>
       {chipFacets.map((facet) => (
         <ChipFacetRow key={facet.field} facet={facet} props={props} onPage={onPage} />
       ))}
     </View>
-  );
-}
-
-function OptionRow({
-  label,
-  checked,
-  onPress,
-  testId,
-  subtitle,
-  disabled = false,
-  destructive = false,
-}: {
-  readonly label: string;
-  readonly checked: boolean;
-  readonly onPress: () => void;
-  readonly testId: string;
-  readonly subtitle?: string | undefined;
-  readonly disabled?: boolean;
-  readonly destructive?: boolean;
-}): ReactNode {
-  const styles = useThemedStyles(controlStyles);
-  const theme = useNativeTheme();
-  return (
-    <Pressable
-      role="checkbox"
-      aria-checked={checked}
-      disabled={disabled}
-      testID={testId}
-      onPress={onPress}
-      style={[styles.option, disabled ? styles.optionDim : undefined]}
-    >
-      <View style={styles.optionTexts}>
-        <Text style={[styles.optionLabel, destructive ? styles.optionDestructive : undefined]}>
-          {label}
-        </Text>
-        {subtitle === undefined ? null : <Text style={styles.optionSubtitle}>{subtitle}</Text>}
-      </View>
-      {checked ? <ControlSymbol name="check" size={18} color={theme.primary} /> : null}
-    </Pressable>
-  );
-}
-
-function FilterSheet({
-  props,
-  facets,
-  onClose,
-}: {
-  readonly props: DataTableProps;
-  readonly facets: readonly DataTableFacet[];
-  readonly onClose: () => void;
-}): ReactNode {
-  const styles = useThemedStyles(controlStyles);
-  const t = useTranslation();
-  const { filterValues, defaultFilterValues, onFilterChange, onFilterReset } = props;
-  const canReset =
-    onFilterReset !== undefined && selectionDiffersFromDefaults(filterValues, defaultFilterValues);
-  return (
-    <NativeSheet
-      visible
-      title={t("kumiko.list.filter")}
-      onClose={onClose}
-      testID="list-filter-sheet"
-    >
-      {facets.map((facet) => {
-        const selected = selectedOf(props, facet);
-        return (
-          <View key={facet.field} style={styles.group}>
-            <Text role="heading" style={styles.groupTitle}>
-              {facet.label}
-            </Text>
-            {facet.options.map((option) => (
-              <OptionRow
-                key={option.value}
-                label={option.label}
-                checked={selected.includes(option.value)}
-                testId={`list-filter-option-${facet.field}-${option.value}`}
-                onPress={() => onFilterChange?.(facet.field, toggledValues(selected, option.value))}
-              />
-            ))}
-          </View>
-        );
-      })}
-      {canReset ? (
-        <Pressable
-          role="button"
-          testID="list-filter-reset"
-          onPress={onFilterReset}
-          style={styles.reset}
-        >
-          <Text style={styles.resetLabel}>{t("kumiko.list.filter.reset")}</Text>
-        </Pressable>
-      ) : null}
-    </NativeSheet>
   );
 }
 
@@ -352,9 +236,8 @@ function FilterButton({ props }: { readonly props: DataTableProps }): ReactNode 
   const theme = useNativeTheme();
   const t = useTranslation();
   const [open, setOpen] = useState(false);
-  const optionFacets = (props.filterFacets ?? []).filter((facet) => !isChipFacet(facet));
-  if (optionFacets.length === 0) return null;
-  const active = activeFacetCount(optionFacets, props.filterValues);
+  if (optionFacetsOf(props).length === 0 && !hasRangeFilters(props)) return null;
+  const active = activeFilterCount(props);
   const label = t("kumiko.list.filter");
   return (
     <>
@@ -374,53 +257,8 @@ function FilterButton({ props }: { readonly props: DataTableProps }): ReactNode 
           {active > 0 ? `${label} (${active})` : label}
         </Text>
       </Pressable>
-      {open ? (
-        <FilterSheet props={props} facets={optionFacets} onClose={() => setOpen(false)} />
-      ) : null}
+      {open ? <FilterSheet props={props} onClose={() => setOpen(false)} /> : null}
     </>
-  );
-}
-
-/** A sheet of menu rows: one headed group per section, chosen rows checked. */
-export function SectionedMenuSheet({
-  title,
-  entries,
-  onPick,
-  onClose,
-}: {
-  readonly title: string;
-  readonly entries: readonly SystemMenuAction[];
-  readonly onPick: (id: string) => void;
-  readonly onClose: () => void;
-}): ReactNode {
-  const styles = useThemedStyles(controlStyles);
-  return (
-    <NativeSheet visible title={title} onClose={onClose} testID="list-more-sheet">
-      {menuGroupsOf(entries).map((group) => (
-        <View key={group.entries[0]?.id ?? group.section} style={styles.group}>
-          {group.section === undefined ? null : (
-            <Text role="heading" style={styles.groupTitle}>
-              {group.section}
-            </Text>
-          )}
-          {group.entries.map((entry) => (
-            <OptionRow
-              key={entry.id}
-              label={entry.title}
-              checked={entry.checked === true}
-              subtitle={entry.subtitle}
-              disabled={entry.disabled === true}
-              destructive={entry.destructive === true}
-              testId={`list-more-${entry.id}`}
-              onPress={() => {
-                onClose();
-                onPick(entry.id);
-              }}
-            />
-          ))}
-        </View>
-      ))}
-    </NativeSheet>
   );
 }
 
@@ -508,17 +346,10 @@ export function hasListControls(
   menuActions: readonly ToolbarActionButton[],
 ): boolean {
   const canSort = (props.sortOptions?.length ?? 0) > 0 && props.onSortChange !== undefined;
-  return (props.filterFacets?.length ?? 0) > 0 || canSort || menuActions.length > 0;
-}
-
-/** Reports what the native list cannot show of the table's props, while the list is mounted. */
-export function ListGaps({ props }: { readonly props: DataTableProps }): ReactNode {
-  const names = unsupportedListPropsOf(props, { android: Platform.OS === "android" });
   return (
-    <>
-      {names.map((name) => (
-        <ReportGap key={name} name={name} />
-      ))}
-    </>
+    (props.filterFacets?.length ?? 0) > 0 ||
+    hasRangeFilters(props) ||
+    canSort ||
+    menuActions.length > 0
   );
 }

@@ -1,10 +1,9 @@
-import { Alert, Platform } from "react-native";
 import { dispatcherErrorText, WriteFailedError } from "../app/write-failed-error.ts";
 import { needsActionConfirm } from "../components/render-edit-action-button.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
-import { showAndroidDialog } from "./android-dialog.tsx";
+import { showNativeConfirm } from "./confirm.ts";
 import type { Translate } from "./data-table-text.ts";
 import { useNativeToast } from "./toast.tsx";
 
@@ -15,33 +14,32 @@ export function textOf(
   return typeof text === "function" ? text(row) : text;
 }
 
-// typeToConfirm needs a text field in the dialog, which Alert cannot offer: such actions never run natively.
-function isRunnableNatively(action: DataTableRowAction): boolean {
-  return action.typeToConfirm === undefined;
-}
-
-/** The actions a row offers here: visible for the row and runnable natively. */
+/** The actions a row offers here: the ones visible for the row. */
 export function offeredActions(
   actions: readonly DataTableRowAction[] | undefined,
   row: ListRowViewModel,
-): { readonly runnable: readonly DataTableRowAction[]; readonly hasUnrunnable: boolean } {
-  const visible = (actions ?? []).filter(
+): readonly DataTableRowAction[] {
+  return (actions ?? []).filter(
     (action) => action.isVisible === undefined || action.isVisible(row),
   );
-  const runnable = visible.filter(isRunnableNatively);
-  return { runnable, hasUnrunnable: visible.length > runnable.length };
 }
 
 type ReportFailure = (error: unknown) => void;
 
+export const DELETE_ACTION_ID = "delete";
+
 // Only the delete action itself: other destructive actions (revoke, cancel) keep their own confirm.
 export function isDeleteAction(action: DataTableRowAction): boolean {
-  return action.id === "delete";
+  return action.id === DELETE_ACTION_ID;
 }
 
-/** An author-set confirm must be asked; the swipe's undo snackbar cannot stand in for it. */
+/** An author-set confirm or typed word must be asked; the swipe's undo snackbar cannot stand in for it. */
 export function hasAuthorConfirm(action: DataTableRowAction): boolean {
-  return action.confirm !== undefined || action.confirmRequired === true;
+  return (
+    action.confirm !== undefined ||
+    action.confirmRequired === true ||
+    action.typeToConfirm !== undefined
+  );
 }
 
 // A swallowed write error looks like "nothing happened", so a failed action is reported.
@@ -66,22 +64,23 @@ export function triggerWithConfirm(
   reportFailure: ReportFailure,
   onDone?: () => void,
 ): void {
-  if (!needsActionConfirm(action)) {
+  if (action.typeToConfirm === undefined && !needsActionConfirm(action)) {
     runRowAction(action, row, reportFailure, onDone);
     return;
   }
   const title = action.confirmTitle !== undefined ? textOf(action.confirmTitle, row) : action.label;
   const message = action.confirm !== undefined ? textOf(action.confirm, row) : undefined;
-  const buttons = [
-    { text: t("kumiko.dialog.cancel"), style: "cancel" },
+  showNativeConfirm(
     {
-      text: action.confirmLabel ?? action.label,
-      style: action.style === "danger" ? "destructive" : "default",
-      onPress: () => runRowAction(action, row, reportFailure, onDone),
+      title,
+      message,
+      confirmLabel: action.confirmLabel ?? action.label,
+      destructive: action.style === "danger",
+      typeToConfirm: action.typeToConfirm?.(row),
+      onConfirm: () => runRowAction(action, row, reportFailure, onDone),
     },
-  ] as const;
-  if (Platform.OS === "android") showAndroidDialog({ title, message, buttons });
-  else Alert.alert(title, message, [...buttons]);
+    t,
+  );
 }
 
 /** A server refusal reads like the web shows it (translated reason, else the generic text), never as its raw code. */

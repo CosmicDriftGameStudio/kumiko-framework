@@ -1,5 +1,6 @@
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import {
+  Platform,
   type StyleProp,
   StyleSheet,
   Text,
@@ -47,13 +48,47 @@ export function flattenChildren(children: ReactNode): readonly ReactNode[] {
 const ruleStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     line: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderStrong },
+    rowLine: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.borderRow,
+    },
   }),
 );
+
+/** Where the content of a row starts and ends. On iOS the line between two rows keeps to it on both sides. */
+export const ROW_CONTENT_INSET = 16;
+
+/** The line above a row, drawn inside it; `inset` is where the row's text starts when a symbol stands before it. */
+export function RowRule({ inset = ROW_CONTENT_INSET }: { readonly inset?: number }): ReactNode {
+  const styles = useThemedStyles(ruleStyles);
+  return (
+    <View
+      accessible={false}
+      pointerEvents="none"
+      style={[styles.rowLine, Platform.OS === "ios" && { left: inset, right: ROW_CONTENT_INSET }]}
+    />
+  );
+}
 
 /** `inset` starts the line at the text instead of the card edge. */
 export function HairlineRule({ inset = 0 }: { readonly inset?: number } = {}): ReactNode {
   const styles = useThemedStyles(ruleStyles);
-  return <View accessible={false} style={[styles.line, inset > 0 && { marginLeft: inset }]} />;
+  const ios = Platform.OS === "ios";
+  const start = ios ? Math.max(inset, ROW_CONTENT_INSET) : inset;
+  return (
+    <View
+      accessible={false}
+      style={[
+        styles.line,
+        start > 0 && { marginLeft: start },
+        ios && { marginRight: ROW_CONTENT_INSET },
+      ]}
+    />
+  );
 }
 
 /** Children as full-width rows with a hairline between each. */

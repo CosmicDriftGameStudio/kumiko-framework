@@ -3,7 +3,6 @@ import { StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
 import { asText } from "./layout-helpers.tsx";
-import { ListGaps } from "./list-controls.tsx";
 import { ListRow } from "./list-row.tsx";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
@@ -59,7 +58,6 @@ export function EmbeddedRows({
               ))}
         </View>
         {footer}
-        <ListGaps props={props} />
       </View>
     </RowHidingContext>
   );

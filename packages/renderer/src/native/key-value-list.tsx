@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { KeyValueListProps } from "../primitives-value-display-types.ts";
 import { CopyIconButton } from "./copy-share.tsx";
+import { RowRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -22,7 +23,6 @@ const keyValueStyles = createThemedStyles((colors) => {
       paddingVertical: 11,
       paddingHorizontal: 16,
     },
-    separated: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     label: { flexShrink: 0, maxWidth: "45%", fontSize: 15, color: colors.mutedForeground, ...font },
     labelStart: { width: "35%" },
     value: {
@@ -49,8 +49,9 @@ export function NativeKeyValueList({ rows, valueAlign }: KeyValueListProps): Rea
           testID={`key-value-${row.key}`}
           accessible={row.copyable === undefined}
           accessibilityLabel={`${row.label}: ${row.value}`}
-          style={[styles.row, index === 0 ? undefined : styles.separated]}
+          style={styles.row}
         >
+          {index === 0 ? null : <RowRule />}
           <Text
             style={[
               styles.label,

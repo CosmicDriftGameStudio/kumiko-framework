@@ -2,9 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { rowStatusTone, cellText, detailText, isUndrawableCell, timeText } = await import(
-  "../data-table-text.ts"
-);
+const { rowStatusTone, cellText, detailText, fileDisplayOf, isUndrawableCell, timeText } =
+  await import("../data-table-text.ts");
 
 const status: ListColumnViewModel = {
   field: "status",
@@ -110,6 +109,17 @@ describe("cellText of raw values", () => {
   test("a file column shows no file id as text", () => {
     const file: ListColumnViewModel = { ...textColumn, fileDisplay: { kind: "file" } };
     expect(cellText(rowOf("01a25b6c-2659-7022-81ed-c7386f8f4e8f"), file, "de-DE", t)).toBe("");
+  });
+
+  test("a column whose React cell draws the file names it in the native branch and shows no id", () => {
+    const file: ListColumnViewModel = {
+      ...textColumn,
+      renderer: { react: { __component: "FileCell" }, native: { format: "file" } },
+    };
+    expect(file.fileDisplay).toBeUndefined();
+    expect(fileDisplayOf(file)).toEqual({ kind: "file" });
+    expect(cellText(rowOf("01a25b6c-2659-7022-81ed-c7386f8f4e8f"), file, "de-DE", t)).toBe("");
+    expect(isUndrawableCell(rowOf("x"), file)).toBe(false);
   });
 
   test("an ISO string in a text column reads as the short date", () => {

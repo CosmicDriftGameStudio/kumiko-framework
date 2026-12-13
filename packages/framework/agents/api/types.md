@@ -2849,6 +2849,8 @@ type FileValueListProps = { // Read-only list of stored files (FileRef ids): nam
   previewOpenByDefault?: boolean; // Starts the inline PDF preview of the newest file open; uploads append, so that is the last id.
   downloadAsButton?: boolean; // Draws the download link as an outlined button (a field with actions beside it).
   boxed?: boolean; // File icon and bold name on the left, the download button pushed to the right edge of the row.
+  asImages?: boolean; // Shows each file as a picture above its name (`renderer: { format: "image" }`).
+  imageVariant?: string | undefined; // Which derived size the picture uses; without it the original is shown.
   testId?: string;
 };
 type JsonViewProps = { // Structured JSON display (audit payload/metadata, job logs, unsupported jsonb/embedded field fallback).

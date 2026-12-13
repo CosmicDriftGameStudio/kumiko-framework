@@ -1,0 +1,155 @@
+diff --git a/ios/NewArch/FabricViewImplementationProtocol.swift b/ios/NewArch/FabricViewImplementationProtocol.swift
+index 1da8d6ce23a288a98a419f7204eeb1f50c40bcf5..d2ed69f179ef662e96046357f42c995b86549b0a 100644
+--- a/ios/NewArch/FabricViewImplementationProtocol.swift
++++ b/ios/NewArch/FabricViewImplementationProtocol.swift
+@@ -10,4 +10,5 @@ import Foundation
+     var onPressAction: ((String) -> Void)? { get set }
+     var onCloseMenu: (() -> Void)? { get set }
+     var onOpenMenu: (() -> Void)? { get set }
++    @objc optional var preview: NSString? { get set }
+ }
+diff --git a/ios/NewArch/MenuView.mm b/ios/NewArch/MenuView.mm
+index 424637a20689e660e163c71a996ef2532f1243b1..3194e71c8197c4ec9e7273cea3c59e980048cabe 100644
+--- a/ios/NewArch/MenuView.mm
++++ b/ios/NewArch/MenuView.mm
+@@ -190,6 +190,10 @@ using namespace facebook::react;
+         _view.menuElementOrder = [NSString stringWithUTF8String:newViewProps.preferredMenuElementOrder.c_str()];
+     }
+ 
++    if (oldViewProps.preview != newViewProps.preview && [_view respondsToSelector:@selector(setPreview:)]) {
++        _view.preview = newViewProps.preview.empty() ? nil : [NSString stringWithUTF8String:newViewProps.preview.c_str()];
++    }
++
+     if (oldViewProps.shouldOpenOnLongPress != newViewProps.shouldOpenOnLongPress) {
+         _view.shouldOpenOnLongPress = newViewProps.shouldOpenOnLongPress;
+         [self setOpensOnLongPress:newViewProps.shouldOpenOnLongPress];
+diff --git a/ios/Shared/MenuViewImplementation.swift b/ios/Shared/MenuViewImplementation.swift
+index d36c8e43c55fb8e1b5cea03179333feda908f11a..68b1bbc255c23ed78218bf8bb0a8d6dafa4f2625 100644
+--- a/ios/Shared/MenuViewImplementation.swift
++++ b/ios/Shared/MenuViewImplementation.swift
+@@ -52,6 +52,10 @@ public class MenuViewImplementation: UIButton {
+ 
+     @objc public var hitSlop: UIEdgeInsets = .zero
+ 
++    // JSON `{ title, subtitle?, rows?: [{ label, value }] }`. Anything that does not parse
++    // leaves the preview off, so the menu opens as before.
++    @objc public var preview: NSString?
++
+     // The `preferredMenuElementOrder` prop. Named apart from UIButton's own
+     // `preferredMenuElementOrder`, which UIKit only applies to a configuration
+     // it builds itself; this class builds its own in
+@@ -67,7 +71,7 @@ public class MenuViewImplementation: UIButton {
+    
+     public override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+         sendMenuOpen()
+-        let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
++        let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: previewProvider()) { [weak self] _ in
+             guard let self = self else { return nil }
+             return self.menu
+         }
+@@ -84,6 +88,75 @@ public class MenuViewImplementation: UIButton {
+         return configuration
+     }
+     
++    private struct PreviewRow: Decodable { let label: String; let value: String }
++    private struct PreviewCard: Decodable {
++        let title: String
++        let subtitle: String?
++        let rows: [PreviewRow]?
++    }
++
++    private func previewProvider() -> UIContextMenuContentPreviewProvider? {
++        guard let json = preview as String?, let data = json.data(using: .utf8),
++              let card = try? JSONDecoder().decode(PreviewCard.self, from: data) else { return nil }
++        return { [weak self] in self?.makePreviewController(card) }
++    }
++
++    private func makePreviewController(_ card: PreviewCard) -> UIViewController {
++        let controller = UIViewController()
++        controller.view.backgroundColor = .secondarySystemGroupedBackground
++
++        let stack = UIStackView()
++        stack.axis = .vertical
++        stack.spacing = 8
++        stack.translatesAutoresizingMaskIntoConstraints = false
++
++        func label(_ text: String, _ style: UIFont.TextStyle, _ color: UIColor, _ align: NSTextAlignment = .natural) -> UILabel {
++            let l = UILabel()
++            l.text = text
++            l.font = .preferredFont(forTextStyle: style)
++            l.adjustsFontForContentSizeCategory = true
++            l.textColor = color
++            l.textAlignment = align
++            l.numberOfLines = 3
++            return l
++        }
++
++        stack.addArrangedSubview(label(card.title, .headline, .label))
++        if let subtitle = card.subtitle {
++            stack.addArrangedSubview(label(subtitle, .subheadline, .secondaryLabel))
++        }
++        for row in card.rows ?? [] {
++            let name = label(row.label, .body, .secondaryLabel)
++            let value = label(row.value, .body, .label, .right)
++            name.setContentHuggingPriority(.required, for: .horizontal)
++            value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
++            let line = UIStackView(arrangedSubviews: [name, value])
++            line.axis = .horizontal
++            line.spacing = 12
++            line.alignment = .firstBaseline
++            stack.addArrangedSubview(line)
++        }
++
++        controller.view.addSubview(stack)
++        let margin: CGFloat = 16
++        NSLayoutConstraint.activate([
++            stack.topAnchor.constraint(equalTo: controller.view.topAnchor, constant: margin),
++            stack.bottomAnchor.constraint(equalTo: controller.view.bottomAnchor, constant: -margin),
++            stack.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor, constant: margin),
++            stack.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor, constant: -margin),
++        ])
++
++        let bounds = self.window?.bounds ?? UIScreen.main.bounds
++        // Beside a sidebar iPadOS scales a wider card down, height included, and cuts the title off.
++        let width = min(bounds.width - 32, UIDevice.current.userInterfaceIdiom == .pad ? 320 : 400)
++        let fitted = controller.view.systemLayoutSizeFitting(
++            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
++            withHorizontalFittingPriority: .required,
++            verticalFittingPriority: .fittingSizeLevel)
++        controller.preferredContentSize = CGSize(width: width, height: min(fitted.height, bounds.height / 2))
++        return controller
++    }
++
+     public override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+         sendMenuClose()
+     }
+diff --git a/src/NativeModuleSpecs/UIMenuNativeComponent.ts b/src/NativeModuleSpecs/UIMenuNativeComponent.ts
+index 7f44611dbc6590702fe09ad495e3a1dbc152d73c..6e64769709bc06d305e77986e94897766b8b073c 100644
+--- a/src/NativeModuleSpecs/UIMenuNativeComponent.ts
++++ b/src/NativeModuleSpecs/UIMenuNativeComponent.ts
+@@ -58,6 +58,7 @@ export interface NativeProps extends ViewProps {
+ 	onPressAction?: DirectEventHandler<{ event: string }>;
+ 	onCloseMenu?: DirectEventHandler<{ event: string }>;
+ 	onOpenMenu?: DirectEventHandler<{ event: string }>;
++	preview?: string;
+ 	actions: Array<MenuAction>;
+ 	actionsHash: string; // just a workaround to make sure we don't have to manually compare MenuActions manually in C++ (since it's a struct and that's a pain)
+ 	title?: string;
+diff --git a/src/types.ts b/src/types.ts
+index e118e5bf1ee3fba5a7fd9b1e761016c13af31e9c..a5161a598c417a50c5d532393339a98488c5fd1b 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -141,6 +141,13 @@ type MenuComponentPropsBase = {
+ 	 * @platform Android
+ 	 */
+ 	isAnchoredToRight?: boolean;
++	/**
++	 * JSON `{ title, subtitle?, rows?: [{ label, value }] }`. Shown as a card above the menu
++	 * while it is open on a long press.
++	 *
++	 * @platform iOS
++	 */
++	preview?: string;
+ 	/**
+ 	 * Determines if menu should open after long press or on normal press
+ 	 *

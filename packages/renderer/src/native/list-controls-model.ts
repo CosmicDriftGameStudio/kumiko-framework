@@ -1,5 +1,12 @@
-import type { DataTableFacet, DataTableFacetChip } from "../data-table-facet-types.ts";
+import { Platform } from "react-native";
+import type { DataTableRangeFacet } from "../data-table-aggregate-types.ts";
+import type {
+  DataTableDateRangeFacet,
+  DataTableFacet,
+  DataTableFacetChip,
+} from "../data-table-facet-types.ts";
 import type { DataTableSort } from "../data-table-sort-types.ts";
+import { selectionDiffersFromDefaults } from "../hooks/use-list-url-state.ts";
 import type { DataTableProps } from "../primitives.tsx";
 import type { SystemMenuAction } from "./system-controls.ts";
 
@@ -119,26 +126,123 @@ export function sortOfEntry(
   return picked === undefined ? undefined : { field: picked.field, dir: picked.dir };
 }
 
-/** Props of the table that the native list cannot show; each one is reported, never dropped silently. */
-export function unsupportedListPropsOf(
-  props: DataTableProps,
-  platform: { readonly android: boolean },
-): readonly string[] {
-  const gaps: string[] = [];
-  if ((props.dateRangeFacets?.length ?? 0) > 0) gaps.push("DataTable dateRangeFacets");
-  if (props.filterFacets?.some((facet) => facet.onSearchChange !== undefined) === true) {
-    gaps.push("DataTable facet search");
+/** On the iPhone only a short switch stands above the rows; longer chip facets go behind the filter button, as in Photos. */
+function standsAboveRows(facet: DataTableFacet, values: FilterValues | undefined): boolean {
+  if (!isChipFacet(facet)) return false;
+  if (Platform.OS !== "ios") return true;
+  const visible = visibleChipsOf(facet, selectedChipOf(facet, values?.[facet.field] ?? []));
+  return chipLookOf({ facet, visible, android: false }) === "segment";
+}
+
+export function pageFacetsOf(props: DataTableProps): readonly ChipFacet[] {
+  return (props.filterFacets ?? [])
+    .filter(isChipFacet)
+    .filter((facet) => standsAboveRows(facet, props.filterValues));
+}
+
+/** The facets behind the filter button. */
+export function optionFacetsOf(props: DataTableProps): readonly DataTableFacet[] {
+  return (props.filterFacets ?? []).filter((facet) => !standsAboveRows(facet, props.filterValues));
+}
+
+export type FilterChoice = {
+  readonly id: string;
+  readonly label: string;
+  readonly checked: boolean;
+  /** What the facet holds after this choice is tapped. */
+  readonly nextValues: readonly string[];
+};
+
+/** What the filter button offers for one facet: its options, or its chips. */
+export function filterChoicesOf(
+  facet: DataTableFacet,
+  selected: readonly string[],
+): readonly FilterChoice[] {
+  if (!isChipFacet(facet)) {
+    return facet.options.map((option) => ({
+      id: option.value,
+      label: option.label,
+      checked: selected.includes(option.value),
+      nextValues: toggledValues(selected, option.value),
+    }));
   }
-  if (props.rowMuted !== undefined) gaps.push("DataTable rowMuted");
-  if (props.rowStruck !== undefined) gaps.push("DataTable rowStruck");
-  if (props.rowFill !== undefined) gaps.push("DataTable rowFill");
-  if (props.cellEditor !== undefined) gaps.push("DataTable cellEditor");
-  // The iPhone's select mode has no field for a typed confirmation, so such actions are not offered there.
-  if (
-    !platform.android &&
-    props.bulk?.actions.some((action) => action.typeToConfirm !== undefined)
-  ) {
-    gaps.push("DataTable bulk typeToConfirm (iOS)");
-  }
-  return gaps;
+  const pressed = selectedChipOf(facet, selected);
+  return visibleChipsOf(facet, pressed).map((chip) => ({
+    id: chip.id,
+    label: chipLabelOf(chip, facet.showCounts),
+    checked: chip === pressed,
+    nextValues: valuesAfterChipTap(facet, chip, pressed),
+  }));
+}
+
+/** A facet with a single chip is named by that chip, so it gets no heading of its own. */
+export function filterHeadingOf(facet: DataTableFacet): string | undefined {
+  return isChipFacet(facet) && facet.chips.length === 1 ? undefined : facet.label;
+}
+
+export function dateRangesOf(props: DataTableProps): readonly DataTableDateRangeFacet[] {
+  return props.onDateRangeChange === undefined ? [] : (props.dateRangeFacets ?? []);
+}
+
+export function numberRangesOf(props: DataTableProps): readonly DataTableRangeFacet[] {
+  return props.onRangeChange === undefined ? [] : (props.rangeFacets ?? []);
+}
+
+export function hasRangeFilters(props: DataTableProps): boolean {
+  return dateRangesOf(props).length > 0 || numberRangesOf(props).length > 0;
+}
+
+/** A system menu cannot take a date or typed text, so these facets send the filter button to the sheet. */
+export function opensFilterSheet(props: DataTableProps): boolean {
+  return (
+    hasRangeFilters(props) ||
+    optionFacetsOf(props).some((facet) => facet.onSearchChange !== undefined)
+  );
+}
+
+function isDateRangeSet(facet: DataTableDateRangeFacet): boolean {
+  return facet.from !== "" || facet.to !== "";
+}
+
+function isNumberRangeSet(facet: DataTableRangeFacet): boolean {
+  return facet.min !== "" || facet.max !== "";
+}
+
+/** Filters in effect behind the filter button: option facets with a selection and ranges with a bound. */
+export function activeFilterCount(props: DataTableProps): number {
+  return (
+    activeFacetCount(optionFacetsOf(props), props.filterValues) +
+    dateRangesOf(props).filter(isDateRangeSet).length +
+    numberRangesOf(props).filter(isNumberRangeSet).length
+  );
+}
+
+export function canResetFilters(props: DataTableProps): boolean {
+  if (props.onFilterReset === undefined) return false;
+  return (
+    selectionDiffersFromDefaults(props.filterValues, props.defaultFilterValues) ||
+    dateRangesOf(props).some(isDateRangeSet) ||
+    numberRangesOf(props).some(isNumberRangeSet)
+  );
+}
+
+/** The number a typed bound stands for; unreadable text counts as empty. */
+export function numberOfBound(text: string): number | "" {
+  const trimmed = text.trim();
+  if (trimmed === "") return "";
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : "";
+}
+
+/** Names of selected values the current options do not list stay readable while the sheet is open. */
+export function optionsWithSelected(
+  options: DataTableFacet["options"],
+  selected: readonly string[],
+  knownLabels: ReadonlyMap<string, string>,
+): DataTableFacet["options"] {
+  const listed = new Set(options.map((option) => option.value));
+  const missing = selected
+    .filter((value) => !listed.has(value))
+    .map((value) => ({ value, label: knownLabels.get(value) ?? value }));
+  return [...options, ...missing];
 }

@@ -2,9 +2,10 @@ import type { SelectOptionTone } from "@cosmicdrift/kumiko-types/fields";
 import { type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ChoiceOption } from "./choice-list.tsx";
-import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
+import { FIELD_FONT_SIZE, fieldCardShape } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { RowRule } from "./layout-helpers.tsx";
+import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
@@ -16,9 +17,7 @@ const choiceCardStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     group: {
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
     row: {
@@ -28,7 +27,6 @@ const choiceCardStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
       paddingVertical: 12,
     },
-    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     rowSelected: { backgroundColor: colors.secondary },
     rowDim: { opacity: 0.5 },
     dot: { width: TONE_DOT_SIZE, height: TONE_DOT_SIZE, borderRadius: TONE_DOT_SIZE / 2 },
@@ -95,7 +93,6 @@ export function ChoiceCards({
             onPress={() => onPick(option)}
             style={[
               styles.row,
-              index > 0 ? styles.rowRule : undefined,
               selected ? styles.rowSelected : undefined,
               selected && toneName !== undefined
                 ? { backgroundColor: toneColors(theme, toneName).surface }
@@ -103,6 +100,7 @@ export function ChoiceCards({
               blocked ? styles.rowDim : undefined,
             ]}
           >
+            {index > 0 ? <RowRule /> : null}
             {tone === undefined ? null : <ToneDot tone={tone} />}
             <View style={styles.texts}>
               <Text style={styles.label}>{option.label}</Text>

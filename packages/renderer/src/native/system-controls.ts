@@ -60,12 +60,16 @@ export type NativeAudioPlayerState = {
   readonly playing: boolean;
   /** Undefined until the audio has loaded far enough to know its length. */
   readonly durationSeconds: number | undefined;
+  /** Where the file is, playing or paused. */
+  readonly positionSeconds?: number;
 };
 
 /** One audio file ready to play. `release` frees the device player; the object is unusable after. */
 export type NativeAudioPlayer = {
   readonly play: () => void;
   readonly pause: () => void;
+  /** Jumps to a position, also while paused; the listener gets the new position. Without it there is no timeline. */
+  readonly seekTo?: (seconds: number) => void;
   /** Calls the listener at once with the current state and then on every change. Returns the unsubscribe. */
   readonly subscribe: (listener: (state: NativeAudioPlayerState) => void) => () => void;
   readonly release: () => void;
@@ -105,6 +109,12 @@ export type NativePush = {
   ) => () => void;
 };
 
+/** The card above a menu opened by a long press: what the pressed row stands for. */
+export type SystemMenuPreview = {
+  readonly title: string;
+  readonly rows: readonly { readonly label: string; readonly value: string }[];
+};
+
 /**
  * Platform pieces a binding package supplies. Every entry is optional; the core draws its own
  * fallback for a missing one, so a bare React Native app stays complete.
@@ -117,6 +127,8 @@ export type NativeSystemControls = {
     readonly onLongPress?: boolean;
     /** The wrapper takes all the room left in its row, so a flexible child keeps its width. */
     readonly fill?: boolean;
+    /** Shown with `onLongPress` where the system knows such a card (iPhone, iPad); others ignore it. */
+    readonly preview?: SystemMenuPreview;
     readonly children: ReactNode;
   }>;
   /** Wraps a row: swiping it left reveals the actions. */
@@ -182,8 +194,14 @@ export type NativeSystemControls = {
   readonly pickImage?: (options: {
     readonly source: "camera" | "library";
   }) => Promise<DeviceFile | undefined>;
-  /** Downloads with the headers and shows or shares the file through the system. */
-  readonly openFile?: (file: DeviceFileToOpen) => Promise<void>;
+  /**
+   * Downloads with the headers and shows or shares the file through the system. `siblings` are all files of the same field in order, including `file`; where the system viewer can page,
+   * it opens them together starting at `file`.
+   */
+  readonly openFile?: (
+    file: DeviceFileToOpen,
+    options?: { readonly siblings: readonly DeviceFileToOpen[] },
+  ) => Promise<void>;
   /** Undefined means the microphone was denied. */
   readonly startAudioRecording?: () => Promise<NativeAudioRecording | undefined>;
   /** Prepares playback of an audio file behind a URL; a finished file is back at its start. Without it the file row has no play button. */

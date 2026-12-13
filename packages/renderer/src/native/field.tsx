@@ -13,11 +13,13 @@ import {
   MultiSelectCheckboxes,
   ToggleInsideListContext,
 } from "../components/multi-select-checkboxes.tsx";
+import { MultiSelectCount } from "../components/multi-select-count.tsx";
 import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps } from "../primitives.tsx";
 import { useInheritedDefaultNote } from "./cascade-placeholder.ts";
+import { FIELD_FONT_SIZE, fieldCardShape } from "./field-box-styles.ts";
 import {
   ErrorFieldRegistryContext,
   type FieldChrome,
@@ -31,10 +33,13 @@ import { FieldErrors } from "./field-errors.tsx";
 import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { androidSectionHeading } from "./section-heading.ts";
+import { fontFamilyStyle } from "./palette.ts";
+import { androidSectionHeading, iosSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
+
+// On iOS a name above its field is as large as one beside it.
+const STACKED_LABEL_SIZE = Platform.OS === "ios" ? FIELD_FONT_SIZE : 13;
 
 const fieldStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -42,9 +47,7 @@ const fieldStyles = createThemedStyles((colors) => {
     field: { gap: 6 },
     group: {
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
     groupFirst: { borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
@@ -58,20 +61,17 @@ const fieldStyles = createThemedStyles((colors) => {
     stacked: { paddingHorizontal: 16, paddingVertical: 10, gap: 6 },
     inlineRow: { flexDirection: "row", alignItems: "center", gap: 12 },
     inlineText: { flex: 1, gap: 4 },
+    inlineValue: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     labelRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
-    label: { fontSize: 13, color: colors.foreground, ...font },
+    label: { fontSize: STACKED_LABEL_SIZE, color: colors.foreground, ...font },
     labelError: { color: colors.destructive },
-    required: { fontSize: 13, color: colors.destructive, ...font },
+    required: { fontSize: STACKED_LABEL_SIZE, color: colors.destructive, ...font },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
     areaLabel: { paddingHorizontal: 16, paddingTop: 10 },
     labelSecondary: { color: colors.mutedForeground },
     // The same look as the title of a section, so a checkbox group reads as one.
     labelHeading: {
-      fontSize: 12,
-      fontWeight: "600",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
     labelHeadingAndroid: androidSectionHeading(colors),
@@ -428,6 +428,29 @@ function useGroupMembership({
   };
 }
 
+function countedValuesOf(children: ShapeInputs["children"]): readonly string[] | undefined {
+  if (Platform.OS !== "ios") return undefined;
+  for (const node of flattenChildren(children)) {
+    if (
+      isValidElement<{ readonly value: readonly string[] }>(node) &&
+      node.type === MultiSelectCount
+    ) {
+      return node.props.value;
+    }
+  }
+  return undefined;
+}
+
+function CountValue({ id, count }: { readonly id: string; readonly count: number }): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const t = useTranslation();
+  return (
+    <Text testID={`${id}-count`} style={styles.inlineValue}>
+      {t("kumiko.form.selection-count", { count })}
+    </Text>
+  );
+}
+
 function FieldBody(props: {
   readonly field: FieldProps;
   readonly drawnByInput: boolean;
@@ -445,6 +468,14 @@ function FieldBody(props: {
         )}
         {field.children}
       </>
+    );
+  }
+  const counted = countedValuesOf(field.children);
+  if (counted !== undefined) {
+    return (
+      <InlineBody labelElement={labelElement}>
+        <CountValue id={field.id} count={counted.length} />
+      </InlineBody>
     );
   }
   if (field.layout === "inline") {

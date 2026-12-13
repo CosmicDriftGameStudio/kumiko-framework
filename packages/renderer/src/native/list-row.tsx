@@ -10,9 +10,11 @@ import {
 } from "../headless/index.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
+import { statusToneForOptionTone } from "../status-tone.ts";
 import {
   cellText,
   detailText,
+  fileDisplayOf,
   isBareBoolean,
   isUndrawableCell,
   rowStatusTone,
@@ -22,8 +24,8 @@ import {
 } from "./data-table-text.ts";
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
+import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
 import {
   RowDetailContext,
   type RowDetailEntry,
@@ -35,10 +37,10 @@ import { RowOpener } from "./row-opener.tsx";
 import { RowSelectionContext } from "./row-selection.ts";
 import { RowSwipe } from "./row-swipe.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
-import { useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneFill } from "./tone-colors.ts";
+import { toneColors, toneFill } from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
 const CIRCLE_SIZE = 24;
@@ -78,6 +80,9 @@ const rowStyles = createThemedStyles((colors) => {
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
     bodyBare: { paddingLeft: ROW_INSET },
     title: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
+    textMuted: { color: colors.mutedForeground },
+    textStruck: { textDecorationLine: "line-through" },
+    tileMuted: { opacity: 0.45 },
     titleLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
@@ -96,12 +101,10 @@ const rowStyles = createThemedStyles((colors) => {
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
       position: "absolute",
-      left: ROW_INSET + TILE_SIZE + TEXT_GAP,
-      right: 0,
+      right: Platform.OS === "ios" ? ROW_INSET : 0,
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.borderStrong,
     },
-    ruleBare: { left: ROW_INSET },
     ruleAtBottom: { bottom: 0 },
     ruleAtTop: { top: 0 },
     expansion: {
@@ -114,16 +117,35 @@ const rowStyles = createThemedStyles((colors) => {
   });
 });
 
+/** How a row reads: done rows step back, cancelled ones are struck through, filled ones carry their tone. */
+type RowLook = {
+  readonly muted: boolean;
+  readonly struck: boolean;
+  readonly fillTone: ReturnType<typeof statusToneForOptionTone>;
+};
+
+function rowLookOf(props: DataTableProps, row: ListRowViewModel): RowLook {
+  const struck = props.rowStruck?.(row) === true;
+  const declared = props.rowFill?.(row) === true ? props.rowTone?.(row) : undefined;
+  return {
+    struck,
+    muted: struck || props.rowMuted?.(row) === true,
+    fillTone: declared === undefined ? undefined : statusToneForOptionTone(declared),
+  };
+}
+
 function MetaLine({
   parts,
+  struck,
 }: {
   readonly parts: readonly { key: string; text: string }[];
+  readonly struck: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const shown = parts.filter((part) => part.text !== "");
   if (shown.length === 0) return null;
   return (
-    <Text numberOfLines={1} style={styles.meta}>
+    <Text numberOfLines={1} style={[styles.meta, struck && styles.textStruck]}>
       {shown.map((part, index) => (
         <Text key={part.key}>
           {index > 0 ? " · " : ""}
@@ -207,6 +229,8 @@ function RowText({
   time,
   atEdge,
   opens,
+  look,
+  editedFields,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
@@ -215,6 +239,9 @@ function RowText({
   readonly time: string;
   readonly atEdge: boolean;
   readonly opens: boolean;
+  readonly look: RowLook;
+  /** Columns the row edits in place; their value stands at the right edge, not in the subtitle. */
+  readonly editedFields: ReadonlySet<string>;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -231,14 +258,20 @@ function RowText({
   // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
   // A row that opens nothing has no other place for its long text.
   const showsParagraphs = useEmbeddedRows() || !opens;
-  const lineColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
+  const lineColumns = cardMetaLines(
+    roles.meta.filter((col) => col !== roles.time && !editedFields.has(col.field)),
+  ).flat();
   const isParagraph = (col: ListColumnViewModel): boolean =>
     showsParagraphs && col.multiline === true;
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
   const statusPart =
-    roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
+    roles.status === undefined || editedFields.has(roles.status.field)
+      ? []
+      : [{ key: roles.status.field, text: text(roles.status) }];
+  const dimmed = look.muted ? styles.textMuted : undefined;
+  const struck = look.struck ? styles.textStruck : undefined;
   return (
     <View
       style={[
@@ -248,24 +281,19 @@ function RowText({
       ]}
     >
       <View style={styles.titleLine}>
-        <Text numberOfLines={1} style={[styles.title, styles.titleText]}>
+        <Text numberOfLines={1} style={[styles.title, styles.titleText, dimmed, struck]}>
           {text(roles.title)}
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
-      <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} />
+      <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} struck={look.struck} />
       {paragraphs.map((col) => (
-        <Text key={col.field} style={styles.paragraph}>
+        <Text key={col.field} style={[styles.paragraph, dimmed, struck]}>
           {text(col)}
         </Text>
       ))}
     </View>
   );
-}
-
-function TypeToConfirmGap(): ReactNode {
-  useReportGap("RowAction typeToConfirm");
-  return null;
 }
 
 export function detailEntriesOf(
@@ -280,7 +308,7 @@ export function detailEntriesOf(
   return props.columns
     .filter((col) => col.field !== titleField && !isUndrawableCell(row, col))
     .map((col) => {
-      const fileIds = col.fileDisplay === undefined ? [] : fileIdsOf(row.values[col.field]);
+      const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
       return {
         field: col.field,
         label: col.label,
@@ -292,6 +320,20 @@ export function detailEntriesOf(
         ...(fileIds.length > 0 && { fileIds }),
       };
     });
+}
+
+const PREVIEW_ROWS = 5;
+
+/** The card above the row's hold menu: its title and the first filled columns, which the row itself cuts off. */
+export function rowPreviewOf(
+  title: string,
+  entries: readonly RowDetailEntry[],
+): SystemMenuPreview | undefined {
+  const rows = entries
+    .filter((entry) => entry.fileIds === undefined && entry.value !== EMPTY_VALUE_PLACEHOLDER)
+    .slice(0, PREVIEW_ROWS)
+    .map(({ label, value }) => ({ label, value }));
+  return rows.length === 0 ? undefined : { title, rows };
 }
 
 function ExpansionToggle({
@@ -328,28 +370,41 @@ function RowContent({
   row,
   locale,
   opens,
+  selecting,
   tile,
   checked,
+  look,
+  editedFields,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly opens: boolean;
+  readonly selecting: boolean;
   readonly tile: ReturnType<typeof useRowTile> & { readonly initials: string };
   readonly checked: boolean;
+  readonly look: RowLook;
+  readonly editedFields: ReadonlySet<string>;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
-  const hasChevron = opens && Platform.OS !== "android";
+  // A tap in select mode chooses the row and opens nothing.
+  const hasChevron = opens && !selecting && Platform.OS !== "android";
+  const tileNode =
+    tile.initials !== "" && !checked ? (
+      <InitialsAvatar initials={tile.initials} />
+    ) : tile.drawn ? (
+      <StatusTile tone={tile.tone} checked={checked} />
+    ) : null;
   return (
     <>
-      {tile.initials !== "" && !checked ? (
-        <InitialsAvatar initials={tile.initials} />
-      ) : tile.drawn ? (
-        <StatusTile tone={tile.tone} checked={checked} />
-      ) : null}
+      {look.muted && tileNode !== null ? (
+        <View style={styles.tileMuted}>{tileNode}</View>
+      ) : (
+        tileNode
+      )}
       <RowText
         columns={props.columns}
         row={row}
@@ -358,10 +413,12 @@ function RowContent({
         time={time}
         atEdge={!hasChevron}
         opens={opens}
+        look={look}
+        editedFields={editedFields}
       />
       {hasChevron ? (
         <View style={styles.trailing}>
-          <ControlSymbol name="chevron-right" size={20} />
+          <DisclosureChevron />
         </View>
       ) : null}
     </>
@@ -413,7 +470,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const t = useTranslation();
   const locale = useOptionalLocale();
   const { menuActions, rowOpener } = resolveRowActions(props);
-  const { runnable: actions, hasUnrunnable } = offeredActions(menuActions, row);
+  const actions = offeredActions(menuActions, row);
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
@@ -424,10 +481,14 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const detailOpener =
     actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;
+  const hasHoldMenu = useSystemControls().Menu !== undefined && Platform.OS === "ios";
   return {
     locale,
     actions,
-    hasUnrunnable,
+    preview:
+      hasHoldMenu && detailOpener !== undefined
+        ? rowPreviewOf(title, detailEntriesOf(props, row, locale, t, Date.now()))
+        : undefined,
     title,
     detailOpener,
     open: detailOpener ?? opener,
@@ -479,6 +540,7 @@ function RowBody({
   selecting,
   row,
   actions,
+  preview,
   children,
 }: {
   readonly testID: string;
@@ -487,6 +549,7 @@ function RowBody({
   readonly selecting: boolean;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
+  readonly preview: SystemMenuPreview | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -504,6 +567,7 @@ function RowBody({
       onHold={toggle}
       row={row}
       actions={actions}
+      {...(preview !== undefined && { preview })}
     >
       {children}
     </RowOpener>
@@ -521,26 +585,25 @@ function RowTail({
   title,
   row,
   actions,
-  hasUnrunnable,
   hasDetailOpener,
   selecting,
   ruleAt,
   tileDrawn,
+  hasCircle,
 }: {
   readonly rowTestId: string;
   readonly title: string;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
-  readonly hasUnrunnable: boolean;
   readonly hasDetailOpener: boolean;
   readonly selecting: boolean;
   readonly ruleAt: "top" | "bottom" | undefined;
   readonly tileDrawn: boolean;
+  readonly hasCircle: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   return (
     <>
-      {hasUnrunnable && <TypeToConfirmGap />}
       {actions.length > 0 && showsRowMenu(hasDetailOpener, selecting) && (
         <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
       )}
@@ -551,7 +614,12 @@ function RowTail({
           style={[
             styles.rule,
             ruleAt === "top" ? styles.ruleAtTop : styles.ruleAtBottom,
-            tileDrawn ? undefined : styles.ruleBare,
+            {
+              left:
+                ROW_INSET +
+                (tileDrawn ? TILE_SIZE + TEXT_GAP : 0) +
+                (hasCircle ? CIRCLE_SIZE + ROW_INSET : 0),
+            },
           ]}
         />
       )}
@@ -593,20 +661,27 @@ export function ListRow({
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
-  const { locale, actions, hasUnrunnable, title, detailOpener, open } = useListRowParts(props, row);
+  const { locale, actions, title, detailOpener, open, preview } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
   const { tile, checkedTile } = checkedRowTileOf(baseTile, title, checked);
+  const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
+  const look = rowLookOf(props, row);
+  const editors = cellEditorsOf(props, row);
+  const editedFields = new Set(editors.map((entry) => entry.field));
   const content = (
     <RowContent
       props={props}
       row={row}
       locale={locale}
       opens={open !== undefined}
+      selecting={selecting}
       tile={tile}
       checked={checkedTile}
+      look={look}
+      editedFields={editedFields}
     />
   );
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
@@ -617,13 +692,14 @@ export function ListRow({
           testID={rowTestId}
           style={[
             styles.row,
+            look.fillTone !== undefined && {
+              backgroundColor: toneColors(theme, look.fillTone).surface,
+            },
             checked && styles.rowSelected,
             checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
           ]}
         >
-          {selecting && Platform.OS === "ios" && toggle !== undefined && (
-            <SelectCircle checked={checked} />
-          )}
+          {hasCircle && <SelectCircle checked={checked} />}
           {expansion !== undefined && (
             <ExpansionToggle
               title={title}
@@ -639,19 +715,21 @@ export function ListRow({
             selecting={selecting}
             row={row}
             actions={detailOpener === undefined ? [] : actions}
+            preview={preview}
           >
             {content}
           </RowBody>
+          <RowCellEditors editors={editors} locked={selecting} rowTestId={rowTestId} />
           <RowTail
             rowTestId={rowTestId}
             title={title}
             row={row}
             actions={actions}
-            hasUnrunnable={hasUnrunnable}
             hasDetailOpener={detailOpener !== undefined}
             selecting={selecting}
             ruleAt={ruleSideOf(first, last)}
             tileDrawn={tile.drawn}
+            hasCircle={hasCircle}
           />
         </View>
       </RowSwipe>

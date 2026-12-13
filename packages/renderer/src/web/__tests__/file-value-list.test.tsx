@@ -12,12 +12,14 @@ import { createMockDispatcher, render } from "./test-utils.tsx";
 const PDF_ID = "11111111-2222-4333-8444-555555555555";
 const PNG_ID = "66666666-7777-4888-8999-000000000000";
 const NEWER_PDF_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const SECOND_PNG_ID = "12121212-3434-4565-8787-909090909090";
 const realFetch = globalThis.fetch;
 
 const METAS: Record<string, { fileName: string; mimeType: string }> = {
   [PDF_ID]: { fileName: "Rechnung-Oktober.pdf", mimeType: "application/pdf" },
   [PNG_ID]: { fileName: "Beleg-Foto.png", mimeType: "image/png" },
   [NEWER_PDF_ID]: { fileName: "Expose-November.pdf", mimeType: "application/pdf" },
+  [SECOND_PNG_ID]: { fileName: "Zweites-Foto.png", mimeType: "image/png" },
 };
 
 beforeEach(() => {
@@ -97,6 +99,65 @@ describe("FileValueList", () => {
   });
 });
 
+describe("FileValueList as picture gallery", () => {
+  test("each photo is a button that opens the lightbox on that photo, with download in it", async () => {
+    const { findByText, getByRole, getByAltText, queryByAltText } = render(
+      <FileValueList fileIds={[PNG_ID, SECOND_PNG_ID]} asImages testId="pics" />,
+    );
+    await findByText("Beleg-Foto.png");
+    await findByText("Zweites-Foto.png");
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "View: Zweites-Foto.png" }));
+    });
+    expect(getByAltText("Zweites-Foto.png").getAttribute("src")).toBe(
+      `/api/files/${SECOND_PNG_ID}`,
+    );
+    expect(queryByAltText("Beleg-Foto.png")).toBeNull();
+    // The page behind the open lightbox is hidden from the tree, so this is the link inside it.
+    expect(getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
+      `/api/files/${SECOND_PNG_ID}`,
+    );
+  });
+
+  test("the lightbox pages through all photos of the field", async () => {
+    const { findByText, getByRole, getByLabelText, getByAltText } = render(
+      <FileValueList fileIds={[PNG_ID, SECOND_PNG_ID]} asImages testId="pics" />,
+    );
+    await findByText("Zweites-Foto.png");
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "View: Beleg-Foto.png" }));
+    });
+    getByAltText("Beleg-Foto.png");
+    await act(async () => {
+      fireEvent.click(getByLabelText(/next/i));
+    });
+    getByAltText("Zweites-Foto.png");
+  });
+
+  test("the photo stands above its name and a download link", async () => {
+    const { findByText, getByTestId, getByRole } = render(
+      <FileValueList fileIds={[PNG_ID]} asImages testId="pics" />,
+    );
+    await findByText("Beleg-Foto.png");
+    getByTestId(`pics-${PNG_ID}-image`);
+    const link = getByRole("link", { name: "Download" });
+    expect(link.getAttribute("download")).toBe("Beleg-Foto.png");
+    expect(link.getAttribute("href")).toBe(`/api/files/${PNG_ID}`);
+  });
+
+  test("a non-uuid id stays plain text without a button", () => {
+    const { getByText, container } = render(<FileValueList fileIds={["../x"]} asImages />);
+    getByText("../x");
+    expect(container.querySelector("button")).toBeNull();
+  });
+
+  test("without asImages the list has no picture buttons", async () => {
+    const { findByText, container } = render(<FileValueList fileIds={[PNG_ID]} />);
+    await findByText("Beleg-Foto.png");
+    expect(container.querySelector("button")).toBeNull();
+  });
+});
+
 describe("renderer format file on read-only fields", () => {
   test("a projectionDetail layout field shows the file list instead of the raw ids", async () => {
     const screenDef = {
@@ -129,6 +190,34 @@ describe("renderer format file on read-only fields", () => {
     await findByText("Rechnung-Oktober.pdf");
     getByTestId(`field-value-exposeFiles-${PDF_ID}-download`);
     expect(queryByText(PDF_ID)).toBeNull();
+  });
+
+  test("format image shows the picture above the name instead of the raw id", async () => {
+    const screenDef = {
+      id: "expose-detail",
+      type: "projectionDetail",
+      query: "demo:query:expose",
+      singleton: true,
+      layout: {
+        sections: [{ title: "Fotos", fields: [{ field: "photo", renderer: { format: "image" } }] }],
+      },
+    } as ProjectionDetailScreenDefinition;
+    const schema: FeatureSchema = {
+      featureName: "demo",
+      entities: {},
+      screens: [screenDef as FeatureSchema["screens"][number]],
+    };
+    const dispatcher = createMockDispatcher({
+      query: (async () => ({ isSuccess: true, data: { id: "e1", photo: PNG_ID } })) as never,
+    });
+    const { findByTestId, queryByText } = render(
+      <DispatcherProvider dispatcher={dispatcher}>
+        <KumikoScreen schema={schema} qn="demo:screen:expose-detail" />
+      </DispatcherProvider>,
+    );
+    const picture = await findByTestId(`field-value-photo-${PNG_ID}-image`);
+    expect(picture.outerHTML).toContain(PNG_ID);
+    expect(queryByText(PNG_ID)).toBeNull();
   });
 
   test("a file field with actions gets its download as an outlined button, one without keeps the link", async () => {

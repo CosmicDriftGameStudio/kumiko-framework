@@ -5,6 +5,7 @@ import { type FileValueListProps, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "../ui/button.tsx";
 import { PdfPreview } from "../widgets/pdf-preview.tsx";
+import { FilePictureGallery } from "./file-picture-gallery.tsx";
 import { fileOriginalUrl, useFileMeta } from "./file-thumbnail.tsx";
 
 const PDF_MIME_TYPE = "application/pdf";
@@ -73,21 +74,33 @@ export function FileValueList({
   previewOpenByDefault = false,
   downloadAsButton = false,
   boxed = false,
+  asImages = false,
+  imageVariant,
   testId,
 }: FileValueListProps): ReactNode {
   if (fileIds.length === 0) return null;
   return (
-    <ul className="m-0 flex list-none flex-col gap-3 p-0" data-testid={testId}>
-      {fileIds.map((fileId, index) => (
-        <FileValueRow
-          key={fileId}
-          fileId={fileId}
-          previewOpenInitially={previewOpenByDefault && index === fileIds.length - 1}
-          downloadAsButton={downloadAsButton}
-          boxed={boxed}
-          {...(testId !== undefined && { testId: `${testId}-${fileId}` })}
-        />
-      ))}
+    <ul
+      className={cn(
+        "m-0 flex list-none p-0",
+        asImages ? "flex-wrap items-start gap-4" : "flex-col gap-3",
+      )}
+      data-testid={testId}
+    >
+      {asImages ? (
+        <FilePictureGallery fileIds={fileIds} variant={imageVariant} testId={testId} />
+      ) : (
+        fileIds.map((fileId, index) => (
+          <FileValueRow
+            key={fileId}
+            fileId={fileId}
+            previewOpenInitially={previewOpenByDefault && index === fileIds.length - 1}
+            downloadAsButton={downloadAsButton}
+            boxed={boxed}
+            {...(testId !== undefined && { testId: `${testId}-${fileId}` })}
+          />
+        ))
+      )}
     </ul>
   );
 }

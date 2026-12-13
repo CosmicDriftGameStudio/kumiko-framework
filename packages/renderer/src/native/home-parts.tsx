@@ -15,27 +15,27 @@ import { lastSegment, useTranslation } from "../index.ts";
 import { WebOnlyScreensContext } from "./custom-screen-web.ts";
 import type { HomeEntry, HomeGroup } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
+import { ROW_CONTENT_INSET, RowRule } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import {
   androidSectionHeading,
   brandSectionHeading,
+  iosSectionHeading,
   sectionHeadingStyle,
-  sectionHeadingText,
 } from "./section-heading.ts";
 import { useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors, toneNameOf } from "./tone-colors.ts";
 
 const TILE_SIZE = 32;
+const ROW_GAP = 12;
 
 export const homeStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     heading: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       paddingHorizontal: 32,
       paddingTop: 24,
       paddingBottom: 6,
@@ -56,11 +56,10 @@ export const homeStyles = createThemedStyles((colors) => {
       minHeight: 48,
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      paddingHorizontal: 16,
+      gap: ROW_GAP,
+      paddingHorizontal: ROW_CONTENT_INSET,
       paddingVertical: 8,
     },
-    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     rowSelected: { backgroundColor: colors.secondary },
     tile: {
       width: TILE_SIZE,
@@ -111,13 +110,12 @@ type HomeTheme = ReturnType<(typeof homeStyles)["create"]>;
 
 function rowStyleOf(
   styles: HomeTheme,
-  state: { readonly sidebar: boolean; readonly ruled: boolean; readonly selected: boolean },
+  state: { readonly sidebar: boolean; readonly selected: boolean },
 ): StyleProp<ViewStyle> {
-  const { sidebar, ruled, selected } = state;
+  const { sidebar, selected } = state;
   return [
     styles.row,
     sidebar && styles.sidebarRow,
-    !sidebar && ruled && styles.rowRule,
     selected && (sidebar ? styles.sidebarRowSelected : styles.rowSelected),
   ];
 }
@@ -142,6 +140,10 @@ function RowTile({
       />
     </View>
   );
+}
+
+function CurrentChoiceCheck(): ReactNode {
+  return <ControlSymbol name="check" size={18} color={useNativeTheme().primary} />;
 }
 
 function RowLabel({
@@ -202,6 +204,11 @@ export function Row({
   const reveal = useContext(RevealRowContext);
   const sidebar = useContext(SidebarLookContext);
   const onAccent = sidebar && selected === true;
+  // In a list of choices iOS marks the current one with a check mark and leaves the row as it is.
+  const checked = selected === true && !sidebar && Platform.OS === "ios";
+  const highlighted = selected === true && !checked;
+  const tileDrawn = useSystemControls().Symbol !== undefined && icon !== undefined;
+  const textInset = tileDrawn ? ROW_CONTENT_INSET + TILE_SIZE + ROW_GAP : ROW_CONTENT_INSET;
   const rowRef = useRef<HostInstance>(null);
   useEffect(() => {
     if (selected === true && rowRef.current !== null) reveal?.(rowRef.current);
@@ -212,21 +219,21 @@ export function Row({
       role="button"
       testID={testID}
       aria-selected={selected === true}
-      style={rowStyleOf(styles, { sidebar, ruled, selected: selected === true })}
+      style={rowStyleOf(styles, { sidebar, selected: highlighted })}
       onPress={onPress}
     >
+      {ruled && !sidebar ? <RowRule inset={textInset} /> : null}
       <RowTile icon={icon} onAccent={onAccent} />
       <RowLabel
         label={label}
         singleLine={singleLine}
-        selected={selected === true}
+        selected={highlighted}
         onAccent={onAccent}
         destructive={destructive}
       />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
-      {chevron && Platform.OS !== "android" ? (
-        <ControlSymbol name="chevron-right" size={18} />
-      ) : null}
+      {checked ? <CurrentChoiceCheck /> : null}
+      {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
     </Pressable>
   );
 }
@@ -239,7 +246,6 @@ export function Group({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
-  const theme = useNativeTheme();
   const sidebar = useContext(SidebarLookContext);
   return (
     <>
@@ -251,7 +257,7 @@ export function Group({
             sidebar && styles.sidebarHeading,
           ]}
         >
-          {sectionHeadingText(title, theme)}
+          {title}
         </Text>
       )}
       <View

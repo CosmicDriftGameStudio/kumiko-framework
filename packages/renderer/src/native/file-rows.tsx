@@ -2,11 +2,17 @@ import { type ReactNode, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
-import { AudioDuration, AudioToggle, useAudioPlayback } from "./file-audio.tsx";
-import { useNativeFileMeta, useNativeFileServer } from "./file-server.ts";
+import {
+  AudioDuration,
+  AudioToggle,
+  AudioTrack,
+  hasAudioTrack,
+  useAudioPlayback,
+} from "./file-audio.tsx";
+import { type NativeFileServer, useNativeFileMeta, useNativeFileServer } from "./file-server.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { type DeviceFileToOpen, useSystemControls } from "./system-controls.ts";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { useNativeToast } from "./toast.tsx";
 import { toneFill } from "./tone-colors.ts";
@@ -31,6 +37,7 @@ const fileRowStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", minHeight: MIN_TAP_SIZE },
     audioToggle: { marginRight: ROW_GAP },
+    audioTrack: { marginLeft: THUMB_SIZE + ROW_GAP },
     opener: {
       flex: 1,
       flexDirection: "row",
@@ -83,13 +90,33 @@ function FileThumb({
   );
 }
 
-type FileOpener = { readonly open: () => void; readonly isOpening: boolean };
-
-/** Undefined when the app has no file server or system viewer, so the row is not tappable. */
-function useFileOpener(
+export function deviceFileToOpen(
+  fileServer: NativeFileServer,
   fileId: string,
   name: string,
   mimeType: string | undefined,
+): DeviceFileToOpen | undefined {
+  const url = fileServer.fileUrl(fileId);
+  if (url === undefined) return undefined;
+  return {
+    url,
+    headers: fileServer.headers(),
+    name,
+    ...(mimeType !== undefined && { mimeType }),
+  };
+}
+
+export type FileOpener = { readonly open: () => void; readonly isOpening: boolean };
+
+/**
+ * Undefined when the app has no file server or system viewer, so the row is not tappable.
+ * `siblings` are all files of the same field including this one, for a viewer that pages through them.
+ */
+export function useFileOpener(
+  fileId: string,
+  name: string,
+  mimeType: string | undefined,
+  siblings?: readonly DeviceFileToOpen[],
 ): FileOpener | undefined {
   const fileServer = useNativeFileServer();
   const { openFile } = useSystemControls();
@@ -98,19 +125,14 @@ function useFileOpener(
   const [isOpening, setIsOpening] = useState(false);
   // A ref, not the state: two taps in the same frame both see the stale state.
   const isOpeningRef = useRef(false);
-  const url = fileServer?.fileUrl(fileId);
-  if (openFile === undefined || fileServer === undefined || url === undefined) return undefined;
+  const file = fileServer && deviceFileToOpen(fileServer, fileId, name, mimeType);
+  if (openFile === undefined || file === undefined) return undefined;
   const open = () => {
     if (isOpeningRef.current) return;
     isOpeningRef.current = true;
     setIsOpening(true);
     // The system sheet only opens after the download, which takes seconds on a slow link.
-    void openFile({
-      url,
-      headers: fileServer.headers(),
-      name,
-      ...(mimeType !== undefined && { mimeType }),
-    })
+    void (siblings === undefined ? openFile(file) : openFile(file, { siblings }))
       .catch(() =>
         toast({ intent: "error", title: t("kumiko.rowAction.failed"), description: name }),
       )
@@ -169,9 +191,47 @@ function RowTrail({
       />
     );
   }
-  return showsChevron ? (
-    <ControlSymbol name="chevron-right" size={16} color={colors.mutedForeground} />
-  ) : null;
+  return showsChevron ? <DisclosureChevron /> : null;
+}
+
+function FileOpenButton({
+  name,
+  opener,
+  testId,
+  showsChevron,
+  children,
+}: {
+  readonly name: string;
+  readonly opener: FileOpener | undefined;
+  readonly testId: string | undefined;
+  readonly showsChevron: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  const t = useTranslation();
+  const styles = useThemedStyles(fileRowStyles);
+  const isOpening = opener?.isOpening === true;
+  return (
+    <Pressable
+      role={opener === undefined ? undefined : "button"}
+      disabled={opener === undefined}
+      onPress={opener?.open}
+      accessibilityState={{ busy: isOpening }}
+      accessibilityLabel={
+        opener === undefined ? undefined : `${t("kumiko.field.file-list.download")}: ${name}`
+      }
+      style={styles.opener}
+    >
+      {children}
+      <Text numberOfLines={1} ellipsizeMode="tail" style={styles.name}>
+        {name}
+      </Text>
+      <RowTrail
+        isOpening={isOpening}
+        showsChevron={showsChevron && opener !== undefined}
+        testId={testId}
+      />
+    </Pressable>
+  );
 }
 
 /** One stored file as a form row: symbol or thumbnail, name, then the remove control or a chevron. */
@@ -202,49 +262,46 @@ export function FileRow({
   const opener = useFileOpener(fileId, name, meta?.mimeType);
   const showsThumb = isImage || meta?.mimeType?.startsWith("image/") === true;
   return (
-    <View testID={testId} style={styles.row}>
-      {playback === undefined ? null : (
-        <View style={styles.audioToggle}>
-          <AudioToggle playback={playback} testId={testId} />
-        </View>
-      )}
-      <Pressable
-        role={opener === undefined ? undefined : "button"}
-        disabled={opener === undefined}
-        onPress={opener?.open}
-        accessibilityState={{ busy: opener?.isOpening === true }}
-        accessibilityLabel={
-          opener === undefined ? undefined : `${t("kumiko.field.file-list.download")}: ${name}`
-        }
-        style={styles.opener}
-      >
-        <FileLeading
-          fileId={fileId}
-          imageVariant={imageVariant}
-          showsThumb={showsThumb}
-          hasPlayback={playback !== undefined}
-          isAudio={isAudio}
-        />
-        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.name}>
-          {name}
-        </Text>
-        <RowTrail
-          isOpening={opener?.isOpening === true}
-          showsChevron={showChevron && opener !== undefined && !isAudio}
+    <View testID={testId}>
+      <View style={styles.row}>
+        {playback === undefined ? null : (
+          <View style={styles.audioToggle}>
+            <AudioToggle playback={playback} testId={testId} />
+          </View>
+        )}
+        <FileOpenButton
+          name={name}
+          opener={opener}
           testId={testId}
-        />
-      </Pressable>
-      {playback === undefined ? null : <AudioDuration playback={playback} testId={testId} />}
-      {onRemove === undefined ? null : (
-        <Pressable
-          role="button"
-          testID={testId === undefined ? undefined : `${testId}-remove`}
-          accessibilityLabel={t("kumiko.field.file-upload.remove")}
-          onPress={onRemove}
-          style={styles.remove}
+          showsChevron={showChevron && !isAudio}
         >
-          <ControlSymbol name="x-circle-fill" size={SYMBOL_SIZE} color={colors.borderStrong} />
-        </Pressable>
+          <FileLeading
+            fileId={fileId}
+            imageVariant={imageVariant}
+            showsThumb={showsThumb}
+            hasPlayback={playback !== undefined}
+            isAudio={isAudio}
+          />
+        </FileOpenButton>
+        {playback === undefined || hasAudioTrack(playback) ? null : (
+          <AudioDuration playback={playback} testId={testId} />
+        )}
+        {onRemove === undefined ? null : (
+          <Pressable
+            role="button"
+            testID={testId === undefined ? undefined : `${testId}-remove`}
+            accessibilityLabel={t("kumiko.field.file-upload.remove")}
+            onPress={onRemove}
+            style={styles.remove}
+          >
+            <ControlSymbol name="x-circle-fill" size={SYMBOL_SIZE} color={colors.borderStrong} />
+          </Pressable>
+        )}
+      </View>
+      {playback === undefined || !hasAudioTrack(playback) ? null : (
+        <View style={styles.audioTrack}>
+          <AudioTrack playback={playback} testId={testId} />
+        </View>
       )}
     </View>
   );

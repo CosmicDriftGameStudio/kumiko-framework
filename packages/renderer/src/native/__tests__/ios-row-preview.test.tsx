@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { ComponentProps, ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import type { NativeSystemControls } from "../system-controls.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { initialsOf } = await import("../row-initials.ts");
+const { RowDetailContext } = await import("../row-detail-store.ts");
+const { SystemControlsContext } = await import("../system-controls.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
@@ -46,5 +50,51 @@ describe("initials avatar on iOS", () => {
     Platform.OS = "android";
     render(<NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />);
     expect(screen.queryByTestId("row-avatar")).toBeNull();
+  });
+});
+
+type MenuProps = ComponentProps<NonNullable<NativeSystemControls["Menu"]>>;
+
+const seenPreviews: MenuProps["preview"][] = [];
+
+function PreviewRecorder({ preview, children }: MenuProps): ReactNode {
+  seenPreviews.push(preview);
+  return children;
+}
+
+describe("the card above a row's hold menu", () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Platform.OS = originalOs;
+  });
+
+  function previewsOf(os: "ios" | "android"): MenuProps["preview"][] {
+    Platform.OS = os;
+    seenPreviews.length = 0;
+    render(
+      <SystemControlsContext value={{ Menu: PreviewRecorder }}>
+        <RowDetailContext value={() => {}}>
+          <NativeDataTable
+            columns={LEASE_COLUMNS}
+            rows={LEASE_ROWS.slice(0, 1)}
+            rowActions={[{ id: "print", label: "Drucken", onTrigger: () => {} }]}
+          />
+        </RowDetailContext>
+      </SystemControlsContext>,
+    );
+    return [...seenPreviews];
+  }
+
+  test("iPhone: names the row and lists its filled columns without repeating the title", () => {
+    const preview = previewsOf("ios").find((candidate) => candidate !== undefined);
+    expect(preview?.title).toBe("Anna Becker");
+    expect(preview?.rows.length).toBeGreaterThan(0);
+    expect(preview?.rows.length).toBeLessThanOrEqual(5);
+    expect(preview?.rows.map((entry) => entry.value)).not.toContain("Anna Becker");
+    expect(preview?.rows.map((entry) => entry.value)).not.toContain("—");
+  });
+
+  test("Android has no such card", () => {
+    expect(previewsOf("android").filter((candidate) => candidate !== undefined)).toEqual([]);
   });
 });

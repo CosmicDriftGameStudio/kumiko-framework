@@ -1,0 +1,266 @@
+diff --git a/ios/RNSBarButtonItem.h b/ios/RNSBarButtonItem.h
+index a26d1254eafd89268f65d968988cf6a3b8c1e457..d64220008f1a554c9fec4db3399242de4335c576 100644
+--- a/ios/RNSBarButtonItem.h
++++ b/ios/RNSBarButtonItem.h
+@@ -17,4 +17,19 @@ typedef void (^RNSBarButtonMenuItemAction)(NSString *menuId);
+                    imageLoader:(RCTImageLoader *)imageLoader;
+ #endif // defined(__cplusplus)
+ 
++#if !TARGET_OS_TV
++// Turns the next sheet after a press on an item with the identifier "kumiko-popover" into a popover
++// at that item (iPad only). Returns NO, and leaves the controller alone, for every other sheet.
++// Must run before anything reads the controller's `presentationController`.
+++ (BOOL)anchorPopoverIfRequestedForController:(UIViewController *)controller;
++
++// Makes a tap beside an open popover only close it, as in the system apps.
+++ (void)keepTapsBesidePopoverFromContent:(UIPopoverPresentationController *)popover;
++
++// The header rebuilds its items whenever it changes. An open popover has to follow to the new item,
++// otherwise it hangs on one that has left the bar.
+++ (void)movePopoverAnchorFromItems:(NSArray<UIBarButtonItem *> *)previousItems
++                           toItems:(NSArray<UIBarButtonItem *> *)items;
++#endif // !TARGET_OS_TV
++
+ @end
+diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
+index 47d7927b25b010d896492e08c936c75347bc03c5..b45ae7feb25650d92d82465078cf84b155760a4b 100644
+--- a/ios/RNSBarButtonItem.mm
++++ b/ios/RNSBarButtonItem.mm
+@@ -1,14 +1,43 @@
+ #import "RNSBarButtonItem.h"
+ #import <React/RCTConvert.h>
+ #import <React/RCTFont.h>
++#import <QuartzCore/QuartzCore.h>
+ #import "RNSDefines.h"
+ #import "RNSImageLoadingHelper.h"
+ 
+ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+ 
++#if !TARGET_OS_TV
++static NSString *const RNSPopoverItemIdentifier = @"kumiko-popover";
++static const CFTimeInterval RNSPopoverRequestLifetime = 1.5;
++static const CGSize RNSPopoverContentSize = {375, 640};
++
++static __weak RNSBarButtonItem *popoverAnchor = nil;
++static __weak UIPopoverPresentationController *anchoredPopover = nil;
++static CFTimeInterval popoverRequestDeadline = 0;
++#endif // !TARGET_OS_TV
++
++#if !TARGET_OS_TV
++// UIKit hands touches beside a popover on to the view below, so that it can scroll, and relies on that view dropping
++// the tap that closes the popover. React's touch handling does not, so the tap would also press what lies there.
++@interface RNSPopoverTouchShield : UIView
++@property (nonatomic, weak) UIView *dimmingView;
++@end
++
++@implementation RNSPopoverTouchShield
++
++- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
++{
++  return self.dimmingView;
++}
++
++@end
++#endif // !TARGET_OS_TV
++
+ @implementation RNSBarButtonItem {
+   NSString *_buttonId;
+   RNSBarButtonItemAction _itemAction;
++  BOOL _opensPopover;
+ }
+ 
+ - (instancetype)initWithConfig:(NSDictionary<NSString *, id> *)dict
+@@ -27,6 +56,11 @@ - (instancetype)initWithConfig:(NSDictionary<NSString *, id> *)dict
+                          self.image = img;
+                        }];
+ 
++#if !TARGET_OS_TV
++  // Kept apart from UIKit's `identifier`, which exists from iOS 26 only.
++  _opensPopover = [dict[@"identifier"] isEqual:RNSPopoverItemIdentifier];
++#endif // !TARGET_OS_TV
++
+   NSString *title = dict[@"title"];
+   if (title != nil) {
+     self.title = title;
+@@ -301,8 +335,83 @@ + (UIAction *)createActionItemFromConfig:(NSDictionary *)dict
+   return actionElement;
+ }
+ 
++#if !TARGET_OS_TV
+++ (BOOL)anchorPopoverIfRequestedForController:(UIViewController *)controller
++{
++  RNSBarButtonItem *anchor = popoverAnchor;
++  const BOOL isRequested = anchor != nil && CACurrentMediaTime() < popoverRequestDeadline;
++  popoverRequestDeadline = 0;
++  if (!isRequested || UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad) {
++    return NO;
++  }
++
++  controller.modalPresentationStyle = UIModalPresentationPopover;
++  controller.preferredContentSize = RNSPopoverContentSize;
++  UIPopoverPresentationController *popover = controller.popoverPresentationController;
++  popover.barButtonItem = anchor;
++  popover.permittedArrowDirections = UIPopoverArrowDirectionUp;
++  anchoredPopover = popover;
++  return YES;
++}
++
+++ (void)keepTapsBesidePopoverFromContent:(UIPopoverPresentationController *)popover
++{
++  UIView *container = popover.containerView;
++  if (container.subviews.count < 2) {
++    return;
++  }
++  RNSPopoverTouchShield *shield = [[RNSPopoverTouchShield alloc] initWithFrame:container.bounds];
++  shield.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++  shield.dimmingView = container.subviews.firstObject;
++  [container insertSubview:shield atIndex:1];
++}
++
+++ (void)movePopoverAnchorFromItems:(NSArray<UIBarButtonItem *> *)previousItems
++                           toItems:(NSArray<UIBarButtonItem *> *)items
++{
++  RNSBarButtonItem *anchor = popoverAnchor;
++  UIPopoverPresentationController *popover = anchoredPopover;
++  const BOOL requestLosesItem = anchor != nil && [previousItems containsObject:anchor];
++  const BOOL popoverLosesItem = popover.barButtonItem != nil && [previousItems containsObject:popover.barButtonItem];
++  if (!requestLosesItem && !popoverLosesItem) {
++    return;
++  }
++
++  RNSBarButtonItem *replacement = [self popoverItemIn:items];
++  if (replacement == nil) {
++    return;
++  }
++  if (requestLosesItem) {
++    popoverAnchor = replacement;
++  }
++  if (popoverLosesItem) {
++    popover.barButtonItem = replacement;
++    [popover.containerView setNeedsLayout];
++  }
++}
++
+++ (RNSBarButtonItem *)popoverItemIn:(NSArray<UIBarButtonItem *> *)items
++{
++  for (UIBarButtonItem *item in items) {
++    if ([item isKindOfClass:RNSBarButtonItem.class] && ((RNSBarButtonItem *)item)->_opensPopover) {
++      return (RNSBarButtonItem *)item;
++    }
++  }
++  return nil;
++}
++
++- (void)requestPopoverIfNeeded
++{
++  popoverAnchor = _opensPopover ? self : nil;
++  popoverRequestDeadline = _opensPopover ? CACurrentMediaTime() + RNSPopoverRequestLifetime : 0;
++}
++#endif // !TARGET_OS_TV
++
+ - (void)handleBarButtonItemPress:(UIBarButtonItem *)item
+ {
++#if !TARGET_OS_TV
++  [self requestPopoverIfNeeded];
++#endif // !TARGET_OS_TV
+   if (_itemAction && _buttonId) {
+     _itemAction(_buttonId);
+   }
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..394f098f8da14b3b70edbc662864ac5d695c10c9 100644
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -1,5 +1,6 @@
+ #import <UIKit/UIKit.h>
+ 
++#import "RNSBarButtonItem.h"
+ #import "RNSModalScreen.h"
+ #import "RNSScreen.h"
+ #import "RNSScreenContainer.h"
+@@ -174,7 +175,10 @@ - (void)updateBounds
+     [navctr.view setNeedsLayout];
+   }
+ 
+-  if (_stackPresentation == RNSScreenStackPresentationFormSheet) {
++  // A popover gets its size once and React lays the content out in it; the correction below would push the scroll view
++  // under its background view.
++  if (_stackPresentation == RNSScreenStackPresentationFormSheet &&
++      _controller.modalPresentationStyle != UIModalPresentationPopover) {
+     // In case of formSheet stack presentation, to mitigate view flickering
+     // (see PR with description of this problem: https://github.com/software-mansion/react-native-screens/pull/1870)
+     // we do not set `bottom: 0` in JS for wrapper of the screen content, causing React to not set
+@@ -304,7 +308,9 @@ - (void)setStackPresentation:(RNSScreenStackPresentation)stackPresentation
+       break;
+ #if !TARGET_OS_TV
+     case RNSScreenStackPresentationFormSheet:
+-      _controller.modalPresentationStyle = UIModalPresentationFormSheet;
++      if (![RNSBarButtonItem anchorPopoverIfRequestedForController:_controller]) {
++        _controller.modalPresentationStyle = UIModalPresentationFormSheet;
++      }
+       break;
+ #endif
+     case RNSScreenStackPresentationTransparentModal:
+@@ -523,6 +529,10 @@ - (void)contentWrapper:(RNSScreenContentWrapper *)contentWrapper receivedReactFr
+   if (self.stackPresentation != RNSScreenStackPresentationFormSheet || _sheetContentHeight == reactFrame.size.height) {
+     return;
+   }
++  // A popover has no sheet controller; the detent code below would report that as an error.
++  if (_controller.modalPresentationStyle == UIModalPresentationPopover) {
++    return;
++  }
+ 
+ #if !TARGET_OS_TV && !TARGET_OS_VISION && RNS_IPHONE_OS_VERSION_AVAILABLE(16_0)
+   if (@available(iOS 16.0, *)) {
+@@ -1043,7 +1053,8 @@ - (void)setBackgroundEffectForSheet:(UISheetPresentationController *)sheet
+  */
+ - (void)updateFormSheetPresentationStyle
+ {
+-  if (_stackPresentation != RNSScreenStackPresentationFormSheet) {
++  if (_stackPresentation != RNSScreenStackPresentationFormSheet ||
++      _controller.modalPresentationStyle == UIModalPresentationPopover) {
+     return;
+   }
+ 
+diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
+index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..313c27100c01847b9f89b73a05fadded4053db93 100644
+--- a/ios/RNSScreenStack.mm
++++ b/ios/RNSScreenStack.mm
+@@ -1,3 +1,4 @@
++#import "RNSBarButtonItem.h"
+ #import "RNSScreenStack.h"
+ #import <React/RCTConversions.h>
+ #import <React/RCTFabricComponentsPlugins.h>
+@@ -587,6 +588,11 @@ - (void)setModalViewControllers:(NSArray<UIViewController *> *)controllers
+                              animated:shouldAnimate
+                            completion:^{
+                              [weakSelf.presentedModals addObject:next];
++#if !TARGET_OS_TV
++                             if (next.modalPresentationStyle == UIModalPresentationPopover) {
++                               [RNSBarButtonItem keepTapsBesidePopoverFromContent:next.popoverPresentationController];
++                             }
++#endif // !TARGET_OS_TV
+                              if (lastModal) {
+                                afterTransitions();
+                              };
+diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
+index fdbd403e95cfde4d6c33fe7e18fd546ed6fa9163..21ab2dc558a6742d3e6a662df61cf67931ccd1c7 100644
+--- a/ios/RNSScreenStackHeaderConfig.mm
++++ b/ios/RNSScreenStackHeaderConfig.mm
+@@ -736,6 +736,7 @@ + (void)updateViewController:(UIViewController *)vc
+   navitem.hidesBackButton = config.hideBackButton;
+   navitem.leftItemsSupplementBackButton = config.backButtonInCustomView;
+ #endif
++  NSArray<UIBarButtonItem *> *previousRightBarButtonItems = navitem.rightBarButtonItems;
+   navitem.titleView = nil;
+   navitem.leftBarButtonItems = nil;
+   navitem.rightBarButtonItems = nil;
+@@ -830,6 +831,9 @@ + (void)updateViewController:(UIViewController *)vc
+                                                 withCurrentItems:navitem.leftBarButtonItems];
+   navitem.rightBarButtonItems = [config barButtonItemsFromConfigs:config.headerRightBarButtonItems
+                                                  withCurrentItems:navitem.rightBarButtonItems];
++#if !TARGET_OS_TV
++  [RNSBarButtonItem movePopoverAnchorFromItems:previousRightBarButtonItems toItems:navitem.rightBarButtonItems];
++#endif // !TARGET_OS_TV
+ 
+   // Setting navigation bar visibility is split to mitigate iOS 26 bug with bar button items
+   // (setting nav bar visibility should be done after `navitem.*BarButtonItems`).

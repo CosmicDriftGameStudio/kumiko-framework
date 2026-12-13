@@ -61,7 +61,7 @@ describe("the file entry of a row's detail page", () => {
 });
 
 describe("a row's detail page with a type-to-confirm action", () => {
-  test("the action is not offered and the screen reports the gap", () => {
+  test("the action is offered and the screen reports no gap", () => {
     const gaps = createGapCollector();
     render(
       <GapCollectorProvider collector={gaps}>
@@ -84,8 +84,8 @@ describe("a row's detail page with a type-to-confirm action", () => {
         />
       </GapCollectorProvider>,
     );
-    expect(screen.queryByTestId("row-detail-action-wipe")).toBeNull();
-    expect(gaps.names()).toEqual(["RowAction typeToConfirm"]);
+    screen.getByTestId("row-detail-action-wipe");
+    expect(gaps.names()).toEqual([]);
   });
 });
 
@@ -224,6 +224,7 @@ describe("an audio file on the detail page", () => {
       play: () => {},
       pause: () => {},
       release: () => {},
+      seekTo: () => {},
       subscribe: (
         next: (state: { playing: boolean; durationSeconds: number | undefined }) => void,
       ) => {

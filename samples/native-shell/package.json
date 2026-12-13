@@ -11,7 +11,8 @@
     "@expo/metro-runtime": "~58.0.18",
     "@react-native-community/blur": "^4.4.1",
     "@react-native-community/datetimepicker": "^9.3.0",
-    "@react-native-menu/menu": "^2.4.0",
+    "@react-native-documents/viewer": "4.1.0",
+    "@react-native-menu/menu": "2.4.0",
     "@react-native-segmented-control/segmented-control": "^2.8.0",
     "@react-navigation/native": "7.5.2",
     "@react-navigation/native-stack": "7.21.1",
@@ -32,10 +33,15 @@
     "react-native-haptic-feedback": "^3.0.0",
     "react-native-reanimated": "4.8.1",
     "react-native-safe-area-context": "~5.11.1",
-    "react-native-screens": "~4.31.0",
+    "react-native-screens": "4.31.0",
     "react-native-worklets": "0.14.1"
   },
   "devDependencies": {
     "@types/react": "~19.3.3"
+  },
+  "patchedDependencies": {
+    "@react-native-documents/viewer@4.1.0": "patches/@react-native-documents%2Fviewer@4.1.0.patch",
+    "@react-native-menu/menu@2.4.0": "patches/@react-native-menu%2Fmenu@2.4.0.patch",
+    "react-native-screens@4.31.0": "patches/react-native-screens@4.31.0.patch"
   }
 }

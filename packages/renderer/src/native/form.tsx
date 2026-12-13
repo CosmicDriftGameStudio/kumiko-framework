@@ -4,6 +4,7 @@ import { AllRequiredHintHiddenContext } from "../components/all-required-hint.ts
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
 import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
+import { fieldCardShape } from "./field-box-styles.ts";
 import { ErrorFieldRegistryContext } from "./field-context.ts";
 import { FormActionRows } from "./form-action-rows.tsx";
 import { useFormBarPlacement } from "./form-bar-placement.ts";
@@ -16,7 +17,11 @@ import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
-import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
+import {
+  androidSectionHeading,
+  iosSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -26,7 +31,6 @@ const GROUP_TEXT_INSET = 16;
 const formStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   const headingFont = fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily);
-  const radii = radiusScale(colors.radius);
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     scroll: { flex: 1 },
@@ -51,9 +55,7 @@ const formStyles = createThemedStyles((colors) => {
     // One row of an inset group, drawn like the field groups.
     summary: {
       backgroundColor: colors.card,
-      borderRadius: radii.xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       paddingHorizontal: GROUP_TEXT_INSET,
       paddingVertical: 10,
       gap: 2,
@@ -269,11 +271,7 @@ const sectionStyles = createThemedStyles((colors) => {
     titles: { flexShrink: 1, gap: 2 },
     heading: { flexDirection: "row", alignItems: "center", gap: 6 },
     titleLabel: {
-      fontSize: 12,
-      fontWeight: "600",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...headingFont,
     },
     titleLabelAndroid: androidSectionHeading(colors),

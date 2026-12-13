@@ -10,6 +10,7 @@ import { RenderEditActionButton } from "../components/render-edit-action-button.
 import type { EditSectionViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
+import { DetailChartSection, DetailStepListSection } from "./detail-data-section.tsx";
 import { DetailExtensionSection } from "./detail-extension-section.tsx";
 import { DetailInlineList, isInlineList } from "./detail-inline-list.tsx";
 import { CardFieldRows, DetailSectionCard, MainActions } from "./detail-section-card.tsx";
@@ -42,6 +43,7 @@ import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 type RelatedListModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;
 
 function rowActionOf(action: RenderEditAction): DataTableRowAction {
+  const word = action.typeToConfirm;
   return {
     id: action.id,
     label: action.label,
@@ -51,6 +53,7 @@ function rowActionOf(action: RenderEditAction): DataTableRowAction {
     ...(action.confirmLabel !== undefined && { confirmLabel: action.confirmLabel }),
     ...(action.confirmTitle !== undefined && { confirmTitle: action.confirmTitle }),
     ...(action.confirmRequired !== undefined && { confirmRequired: action.confirmRequired }),
+    ...(word !== undefined && { typeToConfirm: () => word }),
     ...(action.icon !== undefined && { icon: action.icon }),
     ...(action.disabled === true && { isDisabled: () => true }),
   };
@@ -65,9 +68,7 @@ function HeaderActions({
   readonly record: Readonly<Record<string, unknown>>;
   readonly destructive: boolean;
 }): ReactNode {
-  // typeToConfirm needs a text field in the dialog, which Alert cannot offer.
-  const offered = actions.filter((action) => action.typeToConfirm === undefined);
-  const group = offered
+  const group = actions
     .filter((action) => (action.style === "danger") === destructive)
     .map(rowActionOf);
   const recordId = record["id"];
@@ -77,30 +78,15 @@ function HeaderActions({
     entries: [],
     actions: [],
   };
-  return (
-    <>
-      {destructive && offered.length < actions.length ? (
-        <ReportGap name="RowAction typeToConfirm" />
-      ) : null}
-      <ActionGroup actions={group} detail={detail} onDone={() => undefined} />
-    </>
-  );
+  return <ActionGroup actions={group} detail={detail} onDone={() => undefined} />;
 }
 
 function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
-  const kinds = new Set(
-    model.sections.flatMap((section) =>
-      section.kind === "fields" || section.kind === "relatedList" || section.kind === "extension"
-        ? []
-        : [section.kind],
-    ),
-  );
-  if (model.aboveTabsStepLists > 0) kinds.add("stepList");
   return (
     <>
-      {[...kinds].map((kind) => (
-        <ReportGap key={kind} name={`ProjectionDetail ${kind}`} />
-      ))}
+      {model.sections.some((section) => section.kind === "writeForm") ? (
+        <ReportGap name="ProjectionDetail write form" />
+      ) : null}
       {model.hasFooterForm ? <ReportGap name="ProjectionDetail footer form" /> : null}
     </>
   );
@@ -113,7 +99,7 @@ function FieldSectionActions({
   model,
   record,
 }: {
-  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" }>;
+  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" | "chart" }>;
   readonly model: NativeDetailModel;
   readonly record: Readonly<Record<string, unknown>>;
 }): ReactNode {
@@ -124,7 +110,7 @@ function FieldSectionActions({
   if (built === undefined || built.length === 0) return null;
   return (
     <>
-      {section.visible ? null : <GroupTitle title={section.title} />}
+      {section.kind === "chart" || section.visible ? null : <GroupTitle title={section.title} />}
       <HeaderActions actions={built} record={record} destructive={false} />
       <HeaderActions actions={built} record={record} destructive />
     </>
@@ -196,6 +182,17 @@ function sectionBlocksOf(
         />
       );
     }
+    if (section.kind === "chart") {
+      return (
+        <Fragment key={sectionKeyOf(section, index)}>
+          <DetailChartSection section={section} />
+          <FieldSectionActions section={section} model={model} record={record} />
+        </Fragment>
+      );
+    }
+    if (section.kind === "stepList") {
+      return <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />;
+    }
     if (section.kind !== "fields") return null;
     if (section.description !== undefined && section.description !== "") {
       return (
@@ -265,7 +262,6 @@ function mainActionsOf(
   return actions.filter(
     (action) =>
       action.style !== "danger" &&
-      action.typeToConfirm === undefined &&
       (action.id === primaryAction || inlineActions.includes(action.id)),
   );
 }
@@ -303,6 +299,9 @@ function DetailContent({
         />
       )}
       <MainActions actions={mainActions} />
+      {model.leadingStepLists.map((section, index) => (
+        <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />
+      ))}
       {sectionBlocksOf(model, record)}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
       <HeaderActions actions={otherActions} record={record} destructive={false} />

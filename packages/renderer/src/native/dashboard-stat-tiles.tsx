@@ -17,7 +17,7 @@ import { useDashboardQuery, VisibleWhenGate } from "./dashboard-queries.tsx";
 import { useStatBoard } from "./dashboard-stat-board.tsx";
 import { useIsWideLayout } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, PRESS_RIPPLE, radiusScale } from "./palette.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { type NativeToneName, toneFill } from "./tone-colors.ts";
 
@@ -175,9 +175,7 @@ function StatCard({
           <Text style={styles.label} numberOfLines={2}>
             {label}
           </Text>
-          {linked && Platform.OS !== "android" ? (
-            <ControlSymbol name="chevron-right" size={13} />
-          ) : null}
+          {linked && Platform.OS !== "android" ? <DisclosureChevron /> : null}
         </View>
         {subText === undefined ? null : <Text style={styles.sub}>{subText}</Text>}
       </View>

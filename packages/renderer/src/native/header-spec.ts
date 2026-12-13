@@ -36,6 +36,8 @@ export type HeaderButtonSpec = {
   readonly iconKey?: string;
   /** Android tints the button: a filter is in effect. */
   readonly active?: boolean;
+  /** iPad: the sheet this button opens hangs at the button as a popover instead of standing in the middle. */
+  readonly opensPopover?: boolean;
   readonly emphasis?: "prominent";
   /** Drawn red: the action cannot be undone. */
   readonly destructive?: boolean;
@@ -89,3 +91,6 @@ export type HeaderSpec = {
   readonly selection?: HeaderSelectionSpec;
   readonly collapse?: HeaderCollapseSpec;
 };
+
+/** The system search field draws its own magnifier; a trailing ellipsis in the hint only repeats it. */
+export const searchHintOf = (text: string): string => text.replace(/[.…]+$/, "");

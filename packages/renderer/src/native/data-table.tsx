@@ -1,7 +1,6 @@
-import { type ComponentProps, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
   Platform,
   SectionList,
   type StyleProp,
@@ -21,10 +20,12 @@ import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import { FAB_CLEARANCE } from "./fab.tsx";
 import type { HeaderButtonSpec, HeaderSelectionSpec } from "./header-bridge.ts";
+import { useKeptLargeTitle } from "./kept-large-title.ts";
 import { isRenderedNode } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
-import { hasListControls, ListChipFacets, ListControlButtons, ListGaps } from "./list-controls.tsx";
-import { isChipFacet } from "./list-controls-model.ts";
+import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
+import { pageFacetsOf } from "./list-controls-model.ts";
+import { FilterSheet } from "./list-filter-sheet.tsx";
 import { ListFrame } from "./list-frame.tsx";
 import {
   type CreateAction,
@@ -51,6 +52,7 @@ import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
 import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
+import { SELECTION_TOOLBAR_SPACE } from "./selection-toolbar.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -70,6 +72,7 @@ const tableStyles = createThemedStyles((colors) => {
     // The slices carry the side margins and the card colour, so the large title above them stays on the page.
     sliced: { marginBottom: 32 },
     belowFab: { marginBottom: FAB_CLEARANCE },
+    aboveToolbar: { paddingBottom: SELECTION_TOOLBAR_SPACE },
     headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
@@ -146,7 +149,7 @@ function useSelectionHeaderTitle(
         });
   useEffect(() => {
     if (screenHeader?.setTitle === undefined || selectingTitle === undefined) return;
-    screenHeader.setTitle(selectingTitle);
+    screenHeader.setTitle(selectingTitle, "small");
     return () => {
       if (headerTitle !== undefined) screenHeader.setTitle?.(headerTitle);
     };
@@ -190,9 +193,7 @@ function hasListToolbarControls(
   menuActions: ReturnType<typeof splitMenuActions>["menuActions"],
   ownsHeader: boolean,
 ): boolean {
-  return ownsHeader
-    ? (props.filterFacets ?? []).some(isChipFacet)
-    : hasListControls(props, menuActions);
+  return ownsHeader ? pageFacetsOf(props).length > 0 : hasListControls(props, menuActions);
 }
 
 function hasOwnToolbarChrome(args: {
@@ -204,6 +205,17 @@ function hasOwnToolbarChrome(args: {
   return (
     args.title !== undefined || (!args.hasSearch && args.toolbarStart !== undefined) || args.hasEnd
   );
+}
+
+function useHeaderFilterSheet(
+  props: DataTableProps,
+  ownsHeader: boolean,
+): { readonly sheet: ReactNode; readonly openSheet: () => void } {
+  const [open, setOpen] = useState(false);
+  return {
+    sheet: open && ownsHeader ? <FilterSheet props={props} onClose={() => setOpen(false)} /> : null,
+    openSheet: () => setOpen(true),
+  };
 }
 
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
@@ -228,6 +240,8 @@ function useScreenListHeader(
   readonly menuActions: ReturnType<typeof splitMenuActions>["menuActions"];
   /** The navigation header is this list's: it holds the selection bar and the create action. */
   readonly ownsHeader: boolean;
+  /** The filter sheet the header's filter button opens; null while closed or when the toolbar has its own button. */
+  readonly filterSheet: ReactNode;
 } {
   const t = useTranslation();
   const { sfSymbolFor } = useSystemControls();
@@ -250,6 +264,11 @@ function useScreenListHeader(
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
   useEffect(() => screenHeader?.enableLargeTitle(), [screenHeader]);
   const reportFailure = useReportRowFailure();
+  const ownsHeader = screenHeader !== undefined;
+  const { sheet: filterSheet, openSheet: openFilterSheet } = useHeaderFilterSheet(
+    props,
+    ownsHeader,
+  );
   const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
   const listButtons = listHeaderButtonsOf({
@@ -259,6 +278,7 @@ function useScreenListHeader(
     reportFailure,
     sfSymbolFor,
     startSelect,
+    openFilterSheet,
   });
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
   useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
@@ -281,7 +301,6 @@ function useScreenListHeader(
     toolbarStart,
     hasEnd,
   });
-  const ownsHeader = screenHeader !== undefined;
   return {
     toolbarTitle,
     end: screenHeader === undefined ? toolbarEnd : rest,
@@ -291,7 +310,8 @@ function useScreenListHeader(
     searchText: searchTextOf(toolbarStart),
     create,
     menuActions,
-    ownsHeader: screenHeader !== undefined,
+    ownsHeader,
+    filterSheet,
   };
 }
 
@@ -324,13 +344,20 @@ function ListEmpty({
 }
 
 function contentStyleOf(
-  styles: { readonly inset: object; readonly sliced: object; readonly belowFab: object },
+  styles: {
+    readonly inset: object;
+    readonly sliced: object;
+    readonly belowFab: object;
+    readonly aboveToolbar: object;
+  },
   inset: boolean,
   sliced: boolean,
+  selecting: boolean,
 ): StyleProp<ViewStyle> {
-  if (!inset) return undefined;
-  if (sliced) return [styles.sliced, Platform.OS === "android" && styles.belowFab];
-  return [styles.inset, Platform.OS === "android" && styles.belowFab];
+  const foot = selecting && Platform.OS === "ios" && styles.aboveToolbar;
+  if (!inset) return foot || undefined;
+  if (sliced) return [styles.sliced, foot, Platform.OS === "android" && styles.belowFab];
+  return [styles.inset, foot, Platform.OS === "android" && styles.belowFab];
 }
 
 type CollapsingTitle = ReturnType<typeof useCollapsingTitle>;
@@ -343,6 +370,7 @@ function sharedListPropsOf(args: {
     readonly inset: object;
     readonly sliced: object;
     readonly belowFab: object;
+    readonly aboveToolbar: object;
     readonly headerSlot: object;
   };
   readonly collapsingTitle: CollapsingTitle;
@@ -351,6 +379,7 @@ function sharedListPropsOf(args: {
   readonly searchText: ListHeader["searchText"];
   readonly inset: boolean;
   readonly sliced: boolean;
+  readonly selecting: boolean;
   readonly emptyOnPage: boolean;
 }) {
   const { props, styles, collapsingTitle, toolbar, pageChips, sliced } = args;
@@ -361,7 +390,7 @@ function sharedListPropsOf(args: {
     onScroll: collapsingTitle.onScroll,
     scrollEventThrottle: collapsingTitle.onScroll === undefined ? undefined : 16,
     contentInsetAdjustmentBehavior: "automatic",
-    contentContainerStyle: contentStyleOf(styles, args.inset, sliced),
+    contentContainerStyle: contentStyleOf(styles, args.inset, sliced, args.selecting),
     keyboardShouldPersistTaps: "handled",
     ListHeaderComponent: (
       <>
@@ -405,123 +434,11 @@ function toolbarOf(args: {
   return <CardSlice edge={closesItsCard ? "both" : "top"}>{content}</CardSlice>;
 }
 
-const NO_ROWS: DataTableProps["rows"] = [];
-
 type SharedListProps = ReturnType<typeof sharedListPropsOf>;
 type RowGroups = {
   readonly owner: NonNullable<DataTableProps["serverGroups"]>;
   readonly sections: ReturnType<typeof sectionsOf>;
 };
-
-function FlatRowList({
-  props,
-  shared,
-  rows,
-  sliced,
-  hasToolbar,
-}: {
-  readonly props: DataTableProps;
-  readonly shared: SharedListProps;
-  readonly rows: DataTableProps["rows"];
-  readonly sliced: boolean;
-  readonly hasToolbar: boolean;
-}): ReactNode {
-  return (
-    <FlatList
-      {...shared}
-      data={rows}
-      keyExtractor={(row) => row.id}
-      renderItem={({ item, index }) => {
-        const row = (
-          <ListRow props={props} row={item} first={index === 0} last={index === rows.length - 1} />
-        );
-        return sliced ? (
-          <CardSlice edge={rowEdgeOf(index, rows.length, hasToolbar)}>{row}</CardSlice>
-        ) : (
-          row
-        );
-      }}
-    />
-  );
-}
-
-function GroupedRowList({
-  props,
-  shared,
-  grouped,
-  sliced,
-}: {
-  readonly props: DataTableProps;
-  readonly shared: SharedListProps;
-  readonly grouped: RowGroups;
-  readonly sliced: boolean;
-}): ReactNode {
-  return (
-    <SectionList
-      {...shared}
-      sections={grouped.sections}
-      stickySectionHeadersEnabled={Platform.OS === "ios"}
-      keyExtractor={(row) => row.id}
-      renderSectionHeader={({ section }) => (
-        <ListSectionHeader
-          group={section.group}
-          owner={grouped.owner}
-          column={props.columns.find((column) => column.field === grouped.owner.field)}
-        />
-      )}
-      renderSectionFooter={({ section }) => (
-        <ListSectionMore group={section.group} owner={grouped.owner} />
-      )}
-      renderItem={({ item, index, section }) => {
-        const last = index === section.data.length - 1;
-        const row = <ListRow props={props} row={item} first={index === 0} last={last} />;
-        // A heading always sits between the toolbar and the first row, so no section's card starts on the toolbar.
-        return sliced ? (
-          <CardSlice edge={rowEdgeOf(index, section.data.length, false)}>{row}</CardSlice>
-        ) : (
-          row
-        );
-      }}
-    />
-  );
-}
-
-function LetterRowList({
-  props,
-  shared,
-  sections,
-  sliced,
-}: {
-  readonly props: DataTableProps;
-  readonly shared: SharedListProps;
-  readonly sections: LetterSection[];
-  readonly sliced: boolean;
-}): ReactNode {
-  return (
-    <SectionList
-      {...shared}
-      sections={sections}
-      stickySectionHeadersEnabled={Platform.OS === "ios"}
-      keyExtractor={(row) => row.id}
-      renderSectionHeader={({ section }) => <ListLetterHeader letter={section.letter} />}
-      renderItem={({ item, index, section }) => {
-        const row = (
-          <ListRow
-            props={props}
-            row={item}
-            first={index === 0}
-            last={index === section.data.length - 1}
-          />
-        );
-        return sliced ? (
-          <CardSlice edge={rowEdgeOf(index, section.data.length, false)}>{row}</CardSlice>
-        ) : (
-          row
-        );
-      }}
-    />
-  );
-}
 
 function useListSections(props: DataTableProps, rows: DataTableProps["rows"]) {
   const locale = useOptionalLocale();
@@ -546,6 +463,54 @@ function useListSections(props: DataTableProps, rows: DataTableProps["rows"]) {
   return { grouped, letterSections };
 }
 
+/** One stretch of rows, whatever the list groups by; a plain list is a single one without a heading. */
+type RowSection = {
+  readonly key: string;
+  // Mutable because SectionList's section type is.
+  data: DataTableProps["rows"][number][];
+  readonly heading: ReactNode;
+  readonly footing: ReactNode;
+  /** Its first row continues the toolbar's card. */
+  readonly joinsToolbar: boolean;
+};
+
+function rowSectionsOf(args: {
+  readonly props: DataTableProps;
+  readonly grouped: RowGroups | undefined;
+  readonly letterSections: LetterSection[] | undefined;
+  readonly rows: DataTableProps["rows"];
+  readonly hasToolbar: boolean;
+}): RowSection[] {
+  const { props, grouped, letterSections, rows } = args;
+  if (props.bodyOverride !== undefined) return [];
+  if (grouped !== undefined) {
+    const { owner, sections } = grouped;
+    const column = props.columns.find((candidate) => candidate.field === owner.field);
+    return sections.map(({ group, data }) => ({
+      key: group.key,
+      data,
+      heading: <ListSectionHeader group={group} owner={owner} column={column} />,
+      footing: <ListSectionMore group={group} owner={owner} />,
+      joinsToolbar: false,
+    }));
+  }
+  if (letterSections !== undefined) {
+    return letterSections.map(({ letter, data }) => ({
+      key: letter,
+      data,
+      heading: <ListLetterHeader letter={letter} />,
+      footing: null,
+      joinsToolbar: false,
+    }));
+  }
+  if (rows.length === 0) return [];
+  return [
+    { key: "rows", data: [...rows], heading: null, footing: null, joinsToolbar: args.hasToolbar },
+  ];
+}
+
+// One list for every shape, so the scroll view stays the same while groups or rows still load: iOS ties the
+// large title to the scroll view it finds when the page appears, and a new one starts with the title folded away.
 function RowListBody({
   props,
   shared,
@@ -556,47 +521,56 @@ function RowListBody({
   hasToolbar,
 }: {
   readonly props: DataTableProps;
-  readonly shared: ComponentProps<typeof FlatRowList>["shared"];
-  readonly grouped: ComponentProps<typeof GroupedRowList>["grouped"] | undefined;
-  readonly letterSections: ComponentProps<typeof LetterRowList>["sections"] | undefined;
+  readonly shared: SharedListProps;
+  readonly grouped: RowGroups | undefined;
+  readonly letterSections: LetterSection[] | undefined;
   readonly rows: DataTableProps["rows"];
   readonly sliced: boolean;
   readonly hasToolbar: boolean;
 }): ReactNode {
-  if (props.bodyOverride !== undefined) {
-    return (
-      <FlatList
-        {...shared}
-        data={NO_ROWS}
-        keyExtractor={(row) => row.id}
-        renderItem={() => null}
-        ListEmptyComponent={<View>{props.bodyOverride}</View>}
-        ListFooterComponent={undefined}
-        onEndReached={undefined}
-      />
-    );
-  }
-  if (grouped !== undefined) {
-    return <GroupedRowList props={props} shared={shared} grouped={grouped} sliced={sliced} />;
-  }
-  if (letterSections !== undefined) {
-    return (
-      <LetterRowList props={props} shared={shared} sections={letterSections} sliced={sliced} />
-    );
-  }
+  const sections = rowSectionsOf({ props, grouped, letterSections, rows, hasToolbar });
+  const hasHeadings = grouped !== undefined || letterSections !== undefined;
+  const listRef =
+    useRef<SectionList<DataTableProps["rows"][number], (typeof sections)[number]>>(null);
+  const rememberOffset = useKeptLargeTitle(listRef);
   return (
-    <FlatRowList
-      props={props}
-      shared={shared}
-      rows={rows}
-      sliced={sliced}
-      hasToolbar={hasToolbar}
+    <SectionList
+      {...shared}
+      ref={listRef}
+      // Lets the list scroll to where its large title shows, which lies before the first row.
+      scrollToOverflowEnabled
+      scrollEventThrottle={16}
+      onScroll={(event) => {
+        shared.onScroll?.(event);
+        rememberOffset(event);
+      }}
+      {...(props.bodyOverride !== undefined && {
+        ListEmptyComponent: <View>{props.bodyOverride}</View>,
+        ListFooterComponent: undefined,
+        onEndReached: undefined,
+      })}
+      sections={sections}
+      stickySectionHeadersEnabled={Platform.OS === "ios" && hasHeadings}
+      keyExtractor={(row) => row.id}
+      renderSectionHeader={({ section }) => <>{section.heading}</>}
+      renderSectionFooter={({ section }) => <>{section.footing}</>}
+      renderItem={({ item, index, section }) => {
+        const last = index === section.data.length - 1;
+        const row = <ListRow props={props} row={item} first={index === 0} last={last} />;
+        return sliced ? (
+          <CardSlice edge={rowEdgeOf(index, section.data.length, section.joinsToolbar)}>
+            {row}
+          </CardSlice>
+        ) : (
+          row
+        );
+      }}
     />
   );
 }
 
 function toolbarStartOf(props: DataTableProps, startInList: ReactNode): ReactNode {
-  const hasChipFacets = (props.filterFacets ?? []).some(isChipFacet);
+  const hasChipFacets = pageFacetsOf(props).length > 0;
   if (!hasChipFacets && startInList === undefined) return undefined;
   return (
     <>
@@ -615,8 +589,7 @@ function toolbarPlanOf(args: {
   readonly hasToolbarBesidesChips: boolean;
 }): { readonly chipsOnPage: boolean; readonly wantsCard: boolean; readonly start: ReactNode } {
   const { props, sliced, startInList } = args;
-  const chipsOnPage =
-    Platform.OS === "android" && sliced && (props.filterFacets ?? []).some(isChipFacet);
+  const chipsOnPage = Platform.OS === "android" && sliced && pageFacetsOf(props).length > 0;
   return {
     chipsOnPage,
     wantsCard: chipsOnPage ? args.hasToolbarBesidesChips : args.hasToolbar,
@@ -624,7 +597,6 @@ function toolbarPlanOf(args: {
   };
 }
 
-// Table-only props the native list does not draw are reported by ListGaps, not dropped silently.
 export function NativeDataTable(props: DataTableProps): ReactNode {
   return useEmbeddedRows() ? (
     <EmbeddedDataTable props={props} />
@@ -672,6 +644,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     create,
     menuActions,
     ownsHeader,
+    filterSheet,
   } = useScreenListHeader(props, {
     spec: bar === undefined ? undefined : headerSelectionOf(bar, t),
     bar,
@@ -715,6 +688,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     searchText,
     inset,
     sliced,
+    selecting: bar !== undefined,
     emptyOnPage,
   });
   const list = (
@@ -738,7 +712,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         create={ownsHeader ? create : undefined}
       >
         {list}
-        <ListGaps props={props} />
+        {filterSheet}
       </ListFrame>
     </RowHidingContext>
   );

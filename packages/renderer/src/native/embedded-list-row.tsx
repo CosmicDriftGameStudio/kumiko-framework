@@ -12,7 +12,7 @@ import { NativeInput } from "./input.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -110,7 +110,7 @@ export function ListRowButton({
         )}
         <RowIssueText issues={issues} />
       </View>
-      {Platform.OS === "android" ? null : <ControlSymbol name="chevron-right" size={20} />}
+      {Platform.OS === "android" ? null : <DisclosureChevron />}
     </Pressable>
   );
 }

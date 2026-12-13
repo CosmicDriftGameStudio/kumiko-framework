@@ -1,9 +1,14 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { groupOptions } from "../headless/option-groups.ts";
-import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
+import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldCardShape } from "./field-box-styles.ts";
+import { RowRule } from "./layout-helpers.tsx";
+import { fontFamilyStyle } from "./palette.ts";
+import {
+  androidSectionHeading,
+  iosSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -29,19 +34,13 @@ export const choiceListStyles = createThemedStyles((colors) => {
     section: { gap: 6 },
     heading: {
       paddingHorizontal: 16,
-      fontSize: 13,
-      fontWeight: "600",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...font,
     },
     headingAndroid: androidSectionHeading(colors),
     group: {
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
     row: {
@@ -52,7 +51,6 @@ export const choiceListStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
       paddingVertical: 10,
     },
-    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     rowDim: { opacity: 0.5 },
     texts: { flex: 1, gap: 2 },
     marker: {
@@ -161,8 +159,9 @@ function ChoiceRow({
       accessibilityState={{ disabled: blocked, selected }}
       disabled={blocked}
       onPress={() => onPick(option)}
-      style={[styles.row, ruled ? styles.rowRule : undefined, blocked ? styles.rowDim : undefined]}
+      style={[styles.row, blocked ? styles.rowDim : undefined]}
     >
+      {ruled ? <RowRule /> : null}
       {marker === "check" ? null : <SelectionMarker kind={marker} selected={selected} />}
       <View style={styles.texts}>
         <HighlightedLabel label={option.label} query={highlight} />

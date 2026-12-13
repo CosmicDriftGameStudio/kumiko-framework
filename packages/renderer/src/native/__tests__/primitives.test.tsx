@@ -5,9 +5,8 @@ import { defaultPrimitives } from "../../web/primitives/index.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const { Text } = await import("react-native");
 const { createGapCollector } = await import("../gaps.ts");
-const { createCustomScreenPlaceholder, createPlaceholder, GapCollectorProvider } = await import(
-  "../placeholders.tsx"
-);
+const { createCustomScreenPlaceholder } = await import("../custom-screen-placeholder.tsx");
+const { createPlaceholder, GapCollectorProvider } = await import("../placeholders.tsx");
 const { createNativePrimitives } = await import("../primitives.tsx");
 
 const OPEN_INCIDENT = "Störung offen";
@@ -61,5 +60,17 @@ describe("placeholders", () => {
     );
     screen.getByText("Only available on the web");
     expect(collector.names()).toEqual(["custom:monitor-detail"]);
+  });
+
+  test("a screen declared web-only shows the notice without reporting a gap", () => {
+    const collector = createGapCollector();
+    const WebOnly = createCustomScreenPlaceholder("monitor-detail", undefined, true);
+    render(
+      <GapCollectorProvider collector={collector}>
+        <WebOnly />
+      </GapCollectorProvider>,
+    );
+    screen.getByText("Only available on the web");
+    expect(collector.names()).toEqual([]);
   });
 });

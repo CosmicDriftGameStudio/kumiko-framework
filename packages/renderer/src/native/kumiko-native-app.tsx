@@ -39,6 +39,7 @@ import type { AccountEntry } from "./account-context.ts";
 import { useAccountProfile } from "./account-profile.ts";
 import type { AppLink } from "./app-links.tsx";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
+import { createCustomScreenPlaceholder } from "./custom-screen-placeholder.tsx";
 import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.ts";
 import { NativeDashboardBody } from "./dashboard-body.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
@@ -48,7 +49,7 @@ import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { NativeShell } from "./native-shell.tsx";
-import { createCustomScreenPlaceholder, WebOnlySection } from "./placeholders.tsx";
+import { WebOnlySection } from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
 import { NativePushRegistration } from "./push.tsx";
 import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
@@ -128,7 +129,8 @@ function customScreenMap(
     for (const screen of feature.screens) {
       if (screen.type !== "custom") continue;
       map[screen.id] =
-        provided?.[screen.id] ?? createCustomScreenPlaceholder(screen.id, webBaseUrl);
+        provided?.[screen.id] ??
+        createCustomScreenPlaceholder(screen.id, webBaseUrl, screen.native === "web-only");
     }
   }
   return map;

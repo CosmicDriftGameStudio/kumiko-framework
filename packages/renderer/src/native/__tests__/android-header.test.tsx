@@ -209,6 +209,28 @@ describe("a list's filter and more menus in the app bar", () => {
     expect(picked).toEqual(["sort:a"]);
   });
 
+  test("a filter button that opens the filter sheet is drawn and pressed like a menu button", () => {
+    const pressed: string[] = [];
+    const { headerRight } = androidBarOptionsOf(
+      {
+        buttons: [
+          {
+            key: "filter",
+            label: "Filter",
+            iconKey: "filter",
+            opensPopover: true,
+            onPress: () => {},
+          },
+        ],
+      },
+      { pressLatest: (key) => pressed.push(key), closeLatest: () => {} },
+    );
+    if (typeof headerRight !== "function") throw new Error("no bar actions");
+    render(<View>{headerRight({ canGoBack: true })}</View>);
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(pressed).toEqual(["filter"]);
+  });
+
   test("the fallback sheet heads each section and checks the chosen rows", () => {
     const options = androidBarOptionsOf(
       {

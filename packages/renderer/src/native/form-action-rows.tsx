@@ -3,9 +3,9 @@ import { StyleSheet, View } from "react-native";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import { FooterStartGroup } from "../components/render-edit-header-actions.tsx";
 import type { ButtonProps } from "../primitives.tsx";
+import { fieldCardShape } from "./field-box-styles.ts";
 import { ActionRowLookContext } from "./field-context.ts";
-import { flattenChildren } from "./layout-helpers.tsx";
-import { radiusScale } from "./palette.ts";
+import { flattenChildren, RowRule } from "./layout-helpers.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 export type FormActionRow = {
@@ -52,12 +52,9 @@ const rowStyles = createThemedStyles((colors) =>
     card: {
       marginTop: 16,
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
-    separated: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
   }),
 );
 
@@ -69,8 +66,9 @@ export function FormActionRows({ rows }: { readonly rows: readonly FormActionRow
     <View testID="form-action-rows" style={styles.card}>
       <ActionRowLookContext value>
         {rows.map((row, index) => (
-          <View key={row.key} style={index > 0 ? styles.separated : undefined}>
+          <View key={row.key}>
             {row.node}
+            {index > 0 ? <RowRule /> : null}
           </View>
         ))}
       </ActionRowLookContext>

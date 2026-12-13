@@ -1,11 +1,13 @@
 import type {
   DeviceFile,
   NativeAudioPlayer,
+  NativeAudioPlayerState,
   NativeAudioRecording,
   NativeSystemControls,
 } from "@cosmicdrift/kumiko-renderer/native";
 import { androidSystemControls } from "@cosmicdrift/kumiko-renderer/native-android";
 import { iosSplitControls, iosSystemControls } from "@cosmicdrift/kumiko-renderer/native-ios";
+import { viewDocument, viewDocuments } from "@react-native-documents/viewer";
 import {
   AudioModule,
   createAudioPlayer as createExpoAudioPlayer,
@@ -16,7 +18,7 @@ import {
 } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
-import { File, Paths } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
@@ -112,12 +114,76 @@ function cacheFileNameOf(name: string): string {
   return base === "" || base === "." || base === ".." ? "file" : base;
 }
 
-const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file) => {
-  const target = new File(Paths.cache, cacheFileNameOf(file.name));
-  const downloaded = await File.downloadFileAsync(file.url, target, {
+type FileToOpen = Parameters<NonNullable<NativeSystemControls["openFile"]>>[0];
+
+async function downloadToCache(file: FileToOpen): Promise<File> {
+  return File.downloadFileAsync(file.url, new File(Paths.cache, cacheFileNameOf(file.name)), {
     headers: file.headers,
     idempotent: true,
   });
+}
+
+// Photos of one field can share a file name, so each gets its own folder; a failed download leaves out only that photo.
+// Emptied before each use, so at most the last photos looked at stay on the device.
+async function downloadSiblingsToCache(
+  siblings: readonly FileToOpen[],
+): Promise<readonly { readonly source: FileToOpen; readonly downloaded: File }[]> {
+  const preview = new Directory(Paths.cache, "preview");
+  if (preview.exists) preview.delete();
+  const results = await Promise.all(
+    siblings.map(async (source, index) => {
+      try {
+        const folder = new Directory(preview, `${index}`);
+        folder.create({ idempotent: true, intermediates: true });
+        const downloaded = await File.downloadFileAsync(
+          source.url,
+          new File(folder, cacheFileNameOf(source.name)),
+          { headers: source.headers, idempotent: true },
+        );
+        return { source, downloaded };
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+  return results.filter((result) => result !== undefined);
+}
+
+async function viewSiblings(file: FileToOpen, siblings: readonly FileToOpen[]): Promise<boolean> {
+  const downloads = await downloadSiblingsToCache(siblings);
+  const startIndex = downloads.findIndex(({ source }) => source.url === file.url);
+  if (startIndex < 0) return false;
+  await viewDocuments({
+    uris: downloads.map(({ downloaded }) => downloaded.uri),
+    startIndex,
+    presentationStyle: "fullScreen",
+  });
+  return true;
+}
+
+const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file, options) => {
+  const siblings = options?.siblings ?? (file.mimeType?.startsWith("image/") ? [file] : []);
+  // A picture always goes this way, even alone: the plain preview opens it with its close button hidden.
+  if (Platform.OS === "ios" && siblings.length > 0) {
+    try {
+      if (await viewSiblings(file, siblings)) return;
+    } catch {
+      // Falls through to the single-file path below, which downloads again and can share.
+    }
+  }
+  const downloaded = await downloadToCache(file);
+  if (Platform.OS === "ios") {
+    try {
+      await viewDocument({
+        uri: downloaded.uri,
+        presentationStyle: "fullScreen",
+        ...(file.mimeType !== undefined && { mimeType: file.mimeType }),
+      });
+      return;
+    } catch {
+      // The system has no preview for this kind of file; sharing still hands it to an app that has one.
+    }
+  }
   await Sharing.shareAsync(downloaded.uri, {
     ...(file.mimeType !== undefined && { mimeType: file.mimeType }),
   });
@@ -186,26 +252,39 @@ const createAudioPlayer: NonNullable<NativeSystemControls["createAudioPlayer"]> 
   headers,
 }): NativeAudioPlayer => {
   const player = createExpoAudioPlayer({ uri: url, headers });
-  const stateOf = () => ({
+  const listeners = new Set<(state: NativeAudioPlayerState) => void>();
+  const stateOf = (): NativeAudioPlayerState => ({
     playing: player.playing,
     // The player reports 0 until the file has loaded.
     durationSeconds: player.duration > 0 ? player.duration : undefined,
+    positionSeconds: player.currentTime,
   });
   return {
     play: () => {
       void setAudioModeAsync({ playsInSilentMode: true }).then(() => player.play());
     },
     pause: () => player.pause(),
+    // A paused player sends no status event on Android after a jump, so the new position is reported here.
+    seekTo: (seconds) => {
+      void player.seekTo(seconds).then(() => {
+        for (const listener of listeners) listener(stateOf());
+      });
+    },
     subscribe: (listener) => {
+      listeners.add(listener);
       listener(stateOf());
       const subscription = player.addListener("playbackStatusUpdate", (status) => {
         if (status.didJustFinish) void player.seekTo(0);
         listener({
           playing: status.playing,
           durationSeconds: status.duration > 0 ? status.duration : undefined,
+          positionSeconds: status.currentTime,
         });
       });
-      return () => subscription.remove();
+      return () => {
+        listeners.delete(listener);
+        subscription.remove();
+      };
     },
     release: () => player.remove(),
   };

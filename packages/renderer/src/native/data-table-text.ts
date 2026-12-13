@@ -4,6 +4,8 @@ import { defaultCellRender, ISO_DATETIME_RE, isEmptyCellValue } from "../headles
 import { applyFormatSpec } from "../headless/format/index.ts";
 import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
+import { deriveNativeFileDisplay } from "../headless/view-model/list-file-display.ts";
+import type { ListColumnFileDisplay } from "../headless/view-model/types.ts";
 import type { useTranslation } from "../i18n.tsx";
 import { enumOptionTones, statusToneForOption, statusToneForOptionTone } from "../status-tone.ts";
 import { type NativeToneName, toneNameOf } from "./tone-colors.ts";
@@ -106,17 +108,23 @@ function valueTextSpecOf(
   col: ListColumnViewModel,
   locale: string | undefined,
 ): TextFormatSpec | undefined {
-  const { renderer } = col;
-  const format = propertyOf(renderer, "format");
-  if (!isPlainObject(renderer) || typeof format !== "string" || !VALUE_TEXT_FORMATS.has(format)) {
-    return undefined;
+  for (const candidate of [propertyOf(col.renderer, "native"), col.renderer]) {
+    const format = propertyOf(candidate, "format");
+    if (isPlainObject(candidate) && typeof format === "string" && VALUE_TEXT_FORMATS.has(format)) {
+      const declaredLocale = propertyOf(candidate, "locale");
+      return {
+        ...candidate,
+        format,
+        locale: typeof declaredLocale === "string" ? declaredLocale : locale,
+      };
+    }
   }
-  const declaredLocale = propertyOf(renderer, "locale");
-  return {
-    ...renderer,
-    format,
-    locale: typeof declaredLocale === "string" ? declaredLocale : locale,
-  };
+  return undefined;
+}
+
+/** The view model's file display, else the `native` branch of the renderer, which the web derivation leaves to its React cell. */
+export function fileDisplayOf(col: ListColumnViewModel): ListColumnFileDisplay | undefined {
+  return col.fileDisplay ?? deriveNativeFileDisplay(col.renderer);
 }
 
 export function cellText(
@@ -131,7 +139,7 @@ export function cellText(
   if (typeof value === "boolean") return booleanCellText(value, col, t);
   if (isEmptyCellValue(value)) return "";
   // A file id is no text: the detail page draws the file itself.
-  if (col.fileDisplay !== undefined) return "";
+  if (fileDisplayOf(col) !== undefined) return "";
   // The shared list path hands reference columns a lookup closure that turns ids into labels.
   if (typeof col.renderer === "function") return col.renderer(value, row.values);
   const valueSpec = valueTextSpecOf(col, locale);
@@ -146,7 +154,9 @@ export function cellText(
 
 /** A structured value with no format to turn it into text; its web cell is a component the app cannot draw. */
 export function isUndrawableCell(row: ListRowViewModel, col: ListColumnViewModel): boolean {
-  if (col.type === "money" || col.fileDisplay !== undefined || isSelectColumn(col)) return false;
+  if (col.type === "money" || fileDisplayOf(col) !== undefined || isSelectColumn(col)) {
+    return false;
+  }
   if (typeof col.renderer === "function") return false;
   if (i18nTextSpecOf(col) !== undefined || valueTextSpecOf(col, undefined) !== undefined)
     return false;

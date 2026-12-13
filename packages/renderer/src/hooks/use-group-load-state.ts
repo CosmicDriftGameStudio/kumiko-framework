@@ -32,6 +32,7 @@ export function useGroupLoadState(resetKey: string): GroupLoadControls {
       update((current) => ({ ...current, toggled: withToggled(current.toggled, key) })),
     [update],
   );
+  // Changes identity with `resetKey`: that is what makes the headings still on screen report again.
   const onHeaderVisible = useCallback(
     (key: string) =>
       update((current) =>

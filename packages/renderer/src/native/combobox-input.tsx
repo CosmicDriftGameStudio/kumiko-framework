@@ -15,7 +15,7 @@ import {
   toChoiceOptions,
 } from "./choice-list.tsx";
 import { FieldLabelContext } from "./field-context.ts";
-import { searchHintOf } from "./header-bridge.ts";
+import { searchHintOf } from "./header-spec.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { NativeSheet, type SheetProps, SheetTextInput } from "./sheet.tsx";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
