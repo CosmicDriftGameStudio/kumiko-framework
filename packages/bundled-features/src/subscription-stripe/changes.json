@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Subscription checkouts no longer fail at Stripe"
+  },
+  {
     "version": "0.418.0",
     "type": "fix",
     "title": "One-off checkouts with a 100% promo code are booked"

@@ -1,5 +1,1076 @@
 # @cosmicdrift/kumiko-framework
 
+## 0.428.0
+
+### Minor Changes
+
+- f1d2e7b: The event-store tables are write-locked like entity tables, the raw `append`, `archiveStream` and `transferAggregateStreams` are lint-restricted, and feature code can no longer append `kumiko:system:*` events.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: kumiko_events, kumiko_snapshots and kumiko_archived_streams refuse writes from application runners
+  detail: eventsTable, snapshotsTable and archivedStreamsTable are executor-managed, so insertOne, updateMany, deleteMany and the other free writers throw AccessDeniedError unless the runner holds the framework write capability. A second table object with the same physical name as a managed table is refused too. unsafeProjectionUpsert and unsafeProjectionDelete reject r.entity tables and kumiko_* tables at run time, and unsafeProjectionDelete adds the ctx.db tenantId to a where that has none. The boot allowlist check now knows entity tables with a backingTable.
+  migration: Read access is unchanged. Remove direct writes to the three tables; seed test events with append() instead.
+  affects: eventsTable, snapshotsTable, archivedStreamsTable, unsafeProjectionUpsert, unsafeProjectionDelete
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Application code cannot call the raw append, archiveStream and transferAggregateStreams
+  detail: The new Biome plugin restricted-event-store-appenders reports a direct call of append, archiveStream or transferAggregateStreams outside the framework and the allowlisted bundled-feature files. Tests are excluded. ctx.events.append and ctx.events.unsafeAppend (and the multi-stream apply context) reject every kumiko:system:* type when a feature is the caller, and the search consumer ignores an aggregate.transferred marker whose tenant is not its destinationTenantId.
+  migration: Use ctx.events.append or a write handler. A consumer that needs the raw primitive needs an entry in the plugin includes of its own biome config.
+  affects: archiveStream, transferAggregateStreams, appendRaw, appendRawBatch, event-store
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Snapshots are keyed per tenant, and a rebuild with thousands of skipped events keeps its dead letters
+  detail: The primary key of kumiko_snapshots is (tenant_id, aggregate_id, version), so a snapshot of one tenant no longer overwrites or blocks the snapshot of another tenant with the same aggregate id; createSnapshotsTable heals existing installs on boot. Rebuild dead letters are written in blocks of 1000 rows, so a quarantine rebuild with more than about 8,000 skipped events no longer fails at the end.
+  -->
+- f1d2e7b: PII lifecycle gaps closed: tenant destroy also erases self and record subject keys, forget-subject nulls blind indexes after the key erase, download-token IPs are owner-keyed, my-audit-log only shows payloads of active tenants, and boot rejects PII shapes that cannot be erased or migrated safely.
+  
+  <!-- kumiko-changes
+  feature: tenant-lifecycle
+  type: fix
+  title: Tenant destruction erases the self and record subject keys of the tenant's rows
+  detail: The subject-key stage now also collects user:<id> keys of self-keyed rows and record:<entity>:<id> keys of the tenant's entities from kumiko_events, besides the tenant key and the members' keys that no other live tenant still holds.
+  -->
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: fix
+  title: forget-subject nulls blind indexes after the key erase
+  detail: The subject-key-eraser consumer nulls the blind index columns of the forgotten subject right after eraseKey, so no lookup hash outlives the key.
+  -->
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: breaking
+  title: Export download tokens record their owner, and my-audit-log hides payloads of former tenants
+  detail: read_export_download_tokens gets a nullable ownerUserId column; lastUsedFromIp and lastUsedUserAgent are personal fields keyed by it and no longer findable. my-audit-log returns the full payload only for tenants where the user is an active member; for former tenants it keeps type and time and returns null for payload, aggregateId and version.
+  migration: Add the nullable ownerUserId column to read_export_download_tokens in the app migration. Old download events keep their plaintext IP until the app's PII backfill runs. Callers of my-audit-log handle null payload, aggregateId and version.
+  affects: read_export_download_tokens, my-audit-log
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Boot rejects personal embedded fields, unreasoned embedded text sub-fields, mistyped keepFor and renames of PII event fields
+  detail: personal on an embedded field is a boot error. A text sub-field of an embedded field needs allowPlaintext with a reason. A retention keepFor that does not parse is a boot error instead of a warning. A declarative event migration that renames a field listed in piiFields is a boot error, because the AAD of the ciphertext contains the field name. The PII name hints also cover ip, ipaddress and useragent.
+  migration: Remove personal from embedded fields and set allowPlaintext: "<reason>" on their text sub-fields (or move the data to a personal entity field). Fix keepFor typos. Add a new field and a copy migration instead of renaming a PII field.
+  affects: embedded, allowPlaintext, keepFor, piiFields, eventMigrations
+  -->
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: Embedded sub-fields accept allowPlaintext
+  detail: EmbeddedSubFieldBase.allowPlaintext holds the reason a text sub-field stays unencrypted.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: guard-raw-sql sees tagged-template writes and scans seeds, guard-direct-entity-writes scans seeds
+  detail: A write verb inside a tagged template on a raw runner (raw`UPDATE ...`) counts as raw SQL, also with the verb on the next line; reads and untagged template strings do not. seeds/ is scanned by both guards even when the manifest does not list it as a source root.
+  -->
+- 2ca6d03: ctx.events.archive and ctx.events.restore need the streamArchive grant, archive states its concurrency expectation, and an event payload schema changed without a version bump fails validate and generate.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: ctx.events.archive needs expectedVersion or blindArchiveReason
+  detail: Like append, archive now takes exactly one of expectedVersion (checked against the committed stream version, otherwise a version_conflict 409) or blindArchiveReason (a concrete reason; empty or placeholder reasons are rejected). Archiving takes no per-stream lock, so an append committing after the check can still land in an archived stream.
+  migration: Pass `expectedVersion: <version you loaded>` to ctx.events.archive, or `blindArchiveReason: "<why the current state does not matter>"` for a final archive.
+  affects: ctx.events.archive, ArchiveConcurrency, blindArchiveReason, expectedVersion
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: ctx.events.archive and ctx.events.restore need the streamArchive escape-hatch grant
+  detail: A handler calling them without escapeHatch grants ["streamArchive"] fails with access_denied. Each use is reported to the escape-hatch audit log as stream-archive or stream-restore (handler, actor, tenant, reason, aggregate); nothing is written into the archived stream itself.
+  migration: Add `escapeHatch: { reason: "<why this handler archives>", grants: ["streamArchive"] }` to every write handler, hook or job that calls ctx.events.archive or ctx.events.restore. Run `bun run gen:agent-docs` if you vendor the agent docs.
+  affects: ctx.events.restore, streamArchive, stream-archive, stream-restore, EscapeHatchKind
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Event schema fingerprints in .snapshot.json catch a payload change without a version bump in validate and generate
+  detail: kumiko-schema generate records a fingerprint per event schema and version in .snapshot.json. When the payload schema differs at the same version, generate aborts and kumiko-schema validate fails, naming two ways out: raise the version and register an upcaster when the shape changed, or run `kumiko schema generate <name> --accept-event-schemas` when the stored events still fit (e.g. after a framework or Zod update). The flag re-records the fingerprints in .snapshot.json, logs each accepted event and writes no migration file when no table changed. The check runs in development and CI only; the boot drift gate (assertKumikoSchemaCurrent) ignores fingerprints, so a framework or Zod update never blocks a production start. Snapshots without fingerprints pass; the next generate records them. Label-only edits (description, title) do not count; additive optional fields still need the bump.
+  migration: Run `bunx kumiko-schema generate` once after upgrading and commit the updated .snapshot.json.
+  -->
+- 2ca6d03: The database now refuses UPDATE, DELETE and TRUNCATE on the event-store tables outside the framework's own maintenance primitives.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Event-store tables are append-only in the database
+  detail: A trigger on kumiko_events (UPDATE, DELETE, TRUNCATE), kumiko_snapshots (DELETE, TRUNCATE) and kumiko_archived_streams (DELETE, TRUNCATE) rejects those statements unless the transaction sets kumiko.es_maintenance. INSERT is never blocked; snapshots and archived streams stay updatable because they are upserted. Retention, forget, scrub, stream transfer, PII backfill, aggregate-type removal, restoreStream and the test reset set the exception themselves. It is a second lock against accidental or injected raw SQL, not a security boundary: the app role owns the tables and can drop the trigger. The trigger is installed by `kumiko schema apply` (createEventsTable); until then nothing is blocked.
+  migration: Run `kumiko schema apply` to install the trigger. A maintenance script or a test that writes these tables with raw SQL (including `TRUNCATE kumiko_events` in a test reset) must wrap the statement in `withEsMaintenance(db, (tx) => ...)` from `@cosmicdrift/kumiko-framework/db`; tests should prefer `resetTestTables(db, [..., eventsTable])`. Only the guard-checked helper may set kumiko.es_maintenance. Before going back to an older framework version, drop the six triggers (DROP TRIGGER IF EXISTS kumiko_events_guard_rows, kumiko_events_guard_truncate, kumiko_snapshots_guard_rows, kumiko_snapshots_guard_truncate, kumiko_archived_streams_guard_rows, kumiko_archived_streams_guard_truncate, each ON its table), otherwise retention, forget, cleanup and PII re-encryption fail. During a rolling deploy, pods on the old code can abort such a maintenance run briefly; it works again after the rollout. A manual psql fix runs SET LOCAL kumiko.es_maintenance = on in the same transaction.
+  affects: withEsMaintenance, enableEsMaintenance, resetTestTables
+  -->
+- f1d2e7b: PII wave 2: download tokens take part in export and erasure, text sub-fields of embedded fields must state their plaintext stance, transferable entities reject tenant-keyed personal fields, and the guard runner can run a chosen subset.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights-defaults
+  type: improvement
+  title: Export download tokens are exported and erased with the user
+  detail: A default EXT_USER_DATA hook exports the token metadata of the user (times, use count, IP, user agent; never the token hash) and forgets the rows on erasure.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Text sub-fields of embedded fields need allowPlaintext with a reason
+  detail: Boot rejects a text sub-field of an embedded field without allowPlaintext (pii/embedded-sub-field-without-personal-stance). Plaintext jsonb is never erased by key, so personal values belong in personal text fields.
+  migration: Add allowPlaintext with a truthful reason to every text sub-field of embedded fields, for example allowPlaintext: "checklist wording, no personal data".
+  affects: embedded
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Transferable entities reject tenant-keyed personal fields
+  detail: Boot fails with transfer/tenant-bound-pii for a transferable entity with personal "tenant", whenAbsent "tenant" or tenantOwned, because the handover moves events unchanged and the ciphertext stays tied to the source tenant key.
+  migration: Use personal "self" or { of } for these fields, or drop transferable from the entity.
+  affects: transferable
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Event subjects ignore erased or encrypted owner values, and triggered jobs survive a forgotten subject
+  detail: resolveEventSubject treats the erased sentinel and ciphertext in an owner field as absent, like the entity path. triggeredEventOf parses with the relaxed stored schema when a personal field decrypted to the erased sentinel.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: improvement
+  title: kumiko-guards guards accepts --only=<name>[,<name>]
+  detail: Runs just the named guards; an unknown name fails with the list of valid names. restricted-event-store-appenders is now a protected security plugin name.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: breaking
+  title: pre-push refuses the push when the kumiko-guards binary cannot be resolved
+  detail: The worktree branch used to skip an unresolvable guard binary and report green.
+  migration: Run bun install so node_modules/.bin/kumiko-guards exists.
+  affects: kumiko-guards, pre-push
+  -->
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: improvement
+  title: Forgetting a subject also removes its snapshots and re-indexed search documents
+  detail: forget-subject deletes the snapshots of the streams that reached the subject. The key eraser purges search documents indexed again between forget and key erase; the multi-stream apply context gets an optional searchAdapter for it.
+  -->
+- f1d2e7b: Event-store write path, rebuild and boot hardening.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Delete events record hard or soft, executor rejects foreign tenant ids and unknown keys
+  detail: A deleted event now carries `hard`, so a rebuild removes a hard-deleted row even if the entity later gains softDelete (events without the flag keep using the current setting). The executor rejects a tenantId in create or update payloads that is not the stream tenant for non-system users, rejects a changed id, and rejects payload keys that are neither fields nor columns. Rebuilds abort on a KMS outage instead of quarantining the event, set statement_timeout 0 for multi-stream rebuilds, count quarantined events in kumiko_projection_rebuild_events_skipped_total and log them. runProdApp and the worker refuse to boot while kumiko_pending_rebuilds has open entries for a table of the registry; entries for unknown tables are logged. Seed runners keep the marker in the same transaction as the seed on the sibling pool; the migration table and the pending-rebuild table are created under a lock.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: kumiko events prune defaults to a dry run
+  detail: `kumiko events prune` no longer deletes unless `--apply` is given; `--dry-run` stays accepted and restates the default. The production bundle's events command also accepts `--aggregate-types a,b` and `--dry-run`. `schema generate` warns when an entity loses softDelete, because a rebuild then turns old soft deletes into hard deletes.
+  migration: Add `--apply` to every scripted `kumiko events prune` call that is meant to delete.
+  affects: events prune
+  -->
+- f1d2e7b: Store tables must not use the framework `kumiko_` prefix, import aliases no longer hide the raw event-store primitives from lint, and snapshots, retention and tenant transfer behave stricter.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: The kumiko_ table prefix is reserved for framework tables, and ctx.events.snapshot validates its input
+  detail: defineUnmanagedTable and r.storeTable metas derived through deriveEntityTableMeta refuse names starting with kumiko_ and _kumiko_migrations. ctx.events.snapshot throws when the version is not an existing version of the stream or the aggregateType differs from the stream's. unsafeProjectionUpsert throws when the table has a tenantId column and tenantId is not part of the conflict key on. transferAggregateStreams refuses an aggregate id that also carries events of another aggregate type.
+  migration: Rename store tables to store_<name>. Add "tenantId" to the on list of unsafeProjectionUpsert steps (the table needs a matching unique index). Snapshot only versions that exist on the stream.
+  affects: defineUnmanagedTable, r.storeTable, ctx.events.snapshot, unsafeProjectionUpsert, transferAggregateStreams
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: pruneEvents also removes snapshots and archive markers of the deleted streams, and a failed automatic snapshot no longer aborts the handler transaction
+  detail: Snapshots (aggregate state, possibly PII) and archived-stream markers of every pruned stream are deleted in the same transaction as its events. The automatic snapshot of loadAggregateWithSnapshot runs in a savepoint. An EventVersionAheadError during consumer delivery counts as transient, so a consumer on an old pod waits for the rollout instead of being dead-lettered. An append re-checks the archive marker after the insert, so an archive that commits between the first check and the insert rolls the append back; an archive that commits after the re-check still gets through, as append and archiveStream share no lock.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Lint covers aliased imports of the raw event-store primitives, seed folders, and getUnscopedStreamMaxVersionForSeed
+  detail: restricted-event-store-appenders and admin-api now report the import or re-export of append, archiveStream, transferAggregateStreams, appendRaw and appendRawBatch, so import { append as x } cannot hide the call. es-literal-writes also applies to seeds folders outside src. restricted-event-store-symbols lists getUnscopedStreamMaxVersionForSeed. ctx.dispatch.write in a post-commit context logs a warning because such a write has no retry.
+  migration: Move raw primitive imports out of application code, or allowlist the file in the biome config.
+  affects: archiveStream, appendRaw, appendRawBatch, transferAggregateStreams, getUnscopedStreamMaxVersionForSeed
+  -->
+  
+  - Payload scrub and PII backfill now blank the payload copy in the dead letters (`kumiko_rebuild_dead_letters`, `kumiko_upcaster_dead_letters`) of the affected aggregates; the quarantine row stays.
+  - Dead-letter tables are created under the migration advisory lock.
+  - `kumiko project dead-letters [<projection>]` lists quarantined events; `kumiko project dead-letters replay <id>` re-applies one (`replayRebuildDeadLetter`) and removes the entry on success. It refuses when the projection applied later events of the same aggregate, unless `--force` is given.
+- a5bfa04: Payload rate-limit buckets can key on the caller IP too, query handlers take `additionalRateLimits`, and the boot validator rejects form, banner and detail options that never worked.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: additionalRateLimits supports scope "ip" and works on query handlers
+  detail: A bucket entry with `scope: "ip"` keys on the payload field plus the caller IP (`trustedProxyHops` applies), so one address cannot exhaust a shared value bucket for everyone and a distributed guess against one value is still counted per source. Without a caller IP the bucket is skipped. Query handlers accept `additionalRateLimits` with the same entries as write handlers; the boot guard that requires a rate-limit store treats them like write handlers. The duplicate check is per payloadField and scope.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Boot rejects typeToConfirm, confirm, banner and layout options that had no effect
+  detail: New boot errors for configurations that were silently ineffective. An actionForm `typeToConfirm.inputField` equal to `field`, naming a field the layout does not show or a non-text field is `action-form-preview/type-to-confirm-input-field-same` or `.../type-to-confirm-input-field-not-typeable`; a `bannerAction` without `bannerField` is `action-form-preview/banner-action-without-field`; whitespace-only strings count as blank. `confirmTitle` or `typeToConfirm` on a banner or steps action without `confirm` is rejected like on other actions, `typeToConfirm.field` of relatedList and projectionList row actions must exist in the query row, `stepList.subtitleField` must exist in the outputSchema, and a section `tabBadge` needs `layout.mode: "tabs"`. A bulk `ids` field piped through a transform before its `.max()` no longer counts as bounded. `entity-edit/cards-option-unsupported` is now `screen-kind/cards-option-unsupported` and also rejects `layout.sectionStyle` and section `width` on configEdit and actionForm.
+  migration: Boot names the screen and option. Remove the option, or fix it: point `typeToConfirm.inputField` at another visible text field, add `confirm` to the action, add `bannerField`, correct the field name, add `mode: "tabs"` to the layout, or bound the ids array before any transform.
+  affects: typeToConfirm, bannerAction, confirmTitle, subtitleField, tabBadge, sectionStyle
+  -->
+
+### Patch Changes
+
+- 7ee834c: Clearer wording on the account security screens: which block turns on which second factor, what a passkey does and what happens next, and a hint on the sign-in page. A reveal can now carry a neutral `hint` shown as an info banner instead of the warning, and reveal headings are section-sized.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: clearer texts for second factor, passkeys and the sign-in hint
+  detail: The authenticator app and e-mail code blocks say what they turn on, the passkey section says a passkey needs no extra code, the add form explains the name and what the device asks next, and the sign-in hint tells users without a passkey where to create one. A secretMint reveal accepts `hint` (info banner, replaces the warning) and its heading is section-sized. Two new keys, auth.passkey.add.nameHelp and auth.passkey.add.nextHint, in all bundled languages.
+  -->
+- 8c1f67f: A column of an action-form preview list takes `type: "select"` with `options`, so a raw key shows as its label.
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: Select columns in preview lists
+  detail: ActionFormPreviewList columns accept type select with options of value, label and optional tone.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Boot rule action-form-preview/select-column-options
+  detail: A select column needs options and only a select column may list them; option labels count as required surface keys.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Preview list shows select values as labels
+  detail: A select column shows the option label, as a tone pill where the surface has one; a value without an option shows as it is.
+  -->
+- 146cfa7: List screens can export their current filtered selection as CSV through the new `exportCsv` toolbar action, and the audit log uses it.
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: improvement
+  title: CSV export for the audit log and a reusable exportCsv toolbar action
+  detail: ToolbarAction gains kind "exportCsv" (query returns { fileName, csv }, called with the list's filter input without paging or sorting; shown on web only, boot rejects an unknown query). audit:query:export reuses the list's filters and tenant scope, writes time, event, object, object id and actor without payload, refuses more than 10 000 rows, and the tenant audit log shows "Export as CSV".
+  -->
+- 2679df6: Auth routes for the new sign-in ways: `POST /api/auth/request-login-code`, `/api/auth/login-with-code` and `/api/auth/passkey/login-options` + `/login-verify`, mounted when the matching handlers are registered.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Sign-in routes for code and passkey login
+  detail: createAuthRoutes takes loginCode and passkey, and every sign-in route answers through one shared outcome helper (session cookie, MFA challenge or MFA setup). runProdApp and runDevApp mount the routes from the registered handlers, so loginMethods is chosen once, on the auth-email-password feature or in the auth block that builds it. Passkey sign-in no longer goes through session-exchange, which still refuses to run next to auth-mfa. loginMethods with "code" next to the auth-mfa e-mail factor fails the boot.
+  -->
+- 4dc4a80: A relatedList with `display: "textBlocks"` or `photoGrid` draws its facets above the blocks, `showHeader: false` drops the table header row, a select facet takes `allLabel`, and a primary header action listed in `inlineActions` keeps its declared position.
+  
+  Changed behavior: screens whose `inlineActions` contain the primary action id now show the header buttons in the order the actions are declared; before, the primary action always led.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: relatedList facets over text blocks and photo grid, showHeader, facet allLabel
+  detail: Facets of a relatedList with display "textBlocks" or photoGrid are drawn above the blocks, also when empty (DataTableProps.bodyOverride). EditRelatedListSection takes showHeader false (rejected at boot with textBlocks/photoGrid). A select facet with chips or segment display takes allLabel, an i18n key replacing the "All" chip. When inlineActions lists the primary action, the header buttons follow the declared action order.
+  -->
+- 4dc4a80: A select facet takes `allLabel: false` (no "All" chip), image-only columns keep a screen-reader header, a projectionDetail header action can be `kind: "download"`, `namedFilterFacet.placement: "first"` draws named filters before the facets, a dashboard list panel takes `footnote`, and a projectionList takes `defaultFilters` like an entityList. The facet reset button shows only while the selection differs from `defaultFilters` (`DataTableProps.defaultFilterValues`), a list reset (entityList, projectionList, relatedList) returns to its `defaultFilters` instead of clearing those facets, pressing the active chip of an `allLabel: false` facet without a default clears it, a projectionList footnote sits inside the card under the pager, and an image url that fails to load shows the same placeholder as a missing file. An explicit `toolbarActionsPlacement: "header"` puts every toolbar action without confirm into the page header with its own style; the default still promotes only primary ones. A dashboard list panel column with `ellipsis: true` stays on one line, and a fill-height list footnote takes the pager's inset. A timeseries chart panel takes `plotHeight` (px) instead of the 64px sparkline height, and a dashboard `timeRange.placement: "header"` puts the range switch into the page header before the header actions.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: download header action, header placements for toolbar actions and the time range, timeseries plotHeight, list footnotes, facet allLabel false
+  detail: A select facet's allLabel may be false and then draws no "All" chip. A column with renderer format image gets its header text for screen readers only. A projectionDetail action with kind "download" (query returning { fileName, url }, payload via map/pick, showOnTabs, visible, icon) downloads like a toolbar download action; it is its own type (ProjectionDetailAction), so lists, dashboards and sections cannot declare it, and its query ref is checked at boot. namedFilterFacet.placement "first" draws the named filters before the screen facets. A dashboard list panel takes footnote (i18n key), drawn below the table; a fill-height list footnote takes the pager's inset and a projectionList footnote sits inside the card under the pager. A projectionList takes defaultFilters (same semantics as entityList: applies while the URL has no value). The facet reset button shows only while the selection differs from defaultFilters, and a reset of an entityList, projectionList or relatedList returns to them; before, an entityList reset cleared facets that had a default. An explicit toolbarActionsPlacement "header" puts every toolbar action without confirm into the page header with its own style. A dashboard list panel column with ellipsis: true stays on one line. A timeseries chart panel takes plotHeight (px) instead of the 64px sparkline height. A dashboard timeRange with placement "header" sits in the shell page header before the header actions; without a page header, and below sm, it stays above the panels.
+  -->
+- fdd4f00: projectionDetail sections, relatedList sections and steps gain optional presentation options: two-thirds and third widths with `stackWithPrevious`, `chart.subtitleField`, `relatedList.descriptionField`, `headerProgress`, `footnote`, `display: "textBlocks"`, richer `photoGrid` tiles from URL columns, and `steps.placement` with done and open step icons. Every option is additive; screens without them render as before. Charts of kind "stacked-bars" also accept `ranges`, textBlocks sections draw the section's `rowActions` in each block header (replacing the built-in copy button), the projectionDetail header `statusTones` accepts "violet", and relatedList sections accept `defaultFilters` for a preselected facet chip. Hidden relatedList columns that back a facet or `headerProgress` need no column picker, a screen embedded as a dashboard panel counts as reachable for the nav check, image columns keep their header text for screen readers only, and the card meta line check no longer counts hidden columns.
+  
+  Review fixes: download urls resolve backslash paths like `/\evil.com` as foreign hosts and a failed download shows a translated message, dashboard `headerActions` honor `visibleWhen` and `disabled` gates (boot-checked), `rememberState` keeps an emptied default facet empty, and a section stacked under a narrow-only lead keeps its own visibility.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Detail page layout options for sections, related lists and steps
+  detail: Sections accept width "third" or "two-thirds" and stackWithPrevious in the cards layout. Related lists accept descriptionField, headerProgress, footnote, display "textBlocks" and photoGrid tiles built from imageUrlField, titleField, metaField and textField. Charts accept subtitleField. steps.placement draws the step card inside a tab, with a green check for done steps and a yellow circle for open ones. Stacked-bars charts accept ranges, textBlocks draw row actions, header statusTones accept violet, and relatedList defaultFilters preselect a facet. Hidden related-list columns behind a facet or headerProgress need no column picker, dashboard-embedded screens count as reachable, image column headers are screen-reader only, and hidden columns no longer count as card meta lines. Boot validation rejects inconsistent combinations.
+  -->
+- fdd4f00: `NavDefinition.badge { query, field, tone? }` draws a count pill at the right of a menu row, only while the number is above 0; a failed query or missing rights draws nothing.
+  
+  The icon set gains `film`, `store`, `play` and `circle`.
+  
+  `reparentAppSchemaNavs` entries take `label` (i18n key) and `hidden` (out of the menu, screen still reachable by URL).
+  
+  `mergeInto` on a reparent entry folds a nav into another nav's row: the row is active while one of its screens is open, and those screens show a tab bar with the whole group.
+  
+  `NavDefinition.display: "heading"` draws a pure group at any level as a non-clickable section heading with its children always visible; boot rejects it together with `screen`, `target`, `provider` or `collapsible`.
+  
+  `DashboardListPanel.countBadge { field, tone? }` shows a count pill right of the panel title, only above 0; `subtitlePlacement: "below" | "aside"` moves the subtitle under the title or keeps it at the right.
+  
+  A timeseries chart answers `lines: { key, label, points, legendValue? }[]` to draw one colored line per entry with a legend; without `lines` nothing changes.
+  
+  Chart `ranges` options with `days` also work on stacked-bars and keep the last N days of buckets.
+  
+  `DashboardScreenDefinition.headerActions` takes `exportCsv` actions that download a CSV from a query with the current dashboard filter, range and record params.
+  
+  Text-panel list items may be `{ text, icon?, tone? }` to draw an icon in the tone colour left of the text.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Nav badges, heading groups, merged nav rows and dashboard options for backoffice screens
+  detail: Optional nav badge, display heading, reparent label/hidden/mergeInto with tab bar, list countBadge and subtitlePlacement, timeseries lines with legend, days ranges on stacked-bars, dashboard headerActions CSV, icon list items in text panels and four new icons. All additive.
+  -->
+- cc6d025: The boot check of list `sortOptions` against the query's `sort` enum also sees through `.catch()`, so `z.enum([...]).optional().catch(undefined)` no longer disables the check.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: sortOptions check sees through catch on the sort schema
+  detail: The boot validator unwrapped optional, nullable and default around the sort and sortDirection schema but not catch, so a query schema like sort z.enum([...]).optional().catch(undefined) silently skipped the sortOptions check and the derived server sort fields. catch is unwrapped now; an option the enum does not accept fails boot as it does without catch.
+  -->
+- a5bfa04: The branding settings screen can upload a logo, and only logo uploads can be served as the logo.
+  
+  <!-- kumiko-changes
+  feature: branding
+  type: fix
+  title: Logo upload from the branding settings screen works; the public logo route serves only logo uploads
+  detail: POST /files now accepts a configEdit screen QN in `actionForm` (with `fieldName` naming a file field of that screen). The caller needs the screen access and write access to the config key behind the field; the file is stored with the screen QN as entityType and the config key as entityId. The branding settings screen sends this, so uploading a logo there no longer fails with 400. Setting `branding:config:logo-file` now requires a file of the same tenant that came in through the logo write route or this screen upload, and GET /branding/logo (including If-None-Match revalidation) answers 404 for any other file. Logos stored before this change stay served. Apps that set the key to a plain upload must upload through the settings screen field (`actionForm: "branding:screen:branding-settings"`, `fieldName: "logoFile"`) or the logo write route instead.
+  migration: upload the logo with actionForm "branding:screen:branding-settings" and fieldName "logoFile" before setting branding:config:logo-file
+  -->
+- d5ebfd9: The selection bar of a list shows only the bulk actions that apply to at least one selected row. For existing lists this means the button is gone when every selected row is hidden by the row action's `visible`, where the run used to skip all rows and report them as skipped; the new key `kumiko.list.bulk.none-applicable` ("No action applies to the selected rows.") appears in the bar instead. A bulk form action takes an optional `visible` condition that filters the rows handed to the form; boot checks its shape and, on an entity list, its field names. An action-form preview reloads once after a successful submit that leaves the form open.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Bulk actions that apply to no selected row are hidden
+  detail: The selection bar lists only actions matching a selected row and shows the new text kumiko.list.bulk.none-applicable when none matches; ListBulkFormAction gets an optional visible condition, and the action-form preview reloads after a successful submit so its gate follows the new state.
+  -->
+- 97b4ac9: `createFileRefFromStream(ctx, { fileName, mimeType, stream, maxSize?, attachTo?, backup? })` creates a fileRef from a `ReadableStream<Uint8Array>` without holding the file in memory; `ctx.services.files.writeUploadStream(key, source, mimeType)` is its ledger-tracked storage primitive.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: createFileRefFromStream for files too big to buffer
+  detail: createFileRefFromStream (from @cosmicdrift/kumiko-framework/files) takes the same input as createFileRefFromBytes with `stream: ReadableStream<Uint8Array>` instead of `data`. The bytes go through the provider's writeStream (also tracked by the upload ledger, via the new FileContext.writeUploadStream); size and sha256 are counted while writing. The accept, declared-type and magic-byte checks read the first 64 KiB of the stream (a ZIP-based type like docx, whose entries sit at the end of the file, is rejected with stream_unverifiable unless the whole stream fits that head; use createFileRefFromBytes for those), and maxSize is enforced while writing: a stream over the limit is rejected with file_too_large and its partial bytes are removed. Handlers that build large exports no longer need the whole file in memory.
+  -->
+- cc6d025: A dashboard chart takes `yAxisLabel` (i18n key), a caption above the y axis of a "timeseries" or "stacked-bars" chart. A timeseries chart also draws its y axis when plotHeight or yAxisLabel is set, and both charts use whole-number ticks when every value is a whole number.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: timeseries y axis, whole-number ticks and yAxisLabel on dashboard charts
+  detail: A dashboard chart with chart "timeseries" draws its y axis also when plotHeight or yAxisLabel is set (before only with valueFormat, unit, yMax or thresholds), with round tick values: three on the 64px sparkline, five from a plotHeight of 120px. When every value is a whole number, "timeseries" and "stacked-bars" use whole-number ticks only, so a maximum of 1 reads 0 and 1 instead of 0, 0.5, 1. The new optional yAxisLabel (i18n key) on a "timeseries" or "stacked-bars" chart draws a small caption above the y axis; stacked-bars hides it together with hideYAxis.
+  -->
+- 8c1f67f: List and stat-group dashboard panels take `iconKey`, a neutral icon key.
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: iconKey on list and stat-group panels
+  detail: DashboardListPanel and DashboardStatGroupPanel accept iconKey (NavIconKey), used when icon is not set.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Boot rule dashboard/stat-icon-key-invalid covers list and stat-group panels
+  detail: An iconKey that is not in NAV_ICON_KEYS fails boot on a list and a stat-group panel, as on a stat.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Panel icon from iconKey
+  detail: The web list panel and stat-group strip draw iconKey where they draw icon; a native shell draws it left of the panel heading.
+  -->
+- 4d88fe6: The defineEvent pattern comment names the required piiFields option.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: The defineEvent pattern comment shows piiFields as required
+  detail: The comment on DefineEventPattern showed `r.defineEvent(name, schema, options?)`, but the options with `piiFields` are required. The api-docs sample no longer promises signed and retried webhook deliveries it does not send.
+  -->
+- 247d155: A notification with `requiresOptIn: true` reaches a user only through an explicit enabled preference for the channel.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: requiresOptIn notifications are sent only to users who explicitly opted in
+  detail: A notification declared with requiresOptIn: true is delivered only when the user has an enabled preference row for exactly that type and channel; no preference, a wildcard preference, critical priority or an address-only route never counts as consent. Consent is the existing set-preference handler with enabled: true.
+  -->
+- bf811d2: Dependency updates (non-major) and Biome 2.6.10 in the app scaffold and presets.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Non-major dependency updates
+  detail: Patch and minor updates of the runtime and dev dependencies. New apps are scaffolded with Biome 2.6.10, and the Biome presets point at the 2.6.10 schema.
+  -->
+- aee0f85: Entity text fields with `format: "email"` or `"url"` now use the same check as config keys and the client forms, so an optional field accepts `""` and a whitespace-only value is rejected for every checked format.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: One validity check for checked text formats
+  detail: Entity fields with format email or url used Zod's own rules, which rejected an empty value on an optional field and differed from config keys. They now share fieldFormatViolation with config and the forms. A whitespace-only value is a violation for email, url, website, iban, bic and vatId instead of passing as empty, so a config key can no longer be saved as blank spaces. Surrounding whitespace around an otherwise valid value is accepted and trimmed before it is stored. Format url now accepts only http(s) URLs and allows up to 2048 characters (the other checked formats stay at 254), on the client and on write alike.
+  -->
+- f1d2e7b: Live projections on entity events get the stored event, and a recreate migration queues its rebuild in its own transaction.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Live r.projection on entity events sees the stored event, like a rebuild
+  detail: The executor projected a plaintext echo without sensitive fields on create, update, restore, delete and forget, while a rebuild replays the stored event with PII ciphertext and sensitive fields. Projections now get the stored event on both paths; only hooks and the response keep the plaintext echo. A recreate migration with a rebuild marker now writes kumiko_pending_rebuilds in the same transaction as its _kumiko_migrations row (also for the dev CLI without features), a rebuild marker that exists but cannot be read now throws, the projection rebuild lifts the statement_timeout for its transaction, and seed migrations hold their advisory lock on a sibling pool without timeouts.
+  migration: A custom r.projection that reads a personal, encrypted or sensitive field from an entity event payload now receives ciphertext for pii and encrypted fields and the sensitive field itself, exactly as a rebuild always did. Decrypt in the apply or stop copying the field into the projection table. A hand-edited or broken NNNN_*.rebuild.json now fails the migration run instead of being ignored.
+  -->
+- 042de7c: Event consumers with skipApplyErrors hold events newer than the deployed code, and the rebuild reports its fenced re-replay.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Events newer than this release are held, not skipped
+  detail: A consumer with errorPolicy.skipApplyErrors used to skip an event of a newer schema version (EventVersionAheadError) and lose it until a rebuild. It now waits on that event without burning an attempt, like every other consumer, and logs and counts it on each retry.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Metric for the fenced re-replay of a rebuild
+  detail: kumiko_projection_rebuild_rereplays_total (label projection) counts rebuilds that found an event committed late below the cursor and replayed the whole log under the fence. A steady increase points at long-running writers on the source events.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A long seed keeps its lock past the idle-in-transaction limit
+  detail: The pool that holds the seed lock and the rebuild lock lifted only statement_timeout. A seed or rebuild step running longer than idleInTransactionSessionTimeoutMs lost its lock session, so a second replica could start the same seed. That pool now lifts idle_in_transaction_session_timeout as well.
+  -->
+- 2ca6d03: Rebuild reports column drift for projections on tables without an entity, an update event no longer keeps the old value of a secret field in `previous`, and `ctx.db.advisoryXactLockByKey` locks a verbatim key across tenants.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Update and restore events leave secret fields out of previous
+  detail: An update that changes or removes a field with find "secret" (internal property sensitive) no longer stores the old value, even encrypted, in the previous section of the update event. The new value in changes is unchanged. A restore likewise no longer stores secret fields in previous. Events written before this change keep their previous section; ordinary fields stay in previous as before.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Rebuild column-drift check for projections without an entity
+  detail: rebuildProjection runs the live-versus-replay column comparison for every projection whose table has an id column, not only entity tables. RebuildResult.columnDriftNote names the likely cause, including event-id versus commit order when several streams feed the table, or says the check was skipped for a table without an id column.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: TenantDb.advisoryXactLockByKey
+  detail: ctx.db.advisoryXactLockByKey(namespace, key) takes a transaction-scoped advisory lock on the key as given, without the handle's tenant prefix and without an unsafeRaw grant, for locks that must be shared across tenants.
+  -->
+- 146cfa7: The Excel export of a projectionList shows what the list shows: translated headers and option values, and timestamps and dates as Excel dates.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Excel export of a projectionList matches the web list
+  detail: The audit log keeps only its CSV export when an app sets the xlsx list default. Column labels and enumOption values are resolved like the list does (keys as the feature declares them, without the "<feature>:" prefix), enumOption renderers become option cells, timestamp and date renderers become date cells, and a timestamp renderer's timeZone applies. An untranslated option keeps its raw value.
+  -->
+- 8c1f67f: A `select` or `reference` field takes `emptyLabel`, the text for "nothing chosen".
+  
+  <!-- kumiko-changes
+  feature: types
+  type: improvement
+  title: emptyLabel on select and reference fields
+  detail: EditFieldSpec accepts emptyLabel (i18n key or literal) for a select or reference field of a form.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Boot rule form/empty-label-field-type
+  detail: emptyLabel on a field that is neither select nor reference fails boot; the key counts as a required surface key.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Own wording for the empty choice
+  detail: The web and native select inputs show emptyLabel as the value while nothing is chosen and, on an optional single select, as the row that clears the choice.
+  -->
+- 8c1f67f: File downloads answer byte-range requests and serve audio and video with their declared type, so native players can stream them.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Byte ranges and media types for file downloads
+  detail: GET /api/files/:id and shared file links send Accept-Ranges, answer a single Range with 206 or 416, and keep a declared audio/* or video/* type instead of application/octet-stream. Markup bytes still go out as octet-stream. Storage providers can set `readsByteRanges: true` and honor the optional `range` of `readStream` (built-in local, in-memory and S3 do); other providers get the full stream sliced by the route.
+  -->
+- d48ec23: The boot rule file-storage/provider-env-missing accepts a provider chosen through appOverrides, not only the FILE_STORAGE_PROVIDER environment variable.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Boot accepts a file provider set through appOverrides
+  detail: An app that selects its file provider with appOverrides for file-foundation:config:provider no longer aborts boot with file-storage/provider-env-missing. A non-empty override counts like the env variable; with neither, the rule still rejects.
+  -->
+- d48ec23: createFileRefFromBytes and createFileRefFromStream take an optional keyCategory, and tenantKeyCategoryPrefix gives the prefix an app filters to find its own throwaway files.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: keyCategory marks an app's own files in the storage key
+  detail: With keyCategory (kebab-case, no slash) the key becomes <tenant>/~cat/<category>/... or nobackup/<tenant>/~cat/<category>/... with backup false. tenantKeyCategoryPrefix(tenantId, keyCategory, { backup: false }) returns that prefix. Without a category the key is unchanged; sweeps and tenant destroy treat categorized keys like any other.
+  -->
+- 146cfa7: `fillAction` also works on a date field (the query result must be a `yyyy-mm-dd` string), takes an optional `visible` condition (while it is false for the form values, the field renders without the button) and optional `facts` shown under the field after a fill. A failed query shows its own message when it has one. A field with a fill button or a description under its control aligns its form row to the top, so the neighbouring field no longer sits lower than its label row.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: fillAction on date fields and an optional visible condition
+  detail: A fillAction button can now sit beside a date field, filling it from a yyyy-mm-dd query result. fillAction.visible takes the same condition as a field's visible and hides the button while it is false; its field names must belong to the same form (boot rule form/fill-action-unknown-field). A query failure with its own translatable message (i18n key or unprocessable reason) shows that message instead of the generic "Could not fetch a suggestion". fillAction.facts lists result fields (same shape as actionForm successFacts, label an i18n key, dates formatted) as label/value rows under the field after a fill, until the value is changed by hand. In the flow layout a row now aligns to the top as soon as one of its fields has a fill button or a description under the control; before, the shorter neighbour was pushed to the bottom of the row.
+  -->
+- a5bfa04: `kumiko-upgrade --apply` keeps CHANGELOG.md in step when nothing new is pending, and the affects scan no longer resolves a step as not applicable on git's silence alone.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: kumiko-upgrade writes the CHANGELOG section for a canary-to-release bump and keeps its manual statuses current
+  detail: With no pending entries, `--apply` now writes the CHANGELOG.md section for a real version bump (a canary marker moving to its release) and marks steps it resolved as not applicable in CHANGELOG.md too. A bootstrap run and an explicit `--from` still write no section.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: The affects scan double-checks what git does not find
+  detail: `git grep` stays silent for folders an outer repo ignores, nested git repos and unreadable files, so a needle it does not report is searched again with a file walk; an unreadable file now leaves the step open. `git grep` runs with `--no-color`, so `color.ui=always` no longer splits a needle. A changeset `affects:` entry such as `managed workflows` is rejected at parse time: name the `kumiko-managed` marker that managed files carry.
+  -->
+- 05eb61c: handbook-knowledge gets a guides screen for people: search over the task pages, areas, guides that fit the last page, and a reading view per guide with "Start with AI". `HandbookHelpAction` is a header button that opens the guides for the page on screen in a side panel. helpdesk lists a signed-in user's own requests with status and the latest answer (`helpdesk:screen:my-requests`), and a report takes the page it came from. The renderer exports `useActiveScreenId`, `useLastWorkScreenId` and `useWorkspaceIdForScreen`. `renderSafeMarkdown` takes optional `gfm` and `rewriteHref`.
+  
+  <!-- kumiko-changes
+  feature: handbook-knowledge
+  type: improvement
+  title: Guides screen with search, areas and a reading view, plus a "help for this page" panel
+  detail: The screen is mounted with handbookKnowledgeClient() and navved by the app; exampleSearches, reportScreen and readerAccess (who may read the guides; defaults to access, which gates the AI tools) are new options. Screen pages in the handbook set the order of their guides with `prozesse` in the frontmatter (the catalog carries it as `processes`, guide ids like `prozess-mahnung`). Search ranks by the number of matching words; guides without a nav screen are placed by their feature. HandbookHelpAction goes into the shell's topbarActions. The AI tools list-pages and read-page are unchanged. renderSafeMarkdown accepts gfm and rewriteHref.
+  -->
+  
+  <!-- kumiko-changes
+  feature: helpdesk
+  type: improvement
+  title: "My requests" for signed-in users and the page a report came from
+  detail: The query helpdesk:query:my-requests reads only the caller's own requests and returns the latest answer text without author or delivery data. The report form prefills `page` from the link (`?page=`) and shows it read-only. No new column, no migration.
+  -->
+- 11f2112: Locked buttons in the shell header look and sit like any other button again: their reason shows once as a muted line under the header (same sentence once, different reasons one under the other) instead of stacking under each button. An empty list no longer shows an "0 entries" count under its empty state. The upload size hint reads "10 MB" instead of "10MB". The helpdesk form is titled "Contact support" instead of "Report a problem", since it also carries wishes and add-on requests. The threshold label of a dashboard line chart sits on the left, away from the newest values.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Locked header buttons keep the header line, reasons show once under it; empty lists drop the 0-count line
+  detail: A locked header action rendered its reason under the button and pushed the shell header out of line. The button now renders like any locked button (tooltip and screen-reader text unchanged) and the reasons stand once, deduplicated, in a text-xs muted line under the header; form action rows and the overflow menu are unchanged. A list that shows its empty state no longer renders the "0 entries" footer below it. The dropzone size hint spaces number and unit ("10 MB"). The threshold label of a timeseries panel is left-aligned so it does not cover the newest values.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: ActionFormPreview submitStyleField lets the preview query set the submit button look
+  detail: A flat result field holding "primary" or "danger" wins over the screen's `submitStyle`. A failed or incomplete preview, a missing field or any other value falls back to `submitStyle`. Why: only the preview query knows whether the action is risky.
+  -->
+- a0561bf: The boot no longer logs `source=plaintext-env (ciphertext present and ignored)` for a key it has just unwrapped from the Key Manager itself.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: The KEK source line no longer reports the boot's own decrypt as a plaintext leftover
+  detail: runProdApp and runWorkerApp resolve the KMS slots twice. The second pass found the value the first pass had unwrapped and logged "source=plaintext-env (ciphertext present and ignored)" right after "source=key-manager", on every start. resolvePlatformKeks now remembers which slots it decrypted into the env it returned and stays silent for those. A plaintext that really sits in the pod env beside a ciphertext is still reported.
+  -->
+- e311684: The letterhead preview draws every line as its own block and sets the footer left-aligned in small muted text, and a configEdit field counts as left as soon as its input loses focus.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Letterhead preview lines no longer run together, format errors show on tabbing to the info icon
+  detail: The configEdit preview put each row into its own block container (hosts render Text inline) and the footer rows sit side by side, left-aligned, small and muted. A field is now left when its input, textarea or select loses focus, also to the info or reset icon in the same cell, so the format error shows on the first Tab.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: WorkspaceDefinition.note can be hidden per role
+  detail: note takes an optional hiddenForRoles; a user holding any of them never sees the hint, even with a role from roles, so the office itself is not told that the office maintains the data.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: NavDefinition.collapsedByDefault starts a collapsible group closed
+  detail: With collapsible, collapsedByDefault starts the group closed unless the active screen is inside it; once the user opened or closed it the sidebar keeps that state for the session. Without collapsible the boot rule nav/collapsed-by-default-without-collapsible rejects it.
+  -->
+- fdd4f00: A list column can draw an icon left of its value with `iconField` (a row field holding a `NavIconKey`) and `iconToneField` (a row field holding a `ListBadgeTone`); it combines with `hint` and works in list tables, phone cards and dashboard lists.
+  
+  A `display: "badge"` column can show a muted second line under the pill with `badgeDetailField`; boot rejects the option without `display: "badge"`, and `iconToneField` without `iconField`.
+  
+  `ListBadgeTone` gains `info` (blue) and `violet`, backed by the status theme tokens `--color-status-active` and the new `--color-status-violet`, light and dark.
+  
+  A column with `format: "image"` draws an http(s) URL value as a thumbnail; other schemes are not rendered as an image.
+  
+  A select facet takes `display: "chips"` (an "All" chip plus one chip per option) or `"segment"` (a segment toggle at the right of the toolbar). Options take a `tone`; `optionTonesField` names a field of the enclosing detail record holding `{ [optionValue]: ListBadgeTone }` that wins over the static tone, so a relatedList can colour a chip by data. Boot rejects `optionTonesField` on a projectionList.
+  
+  A projectionList takes `footnote` (an i18n key, `{total}` is the hit count) shown under the table; `DataTable` takes the translated text as `footnote`.
+  
+  A toolbar action `{ kind: "download", query }` and a bulk action `{ kind: "download", query }` run a query returning `{ fileName, url }` and start the browser download (hidden on native). The bulk query receives the selected `ids`; boot requires its schema to bound `ids` to `MAX_BULK_SELECTION`.
+  
+  `ListColumnHint.detailPlacement: "inline"` puts the muted detail on the sentence line behind the value; the phone card keeps it below.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: List columns with icon, badge detail line, info and violet tones, image URLs
+  detail: ListColumnSpec gains iconField and iconToneField (icon left of the value, also next to a hint) and badgeDetailField (muted line under a badge). ListBadgeTone gains info and violet. An image column draws an http(s) URL value as a thumbnail. Boot rejects badgeDetailField without display badge and iconToneField without iconField. Select facets gain display chips or segment, option tones (static or from the detail record via optionTonesField), projectionList gains footnote, toolbar and bulk actions gain kind download, hints gain detailPlacement inline.
+  -->
+- 4f87b2c: An entityList screen takes `createCap`, the name of a cap. Once its usage has reached the limit, the create button (page header, toolbar, native header "+", Android floating button, empty state) is disabled instead of opening a form that only fails on save (new key `kumiko.list.createCapReached`, "Limit reached"). Web shows the reason as a tooltip and as the button's described-by text; natively the button is greyed out and carries the reason in its accessibility label (also the single floating button of the start page), and only the empty-state button and the start page menu entry also print it as text. The usage reloads after a write of the list and on live events of its entities (a burst is one request, shared with every other view of the usage); the native start page disables the create menu entry of a full list and follows live events of the capped lists. Recipe: `samples/recipes/list-create-cap`. Fits only caps without tolerance (and not `showLimit: false`, which never locks): with `burstable`, `storage` or `egress` the server still accepts writes over the limit, and without `usageVisibleTo` only admin roles read the usage.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: createCap on entityList disables Create at the cap limit
+  detail: Set createCap to a cap name; while cap-overview reports used >= limit for it, the list's create button is disabled on web and native. Without cap-overview or while usage is unknown the button stays enabled and the server still rejects.
+  -->
+- cc6d025: A projectionList, relatedList or entityList `rowActions` entry can be `kind: "download"`: one click calls its `query` with `{ ids: [row.id] }` (or the row's `payload` pick) and downloads the file the query returns, like a one-row bulk download.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: download row action for lists
+  detail: A row action with kind "download" (id, label, query, optional icon, display, visible, disabled, payload) on a projectionList, relatedList or entityList downloads the row's file with one click. The query gets { ids: [row.id] } by default, the same payload a bulk download sends for one selected row, or the row fields picked by payload. The answer { fileName, url } is handled like a bulk or toolbar download; a failure or an unusable url shows an error toast. The query must be registered, checked at boot. A host without a browser download (native) does not show the action. An object-typed use of the same kind stays what it was, a projectionDetail header action.
+  -->
+- 4a08a65: Boot and repo-scan tests no longer depend on machine load.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Boot and repo-scan tests run without depending on machine load
+  detail: The scaffold boot tests scaffold once per file and keep one real bin/main.ts start for the boot and production-KMS contract; the env-contract cases run in-process. The env-composition dry-run tests keep two real starts and check the rest in-process, capturing every console and stdio stream for the no-value-leak check. The unscoped stream primitives guard test pre-filters files with git grep. No change to shipped code.
+  -->
+- 320a5ad: Voice recordings (`.m4a`) play on iPhones, and recordings made on Android are accepted.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: m4a recordings play on iPhones and upload from Android
+  detail: Bun names an uploaded .m4a audio/x-m4a whatever the client declared, and the download route answered with application/octet-stream, which AVPlayer refuses; audio/x-m4a and audio/m4a now count as audio/mp4, for files already stored too. An .m4a with the generic mp4 brands (Android's recorder) was rejected as unrecognized; it is now accepted when all its tracks are sound tracks.
+  -->
+- 50a51a7: Native radio cards, descriptions on detail pages, a native export section and the app font everywhere.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native choice cards, page descriptions, export section and fonts
+  detail: A select field with display radio and radioVariant card draws grouped rows on the native app, with a tone dot, a description line and a check on the chosen row. The new optionDescriptions on select fields (translation keys, like optionTones) feed the description on web and native. radioVariant now reaches the client schema. Native record pages show the screen description above and each section description as a footnote. The privacy export section is platform neutral; the native app mounts NativeExportSection from bundled-features/user-data-rights/native with its own URL opener. Headers, tab bar, sidebar and inputs on native use the app font.
+  -->
+- d3282e1: Native session storage, audio recording and push registration; push devices per session in `channel-push`.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native session storage, audio recording and push
+  detail: `NativeSystemControls` gains the optional entries `secureStorage`, `startAudioRecording` and `push`. With `secureStorage` the native root keeps the session token on the device, checks it against the new `GET /api/auth/session` on start and deletes it on sign-out or a 401. A file field that accepts audio offers "Record" next to "Choose file" and records in a sheet. With `push` the app asks for permission after sign-in, registers the device token through `channel-push:write:register-device` and opens the screen named in a tapped notification.
+  -->
+  
+  <!-- kumiko-changes
+  feature: files
+  type: fix
+  title: Upload file name from a plain form field
+  detail: `POST /api/files` reads an optional text field `fileName` and stores it instead of the multipart filename, which React Native percent-encodes ("Sprachnotiz%2007.12.m4a"). The native file server sends it with every upload; without the field the multipart name is used as before.
+  -->
+  
+  <!-- kumiko-changes
+  feature: channel-push
+  type: improvement
+  title: Push devices per session
+  detail: `channel-push` stores one push device per session (`register-device`) and removes it when the session is revoked. Without `resolveToken` the push channel sends to every device of the user; with `resolveToken` it behaves as before.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native forms follow the iOS system apps
+  detail: On a pushed iOS form page the submit action moves into the navigation bar as a check mark, delete and other side actions become rows at the end of the form, and the footer with cancel disappears. Back or a swipe with unsaved changes asks through the system action sheet before discarding. A changed text field keeps its row shape, the bar shows the record's title instead of the "New …" menu label when an id is present, the bar has no hairline, and the sign-in page groups e-mail and password in one card.
+  -->
+- 109b4fd: Native lists and forms follow the iOS system apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native lists follow the iOS system apps
+  detail: Lists show their large title again; a header background on a large-title screen hid it on iOS 26. A row shows its title and one subtitle line with localized arrays, enum labels and short timestamps, the time sits in the title line. Context menus put destructive actions last in their own group. An empty list or a search without results shows a centered empty state with a symbol. A primary list action that is not called "create" goes into the bar as plus. The page behind a tapped row shows "Edit" in the navigation bar instead of as a row.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native forms follow the iOS system apps
+  detail: A sheet with unsaved input asks before it closes and cannot be swiped away; action forms and create pages report unsaved input, so leaving a create page with input asks as well. Config forms group their fields in one card and show an inherited value as the placeholder instead of a note under every field. A multi-select is one group of switch rows. Edit forms whose side actions confirm or carry an icon get rows at the end instead of the footer bar. A field error shows one message without a frame, and the form scrolls to the first error only when it is hidden. Leaving a field runs its blur check, an input icon is drawn in the row, and the web section navigation is left out on purpose.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native text for list columns with a React cell
+  detail: A column renderer can carry `native` next to `react`: a format spec the native list uses for its text, since React cells do not run there. `i18nText` takes an optional `field`, the row field that holds the key. With `fallbackField` the native list shows that row field when the key has no translation. Members (roles, status) and the template list (title, kind, origin, status) declare it; the template overview returns `titleKey` and `titleFallback`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Extension sections in native forms
+  detail: `KumikoNativeRoot` and `KumikoNativeApp` take `extensionSections`, the same name-to-component map the web app gets from its client features, so a framework section such as custom fields runs natively. A section without a native component can declare `component.native: { hint: "<i18n key>" }`; the native form then shows its title with that text as a footnote instead of the "not native yet" gap.
+  -->
+  
+  <!-- kumiko-changes
+  feature: custom-fields
+  type: improvement
+  title: No empty custom fields section
+  detail: The custom fields form section reports itself empty when the entity has no field definitions, so the form leaves out the whole section with its title. Before, it showed "No custom fields defined for <entity>" with the raw entity name; the key `custom-fields.form.empty` is gone.
+  -->
+- aea65c3: Native start page with the home dashboard, iPad sidebar following the system apps, plus menu with every create action.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native start page and iPad sidebar
+  detail: The native shell opens on the nav marked `home`: a status card from the first stat group, the tiles, list panels and further stat groups. On the iPad the menu becomes the system sidebar (search row and plus menu in the list, rows on the glass surface, the open page marked as a pill), the detail column shows lists as an inset card. The plus menu holds every create screen and header-promoted create action the user may run, grouped by menu section.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Counted narrow labels on dashboard tiles
+  detail: A stat's `narrowLabel` may be a plural entry with `{count}`; the native status card and the narrow web strip render it with the value ("1 incident open", "2 incidents open").
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Plural forms without Intl.PluralRules
+  detail: Where Intl lacks PluralRules (Hermes on iOS), a count of exactly 1 picks the `one` form instead of always `other`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: admin-shell
+  type: improvement
+  title: Tenant KPI group reusable in app dashboards
+  detail: `tenantKpiGroup(metrics, { id, label })` and `OVERVIEW_TIME_RANGE` are exported from `@cosmicdrift/kumiko-bundled-features/admin-shell`, so an app can show the operations figures inside its own overview and switch the bundled overview off.
+  -->
+- 546aeb0: Settings screens and lists, round two: more icons, a clearer save lock, per-field reset icon, a live letterhead preview, a secondary create button and a workspace note.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: configEdit tells why Save is locked, checks formats after leaving a field, shows a live preview
+  detail: A locked Save shows "1 field to check" or "N fields to check", counting every invalid changed field including ones not left yet. Format and bounds errors appear once the field is left and then follow the typing. The per-field reset link became a small undo icon button with aria-label and title. ConfigMask.preview (ConfigEditScreenDefinition.preview) draws a card beside the form from the live, unsaved values (below it on narrow screens); lines without values drop out. RenderEdit takes sidebarContent for this. The company details screen uses it as a letterhead preview. German reset text is now "Auf Vorgabe zurücksetzen".
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Icons inbox, wrench and target, createVariant on entityList, WorkspaceDefinition.note
+  detail: NavIconKey gains inbox, wrench and target (receipt already existed). entityList takes createVariant "primary" | "secondary" for the header create button, so another header action can be the main button. WorkspaceDefinition.note { label, roles } shows a muted hint below the nav for users with one of the roles.
+  -->
+- ecc3ad4: The PII backfill owner re-key now moves jsonb personal fields from the tenant key to the owner's user key instead of failing on their ciphertext.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: PII owner re-key handles jsonb fields
+  detail: The boot backfill's tenant-to-user re-key (rekeyTenantKeyedOwnerFields) no longer fails with "holds a jsonb ciphertext" on jsonb personal fields; it decrypts and re-encrypts them in the jsonb format under the owner's key.
+  -->
+- a2b7e08: Many small queries can travel as one request: `POST /api/query-batch` and `useQuery(..., { batch: true })`.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Query batch route for menu counters and other small live queries
+  detail: POST /api/query-batch takes up to 50 queries and answers one slot per query, a slot is the data or, on failure, the error plus the httpStatus /api/query would have answered; every query is authorised on its own and an error stays in its slot. useQuery takes batch true to bundle queries of the same moment into one request. The generated API docs list the route, stack.http.queryBatch is the test helper.
+  -->
+- 172d927: IP-keyed rate limits now count an IPv6 client by its /64 prefix, and an IPv4-mapped IPv6 address like the plain IPv4. The resolved client IP in requests, audit and handler deps stays the full address.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: IPv6 clients are counted per network, not per address
+  detail: A client holding a whole IPv6 /64 could no longer dodge IP-based limits by switching addresses; all addresses in one /64 now share a counter. Addresses written as IPv4 inside IPv6 (::ffff:1.2.3.4) count like the plain IPv4. The client IP stored in audit and passed to handlers is unchanged.
+  -->
+- 1e986f7: Review fixes: termination pages share the configured address form and switch heading with the chosen declaration type, cancelling a tenant's subscription takes the termination lock, the toast viewport only clears a sticky footer or pagination when one is on the page, unreadable native money and date text no longer keeps the previous value, and `CONFIG_EDIT_ENTITY` is exported.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Termination pages follow the configured address form
+  detail: `createContractTerminationRoutes()` without an `addressForm` option now uses `consumerProtection.addressForm` of billing-foundation, so the public pages and the receipt mail address the customer the same way. The route option still overrides it.
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: Termination form heading matches the chosen declaration type
+  detail: The public termination form renders the termination and the withdrawal heading and lead and shows the one that matches the checked declaration type, without JavaScript. Before, a visitor who came through the withdrawal link and switched to termination still read "withdraw your contract".
+  -->
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: fix
+  title: cancelSubscriptionForTenant waits for the termination lock
+  detail: `cancelSubscriptionForTenant` reads the subscription and cancels it at the provider under the same per-tenant advisory lock as the contract termination flow, so the two no longer both cancel the same subscription.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Toast viewport clears the sticky footer only when there is one
+  detail: The desktop toast viewport offsets by the new CSS variable `--shell-footer-height` (0px by default, the footer row height while a pinned form footer or pinned list pagination is on the page) instead of a fixed `bottom-16`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Unreadable native money and date text clears the value
+  detail: The native money input and the typed date input report an empty value while the text cannot be read, instead of keeping the last valid value, so a save does not send an amount or date the field no longer shows.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: CONFIG_EDIT_ENTITY is exported
+  detail: `CONFIG_EDIT_ENTITY` is exported from `@cosmicdrift/kumiko-framework/engine` and, for browser code, from `@cosmicdrift/kumiko-framework/ui-types`, so translation keys of config-edit fields can be built without a copied constant.
+  -->
+- f6850e3: Optional schema hints that a renderer without a web layout needs: an icon per select option, the title and time column of a list card, the intent of an action, a home nav entry and an icon key on a dashboard stat.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Optional hints optionIcons, cardTitle, cardTime, intent, home and iconKey
+  detail: optionIcons sits next to optionTones on a select field and reaches the client schema. cardTitle and cardTime mark the title and time column of a list card; cardTitle also sets the title of the web card. intent (create, complete, destructive, neutral) names what an action does, with resolveActionIntent deriving a default from style and id. home marks the nav entry a client opens first, resolved by resolveHomeScreenQn. iconKey gives a dashboard stat an icon that survives the schema. ui-tone maps the three tone vocabularies to one set. Boot rules reject unknown icons, duplicate card roles, an unknown intent and a home entry without a screen. All hints are optional, existing apps are unchanged.
+  -->
+- c0cd59e: A sequential job waiting for its lock is now delayed in place instead of re-enqueued as a new job every 200 ms, so a long-held lock no longer fills Redis with completed handoff jobs.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: sequential jobs wait for their lock without piling up completed jobs
+  detail: A job with concurrency "sequential" that finds its lock taken is moved to delayed on the same BullMQ job and retried after 200 ms, instead of creating a new job per try. A lock held for hours no longer leaves tens of thousands of completed handoff jobs in Redis, and no attempt is spent while waiting.
+  -->
+- 515cadd: A top-level nav group can opt in to `collapsible: true` and is then drawn as a row with icon and chevron that opens and closes, instead of a static heading. A config key mask takes `multiline: true` (type "text" only) for a multi-line input. A config key and a text field take `format` (`email`, `url`, `website`, `iban`, `bic`, `vatId`; the field formats `website`, `bic` and `vatId` are new): the value is checked on write and, in generated settings forms, while typing, with a message at the field. The company details settings have three sections, multi-line address and management, and checked email, website, VAT ID, IBAN and BIC. The documents feature takes `listToolbarActions` to put header buttons (for example a primary "Upload document") on the document list. Switching workspace now lands on the first screen of the first nav group (children in nav-tree order) instead of skipping groups; `qualifyNavId` leaves an already qualified nav id unchanged and `firstNavScreenId` is exported from the web entry. A workspace with `placement: "sidebar-footer"` (for example settings) leaves the workspace dropdown and shows as an icon entry at the bottom of the sidebar; inside it the sidebar shows its title and a "Back to work" link to the default workspace. A configEdit form keeps Save disabled while a field shows a validation error, confirms a save with a "Saved" notice, and offers "Reset to default" only where the field holds a value of its own. `WorkspaceShell` takes `navIcons="top-level"`: with `navStyle="plain"` the nav icons then show on top-level entries and groups (children stay without). The bank section of the company details is ordered bank name, IBAN, BIC.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Collapsible nav groups, multi-line and checked config keys, document list toolbar actions
+  detail: NavDefinition accepts collapsible (true) on a top-level group; ConfigMask accepts multiline (true); ConfigKeyDefinition and TextFieldDef accept format (website, bic and vatId are new TextFieldDef formats), validated by set.write and by the generated settings form with a per-format message. Tenant company details gain three sections and format checks. WorkspaceDefinition accepts placement: "sidebar-footer". documents accepts listToolbarActions for the list screen header.
+  -->
+- 2df32db: Signature extra routes now receive `rawUrl` (the request URL with the query as sent) in `verify()`, since providers sign the query exactly as it arrives. Additive.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Signature routes get the raw request URL in verify()
+  detail: verify() now receives rawUrl, so a route can check a provider signature over the query string exactly as it was sent.
+  -->
+- 247d155: Self-signup can offer an unticked, voluntary "tips and offers by email" checkbox; a tick is recorded as a provable event and opts the new user in after the address is confirmed.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Optional marketing consent checkbox at self-signup
+  detail: The new signupConsent option adds an unticked checkbox on the web and native sign-up. After the address is confirmed, a tick stores a signup-marketing-consent-given event in the new tenant's stream with the source and the label key, notification types and UI locale as they were when the user signed up, and opts the user in for those types; the activation mail names the consent.
+  migration: runProdApp and runDevApp take it as auth.signupConsent. Only apps that turn on signupConsent: every type in signupConsent.notificationTypes must be a registered notification with requiresOptIn: true and unsubscribe: true, otherwise boot stops (rule auth-email-password/signup-consent-notification-types).
+  -->
+- 42c7194: A query handler can declare `tenantlessAnonymous: true`, like a write handler. An anonymous single `POST /api/query` on a host that resolves no tenant then runs under SYSTEM_TENANT_ID instead of failing with 400 `tenant_required`. `auth-email-password:query:login-options` and `auth-mfa:query:challenge-info` declare it, so a sign-in page on the apex can show the passkey button and the second-factor prompt.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: anonymous queries can run without a tenant
+  detail: defineQueryHandler accepts `tenantlessAnonymous: true`. An anonymous single POST /api/query without a resolvable tenant runs under SYSTEM_TENANT_ID for such a handler; /api/query-batch and a client-named X-Tenant get no exemption. Boot requires an anonymous-only access rule and an ip-scoped rateLimit, as for writes. Other anonymous queries keep answering 400 `tenant_required` on such a host. login-options and challenge-info are marked, so the sign-in page works on a host without a tenant.
+  -->
+- 055e7a4: Timeline screens take `panels` (stat groups above the lanes, queried with the shown window), `actions` (header buttons: navigate, writeHandler, clientAction) and `actionsRecordQuery` (the row the actions read their payload from).
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Stat panels and header actions on timeline screens
+  detail: A timeline screen can show stat groups above its lanes and buttons in its header; panel queries and the optional actionsRecordQuery get the shown window and filter, and actions wait for that row while it loads.
+  -->
+- 493e7ca: New `timeline` screen type: lanes on a time axis, one query per lane, with bars, gaps, flags and month, quarter and year views.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: New timeline screen type with lanes, gaps and month/quarter/year views
+  detail: A timeline screen draws one lane per query on a month, quarter or year axis with Back, Today and Next; overlapping entries stack, entries without an end are flags, a gap is dashed, lane chips switch lanes off and an optional select filter joins every lane query.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: New timeline screen type with lanes, gaps and month/quarter/year views
+  detail: Boot validates a timeline screen: lanes must not be empty, lane ids must be unique, every lane query must be registered and a filter needs a payload key other than from or to, and options.
+  -->
+- eceeb1b: Timeseries charts show time labels on the x axis and accept a range switch with day windows.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Timeseries charts get an x axis with time labels and an optional range switch
+  detail: Line charts in dashboards and record sections now label the x axis on local midnights (days) or full hours (window up to two days), at most 8 labels wide and 4 narrow, each at its real time position; TimeseriesChart xAxis also takes explicit label times via `at`. The range switch is as wide as its content, and a threshold label sits right-aligned above its line on a solid chip. A chart "timeseries" accepts ranges, whose options set days (window length ending at the last point; omitted shows everything) instead of months. Boot rejects an option with both months and days, months on a timeseries, days on a stacked-area and a days value that is not a positive integer. brush and initialWindow stay stacked-area only.
+  -->
+- c1d3342: kumiko-upgrade no longer marks the Migration-DML Guard entry as not applicable for apps the guard fails.
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: kumiko-upgrade decides the Migration-DML Guard entry with the guard's own rule
+  detail: The upgrade scan resolved the Migration-DML Guard entry as not applicable when no file contained the text INSERT INTO read_ or a similar phrase, which misses quoted and multi-line statements in old migrations; the push hook then failed. The entry now stays open whenever the guard finds DML on a read_* or kumiko_* table in a migration, and the upgrade output names the baseline command.
+  migration: If kumiko-upgrade already marked the Migration-DML Guard entry as not applicable and the guard fails, freeze the old migrations once with bunx kumiko-guards guards --write-baseline --guard="Migration-DML Guard" and commit .kumiko-migration-dml-baseline.json.
+  -->
+- a5bfa04: An aborted request no longer crashes the process, `rewrapSubjectKeys` skips subjects a concurrent run is rewrapping, boot seeds can run once per key, and a worker writes a heartbeat file.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A request abort during parallel reads no longer raises an unhandled rejection
+  detail: The tenant-db statement runner returned a synchronous throw for an already aborted request signal, so sibling reads inside `Promise.all` were left without a handler and the process crashed. It now returns a rejected promise. The fatal handler is unchanged and still treats an AbortError like any other.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Write-result masking keeps binary values intact
+  detail: `ArrayBuffer` and typed-array values in a write result are passed through instead of being walked as objects and emptied.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A failing auth-claims or principal lookup no longer poisons the handler transaction
+  detail: Claims resolution, the active-membership lookup and the member profile read run in a savepoint on a handler transaction, so a failed statement does not leave the transaction in 25P02. A failing claims factory is logged without values and the request continues without those claims.
+  -->
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: KEK rewrap reports concurrent runs and failures without leaking secrets
+  detail: `rewrapSubjectKeys` counts a row that a parallel run already moved as `skippedConcurrent` instead of erased, refuses a target version below the source version or the same KEK on both sides, checks a target-version row against the target KEK even in a dry run, names the side (source or target) in KEK configuration errors, and reports a failed UPDATE by its SQLSTATE only, never key material or database message text.
+  -->
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: Boot seeds can be keyed and run until they report done
+  detail: A seed entry in `runProdApp` and `runDevApp` can be `{ key, run }` where `run` resolves "done" or "retry". The marker `boot-seed:<key>` is stored in `kumiko_es_operations` (operation type `boot-seed`), so the app needs no migration. A throw or "retry" leaves no marker and the seed runs again on the next boot; parallel replicas run it once. Duplicate or empty keys fail the boot. Plain seed functions still run on every boot.
+  -->
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: improvement
+  title: The worker writes a heartbeat file for an exec readiness probe
+  detail: With `KUMIKO_WORKER_HEARTBEAT_FILE` set, the worker writes that file after a successful boot immediately and every 10 seconds, and deletes it on shutdown. A write failure logs one warning and never crashes the worker. A probe such as `find <file> -mmin -1` works only on a writable path. Without the variable no file is written.
+  -->
+  
+  `runInOwnSavepoint` is exported from `@cosmicdrift/kumiko-framework/db`.
+- a5bfa04: Search lists refetch after the index holds the write, and `kek rewrap` prints how many subjects a concurrent run took over.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Search lists no longer refetch before the search index holds the write
+  detail: The search consumer sends a `search.indexed` frame per tenant and entity type once the index accepted the write, because the entity's own event frame often arrives earlier. Held events send nothing, and a failing publish is logged without holding the cursor. `SearchEventConsumerOptions.onIndexed` exposes the hook.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Queries with a search term refetch on the index-commit signal
+  detail: `useQuery({ live: true })` refetches on `search.indexed` only when the payload has a non-empty `search`; other queries ignore it. `useLiveRefetch` refetches on it by default and takes `refetchOnSearchIndexed: false` to opt out. The event type is exported as `SEARCH_INDEXED_EVENT_TYPE`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: cli
+  type: fix
+  title: kek rewrap reports subjects skipped because a concurrent run moved them
+  detail: The summary of `kumiko kek rewrap` has a `skipped concurrent` line next to `skipped erased`.
+  -->
+- d48ec23: createZipStream writes entries with `open` as streams (data descriptor, no buffering), so large files no longer have to fit into memory.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: createZipStream can stream large entries
+  detail: A ZipEntry can carry open() returning a ReadableStream instead of data. Such entries are written with general-purpose bit 3 and a data descriptor while they are read, one after another and without buffering. Entries with data behave as before. A source that throws aborts the archive with its error.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [247d155]
+- Updated dependencies [a00b56f]
+- Updated dependencies [aee0f85]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [146cfa7]
+- Updated dependencies [11f2112]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [cc6d025]
+- Updated dependencies [50a51a7]
+- Updated dependencies [109b4fd]
+- Updated dependencies [0ba3911]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [60330e1]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [f6850e3]
+- Updated dependencies [515cadd]
+- Updated dependencies [42c7194]
+- Updated dependencies [c1b9f91]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+  - @cosmicdrift/kumiko-types@0.428.0
+
 ## 0.427.0
 
 ### Minor Changes

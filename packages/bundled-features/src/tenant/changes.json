@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Tenant invitations are deleted 12 months after they were created",
+    "migration": "Existing invitations older than 12 months are deleted by the next data-retention run after the upgrade. Mount the data-retention feature to run the cleanup."
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "SystemAdmin can invite a platform admin from the members screen"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenant admins can remove members of their own tenant"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenant admins sign a member out everywhere"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenants can be protected from rename and disable"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Team list reads only the newest session per member"

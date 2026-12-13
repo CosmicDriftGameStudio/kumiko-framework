@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "CSV export for the audit log and a reusable exportCsv toolbar action"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Audit log facets for person and object"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Access log for read accesses with compliance-profile retention",

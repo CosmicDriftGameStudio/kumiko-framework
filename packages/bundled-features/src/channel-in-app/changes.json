@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "In-app message title, body and data are encrypted and expire after 12 months",
+    "migration": "No schema change. Rows written before the upgrade keep plaintext title, body and data and are read as before; they are not re-encrypted and stay in plaintext until the 12-month job deletes them (up to 12 months). Needs a wired subject KMS; without one (local dev with allowPlaintextPii) texts stay plaintext."
+  },
+  {
     "version": "0.414.0",
     "type": "improvement",
     "title": "readStateByKeys is readable by a job's system user"

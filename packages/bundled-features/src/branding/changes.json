@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Branding exports the logo MIME sniffer"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Logo upload from the branding settings screen works; the public logo route serves only logo uploads",
+    "migration": "upload the logo with actionForm \"branding:screen:branding-settings\" and fieldName \"logoFile\" before setting branding:config:logo-file"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "branding: public logo route, logo write routes behind BRANDING_LOGO_WRITE_SECRET, BrandingLogoTile, brandingAuthShell"

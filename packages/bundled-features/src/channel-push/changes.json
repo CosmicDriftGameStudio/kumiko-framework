@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "createExpoPushTransport sends through the Expo push service"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Push devices per session"
+  },
+  {
     "version": "0.424.1",
     "type": "fix",
     "title": "resolveToken receives a typed db"

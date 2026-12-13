@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "App CI skips integration and e2e for docs-only pull requests"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Monorepo subfolder apps need no prepare script and the pin error names the missing sources"
+  },
+  {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "The server bundle build fails for a runtime dependency without a version pin (since 0.427.0)",
+    "detail": "A runtime dependency no source pins used to get the range \"*\"; since 0.427.0 the build stops and names every package without a pin, which that release listed only as a fix. The pin sources are the installed @cosmicdrift/kumiko-framework and @cosmicdrift/kumiko-bundled-features and the app's package.json. sharp and @node-rs/argon2 are always runtime externals and only bundled-features pins them, so an app without @cosmicdrift/kumiko-bundled-features fails even when it imports neither. A package named in `kumiko.extraRuntimeExternals` that the app lists only transitively or in devDependencies fails the same way.",
+    "migration": "Declare every package the build names in `dependencies` of the app's package.json, including each package of `kumiko.extraRuntimeExternals`, and add sharp and @node-rs/argon2 if the app does not depend on @cosmicdrift/kumiko-bundled-features."
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Scaffolded apps enable /metrics when PROMETHEUS_METRICS_TOKEN is set"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Welcome banner links to the live quickstart page"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "Server bundle pins runtime dependencies in hoisted monorepos and accepts scoped overrides"

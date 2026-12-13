@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Select columns in preview lists"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "iconKey on list and stat-group panels"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Embedded sub-fields accept allowPlaintext"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "emptyLabel on select and reference fields"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "native field on custom screens"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "collapseLineBreaks in @cosmicdrift/kumiko-types/collapse-line-breaks"

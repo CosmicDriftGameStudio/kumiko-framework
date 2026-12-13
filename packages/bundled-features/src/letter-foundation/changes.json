@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Letters in flight count over all poll groups"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "A spent provider budget stops the poll group once"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Shorter file name for the merged letter PDF"
