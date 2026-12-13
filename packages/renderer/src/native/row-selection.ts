@@ -78,6 +78,13 @@ function deleteActionOf(
   );
 }
 
+function someRowDeletes(
+  menuActions: readonly DataTableRowAction[] | undefined,
+  rows: readonly ListRowViewModel[],
+): boolean {
+  return rows.some((row) => deleteActionOf(menuActions, row) !== undefined);
+}
+
 type SelectedDelete = {
   readonly row: ListRowViewModel;
   readonly action: DataTableRowAction | undefined;
@@ -191,23 +198,11 @@ function bulkEntriesOf(
   };
 }
 
-/**
- * The selection state of a list. Android starts it with a long press on a row; iOS with "Select" in the
- * header menu, which `start` opens (absent when no row could join a selection).
- */
-export function useListSelection(props: DataTableProps): {
-  readonly selection: RowSelection | undefined;
-  readonly bar: SelectionBarModel | undefined;
-  readonly start: (() => void) | undefined;
-} {
-  const t = useTranslation();
-  const locale = useOptionalLocale();
-  const reportFailure = useReportRowFailure();
-  const android = Platform.OS === "android";
-  const ios = Platform.OS === "ios";
+/** Which rows are chosen. Android selects as long as a row is chosen and ends with the back button; iOS while its mode is on. */
+function useSelectedRows(rows: readonly ListRowViewModel[], android: boolean) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState(false);
-  const selectedRows = props.rows.filter((row) => ids.has(row.id));
+  const selectedRows = rows.filter((row) => ids.has(row.id));
   const active = android ? selectedRows.length > 0 : editing;
   const end = useCallback(() => {
     setIds(new Set());
@@ -230,6 +225,27 @@ export function useListSelection(props: DataTableProps): {
     });
     return () => subscription.remove();
   }, [active, android, end]);
+  return { selectedRows, active, editing, end, start, toggle };
+}
+
+/**
+ * The selection state of a list. Android starts it with a long press on a row; iOS with "Select" in the
+ * header menu, which `start` opens (absent when no row could join a selection).
+ */
+export function useListSelection(props: DataTableProps): {
+  readonly selection: RowSelection | undefined;
+  readonly bar: SelectionBarModel | undefined;
+  readonly start: (() => void) | undefined;
+} {
+  const t = useTranslation();
+  const locale = useOptionalLocale();
+  const reportFailure = useReportRowFailure();
+  const android = Platform.OS === "android";
+  const ios = Platform.OS === "ios";
+  const { selectedRows, active, editing, end, start, toggle } = useSelectedRows(
+    props.rows,
+    android,
+  );
   if (!android && !ios) return { selection: undefined, bar: undefined, start: undefined };
   // Rows see only ids that still exist: a vanished selected row must not leave the others in selecting mode without a bar.
   const selection: RowSelection = {
@@ -238,11 +254,11 @@ export function useListSelection(props: DataTableProps): {
     toggle,
   };
   const { menuActions } = resolveRowActions(props);
-  const selectable = props.rows.some(
-    (row) =>
-      deleteActionOf(menuActions, row) !== undefined ||
+  const selectable =
+    someRowDeletes(menuActions, props.rows) ||
+    props.rows.some((row) =>
       (props.bulk?.actions ?? []).some((action) => bulkActionAppliesTo(action, row)),
-  );
+    );
   const canStart = ios && selectable && !editing;
   if (!active) return { selection, bar: undefined, start: canStart ? start : undefined };
 
@@ -271,8 +287,7 @@ export function useListSelection(props: DataTableProps): {
     confirmBulk(action, count, t, () => runBulk(action)),
   );
   const onRowDelete = canDelete ? deleteSelected : undefined;
-  const needsRowDelete =
-    !ofBulk.hasDelete && props.rows.some((row) => deleteActionOf(menuActions, row) !== undefined);
+  const needsRowDelete = !ofBulk.hasDelete && someRowDeletes(menuActions, props.rows);
   const toolbar: readonly SelectionToolbarAction[] = [
     ...ofBulk.toolbar,
     ...(needsRowDelete
