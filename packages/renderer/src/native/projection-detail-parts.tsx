@@ -75,6 +75,14 @@ const partStyles = createThemedStyles((colors) => {
       marginTop: 24,
       marginBottom: -8,
     }),
+    // Inside a card the rows follow without the gap between cards, on their own inset.
+    groupTitleInCard: {
+      marginHorizontal: 16,
+      marginTop: 16,
+      marginBottom: 0,
+      // Brand headings are larger than the card's own title.
+      ...(colors.brandLook === true ? { fontSize: 16, lineHeight: 22 } : {}),
+    },
     stacked: { alignItems: "flex-start", flexDirection: "column", gap: 4 },
     stackedValue: { fontSize: 17, color: colors.foreground, ...font },
     sectionCount: { fontSize: 17, color: colors.mutedForeground, ...font },
@@ -247,7 +255,13 @@ export function GroupFootnote({ text }: { readonly text: string | undefined }): 
   );
 }
 
-export function GroupTitle({ title }: { readonly title: string | undefined }): ReactNode {
+export function GroupTitle({
+  title,
+  inCard = false,
+}: {
+  readonly title: string | undefined;
+  readonly inCard?: boolean;
+}): ReactNode {
   const styles = useThemedStyles(partStyles);
   if (title === undefined || title === "") return null;
   return (
@@ -255,6 +269,7 @@ export function GroupTitle({ title }: { readonly title: string | undefined }): R
       style={[
         sectionHeadingStyle(styles.groupTitle, styles.groupTitleAndroid),
         styles.groupTitleBrand,
+        inCard && styles.groupTitleInCard,
       ]}
     >
       {title}
