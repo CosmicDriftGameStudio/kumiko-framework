@@ -6,7 +6,6 @@ import { FileRow } from "./file-rows.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
-import { ReportGap } from "./placeholders.tsx";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { offeredActions, triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
 import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
@@ -156,10 +155,10 @@ export function RowDetailView({
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
   const header = useContext(ScreenHeaderContext);
-  const { runnable, hasUnrunnable } = offeredActions(detail.actions, detail.row);
+  const offered = offeredActions(detail.actions, detail.row);
   // Without a bar (outside a navigation) the edit action stays among the rows.
-  const editAction = header === undefined ? undefined : runnable.find(isNavBarEditAction);
-  const rowActions = runnable.filter((action) => action !== editAction);
+  const editAction = header === undefined ? undefined : offered.find(isNavBarEditAction);
+  const rowActions = offered.filter((action) => action !== editAction);
   const editDisabled = editAction?.isDisabled?.(detail.row) === true;
   const editLabel = t("kumiko.actions.edit");
   // Runs every render like the list's header buttons: the bridge only touches the navigator when the look changes.
@@ -198,7 +197,6 @@ export function RowDetailView({
           ))}
         </RuledRows>
       </View>
-      {hasUnrunnable ? <ReportGap name="RowAction typeToConfirm" /> : null}
       <ActionGroup
         actions={rowActions.filter((action) => action.style !== "danger")}
         detail={detail}

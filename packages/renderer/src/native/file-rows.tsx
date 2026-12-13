@@ -83,10 +83,10 @@ function FileThumb({
   );
 }
 
-type FileOpener = { readonly open: () => void; readonly isOpening: boolean };
+export type FileOpener = { readonly open: () => void; readonly isOpening: boolean };
 
 /** Undefined when the app has no file server or system viewer, so the row is not tappable. */
-function useFileOpener(
+export function useFileOpener(
   fileId: string,
   name: string,
   mimeType: string | undefined,

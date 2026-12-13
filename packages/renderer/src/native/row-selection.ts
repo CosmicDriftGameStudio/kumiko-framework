@@ -1,5 +1,5 @@
 import { createContext, useCallback, useEffect, useState } from "react";
-import { Alert, BackHandler, Platform } from "react-native";
+import { BackHandler, Platform } from "react-native";
 import { resolveRowActions } from "../app/data-table-model.ts";
 import {
   bulkActionAppliesTo,
@@ -11,7 +11,7 @@ import type { ListRowViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { ActionMenuItemSpec, DataTableProps, DataTableRowAction } from "../primitives.tsx";
-import { showAndroidDialog } from "./android-dialog.tsx";
+import { showNativeConfirm } from "./confirm.ts";
 import { rowTitleText, type Translate } from "./data-table-text.ts";
 import type { HeaderSelectionSpec } from "./header-bridge.ts";
 import {
@@ -51,21 +51,6 @@ export type SelectionBarModel = {
   readonly toolbar: readonly SelectionToolbarAction[];
 };
 
-type ConfirmButton = {
-  readonly text: string;
-  readonly style: "cancel" | "default" | "destructive";
-  readonly onPress?: () => void;
-};
-
-function showConfirm(
-  title: string,
-  message: string | undefined,
-  buttons: readonly ConfirmButton[],
-): void {
-  if (Platform.OS === "android") showAndroidDialog({ title, message, buttons });
-  else Alert.alert(title, message, [...buttons]);
-}
-
 async function runBulkAction(
   action: DataTableBulkAction,
   rows: readonly ListRowViewModel[],
@@ -87,8 +72,83 @@ function deleteActionOf(
   menuActions: readonly DataTableRowAction[] | undefined,
   row: ListRowViewModel,
 ): DataTableRowAction | undefined {
-  return offeredActions(menuActions, row).runnable.find(
+  return offeredActions(menuActions, row).find(
     (action) => isDeleteAction(action) && action.isDisabled?.(row) !== true,
+  );
+}
+
+type SelectedDelete = {
+  readonly row: ListRowViewModel;
+  readonly action: DataTableRowAction | undefined;
+};
+
+function deleteWordsOf(deletes: readonly SelectedDelete[]): ReadonlySet<string | undefined> {
+  return new Set(deletes.map(({ row, action }) => action?.typeToConfirm?.(row)));
+}
+
+// One word has to stand for the whole selection, so rows asking for different words cannot be deleted together.
+function canDeleteTogether(deletes: readonly SelectedDelete[]): boolean {
+  return deletes.every(({ action }) => action !== undefined) && deleteWordsOf(deletes).size <= 1;
+}
+
+function confirmDelete(
+  deletes: readonly SelectedDelete[],
+  name: string,
+  t: Translate,
+  onConfirm: () => void,
+): void {
+  const count = deletes.length;
+  const [first] = deletes;
+  const [typeToConfirm] = deleteWordsOf(deletes);
+  const authorConfirm =
+    first?.action?.confirm === undefined ? undefined : textOf(first.action.confirm, first.row);
+  // An empty name would read 'Delete “”?', so that entry takes the count form.
+  const named = name.trim() !== "";
+  showNativeConfirm(
+    {
+      title: named
+        ? t("kumiko.list.selection.delete.title.named", { label: name })
+        : t(pluralKey("kumiko.list.selection.delete.title", count), { count }),
+      message:
+        authorConfirm ??
+        t(
+          count === 1
+            ? "kumiko.list.selection.delete.body.one"
+            : "kumiko.list.selection.delete.body",
+        ),
+      confirmLabel: t("kumiko.actions.delete"),
+      destructive: true,
+      typeToConfirm,
+      onConfirm,
+    },
+    t,
+  );
+}
+
+function confirmBulk(
+  action: DataTableBulkAction,
+  count: number,
+  t: Translate,
+  run: () => void,
+): void {
+  if (
+    action.confirmText === undefined &&
+    action.style !== "danger" &&
+    action.typeToConfirm === undefined
+  ) {
+    run();
+    return;
+  }
+  showNativeConfirm(
+    {
+      title: action.confirmTitle ?? action.label,
+      message: action.confirmText?.(count),
+      confirmLabel: action.confirmLabel ?? action.label,
+      destructive: action.style === "danger",
+      typeToConfirm: action.typeToConfirm,
+      onConfirm: run,
+    },
+    t,
   );
 }
 
@@ -149,42 +209,17 @@ export function useListSelection(props: DataTableProps): {
 
   const count = selectedRows.length;
   const deletes = selectedRows.map((row) => ({ row, action: deleteActionOf(menuActions, row) }));
-  const canDelete = deletes.every((entry) => entry.action !== undefined);
+  const canDelete = canDeleteTogether(deletes);
   const deleteSelected = (): void => {
     const [onlyRow] = selectedRows;
     const name =
       count === 1 && onlyRow !== undefined ? rowTitleText(props.columns, onlyRow, locale, t) : "";
-    // An empty name would read 'Delete “”?', so that entry takes the count form.
-    const named = name.trim() !== "";
-    const [firstDelete] = deletes;
-    const authorConfirm =
-      firstDelete?.action?.confirm !== undefined
-        ? textOf(firstDelete.action.confirm, firstDelete.row)
-        : undefined;
-    showConfirm(
-      named
-        ? t("kumiko.list.selection.delete.title.named", { label: name })
-        : t(pluralKey("kumiko.list.selection.delete.title", count), { count }),
-      authorConfirm ??
-        t(
-          count === 1
-            ? "kumiko.list.selection.delete.body.one"
-            : "kumiko.list.selection.delete.body",
-        ),
-      [
-        { text: t("kumiko.dialog.cancel"), style: "cancel" },
-        {
-          text: t("kumiko.actions.delete"),
-          style: "destructive",
-          onPress: () => {
-            for (const { row, action } of deletes) {
-              if (action !== undefined) runRowAction(action, row, reportFailure, undefined);
-            }
-            end();
-          },
-        },
-      ],
-    );
+    confirmDelete(deletes, name, t, () => {
+      for (const { row, action } of deletes) {
+        if (action !== undefined) runRowAction(action, row, reportFailure, undefined);
+      }
+      end();
+    });
   };
 
   const bulk = props.bulk;
@@ -194,44 +229,25 @@ export function useListSelection(props: DataTableProps): {
     end();
     void runBulkAction(action, selectedRows, bulk, reportFailure).catch(reportFailure);
   };
+  // Both platforms start a bulk action here, so one that asks first asks the same way.
+  const triggerBulk = (action: DataTableBulkAction): void =>
+    confirmBulk(action, count, t, () => runBulk(action));
   const overflow: ActionMenuItemSpec[] = (bulk?.actions ?? [])
-    .filter(
-      (action) =>
-        action.style !== "danger" &&
-        action.typeToConfirm === undefined &&
-        action.confirmText === undefined &&
-        appliesToSelection(action),
-    )
+    .filter(appliesToSelection)
     .map((action) => ({
       id: action.id,
       label: action.label,
       ...(action.icon !== undefined && { icon: action.icon }),
-      onSelect: () => runBulk(action),
+      onSelect: () => triggerBulk(action),
     }));
 
-  // A typed confirmation has no native dialog, so such an action is not offered here.
-  const toolbarBulk: SelectionToolbarAction[] = (bulk?.actions ?? [])
-    .filter((action) => action.typeToConfirm === undefined)
-    .map((action) => ({
-      id: action.id,
-      label: action.label,
-      destructive: action.style === "danger",
-      disabled: count === 0 || !appliesToSelection(action),
-      onPress: () => {
-        if (action.confirmText === undefined && action.style !== "danger") {
-          runBulk(action);
-          return;
-        }
-        showConfirm(action.confirmTitle ?? action.label, action.confirmText?.(count), [
-          { text: t("kumiko.dialog.cancel"), style: "cancel" },
-          {
-            text: action.confirmLabel ?? action.label,
-            style: action.style === "danger" ? "destructive" : "default",
-            onPress: () => runBulk(action),
-          },
-        ]);
-      },
-    }));
+  const toolbarBulk: SelectionToolbarAction[] = (bulk?.actions ?? []).map((action) => ({
+    id: action.id,
+    label: action.label,
+    destructive: action.style === "danger",
+    disabled: count === 0 || !appliesToSelection(action),
+    onPress: () => triggerBulk(action),
+  }));
   const anyDelete = props.rows.some((row) => deleteActionOf(menuActions, row) !== undefined);
   const toolbar: readonly SelectionToolbarAction[] = [
     ...toolbarBulk,

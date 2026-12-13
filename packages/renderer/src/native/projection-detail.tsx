@@ -42,6 +42,7 @@ import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 type RelatedListModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;
 
 function rowActionOf(action: RenderEditAction): DataTableRowAction {
+  const word = action.typeToConfirm;
   return {
     id: action.id,
     label: action.label,
@@ -51,6 +52,7 @@ function rowActionOf(action: RenderEditAction): DataTableRowAction {
     ...(action.confirmLabel !== undefined && { confirmLabel: action.confirmLabel }),
     ...(action.confirmTitle !== undefined && { confirmTitle: action.confirmTitle }),
     ...(action.confirmRequired !== undefined && { confirmRequired: action.confirmRequired }),
+    ...(word !== undefined && { typeToConfirm: () => word }),
     ...(action.icon !== undefined && { icon: action.icon }),
     ...(action.disabled === true && { isDisabled: () => true }),
   };
@@ -65,9 +67,7 @@ function HeaderActions({
   readonly record: Readonly<Record<string, unknown>>;
   readonly destructive: boolean;
 }): ReactNode {
-  // typeToConfirm needs a text field in the dialog, which Alert cannot offer.
-  const offered = actions.filter((action) => action.typeToConfirm === undefined);
-  const group = offered
+  const group = actions
     .filter((action) => (action.style === "danger") === destructive)
     .map(rowActionOf);
   const recordId = record["id"];
@@ -77,14 +77,7 @@ function HeaderActions({
     entries: [],
     actions: [],
   };
-  return (
-    <>
-      {destructive && offered.length < actions.length ? (
-        <ReportGap name="RowAction typeToConfirm" />
-      ) : null}
-      <ActionGroup actions={group} detail={detail} onDone={() => undefined} />
-    </>
-  );
+  return <ActionGroup actions={group} detail={detail} onDone={() => undefined} />;
 }
 
 function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
@@ -265,7 +258,6 @@ function mainActionsOf(
   return actions.filter(
     (action) =>
       action.style !== "danger" &&
-      action.typeToConfirm === undefined &&
       (action.id === primaryAction || inlineActions.includes(action.id)),
   );
 }

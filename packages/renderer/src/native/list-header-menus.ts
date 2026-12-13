@@ -5,8 +5,9 @@ import type { DataTableProps } from "../primitives.tsx";
 import type { Translate } from "./data-table-text.ts";
 import type { HeaderButtonSpec, HeaderMenuEntrySpec } from "./header-bridge.ts";
 import {
-  activeFacetCount,
-  isChipFacet,
+  activeFilterCount,
+  opensFilterSheet,
+  optionFacetsOf,
   sortMenuEntriesOf,
   sortOfEntry,
   toggledValues,
@@ -21,14 +22,30 @@ export type ListHeaderMenuInput = {
   readonly sfSymbolFor: ((iconKey: string) => SFSymbol | undefined) | undefined;
   /** Absent unless the list can enter select mode (iPhone). */
   readonly startSelect: (() => void) | undefined;
+  /** Opens the filter sheet, which a system menu cannot replace once a range or a server search is among the filters. */
+  readonly openFilterSheet: () => void;
 };
 
-/** The filter button: one section per option facet, chosen options checked, "Reset" last. */
-function filterButtonOf({ props, t }: ListHeaderMenuInput): HeaderButtonSpec | undefined {
-  const facets = (props.filterFacets ?? []).filter((facet) => !isChipFacet(facet));
+const filterSymbolOf = (active: boolean): HeaderButtonSpec["symbol"] =>
+  active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle";
+
+/** The filter button: a menu of the option facets, or the filter sheet when a menu cannot hold every filter. */
+function filterButtonOf(input: ListHeaderMenuInput): HeaderButtonSpec | undefined {
+  const { props, t } = input;
+  const facets = optionFacetsOf(props);
   const { filterValues, defaultFilterValues, onFilterChange, onFilterReset } = props;
+  const active = activeFilterCount(props) > 0;
+  if (opensFilterSheet(props)) {
+    return {
+      key: "filter",
+      label: t("kumiko.list.filter"),
+      symbol: filterSymbolOf(active),
+      iconKey: "filter",
+      active,
+      onPress: input.openFilterSheet,
+    };
+  }
   if (facets.length === 0 || onFilterChange === undefined) return undefined;
-  const active = activeFacetCount(facets, filterValues) > 0;
   const entries: HeaderMenuEntrySpec[] = facets.flatMap((facet) => {
     const selected = filterValues?.[facet.field] ?? [];
     return facet.options.map((option) => ({
@@ -52,7 +69,7 @@ function filterButtonOf({ props, t }: ListHeaderMenuInput): HeaderButtonSpec | u
   return {
     key: "filter",
     label: t("kumiko.list.filter"),
-    symbol: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
+    symbol: filterSymbolOf(active),
     iconKey: "filter",
     active,
     menu: entries,

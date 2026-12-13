@@ -166,28 +166,35 @@ describe("Dialog native: dialog with content is a sheet", () => {
     expect((screen.getByLabelText("Titel") as HTMLInputElement).value).toBe("Eingabe");
   });
 
-  test("typeToConfirm keeps confirm locked until the text matches exactly", async () => {
-    const user = userEvent.setup();
+  test("typeToConfirm without content asks the system with a text field; a wrong word keeps the dialog open", async () => {
+    const prompt = mock((..._args: unknown[]) => {});
+    Object.defineProperty(Alert, "prompt", { value: prompt, configurable: true, writable: true });
     const onConfirm = mock(() => {});
+    const onOpenChange = mock((_open: boolean) => {});
     render(
-      <NativeDialog
-        open
-        onOpenChange={() => {}}
-        title="t"
-        typeToConfirm="löschen"
-        onConfirm={onConfirm}
-      />,
+      withToasts(
+        <NativeDialog
+          open
+          onOpenChange={onOpenChange}
+          title="t"
+          typeToConfirm="löschen"
+          onConfirm={onConfirm}
+        />,
+      ),
     );
-    const confirm = screen.getByRole("button", { name: "Confirm" });
-    expect(confirm.getAttribute("aria-disabled")).toBe("true");
-    const field = screen.getByLabelText("Type “löschen” to confirm");
-    await user.type(field, "lösche");
-    expect(confirm.getAttribute("aria-disabled")).toBe("true");
-    await user.type(field, "n");
-    await act(async () => {});
-    expect(confirm.getAttribute("aria-disabled")).not.toBe("true");
-    await user.click(confirm);
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Type “löschen” to confirm")).toBeNull();
+    const confirmButton = (call: number): { onPress?: (typed?: string) => void } => {
+      const buttons: unknown = prompt.mock.calls[call]?.[2];
+      return Array.isArray(buttons) ? (buttons[1] ?? {}) : {};
+    };
+    confirmButton(0).onPress?.("lösch");
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(prompt).toHaveBeenCalledTimes(2);
+    await act(async () => confirmButton(1).onPress?.("löschen"));
     expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   test("hideCancel leaves out the cancel button", () => {

@@ -156,6 +156,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.breadcrumb.label": "Breadcrumb",
   "kumiko.dialog.confirm": "Confirm",
   "kumiko.dialog.typeToConfirm": "Type “{value}” to confirm",
+  "kumiko.dialog.typeToConfirm.mismatch": "That word doesn’t match.",
   "kumiko.actions.restore": "Restore",
   "kumiko.list.trash.toggle": "Trash",
   "kumiko.list.trash.retention": "Permanently deleted after {days} days",

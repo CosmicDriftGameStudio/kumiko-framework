@@ -959,6 +959,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.pageHelp.statusIntro": "Was die Status bedeuten",
   "kumiko.dialog.confirm": "Bestätigen",
   "kumiko.dialog.typeToConfirm": "Zum Bestätigen „{value}“ eingeben",
+  "kumiko.dialog.typeToConfirm.mismatch": "Das Wort stimmt nicht.",
   "kumiko.actions.restore": "Wiederherstellen",
   "kumiko.list.trash.toggle": "Papierkorb",
   "kumiko.list.trash.retention": "Wird nach {days} Tagen endgültig gelöscht",

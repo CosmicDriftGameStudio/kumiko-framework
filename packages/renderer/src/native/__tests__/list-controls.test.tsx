@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { act, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ContextType, ReactElement } from "react";
 import type { DataTableFacet } from "../../data-table-facet-types.ts";
@@ -18,8 +19,7 @@ const { NativeBanner } = await import("../banner.tsx");
 const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
-const { GapCollectorProvider } = await import("../placeholders.tsx");
-const { createGapCollector } = await import("../gaps.ts");
+const { SystemControlsContext } = await import("../system-controls.ts");
 const model = await import("../list-controls-model.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
@@ -298,23 +298,143 @@ describe("select mode on iOS", () => {
   });
 });
 
-describe("what the native list cannot show is reported", () => {
-  test("date ranges, row fill and a cell editor land in the gap collector", () => {
-    const collector = createGapCollector();
+const START_RANGE = { field: "start", label: "Start", from: "2026-12-01", to: "" };
+const PRICE_RANGE = { field: "price", label: "Price", min: "", max: "", unit: "EUR" };
+const PICKED_DAY = Temporal.PlainDateTime.from("2026-06-09T00:30:00");
+
+function FakePicker(props: {
+  readonly value: Temporal.PlainDateTime;
+  readonly onChange: (next: Temporal.PlainDateTime) => void;
+}): ReactElement {
+  return (
+    <button type="button" data-testid="picker-date" onClick={() => props.onChange(PICKED_DAY)} />
+  );
+}
+
+function withPicker(node: ReactElement): ReactElement {
+  return (
+    <SystemControlsContext.Provider value={{ DateTimePicker: FakePicker }}>
+      {node}
+    </SystemControlsContext.Provider>
+  );
+}
+
+describe("filter sheet for ranges and server search", () => {
+  test("simple option facets keep the system menu at the filter button", () => {
+    const { latest } = renderAsScreen({
+      filterFacets: [TYPE_FACET],
+      filterValues: {},
+      onFilterChange: () => {},
+    });
+    const filter = latest()?.buttons?.find((button) => button.key === "filter");
+    expect(filter?.menu?.length).toBeGreaterThan(0);
+  });
+
+  test("a date range sends the bar's filter button to the sheet and marks it active", () => {
+    const { latest } = renderAsScreen({
+      dateRangeFacets: [START_RANGE],
+      onDateRangeChange: () => {},
+    });
+    const filter = latest()?.buttons?.find((button) => button.key === "filter");
+    expect(filter?.menu).toBeUndefined();
+    expect(filter?.active).toBe(true);
+    expect(screen.queryByTestId("list-filter-sheet")).toBeNull();
+    act(() => filter?.onPress());
+    screen.getByTestId("list-filter-sheet");
+    screen.getByText("Start");
+  });
+
+  test("a list without its own header counts ranges in the button", () => {
+    render(list({ dateRangeFacets: [START_RANGE], onDateRangeChange: () => {} }));
+    expect(screen.getByTestId("list-filter-button").textContent).toContain("Filter (1)");
+  });
+
+  test("picking a date and clearing a bound report the field, the bound and the value", async () => {
+    const onDateRangeChange = mock(() => {});
+    const user = userEvent.setup();
     render(
-      <GapCollectorProvider collector={collector}>
-        {list({
-          dateRangeFacets: [{ field: "start", label: "Start", from: "", to: "" }],
-          rowFill: () => true,
-          cellEditor: () => undefined,
-        })}
-      </GapCollectorProvider>,
+      withPicker(
+        list({
+          dateRangeFacets: [{ ...START_RANGE, to: "2026-12-15" }],
+          onDateRangeChange,
+        }),
+      ),
     );
-    expect(collector.names()).toEqual([
-      "DataTable cellEditor",
-      "DataTable dateRangeFacets",
-      "DataTable rowFill",
-    ]);
+    await user.click(screen.getByTestId("list-filter-button"));
+    await user.click(screen.getAllByTestId("picker-date")[0] as HTMLElement);
+    expect(onDateRangeChange).toHaveBeenCalledWith("start", "from", "2026-06-09");
+    await user.click(screen.getAllByRole("button", { name: "Clear" })[1] as HTMLElement);
+    expect(onDateRangeChange).toHaveBeenCalledWith("start", "to", "");
+  });
+
+  test("a number bound commits when the field loses focus, not per keystroke", async () => {
+    const onRangeChange = mock(() => {});
+    render(list({ rangeFacets: [PRICE_RANGE], onRangeChange }));
+    await userEvent.setup().click(screen.getByTestId("list-filter-button"));
+    const min = screen.getByTestId("list-filter-range-price-min");
+    fireEvent.change(min, { target: { value: "12" } });
+    expect(onRangeChange).not.toHaveBeenCalled();
+    fireEvent.blur(min);
+    expect(onRangeChange).toHaveBeenCalledWith("price", "min", "12");
+    expect(screen.getAllByText("EUR")).toHaveLength(2);
+  });
+
+  test("a number still being typed is committed when the sheet closes", async () => {
+    const onRangeChange = mock(() => {});
+    const { unmount } = render(list({ rangeFacets: [PRICE_RANGE], onRangeChange }));
+    await userEvent.setup().click(screen.getByTestId("list-filter-button"));
+    fireEvent.change(screen.getByTestId("list-filter-range-price-max"), {
+      target: { value: "40" },
+    });
+    unmount();
+    expect(onRangeChange).toHaveBeenCalledWith("price", "max", "40");
+  });
+
+  test("reset shows while a range is set and calls the list's reset", async () => {
+    const onFilterReset = mock(() => {});
+    const user = userEvent.setup();
+    render(
+      list({
+        dateRangeFacets: [START_RANGE],
+        onDateRangeChange: () => {},
+        onFilterReset,
+      }),
+    );
+    await user.click(screen.getByTestId("list-filter-button"));
+    await user.click(screen.getByTestId("list-filter-reset"));
+    expect(onFilterReset).toHaveBeenCalledTimes(1);
+  });
+
+  test("no reset while no range is set", async () => {
+    render(
+      list({
+        dateRangeFacets: [{ ...START_RANGE, from: "" }],
+        onDateRangeChange: () => {},
+        onFilterReset: () => {},
+      }),
+    );
+    await userEvent.setup().click(screen.getByTestId("list-filter-button"));
+    expect(screen.queryByTestId("list-filter-reset")).toBeNull();
+  });
+
+  test("a facet with server search reports the typed term and keeps chosen names", async () => {
+    const onSearchChange = mock(() => {});
+    const options = Array.from({ length: 9 }, (_, index) => ({
+      value: `t${index}`,
+      label: `Tenant ${index}`,
+    }));
+    const user = userEvent.setup();
+    render(
+      list({
+        filterFacets: [{ field: "tenant", label: "Tenant", options, onSearchChange }],
+        filterValues: { tenant: ["t3"] },
+        onFilterChange: () => {},
+      }),
+    );
+    await user.click(screen.getByTestId("list-filter-button"));
+    await user.click(screen.getByRole("combobox", { name: "Tenant" }));
+    await user.type(screen.getByPlaceholderText("Search…"), "ab");
+    await waitFor(() => expect(onSearchChange).toHaveBeenCalledWith("ab"));
   });
 });
 

@@ -260,7 +260,7 @@ describe("DataTable native: confirm before a row action", () => {
     expect(toast.textContent).toContain("Server sagt nein");
   });
 
-  test("an action with typeToConfirm is not offered in the menu", async () => {
+  test("an action with typeToConfirm is offered in the menu", async () => {
     const user = userEvent.setup();
     render(
       <NativeDataTable
@@ -275,7 +275,7 @@ describe("DataTable native: confirm before a row action", () => {
       within(screen.getByTestId("row-l3")).getByRole("button", { name: "More actions" }),
     );
     await screen.findByRole("menuitem", { name: "Drucken" });
-    expect(screen.queryByRole("menuitem", { name: "Endgültig" })).toBeNull();
+    screen.getByRole("menuitem", { name: "Endgültig" });
   });
 });
 

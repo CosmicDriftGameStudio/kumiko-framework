@@ -1,24 +1,22 @@
 import type { FieldDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ImageFieldDef, ImagesFieldDef } from "@cosmicdrift/kumiko-types/fields";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ListColumnFileDisplay, ListColumnViewModel } from "./types.ts";
 
 function firstVariantKey(fieldDef: ImageFieldDef | ImagesFieldDef): string | undefined {
   return Object.keys(fieldDef.variants ?? {})[0];
 }
 
-function fromFormatSpec(
-  renderer: ListColumnViewModel["renderer"],
-): ListColumnFileDisplay | undefined {
-  if (typeof renderer !== "object" || renderer === null || !("format" in renderer)) {
-    return undefined;
+function fromFormatSpec(spec: unknown): ListColumnFileDisplay | undefined {
+  const format = propertyOf(spec, "format");
+  if (format === "file") {
+    return propertyOf(spec, "viewInDrawer") === true
+      ? { kind: "file", viewInDrawer: true }
+      : { kind: "file" };
   }
-  if (renderer.format === "file") {
-    return renderer.viewInDrawer === true ? { kind: "file", viewInDrawer: true } : { kind: "file" };
-  }
-  if (renderer.format !== "image") return undefined;
-  return renderer.variant === undefined
-    ? { kind: "image" }
-    : { kind: "image", variant: renderer.variant };
+  if (format !== "image") return undefined;
+  const variant = propertyOf(spec, "variant");
+  return typeof variant === "string" ? { kind: "image", variant } : { kind: "image" };
 }
 
 function fromFieldType(fieldDef: FieldDefinition): ListColumnFileDisplay | undefined {
@@ -34,4 +32,13 @@ export function deriveListFileDisplay(
   renderer: ListColumnViewModel["renderer"],
 ): ListColumnFileDisplay | undefined {
   return fromFormatSpec(renderer) ?? fromFieldType(fieldDef);
+}
+
+/**
+ * What the native app draws for a file or image: the direct format spec, else the `native` branch
+ * of a renderer whose React component draws the file on the web. The web derivation ignores that
+ * branch, so its component stays in charge there.
+ */
+export function deriveNativeFileDisplay(renderer: unknown): ListColumnFileDisplay | undefined {
+  return fromFormatSpec(renderer) ?? fromFormatSpec(propertyOf(renderer, "native"));
 }

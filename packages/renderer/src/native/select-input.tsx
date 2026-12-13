@@ -14,7 +14,7 @@ import { NativeSheet } from "./sheet.tsx";
 import { useSystemControls } from "./system-controls.ts";
 
 // Beyond this the system sheet gets long to scan and the list sheet takes over.
-const SYSTEM_SHEET_MAX_OPTIONS = 8;
+export const SYSTEM_SHEET_MAX_OPTIONS = 8;
 
 // Up to this many options a dialog with radio rows fits; more open a page.
 const ANDROID_DIALOG_MAX_OPTIONS = 5;
@@ -32,7 +32,7 @@ type ChoicePickerSurfaceProps = {
   readonly onClose: () => void;
 };
 
-function ChoicePickerSurface({
+export function ChoicePickerSurface({
   open,
   title,
   options,

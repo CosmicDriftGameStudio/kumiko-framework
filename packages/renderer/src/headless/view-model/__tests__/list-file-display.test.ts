@@ -5,7 +5,7 @@ import type {
   FieldDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { computeListViewModel } from "../list.ts";
-import { deriveListFileDisplay } from "../list-file-display.ts";
+import { deriveListFileDisplay, deriveNativeFileDisplay } from "../list-file-display.ts";
 
 function fieldOf(definition: object): FieldDefinition {
   return definition as unknown as FieldDefinition;
@@ -44,6 +44,23 @@ describe("deriveListFileDisplay", () => {
     });
     expect(deriveListFileDisplay(text, { format: "image" })).toEqual({ kind: "image" });
     expect(deriveListFileDisplay(text, { format: "file" })).toEqual({ kind: "file" });
+  });
+
+  test("the native branch of a renderer leaves the web derivation as it was", () => {
+    const text = fieldOf({ type: "text" });
+    const renderer = { react: { __component: "FileCell" }, native: { format: "file" } };
+    expect(deriveListFileDisplay(text, renderer as never)).toBeUndefined();
+    expect(deriveNativeFileDisplay(renderer)).toEqual({ kind: "file" });
+  });
+
+  test("the native branch can name an image with its variant", () => {
+    expect(
+      deriveNativeFileDisplay({ react: {}, native: { format: "image", variant: "card" } }),
+    ).toEqual({ kind: "image", variant: "card" });
+    expect(deriveNativeFileDisplay({ format: "image" })).toEqual({ kind: "image" });
+    expect(
+      deriveNativeFileDisplay({ react: {}, native: { format: "enumOption" } }),
+    ).toBeUndefined();
   });
 
   test("an unrelated FormatSpec does not set a file display", () => {

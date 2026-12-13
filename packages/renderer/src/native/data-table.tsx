@@ -1,4 +1,11 @@
-import { type ComponentProps, type ReactNode, useContext, useEffect, useMemo } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -23,8 +30,9 @@ import { FAB_CLEARANCE } from "./fab.tsx";
 import type { HeaderButtonSpec, HeaderSelectionSpec } from "./header-bridge.ts";
 import { isRenderedNode } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
-import { hasListControls, ListChipFacets, ListControlButtons, ListGaps } from "./list-controls.tsx";
+import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
 import { isChipFacet } from "./list-controls-model.ts";
+import { FilterSheet } from "./list-filter-sheet.tsx";
 import { ListFrame } from "./list-frame.tsx";
 import {
   type CreateAction,
@@ -206,6 +214,17 @@ function hasOwnToolbarChrome(args: {
   );
 }
 
+function useHeaderFilterSheet(
+  props: DataTableProps,
+  ownsHeader: boolean,
+): { readonly sheet: ReactNode; readonly openSheet: () => void } {
+  const [open, setOpen] = useState(false);
+  return {
+    sheet: open && ownsHeader ? <FilterSheet props={props} onClose={() => setOpen(false)} /> : null,
+    openSheet: () => setOpen(true),
+  };
+}
+
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
 function useScreenListHeader(
   props: DataTableProps,
@@ -228,6 +247,8 @@ function useScreenListHeader(
   readonly menuActions: ReturnType<typeof splitMenuActions>["menuActions"];
   /** The navigation header is this list's: it holds the selection bar and the create action. */
   readonly ownsHeader: boolean;
+  /** The filter sheet the header's filter button opens; null while closed or when the toolbar has its own button. */
+  readonly filterSheet: ReactNode;
 } {
   const t = useTranslation();
   const { sfSymbolFor } = useSystemControls();
@@ -250,6 +271,11 @@ function useScreenListHeader(
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
   useEffect(() => screenHeader?.enableLargeTitle(), [screenHeader]);
   const reportFailure = useReportRowFailure();
+  const ownsHeader = screenHeader !== undefined;
+  const { sheet: filterSheet, openSheet: openFilterSheet } = useHeaderFilterSheet(
+    props,
+    ownsHeader,
+  );
   const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
   const listButtons = listHeaderButtonsOf({
@@ -259,6 +285,7 @@ function useScreenListHeader(
     reportFailure,
     sfSymbolFor,
     startSelect,
+    openFilterSheet,
   });
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
   useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
@@ -281,7 +308,6 @@ function useScreenListHeader(
     toolbarStart,
     hasEnd,
   });
-  const ownsHeader = screenHeader !== undefined;
   return {
     toolbarTitle,
     end: screenHeader === undefined ? toolbarEnd : rest,
@@ -291,7 +317,8 @@ function useScreenListHeader(
     searchText: searchTextOf(toolbarStart),
     create,
     menuActions,
-    ownsHeader: screenHeader !== undefined,
+    ownsHeader,
+    filterSheet,
   };
 }
 
@@ -624,7 +651,6 @@ function toolbarPlanOf(args: {
   };
 }
 
-// Table-only props the native list does not draw are reported by ListGaps, not dropped silently.
 export function NativeDataTable(props: DataTableProps): ReactNode {
   return useEmbeddedRows() ? (
     <EmbeddedDataTable props={props} />
@@ -672,6 +698,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     create,
     menuActions,
     ownsHeader,
+    filterSheet,
   } = useScreenListHeader(props, {
     spec: bar === undefined ? undefined : headerSelectionOf(bar, t),
     bar,
@@ -738,7 +765,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         create={ownsHeader ? create : undefined}
       >
         {list}
-        <ListGaps props={props} />
+        {filterSheet}
       </ListFrame>
     </RowHidingContext>
   );

@@ -17,6 +17,7 @@ import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-
 import type { ReturnHost } from "../app/return-to.tsx";
 import { resolveRecordTitle } from "../components/render-edit-helpers.tsx";
 import { readOnlyDisplayText } from "../components/render-field-read-only.tsx";
+import { fileIdsOf } from "../file-ids-of.ts";
 import {
   applyFormatSpec,
   type EditFieldViewModel,
@@ -24,7 +25,9 @@ import {
   isEmptyCellValue,
   type Translate,
 } from "../headless/index.ts";
+import { deriveNativeFileDisplay } from "../headless/view-model/list-file-display.ts";
 import type { SectionProps } from "../primitives.tsx";
+import { FileFieldRow, ImageFieldRow } from "./detail-field-row.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { detailStyles } from "./row-detail.tsx";
@@ -324,6 +327,43 @@ export function MetricsGroup({
   );
 }
 
+/** One read-only field of a detail page; a file or image field draws the file, every other one its text. */
+export function FieldValueRow({
+  field,
+  locale,
+  translate,
+}: {
+  readonly field: EditFieldViewModel;
+  readonly locale: string;
+  readonly translate: Translate;
+}): ReactNode {
+  const testId = `projection-detail-field-${field.field}`;
+  const display = deriveNativeFileDisplay(field.renderer);
+  if (display === undefined) {
+    return (
+      <ValueRow
+        testId={testId}
+        label={field.label}
+        value={fieldValueText(field, locale, translate)}
+      />
+    );
+  }
+  const fileIds = fileIdsOf(field.value);
+  if (fileIds.length === 0) {
+    return <ValueRow testId={testId} label={field.label} value={EMPTY_VALUE_PLACEHOLDER} />;
+  }
+  return display.kind === "image" ? (
+    <ImageFieldRow
+      testId={testId}
+      label={field.label}
+      fileIds={fileIds}
+      variant={display.variant}
+    />
+  ) : (
+    <FileFieldRow testId={testId} label={field.label} fileIds={fileIds} />
+  );
+}
+
 export function FieldGroup({
   title,
   fields,
@@ -346,12 +386,7 @@ export function FieldGroup({
       <View style={base.group}>
         <RuledRows>
           {visible.map((field) => (
-            <ValueRow
-              key={field.field}
-              testId={`projection-detail-field-${field.field}`}
-              label={field.label}
-              value={fieldValueText(field, locale, translate)}
-            />
+            <FieldValueRow key={field.field} field={field} locale={locale} translate={translate} />
           ))}
         </RuledRows>
       </View>

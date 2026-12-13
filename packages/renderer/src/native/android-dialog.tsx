@@ -1,8 +1,10 @@
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { type ChoiceOption, SelectionMarker } from "./choice-list.tsx";
+import type { FieldChrome } from "./field-context.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const DIALOG_RADIUS = 28;
 const DIALOG_PADDING = 24;
@@ -14,11 +16,25 @@ export type AndroidDialogButton = {
   readonly onPress?: () => void;
 };
 
+/** A text field in the dialog: every button but the cancel one stays locked until the typed text equals `expected`. */
+export type AndroidDialogInput = {
+  readonly label: string;
+  readonly expected: string;
+};
+
 export type AndroidDialogSpec = {
   readonly title: string;
   readonly message?: string | undefined;
   readonly buttons: readonly AndroidDialogButton[];
+  readonly input?: AndroidDialogInput | undefined;
 };
+
+export function isDialogInputSatisfied(
+  input: AndroidDialogInput | undefined,
+  typed: string,
+): boolean {
+  return input === undefined || (input.expected !== "" && typed === input.expected);
+}
 
 const dialogStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -70,6 +86,8 @@ const dialogStyles = createThemedStyles((colors) => {
     buttonLabelDestructive: { color: colors.destructive },
     option: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 },
     optionDim: { opacity: 0.5 },
+    inputText: { flex: 1, fontSize: 16, color: colors.foreground, ...font },
+    buttonLocked: { opacity: 0.38 },
     optionLabel: { flex: 1, fontSize: 16, color: colors.foreground, ...font },
   });
 });
@@ -117,17 +135,21 @@ function DialogFrame({
 function DialogTextButton({
   button,
   onPress,
+  locked = false,
 }: {
   readonly button: AndroidDialogButton;
   readonly onPress: () => void;
+  readonly locked?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(dialogStyles);
   return (
     <Pressable
       role="button"
       accessibilityLabel={button.text}
+      accessibilityState={{ disabled: locked }}
+      disabled={locked}
       onPress={onPress}
-      style={styles.button}
+      style={[styles.button, locked ? styles.buttonLocked : undefined]}
     >
       <Text
         style={[
@@ -145,9 +167,11 @@ type DialogState = {
   readonly spec: AndroidDialogSpec | undefined;
   readonly open: boolean;
   readonly hosts: readonly symbol[];
+  /** Counts the openings, so a reopened dialog starts with an empty text field. */
+  readonly opening: number;
 };
 
-let dialogState: DialogState = { spec: undefined, open: false, hosts: [] };
+let dialogState: DialogState = { spec: undefined, open: false, hosts: [], opening: 0 };
 const dialogListeners = new Set<() => void>();
 
 function updateDialogState(next: DialogState): void {
@@ -171,10 +195,15 @@ function closeDialog(): void {
 /** Opens the Material 3 dialog; without a mounted `AndroidDialogHost` the system alert stands in. */
 export function showAndroidDialog(spec: AndroidDialogSpec): void {
   if (dialogState.hosts.length === 0) {
+    // Without a field to type into, only the way out may stand: the action must never run unasked.
+    const offered =
+      spec.input === undefined
+        ? spec.buttons
+        : spec.buttons.filter((button) => button.style === "cancel");
     Alert.alert(
       spec.title,
       spec.message,
-      spec.buttons.map((button) => ({
+      offered.map((button) => ({
         text: button.text,
         ...(button.style !== undefined && { style: button.style }),
         ...(button.onPress !== undefined && { onPress: button.onPress }),
@@ -183,7 +212,7 @@ export function showAndroidDialog(spec: AndroidDialogSpec): void {
     );
     return;
   }
-  updateDialogState({ ...dialogState, spec, open: true });
+  updateDialogState({ ...dialogState, spec, open: true, opening: dialogState.opening + 1 });
 }
 
 /** Renders the dialog `showAndroidDialog` opens; with several hosts mounted, the newest one shows it. */
@@ -196,15 +225,67 @@ export function AndroidDialogHost(): ReactNode {
       const hosts = dialogState.hosts.filter((candidate) => candidate !== host);
       // No host left: an open dialog would pop up again in the next one.
       updateDialogState(
-        hosts.length === 0 ? { spec: undefined, open: false, hosts } : { ...dialogState, hosts },
+        hosts.length === 0
+          ? { spec: undefined, open: false, hosts, opening: dialogState.opening }
+          : { ...dialogState, hosts },
       );
     };
   }, []);
   const state = useSyncExternalStore(subscribeToDialog, readDialogState, readDialogState);
-  const styles = useThemedStyles(dialogStyles);
   const { spec } = state;
   if (spec === undefined || state.hosts.at(-1) !== id.current) return null;
+  return <HostedDialog key={state.opening} spec={spec} open={state.open} />;
+}
+
+function DialogInputField({
+  input,
+  typed,
+  onTypedChange,
+}: {
+  readonly input: AndroidDialogInput;
+  readonly typed: string;
+  readonly onTypedChange: (value: string) => void;
+}): ReactNode {
+  const styles = useThemedStyles(dialogStyles);
+  const colors = useNativeTheme();
+  const chrome: FieldChrome = {
+    shape: "line",
+    label: input.label,
+    labelId: "android-dialog-input",
+    required: false,
+    hasError: false,
+    outlined: true,
+  };
+  return (
+    <AndroidOutlinedField chrome={chrome} filled={typed !== ""}>
+      <OutlineAwareTextInput
+        testID="android-dialog-input"
+        nativeID={chrome.labelId}
+        accessibilityLabel={input.label}
+        value={typed}
+        onChangeText={onTypedChange}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
+        selectionColor={colors.primary}
+        style={styles.inputText}
+      />
+    </AndroidOutlinedField>
+  );
+}
+
+function HostedDialog({
+  spec,
+  open,
+}: {
+  readonly spec: AndroidDialogSpec;
+  readonly open: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(dialogStyles);
+  const [typed, setTyped] = useState("");
+  const satisfied = isDialogInputSatisfied(spec.input, typed);
   const press = (button: AndroidDialogButton): void => {
+    if (button.style !== "cancel" && !satisfied) return;
     closeDialog();
     button.onPress?.();
   };
@@ -214,10 +295,25 @@ export function AndroidDialogHost(): ReactNode {
     else press(cancelButton);
   };
   return (
-    <DialogFrame visible={state.open} onCancel={cancel} title={spec.title} message={spec.message}>
+    <DialogFrame
+      visible={open}
+      onCancel={cancel}
+      title={spec.title}
+      message={spec.message}
+      body={
+        spec.input === undefined ? undefined : (
+          <DialogInputField input={spec.input} typed={typed} onTypedChange={setTyped} />
+        )
+      }
+    >
       <View style={styles.buttons}>
         {spec.buttons.map((button) => (
-          <DialogTextButton key={button.text} button={button} onPress={() => press(button)} />
+          <DialogTextButton
+            key={button.text}
+            button={button}
+            locked={button.style !== "cancel" && !satisfied}
+            onPress={() => press(button)}
+          />
         ))}
       </View>
     </DialogFrame>

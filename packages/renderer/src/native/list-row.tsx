@@ -10,9 +10,11 @@ import {
 } from "../headless/index.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
+import { statusToneForOptionTone } from "../status-tone.ts";
 import {
   cellText,
   detailText,
+  fileDisplayOf,
   isBareBoolean,
   isUndrawableCell,
   rowStatusTone,
@@ -22,8 +24,8 @@ import {
 } from "./data-table-text.ts";
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { useReportGap } from "./placeholders.tsx";
 import { offeredActions } from "./row-actions.ts";
+import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
 import {
   RowDetailContext,
   type RowDetailEntry,
@@ -38,7 +40,7 @@ import { ScreenIconContext } from "./screen-icon-context.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneFill } from "./tone-colors.ts";
+import { toneColors, toneFill } from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
 const CIRCLE_SIZE = 24;
@@ -78,6 +80,9 @@ const rowStyles = createThemedStyles((colors) => {
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
     bodyBare: { paddingLeft: ROW_INSET },
     title: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
+    textMuted: { color: colors.mutedForeground },
+    textStruck: { textDecorationLine: "line-through" },
+    tileMuted: { opacity: 0.45 },
     titleLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
@@ -114,16 +119,35 @@ const rowStyles = createThemedStyles((colors) => {
   });
 });
 
+/** How a row reads: done rows step back, cancelled ones are struck through, filled ones carry their tone. */
+type RowLook = {
+  readonly muted: boolean;
+  readonly struck: boolean;
+  readonly fillTone: ReturnType<typeof statusToneForOptionTone>;
+};
+
+function rowLookOf(props: DataTableProps, row: ListRowViewModel): RowLook {
+  const struck = props.rowStruck?.(row) === true;
+  const declared = props.rowFill?.(row) === true ? props.rowTone?.(row) : undefined;
+  return {
+    struck,
+    muted: struck || props.rowMuted?.(row) === true,
+    fillTone: declared === undefined ? undefined : statusToneForOptionTone(declared),
+  };
+}
+
 function MetaLine({
   parts,
+  struck,
 }: {
   readonly parts: readonly { key: string; text: string }[];
+  readonly struck: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const shown = parts.filter((part) => part.text !== "");
   if (shown.length === 0) return null;
   return (
-    <Text numberOfLines={1} style={styles.meta}>
+    <Text numberOfLines={1} style={[styles.meta, struck && styles.textStruck]}>
       {shown.map((part, index) => (
         <Text key={part.key}>
           {index > 0 ? " · " : ""}
@@ -207,6 +231,8 @@ function RowText({
   time,
   atEdge,
   opens,
+  look,
+  editedFields,
 }: {
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
@@ -215,6 +241,9 @@ function RowText({
   readonly time: string;
   readonly atEdge: boolean;
   readonly opens: boolean;
+  readonly look: RowLook;
+  /** Columns the row edits in place; their value stands at the right edge, not in the subtitle. */
+  readonly editedFields: ReadonlySet<string>;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
@@ -231,14 +260,20 @@ function RowText({
   // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
   // A row that opens nothing has no other place for its long text.
   const showsParagraphs = useEmbeddedRows() || !opens;
-  const lineColumns = cardMetaLines(roles.meta.filter((col) => col !== roles.time)).flat();
+  const lineColumns = cardMetaLines(
+    roles.meta.filter((col) => col !== roles.time && !editedFields.has(col.field)),
+  ).flat();
   const isParagraph = (col: ListColumnViewModel): boolean =>
     showsParagraphs && col.multiline === true;
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
   const statusPart =
-    roles.status === undefined ? [] : [{ key: roles.status.field, text: text(roles.status) }];
+    roles.status === undefined || editedFields.has(roles.status.field)
+      ? []
+      : [{ key: roles.status.field, text: text(roles.status) }];
+  const dimmed = look.muted ? styles.textMuted : undefined;
+  const struck = look.struck ? styles.textStruck : undefined;
   return (
     <View
       style={[
@@ -248,24 +283,19 @@ function RowText({
       ]}
     >
       <View style={styles.titleLine}>
-        <Text numberOfLines={1} style={[styles.title, styles.titleText]}>
+        <Text numberOfLines={1} style={[styles.title, styles.titleText, dimmed, struck]}>
           {text(roles.title)}
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
-      <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} />
+      <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} struck={look.struck} />
       {paragraphs.map((col) => (
-        <Text key={col.field} style={styles.paragraph}>
+        <Text key={col.field} style={[styles.paragraph, dimmed, struck]}>
           {text(col)}
         </Text>
       ))}
     </View>
   );
-}
-
-function TypeToConfirmGap(): ReactNode {
-  useReportGap("RowAction typeToConfirm");
-  return null;
 }
 
 export function detailEntriesOf(
@@ -280,7 +310,7 @@ export function detailEntriesOf(
   return props.columns
     .filter((col) => col.field !== titleField && !isUndrawableCell(row, col))
     .map((col) => {
-      const fileIds = col.fileDisplay === undefined ? [] : fileIdsOf(row.values[col.field]);
+      const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
       return {
         field: col.field,
         label: col.label,
@@ -330,6 +360,8 @@ function RowContent({
   opens,
   tile,
   checked,
+  look,
+  editedFields,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
@@ -337,19 +369,27 @@ function RowContent({
   readonly opens: boolean;
   readonly tile: ReturnType<typeof useRowTile> & { readonly initials: string };
   readonly checked: boolean;
+  readonly look: RowLook;
+  readonly editedFields: ReadonlySet<string>;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   const hasChevron = opens && Platform.OS !== "android";
+  const tileNode =
+    tile.initials !== "" && !checked ? (
+      <InitialsAvatar initials={tile.initials} />
+    ) : tile.drawn ? (
+      <StatusTile tone={tile.tone} checked={checked} />
+    ) : null;
   return (
     <>
-      {tile.initials !== "" && !checked ? (
-        <InitialsAvatar initials={tile.initials} />
-      ) : tile.drawn ? (
-        <StatusTile tone={tile.tone} checked={checked} />
-      ) : null}
+      {look.muted && tileNode !== null ? (
+        <View style={styles.tileMuted}>{tileNode}</View>
+      ) : (
+        tileNode
+      )}
       <RowText
         columns={props.columns}
         row={row}
@@ -358,6 +398,8 @@ function RowContent({
         time={time}
         atEdge={!hasChevron}
         opens={opens}
+        look={look}
+        editedFields={editedFields}
       />
       {hasChevron ? (
         <View style={styles.trailing}>
@@ -413,7 +455,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const t = useTranslation();
   const locale = useOptionalLocale();
   const { menuActions, rowOpener } = resolveRowActions(props);
-  const { runnable: actions, hasUnrunnable } = offeredActions(menuActions, row);
+  const actions = offeredActions(menuActions, row);
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
@@ -427,7 +469,6 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   return {
     locale,
     actions,
-    hasUnrunnable,
     title,
     detailOpener,
     open: detailOpener ?? opener,
@@ -521,7 +562,6 @@ function RowTail({
   title,
   row,
   actions,
-  hasUnrunnable,
   hasDetailOpener,
   selecting,
   ruleAt,
@@ -531,7 +571,6 @@ function RowTail({
   readonly title: string;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
-  readonly hasUnrunnable: boolean;
   readonly hasDetailOpener: boolean;
   readonly selecting: boolean;
   readonly ruleAt: "top" | "bottom" | undefined;
@@ -540,7 +579,6 @@ function RowTail({
   const styles = useThemedStyles(rowStyles);
   return (
     <>
-      {hasUnrunnable && <TypeToConfirmGap />}
       {actions.length > 0 && showsRowMenu(hasDetailOpener, selecting) && (
         <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
       )}
@@ -593,12 +631,15 @@ export function ListRow({
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
-  const { locale, actions, hasUnrunnable, title, detailOpener, open } = useListRowParts(props, row);
+  const { locale, actions, title, detailOpener, open } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
   const { tile, checkedTile } = checkedRowTileOf(baseTile, title, checked);
+  const look = rowLookOf(props, row);
+  const editors = cellEditorsOf(props, row);
+  const editedFields = new Set(editors.map((entry) => entry.field));
   const content = (
     <RowContent
       props={props}
@@ -607,6 +648,8 @@ export function ListRow({
       opens={open !== undefined}
       tile={tile}
       checked={checkedTile}
+      look={look}
+      editedFields={editedFields}
     />
   );
   // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
@@ -617,6 +660,9 @@ export function ListRow({
           testID={rowTestId}
           style={[
             styles.row,
+            look.fillTone !== undefined && {
+              backgroundColor: toneColors(theme, look.fillTone).surface,
+            },
             checked && styles.rowSelected,
             checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
           ]}
@@ -642,12 +688,12 @@ export function ListRow({
           >
             {content}
           </RowBody>
+          <RowCellEditors editors={editors} locked={selecting} rowTestId={rowTestId} />
           <RowTail
             rowTestId={rowTestId}
             title={title}
             row={row}
             actions={actions}
-            hasUnrunnable={hasUnrunnable}
             hasDetailOpener={detailOpener !== undefined}
             selecting={selecting}
             ruleAt={ruleSideOf(first, last)}

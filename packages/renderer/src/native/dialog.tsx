@@ -3,6 +3,7 @@ import { Alert, Platform } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DialogProps } from "../primitives.tsx";
 import { type AndroidDialogButton, showAndroidDialog } from "./android-dialog.tsx";
+import { showNativeConfirm } from "./confirm.ts";
 import { SheetDialog } from "./dialog-sheet.tsx";
 import { isRenderedNode } from "./layout-helpers.tsx";
 import { failureTextOf } from "./row-actions.ts";
@@ -17,6 +18,7 @@ function SystemAlertDialog({
   cancelLabel,
   hideCancel = false,
   variant = "default",
+  typeToConfirm,
   onConfirm,
 }: DialogProps): ReactNode {
   const t = useTranslation();
@@ -37,6 +39,23 @@ function SystemAlertDialog({
     }
   };
   const present = (): void => {
+    // A wrong word keeps the dialog open: the prompt asks again and only a right one reaches `confirm`.
+    if (typeToConfirm !== undefined) {
+      showNativeConfirm(
+        {
+          title,
+          message: description,
+          confirmLabel: confirmLabel ?? t("kumiko.dialog.confirm"),
+          cancelLabel,
+          destructive: variant === "danger",
+          typeToConfirm,
+          onConfirm: () => void confirm(),
+          onCancel: () => onOpenChange(false),
+        },
+        t,
+      );
+      return;
+    }
     const cancelButtons: AndroidDialogButton[] = hideCancel
       ? []
       : [
@@ -83,7 +102,7 @@ function SystemAlertDialog({
 }
 
 export function NativeDialog(props: DialogProps): ReactNode {
-  if (isRenderedNode(props.children) || props.typeToConfirm !== undefined) {
+  if (isRenderedNode(props.children)) {
     return <SheetDialog {...props} />;
   }
   return <SystemAlertDialog {...props} />;

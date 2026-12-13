@@ -949,6 +949,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.pageHelp.statusIntro": "Qué significan los estados",
   "kumiko.dialog.confirm": "Confirmar",
   "kumiko.dialog.typeToConfirm": "Escribe «{value}» para confirmar",
+  "kumiko.dialog.typeToConfirm.mismatch": "La palabra no coincide.",
   "kumiko.actions.restore": "Restaurar",
   "kumiko.list.trash.toggle": "Papelera",
   "kumiko.list.trash.retention": "Se eliminará definitivamente tras {days} días",
