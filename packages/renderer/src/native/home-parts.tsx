@@ -20,11 +20,11 @@ import { cardEdgeStyle, fontFamilyStyle, mainButtonColors, radiusScale } from ".
 import {
   androidSectionHeading,
   brandSectionHeading,
+  iosSectionHeading,
   sectionHeadingStyle,
-  sectionHeadingText,
 } from "./section-heading.ts";
 import { useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors, toneNameOf } from "./tone-colors.ts";
 
@@ -35,9 +35,7 @@ export const homeStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     heading: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       paddingHorizontal: 32,
       paddingTop: 24,
       paddingBottom: 6,
@@ -227,9 +225,7 @@ export function Row({
         destructive={destructive}
       />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
-      {chevron && Platform.OS !== "android" ? (
-        <ControlSymbol name="chevron-right" size={18} />
-      ) : null}
+      {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
     </Pressable>
   );
 }
@@ -242,7 +238,6 @@ export function Group({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
-  const theme = useNativeTheme();
   const sidebar = useContext(SidebarLookContext);
   return (
     <>
@@ -254,7 +249,7 @@ export function Group({
             sidebar && styles.sidebarHeading,
           ]}
         >
-          {sectionHeadingText(title, theme)}
+          {title}
         </Text>
       )}
       <View

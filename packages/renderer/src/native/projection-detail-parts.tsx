@@ -34,9 +34,11 @@ import { detailStyles } from "./row-detail.tsx";
 import {
   androidSectionHeading,
   brandSectionHeading,
+  iosSectionHeading,
   sectionHeadingStyle,
 } from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
+import { DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const partStyles = createThemedStyles((colors) => {
@@ -64,9 +66,7 @@ const partStyles = createThemedStyles((colors) => {
       marginHorizontal: 32,
       marginTop: 20,
       marginBottom: -12,
-      fontSize: 13,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...font,
     },
     groupTitleAndroid: androidSectionHeading(colors),
@@ -78,7 +78,6 @@ const partStyles = createThemedStyles((colors) => {
     stacked: { alignItems: "flex-start", flexDirection: "column", gap: 4 },
     stackedValue: { fontSize: 17, color: colors.foreground, ...font },
     sectionCount: { fontSize: 17, color: colors.mutedForeground, ...font },
-    chevron: { fontSize: 20, color: colors.mutedForeground, ...font },
     fillSection: { flex: 1 },
     sectionRowEnd: { flexDirection: "row", alignItems: "center", gap: 8 },
   });
@@ -426,7 +425,7 @@ export function SectionRows({ rows }: { readonly rows: readonly SectionRowModel[
               {row.count === undefined ? null : (
                 <Text style={styles.sectionCount}>{row.count}</Text>
               )}
-              <Text style={styles.chevron}>›</Text>
+              {Platform.OS === "android" ? null : <DisclosureChevron />}
             </View>
           </Pressable>
         ))}

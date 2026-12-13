@@ -5,7 +5,7 @@ import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldLabelContext } from "./field-context.ts";
 import { FieldRowLabel, fieldRowStyles, useFieldChrome } from "./field-row.tsx";
 import { fontFamilyStyle } from "./palette.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const choiceFieldStyles = createThemedStyles((colors) => {
@@ -105,6 +105,14 @@ function ChoiceFieldOutlined({
   );
 }
 
+function ChoiceMark({ opensMenu }: { readonly opensMenu: boolean }): ReactNode {
+  return opensMenu ? (
+    <ControlSymbol name="chevron-up-down" size={FIELD_FONT_SIZE - 3} />
+  ) : (
+    <DisclosureChevron />
+  );
+}
+
 function ChoiceFieldRow({
   chrome,
   id,
@@ -146,12 +154,7 @@ function ChoiceFieldRow({
           </Text>
         </>
       )}
-      {blocked ? null : (
-        <ControlSymbol
-          name={opensMenu === true ? "chevron-up-down" : "chevron-right"}
-          size={FIELD_FONT_SIZE - 3}
-        />
-      )}
+      {blocked ? null : <ChoiceMark opensMenu={opensMenu === true} />}
     </Pressable>
   );
 }
@@ -190,7 +193,7 @@ function ChoiceFieldBox({
       ]}
     >
       <Text style={[styles.text, showsPlaceholder ? styles.placeholder : undefined]}>{text}</Text>
-      {blocked ? null : <ControlSymbol name="chevron-right" size={FIELD_FONT_SIZE - 3} />}
+      {blocked ? null : <DisclosureChevron />}
     </Pressable>
   );
 }

@@ -1,11 +1,20 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  type TextStyle,
+  View,
+} from "react-native";
 import type { DataTableServerGroup, DataTableServerGroups } from "../data-table-aggregate-types.ts";
 import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import { cellText } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
 import { fontFamilyStyle } from "./palette.ts";
+import { iosSectionHeading } from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -48,6 +57,8 @@ const sectionStyles = createThemedStyles((colors) => {
       backgroundColor: colors.background,
     },
     title: { fontSize: 14, fontWeight: "600", color: colors.mutedForeground, ...font },
+    titleInset: iosSectionHeading(colors),
+    titlePlain: { fontSize: 15, fontWeight: "400" },
     count: { fontSize: 13, color: colors.mutedForeground, ...font },
     headerEnd: { flexDirection: "row", alignItems: "center", gap: 8 },
     more: { paddingVertical: 10 },
@@ -76,6 +87,14 @@ function useGroupLabel(
 /** Level with the text of an inset card, or with the edge of rows that run across the page. */
 const useSectionInset = (): number => (useInsetList() ? 32 : 16);
 
+/** iOS heads cards like any group and rows that run across the page lightly. */
+function useTitleStyle(): StyleProp<TextStyle> {
+  const styles = useThemedStyles(sectionStyles);
+  const insetList = useInsetList();
+  if (Platform.OS !== "ios") return styles.title;
+  return [styles.title, insetList ? styles.titleInset : styles.titlePlain];
+}
+
 function foldSymbolOf(collapsed: boolean): string {
   if (Platform.OS === "android") return collapsed ? "chevron-down" : "chevron-up";
   return collapsed ? "chevron-right" : "chevron-down";
@@ -93,6 +112,7 @@ export function ListSectionHeader({
 }): ReactNode {
   const styles = useThemedStyles(sectionStyles);
   const inset = useSectionInset();
+  const titleStyle = useTitleStyle();
   const label = useGroupLabel(group, column);
   // The list renders a heading only near the viewport, so mounting is the "visible" signal.
   const reportVisible = useRef(owner.onHeaderVisible);
@@ -106,7 +126,7 @@ export function ListSectionHeader({
       onPress={() => owner.onToggle(group.key)}
       style={[styles.header, { paddingHorizontal: inset }]}
     >
-      <Text style={styles.title}>{label}</Text>
+      <Text style={titleStyle}>{label}</Text>
       <View style={styles.headerEnd}>
         <Text style={styles.count}>{group.count.toLocaleString()}</Text>
         <ControlSymbol name={foldSymbolOf(group.collapsed)} size={14} />

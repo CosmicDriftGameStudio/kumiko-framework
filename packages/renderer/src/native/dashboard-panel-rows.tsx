@@ -30,10 +30,10 @@ import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import {
   androidSectionHeading,
   brandSectionHeading,
+  iosSectionHeading,
   sectionHeadingStyle,
-  sectionHeadingText,
 } from "./section-heading.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill, toneNameOf } from "./tone-colors.ts";
 
@@ -41,9 +41,7 @@ const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
     heading: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       paddingHorizontal: 32,
       paddingTop: 24,
       paddingBottom: 6,
@@ -99,14 +97,13 @@ export function GroupHeading({
     sectionHeadingStyle(styles.heading, styles.headingAndroid),
     styles.headingBrand,
   ];
-  const headingText = sectionHeadingText(title, theme);
-  if (iconKey === undefined) return <Text style={headingStyle}>{headingText}</Text>;
+  if (iconKey === undefined) return <Text style={headingStyle}>{title}</Text>;
   return (
     <View testID="group-heading-icon-row" style={styles.headingRow}>
       <View style={styles.headingIcon}>
         <ControlSymbol name={iconKey} size={14} color={theme.mutedForeground} />
       </View>
-      <Text style={[headingStyle, styles.headingAfterIcon]}>{headingText}</Text>
+      <Text style={[headingStyle, styles.headingAfterIcon]}>{title}</Text>
     </View>
   );
 }
@@ -157,7 +154,7 @@ function GroupRow({
     <Pressable role="button" testID={testId} style={styles.row} onPress={onPress}>
       {ruled ? <RowRule /> : null}
       {children}
-      {Platform.OS === "android" ? null : <ControlSymbol name="chevron-right" size={18} />}
+      {Platform.OS === "android" ? null : <DisclosureChevron />}
     </Pressable>
   );
 }

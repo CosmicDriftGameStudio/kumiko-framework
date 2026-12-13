@@ -558,12 +558,12 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
   {
     group: "form",
     key: "detailSectionKinds",
-    label: "Detail sections of kind stepList, chart, status, text, writeForm and the footer form",
+    label: "Detail sections of kind stepList, chart, writeForm and the footer form",
     web: "yes",
-    ios: "no",
-    android: "no",
-    missing: ["ProjectionDetail <kind>", "ProjectionDetail footer form"],
-    note: "Only fields, relatedList and extension sections are drawn on a record page.",
+    ios: "partial",
+    android: "partial",
+    missing: ["ProjectionDetail write form", "ProjectionDetail footer form"],
+    note: "Charts and step lists are drawn; a section that writes on its own and the footer form are not.",
   },
   {
     group: "form",

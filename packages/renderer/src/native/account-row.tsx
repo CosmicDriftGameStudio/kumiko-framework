@@ -5,7 +5,7 @@ import { useAccount } from "./account-context.ts";
 import { type AccountSummary, accountSummaryOf } from "./account-summary.ts";
 import { Group } from "./home-parts.tsx";
 import { fontFamilyStyle } from "./palette.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const ROW_AVATAR = 44;
@@ -90,7 +90,7 @@ export function AccountRow({ onPress }: { readonly onPress: () => void }): React
             </Text>
           )}
         </View>
-        {Platform.OS === "android" ? null : <ControlSymbol name="chevron-right" size={18} />}
+        {Platform.OS === "android" ? null : <DisclosureChevron />}
       </Pressable>
     </Group>
   );

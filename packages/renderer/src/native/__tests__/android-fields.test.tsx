@@ -209,16 +209,17 @@ describe("section headings off Android", () => {
   beforeEach(() => setPlatform("ios"));
   afterEach(() => setPlatform(originalOs as "android" | "ios"));
 
-  test("a section heading stays upper case and grey", () => {
+  test("a section heading keeps its case, grey and as large as the rows", () => {
     render(<NativeHeading variant="section">Konto Einstellungen</NativeHeading>);
     const style = getComputedStyle(screen.getByText("Konto Einstellungen"));
-    expect(style.textTransform).toBe("uppercase");
+    expect(style.textTransform).not.toBe("uppercase");
+    expect(style.fontSize).toBe("17px");
     expect(rgbOf(style.color)).toBe(hexRgb(COLORS.mutedForeground));
   });
 
-  test("a home group title is written in capitals", () => {
+  test("a home group title is written as declared", () => {
     render(<Group title="Konto">{null}</Group>);
-    screen.getByText("KONTO");
+    screen.getByText("Konto");
   });
 });
 

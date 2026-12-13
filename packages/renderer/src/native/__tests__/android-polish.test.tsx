@@ -165,7 +165,7 @@ describe("the full-page search", () => {
         onOpen={() => {}}
       />,
     );
-    expect(screen.getAllByText("TEMPLATES")).toHaveLength(1);
+    expect(screen.getAllByText("Templates")).toHaveLength(1);
     const hit = screen.getByText("Incident update · app:notify:a:one");
     expect(getComputedStyle(hit).whiteSpace).toBe("nowrap");
     screen.getByText("Incident update · app:notify:a:two");

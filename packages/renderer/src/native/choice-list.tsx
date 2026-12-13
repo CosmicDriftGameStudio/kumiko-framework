@@ -4,7 +4,11 @@ import { groupOptions } from "../headless/option-groups.ts";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { RowRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
-import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
+import {
+  androidSectionHeading,
+  iosSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -30,11 +34,7 @@ export const choiceListStyles = createThemedStyles((colors) => {
     section: { gap: 6 },
     heading: {
       paddingHorizontal: 16,
-      fontSize: 13,
-      fontWeight: "600",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...font,
     },
     headingAndroid: androidSectionHeading(colors),

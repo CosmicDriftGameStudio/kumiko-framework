@@ -32,7 +32,7 @@ import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./fi
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
 import { fieldCardShape, fontFamilyStyle } from "./palette.ts";
-import { androidSectionHeading } from "./section-heading.ts";
+import { androidSectionHeading, iosSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -65,11 +65,7 @@ const fieldStyles = createThemedStyles((colors) => {
     labelSecondary: { color: colors.mutedForeground },
     // The same look as the title of a section, so a checkbox group reads as one.
     labelHeading: {
-      fontSize: 12,
-      fontWeight: "600",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
     },
     labelHeadingAndroid: androidSectionHeading(colors),

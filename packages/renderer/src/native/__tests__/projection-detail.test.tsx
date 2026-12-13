@@ -197,6 +197,29 @@ const sectionsScreen: ProjectionDetailScreenDefinition = {
   fieldLabels: { email: "Email" },
 };
 
+const usageScreen: ProjectionDetailScreenDefinition = {
+  id: "usage-detail",
+  type: "projectionDetail",
+  query: "contacts:query:usage:detail",
+  idParam: "id",
+  layout: {
+    sections: [
+      {
+        kind: "chart",
+        title: "Usage",
+        subtitle: "Per month",
+        field: "usage",
+        chart: { chart: "timeseries" },
+        actions: [
+          { kind: "navigate", id: "resize", label: "Change size", screen: "account-detail" },
+        ],
+      },
+      { kind: "stepList", title: "Next steps", field: "steps" },
+      { kind: "stepList", title: "No steps", field: "noSteps" },
+    ],
+  },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
@@ -224,6 +247,22 @@ const dispatcher: Dispatcher = createMockDispatcher({
     }
     if (qn === "contacts:query:phased:detail") {
       return { isSuccess: true, data: { id: "c-1", phase: "done" } };
+    }
+    if (qn === "contacts:query:usage:detail") {
+      return {
+        isSuccess: true,
+        data: {
+          id: "c-1",
+          usage: {
+            points: [
+              { atMs: 1_780_000_000_000, value: 3 },
+              { atMs: 1_782_600_000_000, value: 8 },
+            ],
+          },
+          steps: [{ title: "Sign the contract", status: "Done", statusTone: "ok" }],
+          noSteps: [],
+        },
+      };
     }
     return {
       isSuccess: true,
@@ -639,5 +678,26 @@ describe("NativeProjectionDetail", () => {
     await waitFor(() => screen.getByText("Call back"));
     expect(screen.queryByTestId("projection-detail-section-tasks")).toBeNull();
     expect(screen.getAllByText("Tasks").length).toBeGreaterThan(0);
+  });
+
+  test("a chart and a step list stand on the page with their heading, an empty step list is gone", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      <PrimitivesProvider value={createNativePrimitives()}>
+        {inNativeDetail(
+          calls,
+          <NativeProjectionDetail schema={schema} screen={usageScreen} entityId="c-1" />,
+        )}
+      </PrimitivesProvider>,
+    );
+
+    const chart = await waitFor(() => screen.getByTestId("chart-section"));
+    expect(chart.textContent).toContain("Usage");
+    expect(chart.textContent).toContain("Per month");
+    expect(within(chart).getByTestId("chart-plot").getAttribute("aria-label")).toContain("8");
+    expect(screen.getByTestId("step-list-section").textContent).toContain("Sign the contract");
+    expect(screen.queryByText("No steps")).toBeNull();
+    fireEvent.click(screen.getByText("Change size"));
+    expect(calls.navigations).toHaveLength(1);
   });
 });

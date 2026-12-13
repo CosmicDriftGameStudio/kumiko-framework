@@ -38,7 +38,7 @@ import { RowSelectionContext } from "./row-selection.ts";
 import { RowSwipe } from "./row-swipe.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors, toneFill } from "./tone-colors.ts";
 
@@ -417,7 +417,7 @@ function RowContent({
       />
       {hasChevron ? (
         <View style={styles.trailing}>
-          <ControlSymbol name="chevron-right" size={20} />
+          <DisclosureChevron />
         </View>
       ) : null}
     </>

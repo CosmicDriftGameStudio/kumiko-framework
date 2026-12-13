@@ -10,6 +10,7 @@ import { RenderEditActionButton } from "../components/render-edit-action-button.
 import type { EditSectionViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { PrimitivesProvider, usePrimitives } from "../primitives.tsx";
+import { DetailChartSection, DetailStepListSection } from "./detail-data-section.tsx";
 import { DetailExtensionSection } from "./detail-extension-section.tsx";
 import { DetailInlineList, isInlineList } from "./detail-inline-list.tsx";
 import { CardFieldRows, DetailSectionCard, MainActions } from "./detail-section-card.tsx";
@@ -81,19 +82,11 @@ function HeaderActions({
 }
 
 function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
-  const kinds = new Set(
-    model.sections.flatMap((section) =>
-      section.kind === "fields" || section.kind === "relatedList" || section.kind === "extension"
-        ? []
-        : [section.kind],
-    ),
-  );
-  if (model.aboveTabsStepLists > 0) kinds.add("stepList");
   return (
     <>
-      {[...kinds].map((kind) => (
-        <ReportGap key={kind} name={`ProjectionDetail ${kind}`} />
-      ))}
+      {model.sections.some((section) => section.kind === "writeForm") ? (
+        <ReportGap name="ProjectionDetail write form" />
+      ) : null}
       {model.hasFooterForm ? <ReportGap name="ProjectionDetail footer form" /> : null}
     </>
   );
@@ -106,7 +99,7 @@ function FieldSectionActions({
   model,
   record,
 }: {
-  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" }>;
+  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" | "chart" }>;
   readonly model: NativeDetailModel;
   readonly record: Readonly<Record<string, unknown>>;
 }): ReactNode {
@@ -117,7 +110,7 @@ function FieldSectionActions({
   if (built === undefined || built.length === 0) return null;
   return (
     <>
-      {section.visible ? null : <GroupTitle title={section.title} />}
+      {section.kind === "chart" || section.visible ? null : <GroupTitle title={section.title} />}
       <HeaderActions actions={built} record={record} destructive={false} />
       <HeaderActions actions={built} record={record} destructive />
     </>
@@ -188,6 +181,17 @@ function sectionBlocksOf(
           record={record}
         />
       );
+    }
+    if (section.kind === "chart") {
+      return (
+        <Fragment key={sectionKeyOf(section, index)}>
+          <DetailChartSection section={section} />
+          <FieldSectionActions section={section} model={model} record={record} />
+        </Fragment>
+      );
+    }
+    if (section.kind === "stepList") {
+      return <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />;
     }
     if (section.kind !== "fields") return null;
     if (section.description !== undefined && section.description !== "") {
@@ -295,6 +299,9 @@ function DetailContent({
         />
       )}
       <MainActions actions={mainActions} />
+      {model.leadingStepLists.map((section, index) => (
+        <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />
+      ))}
       {sectionBlocksOf(model, record)}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
       <HeaderActions actions={otherActions} record={record} destructive={false} />

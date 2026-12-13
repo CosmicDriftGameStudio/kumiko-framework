@@ -16,7 +16,11 @@ import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useScrollToFirstError } from "./scroll-to-first-error.ts";
-import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
+import {
+  androidSectionHeading,
+  iosSectionHeading,
+  sectionHeadingStyle,
+} from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -269,11 +273,7 @@ const sectionStyles = createThemedStyles((colors) => {
     titles: { flexShrink: 1, gap: 2 },
     heading: { flexDirection: "row", alignItems: "center", gap: 6 },
     titleLabel: {
-      fontSize: 12,
-      fontWeight: "600",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      color: colors.mutedForeground,
+      ...iosSectionHeading(colors),
       ...headingFont,
     },
     titleLabelAndroid: androidSectionHeading(colors),

@@ -6,7 +6,7 @@ import { AudioDuration, AudioToggle, useAudioPlayback } from "./file-audio.tsx";
 import { useNativeFileMeta, useNativeFileServer } from "./file-server.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
-import { ControlSymbol } from "./system-symbol.tsx";
+import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { useNativeToast } from "./toast.tsx";
 import { toneFill } from "./tone-colors.ts";
@@ -169,9 +169,7 @@ function RowTrail({
       />
     );
   }
-  return showsChevron ? (
-    <ControlSymbol name="chevron-right" size={16} color={colors.mutedForeground} />
-  ) : null;
+  return showsChevron ? <DisclosureChevron /> : null;
 }
 
 /** One stored file as a form row: symbol or thumbnail, name, then the remove control or a chevron. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text } from "react-native";
+import { Platform, StyleSheet, Text } from "react-native";
 import { useSystemControls } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
 
@@ -50,5 +50,17 @@ export function ControlSymbol({
     >
       {glyph}
     </Text>
+  );
+}
+
+/** The mark at the end of a row that opens a page: on iOS small and paler than the value before it. */
+export function DisclosureChevron(): ReactNode {
+  const theme = useNativeTheme();
+  return (
+    <ControlSymbol
+      name="chevron-right"
+      size={14}
+      color={Platform.OS === "ios" ? theme.borderStrong : theme.mutedForeground}
+    />
   );
 }
