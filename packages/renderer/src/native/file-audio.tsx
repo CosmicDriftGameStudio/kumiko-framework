@@ -15,6 +15,7 @@ import {
   jumpStepSeconds,
   secondsAtOffset,
 } from "./audio-duration.ts";
+import { EdgeBackSwipe } from "./edge-back-swipe.tsx";
 import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
 import { useNativeFileServer } from "./file-server.ts";
 import { fontFamilyStyle } from "./palette.ts";
@@ -289,6 +290,7 @@ export function AudioTrack({
   };
   return (
     <View testID={idFor("track")}>
+      <EdgeBackSwipe />
       <View
         {...scrub.panHandlers}
         onLayout={scrub.onLayout}
