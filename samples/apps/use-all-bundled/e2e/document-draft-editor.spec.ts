@@ -31,10 +31,6 @@ async function postWrite(page: Page, type: string, payload: unknown) {
 }
 
 async function createDraft(page: Page): Promise<string> {
-  await postWrite(page, "config:write:set", {
-    key: "file-foundation:config:provider",
-    value: "inmemory",
-  });
   const folder = await postWrite(page, "folders:write:folder:create", { name: "Draft host" });
   const folderId = CreatedDraftSchema.parse(await folder.json()).data.id;
   const res = await postWrite(page, "document-draft:write:create", {
