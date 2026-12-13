@@ -144,7 +144,7 @@ function ExplainedFieldsCard({
       {hasRows
         ? groups.map((group) => (
             <Fragment key={group.fields[0]?.field}>
-              <GroupTitle title={group.title} />
+              <GroupTitle title={group.title} inCard />
               <CardFieldRows
                 fields={group.fields}
                 locale={model.locale}

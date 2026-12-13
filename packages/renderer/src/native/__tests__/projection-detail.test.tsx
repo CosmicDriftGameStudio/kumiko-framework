@@ -644,6 +644,9 @@ describe("NativeProjectionDetail", () => {
     const groupTitle = within(card).getByText("Reachable at");
     const row = within(card).getByTestId("projection-detail-field-email");
     expect(groupTitle.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const titleBox = getComputedStyle(groupTitle);
+    expect(titleBox.marginLeft).toBe(getComputedStyle(row).paddingLeft);
+    expect(Number.parseFloat(titleBox.marginBottom)).toBeGreaterThanOrEqual(0);
   });
 
   test("an extension section gets the record and sits in a card; one that reports itself empty vanishes with its title", async () => {
