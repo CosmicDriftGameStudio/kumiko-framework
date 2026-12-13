@@ -1,5 +1,5 @@
 diff --git a/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt b/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt
-index 530617b..f63830e 100644
+index 530617b800e559b477a4c6e6c94568fbf9414766..f63830e3f7f73cbef24765c32c7d598fc699dc70 100644
 --- a/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt
 +++ b/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt
 @@ -9,6 +9,7 @@ import android.webkit.MimeTypeMap
@@ -27,7 +27,7 @@ index 530617b..f63830e 100644
      val flags = when (permissions) {
        "write" -> Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 diff --git a/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java b/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java
-index f708dc2..a88cb4c 100644
+index f708dc29d86f44ef908ff8b28756f1305e88f300..a88cb4c09d5d31c0a391f1a6caa6fd449aebfeb7 100644
 --- a/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java
 +++ b/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java
 @@ -35,4 +35,8 @@ public abstract class NativeDocumentViewerSpec extends ReactContextBaseJavaModul
@@ -40,7 +40,7 @@ index f708dc2..a88cb4c 100644
 +  public abstract void viewDocuments(com.facebook.react.bridge.ReadableArray uris, double startIndex, @Nullable String presentationStyle, Promise promise);
  }
 diff --git a/ios/RNDPreviewController.h b/ios/RNDPreviewController.h
-index dfe7836..e9842d5 100644
+index dfe78366124c2c527defaf881e68e691d3192cc3..e9842d525e2c4e08e90daea141cad90b332bcbec 100644
 --- a/ios/RNDPreviewController.h
 +++ b/ios/RNDPreviewController.h
 @@ -8,9 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
@@ -56,11 +56,18 @@ index dfe7836..e9842d5 100644
  @end
  
 diff --git a/ios/RNDPreviewController.mm b/ios/RNDPreviewController.mm
-index a5eac3c..f96a9d2 100644
+index a5eac3c2649219d7668cc894d112fc2413c4be35..9dab6c68c0e454d4cc352ea867dd70e5042ccde8 100644
 --- a/ios/RNDPreviewController.mm
 +++ b/ios/RNDPreviewController.mm
-@@ -7,19 +7,24 @@
- @implementation RNDPreviewController
+@@ -4,22 +4,38 @@
+ #import <Foundation/Foundation.h>
+ #import "RNDPreviewController.h"
+ 
+-@implementation RNDPreviewController
++@implementation RNDPreviewController {
++  NSInteger _startIndex;
++  BOOL _hasAppeared;
++}
  
  - (instancetype)initWithPreviewItem:(RNDPreviewItem *)previewItem {
 +  return [self initWithPreviewItems:@[previewItem] startIndex:0];
@@ -71,11 +78,19 @@ index a5eac3c..f96a9d2 100644
 -    _previewItem = previewItem;
 +    _previewItems = previewItems;
      self.dataSource = self;
-+    self.currentPreviewItemIndex = MIN(MAX(startIndex, 0), (NSInteger)previewItems.count - 1);
++    _startIndex = MIN(MAX(startIndex, 0), (NSInteger)previewItems.count - 1);
    }
    return self;
  }
  
++// Before the view is up the controller drops the index and reads it back as NSNotFound.
++- (void)viewWillAppear:(BOOL)animated {
++  [super viewWillAppear:animated];
++  if (_hasAppeared) return;
++  _hasAppeared = YES;
++  if (_startIndex > 0) self.currentPreviewItemIndex = _startIndex;
++}
++
  - (NSInteger)numberOfPreviewItemsInPreviewController:(QLPreviewController *)controller {
 -  return 1;
 +  return self.previewItems.count;
@@ -88,7 +103,7 @@ index a5eac3c..f96a9d2 100644
  
  @end
 diff --git a/ios/RNDocumentViewer.mm b/ios/RNDocumentViewer.mm
-index eb4d5f3..c881eb2 100644
+index eb4d5f3ef201e2bab6ea0ade9178f040f3a67401..0eb917c06ff8e1c1b18260bc6decfa28b9601333 100644
 --- a/ios/RNDocumentViewer.mm
 +++ b/ios/RNDocumentViewer.mm
 @@ -10,6 +10,7 @@
@@ -99,7 +114,7 @@ index eb4d5f3..c881eb2 100644
  @end
  
  @implementation RNDocumentViewer {
-@@ -63,6 +64,86 @@ + (BOOL)requiresMainQueueSetup {
+@@ -63,6 +64,103 @@ + (BOOL)requiresMainQueueSetup {
    }
  }
  
@@ -162,15 +177,14 @@ index eb4d5f3..c881eb2 100644
 +                     reject:(RCTPromiseRejectBlock)reject {
 +  dispatch_async(dispatch_get_main_queue(), ^{
 +    RNDPreviewController *controller = [[RNDPreviewController alloc] initWithPreviewItems:items startIndex:startIndex];
-+    controller.modalPresentationStyle = presentationStyle;
 +    controller.delegate = self;
-+    RNDPreviewItem *first = items[controller.currentPreviewItemIndex];
++    RNDPreviewItem *first = items[MIN(MAX(startIndex, 0), (NSInteger)items.count - 1)];
 +
 +    if ([QLPreviewController canPreviewItem:first]) {
 +      UIViewController* presenter = RCTPresentedViewController();
 +      if (presenter) {
 +        self.scopedUrls = [scopedUrls mutableCopy];
-+        [presenter presentViewController:controller animated:YES completion:nil];
++        [presenter presentViewController:[self closableHostOf:controller presentationStyle:presentationStyle] animated:YES completion:nil];
 +        resolve([NSNull null]);
 +      } else {
 +        [self stopAccessing:scopedUrls];
@@ -183,10 +197,28 @@ index eb4d5f3..c881eb2 100644
 +  });
 +}
 +
++// Presented on its own the preview opens a picture with its bars hidden, so there is no visible way out. Inside a
++// navigation controller the bars are there from the start, but the close button has to be ours.
++- (UIViewController *)closableHostOf:(RNDPreviewController *)controller
++                   presentationStyle:(UIModalPresentationStyle)presentationStyle {
++  UINavigationController *host = [[UINavigationController alloc] initWithRootViewController:controller];
++  host.modalPresentationStyle = presentationStyle;
++  __weak UINavigationController *weakHost = host;
++  __weak RNDPreviewController *weakController = controller;
++  UIAction *close = [UIAction actionWithHandler:^(__kindof UIAction *action) {
++    [weakHost dismissViewControllerAnimated:YES completion:^{
++      [self previewControllerDidDismiss:weakController];
++    }];
++  }];
++  controller.navigationItem.leftBarButtonItem =
++      [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose primaryAction:close];
++  return host;
++}
++
  - (void)presentPreview:(NSString *)title
             restoredURL:(NSURL *)restoredURL
       presentationStyle:(UIModalPresentationStyle) presentationStyle
-@@ -91,6 +172,8 @@ - (void)presentPreview:(NSString *)title
+@@ -91,6 +189,8 @@ - (void)presentPreview:(NSString *)title
  
  - (void)previewControllerDidDismiss:(QLPreviewController *)controller {
    [self.presentedUrl stopAccessingSecurityScopedResource];
@@ -196,7 +228,7 @@ index eb4d5f3..c881eb2 100644
  
  // Thanks to this guard, we won't compile this code when we build for the old architecture.
 diff --git a/lib/module/index.js b/lib/module/index.js
-index 2b07ab5..52838ca 100644
+index 2b07ab58473622f6c832c1720882178f6b2f49c3..52838cadd6c2c1d7cf76bd079145a82b6560f79b 100644
 --- a/lib/module/index.js
 +++ b/lib/module/index.js
 @@ -32,5 +32,8 @@ export function viewDocument(data) {
@@ -210,7 +242,7 @@ index 2b07ab5..52838ca 100644
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
 diff --git a/lib/typescript/src/index.d.ts b/lib/typescript/src/index.d.ts
-index e38f9df..8683596 100644
+index e38f9df38e61712d69855652a94518da16a0ec0e..868359602a81c8c0c5ee3a51fb22017841059596 100644
 --- a/lib/typescript/src/index.d.ts
 +++ b/lib/typescript/src/index.d.ts
 @@ -57,5 +57,21 @@ export type OptionsViewBookmark = BaseOptions & {
@@ -237,7 +269,7 @@ index e38f9df..8683596 100644
  //# sourceMappingURL=index.d.ts.map
 \ No newline at end of file
 diff --git a/lib/typescript/src/spec/NativeDocumentViewer.d.ts b/lib/typescript/src/spec/NativeDocumentViewer.d.ts
-index eab5a2f..a425c0a 100644
+index eab5a2facc5c50f691e59daa3182e71da37c5b0d..a425c0a9a9238ca0d6f9f661792e6882edf71c4b 100644
 --- a/lib/typescript/src/spec/NativeDocumentViewer.d.ts
 +++ b/lib/typescript/src/spec/NativeDocumentViewer.d.ts
 @@ -1,6 +1,7 @@
@@ -250,7 +282,7 @@ index eab5a2f..a425c0a 100644
  //# sourceMappingURL=NativeDocumentViewer.d.ts.map
 \ No newline at end of file
 diff --git a/src/index.ts b/src/index.ts
-index cbeb5aa..f75d448 100644
+index cbeb5aa39c48925077206bbd5c76cd946caf9b44..f75d448a2fba9a5d4f293185e50f8a63df26cb66 100644
 --- a/src/index.ts
 +++ b/src/index.ts
 @@ -82,4 +82,24 @@ export function viewDocument(data: ViewDocumentOptions): Promise<null> {
@@ -279,7 +311,7 @@ index cbeb5aa..f75d448 100644
 +
  export { errorCodes, isErrorWithCode } from './errors'
 diff --git a/src/spec/NativeDocumentViewer.ts b/src/spec/NativeDocumentViewer.ts
-index f5623dd..03b59ea 100644
+index f5623ddf80d4ed0981d07e33a406eefff5f9d270..03b59eab25da0bd545fc52471e41d4fb016b45e7 100644
 --- a/src/spec/NativeDocumentViewer.ts
 +++ b/src/spec/NativeDocumentViewer.ts
 @@ -11,6 +11,12 @@ export interface Spec extends TurboModule {

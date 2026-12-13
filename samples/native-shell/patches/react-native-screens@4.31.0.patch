@@ -1,8 +1,8 @@
 diff --git a/ios/RNSBarButtonItem.h b/ios/RNSBarButtonItem.h
-index a26d1254eafd89268f65d968988cf6a3b8c1e457..425e32a5604350affcdb7876e15063adcae9003b 100644
+index a26d1254eafd89268f65d968988cf6a3b8c1e457..d64220008f1a554c9fec4db3399242de4335c576 100644
 --- a/ios/RNSBarButtonItem.h
 +++ b/ios/RNSBarButtonItem.h
-@@ -17,4 +17,16 @@ typedef void (^RNSBarButtonMenuItemAction)(NSString *menuId);
+@@ -17,4 +17,19 @@ typedef void (^RNSBarButtonMenuItemAction)(NSString *menuId);
                     imageLoader:(RCTImageLoader *)imageLoader;
  #endif // defined(__cplusplus)
  
@@ -12,6 +12,9 @@ index a26d1254eafd89268f65d968988cf6a3b8c1e457..425e32a5604350affcdb7876e15063ad
 +// Must run before anything reads the controller's `presentationController`.
 ++ (BOOL)anchorPopoverIfRequestedForController:(UIViewController *)controller;
 +
++// Makes a tap beside an open popover only close it, as in the system apps.
+++ (void)keepTapsBesidePopoverFromContent:(UIPopoverPresentationController *)popover;
++
 +// The header rebuilds its items whenever it changes. An open popover has to follow to the new item,
 +// otherwise it hangs on one that has left the bar.
 ++ (void)movePopoverAnchorFromItems:(NSArray<UIBarButtonItem *> *)previousItems
@@ -20,10 +23,10 @@ index a26d1254eafd89268f65d968988cf6a3b8c1e457..425e32a5604350affcdb7876e15063ad
 +
  @end
 diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
-index 47d7927b25b010d896492e08c936c75347bc03c5..deed2f0cc2c1fe39aa7b8bb94650378660814549 100644
+index 47d7927b25b010d896492e08c936c75347bc03c5..b45ae7feb25650d92d82465078cf84b155760a4b 100644
 --- a/ios/RNSBarButtonItem.mm
 +++ b/ios/RNSBarButtonItem.mm
-@@ -1,14 +1,26 @@
+@@ -1,14 +1,43 @@
  #import "RNSBarButtonItem.h"
  #import <React/RCTConvert.h>
  #import <React/RCTFont.h>
@@ -43,6 +46,23 @@ index 47d7927b25b010d896492e08c936c75347bc03c5..deed2f0cc2c1fe39aa7b8bb946503786
 +static CFTimeInterval popoverRequestDeadline = 0;
 +#endif // !TARGET_OS_TV
 +
++#if !TARGET_OS_TV
++// UIKit hands touches beside a popover on to the view below, so that it can scroll, and relies on that view dropping
++// the tap that closes the popover. React's touch handling does not, so the tap would also press what lies there.
++@interface RNSPopoverTouchShield : UIView
++@property (nonatomic, weak) UIView *dimmingView;
++@end
++
++@implementation RNSPopoverTouchShield
++
++- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
++{
++  return self.dimmingView;
++}
++
++@end
++#endif // !TARGET_OS_TV
++
  @implementation RNSBarButtonItem {
    NSString *_buttonId;
    RNSBarButtonItemAction _itemAction;
@@ -50,7 +70,7 @@ index 47d7927b25b010d896492e08c936c75347bc03c5..deed2f0cc2c1fe39aa7b8bb946503786
  }
  
  - (instancetype)initWithConfig:(NSDictionary<NSString *, id> *)dict
-@@ -27,6 +39,11 @@ - (instancetype)initWithConfig:(NSDictionary<NSString *, id> *)dict
+@@ -27,6 +56,11 @@ - (instancetype)initWithConfig:(NSDictionary<NSString *, id> *)dict
                           self.image = img;
                         }];
  
@@ -62,7 +82,7 @@ index 47d7927b25b010d896492e08c936c75347bc03c5..deed2f0cc2c1fe39aa7b8bb946503786
    NSString *title = dict[@"title"];
    if (title != nil) {
      self.title = title;
-@@ -301,8 +318,71 @@ + (UIAction *)createActionItemFromConfig:(NSDictionary *)dict
+@@ -301,8 +335,83 @@ + (UIAction *)createActionItemFromConfig:(NSDictionary *)dict
    return actionElement;
  }
  
@@ -83,6 +103,18 @@ index 47d7927b25b010d896492e08c936c75347bc03c5..deed2f0cc2c1fe39aa7b8bb946503786
 +  popover.permittedArrowDirections = UIPopoverArrowDirectionUp;
 +  anchoredPopover = popover;
 +  return YES;
++}
++
+++ (void)keepTapsBesidePopoverFromContent:(UIPopoverPresentationController *)popover
++{
++  UIView *container = popover.containerView;
++  if (container.subviews.count < 2) {
++    return;
++  }
++  RNSPopoverTouchShield *shield = [[RNSPopoverTouchShield alloc] initWithFrame:container.bounds];
++  shield.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++  shield.dimmingView = container.subviews.firstObject;
++  [container insertSubview:shield atIndex:1];
 +}
 +
 ++ (void)movePopoverAnchorFromItems:(NSArray<UIBarButtonItem *> *)previousItems
@@ -135,7 +167,7 @@ index 47d7927b25b010d896492e08c936c75347bc03c5..deed2f0cc2c1fe39aa7b8bb946503786
      _itemAction(_buttonId);
    }
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 088fb6882a217ea903f75dfa8347c0e929cbe53d..3c5846d5644ac42e22a646174241f7cb10bef05d 100644
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..394f098f8da14b3b70edbc662864ac5d695c10c9 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
 @@ -1,5 +1,6 @@
@@ -145,7 +177,19 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..3c5846d5644ac42e22a646174241f7cb
  #import "RNSModalScreen.h"
  #import "RNSScreen.h"
  #import "RNSScreenContainer.h"
-@@ -304,7 +305,9 @@ - (void)setStackPresentation:(RNSScreenStackPresentation)stackPresentation
+@@ -174,7 +175,10 @@ - (void)updateBounds
+     [navctr.view setNeedsLayout];
+   }
+ 
+-  if (_stackPresentation == RNSScreenStackPresentationFormSheet) {
++  // A popover gets its size once and React lays the content out in it; the correction below would push the scroll view
++  // under its background view.
++  if (_stackPresentation == RNSScreenStackPresentationFormSheet &&
++      _controller.modalPresentationStyle != UIModalPresentationPopover) {
+     // In case of formSheet stack presentation, to mitigate view flickering
+     // (see PR with description of this problem: https://github.com/software-mansion/react-native-screens/pull/1870)
+     // we do not set `bottom: 0` in JS for wrapper of the screen content, causing React to not set
+@@ -304,7 +308,9 @@ - (void)setStackPresentation:(RNSScreenStackPresentation)stackPresentation
        break;
  #if !TARGET_OS_TV
      case RNSScreenStackPresentationFormSheet:
@@ -156,23 +200,18 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..3c5846d5644ac42e22a646174241f7cb
        break;
  #endif
      case RNSScreenStackPresentationTransparentModal:
-@@ -523,6 +526,15 @@ - (void)contentWrapper:(RNSScreenContentWrapper *)contentWrapper receivedReactFr
+@@ -523,6 +529,10 @@ - (void)contentWrapper:(RNSScreenContentWrapper *)contentWrapper receivedReactFr
    if (self.stackPresentation != RNSScreenStackPresentationFormSheet || _sheetContentHeight == reactFrame.size.height) {
      return;
    }
-+  // A popover has no sheet controller; the detent code below would report that as an error. Unlike a sheet it is laid
-+  // out only once while it opens, before its content is there, so the scroll view gets its size from here.
++  // A popover has no sheet controller; the detent code below would report that as an error.
 +  if (_controller.modalPresentationStyle == UIModalPresentationPopover) {
-+    __weak RNSScreenView *weakSelf = self;
-+    dispatch_async(dispatch_get_main_queue(), ^{
-+      [weakSelf applyFrameCorrectionForDescendantScrollView];
-+    });
 +    return;
 +  }
  
  #if !TARGET_OS_TV && !TARGET_OS_VISION && RNS_IPHONE_OS_VERSION_AVAILABLE(16_0)
    if (@available(iOS 16.0, *)) {
-@@ -1043,7 +1055,8 @@ - (void)setBackgroundEffectForSheet:(UISheetPresentationController *)sheet
+@@ -1043,7 +1053,8 @@ - (void)setBackgroundEffectForSheet:(UISheetPresentationController *)sheet
   */
  - (void)updateFormSheetPresentationStyle
  {
@@ -183,19 +222,21 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..3c5846d5644ac42e22a646174241f7cb
    }
  
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
-index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..9114578f47c3e46055af64b0e3c00084e1af39bb 100644
+index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..313c27100c01847b9f89b73a05fadded4053db93 100644
 --- a/ios/RNSScreenStack.mm
 +++ b/ios/RNSScreenStack.mm
-@@ -587,6 +587,14 @@ - (void)setModalViewControllers:(NSArray<UIViewController *> *)controllers
+@@ -1,3 +1,4 @@
++#import "RNSBarButtonItem.h"
+ #import "RNSScreenStack.h"
+ #import <React/RCTConversions.h>
+ #import <React/RCTFabricComponentsPlugins.h>
+@@ -587,6 +588,11 @@ - (void)setModalViewControllers:(NSArray<UIViewController *> *)controllers
                               animated:shouldAnimate
                             completion:^{
                               [weakSelf.presentedModals addObject:next];
 +#if !TARGET_OS_TV
-+                             // UIKit leaves the bar of the anchor item usable behind a popover, so a tap on
-+                             // another button there would open a second sheet instead of closing this one.
 +                             if (next.modalPresentationStyle == UIModalPresentationPopover) {
-+                               next.popoverPresentationController.passthroughViews = nil;
-+                               [next.view setNeedsLayout];
++                               [RNSBarButtonItem keepTapsBesidePopoverFromContent:next.popoverPresentationController];
 +                             }
 +#endif // !TARGET_OS_TV
                               if (lastModal) {

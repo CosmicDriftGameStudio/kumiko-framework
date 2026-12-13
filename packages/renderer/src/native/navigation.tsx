@@ -38,6 +38,7 @@ import {
   OpenDetailSectionContext,
 } from "./detail-section-context.ts";
 import { sheetStoreOf, useHeaderBridge } from "./header-bridge.ts";
+import { PageTransitionsContext } from "./kept-large-title.ts";
 import {
   createNavigationBuffer,
   mergeSearchParams,
@@ -228,7 +229,9 @@ function DetailSectionScreen({
         <RowDetailContext value={openRowDetail}>
           <ScreenTitleContext value={target.title}>
             <ScreenReturnContext value={onReturn}>
-              <InsetListContext value>{renderDetailSection?.(target)}</InsetListContext>
+              <PageTransitionsContext value={navigation}>
+                <InsetListContext value>{renderDetailSection?.(target)}</InsetListContext>
+              </PageTransitionsContext>
             </ScreenReturnContext>
           </ScreenTitleContext>
         </RowDetailContext>
@@ -277,7 +280,9 @@ function StackEntry({
             <RowDetailContext value={openRowDetail}>
               <OpenDetailSectionContext value={openDetailSection}>
                 <ScreenReturnContext value={onReturn}>
-                  {renderScreen(routeOf(params))}
+                  <PageTransitionsContext value={navigation}>
+                    {renderScreen(routeOf(params))}
+                  </PageTransitionsContext>
                 </ScreenReturnContext>
               </OpenDetailSectionContext>
             </RowDetailContext>

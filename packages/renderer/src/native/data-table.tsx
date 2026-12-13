@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -20,6 +20,7 @@ import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import { FAB_CLEARANCE } from "./fab.tsx";
 import type { HeaderButtonSpec, HeaderSelectionSpec } from "./header-bridge.ts";
+import { useKeptLargeTitle } from "./kept-large-title.ts";
 import { isRenderedNode } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
@@ -529,9 +530,20 @@ function RowListBody({
 }): ReactNode {
   const sections = rowSectionsOf({ props, grouped, letterSections, rows, hasToolbar });
   const hasHeadings = grouped !== undefined || letterSections !== undefined;
+  const listRef =
+    useRef<SectionList<DataTableProps["rows"][number], (typeof sections)[number]>>(null);
+  const rememberOffset = useKeptLargeTitle(listRef);
   return (
     <SectionList
       {...shared}
+      ref={listRef}
+      // Lets the list scroll to where its large title shows, which lies before the first row.
+      scrollToOverflowEnabled
+      scrollEventThrottle={16}
+      onScroll={(event) => {
+        shared.onScroll?.(event);
+        rememberOffset(event);
+      }}
       {...(props.bodyOverride !== undefined && {
         ListEmptyComponent: <View>{props.bodyOverride}</View>,
         ListFooterComponent: undefined,

@@ -160,8 +160,9 @@ async function viewSiblings(file: FileToOpen, siblings: readonly FileToOpen[]): 
 }
 
 const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file, options) => {
-  const siblings = options?.siblings ?? [];
-  if (Platform.OS === "ios" && siblings.length > 1) {
+  const siblings = options?.siblings ?? (file.mimeType?.startsWith("image/") ? [file] : []);
+  // A picture always goes this way, even alone: the plain preview opens it with its close button hidden.
+  if (Platform.OS === "ios" && siblings.length > 0) {
     try {
       if (await viewSiblings(file, siblings)) return;
     } catch {
