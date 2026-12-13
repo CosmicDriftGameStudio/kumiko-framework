@@ -16,9 +16,18 @@ export const IN_APP_NOTIFICATION_WRITES = {
 
 export const IN_APP_NOTIFICATION_DELIVERED_EVENT = "channel-in-app:event:delivered" as const;
 
+/** Initial list filter on the target screen: a facet or `param` facet of that screen and the value to select. The user can remove it. */
+export type InAppNotificationFilter = {
+  readonly field: string;
+  readonly value: string;
+  /** Text the filter chip shows instead of the raw value (a name instead of an id). */
+  readonly label?: string;
+};
+
 export type InAppNotificationTarget = {
   readonly screenId: string;
   readonly entityId?: string;
+  readonly filter?: InAppNotificationFilter;
 };
 
 export type InAppInboxRow = {

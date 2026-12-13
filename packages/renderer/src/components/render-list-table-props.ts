@@ -83,6 +83,8 @@ export function tableFilterProps(
     | "onFilterReset"
     | "dateRangeFacets"
     | "onDateRangeChange"
+    | "paramFilters"
+    | "onParamFilterRemove"
   >,
 ) {
   const {
@@ -93,6 +95,8 @@ export function tableFilterProps(
     onFilterReset,
     dateRangeFacets,
     onDateRangeChange,
+    paramFilters,
+    onParamFilterRemove,
   } = p;
   return {
     ...(filterFacets !== undefined && { filterFacets }),
@@ -102,6 +106,8 @@ export function tableFilterProps(
     ...(onFilterReset !== undefined && { onFilterReset }),
     ...(dateRangeFacets !== undefined && { dateRangeFacets }),
     ...(onDateRangeChange !== undefined && { onDateRangeChange }),
+    ...(paramFilters !== undefined && { paramFilters }),
+    ...(onParamFilterRemove !== undefined && { onParamFilterRemove }),
   };
 }
 

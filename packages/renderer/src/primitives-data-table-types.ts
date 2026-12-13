@@ -1,7 +1,11 @@
 import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import type { DataTableBulk } from "./data-table-bulk-types.ts";
-import type { DataTableDateRangeFacet, DataTableFacet } from "./data-table-facet-types.ts";
+import type {
+  DataTableDateRangeFacet,
+  DataTableFacet,
+  DataTableParamFilter,
+} from "./data-table-facet-types.ts";
 import type { DataTableRowAction } from "./data-table-row-action-types.ts";
 import type { DataTableRowActionMode, DataTableSort } from "./data-table-sort-types.ts";
 import type { DataTableCellEditor, DataTableTableBlock } from "./data-table-view-types.ts";
@@ -69,6 +73,10 @@ export type DataTableProps = {
   readonly onFilterChange?: (field: string, values: readonly string[]) => void;
   /** Returns the facets to `defaultFilterValues`; the reset button shows only while the selection differs from them. */
   readonly onFilterReset?: () => void;
+  /** Option-less filters set from outside (a navigation target); each draws a removable chip. */
+  readonly paramFilters?: readonly DataTableParamFilter[];
+  /** The chip of a param filter was removed → caller clears its URL state and refetches. */
+  readonly onParamFilterRemove?: (field: string) => void;
   /** Time-range filters beside the facet dropdowns. */
   readonly dateRangeFacets?: readonly DataTableDateRangeFacet[];
   /** One bound changed ("" clears it) → caller writes URL state + refetch. */

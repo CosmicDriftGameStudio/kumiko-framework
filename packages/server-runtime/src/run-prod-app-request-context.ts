@@ -61,6 +61,7 @@ function buildProdExtraContext(
     ...(bootLogger && { log: bootLogger }),
     ...(unsubscribeLinks && { unsubscribeLinks }),
     ...(options.appOverrides && { appOverrides: options.appOverrides }),
+    ...(options.defaultLocale !== undefined && { defaultLocale: options.defaultLocale }),
   });
   const bootExtraContext: Record<string, unknown> = {
     ...autoExtraContext,

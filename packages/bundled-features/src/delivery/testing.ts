@@ -33,6 +33,7 @@ export type CreateDeliveryTestContextOptions = {
   readonly filesForTenant?: (tenantId: string) => FileContext | undefined;
   readonly tenantConfigFor?: (tenantId: TenantId) => ConfigAccessor;
   readonly unsubscribeLinks?: UnsubscribeLinkConfig;
+  readonly defaultLocale?: string;
 };
 
 /**

@@ -2029,6 +2029,11 @@ type DataTableFacetChip = {
   count?: number; // Matching row count, undefined while unknown.
   tone?: ListBadgeTone; // Colour of the chip's dot (chips) or of the selected segment.
 };
+type DataTableParamFilter = { // A filter that has no options to pick from (a declared query parameter): shown as one chip that only removes it.
+  field: string; // The filter's field — a key, not a filter value.
+  label: string; // Translated name of the filter ("Token").
+  valueText: string; // What the chip shows for the value: the display text the target gave, else the raw value.
+};
 ```
 
 ## packages/renderer/src/data-table-row-action-types.ts
@@ -3625,7 +3630,6 @@ type MaxPerTenantOptions = {
 };
 type NotificationDataFn = (result: SaveContext) => Record<string, unknown>;
 type NotificationRecipientFn = (result: SaveContext) => string | string[] | { tenant: string; } | null;
-type NotificationTemplateFn = (data: Record<string, unknown>) => Record<string, unknown>;
 type PluralForms = {
   zero?: string;
   one?: string;
@@ -5663,6 +5667,7 @@ type RowActionNavigateBase = {
   label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` only on record and banner actions.
   entityId?: string; // Field name whose value is embedded as entityId in the URL path (`/<workspace>/<screen>/<entityId>`).
   params?: RowFieldExtractor; // Declarative URL search params extracted from the clicked row.
+  filter?: { field: string; label?: string; labelField?: string; } & ({ value: string; valueField?: never; } | { valueField: string; value?: never; }); // Opens the target list screen with one facet already selected (visible and removable there): `field` is a facet or `param` facet of the target screen; the value is fixed (`value`) or read from the row (`valueField`).
   tab?: string; // Section id of the tab to activate on the target projectionDetail (layout.mode "tabs"); merged into the navigate search params next to returnTo.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.

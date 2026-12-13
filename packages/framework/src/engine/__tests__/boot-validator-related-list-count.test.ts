@@ -110,3 +110,12 @@ describe("relatedList count badge", () => {
     ).toThrow(/to accept "limit"/);
   });
 });
+
+describe("relatedList facets", () => {
+  test("a param facet is rejected, only a projectionList supports it", () => {
+    const feature = featureWith({
+      section: { facets: [{ field: "id", type: "param", label: "Token" }] },
+    });
+    expect(() => validateBoot([feature])).toThrow(/param facet "id", which only a projectionList/);
+  });
+});

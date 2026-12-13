@@ -25,6 +25,8 @@ export type {
   NotificationLocalizedTemplate,
   NotificationRecordMapping,
   NotificationTemplateBody,
+  NotificationTemplateContext,
+  NotificationTemplateFn,
   NotificationTemplateMeta,
   ReferenceDataDef,
   TemplateListVariableDef,
@@ -202,6 +204,7 @@ export type {
   PrincipalStatusPlugin,
   TenantLifecycleStatusPlugin,
 } from "./active-membership.ts";
+export { isPrincipalStatusPlugin } from "./active-membership.ts";
 export { collectBootRuleViolations } from "./boot-validator/boot-report.ts";
 export {
   type BootRule,

@@ -218,6 +218,29 @@ const RESERVED_LIST_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
   "filters",
 ]);
 
+function validateProjectionListParamFacets(
+  prefix: string,
+  screen: ProjectionListScreenDefinition,
+  schema: QueryHandlerDef["schema"] | undefined,
+): void {
+  for (const facet of screen.facets ?? []) {
+    if (facet.type !== "param") continue;
+    if (RESERVED_LIST_PAYLOAD_KEYS.has(facet.field)) {
+      throw bootRuleError(LIST_QUERY_RULES.paramReservedKey, {
+        message:
+          `${prefix}: param facet names "${facet.field}", which is a reserved list-payload key — ` +
+          `pick the query's own parameter name.`,
+      });
+    }
+    if (schemaAccepts(schema, facet.field)) continue;
+    throw bootRuleError(LIST_QUERY_RULES.paramMissing, {
+      message:
+        `${prefix}: param facet "${facet.field}" is sent to query "${screen.query}", which has no ` +
+        `"${facet.field}" parameter in its Zod schema — add it to the handler's schema.`,
+    });
+  }
+}
+
 function validateProjectionListDateRangeFacets(
   prefix: string,
   screen: ProjectionListScreenDefinition,
@@ -269,8 +292,14 @@ function validateProjectionListFacetsSchemaAcceptance(
   schema: QueryHandlerDef["schema"] | undefined,
 ): void {
   validateProjectionListDateRangeFacets(prefix, screen, schema);
+  validateProjectionListParamFacets(prefix, screen, schema);
   // skip: no facets that travel via `filters` — nothing to reject.
-  if (screen.facets === undefined || !screen.facets.some((f) => f.type !== "dateRange")) return;
+  if (
+    screen.facets === undefined ||
+    !screen.facets.some((f) => f.type !== "dateRange" && f.type !== "param")
+  ) {
+    return;
+  }
   // skip: the schema already accepts filters — nothing to reject.
   if (schemaAccepts(schema, "filters")) return;
   throw bootRuleError(LIST_QUERY_RULES.facetsWithoutFiltersParam, {

@@ -230,7 +230,7 @@ export function normalizeDefaultFilters(
 // passes through any field present in entity.fields, matching its
 // earlier behavior; only the boolean-coercion branch cares about type.
 
-function isFacetI18nKey(label: string): boolean {
+export function isFacetI18nKey(label: string): boolean {
   return !/\s/.test(label) && (label.includes(".") || label.includes(":"));
 }
 
@@ -272,7 +272,7 @@ export function resolveProjectionFacetSpecs(
   // dateRange carries no option list and no `filters` entry — it resolves
   // through resolveDateRangeFacets into its own toolbar control instead.
   return facets.flatMap((facet): ResolvedFacetSpec[] => {
-    if (facet.type === "dateRange") return [];
+    if (facet.type === "dateRange" || facet.type === "param") return [];
     const placement =
       facet.narrowPlacement !== undefined ? { narrowPlacement: facet.narrowPlacement } : {};
     if (facet.type === "select") {

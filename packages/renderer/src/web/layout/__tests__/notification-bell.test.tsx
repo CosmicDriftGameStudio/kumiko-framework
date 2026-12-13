@@ -59,8 +59,22 @@ const inboxRows: InAppInboxResult = {
       createdAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
       target: null,
     },
+    {
+      id: 3,
+      notificationType: "t:notify:c",
+      title: "Quota warning",
+      body: null,
+      isRead: true,
+      createdAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
+      target: {
+        screenId: "tickets:screen:detail",
+        filter: { field: "status", value: "open", label: "Open tickets" },
+      },
+    },
   ],
 };
+
+const navigateOptions: unknown[] = [];
 
 type Calls = { queries: string[]; writes: Array<{ type: string; payload: unknown }> };
 
@@ -115,7 +129,10 @@ function mount(
 ): void {
   const nav = {
     route: undefined,
-    navigate: (target: unknown) => navigated.push(target),
+    navigate: (target: unknown, options?: unknown) => {
+      navigated.push(target);
+      navigateOptions.push(options);
+    },
     replace: () => {},
     hrefFor: () => "",
     searchParams: {},
@@ -214,6 +231,19 @@ describe("NotificationBell", () => {
     fireEvent.click(screen.getByText("Ticket assigned"));
     await waitFor(() => expect(navigated).toEqual([{ screenId: "detail", entityId: "t-7" }]));
     expect(calls.writes).toEqual([{ type: "channel-in-app:write:mark-read", payload: { id: 2 } }]);
+  });
+
+  test("a target with a filter opens its screen with that facet selected", async () => {
+    const calls: Calls = { queries: [], writes: [] };
+    const navigated: unknown[] = [];
+    navigateOptions.length = 0;
+    mount("channel-in-app", makeDispatcher(calls, { count: 1 }), makeLive().subscriber, navigated);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    fireEvent.click(await screen.findByText("Quota warning"));
+    await waitFor(() => expect(navigated).toEqual([{ screenId: "detail" }]));
+    expect(navigateOptions).toEqual([
+      { searchParams: { "detail.f.status": "open", "detail.fl.status": "Open tickets" } },
+    ]);
   });
 
   test("a target whose feature has no such screen is not opened, even if another feature has a screen of that short name", async () => {

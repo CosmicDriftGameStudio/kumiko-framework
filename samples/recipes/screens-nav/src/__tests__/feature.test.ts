@@ -47,6 +47,15 @@ describe("screens-nav showcase — registry state", () => {
     );
   });
 
+  test("a row action can open a list with one facet preselected from the row", () => {
+    const screen = registry.getScreen("bookshop:screen:book-list");
+    const action = screen?.type === "entityList" ? screen.rowActions?.[0] : undefined;
+    expect(action?.kind === "navigate" ? action.filter : undefined).toEqual({
+      field: "published",
+      valueField: "published",
+    });
+  });
+
   test("a hand-built screen declares that it stays web-only in the native shell", () => {
     const screen = registry.getScreen("bookshop-admin:screen:audit-log");
     expect(screen?.type === "custom" ? screen.native : undefined).toBe("web-only");

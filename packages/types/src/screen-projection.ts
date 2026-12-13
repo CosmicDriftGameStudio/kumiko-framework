@@ -116,6 +116,14 @@ export type ListFacetSpec =
        *  name its time bounds anything, and the boot-validator checks these
        *  keys against the handler's Zod schema. */
       readonly params: { readonly from: string; readonly to: string };
+    }
+  | {
+      /** Name of a query parameter the handler's Zod schema accepts. */
+      readonly field: string;
+      /** projectionList only. A parameter without options to pick from: a navigation target (`filter` of a notification target or navigate row action) sets it, the value is sent as the top-level payload key `field`, and the list shows it as a removable chip. It adds no `filters` entry. */
+      readonly type: "param";
+      /** i18n key or text naming the filter on the chip ("Token"). */
+      readonly label: string;
     };
 
 export type ProjectionListScreenDefinition = {

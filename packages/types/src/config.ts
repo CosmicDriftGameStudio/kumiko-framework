@@ -558,9 +558,22 @@ export type NotificationDataFn = (
   result: import("./hooks.ts").SaveContext,
 ) => Record<string, unknown>;
 
+// Per-recipient rendering context of a template function. Delivery resolves the locale per
+// recipient: user.locale, then the notify() locale, the tenant default, the app default.
+export type NotificationTemplateContext = {
+  readonly locale: string;
+  /** Translates an app i18n key (as declared via `r.translations`) into `locale`; `{name}` placeholders take `params`. */
+  readonly t: (key: string, params?: Readonly<Record<string, unknown>>) => string;
+};
+
 // Per-channel template function: transforms raw notification data into channel-specific format.
-// Example: inApp gets { title, body }, email gets { subject, sections }.
-export type NotificationTemplateFn = (data: Record<string, unknown>) => Record<string, unknown>;
+// Example: inApp gets { title, body }, email gets { subject, sections }. A function that declares
+// a second parameter gets the recipient's locale and translator; one-parameter functions are
+// called as before.
+export type NotificationTemplateFn = (
+  data: Record<string, unknown>,
+  context: NotificationTemplateContext,
+) => Record<string, unknown>;
 
 // Declared placeholder of a template body. `required` defaults to false. `label`, and the
 // `example` of a text or richText variable, is an i18n key or plain text: the editor and the

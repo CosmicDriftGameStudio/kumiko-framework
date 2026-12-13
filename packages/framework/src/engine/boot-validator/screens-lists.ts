@@ -324,6 +324,13 @@ export function validateRelatedListSection(args: RelatedListSectionValidation): 
   validateRelatedListTableAndBulk(args);
   if (section.defaultSort !== undefined) validateRelatedListDefaultSort(args, section.defaultSort);
   if (section.facets !== undefined) {
+    for (const facet of section.facets) {
+      if (facet.type === "param") {
+        throw bootRuleError(LIST_SCREEN_RULES.facetParamOnRelatedList, {
+          message: `[Feature ${featureName}] ${where} declares param facet "${facet.field}", which only a projectionList supports. Remove it.`,
+        });
+      }
+    }
     validateListFacets(
       `[Feature ${featureName}] ${where}`,
       section.facets,
@@ -839,7 +846,12 @@ export function validateListFacets(
       });
     }
     seenFacetFields.add(facet.field);
-    if (facet.type !== "reference" && !columnFieldNames.has(facet.field)) {
+    // A param facet names a query parameter, not a column; the query schema is checked in projection-list-screens.
+    if (
+      facet.type !== "reference" &&
+      facet.type !== "param" &&
+      !columnFieldNames.has(facet.field)
+    ) {
       throw bootRuleError(LIST_SCREEN_RULES.facetUnknownColumn, {
         message:
           `${prefix} facet references field "${facet.field}" which is not a declared column. ` +

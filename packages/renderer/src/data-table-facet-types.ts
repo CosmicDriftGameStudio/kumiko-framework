@@ -43,6 +43,16 @@ export type DataTableFacetChip = {
   readonly tone?: ListBadgeTone;
 };
 
+/** A filter that has no options to pick from (a declared query parameter): shown as one chip that only removes it. */
+export type DataTableParamFilter = {
+  /** The filter's field — a key, not a filter value. */
+  readonly field: string;
+  /** Translated name of the filter ("Token"). */
+  readonly label: string;
+  /** What the chip shows for the value: the display text the target gave, else the raw value. */
+  readonly valueText: string;
+};
+
 // Time-range filter slot in the toolbar: two date inputs
 // (from/to) instead of an options dropdown. Values are `YYYY-MM-DD` or ""
 // (bound open) — the caller converts them into query params.

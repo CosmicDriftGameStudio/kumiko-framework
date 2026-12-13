@@ -10,6 +10,7 @@ import {
   type ChipFacet,
   chipLabelOf,
   chipLookOf,
+  hasParamFilters,
   hasRangeFilters,
   optionFacetsOf,
   pageFacetsOf,
@@ -210,6 +211,34 @@ function ChipFacetRow({
   );
 }
 
+/** Query-parameter filters a navigation target set: one removable chip each, so a narrowed list never hides why. */
+function ParamFilterChips({ props }: { readonly props: DataTableProps }): ReactNode {
+  const styles = useThemedStyles(controlStyles);
+  const theme = useNativeTheme();
+  const t = useTranslation();
+  const { paramFilters, onParamFilterRemove } = props;
+  if (paramFilters === undefined || paramFilters.length === 0) return null;
+  return (
+    <View style={styles.chipRow}>
+      {paramFilters.map((filter) => (
+        <Pressable
+          key={filter.field}
+          role="button"
+          accessibilityLabel={`${t("kumiko.list.filter.reset")} ${filter.label}`}
+          testID={`list-param-filter-${filter.field}`}
+          onPress={() => onParamFilterRemove?.(filter.field)}
+          style={[styles.chip, styles.chipPageOn]}
+        >
+          <Text numberOfLines={1} style={[styles.chipLabel, styles.chipLabelPageOn]}>
+            {`${filter.label}: ${filter.valueText}`}
+          </Text>
+          <ControlSymbol name="x" size={14} color={theme.onSecondaryContainer} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 /** Chip facets (named filters among them) under the title: segments, a menu or Material chips. */
 export function ListChipFacets({
   props,
@@ -221,12 +250,13 @@ export function ListChipFacets({
 }): ReactNode {
   const styles = useThemedStyles(controlStyles);
   const chipFacets = pageFacetsOf(props);
-  if (chipFacets.length === 0) return null;
+  if (chipFacets.length === 0 && !hasParamFilters(props)) return null;
   return (
     <View testID="list-filter-chips" style={styles.facetStack}>
       {chipFacets.map((facet) => (
         <ChipFacetRow key={facet.field} facet={facet} props={props} onPage={onPage} />
       ))}
+      <ParamFilterChips props={props} />
     </View>
   );
 }
@@ -350,6 +380,7 @@ export function hasListControls(
     (props.filterFacets?.length ?? 0) > 0 ||
     hasRangeFilters(props) ||
     canSort ||
+    hasParamFilters(props) ||
     menuActions.length > 0
   );
 }

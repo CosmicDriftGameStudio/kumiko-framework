@@ -48,6 +48,25 @@ function checkExtractorFieldRefs(
   }
 }
 
+function checkNavigateFilterFieldRefs(
+  site: ActionFieldRefSite,
+  action: ListRowAction | ToolbarAction | RelatedListToolbarAction,
+  fieldNames: ReadonlySet<string>,
+  rowMeta: ReadonlySet<string>,
+): void {
+  const filter = "filter" in action ? action.filter : undefined;
+  const rowFields = [filter?.valueField, filter?.labelField].filter(
+    (name): name is string => name !== undefined,
+  );
+  checkExtractorFieldRefs(
+    site,
+    "filter",
+    rowFields.length > 0 ? { pick: rowFields } : undefined,
+    fieldNames,
+    rowMeta,
+  );
+}
+
 function checkVisibleFieldRef(
   site: ActionFieldRefSite,
   visible: FieldCondition | undefined,
@@ -142,6 +161,7 @@ export function validateActionFieldRefs(
   const entityId: string | undefined = "entityId" in action ? action.entityId : undefined;
   checkExtractorFieldRefs(site, "payload", payload, fieldNames, rowMeta);
   checkExtractorFieldRefs(site, "params", params, fieldNames, rowMeta);
+  checkNavigateFilterFieldRefs(site, action, fieldNames, rowMeta);
   const headingFields = "headingFields" in action ? action.headingFields : undefined;
   checkExtractorFieldRefs(
     site,

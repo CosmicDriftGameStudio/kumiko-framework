@@ -113,6 +113,7 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
         dateRangeFacets,
         query.handleDateRangeChange,
         urlState,
+        query,
       )}
       {...listTable.props}
       {...projectionFilterStateProps(

@@ -418,6 +418,26 @@ export type RowActionNavigateBase = {
    *  not — the existing record's values take precedence.
    *  `pick` extracts fields of the same name; `map` renames them. */
   readonly params?: RowFieldExtractor;
+  /** Opens the target list screen with one facet already selected (visible and removable there):
+   *  `field` is a facet or `param` facet of the target screen; the value is fixed (`value`) or read from the row (`valueField`).
+   *  A field the target does not declare is ignored. The target may be of another feature: use its qualified id `<feature>:screen:<id>`. */
+  readonly filter?: {
+    readonly field: string;
+    /** Chip text as plain text (not translated), or a row field (`labelField`); without either the chip shows the value. */
+    readonly label?: string;
+    readonly labelField?: string;
+  } & (
+    | {
+        /** Fixed value. */
+        readonly value: string;
+        readonly valueField?: never;
+      }
+    | {
+        /** Row field holding the value; an empty row value sets no filter. */
+        readonly valueField: string;
+        readonly value?: never;
+      }
+  );
   /** Section id of the tab to activate on the target projectionDetail
    *  (layout.mode "tabs"); merged into the navigate search params next to
    *  returnTo. Boot validator checks the id exists on the target. */

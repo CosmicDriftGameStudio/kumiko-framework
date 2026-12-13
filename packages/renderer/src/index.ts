@@ -206,6 +206,7 @@ export type { UserRolesProviderProps } from "./context/user-roles-context.tsx";
 export { UserRolesProvider, useUserRoles } from "./context/user-roles-context.tsx";
 export type { CurrentUser } from "./current-user.tsx";
 export { CurrentUserProvider, useOptionalCurrentUser } from "./current-user.tsx";
+export type { DataTableParamFilter } from "./data-table-facet-types.ts";
 export { formatWhen } from "./format-when.ts";
 export {
   REFERENCE_COMBOBOX_LIMIT,

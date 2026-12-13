@@ -22,6 +22,7 @@ import {
 } from "../components/write-form-registry.ts";
 import { rendererError, rendererWarn } from "../dev-console.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
+import { listFilterSearchParams } from "../hooks/use-list-url-state.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import {
   type ActionNotifier,
@@ -86,6 +87,24 @@ export function stringifyNavParams(params: Record<string, unknown>): Record<stri
   return out;
 }
 
+// Only a screen target has a list to filter; the facet key is namespaced by the target's short screen id.
+function navigateFilterParams(
+  action: RowActionNavigate,
+  values: Readonly<Record<string, unknown>>,
+): Record<string, string> | undefined {
+  const { filter, screen } = action;
+  if (filter === undefined || screen === undefined) return undefined;
+  const raw =
+    filter.value ?? (filter.valueField === undefined ? undefined : values[filter.valueField]);
+  if (raw === null || raw === undefined) return undefined;
+  const labelRaw = filter.labelField === undefined ? filter.label : values[filter.labelField];
+  return listFilterSearchParams(lastSegment(screen), {
+    field: filter.field,
+    value: String(raw),
+    ...(labelRaw !== null && labelRaw !== undefined && { label: String(labelRaw) }),
+  });
+}
+
 export function navigateActionSearchParams(
   action: RowActionNavigate,
   values: Readonly<Record<string, unknown>>,
@@ -94,8 +113,13 @@ export function navigateActionSearchParams(
     action.params !== undefined
       ? stringifyNavParams(evalRowExtractor(action.params, values))
       : undefined;
-  if (action.tab === undefined) return params;
-  return { ...params, tab: action.tab };
+  const filterParams = navigateFilterParams(action, values);
+  if (action.tab === undefined && filterParams === undefined) return params;
+  return {
+    ...params,
+    ...filterParams,
+    ...(action.tab !== undefined && { tab: action.tab }),
+  };
 }
 
 export async function refetchAfterWrite(refetch: () => Promise<unknown>): Promise<void> {

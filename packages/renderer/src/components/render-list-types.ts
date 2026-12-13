@@ -3,6 +3,7 @@ import type {
   EntityListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
+import type { DataTableParamFilter } from "../data-table-facet-types.ts";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import type { ListSort } from "../hooks/use-list-url-state.ts";
 import type {
@@ -115,6 +116,9 @@ export type RenderListProps = {
   readonly onFilterReset?: () => void;
   /** Empty-state "Show all": drops the default filters too, unlike `onFilterReset`, which returns to them. */
   readonly onShowAll?: () => void;
+  /** Param-filter chips — forwarded to the DataTable. */
+  readonly paramFilters?: readonly DataTableParamFilter[];
+  readonly onParamFilterRemove?: (field: string) => void;
   /** Time-range filters — forwarded to the DataTable. */
   readonly dateRangeFacets?: readonly DataTableDateRangeFacet[];
   /** One bound changed (set URL state + refetch). */
