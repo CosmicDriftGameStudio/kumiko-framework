@@ -1,0 +1,297 @@
+diff --git a/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt b/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt
+index 530617b..f63830e 100644
+--- a/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt
++++ b/android/src/main/java/com/reactnativedocumentviewer/RNDocumentViewerModule.kt
+@@ -9,6 +9,7 @@ import android.webkit.MimeTypeMap
+ import androidx.core.content.FileProvider
+ import com.facebook.react.bridge.Promise
+ import com.facebook.react.bridge.ReactApplicationContext
++import com.facebook.react.bridge.ReadableArray
+ import com.facebook.react.util.RNLog
+ import java.io.File
+ 
+@@ -50,6 +51,15 @@ class RNDocumentViewerModule(reactContext: ReactApplicationContext) : NativeDocu
+     }
+   }
+ 
++  override fun viewDocuments(
++    uris: ReadableArray,
++    startIndex: Double,
++    presentationStyle: String?,
++    promise: Promise
++  ) {
++    promise.reject(UNABLE_TO_OPEN_FILE_TYPE, "viewDocuments is iOS only")
++  }
++
+   private fun constructUri(bookmarkOrUri: String, permissions: String, androidApplicationId: String?): UriWithFlags {
+     val flags = when (permissions) {
+       "write" -> Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+diff --git a/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java b/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java
+index f708dc2..a88cb4c 100644
+--- a/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java
++++ b/android/src/paper/java/com/reactnativedocumentviewer/NativeDocumentViewerSpec.java
+@@ -35,4 +35,8 @@ public abstract class NativeDocumentViewerSpec extends ReactContextBaseJavaModul
+   @ReactMethod
+   @DoNotStrip
+   public abstract void viewDocument(String bookmarkOrUri, String permissions, @Nullable String mimeType, @Nullable String title, @Nullable String androidApplicationId, @Nullable String presentationStyle, Promise promise);
++
++  @ReactMethod
++  @DoNotStrip
++  public abstract void viewDocuments(com.facebook.react.bridge.ReadableArray uris, double startIndex, @Nullable String presentationStyle, Promise promise);
+ }
+diff --git a/ios/RNDPreviewController.h b/ios/RNDPreviewController.h
+index dfe7836..e9842d5 100644
+--- a/ios/RNDPreviewController.h
++++ b/ios/RNDPreviewController.h
+@@ -8,9 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
+ 
+ @interface RNDPreviewController : QLPreviewController <QLPreviewControllerDataSource>
+ 
+-@property (nonatomic) RNDPreviewItem *previewItem;
++@property (nonatomic) NSArray<RNDPreviewItem *> *previewItems;
+ 
+ - (instancetype)initWithPreviewItem:(RNDPreviewItem *)previewItem;
++- (instancetype)initWithPreviewItems:(NSArray<RNDPreviewItem *> *)previewItems startIndex:(NSInteger)startIndex;
+ 
+ @end
+ 
+diff --git a/ios/RNDPreviewController.mm b/ios/RNDPreviewController.mm
+index a5eac3c..f96a9d2 100644
+--- a/ios/RNDPreviewController.mm
++++ b/ios/RNDPreviewController.mm
+@@ -7,19 +7,24 @@
+ @implementation RNDPreviewController
+ 
+ - (instancetype)initWithPreviewItem:(RNDPreviewItem *)previewItem {
++  return [self initWithPreviewItems:@[previewItem] startIndex:0];
++}
++
++- (instancetype)initWithPreviewItems:(NSArray<RNDPreviewItem *> *)previewItems startIndex:(NSInteger)startIndex {
+   if (self = [super init]) {
+-    _previewItem = previewItem;
++    _previewItems = previewItems;
+     self.dataSource = self;
++    self.currentPreviewItemIndex = MIN(MAX(startIndex, 0), (NSInteger)previewItems.count - 1);
+   }
+   return self;
+ }
+ 
+ - (NSInteger)numberOfPreviewItemsInPreviewController:(QLPreviewController *)controller {
+-  return 1;
++  return self.previewItems.count;
+ }
+ 
+ - (id <QLPreviewItem>)previewController:(QLPreviewController *)controller previewItemAtIndex:(NSInteger)index {
+-  return self.previewItem;
++  return self.previewItems[index];
+ }
+ 
+ @end
+diff --git a/ios/RNDocumentViewer.mm b/ios/RNDocumentViewer.mm
+index eb4d5f3..c881eb2 100644
+--- a/ios/RNDocumentViewer.mm
++++ b/ios/RNDocumentViewer.mm
+@@ -10,6 +10,7 @@
+ 
+ @interface RNDocumentViewer ()
+ @property(nonatomic, nullable) NSURL *presentedUrl;
++@property(nonatomic) NSMutableArray<NSURL *> *scopedUrls;
+ @end
+ 
+ @implementation RNDocumentViewer {
+@@ -63,6 +64,86 @@ + (BOOL)requiresMainQueueSetup {
+   }
+ }
+ 
++RCT_EXPORT_METHOD(viewDocuments:(NSArray<NSString *> *)uris
++                    startIndex:(double)startIndex
++             presentationStyle:(NSString *)presentationStyle
++                       resolve:(RCTPromiseResolveBlock)resolve
++                        reject:(RCTPromiseRejectBlock)reject) {
++  UIModalPresentationStyle _presentationStyle = [RCTConvert UIModalPresentationStyle:presentationStyle];
++  NSMutableArray<RNDPreviewItem *> *items = [NSMutableArray arrayWithCapacity:uris.count];
++  NSMutableArray<NSURL *> *scoped = [NSMutableArray array];
++
++  for (NSString *uri in uris) {
++    NSURL *url = [self resolveUri:uri scoped:scoped];
++    if (url == nil) {
++      [self stopAccessing:scoped];
++      reject(@"RNDocViewer", @"Unable to open one of the documents", nil);
++      return;
++    }
++    [items addObject:[[RNDPreviewItem alloc] initWithURL:url title:nil]];
++  }
++  if (items.count == 0) {
++    reject(RNDocViewerErrorUnableToOpenFileType, @"No documents to preview", nil);
++    return;
++  }
++  [self presentPreviewItems:items startIndex:(NSInteger)startIndex scopedUrls:scoped presentationStyle:_presentationStyle resolve:resolve reject:reject];
++}
++
++// A file:// uri is used as is; anything else is a bookmark whose scope stays open until the preview is dismissed.
++- (nullable NSURL *)resolveUri:(NSString *)uri scoped:(NSMutableArray<NSURL *> *)scoped {
++  if ([uri hasPrefix:@"file://"]) {
++    return [[NSURL alloc] initWithString:uri];
++  }
++  NSData *bookmarkData = [[NSData alloc] initWithBase64EncodedString:uri options:0];
++  BOOL isStale = NO;
++  NSError *error = nil;
++  NSURL *url = [NSURL URLByResolvingBookmarkData:bookmarkData
++                                         options:NSURLBookmarkResolutionWithoutUI
++                                   relativeToURL:nil
++                             bookmarkDataIsStale:&isStale
++                                           error:&error];
++  if (error || isStale || ![url startAccessingSecurityScopedResource]) {
++    return nil;
++  }
++  [scoped addObject:url];
++  return url;
++}
++
++- (void)stopAccessing:(NSArray<NSURL *> *)urls {
++  for (NSURL *url in urls) {
++    [url stopAccessingSecurityScopedResource];
++  }
++}
++
++- (void)presentPreviewItems:(NSArray<RNDPreviewItem *> *)items
++                 startIndex:(NSInteger)startIndex
++                 scopedUrls:(NSArray<NSURL *> *)scopedUrls
++          presentationStyle:(UIModalPresentationStyle)presentationStyle
++                    resolve:(RCTPromiseResolveBlock)resolve
++                     reject:(RCTPromiseRejectBlock)reject {
++  dispatch_async(dispatch_get_main_queue(), ^{
++    RNDPreviewController *controller = [[RNDPreviewController alloc] initWithPreviewItems:items startIndex:startIndex];
++    controller.modalPresentationStyle = presentationStyle;
++    controller.delegate = self;
++    RNDPreviewItem *first = items[controller.currentPreviewItemIndex];
++
++    if ([QLPreviewController canPreviewItem:first]) {
++      UIViewController* presenter = RCTPresentedViewController();
++      if (presenter) {
++        self.scopedUrls = [scopedUrls mutableCopy];
++        [presenter presentViewController:controller animated:YES completion:nil];
++        resolve([NSNull null]);
++      } else {
++        [self stopAccessing:scopedUrls];
++        reject(RNDocViewerErrorNullPresenter, @"RCTPresentedViewController was nil", nil);
++      }
++    } else {
++      [self stopAccessing:scopedUrls];
++      reject(RNDocViewerErrorUnableToOpenFileType, @"QLPreviewController cannot preview this file. It may not be supported, or deleted.", nil);
++    }
++  });
++}
++
+ - (void)presentPreview:(NSString *)title
+            restoredURL:(NSURL *)restoredURL
+      presentationStyle:(UIModalPresentationStyle) presentationStyle
+@@ -91,6 +172,8 @@ - (void)presentPreview:(NSString *)title
+ 
+ - (void)previewControllerDidDismiss:(QLPreviewController *)controller {
+   [self.presentedUrl stopAccessingSecurityScopedResource];
++  [self stopAccessing:self.scopedUrls];
++  self.scopedUrls = nil;
+ }
+ 
+ // Thanks to this guard, we won't compile this code when we build for the old architecture.
+diff --git a/lib/module/index.js b/lib/module/index.js
+index 2b07ab5..52838ca 100644
+--- a/lib/module/index.js
++++ b/lib/module/index.js
+@@ -32,5 +32,8 @@ export function viewDocument(data) {
+   const bookmarkOrUri = 'bookmark' in data ? data.bookmark : data.uri;
+   return NativeDocumentViewer.viewDocument(bookmarkOrUri, data?.grantPermissions ?? 'read', data?.mimeType, data?.headerTitle, data?.androidApplicationId, data?.presentationStyle);
+ }
++export function viewDocuments(data) {
++  return NativeDocumentViewer.viewDocuments(data.uris, data.startIndex ?? 0, data.presentationStyle);
++}
+ export { errorCodes, isErrorWithCode } from "./errors.js";
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/lib/typescript/src/index.d.ts b/lib/typescript/src/index.d.ts
+index e38f9df..8683596 100644
+--- a/lib/typescript/src/index.d.ts
++++ b/lib/typescript/src/index.d.ts
+@@ -57,5 +57,21 @@ export type OptionsViewBookmark = BaseOptions & {
+  * */
+ export type ViewDocumentOptions = OptionsViewBookmark | OptionsViewUri;
+ export declare function viewDocument(data: ViewDocumentOptions): Promise<null>;
++/**
++ * iOS only. Previews several documents in one viewer the user can page through.
++ * */
++export type ViewDocumentsOptions = {
++    /**
++     * The uris of the documents in page order. Same forms as for {@link viewDocument}.
++     * */
++    uris: string[];
++    /**
++     * The page shown first.
++     * @default 0
++     * */
++    startIndex?: number;
++    presentationStyle?: PresentationStyle;
++};
++export declare function viewDocuments(data: ViewDocumentsOptions): Promise<null>;
+ export { errorCodes, isErrorWithCode } from './errors';
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+diff --git a/lib/typescript/src/spec/NativeDocumentViewer.d.ts b/lib/typescript/src/spec/NativeDocumentViewer.d.ts
+index eab5a2f..a425c0a 100644
+--- a/lib/typescript/src/spec/NativeDocumentViewer.d.ts
++++ b/lib/typescript/src/spec/NativeDocumentViewer.d.ts
+@@ -1,6 +1,7 @@
+ import type { TurboModule } from 'react-native';
+ export interface Spec extends TurboModule {
+     viewDocument(bookmarkOrUri: string, permissions: string, mimeType?: string, title?: string, androidApplicationId?: string, presentationStyle?: string): Promise<null>;
++    viewDocuments(uris: string[], startIndex: number, presentationStyle?: string): Promise<null>;
+ }
+ export declare const NativeDocumentViewer: Spec;
+ //# sourceMappingURL=NativeDocumentViewer.d.ts.map
+\ No newline at end of file
+diff --git a/src/index.ts b/src/index.ts
+index cbeb5aa..f75d448 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -82,4 +82,24 @@ export function viewDocument(data: ViewDocumentOptions): Promise<null> {
+     data?.presentationStyle,
+   )
+ }
++/**
++ * iOS only. Previews several documents in one viewer the user can page through.
++ * */
++export type ViewDocumentsOptions = {
++  /**
++   * The uris of the documents in page order. Same forms as for {@link viewDocument}.
++   * */
++  uris: string[]
++  /**
++   * The page shown first.
++   * @default 0
++   * */
++  startIndex?: number
++  presentationStyle?: PresentationStyle
++}
++
++export function viewDocuments(data: ViewDocumentsOptions): Promise<null> {
++  return NativeDocumentViewer.viewDocuments(data.uris, data.startIndex ?? 0, data.presentationStyle)
++}
++
+ export { errorCodes, isErrorWithCode } from './errors'
+diff --git a/src/spec/NativeDocumentViewer.ts b/src/spec/NativeDocumentViewer.ts
+index f5623dd..03b59ea 100644
+--- a/src/spec/NativeDocumentViewer.ts
++++ b/src/spec/NativeDocumentViewer.ts
+@@ -11,6 +11,12 @@ export interface Spec extends TurboModule {
+     androidApplicationId?: string,
+     presentationStyle?: string,
+   ): Promise<null>
++  // iOS only: one preview that pages through all uris, starting at startIndex
++  viewDocuments(
++    uris: string[],
++    startIndex: number,
++    presentationStyle?: string,
++  ): Promise<null>
+ }
+ 
+ export const NativeDocumentViewer = TurboModuleRegistry.getEnforcing<Spec>('RNDocumentViewer')

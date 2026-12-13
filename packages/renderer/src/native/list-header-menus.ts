@@ -43,6 +43,7 @@ function filterButtonOf(input: ListHeaderMenuInput): HeaderButtonSpec | undefine
       symbol: filterSymbolOf(active),
       iconKey: "filter",
       active,
+      opensPopover: true,
       onPress: input.openFilterSheet,
     };
   }

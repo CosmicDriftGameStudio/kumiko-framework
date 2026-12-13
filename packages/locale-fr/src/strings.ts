@@ -1253,6 +1253,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.account": "Compte",
   "kumiko.field.file-audio.play": "Lire",
   "kumiko.field.file-audio.pause": "Pause",
+  "kumiko.field.file-audio.position": "Position",
+  "kumiko.field.file-audio.position-value": "{elapsed} sur {total}",
   "kumiko.native.workspaces": "Espaces de travail",
   "kumiko.native.home.allClear": "Tout va bien",
   "kumiko.native.home.statusAsOf": "À jour à {time}",

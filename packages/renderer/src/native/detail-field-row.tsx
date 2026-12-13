@@ -1,10 +1,11 @@
 import { type ReactNode, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
-import { FileRow, useFileOpener } from "./file-rows.tsx";
-import { useNativeFileMeta, useNativeFileServer } from "./file-server.ts";
+import { deviceFileToOpen, FileRow, useFileOpener } from "./file-rows.tsx";
+import { useNativeFileMeta, useNativeFileMetas, useNativeFileServer } from "./file-server.ts";
 import { radiusScale } from "./palette.ts";
 import { detailStyles } from "./row-detail.tsx";
+import type { DeviceFileToOpen } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const PREVIEW_HEIGHT = 200;
@@ -48,10 +49,12 @@ export function FileFieldRow({
 function ImagePreview({
   fileId,
   variant,
+  siblings,
   testId,
 }: {
   readonly fileId: string;
   readonly variant: string | undefined;
+  readonly siblings: readonly DeviceFileToOpen[] | undefined;
   readonly testId: string;
 }): ReactNode {
   const styles = useThemedStyles(previewStyles);
@@ -59,7 +62,7 @@ function ImagePreview({
   const fileServer = useNativeFileServer();
   const meta = useNativeFileMeta(fileId);
   const name = meta?.fileName ?? t("kumiko.field.file-upload.attached");
-  const opener = useFileOpener(fileId, name, meta?.mimeType);
+  const opener = useFileOpener(fileId, name, meta?.mimeType, siblings);
   const [variantFailed, setVariantFailed] = useState(false);
   // A declared variant can 404 when the upload carried no field; the original always serves.
   const shownVariant = variantFailed ? undefined : variant;
@@ -88,6 +91,20 @@ function ImagePreview({
   );
 }
 
+/** Every image of the field as a file to open, in order; undefined while a lookup runs or for a single image. */
+function useImageSiblings(fileIds: readonly string[]): readonly DeviceFileToOpen[] | undefined {
+  const fileServer = useNativeFileServer();
+  const t = useTranslation();
+  const metas = useNativeFileMetas(fileIds);
+  if (fileServer === undefined || metas === undefined || fileIds.length < 2) return undefined;
+  const files = fileIds.map((fileId) => {
+    const meta = metas.get(fileId);
+    const name = meta?.fileName ?? t("kumiko.field.file-upload.attached");
+    return deviceFileToOpen(fileServer, fileId, name, meta?.mimeType);
+  });
+  return files.filter((file) => file !== undefined);
+}
+
 /** An image field of a detail page: its label, then a preview per image; a tap opens the picture. */
 export function ImageFieldRow({
   label,
@@ -101,6 +118,7 @@ export function ImageFieldRow({
   readonly testId: string;
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
+  const siblings = useImageSiblings(fileIds);
   return (
     <View testID={testId} style={[base.row, base.fileEntry]}>
       <Text style={base.label}>{label}</Text>
@@ -109,6 +127,7 @@ export function ImageFieldRow({
           key={fileId}
           fileId={fileId}
           variant={variant}
+          siblings={siblings}
           testId={`${testId}-image-${fileId}`}
         />
       ))}

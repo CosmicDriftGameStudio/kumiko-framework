@@ -224,6 +224,7 @@ describe("an audio file on the detail page", () => {
       play: () => {},
       pause: () => {},
       release: () => {},
+      seekTo: () => {},
       subscribe: (
         next: (state: { playing: boolean; durationSeconds: number | undefined }) => void,
       ) => {

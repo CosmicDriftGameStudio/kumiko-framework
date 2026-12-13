@@ -60,7 +60,7 @@ export type NativeAudioPlayerState = {
   readonly playing: boolean;
   /** Undefined until the audio has loaded far enough to know its length. */
   readonly durationSeconds: number | undefined;
-  /** Shown instead of the length while the file plays. */
+  /** Where the file is, playing or paused. */
   readonly positionSeconds?: number;
 };
 
@@ -68,6 +68,8 @@ export type NativeAudioPlayerState = {
 export type NativeAudioPlayer = {
   readonly play: () => void;
   readonly pause: () => void;
+  /** Jumps to a position, also while paused; the listener gets the new position. */
+  readonly seekTo: (seconds: number) => void;
   /** Calls the listener at once with the current state and then on every change. Returns the unsubscribe. */
   readonly subscribe: (listener: (state: NativeAudioPlayerState) => void) => () => void;
   readonly release: () => void;
@@ -192,8 +194,14 @@ export type NativeSystemControls = {
   readonly pickImage?: (options: {
     readonly source: "camera" | "library";
   }) => Promise<DeviceFile | undefined>;
-  /** Downloads with the headers and shows or shares the file through the system. */
-  readonly openFile?: (file: DeviceFileToOpen) => Promise<void>;
+  /**
+   * Downloads with the headers and shows or shares the file through the system. `siblings` are all files of the same field in order, including `file`; where the system viewer can page,
+   * it opens them together starting at `file`.
+   */
+  readonly openFile?: (
+    file: DeviceFileToOpen,
+    options?: { readonly siblings: readonly DeviceFileToOpen[] },
+  ) => Promise<void>;
   /** Undefined means the microphone was denied. */
   readonly startAudioRecording?: () => Promise<NativeAudioRecording | undefined>;
   /** Prepares playback of an audio file behind a URL; a finished file is back at its start. Without it the file row has no play button. */

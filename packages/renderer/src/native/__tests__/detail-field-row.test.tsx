@@ -110,6 +110,62 @@ describe("an image field on a detail page", () => {
   });
 });
 
+describe("several images in one field", () => {
+  const SECOND_ID = "02b36c7d-3760-7133-92fe-d8497a905f90";
+  const namedServer = {
+    ...server,
+    fileMeta: async (fileId: string) => ({
+      fileName: fileId === FILE_ID ? "vorne.jpg" : "hinten.jpg",
+      mimeType: "image/jpeg",
+    }),
+  };
+
+  function renderPhotos(value: readonly string[]): void {
+    render(
+      <SystemControlsContext value={{ openFile }}>
+        <NativeFileServerContext value={namedServer}>
+          <FieldGroup
+            title={undefined}
+            fields={[
+              fieldOf({ field: "photo", label: "Fotos", value, renderer: { format: "image" } }),
+            ]}
+            locale="de-DE"
+            translate={(key) => key}
+          />
+        </NativeFileServerContext>
+      </SystemControlsContext>,
+    );
+  }
+
+  test("a tap hands over all images in order, the tapped one included", async () => {
+    openFile.mockClear();
+    renderPhotos([FILE_ID, SECOND_ID]);
+    const first = screen.getByTestId(`projection-detail-field-photo-image-${FILE_ID}`);
+    const second = screen.getByTestId(`projection-detail-field-photo-image-${SECOND_ID}`);
+    await waitFor(() => expect(first.getAttribute("aria-label")).toContain("vorne.jpg"));
+    await waitFor(() => expect(second.getAttribute("aria-label")).toContain("hinten.jpg"));
+    await userEvent.click(second);
+    const sibling = (fileId: string, name: string) => ({
+      url: `https://srv.test/api/files/${fileId}`,
+      headers: { Authorization: "Bearer secret" },
+      name,
+      mimeType: "image/jpeg",
+    });
+    expect(openFile).toHaveBeenCalledWith(sibling(SECOND_ID, "hinten.jpg"), {
+      siblings: [sibling(FILE_ID, "vorne.jpg"), sibling(SECOND_ID, "hinten.jpg")],
+    });
+  });
+
+  test("a single image is opened without siblings", async () => {
+    openFile.mockClear();
+    renderPhotos([FILE_ID]);
+    const preview = screen.getByTestId(`projection-detail-field-photo-image-${FILE_ID}`);
+    await waitFor(() => expect(preview.getAttribute("aria-label")).toContain("vorne.jpg"));
+    await userEvent.click(preview);
+    expect(openFile.mock.calls[0]).toHaveLength(1);
+  });
+});
+
 describe("a text field whose web cell is a React component", () => {
   test("shows the text of the renderer's native branch, not the stored key", () => {
     const status = fieldOf({

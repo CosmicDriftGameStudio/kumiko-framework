@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createElement, isValidElement } from "react";
+import type { DataTableProps } from "../../primitives.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { ToolbarActionView } = await import("../../components/render-list-toolbar-action.tsx");
 const { createButtonSpec, splitCreateAction } = await import("../list-header.tsx");
+const { listHeaderButtonsOf } = await import("../list-header-menus.ts");
 
 type ToolbarAction = Parameters<typeof ToolbarActionView>[0]["action"];
 
@@ -41,5 +43,49 @@ describe("createButtonSpec", () => {
   test("a disabled create action gives a disabled header button", () => {
     const spec = createButtonSpec({ label: "New", run: () => {}, disabled: true }, () => {});
     expect(spec.disabled).toBe(true);
+  });
+
+  test("the create button does not ask for a popover", () => {
+    const spec = createButtonSpec({ label: "New", run: () => {}, disabled: false }, () => {});
+    expect(spec.opensPopover).toBeUndefined();
+  });
+});
+
+describe("listHeaderButtonsOf", () => {
+  const typeFacet = {
+    field: "type",
+    label: "Type",
+    options: [{ value: "flat", label: "Flat" }],
+  };
+  const filterButton = (overrides: Partial<DataTableProps>) =>
+    listHeaderButtonsOf({
+      props: {
+        columns: [],
+        rows: [],
+        filterFacets: [typeFacet],
+        onFilterChange: () => {},
+        ...overrides,
+      },
+      menuActions: [],
+      t: (key) => key,
+      reportFailure: () => {},
+      sfSymbolFor: undefined,
+      startSelect: undefined,
+      openFilterSheet: () => {},
+    }).find(({ key }) => key === "filter");
+
+  test("a filter button that opens the sheet asks for a popover", () => {
+    const button = filterButton({
+      rangeFacets: [{ field: "price", label: "Price", min: "", max: "" }],
+      onRangeChange: () => {},
+    });
+    expect(button?.menu).toBeUndefined();
+    expect(button?.opensPopover).toBe(true);
+  });
+
+  test("a filter button with a system menu does not", () => {
+    const button = filterButton({});
+    expect(button?.menu).toHaveLength(1);
+    expect(button?.opensPopover).toBeUndefined();
   });
 });

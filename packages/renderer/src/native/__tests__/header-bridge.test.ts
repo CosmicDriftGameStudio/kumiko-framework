@@ -33,6 +33,23 @@ describe("headerSignature", () => {
 });
 
 describe("headerOptionsOf", () => {
+  test("only a button that opens a popover carries the mark the iPad shell looks for", () => {
+    const filter = { key: "filter", label: "Filter", opensPopover: true, onPress: () => {} };
+    const items = headerOptionsOf(
+      {
+        buttons: [
+          filter,
+          { ...filter, menu: [] },
+          { key: "create", label: "Neu", symbol: "plus", onPress: () => {} },
+        ],
+      },
+      latest,
+    ).unstable_headerRightItems?.({ tintColor: undefined, canGoBack: false });
+    expect(items?.[0]).toMatchObject({ type: "button", identifier: "kumiko-popover" });
+    expect(items?.[1]).not.toHaveProperty("identifier");
+    expect(items?.[2]).not.toHaveProperty("identifier");
+  });
+
   test("a prominent button takes the accent unless destructive or disabled", () => {
     const base = {
       key: "save",

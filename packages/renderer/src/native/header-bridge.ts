@@ -40,12 +40,24 @@ export function headerSignature(
     destructiveColor,
     accentColor,
     (spec.buttons ?? []).map(
-      ({ key, label, symbol, iconKey, active, emphasis, destructive, disabled, menu }) => [
+      ({
         key,
         label,
         symbol,
         iconKey,
         active,
+        opensPopover,
+        emphasis,
+        destructive,
+        disabled,
+        menu,
+      }) => [
+        key,
+        label,
+        symbol,
+        iconKey,
+        active,
+        opensPopover,
         emphasis,
         destructive,
         disabled,
@@ -75,6 +87,9 @@ export function headerSignature(
   ]);
 }
 
+/** The shell's react-native-screens patch looks for this identifier; without the patch the sheet stays centred. */
+const POPOVER_ITEM_IDENTIFIER = "kumiko-popover";
+
 function itemOf(
   button: HeaderButtonSpec,
   pressLatest: (key: string) => void,
@@ -98,7 +113,12 @@ function itemOf(
     }),
   };
   if (button.menu === undefined) {
-    return { type: "button", ...shared, onPress: () => pressLatest(button.key) };
+    return {
+      type: "button",
+      ...shared,
+      ...(button.opensPopover === true && { identifier: POPOVER_ITEM_IDENTIFIER }),
+      onPress: () => pressLatest(button.key),
+    };
   }
   return {
     type: "menu",

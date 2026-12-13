@@ -173,3 +173,28 @@ export function useNativeFileMeta(fileId: string): NativeFileMeta | null | undef
   if (fileServer === undefined) return null;
   return loaded?.fileId === fileId ? loaded.meta : undefined;
 }
+
+/** All metas of the ids at once, so a caller can build one list from them; undefined until every lookup has answered. */
+export function useNativeFileMetas(
+  fileIds: readonly string[],
+): ReadonlyMap<string, NativeFileMeta | null> | undefined {
+  const fileServer = useNativeFileServer();
+  const key = fileIds.join(",");
+  const [loaded, setLoaded] = useState<{
+    readonly key: string;
+    readonly metas: ReadonlyMap<string, NativeFileMeta | null>;
+  }>();
+  useEffect(() => {
+    if (fileServer === undefined) return;
+    let cancelled = false;
+    void Promise.all(
+      key.split(",").map(async (fileId) => [fileId, await fileServer.fileMeta(fileId)] as const),
+    ).then((entries) => {
+      if (!cancelled) setLoaded({ key, metas: new Map(entries) });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fileServer, key]);
+  return loaded?.key === key ? loaded.metas : undefined;
+}

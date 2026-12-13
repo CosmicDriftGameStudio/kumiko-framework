@@ -471,6 +471,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.account": "Account",
     "kumiko.field.file-audio.play": "Play",
     "kumiko.field.file-audio.pause": "Pause",
+    "kumiko.field.file-audio.position": "Position",
+    "kumiko.field.file-audio.position-value": "{elapsed} of {total}",
     "kumiko.native.workspaces": "Workspaces",
     "kumiko.native.home.allClear": "All clear",
     "kumiko.native.home.statusAsOf": "As of {time}",

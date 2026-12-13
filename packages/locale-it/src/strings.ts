@@ -1236,6 +1236,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.account": "Account",
   "kumiko.field.file-audio.play": "Riproduci",
   "kumiko.field.file-audio.pause": "Pausa",
+  "kumiko.field.file-audio.position": "Posizione",
+  "kumiko.field.file-audio.position-value": "{elapsed} di {total}",
   "kumiko.native.workspaces": "Aree di lavoro",
   "kumiko.native.home.allClear": "Tutto in regola",
   "kumiko.native.home.statusAsOf": "Aggiornato alle {time}",

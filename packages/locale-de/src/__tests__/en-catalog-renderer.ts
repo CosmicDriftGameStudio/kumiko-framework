@@ -404,6 +404,8 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.account": "Account",
   "kumiko.field.file-audio.play": "Play",
   "kumiko.field.file-audio.pause": "Pause",
+  "kumiko.field.file-audio.position": "Position",
+  "kumiko.field.file-audio.position-value": "{elapsed} of {total}",
   "kumiko.list.filter": "Filter",
   "kumiko.list.sort-by": "Sort by",
   "kumiko.native.signIn.rateLimitedRetry": "Too many attempts. Try again in {seconds} seconds.",
