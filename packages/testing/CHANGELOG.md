@@ -1,5 +1,146 @@
 # @cosmicdrift/kumiko-testing
 
+## 0.428.0
+
+### Minor Changes
+
+- 2ca6d03: The database now refuses UPDATE, DELETE and TRUNCATE on the event-store tables outside the framework's own maintenance primitives.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: breaking
+  title: Event-store tables are append-only in the database
+  detail: A trigger on kumiko_events (UPDATE, DELETE, TRUNCATE), kumiko_snapshots (DELETE, TRUNCATE) and kumiko_archived_streams (DELETE, TRUNCATE) rejects those statements unless the transaction sets kumiko.es_maintenance. INSERT is never blocked; snapshots and archived streams stay updatable because they are upserted. Retention, forget, scrub, stream transfer, PII backfill, aggregate-type removal, restoreStream and the test reset set the exception themselves. It is a second lock against accidental or injected raw SQL, not a security boundary: the app role owns the tables and can drop the trigger. The trigger is installed by `kumiko schema apply` (createEventsTable); until then nothing is blocked.
+  migration: Run `kumiko schema apply` to install the trigger. A maintenance script or a test that writes these tables with raw SQL (including `TRUNCATE kumiko_events` in a test reset) must wrap the statement in `withEsMaintenance(db, (tx) => ...)` from `@cosmicdrift/kumiko-framework/db`; tests should prefer `resetTestTables(db, [..., eventsTable])`. Only the guard-checked helper may set kumiko.es_maintenance. Before going back to an older framework version, drop the six triggers (DROP TRIGGER IF EXISTS kumiko_events_guard_rows, kumiko_events_guard_truncate, kumiko_snapshots_guard_rows, kumiko_snapshots_guard_truncate, kumiko_archived_streams_guard_rows, kumiko_archived_streams_guard_truncate, each ON its table), otherwise retention, forget, cleanup and PII re-encryption fail. During a rolling deploy, pods on the old code can abort such a maintenance run briefly; it works again after the rollout. A manual psql fix runs SET LOCAL kumiko.es_maintenance = on in the same transaction.
+  affects: withEsMaintenance, enableEsMaintenance, resetTestTables
+  -->
+
+### Patch Changes
+
+- bf811d2: Dependency updates (non-major) and Biome 2.6.10 in the app scaffold and presets.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Non-major dependency updates
+  detail: Patch and minor updates of the runtime and dev dependencies. New apps are scaffolded with Biome 2.6.10, and the Biome presets point at the 2.6.10 schema.
+  -->
+- 2679df6: The preload, e2e config and dry-run boot tests no longer pick up a developer's local `.env`.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: fix
+  title: Env tests ignore a local .env
+  detail: The preload and dry-run boot tests start their child process with `bun --no-env-file`, and the infra-default test of defineAppE2eConfig runs in an empty temporary directory. Before, a `.env` in the checkout refilled the variables the tests had removed, so they failed locally while CI stayed green.
+  -->
+- b807208: The prod-boot e2e launcher runs migrations and the server as the non-bypass application role and brings throwaway auth, secrets and proxy settings, so a production boot with row level security on starts locally instead of stopping at the superuser or env checks.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: fix
+  title: prod-boot e2e boots as the non-bypass application role with throwaway auth and secrets keys
+  detail: defineProdBootE2eConfig created its database as the superuser from DATABASE_URL and booted with it, which the production RLS check refuses ("has SUPERUSER and BYPASSRLS"). The launcher now creates the database owned by kumiko_app (createEmptyDatabase takes applicationRole) and applies the schema and boots the server with that role, as setupTestStack does. prodBootEnvDefaults also sets random JWT_SECRET and KUMIKO_SECRETS_MASTER_KEY_V1, KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION=1 and KUMIKO_TRUSTED_PROXY_HOPS=0; values in the app's env option still win.
+  -->
+- a2b7e08: Many small queries can travel as one request: `POST /api/query-batch` and `useQuery(..., { batch: true })`.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Query batch route for menu counters and other small live queries
+  detail: POST /api/query-batch takes up to 50 queries and answers one slot per query, a slot is the data or, on failure, the error plus the httpStatus /api/query would have answered; every query is authorised on its own and an error stays in its slot. useQuery takes batch true to bundle queries of the same moment into one request. The generated API docs list the route, stack.http.queryBatch is the test helper.
+  -->
+- Updated dependencies [7ee834c]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2b2b450]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [146cfa7]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [2679df6]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [4dc4a80]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [cc6d025]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d5ebfd9]
+- Updated dependencies [97b4ac9]
+- Updated dependencies [cc6d025]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [4d88fe6]
+- Updated dependencies [247d155]
+- Updated dependencies [bf811d2]
+- Updated dependencies [a00b56f]
+- Updated dependencies [aee0f85]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [042de7c]
+- Updated dependencies [042de7c]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [2ca6d03]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [f1d2e7b]
+- Updated dependencies [146cfa7]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [8c1f67f]
+- Updated dependencies [d48ec23]
+- Updated dependencies [d48ec23]
+- Updated dependencies [146cfa7]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [3b7de79]
+- Updated dependencies [3b7de79]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [8f5f6eb]
+- Updated dependencies [05eb61c]
+- Updated dependencies [11f2112]
+- Updated dependencies [e8d68e8]
+- Updated dependencies [a0561bf]
+- Updated dependencies [e311684]
+- Updated dependencies [fdd4f00]
+- Updated dependencies [4f87b2c]
+- Updated dependencies [cc6d025]
+- Updated dependencies [4a08a65]
+- Updated dependencies [320a5ad]
+- Updated dependencies [0ba3911]
+- Updated dependencies [50a51a7]
+- Updated dependencies [d3282e1]
+- Updated dependencies [109b4fd]
+- Updated dependencies [aea65c3]
+- Updated dependencies [0ba3911]
+- Updated dependencies [546aeb0]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [ecc3ad4]
+- Updated dependencies [a2b7e08]
+- Updated dependencies [172d927]
+- Updated dependencies [60330e1]
+- Updated dependencies [f6850e3]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [1e986f7]
+- Updated dependencies [f6850e3]
+- Updated dependencies [c0cd59e]
+- Updated dependencies [515cadd]
+- Updated dependencies [2df32db]
+- Updated dependencies [247d155]
+- Updated dependencies [42c7194]
+- Updated dependencies [c1b9f91]
+- Updated dependencies [055e7a4]
+- Updated dependencies [493e7ca]
+- Updated dependencies [eceeb1b]
+- Updated dependencies [c1d3342]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [a5bfa04]
+- Updated dependencies [d48ec23]
+  - @cosmicdrift/kumiko-framework@0.428.0
+  - @cosmicdrift/kumiko-types@0.428.0
+  - @cosmicdrift/kumiko-guards@0.428.0
+
 ## 0.427.0
 
 ### Patch Changes

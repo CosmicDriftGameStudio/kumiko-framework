@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Upload file name from a plain form field"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "PDFs with bytes before the header are no longer rejected"

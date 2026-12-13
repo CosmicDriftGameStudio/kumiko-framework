@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "The list op containsIgnoreCase is documented and accepted by agent tools"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "API docs describe sign-in for a browser frontend"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "API docs leave out fields a handler excludes"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Handler input schemas are computed once per handler"

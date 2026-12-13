@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Notice that custom field values are stored unencrypted"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "No empty custom fields section"
+  },
+  {
     "version": "0.425.0",
     "type": "fix",
     "title": "Embedded custom fields check money and enum sub-fields"

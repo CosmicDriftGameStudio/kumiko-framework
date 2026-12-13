@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Env tests ignore a local .env"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "prod-boot e2e boots as the non-bypass application role with throwaway auth and secrets keys"
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Feature-short template in the video subpath"

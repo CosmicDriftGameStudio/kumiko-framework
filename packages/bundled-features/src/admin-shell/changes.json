@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Tenant KPI group reusable in app dashboards"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "admin-shell workspaces collect navs; includeDocumentDesigner removed",

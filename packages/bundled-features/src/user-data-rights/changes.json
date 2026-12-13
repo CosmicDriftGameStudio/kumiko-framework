@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.428.0",
+    "type": "breaking",
+    "title": "Export download tokens record their owner, and my-audit-log hides payloads of former tenants",
+    "detail": "read_export_download_tokens gets a nullable ownerUserId column; lastUsedFromIp and lastUsedUserAgent are personal fields keyed by it and no longer findable. my-audit-log returns the full payload only for tenants where the user is an active member; for former tenants it keeps type and time and returns null for payload, aggregateId and version.",
+    "migration": "Add the nullable ownerUserId column to read_export_download_tokens in the app migration. Old download events keep their plaintext IP until the app's PII backfill runs. Callers of my-audit-log handle null payload, aggregateId and version.",
+    "affects": ["read_export_download_tokens", "my-audit-log"]
+  },
+  {
     "version": "0.427.0",
     "type": "improvement",
     "title": "Tenant admins can request a data export or an account deletion for a member"

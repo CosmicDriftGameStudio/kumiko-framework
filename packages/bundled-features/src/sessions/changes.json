@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Native apps have a device name"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Device list shows plain IPv4 addresses"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "Usage probe answers null mails when delivery is not mounted"

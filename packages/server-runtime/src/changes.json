@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "Boot seeds can be keyed and run until they report done"
+  },
+  {
+    "version": "0.428.0",
+    "type": "improvement",
+    "title": "The worker writes a heartbeat file for an exec readiness probe"
+  },
+  {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Worker boot accepts a file provider set through appOverrides"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "bootstrap owner of an interrupted boot still gets the set-password mail"

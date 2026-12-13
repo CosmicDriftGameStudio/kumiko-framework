@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.428.0",
+    "type": "fix",
+    "title": "Personal mailboxes of former tenant members are no longer fetched"
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "Inbound HTML nested deeper than 1000 levels or with more than 250,000 tags is no longer sanitized"
