@@ -755,7 +755,7 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
     web: "yes",
     ios: "yes",
     android: "yes",
-    note: "Downloads with the session headers and hands the file to the system share sheet through systemControls.openFile; verified in unit tests only.",
+    note: "Downloads with the session headers and opens the file through systemControls.openFile: the system preview on iOS, the app for this kind of file on Android, the share sheet when there is none.",
   },
   {
     group: "service",

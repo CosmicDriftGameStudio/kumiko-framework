@@ -172,17 +172,16 @@ const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file, opt
     }
   }
   const downloaded = await downloadToCache(file);
-  if (Platform.OS === "ios") {
-    try {
-      await viewDocument({
-        uri: downloaded.uri,
-        presentationStyle: "fullScreen",
-        ...(file.mimeType !== undefined && { mimeType: file.mimeType }),
-      });
-      return;
-    } catch {
-      // The system has no preview for this kind of file; sharing still hands it to an app that has one.
-    }
+  try {
+    // iOS shows its preview; Android hands the file to the app that shows this kind, e.g. Photos.
+    await viewDocument({
+      uri: downloaded.uri,
+      presentationStyle: "fullScreen",
+      ...(file.mimeType !== undefined && { mimeType: file.mimeType }),
+    });
+    return;
+  } catch {
+    // Nothing on the device shows this kind of file; sharing still hands it to an app that takes it.
   }
   await Sharing.shareAsync(downloaded.uri, {
     ...(file.mimeType !== undefined && { mimeType: file.mimeType }),
