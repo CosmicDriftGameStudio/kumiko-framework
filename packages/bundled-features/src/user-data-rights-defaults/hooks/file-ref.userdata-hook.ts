@@ -209,14 +209,19 @@ async function severPersonLink(
   systemUser: SessionUser,
   rows: readonly Record<string, unknown>[],
 ): Promise<void> {
+  const failures: string[] = [];
   for (const row of rows) {
     const id = row["id"]; // @cast-boundary db-row
     if (typeof id !== "string") continue;
-    await crud.update({ id, changes: { insertedById: null } }, systemUser, tdb, {
+    // includeDeleted: the forget query also returns trashed files.
+    const severed = await crud.update({ id, changes: { insertedById: null } }, systemUser, tdb, {
       skipOptimisticLock: true,
+      includeDeleted: true,
       writePurpose: WritePurposes.erasure,
     });
+    collectErasureFailure(severed, "fileRef", id, failures);
   }
+  throwIfErasureFailed(failures);
 }
 
 export const fileRefDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {

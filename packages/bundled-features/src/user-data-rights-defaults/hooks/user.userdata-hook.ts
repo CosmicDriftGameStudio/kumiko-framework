@@ -80,6 +80,7 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
   // TenantDb's own tenant-scoping narrowing never applies to executor writes.
   const systemUser = createSystemUser(ctx.tenantId);
 
+  // includeDeleted on both writes: a soft-deleted account still carries name and mail address.
   if (strategy === "delete") {
     // Remove PII and set status=deleted via an event, so a rebuild replays
     // the forget operation. Do NOT use softDelete: user is systemStream (a
@@ -103,7 +104,7 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
       },
       systemUser,
       ctx.db,
-      { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
+      { skipOptimisticLock: true, includeDeleted: true, writePurpose: WritePurposes.erasure },
     );
   } else {
     // Anonymize PII, but keep the row active so foreign-key references
@@ -121,7 +122,7 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
       },
       systemUser,
       ctx.db,
-      { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
+      { skipOptimisticLock: true, includeDeleted: true, writePurpose: WritePurposes.erasure },
     );
   }
 };
