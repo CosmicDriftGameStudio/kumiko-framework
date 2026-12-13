@@ -180,6 +180,8 @@ describe("signup consent enabled", () => {
     );
     expect(event?.["tenantId"]).toBe(user.tenantId);
     expect(event?.["createdBy"]).toBe(user.id);
+    // The confirm route is public, so the framework stamps the channel itself.
+    expect(event?.["metadata"]).toMatchObject({ channel: "ui" });
     expect(await optedInTypes(stack, user.id)).toEqual([PROMO_TYPE]);
   });
 

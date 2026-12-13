@@ -12,6 +12,7 @@
 // (authorName stamping).
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import type { TokenVerifier } from "@cosmicdrift/kumiko-framework/api";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -34,6 +35,7 @@ import {
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { createUserFeature } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { noteEntryEntity, noteMentionEntity } from "../entity.ts";
@@ -62,13 +64,18 @@ const contactFixtureFeature = defineFeature("notes-kms-test-contact-fixture", (r
 const CONTACT_KMS_AUTHOR = "40000000-0000-4000-8000-000000000001";
 
 let stack: TestStack;
+const tokenUsers = new Map<string, SessionUser>();
+const verifyToken: TokenVerifier = async (raw) => tokenUsers.get(raw) ?? null;
 
 function memberUser(userId: string): SessionUser {
   return { id: userId, tenantId, roles: ["TenantMember"] };
 }
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [notesHistoryFeature, contactFixtureFeature] });
+  stack = await setupTestStack({
+    features: [createUserFeature(), notesHistoryFeature, contactFixtureFeature],
+    authConfig: { membershipQuery: "notes-history:query:nonexistent", tokenVerifier: verifyToken },
+  });
   await unsafeCreateEntityTable(stack.db, noteEntryEntity);
   await unsafeCreateEntityTable(stack.db, noteMentionEntity);
   await unsafeCreateEntityTable(stack.db, userEntity);
@@ -123,5 +130,40 @@ describe("add-note — authorName stamped from the writer's own user row", () =>
     expect(rows[0]?.["authorName"]).toBe("Priya Natarajan");
     expect(rows[0]?.["authorName"]).not.toBe(userId);
     expect(rows[0]?.["authorName"]).not.toBe("Unknown author");
+  });
+
+  test("a token session writes the note with the author's displayName too", async () => {
+    configurePiiSubjectKms(new InMemoryKmsAdapter());
+    const { id: userId } = await seedUser(stack.db, {
+      email: "notes-token-author@example.com",
+      displayName: "Token Author",
+      emailVerified: true,
+    });
+    tokenUsers.set("kpat_notes-author", {
+      ...memberUser(userId),
+      pat: {
+        tokenId: "00000000-0000-4000-8000-0000000000e1",
+        scopes: [],
+        allowedQns: [NotesHistoryHandlers.addNote],
+      },
+    });
+
+    const res = await stack.app.request("/api/write", {
+      method: "POST",
+      headers: { Authorization: "Bearer kpat_notes-author", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: NotesHistoryHandlers.addNote,
+        payload: { entityType: "contact", entityId: CONTACT_KMS_AUTHOR, body: "Via token." },
+      }),
+    });
+    expect(res.status).toBe(200);
+
+    const { rows } = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
+      NotesHistoryQueries.noteList,
+      { filter: { field: "authorId", op: "eq", value: userId } },
+      memberUser(userId),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["authorName"]).toBe("Token Author");
   });
 });

@@ -110,7 +110,11 @@ SystemAdmin tooling) is refused by the dispatcher for every caller without the
 `SystemAdmin` role, on writes, queries and streams alike, before the handler
 runs (`tenantOverrideDenied` in `engine/cross-tenant.ts`, reason
 `tenant_override_requires_system_admin`). A handler therefore never checks the
-role itself and cannot forget to.
+role itself and cannot forget to. A personal access token session is the exception
+to the exception: it never leaves its tenant, so the dispatcher refuses the field even for
+a SystemAdmin token (reason `token_session_tenant_bound`), and the other cross-tenant doors
+(`crossTenantReads`, `unsafeRaw`, system scope, `ctx.tenants.config(otherTenant)`, identity
+switches into another tenant) are closed for it as well.
 
 Write-isolation itself is already strong: the executor derives `tenantId` from
 the session, not the payload — so even with a forged role, writes stay scoped

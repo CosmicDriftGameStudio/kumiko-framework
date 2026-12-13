@@ -1014,6 +1014,7 @@ export type WriteHandlerDef = {
   /** Set only by the entity write factories (defineEntityUpdateHandler, …), which wire the parent-ref visibility gate.
    *  The boot-validator requires it on a `parentRef` entity's update/delete/restore handler. */
   readonly [ENTITY_CONVENTION_WRITE_BRAND]?: true;
+  readonly [ENTITY_CONVENTION_CROSS_TENANT_BRAND]?: true;
   readonly access: AccessRule;
   readonly description?: string;
   readonly agent?: AgentHandlerHints;
@@ -1079,6 +1080,10 @@ export const ENTITY_CONVENTION_QUERY_BRAND = "__kumikoEntityConventionQuery";
 // Same brand for the update/delete/restore handlers built by the entity write factories (defineEntityUpdateHandler, …).
 export const ENTITY_CONVENTION_WRITE_BRAND = "__kumikoEntityConventionWrite";
 
+// Set on an entity convention handler that declared an `escapeHatch`: it reaches across every tenant
+// although its definition carries no `escapeHatch` field, so a token session is refused for it.
+export const ENTITY_CONVENTION_CROSS_TENANT_BRAND = "__kumikoEntityConventionCrossTenant";
+
 export type QueryHandlerDef = {
   readonly name: string;
   readonly schema: ZodType;
@@ -1087,6 +1092,7 @@ export type QueryHandlerDef = {
    *  read-gate. The boot-validator requires it on a `parentRef` entity's
    *  list/detail handler — see boot-validator/parent-ref.ts. */
   readonly [ENTITY_CONVENTION_QUERY_BRAND]?: true;
+  readonly [ENTITY_CONVENTION_CROSS_TENANT_BRAND]?: true;
   readonly access: AccessRule;
   readonly description?: string;
   readonly agent?: AgentHandlerHints;

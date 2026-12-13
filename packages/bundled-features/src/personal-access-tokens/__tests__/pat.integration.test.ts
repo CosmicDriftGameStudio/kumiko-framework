@@ -13,6 +13,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -27,6 +28,7 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import * as z from "zod";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
@@ -71,11 +73,33 @@ type PatRowsEnvelope<T> = { readonly rows: readonly T[]; readonly nextCursor: st
 const encryptionKey = randomBytes(32).toString("base64");
 const TENANT: TenantId = testTenantId(1);
 
+// Resolves the caller's own membership the way a sign-in style handler does; the framework runs the
+// membershipQuery (a system-scope handler) for it.
+const MEMBERSHIP_PROBE = "pat-membership-probe:query:own-membership";
+const membershipProbeFeature = defineFeature("pat-membership-probe", (r) => {
+  r.queryHandler({
+    name: "own-membership",
+    schema: z.object({}),
+    access: { openToAll: { reason: "probe: any signed-in caller resolves its own membership" } },
+    escapeHatch: {
+      reason: "probe resolves the membership via ctx.auth",
+      grants: ["systemIdentity"],
+    },
+    handler: async (_query, ctx) => {
+      const membership = await ctx.auth.resolveActiveMembership(ctx.user.id, ctx.user.tenantId);
+      return { resolved: membership !== null && membership !== undefined };
+    },
+  });
+});
+
 // One domain "tokens" whose read set is exactly the two PAT queries —
 // deliberately NOT sessions:query:user-session:mine, so that QN is the
 // out-of-scope probe. Granted as "tokens:read".
 const SCOPES: PatScopeConfig = {
-  tokens: { label: "Tokens", read: [PatQueries.mine, PatQueries.availableScopes] },
+  tokens: {
+    label: "Tokens",
+    read: [PatQueries.mine, PatQueries.availableScopes, MEMBERSHIP_PROBE],
+  },
 };
 
 async function mintToken(
@@ -114,6 +138,7 @@ beforeAll(async () => {
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ scopes: SCOPES }),
       createAuthFoundationFeature(),
+      membershipProbeFeature,
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
@@ -165,6 +190,21 @@ describe("PAT auth", () => {
     const token = await mintToken(actor);
     const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
     expect(res.status).toBe(200);
+  });
+
+  test("a token resolves its own membership; the membership query itself stays out of reach over /api/query", async () => {
+    const actor = await actorFor("membership@example.com");
+    const token = await mintToken(actor);
+
+    const probe = await h.authedPost("/api/query", token, { type: MEMBERSHIP_PROBE, payload: {} });
+    expect(probe.status).toBe(200);
+    expect(((await probe.json()) as { data: { resolved: boolean } }).data.resolved).toBe(true);
+
+    const direct = await h.authedPost("/api/query", token, {
+      type: "tenant:query:memberships",
+      payload: { userId: actor.id },
+    });
+    expect(direct.status).toBe(403);
   });
 
   test("out-of-scope QN → 403 (but a JWT user may call it)", async () => {

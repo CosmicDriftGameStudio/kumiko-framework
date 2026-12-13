@@ -33,6 +33,16 @@ const systemAdmin = createTestUser({
   roles: ["SystemAdmin"],
 });
 
+const SYSTEM_ADMIN_TOKEN = "kpat_secrets-system-admin";
+const tokenSystemAdmin = {
+  ...systemAdmin,
+  pat: {
+    tokenId: "00000000-0000-4000-8000-0000000000b1",
+    scopes: [],
+    allowedQns: [SecretsQueries.list],
+  },
+};
+
 const declared = createDeclaredKeysFeature();
 const KEY = declared.keys.plain.name;
 const VALUE = "platform-wide-secret-value";
@@ -50,6 +60,10 @@ beforeAll(async () => {
   });
   // The SystemAdmin role has to be part of the handler access rule; scope system then narrows it per call.
   stack = await setupTestStack({
+    authConfig: {
+      membershipQuery: "secrets:query:nonexistent",
+      tokenVerifier: async (raw) => (raw === SYSTEM_ADMIN_TOKEN ? tokenSystemAdmin : null),
+    },
     features: [createSecretsFeature({ roles: ["TenantAdmin", "SystemAdmin"] }), declared.feature],
     extraContext: ({ db, registry }) => ({
       secrets: createSecretsContext({ db, masterKeyProvider: provider, registry }),
@@ -116,5 +130,17 @@ describe("secrets scope system", () => {
     expect(
       await selectMany(stack.db, tenantSecretsTable, { tenantId: SYSTEM_TENANT_ID, key: KEY }),
     ).toHaveLength(0);
+  });
+
+  test("a SystemAdmin token is denied scope system: a token never reaches the platform-wide secrets", async () => {
+    const res = await stack.app.request("/api/query", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${SYSTEM_ADMIN_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ type: SecretsQueries.list, payload: { scope: "system" } }),
+    });
+    expect(res.status).toBe(403);
   });
 });

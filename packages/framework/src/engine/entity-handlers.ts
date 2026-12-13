@@ -11,6 +11,7 @@ import type {
   WriteHandlerDef,
 } from "@cosmicdrift/kumiko-types/handlers";
 import {
+  ENTITY_CONVENTION_CROSS_TENANT_BRAND,
   ENTITY_CONVENTION_QUERY_BRAND,
   ENTITY_CONVENTION_WRITE_BRAND,
 } from "@cosmicdrift/kumiko-types/handlers";
@@ -21,6 +22,7 @@ import {
 import type { NamedListFilterCondition } from "@cosmicdrift/kumiko-types/named-list-filters";
 import type { ZodType } from "zod";
 import * as z from "zod";
+import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
 import type { DbRow } from "../db/connection.ts";
 import {
   collectReferenceFields,
@@ -35,7 +37,7 @@ import {
   reportConventionCrossTenantUse,
   type TenantDb,
 } from "../db/tenant-db.ts";
-import { InternalError } from "../errors/index.ts";
+import { AccessDeniedError, FrameworkReasons, InternalError } from "../errors/index.ts";
 import { isSystemIdentity } from "../pipeline/system-identity-switch.ts";
 import { assertUnreachable } from "../utils/index.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
@@ -148,6 +150,29 @@ function resolveCrossTenantReason(
   assertReason(`"${name}": escapeHatch`, options.escapeHatch.reason);
   assertEscapeHatchAccessIsSystemAdminOnly(name, kind, options.access);
   return options.escapeHatch.reason;
+}
+
+// The convention handler's own escapeHatch is a cross-tenant door that no handler-context gate sees
+// (the generated def carries no escapeHatch field), so the caller kind is checked here.
+function acknowledgeCrossTenantForCaller(
+  ctxDb: HandlerContext["db"],
+  reason: string,
+  options?: { readonly deferReport?: boolean },
+): TenantDb {
+  if (isTokenBoundScope()) {
+    throw new AccessDeniedError({
+      message:
+        "A token session never leaves its own tenant, so this cross-tenant handler is refused.",
+      details: { reason: FrameworkReasons.tokenSessionTenantBound },
+    });
+  }
+  if (isAgentToolCallScope()) {
+    throw new AccessDeniedError({
+      message:
+        "An agent tool call never reaches across tenants, so this cross-tenant handler is refused.",
+    });
+  }
+  return acknowledgeConventionCrossTenant(ctxDb, reason, options);
 }
 
 export function assertEscapeHatchAccessIsSystemAdminOnly(
@@ -378,7 +403,7 @@ export function defineEntityWriteHandler(
       );
     }
     return crossTenantReason !== undefined && verb !== "create"
-      ? acknowledgeConventionCrossTenant(ctx.db, crossTenantReason, {
+      ? acknowledgeCrossTenantForCaller(ctx.db, crossTenantReason, {
           deferReport: reportsPerTouchedRow(ctx),
         })
       : ctx.db;
@@ -517,6 +542,8 @@ export function defineEntityWriteHandler(
     schema,
     handler,
     [ENTITY_CONVENTION_WRITE_BRAND]: true,
+    ...(crossTenantReason !== undefined &&
+      verb !== "create" && { [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: true as const }),
     access: options.access,
     ...(options.description !== undefined && { description: options.description }),
     ...(agentHints !== undefined && { agent: agentHints }),
@@ -605,7 +632,7 @@ export function defineEntityQueryHandler(
       );
     }
     return crossTenantReason !== undefined
-      ? acknowledgeConventionCrossTenant(ctx.db, crossTenantReason)
+      ? acknowledgeCrossTenantForCaller(ctx.db, crossTenantReason)
       : ctx.db;
   };
 
@@ -713,6 +740,9 @@ export function defineEntityQueryHandler(
     // row/null, never this shape.
     ...(verb === "list" && { [PAGED_QUERY_HANDLER_BRAND]: true }),
     [ENTITY_CONVENTION_QUERY_BRAND]: true,
+    ...(crossTenantReason !== undefined && {
+      [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: true as const,
+    }),
   };
 }
 

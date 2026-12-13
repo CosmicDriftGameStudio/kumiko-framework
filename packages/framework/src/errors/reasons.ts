@@ -54,6 +54,10 @@ export const FrameworkReasons = {
   // AccessDeniedError: a payload carried tenantIdOverride but the caller is no SystemAdmin.
   tenantOverrideRequiresSystemAdmin: "tenant_override_requires_system_admin",
 
+  // AccessDeniedError: a token session reached a door that leaves its tenant (tenantIdOverride,
+  // crossTenantReads, unsafeRaw/global writes, system scope).
+  tokenSessionTenantBound: "token_session_tenant_bound",
+
   // AccessDeniedError: ctx.notify was called with `to: { tenant }` naming a tenant other than the caller's.
   notifyForeignTenantBroadcast: "notify_foreign_tenant_broadcast",
 

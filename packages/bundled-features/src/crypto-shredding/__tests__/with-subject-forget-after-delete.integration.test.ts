@@ -2,7 +2,7 @@
 // delete (tenant scope, preDelete hooks) has accepted the row.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
+import type { TokenVerifier } from "@cosmicdrift/kumiko-framework/api";
 import {
   configurePiiSubjectKms,
   decryptPiiFieldValues,
@@ -16,6 +16,7 @@ import {
   defineEntityCreateHandler,
   defineEntityDeleteHandler,
   defineFeature,
+  type SessionUser,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ConflictError } from "@cosmicdrift/kumiko-framework/errors";
@@ -85,11 +86,37 @@ const probeFeature = defineFeature("after-delete-probe", (r) => {
   });
 });
 
+const PAT_TOKEN = "kpat_forget-hook-owner";
+const PAT_FOREIGN_TOKEN = "kpat_forget-hook-foreign-owner";
+const PAT_ID = "00000000-0000-4000-8000-0000000000f1";
+const patOwners: Record<string, SessionUser> = {
+  [PAT_TOKEN]: { ...owner, pat: { tokenId: PAT_ID, scopes: [], allowedQns: [CREATE, DELETE] } },
+  [PAT_FOREIGN_TOKEN]: {
+    ...foreignOwner,
+    pat: { tokenId: "00000000-0000-4000-8000-0000000000f2", scopes: [], allowedQns: [DELETE] },
+  },
+};
+const verifyToken: TokenVerifier = async (raw) => patOwners[raw] ?? null;
+
+async function deleteWithToken(token: string, id: string): Promise<Response> {
+  return stack.app.request("/api/write", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ type: DELETE, payload: { id } }),
+  });
+}
+
 let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCryptoShreddingFeature(), probeFeature] });
+  stack = await setupTestStack({
+    features: [createCryptoShreddingFeature(), probeFeature],
+    authConfig: {
+      membershipQuery: "after-delete-probe:query:nonexistent",
+      tokenVerifier: verifyToken,
+    },
+  });
   await unsafeCreateEntityTable(stack.db, probeEntity, ENTITY);
 });
 
@@ -181,6 +208,28 @@ describe("crypto-shredding :: subjectForgetAfterDeleteHook", () => {
     const id = await createProbe();
 
     const response = await stack.http.write(DELETE, { id }, foreignOwner);
+
+    expect(response.status).not.toBe(200);
+    expect(await rowCount(id)).toBe(1);
+    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
+  });
+
+  test("a delete with a token session answers 403 and leaves the row, its key and the events untouched", async () => {
+    const id = await createProbe();
+    const eventsBefore = (await selectMany(stack.db, eventsTable, {})).length;
+
+    const response = await deleteWithToken(PAT_TOKEN, id);
+
+    expect(response.status).toBe(403);
+    expect(await rowCount(id)).toBe(1);
+    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
+    expect(await selectMany(stack.db, eventsTable, {})).toHaveLength(eventsBefore);
+  });
+
+  test("a token of another tenant cannot delete the row, so no forget runs", async () => {
+    const id = await createProbe();
+
+    const response = await deleteWithToken(PAT_FOREIGN_TOKEN, id);
 
     expect(response.status).not.toBe(200);
     expect(await rowCount(id)).toBe(1);

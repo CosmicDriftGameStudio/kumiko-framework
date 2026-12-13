@@ -27,9 +27,26 @@ const probeFeature = defineFeature("rl-probe", (r) => {
   });
 });
 
+const SYSADMIN_TOKEN = "kpat_rl-sysadmin";
+const STATUS_QN = "rate-limiting:query:status";
+
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [createRateLimitingFeature(), probeFeature],
+    authConfig: {
+      membershipQuery: "rl-probe:query:nonexistent",
+      tokenVerifier: async (raw: string) =>
+        raw === SYSADMIN_TOKEN
+          ? {
+              ...TestUsers.systemAdmin,
+              pat: {
+                tokenId: "00000000-0000-4000-8000-0000000000b1",
+                scopes: [],
+                allowedQns: [STATUS_QN],
+              },
+            }
+          : null,
+    },
   });
 });
 
@@ -189,5 +206,17 @@ describe("rate-limiting feature — bucket tenant scope", () => {
       TestUsers.systemAdmin,
     );
     expect(status.bucket).toBe(`tenant:${testTenantId(2)}`);
+  });
+
+  test("a SystemAdmin token is refused a foreign bucket like any other session bound to its tenant", async () => {
+    const res = await stack.app.request("/api/query", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${SYSADMIN_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: STATUS_QN,
+        payload: { bucket: `tenant:${testTenantId(2)}`, limit: 5, windowSeconds: 60 },
+      }),
+    });
+    expect(res.status).toBe(403);
   });
 });

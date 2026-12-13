@@ -5,6 +5,7 @@ import type {
   QueryHandlerDef,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { hasAccess, normalizeAccessEntry } from "@cosmicdrift/kumiko-framework/engine";
+import { isAgentRefusedCrossTenantHandler } from "@cosmicdrift/kumiko-types/agent-exposure";
 import { FILTER_OPS } from "./filter-ops.ts";
 import { assertCatalogMirrorsManifestDenyQns } from "./manifest-deny-qns.ts";
 import type {
@@ -109,7 +110,11 @@ function isDetailHandlerQn(qn: string, entityName: string): boolean {
  *  the resolver's own default is fail-closed on a missing `description`, and CRUD-generated
  *  handlers never carry one, so reusing it would delete every entity tool in every app. */
 function isExplicitlyAgentHidden(def: QueryHandlerDef): boolean {
-  return def.agent?.expose === false || def.dispatchOnly === true;
+  return (
+    def.agent?.expose === false ||
+    def.dispatchOnly === true ||
+    isAgentRefusedCrossTenantHandler(def)
+  );
 }
 
 /** The entity a query handler serves to this role as a registry-derived tool, if any. The

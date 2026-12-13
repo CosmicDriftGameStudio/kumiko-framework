@@ -1,9 +1,10 @@
 import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
 import { createTenantDb, type TenantDb } from "../db/tenant-db.ts";
+import { isTokenSession, mayOverrideTenant } from "../engine/cross-tenant.ts";
 import { createSystemUser } from "../engine/system-user.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 
-import { AccessDeniedError } from "../errors/index.ts";
+import { AccessDeniedError, FrameworkReasons } from "../errors/index.ts";
 import { DEFAULT_LOCALE, isValidLocaleTag } from "../i18n/request-locale.ts";
 import { createTzContext, isValidIanaTimeZone } from "../time/index.ts";
 import { configAccessorFactoryOf } from "./config-accessor-factory.ts";
@@ -26,7 +27,13 @@ function buildConfigFor(
   return configFactory && dbSource
     ? (targetTenantId: TenantId): ConfigAccessor => {
         if (targetTenantId === user.tenantId && config) return config;
-        if (!isSystemIdentity(user) && !user.roles.includes("SystemAdmin")) {
+        if (isTokenSession(user)) {
+          throw new AccessDeniedError({
+            message: "ctx.tenants.config(otherTenant) is not available in a token session",
+            details: { reason: FrameworkReasons.tokenSessionTenantBound },
+          });
+        }
+        if (!isSystemIdentity(user) && !mayOverrideTenant(user)) {
           throw new AccessDeniedError({
             message: "ctx.tenants.config(otherTenant) requires the system role or SystemAdmin",
             details: { reason: "config_for_requires_system_admin" },

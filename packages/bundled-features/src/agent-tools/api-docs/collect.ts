@@ -31,7 +31,7 @@ import type {
   LocalizedText,
 } from "./model.ts";
 import { fieldRows } from "./schema-fields.ts";
-import { isSystemOnlyHandler } from "./system-only.ts";
+import { isSystemOnlyHandler, isTenantBoundBlockedHandler } from "./system-only.ts";
 
 export function findPatFeature(registry: RegistryManifestView): FeatureDefinition | undefined {
   return [...registry.features.values()].find(
@@ -99,6 +99,14 @@ function buildHandler(
   };
 }
 
+function isTokenReachable(registry: RegistryManifestView, qn: string, def: AnyHandlerDef): boolean {
+  return (
+    !isSystemOnlyHandler(def) &&
+    !def.dispatchOnly &&
+    !isTenantBoundBlockedHandler(registry, qn, def)
+  );
+}
+
 function scopeHandlers(
   domain: string,
   scopes: PatScopeConfig,
@@ -131,12 +139,14 @@ export function collectApiDocsModel(
   if (patFeature === undefined || scopeConfig === undefined) return undefined;
 
   const kinds = new Map<string, { kind: "query" | "write"; def: AnyHandlerDef }>();
-  // A dispatchOnly handler answers 404 over HTTP, so a token holder can never call it.
+  // A dispatchOnly handler answers 404 over HTTP and a tenant-bound-blocked one 403, so a token holder can never call them.
   for (const [qn, def] of registry.getAllQueryHandlers()) {
-    if (!isSystemOnlyHandler(def) && !def.dispatchOnly) kinds.set(qn, { kind: "query", def });
+    if (!isTokenReachable(registry, qn, def)) continue;
+    kinds.set(qn, { kind: "query", def });
   }
   for (const [qn, def] of registry.getAllWriteHandlers()) {
-    if (!isSystemOnlyHandler(def) && !def.dispatchOnly) kinds.set(qn, { kind: "write", def });
+    if (!isTokenReachable(registry, qn, def)) continue;
+    kinds.set(qn, { kind: "write", def });
   }
   const allQns = [...kinds.keys()].sort(compareIds);
 

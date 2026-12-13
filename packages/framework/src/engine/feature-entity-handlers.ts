@@ -13,6 +13,7 @@ import type {
   WriteHandlerFn,
 } from "@cosmicdrift/kumiko-types/handlers";
 import {
+  ENTITY_CONVENTION_CROSS_TENANT_BRAND,
   ENTITY_CONVENTION_QUERY_BRAND,
   ENTITY_CONVENTION_WRITE_BRAND,
 } from "@cosmicdrift/kumiko-types/handlers";
@@ -26,6 +27,7 @@ import { FEATURE_DEFINITION_RULES } from "./boot-validator/definition-feature-ru
 import { DEFINITION_HANDLER_RULES } from "./boot-validator/definition-handlers-rules.ts";
 import { HANDLER_ACCESS_RULES } from "./boot-validator/entity-handler-access-rules.ts";
 import {
+  isEntityConventionCrossTenantHandler,
   isEntityConventionQueryHandler,
   isEntityConventionWriteHandler,
   isPagedQueryHandler,
@@ -203,6 +205,9 @@ export function buildEntityHandlerMethods<TName extends string>(
         ...(isEntityConventionWriteHandler(def) && {
           [ENTITY_CONVENTION_WRITE_BRAND]: true as const,
         }),
+        ...(isEntityConventionCrossTenantHandler(def) && {
+          [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: true as const,
+        }),
         ...(def.excludedFields && { excludedFields: def.excludedFields }),
         ...(def.unsafeSkipTransitionGuard && { unsafeSkipTransitionGuard: true }),
         ...(def.rateLimit && { rateLimit: def.rateLimit }),
@@ -252,10 +257,7 @@ export function buildEntityHandlerMethods<TName extends string>(
         ...(def.tenantlessAnonymous && { tenantlessAnonymous: true }),
         // Carry the definePagedQueryHandler brand through — this rebuild
         // drops any field not explicitly listed.
-        ...(isPagedQueryHandler(def) && { [PAGED_QUERY_HANDLER_BRAND]: true }),
-        ...(isEntityConventionQueryHandler(def) && {
-          [ENTITY_CONVENTION_QUERY_BRAND]: true as const,
-        }),
+        ...queryHandlerBrands(def),
       };
       tryMapEntity(state, name, def.name);
       return {
@@ -293,5 +295,15 @@ export function buildEntityHandlerMethods<TName extends string>(
       }
       registerCrudHandlers(methods, entity, options);
     },
+  };
+}
+
+function queryHandlerBrands(def: object): Record<string, true> {
+  return {
+    ...(isPagedQueryHandler(def) && { [PAGED_QUERY_HANDLER_BRAND]: true as const }),
+    ...(isEntityConventionQueryHandler(def) && { [ENTITY_CONVENTION_QUERY_BRAND]: true as const }),
+    ...(isEntityConventionCrossTenantHandler(def) && {
+      [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: true as const,
+    }),
   };
 }

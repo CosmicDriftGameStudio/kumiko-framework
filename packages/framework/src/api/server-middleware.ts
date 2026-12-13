@@ -19,9 +19,13 @@ import {
 } from "./origin-middleware.ts";
 import { patRouteGuard } from "./pat-route-guard.ts";
 import { piiCiphertextResponseGuard } from "./pii-leak-guard.ts";
+import { setRequestChannel } from "./request-context-internals.ts";
 import { requestIdMiddleware } from "./request-id-middleware.ts";
 import type { ServerOptions } from "./server.ts";
-import type { PublicApiRequestMatcher } from "./server-extra-routes.ts";
+import {
+  compileSignatureRequestMatcher,
+  type PublicApiRequestMatcher,
+} from "./server-extra-routes.ts";
 import { buildPatRateLimitGuard } from "./server-pat-rate-limit-guard.ts";
 import type { ServerWiring } from "./server-wiring.ts";
 import {
@@ -163,6 +167,14 @@ export function installAuthGuardChain(
     normalizedForeignCookieOrigins,
   );
   useOnProtectedApiPaths(app, isPublicApiRequest, jwtGuard);
+
+  // Public routes skip the auth middleware, so they stamp their own event channel: a person on a
+  // public auth route (signup, password reset) is "ui", a signed webhook is "api".
+  const isSignatureRequest = compileSignatureRequestMatcher(options.extraRoutes);
+  app.use("/api/*", async (c, next) => {
+    if (isPublicApiRequest(c)) setRequestChannel(isSignatureRequest(c) ? "api" : "ui");
+    return next();
+  });
 
   // Fail-closed PAT scoping: a PAT-authenticated caller (user.pat set by
   // jwtGuard's tokenVerifier above) may only reach the dispatcher routes —

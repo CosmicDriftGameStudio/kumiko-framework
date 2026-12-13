@@ -1,5 +1,8 @@
-import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
-import type { RateLimitPer, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  mayOverrideTenant,
+  type RateLimitPer,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { AccessDeniedError } from "@cosmicdrift/kumiko-framework/errors";
 import { RateLimitErrors } from "../constants.ts";
 
@@ -7,7 +10,7 @@ import { RateLimitErrors } from "../constants.ts";
 // rate-limit/bucket.ts) — only `tenant*` and `user*` carry a subject the
 // caller can own. `l1:`/`l2:` (middleware.ts) and every `ip*` bucket are
 // global, so they stay SystemAdmin-only.
-type BucketCaller = Pick<SessionUser, "id" | "tenantId" | "roles">;
+type BucketCaller = SessionUser;
 
 // Typed against RateLimitPer so a renamed dimension in bucket.ts
 // breaks the typecheck instead of silently denying access.
@@ -36,7 +39,7 @@ export function bucketAccessDenied(
   bucket: string,
   caller: BucketCaller,
 ): AccessDeniedError | undefined {
-  if (caller.roles.includes(ROLES.SystemAdmin)) return undefined;
+  if (mayOverrideTenant(caller)) return undefined;
   if (ownsBucket(bucket, caller)) return undefined;
   return new AccessDeniedError({
     i18nKey: "rateLimiting.errors.bucketOutsideTenant",

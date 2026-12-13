@@ -5,7 +5,7 @@ import {
 } from "@cosmicdrift/kumiko-types/handlers";
 import { requestContext } from "../api/request-context.ts";
 import type { RequestContextData } from "../api/request-context-internals.ts";
-import { isAgentToolCallScope } from "../api/request-context-scopes.ts";
+import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
 
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import type {
@@ -16,7 +16,7 @@ import type {
   SessionUser,
 } from "../engine/types/index.ts";
 import { AccessDeniedError } from "../errors/index.ts";
-import { AgentReasons } from "../errors/reasons.ts";
+import { AgentReasons, FrameworkReasons } from "../errors/reasons.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { createEscapeHatchReporter } from "../observability/escape-hatch-report.ts";
 import type { ContextServiceOverrides } from "./context-services.ts";
@@ -70,6 +70,12 @@ export function resolveHandlerContextScope(input: {
     throw new AccessDeniedError({
       message: `"${type}" is a system-scope handler and cannot run inside an agent tool call`,
       details: { reason: AgentReasons.toolNotAllowed, handler: type },
+    });
+  }
+  if (isSystem && isTokenBoundScope()) {
+    throw new AccessDeniedError({
+      message: `"${type}" is a system-scope handler and cannot run inside a token session`,
+      details: { reason: FrameworkReasons.tokenSessionTenantBound, handler: type },
     });
   }
   // The outer dispatcher receives a DbConnection from the server/stack;

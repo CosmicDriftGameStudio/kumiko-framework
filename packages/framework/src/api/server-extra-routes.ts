@@ -56,16 +56,23 @@ function isFileDownloadLinkPath(path: string): boolean {
 // Only entry:"signature" bypasses jwtGuard (verify() authenticates
 // itself); entry:"anonymous" still needs the anonymousAccess fallthrough
 // (tenant-by-host), entry:"user" needs c.get("user") populated.
-export function compilePublicApiRequestMatcher(
+export function compileSignatureRequestMatcher(
   extraRoutes: readonly ExtraRouteDefinition[] | undefined,
 ): PublicApiRequestMatcher {
   const matchers = (extraRoutes ?? [])
     .filter((route) => route.entry === ExtraRouteEntries.signature)
     .map((route) => ({ method: route.method, pattern: honoPathToRegex(route.path) }));
+  return (c) => matchers.some((m) => m.method === c.req.method && m.pattern.test(c.req.path));
+}
+
+export function compilePublicApiRequestMatcher(
+  extraRoutes: readonly ExtraRouteDefinition[] | undefined,
+): PublicApiRequestMatcher {
+  const isSignatureRequest = compileSignatureRequestMatcher(extraRoutes);
   return (c) =>
     PUBLIC_API_PATHS.has(c.req.path) ||
     (c.req.method === "GET" && isFileDownloadLinkPath(c.req.path)) ||
-    matchers.some((m) => m.method === c.req.method && m.pattern.test(c.req.path));
+    isSignatureRequest(c);
 }
 
 export function mountExtraRoutes(

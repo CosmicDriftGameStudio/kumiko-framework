@@ -3956,6 +3956,7 @@ type StreamTenantOption = {
 ## packages/types/src/event-store-types.ts
 
 ```ts
+type EventChannel = "ui" | "api" | "mcp" | "agent";
 type WriteOrigin = {
   rootHandler: string;
   anonymousRoot: boolean;

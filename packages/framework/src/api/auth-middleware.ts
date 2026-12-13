@@ -8,7 +8,7 @@ import type { SessionUser, TenantId } from "../engine/types/index.ts";
 import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
 import type { JwtHelper } from "./jwt.ts";
 import { isForeignCookieOrigin } from "./origin-middleware.ts";
-import { setRequestIdentity } from "./request-context-internals.ts";
+import { setRequestChannel, setRequestIdentity } from "./request-context-internals.ts";
 
 import {
   clearSessionCookies,
@@ -464,6 +464,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     if (lifecycleReject) return lifecycleReject;
     c.set(USER_KEY, user);
     setRequestIdentity({ tenantId: user.tenantId, userId: user.id });
+    setRequestChannel("ui");
     c.set(AUTH_TRANSPORT_KEY, transport);
     if (payload.exp !== undefined) c.set(AUTH_TOKEN_EXPIRY_KEY, payload.exp);
     await next();
@@ -516,6 +517,7 @@ async function handleVerifiedBearerUser(
   }
   c.set(USER_KEY, user);
   setRequestIdentity({ tenantId: user.tenantId, userId: user.id });
+  setRequestChannel("api", user.pat?.tokenId);
   c.set(AUTH_TRANSPORT_KEY, "bearer");
   const lifecycleReject = await rejectIfTenantTeardown(
     c,
@@ -607,6 +609,7 @@ async function handleAnonymous(
       : lifecycleReject;
   }
   c.set(USER_KEY, createAnonymousUser(resolved.tenantId));
+  setRequestChannel("ui");
   await next();
   // skip: anonymous path completed — Hono middleware contract returns void
   // when next() ran; explicit return makes the union return-type honest.
