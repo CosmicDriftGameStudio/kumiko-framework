@@ -3,9 +3,9 @@ import { StyleSheet, View } from "react-native";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import { FooterStartGroup } from "../components/render-edit-header-actions.tsx";
 import type { ButtonProps } from "../primitives.tsx";
+import { fieldCardShape } from "./field-box-styles.ts";
 import { ActionRowLookContext } from "./field-context.ts";
 import { flattenChildren, RowRule } from "./layout-helpers.tsx";
-import { radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 export type FormActionRow = {
@@ -52,9 +52,7 @@ const rowStyles = createThemedStyles((colors) =>
     card: {
       marginTop: 16,
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
   }),

@@ -5,6 +5,7 @@ import type { DataTableDateRangeFacet } from "../data-table-facet-types.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableFacet, DataTableProps } from "../primitives.tsx";
 import { NativeField } from "./field.tsx";
+import { fieldCardShape } from "./field-box-styles.ts";
 import { FieldBlurContext } from "./field-context.ts";
 import { FieldGroupStack } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
@@ -20,7 +21,7 @@ import {
   optionsWithSelected,
   searchesOnServer,
 } from "./list-controls-model.ts";
-import { cardEdgeStyle, fieldCardShape, fontFamilyStyle, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";

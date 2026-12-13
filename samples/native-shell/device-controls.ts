@@ -6,6 +6,7 @@ import type {
 } from "@cosmicdrift/kumiko-renderer/native";
 import { androidSystemControls } from "@cosmicdrift/kumiko-renderer/native-android";
 import { iosSplitControls, iosSystemControls } from "@cosmicdrift/kumiko-renderer/native-ios";
+import { viewDocument } from "@react-native-documents/viewer";
 import {
   AudioModule,
   createAudioPlayer as createExpoAudioPlayer,
@@ -118,6 +119,18 @@ const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file) => 
     headers: file.headers,
     idempotent: true,
   });
+  if (Platform.OS === "ios") {
+    try {
+      await viewDocument({
+        uri: downloaded.uri,
+        presentationStyle: "fullScreen",
+        ...(file.mimeType !== undefined && { mimeType: file.mimeType }),
+      });
+      return;
+    } catch {
+      // The system has no preview for this kind of file; sharing still hands it to an app that has one.
+    }
+  }
   await Sharing.shareAsync(downloaded.uri, {
     ...(file.mimeType !== undefined && { mimeType: file.mimeType }),
   });

@@ -116,19 +116,6 @@ export function cardEdgeStyle(colors: NativeTheme): {
   return colors.brandLook === true ? { borderWidth: 1, borderColor: colors.borderRow } : {};
 }
 
-/** The card that holds neighbouring form rows. */
-export function fieldCardShape(colors: NativeTheme): {
-  readonly borderRadius: number;
-  readonly borderWidth: number;
-  readonly borderColor: string;
-} {
-  return {
-    borderRadius: radiusScale(colors.radius).xl + 6,
-    borderWidth: 1,
-    borderColor: colors.borderRow,
-  };
-}
-
 /** The two colours of a main button. */
 export function mainButtonColors(colors: NativeTheme): {
   readonly fill: string;

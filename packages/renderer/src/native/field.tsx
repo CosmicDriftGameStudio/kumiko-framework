@@ -18,6 +18,7 @@ import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps } from "../primitives.tsx";
 import { useInheritedDefaultNote } from "./cascade-placeholder.ts";
+import { fieldCardShape } from "./field-box-styles.ts";
 import {
   ErrorFieldRegistryContext,
   type FieldChrome,
@@ -31,7 +32,7 @@ import { FieldErrors } from "./field-errors.tsx";
 import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
-import { fieldCardShape, fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { androidSectionHeading, iosSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";

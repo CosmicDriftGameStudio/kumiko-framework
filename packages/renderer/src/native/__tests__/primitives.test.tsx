@@ -5,9 +5,8 @@ import { defaultPrimitives } from "../../web/primitives/index.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const { Text } = await import("react-native");
 const { createGapCollector } = await import("../gaps.ts");
-const { createCustomScreenPlaceholder, createPlaceholder, GapCollectorProvider } = await import(
-  "../placeholders.tsx"
-);
+const { createCustomScreenPlaceholder } = await import("../custom-screen-placeholder.tsx");
+const { createPlaceholder, GapCollectorProvider } = await import("../placeholders.tsx");
 const { createNativePrimitives } = await import("../primitives.tsx");
 
 const OPEN_INCIDENT = "Störung offen";

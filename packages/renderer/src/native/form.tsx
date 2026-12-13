@@ -4,6 +4,7 @@ import { AllRequiredHintHiddenContext } from "../components/all-required-hint.ts
 import { useTranslation } from "../i18n.tsx";
 import type { FormProps, SectionProps } from "../primitives.tsx";
 import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
+import { fieldCardShape } from "./field-box-styles.ts";
 import { ErrorFieldRegistryContext } from "./field-context.ts";
 import { FormActionRows } from "./form-action-rows.tsx";
 import { useFormBarPlacement } from "./form-bar-placement.ts";
@@ -30,7 +31,6 @@ const GROUP_TEXT_INSET = 16;
 const formStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   const headingFont = fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily);
-  const radii = radiusScale(colors.radius);
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     scroll: { flex: 1 },
@@ -55,9 +55,7 @@ const formStyles = createThemedStyles((colors) => {
     // One row of an inset group, drawn like the field groups.
     summary: {
       backgroundColor: colors.card,
-      borderRadius: radii.xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       paddingHorizontal: GROUP_TEXT_INSET,
       paddingVertical: 10,
       gap: 2,

@@ -8,6 +8,7 @@
         "@expo/metro-runtime": "~58.0.18",
         "@react-native-community/blur": "^4.4.1",
         "@react-native-community/datetimepicker": "^9.3.0",
+        "@react-native-documents/viewer": "4.1.0",
         "@react-native-menu/menu": "2.4.0",
         "@react-native-segmented-control/segmented-control": "^2.8.0",
         "@react-navigation/native": "7.5.2",
@@ -300,6 +301,8 @@
     "@react-native-community/blur": ["@react-native-community/blur@4.4.1", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-XBSsRiYxE/MOEln2ayunShfJtWztHwUxLFcSL20o+HNNRnuUDv+GXkF6FmM2zE8ZUfrnhQ/zeTqvnuDPGw6O8A=="],
 
     "@react-native-community/datetimepicker": ["@react-native-community/datetimepicker@9.3.0", "", { "dependencies": { "invariant": "^2.2.4" }, "peerDependencies": { "expo": ">=52.0.0", "react": "*", "react-native": "*", "react-native-windows": "*" }, "optionalPeers": ["expo", "react-native-windows"] }, "sha512-4M87hB1xbqxzwOAt0P5GZyXf7wXjspRplIwctYHH5w4nDX4E0rWIPdJkZ4S69z0J5slwSIdXpHo+tDWMCvhNSg=="],
+
+    "@react-native-documents/viewer": ["@react-native-documents/viewer@4.1.0", "", { "peerDependencies": { "react": "*", "react-native": ">=0.79.0" } }, "sha512-caCSQ96hYsHVApU6JG6RNDsvieZCPpGZdIH+C9lIvXpXsBKbOv/n3zU7TBCsJGIx2BkjXQyE4XfYfQNj/v5lew=="],
 
     "@react-native-menu/menu": ["@react-native-menu/menu@2.4.0", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-dSNzcF13muvfxt4MDJQ2o60mDKjzzSZnHj1UGzLq8k+Iu+ZlLdx1sYTyhsEp0yE+i+qv+qucyEL9Oau+CzbEhA=="],
 

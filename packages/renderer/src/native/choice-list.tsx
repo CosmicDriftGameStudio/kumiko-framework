@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { groupOptions } from "../headless/option-groups.ts";
-import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
+import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT, fieldCardShape } from "./field-box-styles.ts";
 import { RowRule } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import {
   androidSectionHeading,
   iosSectionHeading,
@@ -40,9 +40,7 @@ export const choiceListStyles = createThemedStyles((colors) => {
     headingAndroid: androidSectionHeading(colors),
     group: {
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
     row: {

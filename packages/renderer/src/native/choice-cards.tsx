@@ -2,10 +2,10 @@ import type { SelectOptionTone } from "@cosmicdrift/kumiko-types/fields";
 import { type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ChoiceOption } from "./choice-list.tsx";
-import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
+import { FIELD_FONT_SIZE, fieldCardShape } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
 import { RowRule } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
@@ -17,9 +17,7 @@ const choiceCardStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     group: {
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
     row: {

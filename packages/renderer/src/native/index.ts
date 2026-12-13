@@ -4,6 +4,7 @@ export { type AndroidDialogSpec, showAndroidDialog } from "./android-dialog.tsx"
 export type { AppLink } from "./app-links.tsx";
 export { type NativeColorScheme, nativeThemeFromAppTheme } from "./app-theme.ts";
 export { NativeButton } from "./button.tsx";
+export { createCustomScreenPlaceholder } from "./custom-screen-placeholder.tsx";
 export type { HomeStatusProps } from "./dashboard-status-card.tsx";
 export { NativeDataTable } from "./data-table.tsx";
 export type { EmailRequestFlow } from "./email-request.ts";
@@ -24,7 +25,7 @@ export type { NativeSession } from "./native-session.ts";
 export { NativeNavigation, type NativeNavigationProps } from "./navigation.tsx";
 export type { NativeTheme } from "./palette.ts";
 export { COLORS, DARK_COLORS } from "./palette.ts";
-export { createCustomScreenPlaceholder, createPlaceholder } from "./placeholders.tsx";
+export { createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
 export type { SignInAccountActions } from "./sign-in-page.tsx";
 export type {

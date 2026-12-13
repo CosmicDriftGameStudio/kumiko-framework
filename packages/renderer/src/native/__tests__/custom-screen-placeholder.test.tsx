@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Linking } = await import("react-native");
-const { createCustomScreenPlaceholder } = await import("../placeholders.tsx");
+const { createCustomScreenPlaceholder } = await import("../custom-screen-placeholder.tsx");
 const { ActiveWorkspaceContext } = await import("../account-context.ts");
 
 afterEach(cleanup);
