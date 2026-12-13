@@ -13,7 +13,11 @@ import { LIFECYCLE_MAIL_STATE_ENTITY, LIFECYCLE_MAILS_FEATURE } from "./constant
 import type { LifecycleMailsOptions } from "./options.ts";
 import { sendDueLifecycleMails } from "./send-due-lifecycle-mails.ts";
 import { lifecycleMailStepEntity, lifecycleMailStepTable } from "./state-table.ts";
-import { parseLifecycleStartDate, validateLifecycleSteps } from "./step-plan.ts";
+import {
+  parseLifecycleStartDate,
+  validateLifecycleAnnouncements,
+  validateLifecycleSteps,
+} from "./step-plan.ts";
 
 const SEND_JOB_ESCAPE_HATCH_REASON =
   "reads the tenant's creation time and lifecycle status on the system tenant, where the global tenant row lives";
@@ -31,9 +35,11 @@ const lifecycleMailStepDestroyHook: TenantDataDestroyHook = async (ctx) => {
 export function createLifecycleMailsFeature(options: LifecycleMailsOptions): FeatureDefinition {
   parseLifecycleStartDate(options.startDate);
   validateLifecycleSteps(options.steps);
+  const announcements = options.announcements ?? [];
+  validateLifecycleAnnouncements(announcements);
   return defineFeature(LIFECYCLE_MAILS_FEATURE, (r) => {
     r.describe(
-      "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing.",
+      "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back.",
     );
     r.uiHints({
       displayLabel: "Lifecycle Mails",
@@ -43,17 +49,28 @@ export function createLifecycleMailsFeature(options: LifecycleMailsOptions): Fea
     r.requires({ features: ["tenant", "tenant-lifecycle", "user", "delivery"] });
 
     r.bootCheck(({ features }) => {
-      const registered = new Set(
+      const registered = new Map(
         features.flatMap((feature) =>
-          Object.keys(feature.notifications ?? {}).map((name) =>
-            qn(feature.name, QnTypes.notify, name),
+          Object.entries(feature.notifications ?? {}).map(
+            ([name, notification]) =>
+              [qn(feature.name, QnTypes.notify, name), notification] as const,
           ),
         ),
       );
-      for (const step of options.steps) {
-        if (registered.has(step.notificationType)) continue;
+      const mails = [
+        ...options.steps.map((step) => ({ ...step, kind: "step" })),
+        ...announcements.map((announcement) => ({ ...announcement, kind: "announcement" })),
+      ];
+      for (const { kind, id, notificationType } of mails) {
+        if (registered.has(notificationType)) continue;
         throw bootRuleError(LIFECYCLE_MAILS_BOOT_RULES.unknownNotificationType, {
-          message: `[lifecycle-mails] step "${step.id}" names notification type "${step.notificationType}", which no mounted feature registers via r.notification.`,
+          message: `[lifecycle-mails] ${kind} "${id}" names notification type "${notificationType}", which no mounted feature registers via r.notification.`,
+        });
+      }
+      for (const { id, notificationType } of announcements) {
+        if (registered.get(notificationType)?.requiresOptIn !== true) continue;
+        throw bootRuleError(LIFECYCLE_MAILS_BOOT_RULES.announcementRequiresOptIn, {
+          message: `[lifecycle-mails] announcement "${id}" uses notification type "${notificationType}" with requiresOptIn; owners without consent would never get it.`,
         });
       }
     });

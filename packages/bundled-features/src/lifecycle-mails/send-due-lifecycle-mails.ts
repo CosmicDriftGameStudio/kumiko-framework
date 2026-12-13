@@ -8,9 +8,14 @@ import {
   type LifecycleMailStepStatus,
 } from "./constants.ts";
 import { loadTenantOwners } from "./load-tenant-owners.ts";
-import type { LifecycleMailStepDefinition, LifecycleMailsOptions } from "./options.ts";
+import type { LifecycleMailsOptions } from "./options.ts";
 import { lifecycleMailStepTable } from "./state-table.ts";
-import { parseLifecycleStartDate, selectDueLifecycleStep } from "./step-plan.ts";
+import {
+  announcementStepId,
+  parseLifecycleStartDate,
+  selectDueAnnouncements,
+  selectDueLifecycleStep,
+} from "./step-plan.ts";
 
 async function loadHandledStepIds(db: TenantDb, userId: string): Promise<ReadonlySet<string>> {
   const rows = await db.selectMany<{ stepId: string }>(lifecycleMailStepTable, {
@@ -23,7 +28,7 @@ async function loadHandledStepIds(db: TenantDb, userId: string): Promise<Readonl
 async function recordSteps(
   db: TenantDb,
   userId: string,
-  steps: readonly LifecycleMailStepDefinition[],
+  steps: readonly { readonly id: string }[],
   status: LifecycleMailStepStatus,
   at: Temporal.Instant,
 ): Promise<void> {
@@ -75,14 +80,13 @@ export async function sendDueLifecycleMails(
   }>(ctx.db.unsafeRawAllTenants(), tenantTable, { id: tenantId });
   // skip: only active tenants get mails; others are already in a lifecycle step
   if (tenant?.status !== "active") return;
-  if (options.stopWhen && (await options.stopWhen(ctx))) return;
 
   const now = ctx.tz.now();
   const startDate = parseLifecycleStartDate(options.startDate);
   const notify = ctx.notify;
   if (!notify) throw new Error("lifecycle-mails: ctx.notify missing, mount delivery");
 
-  // Resolved lazily: tenant name and app data are only needed once some owner has a step to send.
+  // Resolved lazily: tenant name and app data are only needed once some owner has a mail to send.
   let mailData: Readonly<Record<string, unknown>> | undefined;
   const loadMailData = async () => {
     mailData ??= {
@@ -94,6 +98,31 @@ export async function sendDueLifecycleMails(
   };
 
   const owners = await loadTenantOwners(ctx, options.ownerRoles ?? DEFAULT_LIFECYCLE_OWNER_ROLES);
+  const announcements = selectDueAnnouncements({
+    announcements: options.announcements ?? [],
+    tenantCreatedAt: tenant.insertedAt,
+    now,
+  });
+  for (const { userId, locale } of announcements.length > 0 ? owners : []) {
+    const handled = await loadHandledStepIds(ctx.db, userId);
+    for (const announcement of announcements) {
+      const stepId = announcementStepId(announcement);
+      if (handled.has(stepId)) continue;
+      const result = await notify(announcement.notificationType, {
+        to: userId,
+        ...(locale !== null && { locale }),
+        channels: [EMAIL_CHANNEL],
+        immediate: true,
+        priority: "critical",
+        data: await loadMailData(),
+        idempotencyKey: `${tenantId}:${stepId}:${userId}`,
+      });
+      const outcome = outcomeOf(result.deliveries);
+      if (outcome !== "open") await recordSteps(ctx.db, userId, [{ id: stepId }], outcome, now);
+    }
+  }
+
+  if (options.stopWhen && (await options.stopWhen(ctx))) return;
   for (const { userId, locale } of owners) {
     const { send, skip } = selectDueLifecycleStep({
       steps: options.steps,
