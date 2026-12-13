@@ -238,7 +238,7 @@ describe("audio in a file row", () => {
         <NativeFileValueList fileIds={["a1"]} testId="files" />
       </Wrapped>,
     );
-    expect(await screen.findByText("1:40")).toBeTruthy();
+    await screen.findByText("1:40");
     expect(screen.queryByTestId("files-a1-track")).toBeNull();
   });
 
