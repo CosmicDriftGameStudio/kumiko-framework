@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-bundled-features": minor
+"@cosmicdrift/kumiko-bundled-features": patch
 ---
 
 lifecycle-mails can announce a change to every existing customer.
