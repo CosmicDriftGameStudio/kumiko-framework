@@ -37,7 +37,7 @@ import { RowOpener } from "./row-opener.tsx";
 import { RowSelectionContext } from "./row-selection.ts";
 import { RowSwipe } from "./row-swipe.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
-import { useSystemControls } from "./system-controls.ts";
+import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors, toneFill } from "./tone-colors.ts";
@@ -324,6 +324,20 @@ export function detailEntriesOf(
     });
 }
 
+const PREVIEW_ROWS = 5;
+
+/** The card above the row's hold menu: its title and the first filled columns, which the row itself cuts off. */
+export function rowPreviewOf(
+  title: string,
+  entries: readonly RowDetailEntry[],
+): SystemMenuPreview | undefined {
+  const rows = entries
+    .filter((entry) => entry.fileIds === undefined && entry.value !== EMPTY_VALUE_PLACEHOLDER)
+    .slice(0, PREVIEW_ROWS)
+    .map(({ label, value }) => ({ label, value }));
+  return rows.length === 0 ? undefined : { title, rows };
+}
+
 function ExpansionToggle({
   title,
   expanded,
@@ -466,9 +480,14 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const detailOpener =
     actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;
+  const hasHoldMenu = useSystemControls().Menu !== undefined && Platform.OS === "ios";
   return {
     locale,
     actions,
+    preview:
+      hasHoldMenu && detailOpener !== undefined
+        ? rowPreviewOf(title, detailEntriesOf(props, row, locale, t, Date.now()))
+        : undefined,
     title,
     detailOpener,
     open: detailOpener ?? opener,
@@ -520,6 +539,7 @@ function RowBody({
   selecting,
   row,
   actions,
+  preview,
   children,
 }: {
   readonly testID: string;
@@ -528,6 +548,7 @@ function RowBody({
   readonly selecting: boolean;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
+  readonly preview: SystemMenuPreview | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -545,6 +566,7 @@ function RowBody({
       onHold={toggle}
       row={row}
       actions={actions}
+      {...(preview !== undefined && { preview })}
     >
       {children}
     </RowOpener>
@@ -631,7 +653,7 @@ export function ListRow({
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
-  const { locale, actions, title, detailOpener, open } = useListRowParts(props, row);
+  const { locale, actions, title, detailOpener, open, preview } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const baseTile = useRowTile(props, row);
@@ -685,6 +707,7 @@ export function ListRow({
             selecting={selecting}
             row={row}
             actions={detailOpener === undefined ? [] : actions}
+            preview={preview}
           >
             {content}
           </RowBody>

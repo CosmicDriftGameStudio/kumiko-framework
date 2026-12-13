@@ -4,7 +4,11 @@ import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { triggerWithConfirm, useReportRowFailure } from "./row-actions.ts";
-import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
+import {
+  type SystemMenuAction,
+  type SystemMenuPreview,
+  useSystemControls,
+} from "./system-controls.ts";
 
 export function systemMenuActionsOf(
   actions: readonly DataTableRowAction[],
@@ -32,6 +36,7 @@ export function RowOpener({
   row,
   actions,
   onHold,
+  preview,
   children,
 }: {
   readonly testID: string;
@@ -41,6 +46,7 @@ export function RowOpener({
   readonly actions: readonly DataTableRowAction[];
   /** A long hold calls this instead of opening the menu (Android starts the multi-select). */
   readonly onHold?: () => void;
+  readonly preview?: SystemMenuPreview;
   readonly children: ReactNode;
 }): ReactNode {
   const { Menu } = useSystemControls();
@@ -64,6 +70,7 @@ export function RowOpener({
     <Menu
       onLongPress
       fill
+      {...(preview !== undefined && { preview })}
       actions={systemMenuActionsOf(actions, row)}
       onPick={(id) => {
         const action = actions.find((candidate) => candidate.id === id);

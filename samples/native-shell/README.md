@@ -33,6 +33,8 @@ EXPO_PUBLIC_KUMIKO_SERVER=http://127.0.0.1:4178 bunx expo start --port 8083
 - A phone needs the Mac's LAN address instead of `127.0.0.1`, the Android emulator uses `10.0.2.2`.
 - The shell needs its own build: Expo Go does not contain the native modules of the iPhone binding (system menu, swipe, haptics, symbols). `bunx expo run:ios` builds and installs the app `rocks.kumiko.nativeshell` once; the generated `ios/` folder is not checked in. After that `bunx expo start` is enough until a native dependency changes. The Maestro flows target that app.
 
+The shell patches `@react-native-menu/menu` (`patches/`, applied by `bun install` through `patchedDependencies`): the menu of a held row then shows a card with the row's title and first fields above it. Copy the `patches` folder and the `patchedDependencies` entry along with the template. Without the patch the menu opens alone. The version is pinned because the patch belongs to it.
+
 ## 3. Run the Maestro flows
 
 The login credentials are Maestro variables, never part of the flow files. Use the demo admin values of the server from step 1:

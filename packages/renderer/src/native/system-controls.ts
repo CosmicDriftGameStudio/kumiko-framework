@@ -105,6 +105,12 @@ export type NativePush = {
   ) => () => void;
 };
 
+/** The card above a menu opened by a long press: what the pressed row stands for. */
+export type SystemMenuPreview = {
+  readonly title: string;
+  readonly rows: readonly { readonly label: string; readonly value: string }[];
+};
+
 /**
  * Platform pieces a binding package supplies. Every entry is optional; the core draws its own
  * fallback for a missing one, so a bare React Native app stays complete.
@@ -117,6 +123,8 @@ export type NativeSystemControls = {
     readonly onLongPress?: boolean;
     /** The wrapper takes all the room left in its row, so a flexible child keeps its width. */
     readonly fill?: boolean;
+    /** Shown with `onLongPress` where the system knows such a card (iPhone, iPad); others ignore it. */
+    readonly preview?: SystemMenuPreview;
     readonly children: ReactNode;
   }>;
   /** Wraps a row: swiping it left reveals the actions. */

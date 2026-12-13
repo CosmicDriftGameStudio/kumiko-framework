@@ -22,6 +22,7 @@ import type {
   NativeSystemControls,
   SystemHapticKind,
   SystemMenuAction,
+  SystemMenuPreview,
   SystemSwipeAction,
 } from "../native/system-controls.ts";
 import { sfSymbolFor } from "./symbols.ts";
@@ -130,12 +131,14 @@ function IosMenu({
   onPick,
   onLongPress,
   fill,
+  preview,
   children,
 }: {
   readonly actions: readonly SystemMenuAction[];
   readonly onPick: (id: string) => void;
   readonly onLongPress?: boolean;
   readonly fill?: boolean;
+  readonly preview?: SystemMenuPreview;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -144,6 +147,8 @@ function IosMenu({
       shouldOpenOnLongPress={onLongPress === true}
       actions={menuEntriesOf(actions)}
       onPressAction={({ nativeEvent }) => onPick(nativeEvent.event)}
+      // Only the patched menu package of the template knows this prop; the published one drops it and opens the menu alone.
+      {...(preview !== undefined && { preview: JSON.stringify(preview) })}
     >
       {children}
     </MenuView>

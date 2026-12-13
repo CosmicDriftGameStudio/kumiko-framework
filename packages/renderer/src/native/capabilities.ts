@@ -608,7 +608,7 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
     web: "yes",
     ios: "yes",
     android: "yes",
-    note: "iOS: system menu and swipe on the row, Android: Material swipe and a row menu. Swiping all the way runs the outermost action.",
+    note: "iOS: system menu (with a preview card above it when the template's menu patch is installed) and swipe on the row, Android: Material swipe and a row menu. Swiping all the way runs the outermost action.",
   },
   {
     group: "action",
