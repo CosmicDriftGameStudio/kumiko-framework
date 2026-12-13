@@ -14,6 +14,7 @@ Register screens and navigation.
 
 - `r.screen` + `r.nav` with cross-feature parents
 - How the admin shell discovers the tree
+- A navigate row action with `filter` opens a list already narrowed by one facet (`{ field, value }` or `{ field, valueField }`); a notification target carries the same `filter`
 - `home: true` on a nav entry with a `screen`: the screen a native shell opens first
 
 ## Source
@@ -79,6 +80,15 @@ describe("screens-nav showcase — registry state", () => {
     expect(registry.getScreen("bookshop-admin:screen:audit-log")?.id).toBe(
       "bookshop-admin:screen:audit-log",
     );
+  });
+
+  test("a row action can open a list with one facet preselected from the row", () => {
+    const screen = registry.getScreen("bookshop:screen:book-list");
+    const action = screen?.type === "entityList" ? screen.rowActions?.[0] : undefined;
+    expect(action?.kind === "navigate" ? action.filter : undefined).toEqual({
+      field: "published",
+      valueField: "published",
+    });
   });
 
   test("a hand-built screen declares that it stays web-only in the native shell", () => {
@@ -276,6 +286,17 @@ export function createBookshopFeature(): FeatureDefinition {
       type: "entityList",
       entity: "book",
       columns: ["title", "author", "price", "published"],
+      // Opens this list again with the "published" facet already set from the row; the user can
+      // clear the chip. A notification target takes the same shape: { screenId, filter }.
+      rowActions: [
+        {
+          kind: "navigate",
+          id: "same-state",
+          label: "bookshop:action.sameState",
+          screen: "bookshop:screen:book-list",
+          filter: { field: "published", valueField: "published" },
+        },
+      ],
     });
 
     // entityEdit — sections + spans + declarative conditionals + slots.

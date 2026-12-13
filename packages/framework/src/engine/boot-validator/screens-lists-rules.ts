@@ -112,6 +112,12 @@ export const LIST_SCREEN_RULES = {
     summary: "A non-reference facet names a declared column.",
     fix: "Name a declared column or add the column.",
   },
+  facetParamOnRelatedList: {
+    id: "list/facet-param-on-related-list",
+    summary:
+      'A facet of type "param" belongs to a projectionList; a relatedList section ignores it.',
+    fix: "Remove the param facet or move it to a projectionList screen.",
+  },
   facetOptionTonesWithoutRecord: {
     id: "list/facet-option-tones-without-record",
     summary:

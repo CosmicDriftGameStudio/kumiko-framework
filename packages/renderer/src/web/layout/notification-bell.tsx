@@ -5,6 +5,7 @@ import { Popover as PopoverPrimitive } from "radix-ui";
 import { type ReactNode, type RefObject, useState } from "react";
 import { useRelativeTimeFormatter } from "../../hooks/relative-time.ts";
 import { useInAppInbox } from "../../hooks/use-in-app-inbox.ts";
+import { listFilterSearchParams } from "../../hooks/use-list-url-state.ts";
 import { lastSegment, useLocale, useNav, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { headerOverflowMenuItemClass } from "./header-overflow-menu.ts";
@@ -97,6 +98,7 @@ export function NotificationBell({
     setOpen(false);
     nav.navigate(
       target.entityId === undefined ? { screenId } : { screenId, entityId: target.entityId },
+      { searchParams: listFilterSearchParams(screenId, target.filter) },
     );
   };
 

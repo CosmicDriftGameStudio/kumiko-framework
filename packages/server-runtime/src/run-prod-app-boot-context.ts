@@ -114,6 +114,7 @@ function buildDeliveryContextFactories(opts: {
   readonly configResolver: ConfigResolver | undefined;
   readonly deliverQueuedInline: boolean | undefined;
   readonly unsubscribeLinks: UnsubscribeLinkConfig | undefined;
+  readonly defaultLocale: string | undefined;
 }): {
   readonly _notifyFactory: NotifyFactory;
   readonly _deliveryAttemptLogFactory: DeliveryAttemptLogFactory;
@@ -139,6 +140,7 @@ function buildDeliveryContextFactories(opts: {
     ...(opts.log && { log: opts.log }),
     ...(opts.tenantUserIdsQuery && { tenantUserIdsQuery: opts.tenantUserIdsQuery }),
     ...(opts.unsubscribeLinks && { unsubscribeLinks: opts.unsubscribeLinks }),
+    ...(opts.defaultLocale !== undefined && { defaultLocale: opts.defaultLocale }),
     ...(configAccessorFactory && {
       tenantConfigFor: (tenantId: TenantId) => {
         const systemUser = createSystemUser(tenantId);
@@ -280,6 +282,8 @@ type BootExtraContextOptions = {
   readonly unsubscribeLinks?: UnsubscribeLinkConfig;
   /** App-level config values (tenant model, branding, seo ...) above the env bridge. */
   readonly appOverrides?: ConfigOverridesInput;
+  /** Language of notification templates for recipients without a stored locale, when no tenant setting applies. */
+  readonly defaultLocale?: string;
 };
 
 function bootDeliveryContext(
@@ -308,6 +312,7 @@ function bootDeliveryContext(
       configResolver: parts.configResolver,
       deliverQueuedInline: opts.deliverQueuedInline,
       unsubscribeLinks: opts.unsubscribeLinks,
+      defaultLocale: opts.defaultLocale,
     }),
   };
 }

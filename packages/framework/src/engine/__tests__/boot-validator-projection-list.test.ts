@@ -704,6 +704,52 @@ describe("validateBoot — projectionList screens", () => {
       expect(() => validateBoot([feature])).toThrow(/reserved list-payload key/);
     });
 
+    describe("param facet", () => {
+      function featureWithParamFacet(
+        schema: z.ZodObject,
+        field: string,
+      ): ReturnType<typeof defineFeature> {
+        return defineFeature("ledger", (r) => {
+          r.queryHandler({
+            name: "schedule:list",
+            schema,
+            handler: async () => ({ rows: [], nextCursor: null }),
+            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+          });
+          r.screen({
+            id: "schedule-list",
+            type: "projectionList",
+            query: "ledger:query:schedule:list",
+            columns: ["dueAt"],
+            facets: [{ field, type: "param", label: "Token" }],
+          });
+          r.translations({
+            keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
+          });
+        });
+      }
+
+      test('a param facet needs no "filters" parameter when the query accepts its field', () => {
+        const feature = featureWithParamFacet(
+          z.object({ tokenId: z.string().optional() }),
+          "tokenId",
+        );
+        expect(() => validateBoot([feature])).not.toThrow();
+      });
+
+      test("a param facet on a field the query does not accept is rejected", () => {
+        const feature = featureWithParamFacet(z.object({}), "tokenId");
+        expect(() => validateBoot([feature])).toThrow(
+          /param facet "tokenId".*no "tokenId" parameter/,
+        );
+      });
+
+      test("a param facet naming a reserved list-payload key is rejected", () => {
+        const feature = featureWithParamFacet(z.object({ limit: z.number().optional() }), "limit");
+        expect(() => validateBoot([feature])).toThrow(/reserved list-payload key/);
+      });
+    });
+
     function featureWithDateRangeFacets(
       facets: ReadonlyArray<{ field: string; from: string; to: string }>,
     ): ReturnType<typeof defineFeature> {

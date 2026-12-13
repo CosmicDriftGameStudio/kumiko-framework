@@ -296,6 +296,7 @@ function buildDevExtraContext(
       crypto: bootCrypto,
       ...(bootLogger && { log: bootLogger }),
       ...(unsubscribeLinks && { unsubscribeLinks }),
+      ...(options.defaultLocale !== undefined && { defaultLocale: options.defaultLocale }),
     });
     const devExtraContext: Record<string, unknown> = {
       ...boot,

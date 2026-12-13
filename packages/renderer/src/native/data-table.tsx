@@ -24,7 +24,7 @@ import { useKeptLargeTitle } from "./kept-large-title.ts";
 import { isRenderedNode } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
-import { pageFacetsOf } from "./list-controls-model.ts";
+import { hasParamFilters, pageFacetsOf } from "./list-controls-model.ts";
 import { FilterSheet } from "./list-filter-sheet.tsx";
 import { ListFrame } from "./list-frame.tsx";
 import {
@@ -193,7 +193,9 @@ function hasListToolbarControls(
   menuActions: ReturnType<typeof splitMenuActions>["menuActions"],
   ownsHeader: boolean,
 ): boolean {
-  return ownsHeader ? pageFacetsOf(props).length > 0 : hasListControls(props, menuActions);
+  return ownsHeader
+    ? pageFacetsOf(props).length > 0 || hasParamFilters(props)
+    : hasListControls(props, menuActions);
 }
 
 function hasOwnToolbarChrome(args: {
@@ -570,7 +572,7 @@ function RowListBody({
 }
 
 function toolbarStartOf(props: DataTableProps, startInList: ReactNode): ReactNode {
-  const hasChipFacets = pageFacetsOf(props).length > 0;
+  const hasChipFacets = pageFacetsOf(props).length > 0 || hasParamFilters(props);
   if (!hasChipFacets && startInList === undefined) return undefined;
   return (
     <>

@@ -690,3 +690,83 @@ describe("projectionList dateRange facet", () => {
     expect((from ?? "") <= (to ?? "")).toBe(true);
   });
 });
+
+// A param facet is a query parameter without options: a navigation target sets it in the URL, the
+// value travels as the top-level key (not in `filters`), and it shows as a chip that only removes it.
+describe("projectionList param facet", () => {
+  const paramScreen: ProjectionListScreenDefinition = {
+    id: "log-list",
+    type: "projectionList",
+    query: "audit:query:log:list",
+    columns: ["createdAt"],
+    facets: [{ field: "tokenId", type: "param", label: "Token" }],
+  };
+  const schema: FeatureSchema = {
+    featureName: "audit",
+    entities: {},
+    screens: [paramScreen],
+  } as FeatureSchema;
+  const params = { "log-list.f.tokenId": "t-1", "log-list.fl.tokenId": "n8n Wachstumsteam" };
+
+  test("the value is sent as its own query param and the chip shows the label the target gave", async () => {
+    queryCalls = [];
+    capturedProps = undefined;
+    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", params);
+
+    await waitFor(() => expect(getCapturedProps()?.paramFilters).toBeDefined());
+    expect(getCapturedProps()?.paramFilters).toEqual([
+      { field: "tokenId", label: "Token", valueText: "n8n Wachstumsteam" },
+    ]);
+    expect(getCapturedProps()?.filterFacets).toBeUndefined();
+    const payload = queryCalls[queryCalls.length - 1]?.payload;
+    expect(payload).toMatchObject({ tokenId: "t-1" });
+    expect(payload).not.toHaveProperty("filters");
+  });
+
+  test("without a label the chip shows the raw value", async () => {
+    queryCalls = [];
+    capturedProps = undefined;
+    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", {
+      "log-list.f.tokenId": "t-1",
+    });
+    await waitFor(() => expect(getCapturedProps()?.paramFilters?.[0]?.valueText).toBe("t-1"));
+  });
+
+  test("a value with a comma is sent whole, not cut at the comma", async () => {
+    queryCalls = [];
+    capturedProps = undefined;
+    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", {
+      "log-list.f.tokenId": "Müller, Anna",
+    });
+    await waitFor(() =>
+      expect(queryCalls[queryCalls.length - 1]?.payload).toMatchObject({ tokenId: "Müller, Anna" }),
+    );
+    expect(getCapturedProps()?.paramFilters?.[0]?.valueText).toBe("Müller, Anna");
+  });
+
+  test("removing the chip drops the param from the next query", async () => {
+    queryCalls = [];
+    capturedProps = undefined;
+    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", params);
+    await waitFor(() => expect(getCapturedProps()?.paramFilters).toBeDefined());
+
+    await act(async () => {
+      getCapturedProps()?.onParamFilterRemove?.("tokenId");
+    });
+    await waitFor(() => expect(getCapturedProps()?.paramFilters).toBeUndefined());
+    expect(queryCalls[queryCalls.length - 1]?.payload).not.toHaveProperty("tokenId");
+  });
+
+  test("a value for a field the screen does not declare is ignored", async () => {
+    queryCalls = [];
+    capturedProps = undefined;
+    renderScreen(schema, "audit:screen:log-list", stubDispatcher(), "UTC", {
+      "log-list.f.unknown": "x",
+    });
+    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
+    expect(getCapturedProps()?.paramFilters).toBeUndefined();
+    const payload = queryCalls[queryCalls.length - 1]?.payload;
+    expect(payload).not.toHaveProperty("unknown");
+    expect(payload).not.toHaveProperty("filters");
+  });
+});

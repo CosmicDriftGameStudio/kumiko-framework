@@ -46,6 +46,10 @@ export type ListUrlState = {
   /** Active faceted filters: field → selected values (strings; callers coerce
    * them according to the field type). Empty when no filter is set. */
   readonly filters: Readonly<Record<string, readonly string[]>>;
+  /** Unsplit URL value of each facet field, for free-text `param` facets whose value may contain commas. */
+  readonly rawFilters: Readonly<Record<string, string>>;
+  /** Display text a navigation target gave a filter value (`<screenId>.fl.<field>`), by field. */
+  readonly filterLabels: Readonly<Record<string, string>>;
   /** Id of the active named list filter; undefined when none is set. */
   readonly namedFilter: string | undefined;
   /** The facet filters the list sends while `namedFilter` is the active named filter: author defaults apply only without one. */
@@ -102,6 +106,26 @@ function key(screenId: string, suffix: string): string {
 /** URL key of a list facet filter. Its value is the comma-joined selected values. */
 export function listFilterUrlKey(screenId: string, field: string): string {
   return key(screenId, `f.${field}`);
+}
+
+/** URL key of the display text a target gave a filter value (shown on the chip of a param filter). */
+export function listFilterLabelUrlKey(screenId: string, field: string): string {
+  return key(screenId, `fl.${field}`);
+}
+
+/** Search params that open a list screen with one filter selected; the same keys the filter UI writes. */
+export function listFilterSearchParams(
+  screenId: string,
+  filter:
+    | { readonly field: string; readonly value: string; readonly label?: string | undefined }
+    | undefined,
+): Record<string, string> {
+  if (filter === undefined || filter.value === "") return {};
+  return {
+    [listFilterUrlKey(screenId, filter.field)]: filter.value,
+    ...(filter.label !== undefined &&
+      filter.label !== "" && { [listFilterLabelUrlKey(screenId, filter.field)]: filter.label }),
+  };
 }
 
 /** URL key of the named list filter id. Distinct from the `f.` facet prefix. */
@@ -168,6 +192,25 @@ export function useListUrlState(
     }
     return out;
   }, [params, filterPrefix]);
+  const rawFilters = useMemo<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(params)) {
+      if (!k.startsWith(filterPrefix) || v === "" || v === NO_FILTER_URL_VALUE) continue;
+      const field = k.slice(filterPrefix.length);
+      if (field !== "") out[field] = v;
+    }
+    return out;
+  }, [params, filterPrefix]);
+  const labelPrefix = listFilterLabelUrlKey(screenId, "");
+  const filterLabels = useMemo<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(params)) {
+      if (k.startsWith(labelPrefix) && v !== "" && k.length > labelPrefix.length) {
+        out[k.slice(labelPrefix.length)] = v;
+      }
+    }
+    return out;
+  }, [params, labelPrefix]);
   const filtersWithDefaults = useMemo<Readonly<Record<string, readonly string[]>>>(() => {
     const out = { ...urlFilters };
     for (const [field, values] of Object.entries(defaultFilters ?? {})) {
@@ -240,10 +283,12 @@ export function useListUrlState(
       nav.setSearchParams({
         [listFilterUrlKey(screenId, field)]:
           values.length === 0 ? clearedFilterValue(field) : values.join(","),
+        // A label belongs to the value a target set; any change makes it stale.
+        ...(field in filterLabels && { [listFilterLabelUrlKey(screenId, field)]: null }),
         [key(screenId, "page")]: null,
       });
     },
-    [nav, screenId, clearedFilterValue],
+    [nav, screenId, clearedFilterValue, filterLabels],
   );
 
   const setDateRange = useCallback(
@@ -275,9 +320,10 @@ export function useListUrlState(
     // A reset returns to the author defaults, the baseline the reset button compares against.
     for (const field of Object.keys(filters)) {
       updates[key(screenId, `f.${field}`)] = null;
+      if (field in filterLabels) updates[listFilterLabelUrlKey(screenId, field)] = null;
     }
     nav.setSearchParams(updates);
-  }, [nav, screenId, filters]);
+  }, [nav, screenId, filters, filterLabels]);
 
   // Unlike clearFilters, which returns to the author defaults, this writes the
   // no-filter marker for fields with a default so those defaults stop applying.
@@ -288,9 +334,10 @@ export function useListUrlState(
     };
     for (const field of Object.keys(filters)) {
       updates[key(screenId, `f.${field}`)] = clearedFilterValue(field);
+      if (field in filterLabels) updates[listFilterLabelUrlKey(screenId, field)] = null;
     }
     nav.setSearchParams(updates);
-  }, [nav, screenId, filters, clearedFilterValue]);
+  }, [nav, screenId, filters, clearedFilterValue, filterLabels]);
 
   return {
     sort,
@@ -298,6 +345,8 @@ export function useListUrlState(
     page,
     pageSize,
     filters,
+    rawFilters,
+    filterLabels,
     namedFilter,
     filtersFor,
     setSort,

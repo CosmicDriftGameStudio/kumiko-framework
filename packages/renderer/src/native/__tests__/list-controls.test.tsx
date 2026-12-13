@@ -72,6 +72,23 @@ describe("chip facets (named filters)", () => {
   });
 });
 
+describe("query-parameter filters", () => {
+  test("a set filter shows as a chip with its text and its cross removes it", async () => {
+    const onParamFilterRemove = mock(() => {});
+    render(
+      list({
+        paramFilters: [{ field: "tokenId", label: "Token", valueText: "Growth team" }],
+        onParamFilterRemove,
+      }),
+    );
+    expect(screen.getByTestId("list-param-filter-tokenId").textContent).toContain(
+      "Token: Growth team",
+    );
+    await userEvent.setup().click(screen.getByTestId("list-param-filter-tokenId"));
+    expect(onParamFilterRemove).toHaveBeenCalledWith("tokenId");
+  });
+});
+
 describe("option facets", () => {
   test("the filter button opens a sheet whose rows toggle values", async () => {
     const onFilterChange = mock(() => {});

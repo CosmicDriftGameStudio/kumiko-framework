@@ -17,6 +17,8 @@ type FacetClusterProps = Pick<
   | "onFilterReset"
   | "dateRangeFacets"
   | "onDateRangeChange"
+  | "paramFilters"
+  | "onParamFilterRemove"
   | "rangeFacets"
   | "onRangeChange"
   | "resetAll"
@@ -87,6 +89,31 @@ function withoutFields(
   return Object.fromEntries(Object.entries(values).filter(([field]) => !fields.has(field)));
 }
 
+function ParamFilterChip({
+  filter,
+  onRemove,
+}: {
+  readonly filter: NonNullable<FacetClusterProps["paramFilters"]>[number];
+  readonly onRemove: (field: string) => void;
+}): ReactNode {
+  const translate = useOptionalTranslation();
+  const removeLabel = `${translate?.("kumiko.list.filter.reset") ?? "Reset"} ${filter.label}`;
+  return (
+    <span className="inline-flex h-9 items-center gap-1 rounded-full border bg-muted px-3 text-sm">
+      <span className="text-muted-foreground">{filter.label}:</span>
+      <span>{filter.valueText}</span>
+      <button
+        type="button"
+        aria-label={removeLabel}
+        className="ml-1 inline-flex size-5 items-center justify-center rounded-full hover:bg-accent"
+        onClick={() => onRemove(filter.field)}
+      >
+        <X className="size-3" />
+      </button>
+    </span>
+  );
+}
+
 /** The toolbar's filter controls; undefined when the list has none. */
 export function buildFacetCluster({
   filterFacets,
@@ -96,6 +123,8 @@ export function buildFacetCluster({
   onFilterReset,
   dateRangeFacets,
   onDateRangeChange,
+  paramFilters,
+  onParamFilterRemove,
   rangeFacets,
   onRangeChange,
   resetAll,
@@ -107,6 +136,8 @@ export function buildFacetCluster({
     filterFacets !== undefined && filterFacets.length > 0 && onFilterChange !== undefined;
   const hasDateRangeFacets =
     dateRangeFacets !== undefined && dateRangeFacets.length > 0 && onDateRangeChange !== undefined;
+  const hasParamFilters =
+    paramFilters !== undefined && paramFilters.length > 0 && onParamFilterRemove !== undefined;
   const hasRangeFacets =
     rangeFacets !== undefined && rangeFacets.length > 0 && onRangeChange !== undefined;
   const mandatoryFields = new Set(
@@ -127,6 +158,7 @@ export function buildFacetCluster({
     !hasFacets &&
     !hasDateRangeFacets &&
     !hasRangeFacets &&
+    !hasParamFilters &&
     !showsResetAll &&
     notice === undefined
   ) {
@@ -145,6 +177,10 @@ export function buildFacetCluster({
             dense={dense}
             pill={pills}
           />
+        ))}
+      {hasParamFilters &&
+        paramFilters.map((filter) => (
+          <ParamFilterChip key={filter.field} filter={filter} onRemove={onParamFilterRemove} />
         ))}
       {hasDateRangeFacets &&
         dateRangeFacets.map((facet) => (

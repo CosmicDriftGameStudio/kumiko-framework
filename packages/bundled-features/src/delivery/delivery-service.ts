@@ -4,6 +4,7 @@ import type {
   ConfigAccessor,
   DeliveryErrorCode,
   EscapeHatchAuditSink,
+  NotificationTemplateContext,
   NotifyDelivery,
   NotifyDispatched,
   NotifyJobDispatcher,
@@ -52,6 +53,11 @@ import {
   type PreferencesByUser,
 } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
+import {
+  createTemplateContextResolver,
+  TENANT_LOCALE_CONFIG_KEY,
+  templateWantsContext,
+} from "./template-context.ts";
 import { resolveUserIdsForTenant } from "./tenant-recipients.ts";
 import {
   type ChannelContext,
@@ -107,6 +113,9 @@ export type DeliveryServiceOptions = {
   // Signs `data.unsubscribeUrl` for email notifications declared with `unsubscribe: true`.
   // The secret must be the one `createUnsubscribeRoutes` verifies with.
   readonly unsubscribeLinks?: UnsubscribeLinkConfig;
+  // Last fallback of a notification template's locale, after the recipient's user.locale, the
+  // notify() locale and the tenant's locale setting. Default "en".
+  readonly defaultLocale?: string;
 };
 
 // Build channel list from registry extension usages
@@ -132,7 +141,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     escapeHatchAuditSink,
     log,
     unsubscribeLinks,
+    defaultLocale,
   } = options;
+  const templateContexts = createTemplateContextResolver(registry, defaultLocale);
   const idemRedis = idempotencyRedis ?? rateLimit?.redis;
   const logError = createFallbackLogger("delivery", log);
 
@@ -158,6 +169,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     readonly filesForTenant: ((tenantId: string) => FileContext | undefined) | undefined;
     // One kill-switch lookup per tenant and channel per notify() call.
     readonly killSwitchVerdicts: Map<string, Promise<boolean>>;
+    // One language lookup per tenant and recipient per notify() call, shared by all channels.
+    readonly templateContexts: Map<string, Promise<NotificationTemplateContext>>;
   };
 
   function recordDelivery(
@@ -400,18 +413,51 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       : { ...message, data: { ...message.data, unsubscribeUrl } };
   }
 
+  // Resolved per recipient, and only for templates that declare the context parameter.
+  async function templateContextFor(
+    run: NotifyRun,
+    tenantId: TenantId,
+    userId: string | null,
+    notificationType: string,
+    channelName: string,
+  ): Promise<NotificationTemplateContext | undefined> {
+    const templateFn = registry.getAllNotifications().get(notificationType)?.templates?.[
+      channelName
+    ];
+    if (!templateWantsContext(templateFn)) return undefined;
+    const key = `${tenantId}\u0000${userId ?? ""}`;
+    let context = run.templateContexts.get(key);
+    if (context === undefined) {
+      const tenantConfig = tenantConfigFor?.(tenantId);
+      context = templateContexts.forRecipient({
+        db: run.db,
+        userId,
+        requestedLocale: run.locale,
+        tenantLocale: async () =>
+          tenantConfig === undefined ? undefined : tenantConfig(TENANT_LOCALE_CONFIG_KEY),
+      });
+      run.templateContexts.set(key, context);
+    }
+    return context;
+  }
+
   function buildMessage(
     notificationType: string,
     data: Readonly<Record<string, unknown>> | undefined,
     channelName: string,
-    locale: string | undefined,
+    requestedLocale: string | undefined,
+    templateContext?: NotificationTemplateContext,
   ): ChannelMessage {
+    const locale = templateContext?.locale ?? requestedLocale;
     // Look up per-channel template from notification definition
     const notifDef = registry.getAllNotifications().get(notificationType);
     const templateFn = notifDef?.templates?.[channelName];
 
     if (templateFn && data) {
-      const channelData = templateFn(data as DbRow);
+      const channelData = templateFn(
+        data as DbRow,
+        templateContext ?? templateContexts.withoutLookup(requestedLocale),
+      );
       // @cast-boundary engine-payload — generic notification.data + channel-template result
       return {
         notificationType,
@@ -625,8 +671,6 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       // Route-only channel (no per-user address): not a user-notification target.
       if (!channel.resolve || !isChannelSelected(run, channel.name)) continue;
 
-      const message = buildMessage(notificationType, data, channel.name, run.locale);
-
       const prefetchKey = recipientChannelKey(userId, channel.name);
       const gate =
         prefetched.gates.get(prefetchKey) ??
@@ -693,6 +737,15 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           continue;
         }
 
+        // After the gate and address checks, inside the try: a failing language lookup or
+        // template fails this one delivery and leaves the other recipients untouched.
+        const message = buildMessage(
+          notificationType,
+          data,
+          channel.name,
+          run.locale,
+          await templateContextFor(run, tenantId, userId, notificationType, channel.name),
+        );
         await deliverViaChannel({
           run,
           channel,
@@ -761,9 +814,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     // — direct sends can still be abused (webhook replays, test harnesses).
     for (const channel of channels) {
       const address = route[channel.name];
-      const message = buildMessage(notificationType, data, channel.name, run.locale);
       if (!address) continue;
-
       // An address without an account can never have given the explicit consent.
       if (requiresOptIn(notificationType)) {
         await logDelivery(run, {
@@ -814,6 +865,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       }
 
       try {
+        const message = buildMessage(
+          notificationType,
+          data,
+          channel.name,
+          run.locale,
+          await templateContextFor(run, tenantId, null, notificationType, channel.name),
+        );
         await deliverViaChannel({
           run,
           channel,
@@ -935,6 +993,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         locale: options.locale,
         channelNames: options.channels === undefined ? undefined : new Set(options.channels),
         killSwitchVerdicts: new Map(),
+        templateContexts: new Map(),
         jobIdempotencyKey: jobIdempotencyKeyFor(channels, idempotencyKey, route),
         idempotencyKey,
         filesForTenant:

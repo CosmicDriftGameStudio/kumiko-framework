@@ -118,6 +118,7 @@ function isDeliveryErrorCode(value: unknown): value is DeliveryErrorCode;
 function isEncryptedAtRest(def: Pick<ConfigKeyDefinition, "encrypted" | "backing">): boolean;
 function isFieldsEditSection(section: EditSectionSpec): section is EditFieldsSection;
 function isOpenToAllGranted(rule: AccessRule): boolean;
+function isPrincipalStatusPlugin(v: unknown): v is PrincipalStatusPlugin;
 function isSystemTenant(tenantId: TenantId | null | undefined): boolean;
 function isTenantDataExtensionHooks(o: unknown): o is TenantDataExtensionHooks;
 function isTenantResourceExtensionHooks(o: unknown): o is TenantResourceExtensionHooks;
@@ -1213,6 +1214,11 @@ type ListFacetSpec =
       to: string;
     }; // Query-payload keys the chosen bounds are sent under as ISO instants.
   }
+  | {
+    field: string; // Name of a query parameter the handler's Zod schema accepts.
+    type: "param"; // projectionList only.
+    label: string; // i18n key or text naming the filter on the chip ("Token").
+  }
 ;
 type ListPage<Row> = {
   rows: Row[];
@@ -1356,6 +1362,11 @@ type NotificationRecordMapping = {
 type NotificationTemplateBody = {
   body: string;
 };
+type NotificationTemplateContext = {
+  locale: string;
+  t: (key: string, params?: Readonly<Record<string, unknown>>) => string; // Translates an app i18n key (as declared via `r.translations`) into `locale`; `{name}` placeholders take `params`.
+};
+type NotificationTemplateFn = (data: Record<string, unknown>, context: NotificationTemplateContext) => Record<string, unknown>;
 type NotificationTemplateMeta = {
   subject: string;
   previewText?: string;

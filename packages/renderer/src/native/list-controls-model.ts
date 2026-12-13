@@ -140,6 +140,10 @@ export function pageFacetsOf(props: DataTableProps): readonly ChipFacet[] {
     .filter((facet) => standsAboveRows(facet, props.filterValues));
 }
 
+export function hasParamFilters(props: DataTableProps): boolean {
+  return (props.paramFilters?.length ?? 0) > 0;
+}
+
 /** The facets behind the filter button. */
 export function optionFacetsOf(props: DataTableProps): readonly DataTableFacet[] {
   return (props.filterFacets ?? []).filter((facet) => !standsAboveRows(facet, props.filterValues));

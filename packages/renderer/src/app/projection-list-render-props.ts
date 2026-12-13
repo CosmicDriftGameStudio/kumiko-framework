@@ -64,8 +64,16 @@ export function projectionFacetProps(
   dateRangeFacets: ReturnType<typeof useProjectionListQuery>["dateRangeFacets"],
   onDateRangeChange: ReturnType<typeof useProjectionListQuery>["handleDateRangeChange"],
   urlState: ListUrlStateApi,
+  param: Pick<
+    ReturnType<typeof useProjectionListQuery>,
+    "paramFilters" | "handleParamFilterRemove"
+  >,
 ) {
   return {
+    ...(param.paramFilters.length > 0 && {
+      paramFilters: param.paramFilters,
+      onParamFilterRemove: param.handleParamFilterRemove,
+    }),
     ...(filterFacets.length > 0 && {
       filterFacets,
       onFilterChange: routeFacetChange(urlState),

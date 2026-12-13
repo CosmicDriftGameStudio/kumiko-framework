@@ -60,6 +60,8 @@ export function buildModelFacetCluster(m: DataTableModel): ReactNode {
     defaultFilterValues: m.defaultFilterValues,
     dateRangeFacets: m.dateRangeFacets,
     onDateRangeChange: m.onDateRangeChange,
+    paramFilters: m.paramFilters,
+    onParamFilterRemove: m.onParamFilterRemove,
     rangeFacets: m.rangeFacets,
     onRangeChange: m.onRangeChange,
     resetAll: m.resetAll,
@@ -172,6 +174,7 @@ function hasOnlySelectFacets(m: DataTableModel): boolean {
   return (
     (m.filterFacets ?? []).some((facet) => !isBehindFilter(m, facet)) &&
     (m.dateRangeFacets?.length ?? 0) === 0 &&
+    (m.paramFilters?.length ?? 0) === 0 &&
     (m.rangeFacets?.length ?? 0) === 0
   );
 }

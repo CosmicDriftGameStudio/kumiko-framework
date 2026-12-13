@@ -13,6 +13,7 @@ import { type ReferenceFacetState, withReferenceFacetState } from "./reference-f
 import { buildListQueryPayload } from "./screen-shared.tsx";
 import { useNamedFilterUrlState } from "./use-named-filter-url-state.ts";
 import { useProjectionDateRange } from "./use-projection-date-range.ts";
+import { useProjectionParamFilters } from "./use-projection-param-filters.ts";
 
 type ProjectionListQueryInput = {
   readonly screen: ProjectionListScreenDefinition;
@@ -94,6 +95,12 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
     urlState,
   );
 
+  const { paramPayload, paramFilters, handleParamFilterRemove } = useProjectionParamFilters(
+    screen.facets,
+    effectiveTranslate,
+    urlState,
+  );
+
   const { sort: urlSort, page, filtersFor } = urlState;
   const listPayloadFor = useCallback(
     (namedFilter: string | undefined): Record<string, unknown> => {
@@ -118,7 +125,7 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
         payload["filters"] = filters;
       }
       if (namedFilter !== undefined) payload["namedFilter"] = namedFilter;
-      Object.assign(payload, dateRangePayload);
+      Object.assign(payload, dateRangePayload, paramPayload);
       return payload;
     },
     [
@@ -135,6 +142,7 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
       filtersFor,
       facetFiltersFor,
       dateRangePayload,
+      paramPayload,
     ],
   );
   const queryPayload = useMemo(
@@ -155,8 +163,13 @@ export function useProjectionListQuery(input: ProjectionListQueryInput) {
     resolvedFacetSpecs,
     dateRangeFacets,
     handleDateRangeChange,
+    paramFilters,
+    handleParamFilterRemove,
     queryPayload,
     activeNamedFilter,
-    facetNarrowing: filterPayload.length > 0 || Object.keys(dateRangePayload).length > 0,
+    facetNarrowing:
+      filterPayload.length > 0 ||
+      Object.keys(dateRangePayload).length > 0 ||
+      paramFilters.length > 0,
   };
 }

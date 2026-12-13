@@ -30,6 +30,14 @@ describe("stored list state", () => {
     expect(parseStoredListStateJson(JSON.stringify({ view: { density: "huge" } }))).toBeUndefined();
   });
 
+  test("a filter's display label is kept with its value, a label of an unknown field drops", () => {
+    const sanitized = sanitizeStoredListState(
+      { params: { "f.status": "t1", "fl.status": "Growth team", "fl.gone": "x" } },
+      known,
+    );
+    expect(sanitized?.params).toEqual({ "f.status": "t1", "fl.status": "Growth team" });
+  });
+
   test("the named filter param survives, unknown suffixes still drop", () => {
     const sanitized = sanitizeStoredListState(
       { params: { filter: "overdue", q: "x", unknown: "1" } },

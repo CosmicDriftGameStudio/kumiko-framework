@@ -64,10 +64,12 @@ const PLAIN_PARAM_SUFFIXES: ReadonlySet<string> = new Set([
   NAMED_FILTER_PARAM_SUFFIX,
 ]);
 const FILTER_PREFIX = "f.";
+const LABEL_PREFIX = "fl.";
 const RANGE_BOUND_SUFFIXES = [".from", ".to", ".min", ".max"] as const;
 
 function isKnownParamSuffix(suffix: string, filterFields: ReadonlySet<string>): boolean {
   if (PLAIN_PARAM_SUFFIXES.has(suffix)) return true;
+  if (suffix.startsWith(LABEL_PREFIX)) return filterFields.has(suffix.slice(LABEL_PREFIX.length));
   if (!suffix.startsWith(FILTER_PREFIX)) return false;
   const filterKey = suffix.slice(FILTER_PREFIX.length);
   if (filterFields.has(filterKey)) return true;

@@ -106,6 +106,8 @@ export function RenderList(props: RenderListProps): ReactNode {
     onShowAll,
     dateRangeFacets,
     onDateRangeChange,
+    paramFilters,
+    onParamFilterRemove,
     chromeless,
     headerTone,
     scrollBody,
@@ -279,6 +281,8 @@ export function RenderList(props: RenderListProps): ReactNode {
           onFilterReset,
           dateRangeFacets,
           onDateRangeChange,
+          paramFilters,
+          onParamFilterRemove,
         })}
         {...tableLayoutProps({
           chromeless,

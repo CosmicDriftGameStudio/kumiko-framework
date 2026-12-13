@@ -57,6 +57,17 @@ export function createBookshopFeature(): FeatureDefinition {
       type: "entityList",
       entity: "book",
       columns: ["title", "author", "price", "published"],
+      // Opens this list again with the "published" facet already set from the row; the user can
+      // clear the chip. A notification target takes the same shape: { screenId, filter }.
+      rowActions: [
+        {
+          kind: "navigate",
+          id: "same-state",
+          label: "bookshop:action.sameState",
+          screen: "bookshop:screen:book-list",
+          filter: { field: "published", valueField: "published" },
+        },
+      ],
     });
 
     // entityEdit — sections + spans + declarative conditionals + slots.

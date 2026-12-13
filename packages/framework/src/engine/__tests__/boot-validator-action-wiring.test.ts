@@ -110,6 +110,35 @@ describe("validateBoot — action wiring (no function values)", () => {
     expect(() => validateBoot([feature])).toThrow(/rowAction "edit" visible is a function/);
   });
 
+  test("rowAction navigate filter naming an unknown row field → Throw", () => {
+    const feature = defineFeature("shop", (r) => {
+      r.entity(
+        createEntity({
+          name: "product",
+          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+        }),
+      );
+      r.screen({
+        id: "product-list",
+        type: "entityList",
+        entity: "product",
+        columns: ["name"],
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "open",
+            label: "actions.open",
+            screen: "product-list",
+            filter: { field: "name", valueField: "nmae" },
+          },
+        ],
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(
+      /rowAction "open" filter references unknown field "nmae"/,
+    );
+  });
+
   test("toolbarAction writeHandler payload as function → Throw", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(

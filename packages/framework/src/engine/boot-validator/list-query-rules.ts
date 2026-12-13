@@ -59,6 +59,16 @@ export const LIST_QUERY_RULES = {
     summary: "The query accepts every param a dateRange facet sends.",
     fix: "Add the param to the handler's schema or point params at keys it already accepts.",
   },
+  paramReservedKey: {
+    id: "list-query/param-reserved-key",
+    summary: "A param facet does not name a key the list payload owns.",
+    fix: "Pick the query's own parameter name for the facet field.",
+  },
+  paramMissing: {
+    id: "list-query/param-missing",
+    summary: "The query accepts every param a param facet sends.",
+    fix: "Add the param to the handler's schema or point the facet at a key it already accepts.",
+  },
   countNeedsTabsLayout: {
     id: "list-query/count-needs-tabs-layout",
     summary: 'A relatedList section with count: true sits in a layout with mode "tabs".',

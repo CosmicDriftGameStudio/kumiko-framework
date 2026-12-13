@@ -510,6 +510,8 @@ type DataTableProps = DataTableTableBlock & {
   defaultFilterValues?: Readonly<Record<string, string[]>>; // The selection the facets open with (`defaultFilters`); a chip facet without "All" is deselectable only without a default.
   onFilterChange?: (field: string, values: string[]) => void; // Toggling a facet value: the caller updates URL state and refetches.
   onFilterReset?: () => void; // Returns the facets to `defaultFilterValues`; the reset button shows only while the selection differs from them.
+  paramFilters?: DataTableParamFilter[]; // Option-less filters set from outside (a navigation target); each draws a removable chip.
+  onParamFilterRemove?: (field: string) => void; // The chip of a param filter was removed → caller clears its URL state and refetches.
   dateRangeFacets?: DataTableDateRangeFacet[]; // Time-range filters beside the facet dropdowns.
   onDateRangeChange?: (field: string, bound: "from" | "to", value: string) => void; // One bound changed ("" clears it) → caller writes URL state + refetch.
   pager?: {
@@ -1623,6 +1625,8 @@ type RenderListProps = DataTableTableBlockProps & {
   onFilterChange?: (field: string, values: string[]) => void; // Toggles a facet value (sets URL state and refetches).
   onFilterReset?: () => void; // Reset aller aktiven Facets.
   onShowAll?: () => void; // Empty-state "Show all": drops the default filters too, unlike `onFilterReset`, which returns to them.
+  paramFilters?: DataTableParamFilter[]; // Param-filter chips — forwarded to the DataTable.
+  onParamFilterRemove?: (field: string) => void;
   dateRangeFacets?: DataTableDateRangeFacet[]; // Time-range filters — forwarded to the DataTable.
   onDateRangeChange?: (field: string, bound: "from" | "to", value: string) => void; // One bound changed (set URL state + refetch).
   chromeless?: boolean; // Forwarded to `DataTableProps.chromeless` — drops the table's own card frame for a host that already provides one (relatedList in a tabs-mode section).
