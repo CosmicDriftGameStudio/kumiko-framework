@@ -131,6 +131,34 @@ describe("renderer format file on read-only fields", () => {
     expect(queryByText(PDF_ID)).toBeNull();
   });
 
+  test("format image shows the picture above the name instead of the raw id", async () => {
+    const screenDef = {
+      id: "expose-detail",
+      type: "projectionDetail",
+      query: "demo:query:expose",
+      singleton: true,
+      layout: {
+        sections: [{ title: "Fotos", fields: [{ field: "photo", renderer: { format: "image" } }] }],
+      },
+    } as ProjectionDetailScreenDefinition;
+    const schema: FeatureSchema = {
+      featureName: "demo",
+      entities: {},
+      screens: [screenDef as FeatureSchema["screens"][number]],
+    };
+    const dispatcher = createMockDispatcher({
+      query: (async () => ({ isSuccess: true, data: { id: "e1", photo: PNG_ID } })) as never,
+    });
+    const { findByTestId, queryByText } = render(
+      <DispatcherProvider dispatcher={dispatcher}>
+        <KumikoScreen schema={schema} qn="demo:screen:expose-detail" />
+      </DispatcherProvider>,
+    );
+    const picture = await findByTestId(`field-value-photo-${PNG_ID}-image`);
+    expect(picture.outerHTML).toContain(PNG_ID);
+    expect(queryByText(PNG_ID)).toBeNull();
+  });
+
   test("a file field with actions gets its download as an outlined button, one without keeps the link", async () => {
     const screenDef = {
       id: "expose-detail",

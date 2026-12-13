@@ -42,13 +42,16 @@ export function FieldRendererOutput({
     if (renderer.format === "json") {
       return <JsonView value={field.value} indent={renderer.indent} testId={valueTestId} />;
     }
-    if (renderer.format === "file") {
+    if (renderer.format === "file" || renderer.format === "image") {
       const fileIds = fileIdsOf(field.value);
       if (fileIds.length === 0) return <Text testId={valueTestId}>{EMPTY_VALUE_PLACEHOLDER}</Text>;
       return (
         <FileValueList
           fileIds={fileIds}
-          previewOpenByDefault={renderer.previewOpenByDefault === true}
+          previewOpenByDefault={
+            renderer.format === "file" && renderer.previewOpenByDefault === true
+          }
+          {...(renderer.format === "image" && { asImages: true, imageVariant: renderer.variant })}
           {...downloadButtonProps(field)}
           testId={valueTestId}
         />

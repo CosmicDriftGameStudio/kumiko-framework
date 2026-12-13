@@ -5,7 +5,7 @@ import { type FileValueListProps, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "../ui/button.tsx";
 import { PdfPreview } from "../widgets/pdf-preview.tsx";
-import { fileOriginalUrl, useFileMeta } from "./file-thumbnail.tsx";
+import { FileThumbnail, fileOriginalUrl, useFileMeta } from "./file-thumbnail.tsx";
 
 const PDF_MIME_TYPE = "application/pdf";
 
@@ -14,12 +14,14 @@ function FileValueRow({
   previewOpenInitially,
   downloadAsButton,
   boxed,
+  picture,
   testId,
 }: {
   readonly fileId: string;
   readonly previewOpenInitially: boolean;
   readonly downloadAsButton: boolean;
   readonly boxed: boolean;
+  readonly picture: { readonly variant?: string | undefined } | undefined;
   readonly testId?: string;
 }): ReactNode {
   const t = useTranslation();
@@ -29,6 +31,14 @@ function FileValueRow({
   const downloadUrl = fileOriginalUrl(fileId);
   return (
     <li className="flex flex-col gap-2" data-testid={testId}>
+      {picture !== undefined && (
+        <FileThumbnail
+          fileId={fileId}
+          className="h-48 w-72 max-w-full"
+          {...(picture.variant !== undefined && { variant: picture.variant })}
+          {...(testId !== undefined && { testId: `${testId}-image` })}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         {boxed && <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />}
         <span className={cn("min-w-0 truncate text-sm", boxed && "font-semibold")}>
@@ -73,6 +83,8 @@ export function FileValueList({
   previewOpenByDefault = false,
   downloadAsButton = false,
   boxed = false,
+  asImages = false,
+  imageVariant,
   testId,
 }: FileValueListProps): ReactNode {
   if (fileIds.length === 0) return null;
@@ -85,6 +97,7 @@ export function FileValueList({
           previewOpenInitially={previewOpenByDefault && index === fileIds.length - 1}
           downloadAsButton={downloadAsButton}
           boxed={boxed}
+          picture={asImages ? { variant: imageVariant } : undefined}
           {...(testId !== undefined && { testId: `${testId}-${fileId}` })}
         />
       ))}

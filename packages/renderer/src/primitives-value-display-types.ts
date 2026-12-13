@@ -19,6 +19,10 @@ export type FileValueListProps = {
   readonly downloadAsButton?: boolean;
   /** File icon and bold name on the left, the download button pushed to the right edge of the row. */
   readonly boxed?: boolean;
+  /** Shows each file as a picture above its name (`renderer: { format: "image" }`). */
+  readonly asImages?: boolean;
+  /** Which derived size the picture uses; without it the original is shown. */
+  readonly imageVariant?: string | undefined;
   readonly testId?: string;
 };
 
