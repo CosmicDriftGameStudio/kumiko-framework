@@ -166,4 +166,22 @@ describe("add-note — authorName stamped from the writer's own user row", () =>
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["authorName"]).toBe("Token Author");
   });
+
+  test("a writer whose id is no uuid still gets the note saved, without a name", async () => {
+    const writer = memberUser("service-writer");
+    await stack.http.writeOk(
+      NotesHistoryHandlers.addNote,
+      { entityType: "contact", entityId: CONTACT_KMS_AUTHOR, body: "From a service." },
+      writer,
+    );
+
+    const { rows } = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
+      NotesHistoryQueries.noteList,
+      { filter: { field: "authorId", op: "eq", value: writer.id } },
+      writer,
+    );
+    expect(rows.map((row) => [row["body"], row["authorName"]])).toEqual([
+      ["From a service.", null],
+    ]);
+  });
 });
