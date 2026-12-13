@@ -51,6 +51,18 @@ function toolbarEndOf(m: DataTableModel): ReactNode {
   );
 }
 
+// A filter that came with a link must stay visible and removable on a phone, so its chip never
+// waits behind the filter toggle.
+function buildNarrowParamChips(m: DataTableModel): ReactNode {
+  if (!m.belowSm) return undefined;
+  return buildFacetCluster({
+    paramFilters: m.paramFilters,
+    onParamFilterRemove: m.onParamFilterRemove,
+    dense: false,
+    pills: false,
+  });
+}
+
 export function buildModelFacetCluster(m: DataTableModel): ReactNode {
   return buildFacetCluster({
     filterFacets: m.filterFacets?.filter((facet) => !isBehindFilter(m, facet)),
@@ -60,7 +72,7 @@ export function buildModelFacetCluster(m: DataTableModel): ReactNode {
     defaultFilterValues: m.defaultFilterValues,
     dateRangeFacets: m.dateRangeFacets,
     onDateRangeChange: m.onDateRangeChange,
-    paramFilters: m.paramFilters,
+    paramFilters: m.belowSm ? undefined : m.paramFilters,
     onParamFilterRemove: m.onParamFilterRemove,
     rangeFacets: m.rangeFacets,
     onRangeChange: m.onRangeChange,
@@ -76,6 +88,7 @@ export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): b
     m.toolbarStart !== undefined ||
     facetCluster !== undefined ||
     hasBehindFilterFacets(m) ||
+    buildNarrowParamChips(m) !== undefined ||
     hasVisibleSortOptions(m) ||
     toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m))
   );
@@ -182,6 +195,18 @@ function hasOnlySelectFacets(m: DataTableModel): boolean {
 // Facets that wait behind the filter icon and the rest of the cluster share one toggle panel,
 // never two toggles.
 function renderFacetArea(m: DataTableModel, facetCluster: ReactNode): ReactNode {
+  const chips = buildNarrowParamChips(m);
+  const area = renderFilterPanelArea(m, facetCluster);
+  if (chips === undefined) return area;
+  return (
+    <>
+      {area}
+      <div className="w-full">{chips}</div>
+    </>
+  );
+}
+
+function renderFilterPanelArea(m: DataTableModel, facetCluster: ReactNode): ReactNode {
   const behindFilter = buildBehindFilterCluster(m);
   if (!m.belowSm || (facetCluster === undefined && behindFilter === undefined)) {
     return facetCluster;

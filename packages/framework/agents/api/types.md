@@ -64,6 +64,7 @@ type AuthRoutesConfig = {
   sessionChecker?: SessionChecker;
   tokenVerifier?: TokenVerifier;
   patRateLimiter?: LoginRateLimiter;
+  onPatRejected?: PatRejectedHook;
   resolveTenantLifecycleStatus?: TenantLifecycleStatusResolver;
   passwordReset?: PasswordResetConfig;
   emailVerification?: EmailVerificationConfig;
@@ -252,6 +253,29 @@ type JwtPayload = {
   jti?: string;
   exp?: number;
 };
+```
+
+## packages/framework/src/api/mcp-route.ts
+
+```ts
+interface KumikoExtensionOptionsMap {
+  [EXT_MCP_HANDLER]: McpHandlerPlugin;
+}
+type McpHandlerPlugin = {
+  createHandler: McpRouteHandlerFactory;
+};
+type McpRouteDeps = {
+  registry: Registry;
+  dispatcher: Dispatcher;
+  meter: Meter;
+  db: AppContext["db"];
+  redis: AppContext["redis"]; // Absent when the app runs without Redis; the MCP handler needs it for audit throttling and refuses to boot without.
+  effectiveFeatures: EffectiveFeaturesResolver | undefined;
+  configResolver: ConfigResolver | undefined; // The app's config resolver, so app overrides (env bridge, `appOverrides`) apply to the MCP budget and day boundary.
+  runWithSignal: <T>(signal: AbortSignal, fn: () => T) => T; // Runs `fn` with `signal` as the request's cancellation signal, so queries stop at the next query boundary when the call deadline passes.
+};
+type McpRouteHandler = (c: Context, user: SessionUser) => Promise<Response>;
+type McpRouteHandlerFactory = (deps: McpRouteDeps) => McpRouteHandler; // Runs once at server build, so a broken MCP setup (tool name collision) fails boot, not the first call.
 ```
 
 ## packages/framework/src/api/post-auth-landing.ts
@@ -5669,6 +5693,7 @@ type RowActionNavigateBase = {
   params?: RowFieldExtractor; // Declarative URL search params extracted from the clicked row.
   filter?: { field: string; label?: string; labelField?: string; } & ({ value: string; valueField?: never; } | { valueField: string; value?: never; }); // Opens the target list screen with one facet already selected (visible and removable there): `field` is a facet or `param` facet of the target screen; the value is fixed (`value`) or read from the row (`valueField`).
   tab?: string; // Section id of the tab to activate on the target projectionDetail (layout.mode "tabs"); merged into the navigate search params next to returnTo.
+  optional?: boolean; // The target screen may belong to a feature that is not mounted: boot does not reject a missing `screen` target, and the action is dropped from the schema the client gets.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.

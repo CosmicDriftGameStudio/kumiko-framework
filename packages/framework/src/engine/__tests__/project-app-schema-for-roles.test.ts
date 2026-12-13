@@ -794,3 +794,35 @@ describe("projectAppSchemaForRoles - qualified screen references", () => {
     });
   });
 });
+
+describe("projectAppSchemaForRoles — optional navigate row action", () => {
+  test("an optional navigate to a screen that is not mounted is not in the client schema", () => {
+    const host = defineFeature("host", (r) => {
+      r.entity({
+        name: "item",
+        fields: {
+          label: { type: "text", allowPlaintext: "test fixture value, not personal data" },
+        },
+      });
+      r.screen({
+        id: "list",
+        type: "entityList",
+        entity: "item",
+        columns: ["label"],
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "log",
+            label: "Log",
+            screen: "absent:screen:log",
+            optional: true,
+          },
+        ],
+      });
+    });
+    const projected = projectAppSchemaForRoles(buildAppSchema(createRegistry([host])), ["User"]);
+    const list = findFeature(projected, "host").screens.find((s) => s.id === "list");
+    if (list?.type !== "entityList") throw new Error("unreachable");
+    expect(list.rowActions).toBeUndefined();
+  });
+});

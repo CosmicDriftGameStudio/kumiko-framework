@@ -18,6 +18,7 @@ import type { AnonymousAccessResolved } from "./auth-middleware.ts";
 import type { AuthRoutesConfig } from "./auth-routes.ts";
 import type { ExtraRouteDefinition } from "./extra-route.ts";
 import type { JwtHelper, JwtKeyring } from "./jwt.ts";
+import { mountMcpRoute } from "./mcp-route.ts";
 import {
   DEFAULT_MAX_REQUEST_BYTES,
   registerBodyLimit,
@@ -273,6 +274,8 @@ export function buildServer(options: ServerOptions): KumikoServer {
   mountAuthRoutes(app, wiring, sessionCookies);
   mountClientErrorRoute(app, wiring);
   mountDispatcherRoutes(app, wiring);
+  // Own route, not r.httpRoute: it must sit in the PAT allowlist and read the full registry.
+  mountMcpRoute(app, wiring);
   mountSchemaRoute(app, options);
   mountFileRoutes(app, wiring);
   // Feature routes after /api/*, so the framework paths always win.

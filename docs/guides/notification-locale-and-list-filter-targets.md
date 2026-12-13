@@ -39,6 +39,8 @@ A navigate row action takes the same option and opens another screen already fil
 
 `filter` is `{ field, value }` for a fixed value or `{ field, valueField }` to read the value from the row; `label` or `labelField` sets the chip text, otherwise the chip shows the value. An empty row value sets no filter. It applies to `screen` targets only.
 
+A bundled feature that links into another one, without importing it, sets `optional: true` on the action. When the target feature is not mounted, boot accepts the missing `screen` and the action is not in the schema the client gets, so the row simply has no such button. Without `optional`, a missing target fails boot.
+
 The target list can take the filter in two ways:
 
 - A select, boolean or reference facet (or a filterable field of an `entityList`) selects that option; the usual facet control shows it.

@@ -798,3 +798,29 @@ Color values the native binding can use are hex, `rgb()` and `hsl()`. React Nati
 ### 2026-12-13 The framework stamps channel and patId on every event
 
 **The framework stamps `channel` (`ui`, `api`, `mcp`, `agent`) and `patId` on every event as `EventMetadata` fields, never in app-writable headers.** `event-store.append()` derives both from the request scope, like `feature` and `handler`, and drops values a caller passes in. Public auth routes stamp `ui` and signed webhook routes `api`, so a missing channel means a system run (job, seed, boot write). `metadata.headers` stays the app's free space that the framework does not interpret, so an app could forge a channel there. No migration is needed: the fields live in the existing jsonb column and rows written before carry none; a missing channel means a system run (job, seed, boot write). `dispatchToolCall` takes the channel as an optional parameter (default `agent`), because the agent tool call scope alone cannot tell an MCP caller from an in-app agent. No contradiction with an earlier entry found.
+
+### 2026-12-13 Every Kumiko app can be an MCP server
+
+**MCP tokens call only `/api/mcp`, other tokens never call it.** A token has a stored kind (`api` or `mcp`); the route guard refuses the wrong kind with 403, so a stolen MCP token cannot reach `/api/query`, which would skip the MCP risk filter, the pii cut, the access log and the row budget.
+
+**A proposal made over MCP never acts outward without a human step (refines 2026-11-17).** Only writes the app allowlisted and marked `effect: "proposal"` are tools; outbound and mid or high risk handlers stay out.
+
+**MCP is stateless JSON-RPC over one POST route: no SSE, no sessions, no batches, no OAuth; a bearer PAT is the only credential.** Sessions and streams would need shared state across instances for no use by the clients named (Claude connector, Claude Code, n8n).
+
+**Fields marked `pii` never leave over MCP.** They are cut from results and the manifest, and there is no find tool, filter or search on them, because a count or a hit would confirm the value.
+
+**MCP tool names are a contract, checked by the `kumiko/mcp-tools.json` snapshot.** Names come from the full catalog before anything is hidden, a collision fails the boot, and `kumiko check` is red when a committed name disappears, changes handler or gains a required field. A date-based alias mechanism was rejected: it would turn `kumiko check` red without any code change.
+
+**The framework ships no event feed; external systems read changes by `changedSince` (refines 2026-11-01).** `changedSince` compares `COALESCE(modified_at, inserted_at)`, so rows never changed since creation are included. No contradiction with an earlier entry found.
+
+### 2026-12-13 MCP token audit, budget and lifecycle
+
+**The access log gets no update path: a refused MCP call is written at most once per token, reason and minute (throttled by a Redis key with a TTL), and a Redis counter per token and hour (INCR with a 1 h TTL) triggers the admin notification above 20 refusals, at most one per token and hour.** Rows leave the log only by retention (`pruneExpiredAccessLog`) and tenant destruction (`accessLogTenantDestroyHook`); a guard rejects every other write to `store_access_log`, and inserts outside `audit/access-log.ts`. A count field on the row that is updated in place was rejected because it would give the append-only log one exception for the sake of a counter. Without Redis an app with `mcp-server` does not start.
+
+**A tenant destruction request revokes the tenant's personal access tokens; tenant destroy deletes them.** The revoke runs in one transaction with the `pat-revoked` events, so open streams end with it, and it runs whether or not sessions are revoked, because a token outlives every session. MCP tokens carry their own prefix and hash input, so an older build finds none of them and answers 401. No contradiction with an earlier entry found.
+
+**Own query handlers become MCP tools only through `queryAllowlist`.** Generated entity list and detail tools stay on by default; an own query is exposed only when the app names it. An allowlisted own projection must not return personal data under its own field names, because `stripPii` only knows annotated entity fields. Tokens manage and read no tokens and no access log: every write handler of personal-access-tokens, both token lists (`mine`, `admin-list`) and the token access log refuse a token session. The static scope catalog and the availability probe carry no token data and stay open.
+
+**The admins' in-app warning about a token names the token and its owner, and forget-subject of the owner does not reach it.** The warning is only useful with token name and owner name (the roles asked for it). The text sits in the in-app message of each admin, encrypted for that admin, and lives as long as in-app messages (12 months, retention job). The owner is not the subject of those rows, so there is no delete by owner; the deviation is accepted and documented.
+
+**MCP tokens are capped per user (config key `mcpTokensPerUser`, default 5, 1 to 50).** The daily row budget counts per token; without a cap a member would multiply it with more tokens. Only active tokens count (not revoked, not expired); creating one over the cap is refused with 422 `mcp_token_limit_reached`.

@@ -181,6 +181,9 @@ export type AuthRoutesConfig = {
   // Wired by run-prod-app when the PAT feature is mounted; unwired = no PAT
   // rate limiting.
   patRateLimiter?: LoginRateLimiter;
+  // Called when a PAT request is rejected in /api/* middleware (rate limit, wrong token kind or
+  // route). Set by the audit feature to write the rejection log.
+  onPatRejected?: import("./pat-auth-reject.ts").PatRejectedHook;
   // Tenant-lifecycle 410 gate — wired by tenant-lifecycle / run-prod-app.
   resolveTenantLifecycleStatus?: import("./auth-middleware.ts").TenantLifecycleStatusResolver;
   // Password-reset flow. When wired, POST /auth/request-password-reset and

@@ -179,7 +179,7 @@ export function installAuthGuardChain(
   // Fail-closed PAT scoping: a PAT-authenticated caller (user.pat set by
   // jwtGuard's tokenVerifier above) may only reach the dispatcher routes —
   // everywhere else on /api/* is off-limits regardless of granted scopes.
-  const patRouteGuardMiddleware = patRouteGuard();
+  const patRouteGuardMiddleware = patRouteGuard(options.auth?.onPatRejected);
   useOnProtectedApiPaths(app, isPublicApiRequest, patRouteGuardMiddleware);
 
   // Without anonymousAccess a missing token 401s instead of falling through as anonymous.
@@ -187,11 +187,13 @@ export function installAuthGuardChain(
 
   // PAT rate limiting — runs AFTER the auth guard so the resolved principal is
   // available. Only PAT-authenticated requests are counted (keyed by token id);
-  // cookie/JWT users pass through untouched. In-memory limiter is per-instance
-  // (see run-prod-app) — a multi-node deployment wanting a shared counter swaps
-  // in a Redis-backed LoginRateLimiter.
+  // cookie/JWT users pass through untouched. Production wires a Redis-backed
+  // limiter (server-runtime run-prod-app-auth), so the counter is shared across
+  // instances; a bare buildServer without one counts per instance.
   const patRateLimiter = options.auth?.patRateLimiter;
-  const patRateLimitGuard = patRateLimiter ? buildPatRateLimitGuard(patRateLimiter) : undefined;
+  const patRateLimitGuard = patRateLimiter
+    ? buildPatRateLimitGuard(patRateLimiter, options.auth?.onPatRejected)
+    : undefined;
   if (patRateLimitGuard) {
     useOnProtectedApiPaths(app, isPublicApiRequest, patRateLimitGuard);
   }

@@ -78,9 +78,28 @@ export const apiTokenEntity = createEntity({
       personal: false,
       reason: "technical_reference",
     }),
+    // "api" (default) tokens call the HTTP API, "mcp" tokens only the MCP endpoint and carry the
+    // shorter lifetime and the daily row budget.
+    kind: createTextField({
+      required: true,
+      maxLength: 8,
+      default: "api",
+      access: { write: access.privileged },
+      personal: false,
+      reason: "technical_reference",
+    }),
     createdAt: createTimestampField({ required: true, access: { write: access.privileged } }),
     expiresAt: createTimestampField({ access: { write: access.privileged } }),
     revokedAt: createTimestampField({ access: { write: access.privileged } }),
+    // Who switched the token off; null for a revoke by the system (password change, tenant destruction).
+    revokedBy: createTextField({
+      maxLength: 36,
+      access: { write: access.privileged },
+      personal: false,
+      reason: "pseudonymous_fk",
+    }),
+    // Written at most every 5 minutes (touch-last-used.ts); null until the first call.
+    lastUsedAt: createTimestampField({ access: { write: access.privileged } }),
   },
   // userId: the token list and the cross-tenant revoke on password change filter by user.
   indexes: [

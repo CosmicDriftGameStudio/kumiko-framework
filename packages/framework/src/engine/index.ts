@@ -506,6 +506,7 @@ export {
 export {
   type EffectiveFeaturesResolver,
   findTierResolverUsage,
+  isFeatureEnabledForTenant,
   isTierResolverPlugin,
   requireTierResolverPlugin,
   TENANT_TIER_RESOLVER_EXT,

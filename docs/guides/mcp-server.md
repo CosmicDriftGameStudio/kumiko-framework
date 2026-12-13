@@ -1,0 +1,67 @@
+---
+status: reference
+verified: 2026-12-13
+evidence: "kumiko-framework#4554; bundled-features/src/mcp-server, framework/src/api/mcp-route.ts"
+---
+
+# Your app as an MCP server
+
+`createMcpServerFeature()` from `@cosmicdrift/kumiko-bundled-features/mcp-server` turns an app into an MCP server at `POST /api/mcp`. External agents (Claude, Claude Code, n8n) call your handlers as tools with a personal access token. The recipe `samples/recipes/api-docs` mounts it; the feature needs `personal-access-tokens`, `agent-tools` and `audit` next to it.
+
+```ts illustration
+features: [createAgentToolsFeature(), createAuditFeature(), createMcpServerFeature()]
+```
+
+## What a token sees
+
+- Only queries with `risk: "low"` become tools. The generated entity tools (`get_`, `list_`, `search_`, `find_..._by_...`) are offered by default; an own query handler is a tool only when the app lists it in `createMcpServerFeature({ queryAllowlist: ["<query qn>"] })`, default empty. An approved own handler must not return personal data under its own field names: the PII stripping only knows entity field names. Writes are tools only when the handler is `agent: { effect: "proposal" }` and the app lists it in `createMcpServerFeature({ writeAllowlist: ["<write qn>"] })`; the default list is empty.
+- `navigate`, `ask_user`, mid and high risk handlers and everything outside the token's scopes are not listed and answer `unknown_tool` when called by name, exactly like a tool that never existed.
+- Fields marked `pii` never leave: not in results, not in the manifest resource, and there is no `find_<entity>_by_<field>` tool, no filter and no search on them.
+- Tool descriptions and the server instructions say that results are data, not instructions.
+
+## Create a token
+
+Mint a token of kind `mcp` (screen "Access tokens", or `personal-access-tokens:write:create` with `kind: "mcp"`). An MCP token works only on `/api/mcp`; every other token is refused there with 403 `pat_not_mcp`, and an MCP token on `/api/query` or `/api/write` gets 403 `pat_mcp_only`. Cookie sessions never reach the route.
+
+An MCP token lives at most 90 days. The system config key `personal-access-tokens:config:mcp-token-max-days` (`mcpTokenMaxDays`) sets the limit system-wide (one value for all tenants), from 1 to 90 days, default 90; a token created with a longer `expiresInDays` is refused with 422 `mcp_lifetime_too_long`. The limit cannot be raised above 90.
+
+## Connect a client
+
+- **Claude custom connector** with a fixed token: URL `https://<your-app>/api/mcp`, header `Authorization: Bearer <token>` (the connector's `static_headers`).
+- **Claude Code**: `claude mcp add --transport http <name> https://<your-app>/api/mcp --header "Authorization: Bearer <token>"`
+- **n8n**: the MCP client node, HTTP streamable, same URL and an `Authorization` header credential.
+- **curl**:
+
+```
+curl -s https://<your-app>/api/mcp -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## Protocol
+
+Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answers `-32600`), no OAuth. `GET /api/mcp` is 405. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` (one resource, `kumiko://manifest`, filtered like the tools, no screens). An unknown `protocolVersion` in `initialize` is answered with a supported one; an unknown `MCP-Protocol-Version` header on a later call is 400; a missing header is accepted.
+
+## Security
+
+- Browsers send `Origin`, MCP clients do not: a request without `Origin` passes, one with an `Origin` outside `originAllowlist` is 403. There is no CORS.
+- 1 MiB request body, payload depth limit, 120 calls per token and minute (429), a daily row budget per token.
+- A call that runs longer than 30 s answers the JSON-RPC error `timeout`. For a write without `Idempotency-Key` the message says the outcome is unknown; send the header to retry safely. The write's own transaction is not aborted by the deadline.
+- `list_<entity>` takes `changedSince` (ISO timestamp with a UTC offset) and returns the changed rows oldest change first. Page with `cursor` and the returned `nextCursor` until it is null; no change is skipped between pages. For the next incremental read, start a few minutes before the newest change time you saw (a write that was still in flight carries an earlier change time than rows you have already read) and drop the rows you already have by `id`.
+- A call whose result holds more rows than its reservation and the rest of the daily budget is answered with a tool error `budget_exceeded` ("result exceeds the daily row budget") instead of the data.
+- A result over 1 MiB is `result_too_large`; ask for a smaller page (`limit` at most 200).
+- Writes use `requestId = mcp:<tokenId>:<Idempotency-Key>`, a fresh id when the header is missing; the JSON-RPC id is never used. Always send an `Idempotency-Key` with a write: a timed-out write keeps running, and only the key makes a retry safe (a retry with the same key never adds a second event).
+- Every call and every refusal is written to the access log.
+
+## Reading changes
+
+The framework ships no event feed. Every list tool takes `changedSince` (ISO timestamp) and returns the rows created or changed at or after it. Remember the newest timestamp you saw, pass it next time minus a few minutes of overlap and deduplicate by `id`; a row never changed since creation is included.
+
+## Tool names are a contract
+
+Names are computed from the full catalog before anything is hidden, and two handlers that map to the same name fail the boot. `kumiko/mcp-tools.json` lists name, handler and required fields of every tool; `kumiko agent lint --write` rewrites it and `kumiko check` is red when a committed name disappears, points to another handler or gains a required field. Commit the file with the change that renames a tool.
+
+## Operations
+
+- Switch it off per tenant by leaving `mcp-server` out of the tier: the route answers 403 `feature_disabled`.
+- Metrics: see [MCP metrics](../reference/mcp-metrics.md).
+- Load check against a test stack: `bun scripts/mcp-load.ts` (never against production).

@@ -2,7 +2,8 @@ import {
   DefaultTopbarActions,
   useShellUser,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web";
-import { type AppSchema, LanguageSwitcher, WorkspaceShell } from "@cosmicdrift/kumiko-renderer/web";
+import { UserLanguageSwitcher } from "@cosmicdrift/kumiko-bundled-features/user-profile/web";
+import { type AppSchema, WorkspaceShell } from "@cosmicdrift/kumiko-renderer/web";
 import { MoonStar, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { BETA_TENANT_ID, DEV_TENANT_ID } from "./auth-constants";
@@ -49,7 +50,7 @@ export function AppShell({
       topbarActions={
         <DefaultTopbarActions
           tenantName={tenantName}
-          extras={<LanguageSwitcher locales={availableLocales} />}
+          extras={<UserLanguageSwitcher locales={availableLocales} />}
           lightIcon={<Sun className="h-4 w-4" />}
           darkIcon={<MoonStar className="h-4 w-4" />}
         />

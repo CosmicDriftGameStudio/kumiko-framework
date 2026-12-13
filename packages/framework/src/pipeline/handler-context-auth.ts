@@ -1,5 +1,6 @@
 import type { MemberReader } from "@cosmicdrift/kumiko-types/handlers";
 import type { DbTx } from "../db/connection.ts";
+import { isFeatureEnabledForTenant } from "../engine/tier-resolver-extension.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 import type { HandlerAuth, SessionUser } from "../engine/types/index.ts";
 
@@ -71,9 +72,7 @@ export function buildAuthFacet(
     // the dispatch gate already lets trial-tier handlers run.
     hasFeature: async (featureName: string): Promise<boolean> => {
       if (!effectiveFeatures) return true;
-      if (effectiveFeatures(user.tenantId).has(featureName)) return true;
-      if (!effectiveFeatures.trialGate) return false;
-      return effectiveFeatures.trialGate(user.tenantId, featureName);
+      return isFeatureEnabledForTenant(effectiveFeatures, user.tenantId, featureName);
     },
   };
 }

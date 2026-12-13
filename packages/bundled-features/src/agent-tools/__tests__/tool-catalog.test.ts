@@ -518,6 +518,8 @@ describe("buildToolCatalog — built-in client tool names vs. a colliding handle
       getHandlerEntity: () => undefined,
       getEntity: () => undefined,
       getSearchableFields: () => [],
+      getSearchableReferences: () => [],
+      getRelations: () => ({}),
     };
     const manifest: AgentManifest = {
       builtForRoles: ["Admin"],

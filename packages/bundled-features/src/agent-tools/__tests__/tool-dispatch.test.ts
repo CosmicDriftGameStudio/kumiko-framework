@@ -16,7 +16,7 @@ const CALLER: SessionUser = { id: "user-1", tenantId: "tenant-1", roles: ["membe
 const DISPATCH_TABLE = new Map<string, ToolDispatchDescriptor>([
   [
     "search_vendor",
-    { kind: "search", entityName: "vendor", qn: "vendor-feature:query:vendor:list" },
+    { kind: "search", entityName: "vendor", qn: "vendor-feature:query:vendor:list", risk: "low" },
   ],
   [
     "find_vendor_by_iban",
@@ -25,6 +25,7 @@ const DISPATCH_TABLE = new Map<string, ToolDispatchDescriptor>([
       entityName: "vendor",
       fieldName: "iban",
       qn: "vendor-feature:query:vendor:list",
+      risk: "low",
     },
   ],
   [

@@ -21,6 +21,7 @@ import {
   validateTokenVerifierMultiplicity,
 } from "./boot-checks.ts";
 import {
+  type AuthProviderBaseDeps,
   type AuthProviderBuildDeps,
   EXT_CREDENTIAL_REVOKER,
   EXT_SESSION_STORE,
@@ -85,7 +86,7 @@ export function createAuthFoundationFeature() {
 }
 
 // Providers run before any tenant or session exists (token verify, host to tenant), so their reads are cross-tenant by nature.
-function systemScopedDeps<T extends AuthProviderBuildDeps>(deps: T): T {
+function systemScopedDeps<T extends AuthProviderBaseDeps>(deps: T): T {
   return {
     ...deps,
     db: systemScopedRunner(deps.db, "auth lookups run before a tenant is established"),
@@ -119,7 +120,7 @@ export async function resolveTokenVerifier(
  * validator, not a runtime state resolveSessionStore should model.
  */
 export async function resolveSessionStore(
-  deps: AuthProviderBuildDeps & { readonly registry: Registry },
+  deps: AuthProviderBaseDeps & { readonly registry: Registry },
 ): Promise<SessionStore> {
   const usage = deps.registry.getExtensionUsages(EXT_SESSION_STORE)[0];
   if (!usage || !isSessionStoreProvider(usage.options)) {
@@ -137,7 +138,7 @@ export type ResolvedTenantResolver = {
 
 /** Optional tenantResolver — null when no provider registered. */
 export async function resolveTenantResolver(
-  deps: AuthProviderBuildDeps & { readonly registry: Registry },
+  deps: AuthProviderBaseDeps & { readonly registry: Registry },
 ): Promise<ResolvedTenantResolver | null> {
   const usage = deps.registry.getExtensionUsages(EXT_TENANT_RESOLVER)[0];
   if (!usage) return null;
@@ -152,7 +153,7 @@ export async function resolveTenantResolver(
 
 /** Optional tenantExistence — null when no provider registered. */
 export async function resolveTenantExistence(
-  deps: AuthProviderBuildDeps & { readonly registry: Registry },
+  deps: AuthProviderBaseDeps & { readonly registry: Registry },
 ): Promise<TenantExistsFn | null> {
   const usage = deps.registry.getExtensionUsages(EXT_TENANT_EXISTENCE)[0];
   if (!usage) return null;

@@ -71,7 +71,15 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
       tokenVerifier: (raw: string) =>
-        resolveTokenVerifier({ db: stack.db, registry: stack.registry }, raw),
+        resolveTokenVerifier(
+          {
+            db: stack.db,
+            registry: stack.registry,
+            redis: stack.redis.redis,
+            effectiveFeatures: () => new Set(stack.registry.features.keys()),
+          },
+          raw,
+        ),
     },
   });
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });

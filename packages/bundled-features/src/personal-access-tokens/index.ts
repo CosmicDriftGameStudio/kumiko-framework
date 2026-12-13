@@ -15,16 +15,23 @@ export {
   patRevokedSchema,
 } from "./pat-revoked-event.ts";
 export { createPatResolver } from "./resolver.ts";
+export {
+  apiTokenTenantDestroyHook,
+  revokeAllPatTokensForTenant,
+} from "./revoke-for-tenant.ts";
 export { revokeAllPatTokensForUser } from "./revoke-for-user.ts";
 export { apiTokenEntity, apiTokenTable } from "./schema/api-token.ts";
+export { touchTokenLastUsed } from "./touch-last-used.ts";
 export type { PatRateLimit } from "./web/constants.ts";
 export {
   PAT_DEFAULT_EXPIRES_IN_DAYS,
   PAT_DEFAULT_RATE_LIMIT,
   PAT_FEATURE,
+  PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PAT_SCREEN_ID,
   PatHandlers,
+  type PatKind,
   PatQueries,
 } from "./web/constants.ts";
 export type { PatScopeConfig, PatScopeDef } from "./web/scopes.ts";

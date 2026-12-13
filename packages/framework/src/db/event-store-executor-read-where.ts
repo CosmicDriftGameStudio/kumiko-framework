@@ -29,7 +29,7 @@ import type { TenantDb } from "./tenant-db.ts";
 export type ListRuntimeOptions = NonNullable<Parameters<EventStoreExecutor["list"]>[3]>;
 export type ListWherePayload = Pick<
   Parameters<EventStoreExecutor["list"]>[0],
-  "search" | "filter" | "filters"
+  "search" | "filter" | "filters" | "changedSince"
 >;
 export type FieldReadClause = (field: string) => OwnershipClause;
 
@@ -98,6 +98,36 @@ export type ListWhereBuild =
       readonly searchTruncated: boolean;
     };
 
+function assertTrashListAllowed(
+  onlyDeleted: boolean,
+  softDelete: unknown,
+  search: string | undefined,
+): void {
+  if (onlyDeleted && !softDelete) {
+    throw new ValidationError({
+      fields: [
+        { path: "onlyDeleted", code: "not_soft_delete", i18nKey: "errors.validation.onlyDeleted" },
+      ],
+    });
+  }
+  // Soft-deleted rows leave the search index, so a search over the trash would always come back
+  // empty; refusing is honest, an empty list would read as "nothing in the trash matches".
+  if (onlyDeleted && search) {
+    throw new ValidationError({
+      fields: [
+        { path: "search", code: "search_in_trash", i18nKey: "errors.validation.onlyDeleted" },
+      ],
+    });
+  }
+}
+
+function appendChangedSince(where: ListWhere, changedSince: string): void {
+  where.params.push(changedSince);
+  where.whereSql.push(
+    `COALESCE(${where.colSql("modifiedAt")}, ${where.colSql("insertedAt")}) >= $${where.params.length}::timestamptz`,
+  );
+}
+
 // One WHERE for the row page, its COUNT and the aggregate: ownership, search,
 // tenant/soft-delete scope and filters, so all of them see the same rows.
 // `empty` means no row can match — callers skip the query.
@@ -111,22 +141,7 @@ export async function buildListWhere(
   const { table, entity, entityName, searchAdapter, streamTenantFor } = ctx;
   const tableName = String(schemaTableName(table));
   const onlyDeleted = runtimeOptions?.onlyDeleted === true;
-  if (onlyDeleted && !ctx.softDelete) {
-    throw new ValidationError({
-      fields: [
-        { path: "onlyDeleted", code: "not_soft_delete", i18nKey: "errors.validation.onlyDeleted" },
-      ],
-    });
-  }
-  // Soft-deleted rows leave the search index, so a search over the trash would always come back
-  // empty; refusing is honest, an empty list would read as "nothing in the trash matches".
-  if (onlyDeleted && payload.search) {
-    throw new ValidationError({
-      fields: [
-        { path: "search", code: "search_in_trash", i18nKey: "errors.validation.onlyDeleted" },
-      ],
-    });
-  }
+  assertTrashListAllowed(onlyDeleted, ctx.softDelete, payload.search);
   // The parent-visibility gate lifts its deleted-host predicate for a trash list the same way.
   const includeDeleted = onlyDeleted || runtimeOptions?.includeDeleted === true;
 
@@ -185,5 +200,6 @@ export async function buildListWhere(
   for (const f of collectListFilters(payload)) {
     applyListFilter(where, f, table, entity, fieldReadClause);
   }
+  if (payload.changedSince !== undefined) appendChangedSince(where, payload.changedSince);
   return { kind: "ready", where, fieldReadClause, searchTruncated };
 }

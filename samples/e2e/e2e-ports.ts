@@ -9,6 +9,7 @@ export const E2E_PORTS = {
   "framework/marketing-demo": 4179,
   "framework/use-all-bundled": 4194,
   "framework/use-all-bundled-billing-gallery": 4196,
+  "framework/use-all-bundled-mcp": 4200,
   "framework/use-all-bundled-puppeteer-service": 4197,
   "framework/use-all-bundled-shorts": 4199,
   "framework/styleguide": 4187,

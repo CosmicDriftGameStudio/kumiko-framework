@@ -57,6 +57,9 @@ import { tenantEntity } from "../tenant/schema/tenant.ts";
 import { createUserFeature } from "../user/feature.ts";
 import { userEntity, userTable } from "../user/schema/user.ts";
 
+// Only the PAT gate reads this; every tenant has the feature on.
+const ALL_FEATURES_ON: ReadonlySet<string> = new Set(["personal-access-tokens"]);
+
 let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
@@ -173,7 +176,15 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
       tokenVerifier: (raw: string) =>
-        resolveTokenVerifier({ db: stack.db, registry: stack.registry }, raw),
+        resolveTokenVerifier(
+          {
+            db: stack.db,
+            redis: stack.redis.redis,
+            effectiveFeatures: () => ALL_FEATURES_ON,
+            registry: stack.registry,
+          },
+          raw,
+        ),
       patRateLimiter: createInMemoryLoginRateLimiter(100, 60_000),
     },
   });
@@ -274,7 +285,7 @@ describe("PAT revoke closes only that token's SSE stream", () => {
     const pat1Stream = await openProbeStream(pat1.token);
     const pat2Stream = await openProbeStream(pat2.token);
 
-    const revokedCount = await revokeAllPatTokensForUser(stack.db, userId);
+    const revokedCount = await revokeAllPatTokensForUser(stack.registry, stack.db, userId);
     expect(revokedCount).toBe(2);
 
     await deliverPendingEvents();

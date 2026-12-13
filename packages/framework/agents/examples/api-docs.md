@@ -27,6 +27,8 @@ an `index.json` that a website or an agent can read.
 - **The output is a golden.** `api-docs/` is committed and the golden test fails when the
   generator would produce something else.
 
+- **The same handlers can be an MCP server.** `createMcpServerFeature()` in `kumiko.config.ts` (with `createAgentToolsFeature()` and `createAuditFeature()`) exposes the low-risk reads at `POST /api/mcp` for tokens of kind `mcp`; see the guide "Your app as an MCP server". `src/__tests__/mcp-server.test.ts` checks the tool list.
+
 ## Commands
 
 Record the examples (writes `api-examples/`, needs Postgres from `docker compose up -d`):
@@ -64,7 +66,10 @@ api-docs/                                 the golden output
 ### kumiko.config.ts
 
 ```ts
+import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
+import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
 import { defineAppConfig } from "@cosmicdrift/kumiko-framework/config";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { patFeature, ticketingFeature } from "./src/feature";
@@ -73,7 +78,18 @@ const PURGE_REASON =
   "Purging is an admin chore that stays in the app and is never offered to API clients.";
 
 export default defineAppConfig({
-  features: [createAuthFoundationFeature(), ticketingFeature, patFeature(), localeDe()],
+  features: [
+    createAuthFoundationFeature(),
+    ticketingFeature,
+    patFeature(),
+    // One line makes the app an MCP server at POST /api/mcp; tokens of kind "mcp" reach the same
+    // handlers as the API docs describe, cut down to low-risk queries and allowlisted proposals.
+    // The server writes every token call to the access log and builds its tools from the agent catalog.
+    createAgentToolsFeature(),
+    createAuditFeature(),
+    createMcpServerFeature(),
+    localeDe(),
+  ],
   includeBundled: true,
   client: { entries: ["src/client.tsx"] },
   ports: { dev: 4520, e2e: 4521, infra: { postgres: 15520 } },
@@ -284,7 +300,15 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
       tokenVerifier: (raw: string) =>
-        resolveTokenVerifier({ db: stack.db, registry: stack.registry }, raw),
+        resolveTokenVerifier(
+          {
+            db: stack.db,
+            registry: stack.registry,
+            redis: stack.redis.redis,
+            effectiveFeatures: () => new Set(stack.registry.features.keys()),
+          },
+          raw,
+        ),
     },
   });
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
@@ -469,6 +493,39 @@ describe("ticketing API with a personal access token", () => {
       },
     );
     expect(result.status).toBe(403);
+  });
+});
+```
+
+### src/__tests__/mcp-server.test.ts
+
+```ts
+import { describe, expect, test } from "bun:test";
+import {
+  buildMcpToolSnapshot,
+  createMcpServerFeature,
+} from "@cosmicdrift/kumiko-bundled-features/mcp-server";
+import { allAppFeatures } from "@cosmicdrift/kumiko-framework/config";
+import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
+import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime";
+import config from "../../kumiko.config";
+
+describe("MCP server in the api-docs app", () => {
+  test("the config mounts the feature and boots", () => {
+    const features = allAppFeatures(config);
+    expect(features.some((feature) => feature.name === "mcp-server")).toBe(true);
+    expect(createMcpServerFeature().name).toBe("mcp-server");
+  });
+
+  test("ticket reads become tools, the high-risk purge does not", () => {
+    const registry = createRegistry(
+      composeFeatures(allAppFeatures(config), { includeBundled: true }),
+    );
+    const names = buildMcpToolSnapshot(registry, { writeAllowlist: new Set() }).tools.map(
+      (tool) => tool.name,
+    );
+    expect(names.some((name) => name.includes("ticket"))).toBe(true);
+    expect(names.some((name) => name.includes("purge"))).toBe(false);
   });
 });
 ```

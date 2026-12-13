@@ -10,6 +10,7 @@ import {
 } from "./constants.ts";
 import { defaultTranslations } from "./i18n.ts";
 import { ChangeEmailSection, ChangePasswordSection } from "./profile-screen.tsx";
+import { UserLocaleSyncGate } from "./user-locale-sync-gate.tsx";
 
 export type UserProfileClientOptions = {
   /** Per-key overrides on top of the default bundles (de/en). */
@@ -34,7 +35,7 @@ export function userProfileClient(options?: UserProfileClientOptions): UserProfi
   return {
     name: "user-profile",
     providers: [],
-    gates: [],
+    gates: [UserLocaleSyncGate],
     translations: mergeTranslations(defaultTranslations, options?.translations ?? {}),
     extensionSectionComponents: {
       [CHANGE_EMAIL_SECTION_EXTENSION_NAME]: ChangeEmailSection,

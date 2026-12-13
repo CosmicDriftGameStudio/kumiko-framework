@@ -50,7 +50,7 @@ describe("createPersonalAccessTokensFeature toggleable-option (tier-gating)", ()
 describe("createPersonalAccessTokensFeature — tokenVerifier registration", () => {
   test('registers via r.applyExtension({ name: EXT_TOKEN_VERIFIER, entity: "pat", ... }) instead of a patResolver field', () => {
     const feature = createPersonalAccessTokensFeature({ scopes: {} });
-    expect(feature.extensionUsages).toHaveLength(2);
+    expect(feature.extensionUsages).toHaveLength(3);
     const verifier = feature.extensionUsages.find(
       (usage) => usage.extensionName === EXT_TOKEN_VERIFIER,
     );

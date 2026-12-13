@@ -43,6 +43,8 @@ export type LanguageSwitcherProps = {
    *  the uppercase code in a border; `icon` and `triggerContent` are ignored. */
   readonly variant?: "default" | "chip";
   readonly testId?: string;
+  /** Called after the resolver switched, e.g. to save the choice on the signed-in user. */
+  readonly onSelect?: (code: string) => void;
 };
 
 export const LANDMARK_SELECTOR =
@@ -55,6 +57,7 @@ export function LanguageSwitcher({
   triggerContent = "code",
   variant = "default",
   testId,
+  onSelect,
 }: LanguageSwitcherProps): ReactNode {
   const resolver = useLocale();
   const t = useTranslation();
@@ -126,7 +129,10 @@ export function LanguageSwitcher({
           <DropdownMenuCheckboxItem
             key={opt.code}
             checked={opt === activeOption}
-            onSelect={() => setLocale(opt.code)}
+            onSelect={() => {
+              setLocale(opt.code);
+              onSelect?.(opt.code);
+            }}
           >
             <span className="truncate">{opt.label}</span>
           </DropdownMenuCheckboxItem>

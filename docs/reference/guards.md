@@ -23,6 +23,7 @@ A marker that suppresses nothing in a run fails the `unused-ignore-tags` check; 
 | `check-security` | Security check: `bun audit` over the lockfile of ONE repo. | - |
 | `check-single-runtime-instance` | Single-Runtime-Instance Guard. | - |
 | `check-subpath-exports` | A published package that ships `src/<feature>/web.ts` must list `./<feature>/web` in its package.json `exports`; otherwise every standalone app build fails with "Could not resolve". | - |
+| `guard-access-log-append-only` | Guard: store_access_log is written only from audit/access-log.ts, and only by insert; rows leave it solely through pruneExpiredAccessLog and accessLogTenantDestroyHook. | - |
 | `guard-agent-docs-drift` | Guard: the generated agent docs under `packages/framework/agents/` must match what `bun run gen:agent-docs` renders from the current sources (feature manifest, public entry-point signatures, renderer web exports, sample recipes), and every `agents/<file>.md` path the hand-written `packages/framework/AGENTS.md` points at must exist in that generated set. | - |
 | `guard-app-dockerfile` | An app's `deploy/Dockerfile` must reach the private @cosmicdriftgamestudio registry through a BuildKit secret, never through an NPM_AUTH_TOKEN build-arg that lands in the image history. | - |
 | `guard-app-feature-structure` | App features follow the bundled-features convention (reference: tenant/): feature.ts = registration only, screens under web/, handlers under handlers/. | `kumiko-lint-ignore app-feature-structure` |

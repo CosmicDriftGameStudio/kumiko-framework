@@ -609,6 +609,7 @@ export function resolveRowActionNavigateTarget(
   }
   const candidateQn = resolveScreenTargetQn(featureName, action.screen);
   if (!allScreenQns.has(candidateQn) && !navTargetShortIds.has(action.screen)) {
+    if (action.optional === true) return undefined;
     throw bootRuleError(SCREEN_ACTION_RULES.navigateTargetUnresolved, {
       message:
         `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}" ` +

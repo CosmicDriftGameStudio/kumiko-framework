@@ -7,7 +7,6 @@
 // in styles.css (:has() selector) — the single source for the header height
 // that Drawer's `belowHeader` prop also reads.
 
-import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { IN_APP_NOTIFICATION_FEATURE } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { ChevronLeft, MoreHorizontal } from "lucide-react";
 import {
@@ -104,6 +103,18 @@ export function ShellHeader({
 
   const allScreens = useMemo(
     () => appSchema.features.flatMap((f) => f.screens),
+    [appSchema.features],
+  );
+  // Schema screens carry their short id; a notification target is the qualified one.
+  const allScreenQns = useMemo(
+    () =>
+      new Set(
+        appSchema.features.flatMap((f) =>
+          f.screens.map((s) =>
+            s.id.includes(":screen:") ? s.id : `${f.featureName}:screen:${s.id}`,
+          ),
+        ),
+      ),
     [appSchema.features],
   );
   const hasInAppChannel = appSchema.features.some(
@@ -217,7 +228,7 @@ export function ShellHeader({
           actionsRef={setActionsElement}
           headerActions={headerActions}
           overflowItems={slot?.overflowItems ?? []}
-          bellScreens={showsBell ? allScreens : undefined}
+          bellScreenQns={showsBell ? allScreenQns : undefined}
           bellInOverflow={bellInOverflow}
         />
       </HeaderScreenTypeContext.Provider>
@@ -263,14 +274,14 @@ function ShellHeaderEnd({
   actionsRef,
   headerActions,
   overflowItems,
-  bellScreens,
+  bellScreenQns,
   bellInOverflow,
 }: {
   readonly compact: boolean;
   readonly actionsRef: Ref<HTMLDivElement> | undefined;
   readonly headerActions: ReactNode;
   readonly overflowItems: readonly ActionMenuItemSpec[];
-  readonly bellScreens: readonly ScreenDefinition[] | undefined;
+  readonly bellScreenQns: ReadonlySet<string> | undefined;
   readonly bellInOverflow: boolean;
 }): ReactNode {
   const hasOverflow =
@@ -293,13 +304,15 @@ function ShellHeaderEnd({
           compact && "overflow-hidden",
         )}
       />
-      {bellScreens !== undefined && !bellInOverflow && <NotificationBell screens={bellScreens} />}
+      {bellScreenQns !== undefined && !bellInOverflow && (
+        <NotificationBell screenQns={bellScreenQns} />
+      )}
       {compact && <VisibleHeaderActions compact={compact} headerActions={headerActions} />}
       {hasOverflow && (
         <HeaderOverflow
           items={compact ? overflowItems : []}
           headerActions={compact ? headerActions : undefined}
-          {...(bellInOverflow && bellScreens !== undefined && { bellScreens })}
+          {...(bellInOverflow && bellScreenQns !== undefined && { bellScreenQns })}
         />
       )}
     </div>
@@ -328,19 +341,19 @@ function ShellSidebarTrigger({
 // effects (shortcut listeners) keep running.
 const MENU_ITEM_SELECTOR = '[role="menuitem"]:not(:disabled)';
 function OverflowBellEntry({
-  screens,
+  screenQns,
   anchorRef,
   onSelect,
   separated,
 }: {
-  readonly screens: readonly ScreenDefinition[];
+  readonly screenQns: ReadonlySet<string>;
   readonly anchorRef: RefObject<HTMLElement | null>;
   readonly onSelect: () => void;
   readonly separated: boolean;
 }): ReactNode {
   return (
     <>
-      <NotificationBell screens={screens} menuEntry={{ anchorRef, onSelect }} />
+      <NotificationBell screenQns={screenQns} menuEntry={{ anchorRef, onSelect }} />
       {separated && <hr className="-mx-1 my-1 border-t border-border" />}
     </>
   );
@@ -349,11 +362,11 @@ function OverflowBellEntry({
 function HeaderOverflow({
   items,
   headerActions,
-  bellScreens,
+  bellScreenQns,
 }: {
   readonly items: readonly ActionMenuItemSpec[];
   readonly headerActions: ReactNode;
-  readonly bellScreens?: readonly ScreenDefinition[];
+  readonly bellScreenQns?: ReadonlySet<string>;
 }): ReactNode {
   const t = useTranslation();
   const [open, setOpen] = useState(false);
@@ -447,9 +460,9 @@ function HeaderOverflow({
         data-testid="shell-header-overflow"
         className="absolute right-2 top-full z-30 mt-1 w-max min-w-[8rem] max-w-[calc(100vw-1rem)] rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
       >
-        {bellScreens !== undefined && (
+        {bellScreenQns !== undefined && (
           <OverflowBellEntry
-            screens={bellScreens}
+            screenQns={bellScreenQns}
             anchorRef={triggerRef}
             onSelect={() => setOpen(false)}
             separated={foldsIntoOverflow(items, headerActions)}

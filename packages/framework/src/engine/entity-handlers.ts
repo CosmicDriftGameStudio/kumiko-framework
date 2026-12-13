@@ -122,6 +122,7 @@ type ListPayload = {
     readonly value: unknown;
   };
   filters?: readonly NamedListFilterCondition[];
+  changedSince?: string;
   fields?: readonly string[];
   namedFilter?: string;
   aggregate?: ListAggregatePayload;
@@ -193,47 +194,60 @@ export function assertEscapeHatchAccessIsSystemAdminOnly(
 // Postgres syntax error on a non-integer literal.
 export const MAX_LIST_LIMIT = 200;
 
-export const entityListSchema = z.object({
-  cursor: z.string().optional(),
-  limit: z.number().int().nonnegative().max(MAX_LIST_LIMIT).optional(),
-  search: z.string().optional(),
-  sort: z.string().optional(),
-  sortDirection: z.enum(["asc", "desc"]).optional(),
-  offset: z.number().int().nonnegative().optional(),
-  totalCount: z.boolean().optional(),
-  fields: z.array(z.string().min(1)).min(1).max(100).optional(),
-  // Trash query: include soft-deleted rows. Honoured only for softDelete
-  // entities; the dispatcher mirrors it onto ctx.includeDeleted. Tenant +
-  // ownership filters still apply.
-  includeDeleted: z.boolean().optional(),
-  // Trash list: only soft-deleted rows (restore candidates). Rejected together with
-  // includeDeleted and on entities without softDelete.
-  onlyDeleted: z.boolean().optional(),
-  filter: z
-    .object({
-      field: z.string(),
-      op: z.enum(["eq", "ne", "lt", "gt", "lte", "gte", "in", "containsIgnoreCase"]),
-      // `unknown` at compile time; the server checks while building the WHERE
-      // clause that the value's type matches the field. z.unknown() accepts
-      // everything, so the type check occurs in executor.list.
-      value: z.unknown(),
-    })
-    .optional(),
-  // User-selected faceted filters are dynamic and additive to the static
-  // `filter`; executor.list combines all of them with AND.
-  filters: z
-    .array(
-      z.object({
+export const entityListSchema = z
+  .object({
+    cursor: z.string().optional(),
+    limit: z.number().int().nonnegative().max(MAX_LIST_LIMIT).optional(),
+    search: z.string().optional(),
+    sort: z.string().optional(),
+    sortDirection: z.enum(["asc", "desc"]).optional(),
+    offset: z.number().int().nonnegative().optional(),
+    totalCount: z.boolean().optional(),
+    fields: z.array(z.string().min(1)).min(1).max(100).optional(),
+    // Trash query: include soft-deleted rows. Honoured only for softDelete
+    // entities; the dispatcher mirrors it onto ctx.includeDeleted. Tenant +
+    // ownership filters still apply.
+    includeDeleted: z.boolean().optional(),
+    // Trash list: only soft-deleted rows (restore candidates). Rejected together with
+    // includeDeleted and on entities without softDelete.
+    onlyDeleted: z.boolean().optional(),
+    filter: z
+      .object({
         field: z.string(),
         op: z.enum(["eq", "ne", "lt", "gt", "lte", "gte", "in", "containsIgnoreCase"]),
+        // `unknown` at compile time; the server checks while building the WHERE
+        // clause that the value's type matches the field. z.unknown() accepts
+        // everything, so the type check occurs in executor.list.
         value: z.unknown(),
-      }),
-    )
-    .optional(),
-  // Entity-defined work-queue rule (EntityDefinition.namedFilters); its conditions are appended to `filters`.
-  namedFilter: z.string().min(1).max(100).optional(),
-  aggregate: listAggregatePayloadSchema.optional(),
-});
+      })
+      .optional(),
+    // Rows created or changed at or after this instant: COALESCE(modified_at, inserted_at), because
+    // modified_at stays null until the first update.
+    changedSince: z.iso
+      .datetime({ offset: true })
+      .describe(
+        "ISO timestamp with a UTC offset. Returns only rows created or changed at or after it, oldest change first; page with `cursor` until `nextCursor` is null.",
+      )
+      .optional(),
+    // User-selected faceted filters are dynamic and additive to the static
+    // `filter`; executor.list combines all of them with AND.
+    filters: z
+      .array(
+        z.object({
+          field: z.string(),
+          op: z.enum(["eq", "ne", "lt", "gt", "lte", "gte", "in", "containsIgnoreCase"]),
+          value: z.unknown(),
+        }),
+      )
+      .optional(),
+    // Entity-defined work-queue rule (EntityDefinition.namedFilters); its conditions are appended to `filters`.
+    namedFilter: z.string().min(1).max(100).optional(),
+    aggregate: listAggregatePayloadSchema.optional(),
+  })
+  .refine((payload) => payload.changedSince === undefined || payload.sort === undefined, {
+    message: "changedSince orders by the change time and cannot be combined with sort",
+    path: ["sort"],
+  });
 
 function parseHandlerName<TVerb extends string>(
   name: string,

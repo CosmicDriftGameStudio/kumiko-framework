@@ -28,7 +28,7 @@ Category: ai
 
 ## audit
 
-Exposes the framework's event store as a paginated, filterable audit log via the `audit:query:list` handler (accessible to `Admin` and `SystemAdmin` roles). Write history comes from the event store: every entity write already records who, when, what entity, and the event payload with PII stripped. A SystemAdmin can pass `scope: "system"` to read the app-instance system events such as `app.started`, and reads the events of every tenant (system tenant excluded) through `audit:query:list-all-tenants` and the `audit-log-all-tenants` screen. Filter by `aggregateType`, `aggregateId`, `eventType`, `userId`, or time range. Also records `audit:event:escape-hatch-used` whenever a handler uses one of the framework's escape hatches (unsafeRaw, acknowledgeCrossTenant, db.global() writes, or a granted identity switch). Read accesses that need proof (e.g. a portal link opened) are recorded with `recordAccess(ctx, { subjectType, subjectId, action, details })` from `@cosmicdrift/kumiko-bundled-features/audit` into the `store_access_log` table outside the caller's transaction, readable by admins through `audit:query:access-log` and pruned per tenant after the compliance profile's audit-log retention (minimal profile without compliance-profiles) by the maintenance job `audit:job:access-log-retention`.
+Exposes the framework's event store as a paginated, filterable audit log via the `audit:query:list` handler (accessible to `Admin` and `SystemAdmin` roles). Write history comes from the event store: every entity write already records who, when, what entity, and the event payload with PII stripped. A SystemAdmin can pass `scope: "system"` to read the app-instance system events such as `app.started`, and reads the events of every tenant (system tenant excluded) through `audit:query:list-all-tenants` and the `audit-log-all-tenants` screen. Filter by `aggregateType`, `aggregateId`, `eventType`, `userId`, or time range. Also records `audit:event:escape-hatch-used` whenever a handler uses one of the framework's escape hatches (unsafeRaw, acknowledgeCrossTenant, db.global() writes, or a granted identity switch). Read accesses that need proof (e.g. a portal link opened) are recorded with `recordAccess(ctx, { subjectType, subjectId, action, details })` from `@cosmicdrift/kumiko-bundled-features/audit` into the `store_access_log` table outside the caller's transaction, readable by admins through `audit:query:access-log` and pruned per tenant after the compliance profile's audit-log retention (minimal profile without compliance-profiles) by the maintenance job `audit:job:access-log-retention`. Calls and refusals of personal access tokens are recorded with `recordTokenAccess` and `recordTokenRejection` (subject type `api-token`; argument names only, never values), `checkTokenRowBudget` enforces the daily row limit `mcpRowBudgetPerDay`, admins read them through `audit:query:token-access`, and the job `audit:job:token-alerts` notifies tenant admins of a token refused more than 20 times an hour. Pass { toggleable: { default: false } } to tier-gate the whole feature; MCP then refuses a tenant without audit.
 
 Category: compliance
 
@@ -39,6 +39,7 @@ Config keys:
 | Key | Type | Scope | Default |
 | --- | --- | --- | --- |
 | `escape-hatch-retention-days` | number | system | `90` |
+| `mcp-row-budget-per-day` | number | system | `10000` |
 
 ## auth-email-password
 
@@ -626,11 +627,18 @@ German labels for the token scopes this sample app declares.
 
 ## personal-access-tokens
 
-Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Pass { toggleable: { default: false } } to tier-gate the whole feature.
+Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Tokens have a kind: `api` (prefix `kpat_`) or `mcp` (prefix `kmcp_`, own hash input, lifetime capped by `mcpTokenMaxDays`). Tenant admins list the tokens of their tenant and revoke one or all of them (`admin-list`, `admin-revoke`, `admin-revoke-all`); a destruction request revokes them and tenant destroy deletes them. Pass { toggleable: { default: false } } to tier-gate the whole feature.
 
 Category: identity
 
-Requires: `user`, `tenant`, `auth-foundation`
+Requires: `user`, `tenant`, `auth-foundation`, `config`
+
+Config keys:
+
+| Key | Type | Scope | Default |
+| --- | --- | --- | --- |
+| `mcp-token-max-days` | number | system | `90` |
+| `mcp-tokens-per-user` | number | system | `5` |
 
 ## presence
 

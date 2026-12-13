@@ -7,10 +7,14 @@ import {
 import { PAT_TOKEN_PREFIX } from "@cosmicdrift/kumiko-framework/api";
 import { deriveEntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
 import {
+  createSystemConfig,
   defineFeature,
   type FeatureDefinition,
   type ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { adminListPatQuery } from "./handlers/admin-list.query.ts";
+import { adminRevokePatWrite } from "./handlers/admin-revoke.write.ts";
+import { adminRevokeAllPatWrite } from "./handlers/admin-revoke-all.write.ts";
 import { availabilityQuery } from "./handlers/availability.query.ts";
 import { buildAvailableScopesQuery } from "./handlers/available-scopes.query.ts";
 import { type CreatePatOptions, createPatCreateHandler } from "./handlers/create.write.ts";
@@ -23,8 +27,17 @@ import { createPatResolver } from "./resolver.ts";
 import { revokeAllPatTokensForUser } from "./revoke-for-user.ts";
 import { apiTokenEntity } from "./schema/api-token.ts";
 import { validateScopeEventContracts } from "./scope-events-check.ts";
-import { createPatMintScreen, patListScreen } from "./screens.ts";
-import { PAT_DEFAULT_RATE_LIMIT, PAT_FEATURE, type PatRateLimit } from "./web/constants.ts";
+import { createPatMintScreen, patAdminListScreen, patListScreen } from "./screens.ts";
+import {
+  DEFAULT_MCP_TOKEN_MAX_DAYS,
+  DEFAULT_MCP_TOKENS_PER_USER,
+  MCP_TOKEN_MAX_DAYS_CEILING,
+  MCP_TOKEN_PREFIX,
+  MCP_TOKENS_PER_USER_CEILING,
+  PAT_DEFAULT_RATE_LIMIT,
+  PAT_FEATURE,
+  type PatRateLimit,
+} from "./web/constants.ts";
 import type { PatScopeConfig } from "./web/scopes.ts";
 
 export type PersonalAccessTokensOptions = {
@@ -69,7 +82,7 @@ export function createPersonalAccessTokensFeature(
   const { scopes } = options;
   return defineFeature(PAT_FEATURE, (r) => {
     r.describe(
-      "Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Pass { toggleable: { default: false } } to tier-gate the whole feature.",
+      "Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Tokens have a kind: `api` (prefix `kpat_`) or `mcp` (prefix `kmcp_`, own hash input, lifetime capped by `mcpTokenMaxDays`). Tenant admins list the tokens of their tenant and revoke one or all of them (`admin-list`, `admin-revoke`, `admin-revoke-all`); a destruction request revokes them and tenant destroy deletes them. Pass { toggleable: { default: false } } to tier-gate the whole feature.",
     );
     r.uiHints({ displayLabel: "Personal Access Tokens", category: "identity", recommended: false });
     // Opt-in tier-gating (mirrors ledger/tags): when set, the feature declares
@@ -80,23 +93,48 @@ export function createPersonalAccessTokensFeature(
     // roles — make both boot-time deps so a mis-wiring fails validateBoot.
     // auth-foundation owns EXT_TOKEN_VERIFIER, which the useExtension below
     // registers against.
-    r.requires({ features: ["user", "tenant", "auth-foundation"] });
+    r.requires({ features: ["user", "tenant", "auth-foundation", "config"] });
+    r.config({
+      keys: {
+        mcpTokenMaxDays: createSystemConfig("number", {
+          default: DEFAULT_MCP_TOKEN_MAX_DAYS,
+          bounds: { min: 1, max: MCP_TOKEN_MAX_DAYS_CEILING },
+        }),
+        mcpTokensPerUser: createSystemConfig("number", {
+          default: DEFAULT_MCP_TOKENS_PER_USER,
+          bounds: { min: 1, max: MCP_TOKENS_PER_USER_CEILING },
+        }),
+      },
+    });
     // Self-registers as a bearer-auth provider instead of the app wiring a
     // dedicated patResolver callback — the middleware finds it generically
     // via resolveTokenVerifier(), shape-matched by the PAT token prefix.
+    const tokenVerifierPlugin = (prefix: string): AuthProviderPlugin => ({
+      shape: { kind: "prefix", prefix },
+      build: (deps) =>
+        createPatResolver({
+          db: deps.db,
+          scopes,
+          effectiveFeatures: deps.effectiveFeatures,
+          ...(deps.onTokenRefused && { onTokenRefused: deps.onTokenRefused }),
+        }),
+    });
     r.applyExtension({
       name: EXT_TOKEN_VERIFIER,
       entity: "pat",
-      ...({
-        shape: { kind: "prefix", prefix: PAT_TOKEN_PREFIX },
-        build: (deps) => createPatResolver({ db: deps.db, scopes }),
-      } satisfies AuthProviderPlugin),
+      ...tokenVerifierPlugin(PAT_TOKEN_PREFIX),
+    });
+    r.applyExtension({
+      name: EXT_TOKEN_VERIFIER,
+      entity: "pat-mcp",
+      ...tokenVerifierPlugin(MCP_TOKEN_PREFIX),
     });
     r.applyExtension({
       name: EXT_CREDENTIAL_REVOKER,
       entity: "personal-access-tokens",
       ...({
-        revokeAllForUser: (runner, userId) => revokeAllPatTokensForUser(runner, userId),
+        revokeAllForUser: (runner, userId, { registry }) =>
+          revokeAllPatTokensForUser(registry, runner, userId),
       } satisfies CredentialRevoker),
     });
     // Direct-write store like store_user_sessions: create/revoke write it, the
@@ -122,9 +160,12 @@ export function createPersonalAccessTokensFeature(
       create: r.writeHandler(createPatCreateHandler({ mfaVerifier: options.mfaVerifier })),
       revoke: r.writeHandler(revokePatWrite),
       revokeForUser: r.writeHandler(revokePatForUserWrite),
+      adminRevokeAll: r.writeHandler(adminRevokeAllPatWrite),
+      adminRevoke: r.writeHandler(adminRevokePatWrite),
     };
     const queries = {
       mine: r.queryHandler(listPatQuery),
+      adminList: r.queryHandler(adminListPatQuery),
       availability: r.queryHandler(availabilityQuery),
       availableScopes: r.queryHandler(buildAvailableScopesQuery(scopes)),
     };
@@ -143,6 +184,18 @@ export function createPersonalAccessTokensFeature(
       ...lockedFallback,
     });
     r.screen({ ...createPatMintScreen(scopes), ...lockedFallback });
+    r.screen({
+      ...patAdminListScreen,
+      ...lockedFallback,
+    });
+    r.nav({
+      id: "pat-admin",
+      label: "personal-access-tokens:nav.admin",
+      icon: "key",
+      screen: "personal-access-tokens:screen:api-tokens-admin",
+      order: 40,
+      adminArea: "tenant",
+    });
     r.translations({ keys: { ...PAT_FEATURE_I18N, ...patScopeOptionTranslations(scopes) } });
 
     // rateLimit flows into feature.exports so run-prod-app builds the

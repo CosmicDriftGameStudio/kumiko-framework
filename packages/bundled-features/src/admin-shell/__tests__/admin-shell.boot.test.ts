@@ -80,6 +80,7 @@ describe("admin-shell boot + workspace composition", () => {
       "admin-shell:nav:tenant-overview",
       "tenant:nav:members",
       "audit:nav:audit-log",
+      "audit:nav:token-access",
     ]);
   });
 
@@ -204,6 +205,7 @@ describe("admin-shell boot + workspace composition", () => {
       "tenant:nav:members",
       "admin-shell:nav:my-caps",
       "audit:nav:audit-log",
+      "audit:nav:token-access",
     ]);
     expect(
       registry.getWorkspaceNavs(
@@ -350,6 +352,7 @@ describe("admin-shell includeTenantOverview", () => {
     expect(registry.getWorkspaceNavs(tenantWorkspace)).toEqual([
       "tenant:nav:members",
       "audit:nav:audit-log",
+      "audit:nav:token-access",
     ]);
     expect(registry.getScreen("admin-shell:screen:platform-overview")?.id).toBeDefined();
   });

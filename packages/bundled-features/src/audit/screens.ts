@@ -1,12 +1,19 @@
 // Columns, labels and layout shared by the tenant audit log and its all-tenants variant, so the
 // two screen pairs cannot drift apart. The all-tenants variant only adds the tenant.
 
-import { i18nKey } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  access,
+  i18nKey,
+  type ProjectionListScreenDefinition,
+} from "@cosmicdrift/kumiko-framework/engine";
 import type { EditLayout, ListColumnSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import {
   AUDIT_EVENT_CELL_COMPONENT,
   AUDIT_OBJECT_CELL_COMPONENT,
+  AuditQueries,
   INCLUDE_TECHNICAL_FILTER,
+  TOKEN_ACCESS_SCREEN_ID,
+  TOKEN_REJECTION_REASONS,
 } from "./web/constants.ts";
 
 const TENANT_REFERENCE = { refEntity: "tenant:tenant", refLabelField: "name" } as const;
@@ -54,6 +61,13 @@ export const AUDIT_LOG_ALL_TENANTS_COLUMNS = [
 export const AUDIT_LOG_DATE_RANGE_FACET = {
   type: "dateRange",
   field: "createdAt",
+  label: i18nKey("audit.log.col.when"),
+  params: { from: "from", to: "to" },
+} as const;
+
+const AUDIT_LOG_DATE_RANGE_FACET_OCCURRED = {
+  type: "dateRange",
+  field: "occurredAt",
   label: i18nKey("audit.log.col.when"),
   params: { from: "from", to: "to" },
 } as const;
@@ -135,3 +149,117 @@ export function auditLogDetailLayout(options: { readonly withTenant: boolean }):
     ],
   };
 }
+
+// The token list belongs to personal-access-tokens, which audit must not import; without it the action
+// is left out of the client schema.
+const TOKEN_MANAGE_ROW_ACTION: NonNullable<ProjectionListScreenDefinition["rowActions"]>[number] = {
+  kind: "navigate",
+  id: "manage",
+  label: i18nKey("audit.token.manage"),
+  // An icon button (the label is its tooltip and aria-label): a text link in every row takes the width of "Count".
+  display: "icon",
+  icon: "key",
+  screen: "personal-access-tokens:screen:api-tokens-admin",
+  optional: true,
+  filter: { field: "id", valueField: "tokenId", labelField: "token" },
+};
+
+// Which token read what: one row per call or refused call, newest first.
+export const tokenAccessScreen: ProjectionListScreenDefinition = {
+  id: TOKEN_ACCESS_SCREEN_ID,
+  type: "projectionList",
+  query: AuditQueries.tokenAccess,
+  rowActions: [TOKEN_MANAGE_ROW_ACTION],
+  description: i18nKey("audit.token.description"),
+  columns: [
+    {
+      field: "occurredAt",
+      label: i18nKey("audit.log.col.when"),
+      sortable: false,
+      // Seconds: the proof that nothing got through after a revoke is told apart by them.
+      renderer: { format: "timestamp", dateStyle: "short", timeStyle: "medium" },
+    },
+    { field: "token", label: i18nKey("audit.token.col.token"), sortable: false },
+    {
+      field: "userId",
+      label: i18nKey("audit.token.col.owner"),
+      sortable: false,
+      hideOnNarrow: true,
+      ...ACTOR_REFERENCE,
+    },
+    {
+      field: "tool",
+      label: i18nKey("audit.token.col.tool"),
+      sortable: false,
+      emptyPlaceholder: "—",
+      cardLabel: true,
+      narrowInline: true,
+    },
+    {
+      field: "rowCount",
+      label: i18nKey("audit.token.col.rows"),
+      sortable: false,
+      cardLabel: true,
+      narrowInline: true,
+      emptyPlaceholder: i18nKey("audit.token.rows.none"),
+    },
+    {
+      field: "outcome",
+      label: i18nKey("audit.token.col.outcome"),
+      sortable: false,
+      cardBadge: true,
+      renderer: { format: "enumOption", keyPrefix: "audit.token.outcome." },
+    },
+    {
+      field: "reason",
+      label: i18nKey("audit.token.col.reason"),
+      sortable: false,
+      // Wraps instead of ending in "…", so every column fits without scrolling.
+      multiline: true,
+      cardLabel: true,
+      narrowInline: true,
+      renderer: { format: "enumOption", keyPrefix: "audit.token.reason." },
+    },
+    {
+      field: "refusals",
+      label: i18nKey("audit.token.col.refusals"),
+      sortable: false,
+      cardLabel: true,
+      narrowInline: true,
+    },
+  ],
+  facets: [
+    AUDIT_LOG_DATE_RANGE_FACET_OCCURRED,
+    // Set by the "Log" row action of the token list and by the alert; shown as a removable chip.
+    { type: "param", field: "tokenId", label: i18nKey("audit.token.col.token") },
+    {
+      type: "select",
+      field: "outcome",
+      label: i18nKey("audit.token.col.outcome"),
+      options: [
+        { value: "ok", label: i18nKey("audit.token.outcome.ok") },
+        { value: "error", label: i18nKey("audit.token.outcome.error") },
+        { value: "rejected", label: i18nKey("audit.token.outcome.rejected") },
+      ],
+    },
+    {
+      type: "select",
+      field: "reason",
+      label: i18nKey("audit.token.col.reason"),
+      options: TOKEN_REJECTION_REASONS.map((reason) => ({
+        value: reason,
+        label: i18nKey(`audit.token.reason.${reason}`),
+      })),
+    },
+  ],
+  pagination: "infinite",
+  // Finds a token by the name or prefix shown in the "Token" column.
+  searchable: true,
+  searchPlaceholder: i18nKey("audit.token.search"),
+  defaultSort: { field: "occurredAt", dir: "desc" },
+  emptyState: {
+    title: i18nKey("audit.token.empty.title"),
+    description: i18nKey("audit.token.empty.hint"),
+  },
+  access: { roles: access.admin },
+};

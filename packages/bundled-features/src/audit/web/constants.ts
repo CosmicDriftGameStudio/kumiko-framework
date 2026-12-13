@@ -31,6 +31,7 @@ export const AuditQueries = {
   listAllTenants: "audit:query:list-all-tenants",
   detailsAllTenants: "audit:query:details-all-tenants",
   accessLog: "audit:query:access-log",
+  tokenAccess: "audit:query:token-access",
 } as const;
 
 /** Read scope of the audit queries: the caller's own tenant (default) or the system tenant (SystemAdmin only). */
@@ -61,3 +62,30 @@ export const AUDIT_LOG_ALL_TENANTS_NAV_ID = "audit-log-all-tenants" as const;
 export const ESCAPE_HATCH_RETENTION_DAYS_KEY = "audit:config:escape-hatch-retention-days" as const;
 
 export const DEFAULT_ESCAPE_HATCH_RETENTION_DAYS = 90;
+
+/** subjectType of access-log rows written for personal access token calls and rejections. */
+export const TOKEN_SUBJECT_TYPE = "api-token" as const;
+/** action of an access-log row that records a refused token call; the reason sits in details. */
+export const TOKEN_REJECTED_ACTION = "rejected" as const;
+/** subjectType of the marker row that queues an admin alert for a token; kept apart so the token log and the row budget never see it. */
+export const TOKEN_ALERT_SUBJECT_TYPE = "api-token-alert" as const;
+export const TOKEN_ALERT_ACTION = "queued" as const;
+
+export const MCP_ROW_BUDGET_PER_DAY_KEY = "audit:config:mcp-row-budget-per-day" as const;
+export const DEFAULT_MCP_ROW_BUDGET_PER_DAY = 10_000;
+
+/** Rejections per token and hour above which the tenant admins are notified. */
+export const TOKEN_REJECTION_ALERT_THRESHOLD = 20;
+
+export const TOKEN_ACCESS_SCREEN_ID = "token-access" as const;
+
+export const TOKEN_REJECTION_REASONS = [
+  "scope",
+  "rate_limit",
+  "feature_disabled",
+  "budget",
+  "origin",
+  "revoked",
+  "expired",
+] as const;
+export type TokenRejectionReason = (typeof TOKEN_REJECTION_REASONS)[number];
