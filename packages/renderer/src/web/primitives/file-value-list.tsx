@@ -9,6 +9,25 @@ import { FileThumbnail, fileOriginalUrl, useFileMeta } from "./file-thumbnail.ts
 
 const PDF_MIME_TYPE = "application/pdf";
 
+function FilePicture({
+  fileId,
+  variant,
+  testId,
+}: {
+  readonly fileId: string;
+  readonly variant: string | undefined;
+  readonly testId: string | undefined;
+}): ReactNode {
+  return (
+    <FileThumbnail
+      fileId={fileId}
+      className="h-80 w-full max-w-xl"
+      {...(variant !== undefined && { variant })}
+      {...(testId !== undefined && { testId: `${testId}-image` })}
+    />
+  );
+}
+
 function FileValueRow({
   fileId,
   previewOpenInitially,
@@ -32,12 +51,7 @@ function FileValueRow({
   return (
     <li className="flex flex-col gap-2" data-testid={testId}>
       {picture !== undefined && (
-        <FileThumbnail
-          fileId={fileId}
-          className="h-48 w-72 max-w-full"
-          {...(picture.variant !== undefined && { variant: picture.variant })}
-          {...(testId !== undefined && { testId: `${testId}-image` })}
-        />
+        <FilePicture fileId={fileId} variant={picture.variant} testId={testId} />
       )}
       <div className="flex flex-wrap items-center gap-3">
         {boxed && <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />}

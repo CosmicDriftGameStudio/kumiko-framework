@@ -8,11 +8,14 @@ import { detailStyles } from "./row-detail.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 const PREVIEW_HEIGHT = 200;
+// Full row width on a phone; across an iPad row the cropped picture would be a thin strip.
+const PREVIEW_MAX_WIDTH = 360;
 
 const previewStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     preview: {
       height: PREVIEW_HEIGHT,
+      maxWidth: PREVIEW_MAX_WIDTH,
       borderRadius: radiusScale(colors.radius).lg,
       backgroundColor: colors.secondary,
       overflow: "hidden",

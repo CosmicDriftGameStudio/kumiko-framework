@@ -29,7 +29,7 @@ export function FieldRendererOutput({
   readonly row?: Readonly<Record<string, unknown>>;
   readonly appLocale: string;
 }): ReactNode {
-  const { Text, JsonView, FileValueList } = usePrimitives();
+  const { Text, JsonView } = usePrimitives();
   const t = useTranslation();
   const valueTestId = `field-value-${field.field}`;
   const componentName =
@@ -43,19 +43,7 @@ export function FieldRendererOutput({
       return <JsonView value={field.value} indent={renderer.indent} testId={valueTestId} />;
     }
     if (renderer.format === "file" || renderer.format === "image") {
-      const fileIds = fileIdsOf(field.value);
-      if (fileIds.length === 0) return <Text testId={valueTestId}>{EMPTY_VALUE_PLACEHOLDER}</Text>;
-      return (
-        <FileValueList
-          fileIds={fileIds}
-          previewOpenByDefault={
-            renderer.format === "file" && renderer.previewOpenByDefault === true
-          }
-          {...(renderer.format === "image" && { asImages: true, imageVariant: renderer.variant })}
-          {...downloadButtonProps(field)}
-          testId={valueTestId}
-        />
-      );
+      return <FileFieldValue field={field} renderer={renderer} testId={valueTestId} />;
     }
     // applyFormatSpec collapses an empty value to "" for list cells; a read-only field shows the
     // placeholder instead so its label never stands alone. priority keeps its own emptyLabel.
@@ -93,6 +81,29 @@ export function FieldRendererOutput({
     rendererWarn(`[kumiko] fieldRenderer "${componentName}" not registered`);
   }
   return <Text testId={valueTestId}>{stringValue(field.value)}</Text>;
+}
+
+function FileFieldValue({
+  field,
+  renderer,
+  testId,
+}: {
+  readonly field: EditFieldViewModel;
+  readonly renderer: Extract<FieldRenderer, { readonly format: "file" | "image" }>;
+  readonly testId: string;
+}): ReactNode {
+  const { Text, FileValueList } = usePrimitives();
+  const fileIds = fileIdsOf(field.value);
+  if (fileIds.length === 0) return <Text testId={testId}>{EMPTY_VALUE_PLACEHOLDER}</Text>;
+  return (
+    <FileValueList
+      fileIds={fileIds}
+      previewOpenByDefault={renderer.format === "file" && renderer.previewOpenByDefault === true}
+      {...(renderer.format === "image" && { asImages: true, imageVariant: renderer.variant })}
+      {...downloadButtonProps(field)}
+      testId={testId}
+    />
+  );
 }
 
 // With field actions beside it, the download link becomes an outlined button to match them.

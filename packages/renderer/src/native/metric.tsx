@@ -39,7 +39,28 @@ const metricStyles = createThemedStyles((colors) => {
   });
 });
 
-export function NativeMetric({
+function MetricRow({ label, value, testId, emphasize }: MetricProps): ReactNode {
+  const styles = useThemedStyles(metricStyles);
+  const emphasized = emphasize === true ? styles.rowEmphasized : undefined;
+  return (
+    <View testID={testId} accessible accessibilityLabel={`${label}: ${value}`} style={styles.row}>
+      <Text style={[styles.rowLabel, emphasized]}>{label}</Text>
+      <Text
+        style={[styles.rowValue, emphasized]}
+        testID={testId === undefined ? undefined : `${testId}-value`}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+export function NativeMetric(props: MetricProps): ReactNode {
+  const asRow = useContext(MetricRowContext) && props.onPress === undefined;
+  return asRow ? <MetricRow {...props} /> : <MetricFigure {...props} />;
+}
+
+function MetricFigure({
   label,
   value,
   testId,
@@ -53,7 +74,6 @@ export function NativeMetric({
 }: MetricProps): ReactNode {
   const styles = useThemedStyles(metricStyles);
   const theme = useNativeTheme();
-  const asRow = useContext(MetricRowContext) && onPress === undefined;
   // A native app is always the phone layout, so the narrow wording always applies.
   const subLine = narrowSub ?? sub;
   const derived = (suffix: string): string | undefined =>
@@ -61,19 +81,6 @@ export function NativeMetric({
   // Without a tone (or the neutral "default") the value keeps the plain text color.
   const valueColor =
     tone === undefined || tone === "default" ? undefined : { color: toneColors(theme, tone).text };
-  if (asRow) {
-    return (
-      <View testID={testId} accessible accessibilityLabel={`${label}: ${value}`} style={styles.row}>
-        <Text style={[styles.rowLabel, emphasize ? styles.rowEmphasized : undefined]}>{label}</Text>
-        <Text
-          style={[styles.rowValue, emphasize ? styles.rowEmphasized : undefined]}
-          testID={derived("value")}
-        >
-          {value}
-        </Text>
-      </View>
-    );
-  }
   const body = (
     <>
       {icon === undefined ? null : <ReportGap name="Metric icon" />}
