@@ -12,18 +12,20 @@ import { RuledRows } from "./layout-helpers.tsx";
 import {
   canResetFilters,
   dateRangesOf,
+  filterChoicesOf,
+  filterHeadingOf,
   numberOfBound,
   numberRangesOf,
   optionFacetsOf,
   optionsWithSelected,
   searchesOnServer,
-  toggledValues,
 } from "./list-controls-model.ts";
-import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fieldCardShape, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
+const ROW_TEXT_INSET = 16;
 const FIELD_STACK_GAP = Platform.OS === "android" ? 16 : 12;
 
 const filterSheetStyles = createThemedStyles((colors) => {
@@ -42,13 +44,15 @@ const filterSheetStyles = createThemedStyles((colors) => {
       borderRadius: radiusScale(colors.radius).xl,
       overflow: "hidden",
       ...cardEdgeStyle(colors),
+      // The typed ranges of the same sheet stand in the form's field card; the choices take its shape.
+      ...(Platform.OS === "ios" && fieldCardShape(colors)),
     },
     option: {
       minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: 16,
+      paddingHorizontal: ROW_TEXT_INSET,
       backgroundColor: colors.card,
     },
     optionTexts: { flex: 1, paddingVertical: 8 },
@@ -86,7 +90,7 @@ export function RowCard({ children }: { readonly children: ReactNode }): ReactNo
   const styles = useThemedStyles(filterSheetStyles);
   return (
     <View style={styles.card}>
-      <RuledRows>{children}</RuledRows>
+      <RuledRows inset={Platform.OS === "ios" ? ROW_TEXT_INSET : 0}>{children}</RuledRows>
     </View>
   );
 }
@@ -137,19 +141,17 @@ function OptionFacetGroup({
   readonly facet: DataTableFacet;
   readonly props: DataTableProps;
 }): ReactNode {
-  const selected = props.filterValues?.[facet.field] ?? [];
+  const choices = filterChoicesOf(facet, props.filterValues?.[facet.field] ?? []);
   return (
-    <SheetGroup title={facet.label}>
+    <SheetGroup title={filterHeadingOf(facet)}>
       <RowCard>
-        {facet.options.map((option) => (
+        {choices.map((choice) => (
           <OptionRow
-            key={option.value}
-            label={option.label}
-            checked={selected.includes(option.value)}
-            testId={`list-filter-option-${facet.field}-${option.value}`}
-            onPress={() =>
-              props.onFilterChange?.(facet.field, toggledValues(selected, option.value))
-            }
+            key={choice.id}
+            label={choice.label}
+            checked={choice.checked}
+            testId={`list-filter-option-${facet.field}-${choice.id}`}
+            onPress={() => props.onFilterChange?.(facet.field, choice.nextValues)}
           />
         ))}
       </RowCard>

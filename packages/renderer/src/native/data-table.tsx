@@ -31,7 +31,7 @@ import type { HeaderButtonSpec, HeaderSelectionSpec } from "./header-bridge.ts";
 import { isRenderedNode } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
-import { isChipFacet } from "./list-controls-model.ts";
+import { pageFacetsOf } from "./list-controls-model.ts";
 import { FilterSheet } from "./list-filter-sheet.tsx";
 import { ListFrame } from "./list-frame.tsx";
 import {
@@ -198,9 +198,7 @@ function hasListToolbarControls(
   menuActions: ReturnType<typeof splitMenuActions>["menuActions"],
   ownsHeader: boolean,
 ): boolean {
-  return ownsHeader
-    ? (props.filterFacets ?? []).some(isChipFacet)
-    : hasListControls(props, menuActions);
+  return ownsHeader ? pageFacetsOf(props).length > 0 : hasListControls(props, menuActions);
 }
 
 function hasOwnToolbarChrome(args: {
@@ -623,7 +621,7 @@ function RowListBody({
 }
 
 function toolbarStartOf(props: DataTableProps, startInList: ReactNode): ReactNode {
-  const hasChipFacets = (props.filterFacets ?? []).some(isChipFacet);
+  const hasChipFacets = pageFacetsOf(props).length > 0;
   if (!hasChipFacets && startInList === undefined) return undefined;
   return (
     <>
@@ -642,8 +640,7 @@ function toolbarPlanOf(args: {
   readonly hasToolbarBesidesChips: boolean;
 }): { readonly chipsOnPage: boolean; readonly wantsCard: boolean; readonly start: ReactNode } {
   const { props, sliced, startInList } = args;
-  const chipsOnPage =
-    Platform.OS === "android" && sliced && (props.filterFacets ?? []).some(isChipFacet);
+  const chipsOnPage = Platform.OS === "android" && sliced && pageFacetsOf(props).length > 0;
   return {
     chipsOnPage,
     wantsCard: chipsOnPage ? args.hasToolbarBesidesChips : args.hasToolbar,

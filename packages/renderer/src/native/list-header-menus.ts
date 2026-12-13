@@ -6,11 +6,12 @@ import type { Translate } from "./data-table-text.ts";
 import type { HeaderButtonSpec, HeaderMenuEntrySpec } from "./header-bridge.ts";
 import {
   activeFilterCount,
+  filterChoicesOf,
+  filterHeadingOf,
   opensFilterSheet,
   optionFacetsOf,
   sortMenuEntriesOf,
   sortOfEntry,
-  toggledValues,
 } from "./list-controls-model.ts";
 import { runToolbarAction } from "./list-header.tsx";
 
@@ -47,13 +48,13 @@ function filterButtonOf(input: ListHeaderMenuInput): HeaderButtonSpec | undefine
   }
   if (facets.length === 0 || onFilterChange === undefined) return undefined;
   const entries: HeaderMenuEntrySpec[] = facets.flatMap((facet) => {
-    const selected = filterValues?.[facet.field] ?? [];
-    return facet.options.map((option) => ({
-      key: `filter:${facet.field}:${option.value}`,
-      label: option.label,
-      section: facet.label,
-      checked: selected.includes(option.value),
-      onPress: () => onFilterChange(facet.field, toggledValues(selected, option.value)),
+    const section = filterHeadingOf(facet);
+    return filterChoicesOf(facet, filterValues?.[facet.field] ?? []).map((choice) => ({
+      key: `filter:${facet.field}:${choice.id}`,
+      label: choice.label,
+      ...(section !== undefined && { section }),
+      checked: choice.checked,
+      onPress: () => onFilterChange(facet.field, choice.nextValues),
     }));
   });
   if (

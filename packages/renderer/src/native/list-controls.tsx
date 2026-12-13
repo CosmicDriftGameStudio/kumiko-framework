@@ -11,9 +11,9 @@ import {
   chipLabelOf,
   chipLookOf,
   hasRangeFilters,
-  isChipFacet,
   menuGroupsOf,
   optionFacetsOf,
+  pageFacetsOf,
   selectedChipOf,
   sortMenuEntriesOf,
   sortOfEntry,
@@ -36,6 +36,7 @@ const PAGE_INSET = 16;
 const controlStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
+    facetStack: { gap: Platform.OS === "ios" ? 8 : 0 },
     chipScroll: { marginHorizontal: -TOOLBAR_INSET },
     chipRow: {
       flexDirection: "row",
@@ -219,10 +220,11 @@ export function ListChipFacets({
   /** Android draws the chips on the page background, outside the list card. */
   readonly onPage?: boolean;
 }): ReactNode {
-  const chipFacets = (props.filterFacets ?? []).filter(isChipFacet);
+  const styles = useThemedStyles(controlStyles);
+  const chipFacets = pageFacetsOf(props);
   if (chipFacets.length === 0) return null;
   return (
-    <View testID="list-filter-chips">
+    <View testID="list-filter-chips" style={styles.facetStack}>
       {chipFacets.map((facet) => (
         <ChipFacetRow key={facet.field} facet={facet} props={props} onPage={onPage} />
       ))}

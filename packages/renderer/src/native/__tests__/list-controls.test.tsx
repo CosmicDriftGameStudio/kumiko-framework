@@ -226,6 +226,69 @@ describe("a list that owns the navigation header", () => {
   });
 });
 
+describe("longer chip facets on iOS", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  const PHASE_FACET: DataTableFacet = {
+    field: "phase",
+    label: "Phase",
+    options: [],
+    chips: ["new", "active", "paused", "done"].map((id) => ({ id, label: id, values: [id] })),
+  };
+  const TRASH_FACET: DataTableFacet = {
+    field: "trash",
+    label: "Trash",
+    options: [],
+    chips: [{ id: "trash", label: "Trash", values: ["trash"] }],
+  };
+
+  test("they go into the filter button's menu instead of standing above the rows", () => {
+    const onFilterChange = mock(() => {});
+    const { latest } = renderAsScreen({
+      filterFacets: [PHASE_FACET, TRASH_FACET],
+      filterValues: { phase: ["active"] },
+      onFilterChange,
+    });
+    expect(screen.queryByTestId("list-filter-chips")).toBeNull();
+    const menu = menuOf(latest(), "filter");
+    expect(menu.map((entry) => [entry.section, entry.label, entry.checked])).toEqual([
+      ["Phase", "new", false],
+      ["Phase", "active", true],
+      ["Phase", "paused", false],
+      ["Phase", "done", false],
+      [undefined, "Trash", false],
+    ]);
+    menu.find((entry) => entry.key === "filter:phase:done")?.onPress();
+    expect(onFilterChange).toHaveBeenLastCalledWith("phase", ["done"]);
+    menu.find((entry) => entry.key === "filter:phase:active")?.onPress();
+    expect(onFilterChange).toHaveBeenLastCalledWith("phase", []);
+  });
+
+  test("a range beside them puts them into the filter sheet", async () => {
+    const onFilterChange = mock(() => {});
+    const { latest } = renderAsScreen({
+      filterFacets: [PHASE_FACET],
+      filterValues: {},
+      onFilterChange,
+      rangeFacets: [PRICE_RANGE],
+      onRangeChange: () => {},
+    });
+    act(() =>
+      latest()
+        ?.buttons?.find((button) => button.key === "filter")
+        ?.onPress(),
+    );
+    await userEvent.setup().click(screen.getByTestId("list-filter-option-phase-paused"));
+    expect(onFilterChange).toHaveBeenCalledWith("phase", ["paused"]);
+  });
+});
+
 describe("select mode on iOS", () => {
   const originalOs = Platform.OS;
   beforeEach(() => {

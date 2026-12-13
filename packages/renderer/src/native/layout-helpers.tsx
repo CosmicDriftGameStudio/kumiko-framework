@@ -56,14 +56,20 @@ export function HairlineRule({ inset = 0 }: { readonly inset?: number } = {}): R
   return <View accessible={false} style={[styles.line, inset > 0 && { marginLeft: inset }]} />;
 }
 
-/** Children as full-width rows with a hairline between each. */
-export function RuledRows({ children }: { readonly children: ReactNode }): ReactNode {
+/** Children as full-width rows with a hairline between each; `inset` starts the lines at the text. */
+export function RuledRows({
+  children,
+  inset = 0,
+}: {
+  readonly children: ReactNode;
+  readonly inset?: number;
+}): ReactNode {
   const rows = flattenChildren(children);
   return (
     <>
       {rows.map((row, index) => (
         <Fragment key={isValidElement(row) && row.key !== null ? row.key : index}>
-          {index > 0 && <HairlineRule />}
+          {index > 0 && <HairlineRule inset={inset} />}
           {row}
         </Fragment>
       ))}

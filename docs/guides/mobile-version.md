@@ -58,7 +58,7 @@ The shell works from the schema, so a few declarations make the lists and the st
 | List column or detail field with a React cell | `renderer: { react: { … }, native: { format: "file" } }` or `"image"` | The web keeps its component; the app draws the file row or the picture, a tap opens it |
 | Any action | `typeToConfirm` | iPhone: system prompt with a text field, a wrong word asks again; Android: dialog whose button stays locked until the word matches |
 
-Lists also get sections per first letter when sorted ascending by the title column, named filters as a segmented control (iOS, up to three) or menu and chips (Android), and a filter and "..." menu in the navigation bar. None of this needs a declaration. As soon as a list has a date range, a number range or a facet with server search, the same filter button opens a sheet with all filters instead of the menu. Dimmed, struck-through and filled rows and cell editors follow the same declarations as on the web.
+Lists also get sections per first letter when sorted ascending by the title column, named filters as a segmented control above the rows (iOS, two or three choices; longer ones go into the filter button) or chips (Android), and a filter and "..." menu in the navigation bar. None of this needs a declaration. As soon as a list has a date range, a number range or a facet with server search, the same filter button opens a sheet with all filters instead of the menu. Dimmed, struck-through and filled rows and cell editors follow the same declarations as on the web.
 
 The sample `samples/recipes/list-table-options` shows `optionIcons`, `cardTitle`, `cardBadge` and `intent` in a tested feature; `samples/recipes/screens-nav` shows `home`.
 

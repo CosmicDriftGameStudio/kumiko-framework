@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import type { DataTableRangeFacet } from "../data-table-aggregate-types.ts";
 import type {
   DataTableDateRangeFacet,
@@ -125,8 +126,58 @@ export function sortOfEntry(
   return picked === undefined ? undefined : { field: picked.field, dir: picked.dir };
 }
 
+/** On the iPhone only a short switch stands above the rows; longer chip facets go behind the filter button, as in Photos. */
+function standsAboveRows(facet: DataTableFacet, values: FilterValues | undefined): boolean {
+  if (!isChipFacet(facet)) return false;
+  if (Platform.OS !== "ios") return true;
+  const visible = visibleChipsOf(facet, selectedChipOf(facet, values?.[facet.field] ?? []));
+  return chipLookOf({ facet, visible, android: false }) === "segment";
+}
+
+export function pageFacetsOf(props: DataTableProps): readonly ChipFacet[] {
+  return (props.filterFacets ?? [])
+    .filter(isChipFacet)
+    .filter((facet) => standsAboveRows(facet, props.filterValues));
+}
+
+/** The facets behind the filter button. */
 export function optionFacetsOf(props: DataTableProps): readonly DataTableFacet[] {
-  return (props.filterFacets ?? []).filter((facet) => !isChipFacet(facet));
+  return (props.filterFacets ?? []).filter((facet) => !standsAboveRows(facet, props.filterValues));
+}
+
+export type FilterChoice = {
+  readonly id: string;
+  readonly label: string;
+  readonly checked: boolean;
+  /** What the facet holds after this choice is tapped. */
+  readonly nextValues: readonly string[];
+};
+
+/** What the filter button offers for one facet: its options, or its chips. */
+export function filterChoicesOf(
+  facet: DataTableFacet,
+  selected: readonly string[],
+): readonly FilterChoice[] {
+  if (!isChipFacet(facet)) {
+    return facet.options.map((option) => ({
+      id: option.value,
+      label: option.label,
+      checked: selected.includes(option.value),
+      nextValues: toggledValues(selected, option.value),
+    }));
+  }
+  const pressed = selectedChipOf(facet, selected);
+  return visibleChipsOf(facet, pressed).map((chip) => ({
+    id: chip.id,
+    label: chipLabelOf(chip, facet.showCounts),
+    checked: chip === pressed,
+    nextValues: valuesAfterChipTap(facet, chip, pressed),
+  }));
+}
+
+/** A facet with a single chip is named by that chip, so it gets no heading of its own. */
+export function filterHeadingOf(facet: DataTableFacet): string | undefined {
+  return isChipFacet(facet) && facet.chips.length === 1 ? undefined : facet.label;
 }
 
 export function dateRangesOf(props: DataTableProps): readonly DataTableDateRangeFacet[] {

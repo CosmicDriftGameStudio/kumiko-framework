@@ -31,7 +31,7 @@ import { FieldErrors } from "./field-errors.tsx";
 import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fieldCardShape, fontFamilyStyle } from "./palette.ts";
 import { androidSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
@@ -42,9 +42,7 @@ const fieldStyles = createThemedStyles((colors) => {
     field: { gap: 6 },
     group: {
       backgroundColor: colors.card,
-      borderRadius: radiusScale(colors.radius).xl + 6,
-      borderWidth: 1,
-      borderColor: colors.borderRow,
+      ...fieldCardShape(colors),
       overflow: "hidden",
     },
     groupFirst: { borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },

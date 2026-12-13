@@ -19,7 +19,12 @@ export type GroupLoadControls = {
 /** Open/visible/paged state of the server groups; starts over when `resetKey` changes. */
 export function useGroupLoadState(resetKey: string): GroupLoadControls {
   const [loadState, setLoadState] = useState(() => freshLoadState(resetKey));
-  const state = loadState.resetKey === resetKey ? loadState : freshLoadState(resetKey);
+  // A heading reports itself once, when it appears. After a filter or sort change it stays in place and
+  // does not report again, so what was visible stays visible; otherwise its rows would never load.
+  const state =
+    loadState.resetKey === resetKey
+      ? loadState
+      : { ...freshLoadState(resetKey), visible: loadState.visible };
   if (loadState.resetKey !== resetKey) setLoadState(state);
 
   const update = useCallback(
