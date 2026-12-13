@@ -143,6 +143,19 @@ describe("GridCell native layout by window width", () => {
     expect(screen.queryByText("Secondary column")).toBeNull();
   });
 
+  test("form fields stay one column on an iPad, so neighbours share one card", () => {
+    showWindowOfWidth(TABLET_WIDTH);
+    const os = reactNative.Platform.OS;
+    Object.defineProperty(reactNative.Platform, "OS", { value: "ios", configurable: true });
+    try {
+      renderHideOnNarrowGrid();
+      const cell = screen.getByText("Main column").parentElement;
+      expect(cell?.style.width).toBe("");
+    } finally {
+      Object.defineProperty(reactNative.Platform, "OS", { value: os, configurable: true });
+    }
+  });
+
   test("hideOnNarrow shows the cell on a tablet", () => {
     showWindowOfWidth(TABLET_WIDTH);
     renderHideOnNarrowGrid();

@@ -236,6 +236,19 @@ describe("sheetPresentationOf", () => {
     expect(sheetPresentationOf(false, "back").presentation).toBe("modal");
   });
 
+  test("on an iPad a task rises as a sheet in the middle instead of filling the screen", () => {
+    const os = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    Object.defineProperty(Platform, "isPad", { value: true, configurable: true });
+    try {
+      expect(sheetPresentationOf(false, "close")).toEqual({ presentation: "formSheet" });
+      expect(sheetPresentationOf(true, "back").presentation).toBe("containedModal");
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+      Object.defineProperty(Platform, "isPad", { value: undefined, configurable: true });
+    }
+  });
+
   test("a compact sheet is a half-height form sheet with a grabber, a pushed picker stays a page", () => {
     expect(sheetPresentationOf(false, "close", true)).toEqual({
       presentation: "formSheet",

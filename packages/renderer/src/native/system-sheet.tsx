@@ -23,7 +23,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
@@ -156,13 +156,16 @@ export function sheetPresentationOf(
   if (insideSheet && dismiss === "back") {
     return { presentation: "containedModal", animation: "slide_from_right" };
   }
-  return compact
-    ? {
-        presentation: "formSheet",
-        sheetAllowedDetents: [COMPACT_SHEET_DETENT],
-        sheetGrabberVisible: true,
-      }
-    : { presentation: "modal" };
+  if (compact) {
+    return {
+      presentation: "formSheet",
+      sheetAllowedDetents: [COMPACT_SHEET_DETENT],
+      sheetGrabberVisible: true,
+    };
+  }
+  // A modal page fills an upright iPad edge to edge; the system's own tasks rise there as a narrow sheet in the middle.
+  const isTablet = Platform.OS === "ios" && Platform.isPad;
+  return { presentation: isTablet ? "formSheet" : "modal" };
 }
 
 function AnchorScreen(): ReactNode {

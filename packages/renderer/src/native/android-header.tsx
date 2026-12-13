@@ -13,8 +13,8 @@ import {
   SELECTION_DELETE_KEY,
   SELECTION_END_KEY,
 } from "./header-spec.ts";
-import { SectionedMenuSheet } from "./list-controls.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { SectionedMenuSheet } from "./sectioned-menu-sheet.tsx";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";

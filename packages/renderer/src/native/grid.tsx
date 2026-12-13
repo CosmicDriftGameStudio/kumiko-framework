@@ -60,6 +60,8 @@ function columnCount({
   readonly wide: boolean;
 }): number {
   if (!wide) return facts ? Math.min(columns, FACTS_PHONE_COLUMNS_MAX) : 1;
+  // A system form is one column of grouped rows on the iPad too; fields side by side would tear the group apart.
+  if (Platform.OS === "ios" && !facts) return 1;
   if (flow && !facts) return FLOW_COLUMNS;
   return columns;
 }
