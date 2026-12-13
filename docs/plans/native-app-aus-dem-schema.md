@@ -2,7 +2,7 @@
 status: in-progress
 verified: 2026-12-13
 issue: kumiko-framework#4480
-next: "feat/native-rest-elements (PR folgt) bringt die restlichen Elemente, Abnahme mit Marc läuft, Runde 2. Danach der App-PR von solon (feat/native-declared-cells), die PublicStatus-App für die Stores (publicstatus, docs/plans/native-app-store.md), das Veridom-Bedienkonzept mit Marc und ganz am Ende das Framework-Release G2. Bei Marc: Mitteilungs-Einstellungen, Anmeldung nach Safari. Offen: APNs-Versand (Zustellung nicht belegt)."
+next: "feat/native-rest-elements ist gemergt (#4557), die restlichen Elemente sind abgenommen. Als Nächstes der App-PR von solon (feat/native-declared-cells), die PublicStatus-App für die Stores (publicstatus, docs/plans/native-app-store.md), das Veridom-Bedienkonzept mit Marc und ganz am Ende das Framework-Release G2. Bei Marc: Mitteilungs-Einstellungen, Anmeldung nach Safari. Offen: APNs-Versand (Zustellung nicht belegt)."
 ---
 
 # Native App aus dem Schema
