@@ -15,5 +15,5 @@ detail: The cleanup selected soft-deleted rows but its anonymize update answered
 feature: user-data-rights-defaults
 type: fix
 title: user forget reaches trashed files and soft-deleted accounts
-detail: Forgetting a user left the uploader id on trashed files and the profile of a soft-deleted account in place, because the updates answered not_found and the file result was discarded. Both updates now include deleted rows, and a failed uploader update fails the forget so the next run retries it.
+detail: Forgetting a user left the uploader id on trashed files and the profile of a soft-deleted account in place, because the updates answered not_found and the file result was discarded. A soft-deleted account with a due deletion request never reached `Deleted`, the run failed on every attempt. All these updates now include deleted rows, and a failed uploader or profile update fails the forget so the next run retries it.
 -->
