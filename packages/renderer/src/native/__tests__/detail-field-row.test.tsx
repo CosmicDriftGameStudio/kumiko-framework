@@ -109,3 +109,26 @@ describe("an image field on a detail page", () => {
     expect(screen.queryByText(FILE_ID)).toBeNull();
   });
 });
+
+describe("a text field whose web cell is a React component", () => {
+  test("shows the text of the renderer's native branch, not the stored key", () => {
+    const status = fieldOf({
+      field: "status",
+      value: "signed",
+      renderer: {
+        react: { __component: "StatusCell" },
+        native: { format: "enumOption", keyPrefix: "protocol.status." },
+      },
+    });
+    render(
+      <FieldGroup
+        title={undefined}
+        fields={[status]}
+        locale="de-DE"
+        translate={(key) => (key === "protocol.status.signed" ? "Unterschrieben" : key)}
+      />,
+    );
+    const entry = screen.getByTestId("projection-detail-field-status");
+    expect(entry.textContent).toContain("Unterschrieben");
+  });
+});

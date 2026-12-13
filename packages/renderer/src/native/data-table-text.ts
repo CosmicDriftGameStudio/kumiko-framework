@@ -108,17 +108,18 @@ function valueTextSpecOf(
   col: ListColumnViewModel,
   locale: string | undefined,
 ): TextFormatSpec | undefined {
-  const { renderer } = col;
-  const format = propertyOf(renderer, "format");
-  if (!isPlainObject(renderer) || typeof format !== "string" || !VALUE_TEXT_FORMATS.has(format)) {
-    return undefined;
+  for (const candidate of [propertyOf(col.renderer, "native"), col.renderer]) {
+    const format = propertyOf(candidate, "format");
+    if (isPlainObject(candidate) && typeof format === "string" && VALUE_TEXT_FORMATS.has(format)) {
+      const declaredLocale = propertyOf(candidate, "locale");
+      return {
+        ...candidate,
+        format,
+        locale: typeof declaredLocale === "string" ? declaredLocale : locale,
+      };
+    }
   }
-  const declaredLocale = propertyOf(renderer, "locale");
-  return {
-    ...renderer,
-    format,
-    locale: typeof declaredLocale === "string" ? declaredLocale : locale,
-  };
+  return undefined;
 }
 
 /** The view model's file display, else the `native` branch of the renderer, which the web derivation leaves to its React cell. */

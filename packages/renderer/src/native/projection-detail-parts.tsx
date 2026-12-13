@@ -102,7 +102,9 @@ export function fieldValueText(
   locale: string,
   translate: Translate,
 ): string {
-  const renderer = field.renderer;
+  // A field drawn by a React cell on the web names its native text in the `native` branch, like a list column.
+  const nativeBranch = propertyOf(field.renderer, "native");
+  const renderer = isFormatSpec(nativeBranch) ? nativeBranch : field.renderer;
   if (
     renderer !== undefined &&
     isFormatSpec(renderer) &&
