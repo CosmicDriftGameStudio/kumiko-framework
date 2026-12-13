@@ -25,6 +25,7 @@ import {
   type TenantDataHookCtx,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
@@ -80,6 +81,7 @@ const tenantId = tenantAdmin.tenantId;
 const ledgerEntity = createEntity({
   name: "ledger",
   table: "read_hold_ledger",
+  softDelete: true,
   fields: {
     holder: createTextField({
       personal: "tenant",
@@ -314,6 +316,31 @@ describe("tenant-lifecycle :: destruction held by blockDelete retention", () => 
 
     await dispatchJob(SWEEP_JOB);
     expect(await tenantStatus()).toBe("destroyHeld");
+  });
+
+  test("a soft-deleted held row is anonymized too and does not fail the destruction", async () => {
+    await seedTenant();
+    await stack.http.writeOk(CREATE_LEDGER, { holder: HOLDER_NAME, amount: "100" }, tenantAdmin);
+    const [before] = await ledgerRows();
+    const deleted = await ledgerCrud.delete(
+      { id: String(before?.id) },
+      createSystemUser(tenantId),
+      createTenantDb({
+        db: stack.db,
+        tenantId,
+        mode: "system",
+        reason: "test soft-deletes a row of an explicit tenant",
+      }),
+    );
+    expect(deleted.isSuccess).toBe(true);
+
+    await requestDestructionAndWaitOutGrace();
+    expect((await sweepUntilRest()).at(-1)).toBe("destroyHeld");
+
+    const [after] = await ledgerRows();
+    expect(after?.holder).not.toBe(before?.holder);
+    expect(after).toMatchObject({ amount: "100", isDeleted: true });
+    expect(await failureEventCount()).toBe(0);
   });
 
   test("after keepFor the retention cleanup removes the row, then the tenant is released and tombstoned without a failure", async () => {

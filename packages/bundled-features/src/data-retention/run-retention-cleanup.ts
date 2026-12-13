@@ -378,6 +378,8 @@ async function anonymizeRowAndEraseOwnKeys(args: {
   const update = (tdb: TenantDb) =>
     args.executor.update({ id: args.rowId, changes: args.changes }, args.systemUser, tdb, {
       skipOptimisticLock: true,
+      // The sweep also selects soft-deleted rows; their personal data expires like any other.
+      includeDeleted: true,
       writePurpose: WritePurposes.retention,
     });
   const tenantDbOn = (runner: DbRunner) =>
