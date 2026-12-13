@@ -182,7 +182,6 @@ function useDragBeyond(
     (beyond, was) => {
       if (beyond !== was) scheduleOnRN(report, beyond);
     },
-    [threshold],
   );
 }
 
