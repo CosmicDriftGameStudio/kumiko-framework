@@ -194,11 +194,10 @@ export function hasRangeFilters(props: DataTableProps): boolean {
 
 /** A system menu cannot take a date or typed text, so these facets send the filter button to the sheet. */
 export function opensFilterSheet(props: DataTableProps): boolean {
-  return hasRangeFilters(props) || optionFacetsOf(props).some(searchesOnServer);
-}
-
-export function searchesOnServer(facet: DataTableFacet): boolean {
-  return facet.onSearchChange !== undefined;
+  return (
+    hasRangeFilters(props) ||
+    optionFacetsOf(props).some((facet) => facet.onSearchChange !== undefined)
+  );
 }
 
 function isDateRangeSet(facet: DataTableDateRangeFacet): boolean {

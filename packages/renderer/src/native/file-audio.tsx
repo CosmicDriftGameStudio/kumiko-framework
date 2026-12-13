@@ -117,7 +117,8 @@ const audioStyles = createThemedStyles((colors) =>
 export type AudioPlayback = {
   readonly state: NativeAudioPlayerState;
   readonly toggle: () => void;
-  readonly seekTo: (seconds: number) => void;
+  /** Absent when the player cannot jump. */
+  readonly seekTo: ((seconds: number) => void) | undefined;
 };
 
 const IDLE: NativeAudioPlayerState = { playing: false, durationSeconds: undefined };
@@ -128,6 +129,7 @@ export function useAudioPlayback(fileId: string, isAudio: boolean): AudioPlaybac
   const fileServer = useNativeFileServer();
   const url = fileServer?.fileUrl(fileId);
   const [state, setState] = useState(IDLE);
+  const [canSeek, setCanSeek] = useState(false);
   const playerRef = useRef<NativeAudioPlayer | undefined>(undefined);
   useEffect(() => {
     if (
@@ -140,6 +142,7 @@ export function useAudioPlayback(fileId: string, isAudio: boolean): AudioPlaybac
     }
     const player = createAudioPlayer({ url, headers: fileServer.headers() });
     playerRef.current = player;
+    setCanSeek(player.seekTo !== undefined);
     const unsubscribe = player.subscribe(setState);
     return () => {
       unsubscribe();
@@ -155,7 +158,7 @@ export function useAudioPlayback(fileId: string, isAudio: boolean): AudioPlaybac
       if (state.playing) playerRef.current?.pause();
       else playerRef.current?.play();
     },
-    seekTo: (seconds) => playerRef.current?.seekTo(seconds),
+    seekTo: canSeek ? (seconds) => playerRef.current?.seekTo?.(seconds) : undefined,
   };
 }
 
@@ -192,9 +195,9 @@ export function AudioToggle({
   );
 }
 
-/** The timeline replaces the single length once the length is known. */
+/** The timeline replaces the single length once the length is known and the player can jump. */
 export function hasAudioTrack(playback: AudioPlayback): boolean {
-  return playback.state.durationSeconds !== undefined;
+  return playback.state.durationSeconds !== undefined && playback.seekTo !== undefined;
 }
 
 type Scrub = {
@@ -228,7 +231,7 @@ function useScrub(playback: AudioPlayback, durationSeconds: number): Scrub {
   const jumpTo = (seconds: number): void => {
     const target = clampSeconds(seconds, latest.current.durationSeconds);
     setHeldSeconds(target);
-    latest.current.seekTo(target);
+    latest.current.seekTo?.(target);
   };
   const jumpRef = useRef(jumpTo);
   jumpRef.current = jumpTo;

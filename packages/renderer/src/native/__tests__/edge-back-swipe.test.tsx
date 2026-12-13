@@ -7,16 +7,20 @@ const { EdgeBackSwipe } = await import("../edge-back-swipe.tsx");
 
 afterEach(cleanup);
 
-test("going back is limited to the edge only while the page shows something to drag sideways", () => {
+test("a page with two handles stays limited to the edge when one of them goes", () => {
   const setOptions = mock((_options: { readonly gestureResponseDistance?: object }) => {});
-  const page = render(
-    <NavigationContext value={{ setOptions } as never}>
-      <EdgeBackSwipe />
-    </NavigationContext>,
+  const navigation = { setOptions } as never;
+  const pageWith = (handles: readonly string[]) => (
+    <NavigationContext value={navigation}>
+      {handles.map((key) => (
+        <EdgeBackSwipe key={key} />
+      ))}
+    </NavigationContext>
   );
-  expect(setOptions.mock.calls).toEqual([[{ gestureResponseDistance: { end: 80 } }]]);
-  page.unmount();
-  expect(setOptions.mock.lastCall).toEqual([{ gestureResponseDistance: undefined }]);
+  const page = render(pageWith(["a", "b"]));
+  page.rerender(pageWith(["b"]));
+  expect(setOptions).toHaveBeenCalled();
+  expect(setOptions.mock.lastCall).toEqual([{ gestureResponseDistance: { end: 80 } }]);
 });
 
 test("outside a navigation there is nothing to limit", () => {

@@ -19,7 +19,6 @@ import {
   numberRangesOf,
   optionFacetsOf,
   optionsWithSelected,
-  searchesOnServer,
 } from "./list-controls-model.ts";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { iosSectionHeading } from "./section-heading.ts";
@@ -346,7 +345,7 @@ export function FilterSheet({
       testID="list-filter-sheet"
     >
       {optionFacetsOf(props).map((facet) =>
-        searchesOnServer(facet) && facet.onSearchChange !== undefined ? (
+        facet.onSearchChange !== undefined ? (
           <SearchFacetGroup
             key={facet.field}
             facet={facet}

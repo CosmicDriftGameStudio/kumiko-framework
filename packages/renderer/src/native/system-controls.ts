@@ -68,8 +68,8 @@ export type NativeAudioPlayerState = {
 export type NativeAudioPlayer = {
   readonly play: () => void;
   readonly pause: () => void;
-  /** Jumps to a position, also while paused; the listener gets the new position. */
-  readonly seekTo: (seconds: number) => void;
+  /** Jumps to a position, also while paused; the listener gets the new position. Without it there is no timeline. */
+  readonly seekTo?: (seconds: number) => void;
   /** Calls the listener at once with the current state and then on every change. Returns the unsubscribe. */
   readonly subscribe: (listener: (state: NativeAudioPlayerState) => void) => () => void;
   readonly release: () => void;

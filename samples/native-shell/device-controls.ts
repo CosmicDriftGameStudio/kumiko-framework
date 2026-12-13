@@ -124,15 +124,17 @@ async function downloadToCache(file: FileToOpen): Promise<File> {
 }
 
 // Photos of one field can share a file name, so each gets its own folder; a failed download leaves out only that photo.
+// Emptied before each use, so at most the last photos looked at stay on the device.
 async function downloadSiblingsToCache(
   siblings: readonly FileToOpen[],
 ): Promise<readonly { readonly source: FileToOpen; readonly downloaded: File }[]> {
-  const batch = Date.now();
+  const preview = new Directory(Paths.cache, "preview");
+  if (preview.exists) preview.delete();
   const results = await Promise.all(
     siblings.map(async (source, index) => {
       try {
-        const folder = new Directory(Paths.cache, `preview-${batch}-${index}`);
-        folder.create({ idempotent: true });
+        const folder = new Directory(preview, `${index}`);
+        folder.create({ idempotent: true, intermediates: true });
         const downloaded = await File.downloadFileAsync(
           source.url,
           new File(folder, cacheFileNameOf(source.name)),

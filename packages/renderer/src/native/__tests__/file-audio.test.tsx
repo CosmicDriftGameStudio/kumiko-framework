@@ -228,6 +228,20 @@ describe("audio in a file row", () => {
     expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("1:00");
   });
 
+  test("a player that cannot jump shows its length instead of a timeline", async () => {
+    const { seekTo: _seekTo, ...player } = fakePlayer({ playing: false, durationSeconds: 100 });
+    render(
+      <Wrapped
+        controls={{ createAudioPlayer: () => player }}
+        server={serverFor("memo.m4a", "audio/mp4")}
+      >
+        <NativeFileValueList fileIds={["a1"]} testId="files" />
+      </Wrapped>,
+    );
+    expect(await screen.findByText("1:40")).toBeTruthy();
+    expect(screen.queryByTestId("files-a1-track")).toBeNull();
+  });
+
   test("dragging the handle moves the time gone with the finger and jumps on release", async () => {
     measureTimelineAs(BAR_WIDTH);
     const player = fakePlayer({ playing: false, durationSeconds: 100, positionSeconds: 0 });
