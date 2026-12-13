@@ -15,7 +15,10 @@ export type LifecycleAnnouncementDefinition = {
   readonly id: string;
   /** ISO instant or date. Tenants created from then on signed up under the new terms and get nothing. */
   readonly sendFrom: string;
-  /** ISO instant or date, normally the day the change takes effect. Nothing goes out from then on. */
+  /**
+   * ISO instant or date; nothing goes out from then on. A failed mail is retried until then, so with
+   * a notice period keep the window short and let the change take effect at sendUntil plus that period.
+   */
   readonly sendUntil: string;
   /** Qualified notification type the app registered; it must not carry requiresOptIn. */
   readonly notificationType: string;
