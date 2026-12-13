@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-10-27
+verified: 2026-12-13
 evidence: "packages/bundled-features/src/jobs, packages/bundled-features/src/audit, packages/bundled-features/src/user-data-rights, packages/bundled-features/src/admin-shell; samples/apps/use-all-bundled/e2e/screenshots.spec.ts; samples/apps/use-all-bundled/src/app/seed.ts"
 ---
 
@@ -18,17 +18,17 @@ Several bundled features ship screens for the people who run an installation: jo
 
 `jobs` lists every run on the platform workspace under **Jobs**. **Run a job** starts a job by name with an optional JSON payload. A click on a run opens its status, timings, error and log lines:
 
-![Job run detail for sessions:job:cleanup: completed, run ID, start and finish time, duration 4 ms and one log line](/screenshots/features/job-run-detail/en/default-light/desktop.png)
+![Job run detail for a sessions:job:cleanup run: status, run ID, start and finish time, duration and the log lines](/screenshots/features/job-run-detail/en/default-light/desktop.png)
 
 ## Event consumers
 
 Projections and other event consumers read events after they are stored. **Event consumers** on the platform workspace lists each consumer with its status, how many events it is behind, the attempts and the last error, so a stuck one stands out:
 
-![Event consumers list: invoice-totals stopped by error 24 events behind after 5 attempts, overdue-reminders paused, the rest up to date](/screenshots/features/event-consumers/en/default-light/desktop.png)
+![Event consumers list with status, events behind, attempts and last error per consumer; one consumer stopped by an error, one paused, the rest up to date](/screenshots/features/event-consumers/en/default-light/desktop.png)
 
 The detail page shows the full error. **Restart** retries the failing event; the menu next to it skips that one event or pauses the consumer:
 
-![Event consumer detail for invoice-totals with the last error and the open menu offering Skip event and Pause](/screenshots/features/event-consumer-detail-menu/en/default-light/desktop.png)
+![Event consumer detail with the last error and the open menu offering Skip event and Pause](/screenshots/features/event-consumer-detail-menu/en/default-light/desktop.png)
 
 Restart and Skip event show up only while the consumer is stopped by an error, and Skip event asks for confirmation: the skipped event is never applied by this consumer, so fix the cause and restart when you can. A paused consumer offers the action to resume it instead. The same operations exist on the command line as `kumiko consumer`.
 
@@ -42,4 +42,4 @@ Restart and Skip event show up only while the consumer is stopped by an error, a
 
 `user-data-rights` gives users a privacy center to request their data. SystemAdmins see every export request with its status, request time and expiry under **GDPR exports**:
 
-![GDPR exports list with one pending request](/screenshots/features/export-job-list/en/default-light/desktop.png)
+![GDPR exports list: one row per export request with user, status, request time, completion time and expiry](/screenshots/features/export-job-list/en/default-light/desktop.png)
