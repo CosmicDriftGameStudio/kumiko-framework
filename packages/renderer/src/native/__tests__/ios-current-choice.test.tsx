@@ -4,6 +4,8 @@ import { MultiSelectCount } from "../../components/multi-select-count.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { NativeField } from "../field.tsx";
 import { Row } from "../home-parts.tsx";
+import { NativeMetric } from "../metric.tsx";
+import { NativeMetricBand } from "../metric-band.tsx";
 import { SystemControlsContext } from "../system-controls.ts";
 
 const originalOs = Platform.OS;
@@ -39,5 +41,22 @@ describe("iOS rows", () => {
     const value = screen.getByTestId("tasks-count");
     expect(value.textContent).toContain("2");
     expect(Number.parseFloat(getComputedStyle(value).fontSize)).toBeGreaterThanOrEqual(16);
+  });
+
+  test("figures inside a form are rows with the value in row size, dashboard tiles stay tiles", () => {
+    const sizeOf = (id: string): number =>
+      Number.parseFloat(getComputedStyle(screen.getByTestId(`${id}-value`)).fontSize);
+    render(
+      <>
+        <NativeMetricBand tiles flush>
+          <NativeMetric tile testId="form" label="Affected tasks" value="2" />
+        </NativeMetricBand>
+        <NativeMetricBand tiles>
+          <NativeMetric tile testId="dashboard" label="Affected tasks" value="2" />
+        </NativeMetricBand>
+      </>,
+    );
+    expect(screen.getByTestId("form").getAttribute("aria-label")).toBe("Affected tasks: 2");
+    expect(sizeOf("form")).toBeLessThan(sizeOf("dashboard"));
   });
 });
