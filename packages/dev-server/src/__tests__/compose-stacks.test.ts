@@ -173,6 +173,22 @@ describe("composeStacks", () => {
     expect(stackFeatureNames(composeIdentityStack())).toEqual(["auth-foundation", "sessions"]);
   });
 
+  test("composeAuthStack passes sessions options through to the sessions feature", () => {
+    const sessions = composeAuthStack({ sessions: { adminAccess: "systemAdmin" } }).find(
+      (feature) => feature.name === "sessions",
+    );
+    expect(rolesOf(sessions?.queryHandlers["user-session:list"]?.access)).toEqual(["SystemAdmin"]);
+    const defaults = composeAuthStack().find((feature) => feature.name === "sessions");
+    expect(rolesOf(defaults?.queryHandlers["user-session:list"]?.access)).toContain("Admin");
+  });
+
+  test("composeAuthStack keeps account-security when sessions get options", () => {
+    const names = stackFeatureNames(
+      composeAuthStack({ sessions: { adminAccess: "systemAdmin" }, mfa: TEST_MFA }),
+    );
+    expect(names).toContain("account-security");
+  });
+
   test("composeIdentityStack mounts auth-mfa when mfa options given", () => {
     expect(stackFeatureNames(composeIdentityStack({ mfa: TEST_MFA }))).toEqual([
       "auth-foundation",

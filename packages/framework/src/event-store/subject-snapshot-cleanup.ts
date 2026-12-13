@@ -47,3 +47,26 @@ export async function deleteSnapshotsReachingSubject(
     },
   );
 }
+
+// Targeted variant for callers that already know the stream, so no event-log scan is needed.
+export async function deleteSnapshotsOfAggregate(
+  db: DbRunner,
+  stream: {
+    readonly tenantId: string;
+    readonly aggregateType: string;
+    readonly aggregateId: string;
+  },
+): Promise<void> {
+  if (!(await tableExists(db, "kumiko_snapshots"))) return;
+  await runInSystemRowLevelSecurityScope(
+    "snapshot erase of one aggregate whose subject key was destroyed",
+    () =>
+      withEsMaintenance(db, async (tx) => {
+        await deleteMany(withExecutorManagedWrites(tx), snapshotsTable, {
+          tenantId: stream.tenantId,
+          aggregateType: stream.aggregateType,
+          aggregateId: [stream.aggregateId],
+        });
+      }),
+  );
+}
