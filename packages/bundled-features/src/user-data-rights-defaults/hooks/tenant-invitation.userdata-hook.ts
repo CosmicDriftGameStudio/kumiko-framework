@@ -109,12 +109,13 @@ export const tenantInvitationDeleteHook: UserDataDeleteHook = async (ctx, strate
       } else {
         // Row-id in the pseudonym keeps the (tenantId, email) unique index
         // collision-free when a user has invitations in several states.
-        await crud.update(
+        const pseudonymized = await crud.update(
           { id, changes: { email: `forgotten-${id}@anonymized.invalid` } },
           systemUser,
           ctx.db,
           { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
         );
+        collectErasureFailure(pseudonymized, "tenant-invitation", id, failures);
       }
     }
   }
@@ -132,10 +133,13 @@ export const tenantInvitationDeleteHook: UserDataDeleteHook = async (ctx, strate
   for (const row of inviterRows) {
     const id = row["id"]; // @cast-boundary db-row
     if (typeof id !== "string") continue;
-    await crud.update({ id, changes: { invitedBy: INVITED_BY_ANONYMIZED } }, systemUser, ctx.db, {
-      skipOptimisticLock: true,
-      writePurpose: WritePurposes.erasure,
-    });
+    const severed = await crud.update(
+      { id, changes: { invitedBy: INVITED_BY_ANONYMIZED } },
+      systemUser,
+      ctx.db,
+      { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
+    );
+    collectErasureFailure(severed, "tenant-invitation", id, failures);
   }
   throwIfErasureFailed(failures);
 };

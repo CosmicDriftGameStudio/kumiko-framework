@@ -85,12 +85,9 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
   // includeDeleted on both writes: a soft-deleted account still carries name and mail address.
   if (strategy === "delete") {
     // Remove PII and set status=deleted via an event, so a rebuild replays
-    // the forget operation. Do NOT use softDelete: user is systemStream (a
-    // tenant-agnostic row), and forgetting runs once per tenant. Setting
-    // isDeleted would cause loadById (isDeleted:false) to miss the row for
-    // the second tenant (not_found). status=Deleted blocks login; the row
-    // remains findable and idempotent across tenant passes, as with the old
-    // raw UPDATE.
+    // the forget operation. Do NOT use softDelete: status=Deleted blocks the
+    // login, and the row stays a live target for foreign keys and the audit
+    // trail. Forgetting runs once per tenant; repeating the write is harmless.
     result = await crud.update(
       {
         id: ctx.userId,
