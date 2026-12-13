@@ -194,7 +194,47 @@ function bulkEntriesOf(
     })),
     hasDelete: bulkDelete !== undefined,
     onDelete:
-      bulkDelete !== undefined && applies(bulkDelete) ? () => trigger(bulkDelete) : undefined,
+      bulkDelete !== undefined && selectedRows.length > 0 && applies(bulkDelete)
+        ? () => trigger(bulkDelete)
+        : undefined,
+  };
+}
+
+function hasSelectableRow(
+  { rows, bulk }: DataTableProps,
+  menuActions: readonly DataTableRowAction[] | undefined,
+): boolean {
+  return (
+    someRowDeletes(menuActions, rows) ||
+    rows.some((row) => (bulk?.actions ?? []).some((action) => bulkActionAppliesTo(action, row)))
+  );
+}
+
+/** The one delete of the selection: the bulk one where the list declares it, else the rows' own. */
+function deleteOfferOf(
+  ofBulk: BulkEntries,
+  rowDelete: {
+    readonly offered: boolean;
+    readonly label: string;
+    /** Absent while the chosen rows cannot be deleted together. */
+    readonly run: (() => void) | undefined;
+  },
+): Pick<SelectionBarModel, "onDelete" | "toolbar"> {
+  if (ofBulk.hasDelete) return { onDelete: ofBulk.onDelete, toolbar: ofBulk.toolbar };
+  if (!rowDelete.offered) return { onDelete: undefined, toolbar: ofBulk.toolbar };
+  const { label, run } = rowDelete;
+  return {
+    onDelete: run,
+    toolbar: [
+      ...ofBulk.toolbar,
+      {
+        id: DELETE_ACTION_ID,
+        label,
+        destructive: true,
+        disabled: run === undefined,
+        onPress: () => run?.(),
+      },
+    ],
   };
 }
 
@@ -254,12 +294,7 @@ export function useListSelection(props: DataTableProps): {
     toggle,
   };
   const { menuActions } = resolveRowActions(props);
-  const selectable =
-    someRowDeletes(menuActions, props.rows) ||
-    props.rows.some((row) =>
-      (props.bulk?.actions ?? []).some((action) => bulkActionAppliesTo(action, row)),
-    );
-  const canStart = ios && selectable && !editing;
+  const canStart = ios && !editing && hasSelectableRow(props, menuActions);
   if (!active) return { selection, bar: undefined, start: canStart ? start : undefined };
 
   const count = selectedRows.length;
@@ -286,32 +321,20 @@ export function useListSelection(props: DataTableProps): {
   const ofBulk = bulkEntriesOf(bulk?.actions ?? [], selectedRows, (action) =>
     confirmBulk(action, count, t, () => runBulk(action)),
   );
-  const onRowDelete = canDelete ? deleteSelected : undefined;
-  const needsRowDelete = !ofBulk.hasDelete && someRowDeletes(menuActions, props.rows);
-  const toolbar: readonly SelectionToolbarAction[] = [
-    ...ofBulk.toolbar,
-    ...(needsRowDelete
-      ? [
-          {
-            id: DELETE_ACTION_ID,
-            label: t("kumiko.actions.delete"),
-            destructive: true,
-            disabled: count === 0 || !canDelete,
-            onPress: deleteSelected,
-          },
-        ]
-      : []),
-  ];
-  const onDelete = ofBulk.hasDelete ? ofBulk.onDelete : onRowDelete;
+  const offer = deleteOfferOf(ofBulk, {
+    offered: someRowDeletes(menuActions, props.rows),
+    label: t("kumiko.actions.delete"),
+    run: canDelete && count > 0 ? deleteSelected : undefined,
+  });
 
   return {
     selection,
     bar: {
       count,
       onEnd: end,
-      onDelete: count > 0 ? onDelete : undefined,
+      onDelete: offer.onDelete,
       overflow: ofBulk.overflow,
-      toolbar,
+      toolbar: offer.toolbar,
     },
     start: undefined,
   };
