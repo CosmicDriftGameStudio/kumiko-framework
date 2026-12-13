@@ -71,6 +71,7 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
+import { deleteSnapshotsOfAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   collectSingleFileHolders,
   type FileContext,
@@ -139,6 +140,7 @@ export interface RetentionCleanupSkip {
     | "missing_reference_column"
     | "missing_softdelete_columns"
     | "missing_anonymize_fields"
+    | "record_key_field_without_anonymize"
     | "missing_file_storage"
     | "file_delete_failed";
 }
@@ -190,6 +192,22 @@ function mayResolveToOwnRecordKey(field: EntityDefinition["fields"][string]): bo
   return ("recordOwned" in field && field.recordOwned === true) || isSelfPiiField(field);
 }
 
+function resolveOwnRecordKeySubject(
+  entity: EntityDefinition,
+  fieldName: string,
+  entityName: string,
+  tenantId: TenantId,
+  row: Record<string, unknown>,
+): SubjectId | null {
+  const field = entity.fields[fieldName];
+  if (!field || !mayResolveToOwnRecordKey(field)) return null;
+  const subject = resolveSubjectForField(entity, fieldName, row, { tenantId, entityName });
+  // whenAbsent: "self" resolves to the owner's key while the row has an owner — never erased here
+  const isUserOwned = "userOwned" in field && field.userOwned !== undefined;
+  if (isUserOwned && subject?.kind !== "record") return null;
+  return subject ?? null;
+}
+
 function collectHardDeleteEraseSubjects(
   entity: EntityDefinition,
   entityName: string,
@@ -198,12 +216,7 @@ function collectHardDeleteEraseSubjects(
 ): readonly SubjectId[] {
   const subjectsByKey = new Map<string, SubjectId>();
   for (const fieldName of collectPiiSubjectFields(entity)) {
-    const field = entity.fields[fieldName];
-    if (!field || !mayResolveToOwnRecordKey(field)) continue;
-    const subject = resolveSubjectForField(entity, fieldName, row, { tenantId, entityName });
-    // whenAbsent: "self" resolves to the owner's key while the row has an owner — never erased here
-    const isUserOwned = "userOwned" in field && field.userOwned !== undefined;
-    if (isUserOwned && subject?.kind !== "record") continue;
+    const subject = resolveOwnRecordKeySubject(entity, fieldName, entityName, tenantId, row);
     if (subject) subjectsByKey.set(subjectIdToKey(subject), subject);
   }
   return Array.from(subjectsByKey.values());
@@ -287,6 +300,128 @@ async function forgetRowAndEraseKeys(args: {
     });
     return { isSuccess: true };
   });
+}
+
+// personal: "self" resolves to the user key user:<rowId>, which also protects data outside this
+// row, so only subjects of kind "record" are ever destroyed here.
+function resolveOwnRecordSubject(
+  entity: EntityDefinition,
+  fieldName: string,
+  entityName: string,
+  tenantId: TenantId,
+  row: Record<string, unknown>,
+): SubjectId | null {
+  const subject = resolveOwnRecordKeySubject(entity, fieldName, entityName, tenantId, row);
+  return subject?.kind === "record" ? subject : null;
+}
+
+// All record-keyed fields of a row share one key, so erasing it also destroys a field that has no
+// anonymize function and would silently lose its content; in that case the key stays. File fields
+// count too: events of the old PII backfill can still carry them encrypted, and a rebuild would
+// read them as erased.
+function ownKeyErasurePlan(
+  entity: EntityDefinition,
+  entityName: string,
+  tenantId: TenantId,
+  row: Record<string, unknown>,
+  targets: Record<string, unknown>,
+): { readonly subjects: readonly SubjectId[]; readonly hasFieldWithoutAnonymize: boolean } {
+  const subjectsByKey = new Map<string, SubjectId>();
+  let hasFieldWithoutAnonymize = false;
+  for (const fieldName of collectPiiSubjectFields(entity)) {
+    const subject = resolveOwnRecordSubject(entity, fieldName, entityName, tenantId, row);
+    if (!subject) continue;
+    subjectsByKey.set(subjectIdToKey(subject), subject);
+    if (!(fieldName in targets)) hasFieldWithoutAnonymize = true;
+  }
+  return { subjects: Array.from(subjectsByKey.values()), hasFieldWithoutAnonymize };
+}
+
+function reportRecordKeyFieldWithoutAnonymize(
+  skipped: RetentionCleanupSkip[],
+  entityName: string,
+): void {
+  const alreadyReported = skipped.some(
+    (skip) =>
+      skip.entityName === entityName && skip.reason === "record_key_field_without_anonymize",
+  );
+  if (!alreadyReported) skipped.push({ entityName, reason: "record_key_field_without_anonymize" });
+}
+
+// eraseKey runs last: it is final the moment it returns and no rollback brings the key back, and a
+// write into the field after it ends in subjectErasedConflict. A failed index or snapshot step
+// therefore still leaves a live key, and the next run repeats the whole row. If only the commit
+// fails, the row comes back with an erased key and the pending-changes diff leaves those fields alone.
+// A row that fails is logged and left for the next run; it must not stop the rest of the tenant.
+async function anonymizeRowAndEraseOwnKeys(args: {
+  readonly db: DbRunner;
+  readonly executor: ReturnType<typeof createEventStoreExecutor>;
+  readonly entity: EntityDefinition;
+  readonly entityName: string;
+  readonly tenantId: TenantId;
+  readonly systemUser: SessionUser;
+  readonly rowId: EntityId;
+  readonly row: Record<string, unknown>;
+  readonly changes: Record<string, unknown>;
+  readonly targets: Record<string, unknown>;
+  readonly kms: KmsAdapter | undefined;
+  readonly registry: Registry;
+  readonly skipped: RetentionCleanupSkip[];
+}): Promise<{ readonly isSuccess: boolean }> {
+  const plan = ownKeyErasurePlan(
+    args.entity,
+    args.entityName,
+    args.tenantId,
+    args.row,
+    args.targets,
+  );
+  const update = (tdb: TenantDb) =>
+    args.executor.update({ id: args.rowId, changes: args.changes }, args.systemUser, tdb, {
+      skipOptimisticLock: true,
+      writePurpose: WritePurposes.retention,
+    });
+  const tenantDbOn = (runner: DbRunner) =>
+    createTenantDb({
+      db: runner,
+      tenantId: args.tenantId,
+      mode: "system",
+      reason:
+        "retention sweep anonymizes rows of the tenant being swept, outside any request scope",
+    });
+  if (plan.hasFieldWithoutAnonymize) {
+    reportRecordKeyFieldWithoutAnonymize(args.skipped, args.entityName);
+  }
+  const kms = args.kms;
+  try {
+    // Always a sub-transaction: a swallowed SQL error must not leave an enclosing transaction aborted.
+    return await runInSubTransaction(args.db, async (sp) => {
+      const result = await update(tenantDbOn(sp));
+      if (!result.isSuccess) return { isSuccess: false };
+      if (!kms || plan.subjects.length === 0 || plan.hasFieldWithoutAnonymize) {
+        return { isSuccess: true };
+      }
+      for (const subject of plan.subjects) {
+        await nullBlindIndexesForSubject(sp, args.registry.features, subjectIdToKey(subject));
+      }
+      await deleteSnapshotsOfAggregate(sp, {
+        tenantId: args.tenantId,
+        aggregateType: args.entityName,
+        aggregateId: String(args.rowId),
+      });
+      for (const subject of plan.subjects) {
+        await kms.eraseKey(subject, {
+          requestId: `data-retention:anonymize:${args.entityName}:${String(args.rowId)}`,
+          eraseReason: "data-retention:anonymize",
+        });
+      }
+      return { isSuccess: true };
+    });
+  } catch (err) {
+    log.warn(
+      `anonymize tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} failed, left for the next run: ${errorKindOf(err)}`,
+    );
+    return { isSuccess: false };
+  }
 }
 
 // --- hardDelete + file-fields ---
@@ -481,20 +616,24 @@ export async function resolveAnonymizeTargets(
   return Object.keys(targets).length > 0 ? targets : null;
 }
 
-// Encrypted PII is stored as ciphertext, so the diff has to compare the decrypted value; an erased
-// subject key reads back as the sentinel and counts as anonymized already.
-async function rowNeedsAnonymize(
+// Encrypted PII is stored as ciphertext, so the diff has to compare the decrypted value. An erased
+// subject key reads back as the sentinel and counts as anonymized already; such a field must not be
+// written again, the write would end in subjectErasedConflict.
+async function pendingAnonymizeChanges(
   row: Record<string, unknown>,
   targets: Record<string, unknown>,
-): Promise<boolean> {
+): Promise<Record<string, unknown>> {
+  const changes: Record<string, unknown> = {};
   for (const [field, target] of Object.entries(targets)) {
     const stored = row[field];
     const current = isPiiCiphertext(stored)
       ? await decryptStoredPii(stored, field, "retention-anonymize")
       : stored;
-    if (current !== PII_ERASED_SENTINEL && !sameAnonymizedValue(current, target)) return true;
+    if (current !== PII_ERASED_SENTINEL && !sameAnonymizedValue(current, target)) {
+      changes[field] = target;
+    }
   }
-  return false;
+  return changes;
 }
 
 // Objects and arrays (JSON fields) are never identical by reference, so they compare by content;
@@ -517,7 +656,11 @@ export async function anonymizeMatchingRows(
   where: WhereObject,
   batchLimit: number,
   targets: Record<string, unknown>,
-  op: (id: EntityId, changes: Record<string, unknown>) => Promise<{ readonly isSuccess: boolean }>,
+  op: (
+    id: EntityId,
+    changes: Record<string, unknown>,
+    row: Record<string, unknown>,
+  ) => Promise<{ readonly isSuccess: boolean }>,
 ): Promise<number> {
   let count = 0;
   let cursor: EntityId | null = null;
@@ -530,8 +673,9 @@ export async function anonymizeMatchingRows(
     if (rows.length === 0) break;
     for (const row of rows) {
       cursor = row["id"] as EntityId; // @cast-boundary db-row
-      if (!(await rowNeedsAnonymize(row, targets))) continue;
-      const res = await op(cursor, targets);
+      const changes = await pendingAnonymizeChanges(row, targets);
+      if (Object.keys(changes).length === 0) continue;
+      const res = await op(cursor, changes, row);
       if (res.isSuccess) count++;
       if (count >= batchLimit) break;
     }
@@ -775,10 +919,21 @@ export async function runRetentionCleanup(
           where,
           batchLimit,
           targets,
-          (id, changes) =>
-            executor.update({ id, changes }, systemUser, tdb, {
-              skipOptimisticLock: true,
-              writePurpose: WritePurposes.retention,
+          (id, changes, row) =>
+            anonymizeRowAndEraseOwnKeys({
+              db,
+              executor,
+              entity,
+              entityName,
+              tenantId,
+              systemUser,
+              rowId: id,
+              row,
+              changes,
+              targets,
+              kms,
+              registry,
+              skipped,
             }),
         );
         break;

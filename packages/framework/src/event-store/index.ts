@@ -46,7 +46,10 @@ export {
   SeedModeDisabledError,
 } from "./seed-clock.ts";
 export { snapshotsTable } from "./snapshot.ts";
-export { deleteSnapshotsReachingSubject } from "./subject-snapshot-cleanup.ts";
+export {
+  deleteSnapshotsOfAggregate,
+  deleteSnapshotsReachingSubject,
+} from "./subject-snapshot-cleanup.ts";
 export {
   appendEventInTenantDb,
   getStreamVersionInTenantDb,

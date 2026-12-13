@@ -94,6 +94,15 @@ SystemAdmin bypasses it. Without a mounted `tenant` feature there is no
 tenant concept to enforce, so the gate fails open — same rule as the
 user-subject branch.
 
+## Retention anonymize also erases the row key
+
+When the retention cleanup anonymizes a row (`anonymize`, or an expired `blockDelete`), it applies the anonymize functions, sweeps the row's blind indexes, deletes its snapshots and, as the last step of the same sub-transaction, erases the row's own `record:<entity>:<id>` key (`whenAbsent: "self"` only for a row without owner), so old events of the row stop being readable too. Keys of kind `user` (also the one `personal: "self"` resolves to), `tenant` and of other rows are never erased. Only fields whose stored value differs from the anonymize target are written, so a field under an already erased key is never written again. A row that fails is logged and retried by the next run; the erase itself is final and is not rolled back with the row. If the commit fails right after the erase, the row's blind indexes and snapshots come back and stay until the row is deleted.
+
+- All record-keyed fields of a row share that key. If one of them has no `anonymize` function (file fields included, old backfill events may still carry them encrypted), the key stays and the run reports `record_key_field_without_anonymize` for the entity.
+- The replacement value is stored under the same key, so after the erase it reads back as `[[erased]]`; only `() => null` survives. A pseudonym that must stay readable needs a different storage than a record-keyed field.
+- Known gap: the erase hangs on a pending anonymize update. A row whose fields already equal their targets at expiry (for example a field emptied by the user, with `anonymize: () => null`) keeps its key, and so do rows anonymized by an earlier run; the first retention periods only expire in 2036. The KMS adapter has no cheap way to ask whether a key is still alive, so a sweep over such rows would call the key manager for every row on every run.
+- `hardDelete` and the tenant destruction erased these keys already.
+
 ## Retention gate
 
 A record forget is refused when either the host entity's own
