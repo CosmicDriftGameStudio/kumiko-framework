@@ -153,6 +153,44 @@ function confirmBulk(
   );
 }
 
+type BulkEntries = {
+  readonly overflow: readonly ActionMenuItemSpec[];
+  readonly toolbar: readonly SelectionToolbarAction[];
+  /** The list declares "delete" for the whole selection, which replaces the rows' own delete. */
+  readonly hasDelete: boolean;
+  readonly onDelete: (() => void) | undefined;
+};
+
+function bulkEntriesOf(
+  actions: readonly DataTableBulkAction[],
+  selectedRows: readonly ListRowViewModel[],
+  trigger: (action: DataTableBulkAction) => void,
+): BulkEntries {
+  const applies = (action: DataTableBulkAction): boolean =>
+    selectedRows.every((row) => bulkActionAppliesTo(action, row));
+  const bulkDelete = actions.find((action) => action.id === DELETE_ACTION_ID);
+  return {
+    overflow: actions
+      .filter((action) => action !== bulkDelete && applies(action))
+      .map((action) => ({
+        id: action.id,
+        label: action.label,
+        ...(action.icon !== undefined && { icon: action.icon }),
+        onSelect: () => trigger(action),
+      })),
+    toolbar: actions.map((action) => ({
+      id: action.id,
+      label: action.label,
+      destructive: action.style === "danger",
+      disabled: selectedRows.length === 0 || !applies(action),
+      onPress: () => trigger(action),
+    })),
+    hasDelete: bulkDelete !== undefined,
+    onDelete:
+      bulkDelete !== undefined && applies(bulkDelete) ? () => trigger(bulkDelete) : undefined,
+  };
+}
+
 /**
  * The selection state of a list. Android starts it with a long press on a row; iOS with "Select" in the
  * header menu, which `start` opens (absent when no row could join a selection).
@@ -224,44 +262,19 @@ export function useListSelection(props: DataTableProps): {
   };
 
   const bulk = props.bulk;
-  // A list that declares "delete" for the whole selection replaces the rows' own delete.
-  const bulkDelete = bulk?.actions.find((action) => action.id === DELETE_ACTION_ID);
-  const appliesToSelection = (action: DataTableBulkAction): boolean =>
-    selectedRows.every((row) => bulkActionAppliesTo(action, row));
   const runBulk = (action: DataTableBulkAction): void => {
     end();
     void runBulkAction(action, selectedRows, bulk, reportFailure).catch(reportFailure);
   };
   // Both platforms start a bulk action here, so one that asks first asks the same way.
-  const triggerBulk = (action: DataTableBulkAction): void =>
-    confirmBulk(action, count, t, () => runBulk(action));
-  const overflow: ActionMenuItemSpec[] = (bulk?.actions ?? [])
-    .filter((action) => action !== bulkDelete && appliesToSelection(action))
-    .map((action) => ({
-      id: action.id,
-      label: action.label,
-      ...(action.icon !== undefined && { icon: action.icon }),
-      onSelect: () => triggerBulk(action),
-    }));
-
-  const toolbarBulk: SelectionToolbarAction[] = (bulk?.actions ?? []).map((action) => ({
-    id: action.id,
-    label: action.label,
-    destructive: action.style === "danger",
-    disabled: count === 0 || !appliesToSelection(action),
-    onPress: () => triggerBulk(action),
-  }));
-  const needsRowDelete =
-    bulkDelete === undefined &&
-    props.rows.some((row) => deleteActionOf(menuActions, row) !== undefined);
+  const ofBulk = bulkEntriesOf(bulk?.actions ?? [], selectedRows, (action) =>
+    confirmBulk(action, count, t, () => runBulk(action)),
+  );
   const onRowDelete = canDelete ? deleteSelected : undefined;
-  const onBulkDelete =
-    bulkDelete !== undefined && appliesToSelection(bulkDelete)
-      ? () => triggerBulk(bulkDelete)
-      : undefined;
-  const onDelete = bulkDelete === undefined ? onRowDelete : onBulkDelete;
+  const needsRowDelete =
+    !ofBulk.hasDelete && props.rows.some((row) => deleteActionOf(menuActions, row) !== undefined);
   const toolbar: readonly SelectionToolbarAction[] = [
-    ...toolbarBulk,
+    ...ofBulk.toolbar,
     ...(needsRowDelete
       ? [
           {
@@ -274,6 +287,7 @@ export function useListSelection(props: DataTableProps): {
         ]
       : []),
   ];
+  const onDelete = ofBulk.hasDelete ? ofBulk.onDelete : onRowDelete;
 
   return {
     selection,
@@ -281,7 +295,7 @@ export function useListSelection(props: DataTableProps): {
       count,
       onEnd: end,
       onDelete: count > 0 ? onDelete : undefined,
-      overflow,
+      overflow: ofBulk.overflow,
       toolbar,
     },
     start: undefined,
