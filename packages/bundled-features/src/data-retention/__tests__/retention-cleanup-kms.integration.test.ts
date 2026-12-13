@@ -187,6 +187,20 @@ const anonPlainEntity = createEntity({
   retention: { keepFor: "30d", strategy: "anonymize" },
 });
 
+// The period runs from the deletion: rows in use never expire, deleted ones do.
+const deletedRowEntity = createEntity({
+  name: "c9-deleted-row",
+  table: "read_c9_deleted_row",
+  softDelete: true,
+  fields: {
+    note: {
+      ...createTextField({ personal: { of: "id" }, find: "none" }),
+      anonymize: () => null,
+    },
+  },
+  retention: { keepFor: "30d", strategy: "blockDelete", reference: "deletedAt" },
+});
+
 class EraseThenFailKms extends InMemoryKmsAdapter {
   failNextErase = false;
 
@@ -206,6 +220,7 @@ const c9Feature = defineFeature("c9-retention-kms-fixtures", (r) => {
   r.entity(anonWithOwnerEntity);
   r.entity(anonSelfEntity);
   r.entity(anonPlainEntity);
+  r.entity(deletedRowEntity);
   r.entity(selfFallbackEntity);
   r.entity(recordOwnedEntity);
   r.entity(userOwnedEntity);
@@ -243,6 +258,7 @@ beforeAll(async () => {
     anonWithOwnerEntity,
     anonSelfEntity,
     anonPlainEntity,
+    deletedRowEntity,
   ]) {
     await unsafeCreateEntityTable(stack.db, e);
   }
@@ -265,6 +281,7 @@ beforeEach(async () => {
     "read_c9_anon_owner",
     "read_c9_anon_self",
     "read_c9_anon_plain",
+    "read_c9_deleted_row",
   ]);
   kms = new InMemoryKmsAdapter();
   configurePiiSubjectKms(kms);
@@ -441,6 +458,37 @@ describe("runRetentionCleanup :: anonymize crypto-shredding of the row's own key
       expect(await eventCount(entity.name)).toBe(eventsAfterFirst);
     });
   }
+
+  test("a soft-deleted row is blanked, loses its key and stays deleted, a row in use keeps both", async () => {
+    const table = buildEntityTable(deletedRowEntity);
+    const deletedId = await createRow(deletedRowEntity, { note: "secret" });
+    const usedId = await createRow(deletedRowEntity, { note: "still needed" });
+    const deleted = await createEventStoreExecutor(table, deletedRowEntity, {
+      entityName: deletedRowEntity.name,
+    }).delete(
+      { id: deletedId },
+      createSystemUser(tenantId),
+      createTenantDb({
+        db: stack.db,
+        tenantId,
+        mode: "system",
+        reason: "test soft-deletes a row of an explicit tenant",
+      }),
+    );
+    expect(deleted.isSuccess).toBe(true);
+
+    expect((await runCleanup()).anonymized).toBe(1);
+
+    const [deletedRow] = await selectMany(stack.db, table, { id: deletedId });
+    expect(deletedRow).toMatchObject({ note: null, isDeleted: true });
+    await expect(
+      kms.getKey({ kind: "record", entity: deletedRowEntity.name, id: deletedId }),
+    ).rejects.toThrow(KeyErasedError);
+    await expect(
+      kms.getKey({ kind: "record", entity: deletedRowEntity.name, id: usedId }),
+    ).resolves.toBeInstanceOf(Buffer);
+    expect((await runCleanup()).anonymized).toBe(0);
+  });
 
   test("a projection rebuild after the shredding completes", async () => {
     await createRow(anonPiiEntity, { note: "secret" });
