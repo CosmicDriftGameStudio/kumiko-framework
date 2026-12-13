@@ -513,7 +513,8 @@ async function processUser(args: {
         tx,
         userId,
         { status: USER_STATUS.Deleted },
-        { writePurpose: WritePurposes.erasure },
+        // includeDeleted: the due-user query also returns soft-deleted accounts.
+        { writePurpose: WritePurposes.erasure, includeDeleted: true },
       );
       txSucceeded = true;
     });

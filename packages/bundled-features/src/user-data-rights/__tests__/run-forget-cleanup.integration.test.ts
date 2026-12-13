@@ -286,6 +286,31 @@ describe("runForgetCleanup :: happy path (Cross-Tenant Account-Deletion)", () =>
   });
 });
 
+describe("runForgetCleanup :: soft-deleted account", () => {
+  test("a soft-deleted account with a due request is anonymized and reaches Deleted", async () => {
+    const userId = uuid(8);
+    await seedUser(userId, {
+      status: USER_STATUS.DeletionRequested,
+      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
+      email: "soft-deleted@example.com",
+      displayName: "Soft Deleted",
+    });
+    await seedMembership(userId, TENANT_A);
+    await asRawClient(stack.db).unsafe(
+      `UPDATE read_users SET is_deleted = TRUE, deleted_at = now() WHERE id = $1`,
+      [userId],
+    );
+
+    const result = await runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW() });
+
+    expect(result.errors).toEqual([]);
+    expect(result.processedUserIds).toContain(userId);
+    const row = await fetchUser(userId);
+    expect(row?.status).toBe(USER_STATUS.Deleted);
+    expect(row?.email).toContain("anonymized.invalid");
+  });
+});
+
 describe("run-forget-cleanup :: registered cron (autonomous Art.17)", () => {
   // Verifies that Forget cleanup is registered as an autonomous cron rather
   // than only as a manual runForget API. Without the r.job registration,
