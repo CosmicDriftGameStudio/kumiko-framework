@@ -14,17 +14,20 @@ export function collectPiiFieldNames(
   return names;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+function hasToJson(value: object): value is { toJSON: () => unknown } {
+  return "toJSON" in value && typeof value.toJSON === "function";
 }
 
 function strip(value: unknown, names: ReadonlySet<string>): unknown {
   if (Array.isArray(value)) return value.map((item) => strip(item, names));
-  // Only plain objects are copied. A Date or Temporal value has no own enumerable keys, so copying
-  // it would turn the date into `{}`; it stays as is and JSON.stringify applies its toJSON.
-  if (!isPlainObject(value)) return value;
+  if (typeof value !== "object" || value === null) return value;
+  // Strip what JSON.stringify would write: a Date or Temporal value becomes its ISO string through
+  // toJSON instead of `{}`, and a class instance without toJSON is still copied key by key, so a
+  // personal-data field on it cannot pass.
+  if (hasToJson(value)) {
+    const json = value.toJSON();
+    if (json !== value) return strip(json, names);
+  }
   const out: Record<string, unknown> = {};
   for (const [key, inner] of Object.entries(value)) {
     if (!names.has(key)) out[key] = strip(inner, names);

@@ -30,4 +30,14 @@ describe("stripPii", () => {
       ],
     });
   });
+
+  test("a class instance is still stripped: its pii field never passes", () => {
+    class Row {
+      readonly email = "a@b.test";
+      readonly label = "visible";
+    }
+    expect(JSON.parse(JSON.stringify(stripPii({ rows: [new Row()] }, names)))).toEqual({
+      rows: [{ label: "visible" }],
+    });
+  });
 });
