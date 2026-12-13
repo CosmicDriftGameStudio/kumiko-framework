@@ -61,4 +61,16 @@ describe("placeholders", () => {
     screen.getByText("Only available on the web");
     expect(collector.names()).toEqual(["custom:monitor-detail"]);
   });
+
+  test("a screen declared web-only shows the notice without reporting a gap", () => {
+    const collector = createGapCollector();
+    const WebOnly = createCustomScreenPlaceholder("monitor-detail", undefined, true);
+    render(
+      <GapCollectorProvider collector={collector}>
+        <WebOnly />
+      </GapCollectorProvider>,
+    );
+    screen.getByText("Only available on the web");
+    expect(collector.names()).toEqual([]);
+  });
 });

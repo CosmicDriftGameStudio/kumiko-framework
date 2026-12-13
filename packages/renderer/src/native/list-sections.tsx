@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   Platform,
   Pressable,
@@ -115,9 +115,8 @@ export function ListSectionHeader({
   const titleStyle = useTitleStyle();
   const label = useGroupLabel(group, column);
   // The list renders a heading only near the viewport, so mounting is the "visible" signal.
-  const reportVisible = useRef(owner.onHeaderVisible);
-  reportVisible.current = owner.onHeaderVisible;
-  useEffect(() => reportVisible.current(group.key), [group.key]);
+  const { onHeaderVisible } = owner;
+  useEffect(() => onHeaderVisible(group.key), [onHeaderVisible, group.key]);
   return (
     <Pressable
       role="button"

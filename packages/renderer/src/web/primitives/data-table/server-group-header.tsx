@@ -10,28 +10,29 @@ const NO_ROW: Readonly<Record<string, unknown>> = {};
 
 // Reports the header once it scrolls near the viewport; without an observer
 // (tests, old engines) every header counts as visible right away.
-function useReportWhenVisible(onVisible: () => void): RefObject<HTMLDivElement | null> {
+function useReportWhenVisible(
+  onVisible: (key: string) => void,
+  key: string,
+): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement | null>(null);
-  const onVisibleRef = useRef(onVisible);
-  onVisibleRef.current = onVisible;
   useEffect(() => {
     const node = ref.current;
     if (node === null) return;
     if (typeof IntersectionObserver === "undefined") {
-      onVisibleRef.current();
+      onVisible(key);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
         observer.disconnect();
-        onVisibleRef.current();
+        onVisible(key);
       },
       { rootMargin: "200px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [onVisible, key]);
   return ref;
 }
 
@@ -77,7 +78,7 @@ export function ServerGroupHeader({
   readonly onVisible: (key: string) => void;
 }): ReactNode {
   const translate = useOptionalTranslation();
-  const reportRef = useReportWhenVisible(() => onVisible(group.key));
+  const reportRef = useReportWhenVisible(onVisible, group.key);
   return (
     <div
       ref={reportRef}

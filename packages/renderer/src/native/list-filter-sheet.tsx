@@ -237,11 +237,13 @@ function RangeBoundField({
   facet,
   bound,
   label,
+  resetCount,
   onCommit,
 }: {
   readonly facet: DataTableRangeFacet;
   readonly bound: DataTableRangeBound;
   readonly label: string;
+  readonly resetCount: number;
   readonly onCommit: (field: string, bound: DataTableRangeBound, value: string) => void;
 }): ReactNode {
   const committed = facet[bound];
@@ -250,6 +252,12 @@ function RangeBoundField({
   if (seen !== committed) {
     setSeen(committed);
     setDraft(numberOfBound(committed));
+  }
+  // The reset row does not blur the field, so a bound still being typed has to be dropped here.
+  const [seenReset, setSeenReset] = useState(resetCount);
+  if (seenReset !== resetCount) {
+    setSeenReset(resetCount);
+    setDraft("");
   }
   const commit = (): void => {
     const text = draft === "" ? "" : String(draft);
@@ -279,9 +287,11 @@ function RangeBoundField({
 
 function NumberRangeGroup({
   facet,
+  resetCount,
   onCommit,
 }: {
   readonly facet: DataTableRangeFacet;
+  readonly resetCount: number;
   readonly onCommit: (field: string, bound: DataTableRangeBound, value: string) => void;
 }): ReactNode {
   const t = useTranslation();
@@ -292,12 +302,14 @@ function NumberRangeGroup({
           facet={facet}
           bound="min"
           label={t("kumiko.list.range.min")}
+          resetCount={resetCount}
           onCommit={onCommit}
         />
         <RangeBoundField
           facet={facet}
           bound="max"
           label={t("kumiko.list.range.max")}
+          resetCount={resetCount}
           onCommit={onCommit}
         />
       </FieldGroupStack>
@@ -325,6 +337,7 @@ export function FilterSheet({
 }): ReactNode {
   const t = useTranslation();
   const { onDateRangeChange, onRangeChange, onFilterReset } = props;
+  const [resetCount, setResetCount] = useState(0);
   return (
     <NativeSheet
       visible
@@ -352,11 +365,21 @@ export function FilterSheet({
       {onRangeChange === undefined
         ? null
         : numberRangesOf(props).map((facet) => (
-            <NumberRangeGroup key={facet.field} facet={facet} onCommit={onRangeChange} />
+            <NumberRangeGroup
+              key={facet.field}
+              facet={facet}
+              resetCount={resetCount}
+              onCommit={onRangeChange}
+            />
           ))}
       {onFilterReset !== undefined && canResetFilters(props) ? (
         <RowCard>
-          <ResetRow onReset={onFilterReset} />
+          <ResetRow
+            onReset={() => {
+              setResetCount((count) => count + 1);
+              onFilterReset();
+            }}
+          />
         </RowCard>
       ) : null}
     </NativeSheet>

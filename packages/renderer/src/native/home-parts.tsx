@@ -142,6 +142,10 @@ function RowTile({
   );
 }
 
+function CurrentChoiceCheck(): ReactNode {
+  return <ControlSymbol name="check" size={18} color={useNativeTheme().primary} />;
+}
+
 function RowLabel({
   label,
   singleLine,
@@ -200,6 +204,9 @@ export function Row({
   const reveal = useContext(RevealRowContext);
   const sidebar = useContext(SidebarLookContext);
   const onAccent = sidebar && selected === true;
+  // In a list of choices iOS marks the current one with a check mark and leaves the row as it is.
+  const checked = selected === true && !sidebar && Platform.OS === "ios";
+  const highlighted = selected === true && !checked;
   const tileDrawn = useSystemControls().Symbol !== undefined && icon !== undefined;
   const textInset = tileDrawn ? ROW_CONTENT_INSET + TILE_SIZE + ROW_GAP : ROW_CONTENT_INSET;
   const rowRef = useRef<HostInstance>(null);
@@ -212,7 +219,7 @@ export function Row({
       role="button"
       testID={testID}
       aria-selected={selected === true}
-      style={rowStyleOf(styles, { sidebar, selected: selected === true })}
+      style={rowStyleOf(styles, { sidebar, selected: highlighted })}
       onPress={onPress}
     >
       {ruled && !sidebar ? <RowRule inset={textInset} /> : null}
@@ -220,11 +227,12 @@ export function Row({
       <RowLabel
         label={label}
         singleLine={singleLine}
-        selected={selected === true}
+        selected={highlighted}
         onAccent={onAccent}
         destructive={destructive}
       />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
+      {checked ? <CurrentChoiceCheck /> : null}
       {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
     </Pressable>
   );

@@ -13,6 +13,7 @@ import {
   MultiSelectCheckboxes,
   ToggleInsideListContext,
 } from "../components/multi-select-checkboxes.tsx";
+import { MultiSelectCount } from "../components/multi-select-count.tsx";
 import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -60,6 +61,7 @@ const fieldStyles = createThemedStyles((colors) => {
     stacked: { paddingHorizontal: 16, paddingVertical: 10, gap: 6 },
     inlineRow: { flexDirection: "row", alignItems: "center", gap: 12 },
     inlineText: { flex: 1, gap: 4 },
+    inlineValue: { fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     labelRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
     label: { fontSize: STACKED_LABEL_SIZE, color: colors.foreground, ...font },
     labelError: { color: colors.destructive },
@@ -426,6 +428,29 @@ function useGroupMembership({
   };
 }
 
+function countedValuesOf(children: ShapeInputs["children"]): readonly string[] | undefined {
+  if (Platform.OS !== "ios") return undefined;
+  for (const node of flattenChildren(children)) {
+    if (
+      isValidElement<{ readonly value: readonly string[] }>(node) &&
+      node.type === MultiSelectCount
+    ) {
+      return node.props.value;
+    }
+  }
+  return undefined;
+}
+
+function CountValue({ id, count }: { readonly id: string; readonly count: number }): ReactNode {
+  const styles = useThemedStyles(fieldStyles);
+  const t = useTranslation();
+  return (
+    <Text testID={`${id}-count`} style={styles.inlineValue}>
+      {t("kumiko.form.selection-count", { count })}
+    </Text>
+  );
+}
+
 function FieldBody(props: {
   readonly field: FieldProps;
   readonly drawnByInput: boolean;
@@ -443,6 +468,14 @@ function FieldBody(props: {
         )}
         {field.children}
       </>
+    );
+  }
+  const counted = countedValuesOf(field.children);
+  if (counted !== undefined) {
+    return (
+      <InlineBody labelElement={labelElement}>
+        <CountValue id={field.id} count={counted.length} />
+      </InlineBody>
     );
   }
   if (field.layout === "inline") {

@@ -453,6 +453,27 @@ describe("filter sheet for ranges and server search", () => {
     expect(onRangeChange).toHaveBeenCalledWith("price", "max", "40");
   });
 
+  test("reset drops a number still being typed instead of committing it afterwards", async () => {
+    const onRangeChange = mock(() => {});
+    const { unmount } = render(
+      list({
+        rangeFacets: [PRICE_RANGE],
+        onRangeChange,
+        dateRangeFacets: [START_RANGE],
+        onDateRangeChange: () => {},
+        onFilterReset: () => {},
+      }),
+    );
+    await userEvent.setup().click(screen.getByTestId("list-filter-button"));
+    const min = screen.getByTestId("list-filter-range-price-min");
+    fireEvent.change(min, { target: { value: "5" } });
+    // fireEvent.click does not move focus, like a tap on a native row under an open keyboard.
+    fireEvent.click(screen.getByTestId("list-filter-reset"));
+    expect((min as HTMLInputElement).value).toBe("");
+    unmount();
+    expect(onRangeChange).not.toHaveBeenCalled();
+  });
+
   test("reset shows while a range is set and calls the list's reset", async () => {
     const onFilterReset = mock(() => {});
     const user = userEvent.setup();

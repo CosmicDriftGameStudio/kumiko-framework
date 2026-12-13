@@ -152,6 +152,14 @@ describe("a grouped native list", () => {
     expect(groups.onHeaderVisible).toHaveBeenCalledWith("active");
   });
 
+  test("a heading that stays on screen reports again after a filter change", () => {
+    const before = owner([group("active", 0, { label: "Laufend" })]);
+    const after = owner([group("active", 0, { label: "Laufend" })]);
+    const { rerender } = render(<NativeDataTable {...baseProps} rows={[]} serverGroups={before} />);
+    rerender(<NativeDataTable {...baseProps} rows={[]} serverGroups={after} />);
+    expect(after.onHeaderVisible).toHaveBeenCalledWith("active");
+  });
+
   test("a group with more rows on the server offers to load them", async () => {
     const groups = owner([
       group("active", 2, { label: "Laufend", count: 9, hasMore: true }),

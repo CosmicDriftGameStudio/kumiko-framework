@@ -18,7 +18,13 @@ const EDGE_INSET = 12;
 const editorStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
   return StyleSheet.create({
-    stack: { alignItems: "flex-end", justifyContent: "center", paddingRight: EDGE_INSET },
+    stack: {
+      flexShrink: 1,
+      maxWidth: "45%",
+      alignItems: "flex-end",
+      justifyContent: "center",
+      paddingRight: EDGE_INSET,
+    },
     value: {
       flexDirection: "row",
       alignItems: "center",
@@ -26,6 +32,7 @@ const editorStyles = createThemedStyles((colors) => {
       gap: 4,
       minHeight: MIN_TAP_SIZE,
       minWidth: MIN_TAP_SIZE,
+      maxWidth: "100%",
     },
     text: { flexShrink: 1, fontSize: 15, color: colors.mutedForeground, ...font },
     textInvalid: { color: colors.destructive },

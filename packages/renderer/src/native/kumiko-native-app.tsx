@@ -129,7 +129,8 @@ function customScreenMap(
     for (const screen of feature.screens) {
       if (screen.type !== "custom") continue;
       map[screen.id] =
-        provided?.[screen.id] ?? createCustomScreenPlaceholder(screen.id, webBaseUrl);
+        provided?.[screen.id] ??
+        createCustomScreenPlaceholder(screen.id, webBaseUrl, screen.native === "web-only");
     }
   }
   return map;

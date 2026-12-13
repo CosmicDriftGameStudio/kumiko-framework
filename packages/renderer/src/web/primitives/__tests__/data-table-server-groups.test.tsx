@@ -109,11 +109,18 @@ describe("DataTable server groups", () => {
     });
     try {
       const groups = serverGroups([open, done]);
-      renderTable({ serverGroups: groups });
+      const { rerender } = renderTable({ serverGroups: groups });
       expect(groups.onHeaderVisible).not.toHaveBeenCalled();
       observed[0]?.([{ isIntersecting: true }]);
       expect(groups.onHeaderVisible).toHaveBeenCalledWith("open");
       expect(groups.onHeaderVisible).not.toHaveBeenCalledWith("done");
+
+      const afterFilterChange = serverGroups([open, done]);
+      rerender(
+        <DataTable columns={columns} rows={rows} testId="t" serverGroups={afterFilterChange} />,
+      );
+      observed[2]?.([{ isIntersecting: true }]);
+      expect(afterFilterChange.onHeaderVisible).toHaveBeenCalledWith("open");
     } finally {
       if (original !== undefined)
         Object.defineProperty(globalThis, "IntersectionObserver", original);
