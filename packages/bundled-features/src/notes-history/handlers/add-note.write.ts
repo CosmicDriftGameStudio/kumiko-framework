@@ -1,4 +1,4 @@
-import { type AccessRule, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { type AccessRule, defineWriteHandler, isUuid } from "@cosmicdrift/kumiko-framework/engine";
 import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { decryptStoredPii, denyUnlessJoinRowParentVisible } from "../../shared/index.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
@@ -57,13 +57,15 @@ export function createAddNoteHandler(access: AccessRule, entryExecutor: typeof n
       let authorName: string | null = null;
       try {
         // Reads the caller's own row through the tenancy-global user table: no unsafeRaw grant,
-        // so the lookup also works in a token session. Without the user feature there is no
-        // table, and a failed statement would abort the surrounding transaction.
-        const userRow = ctx.registry.features.has(USER_FEATURE)
-          ? await ctx.db
-              .global(userTable)
-              .fetchOne<{ displayName: string | null }>({ id: event.user.id })
-          : undefined;
+        // so the lookup also works in a token session. A failed statement would abort the
+        // surrounding transaction, so nothing is asked that must fail: no user feature means no
+        // table, and an id that is no uuid has no row.
+        const userRow =
+          ctx.registry.features.has(USER_FEATURE) && isUuid(event.user.id)
+            ? await ctx.db
+                .global(userTable)
+                .fetchOne<{ displayName: string | null }>({ id: event.user.id })
+            : undefined;
         if (userRow?.displayName) {
           authorName = await decryptStoredPii(
             userRow.displayName,
