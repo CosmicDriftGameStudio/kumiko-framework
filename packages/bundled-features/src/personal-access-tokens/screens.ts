@@ -1,4 +1,5 @@
 import {
+  access,
   i18nKey,
   MAX_LIST_LIMIT,
   type ProjectionListScreenDefinition,
@@ -7,8 +8,10 @@ import {
 import { ACTION_FORM_ENTITY } from "@cosmicdrift/kumiko-framework/ui-types";
 import { fieldOptionLabelKeyPrefix } from "@cosmicdrift/kumiko-renderer/headless";
 import {
+  PAT_ADMIN_SCREEN_ID,
   PAT_DEFAULT_EXPIRES_IN_DAYS,
   PAT_FEATURE,
+  PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
@@ -132,6 +135,7 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     handler: PatHandlers.create,
     fields: {
       name: { type: "text", required: true, maxLength: 120 },
+      kind: { type: "select", options: [...PAT_KINDS], default: "api", required: true },
       scopes: {
         type: "multiSelect",
         required: true,
@@ -150,7 +154,7 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     },
     layout: {
       sections: [
-        { fields: ["name", "scopes", "expiresInDays"] },
+        { fields: ["name", "kind", "scopes", "expiresInDays"] },
         // Separate section: create.write requires password (+ MFA code, if
         // enrolled) even though the request is already session-authed.
         {
@@ -178,3 +182,85 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     },
   };
 }
+
+const PAT_KIND_OPTION_KEY_PREFIX = "pat.list.kind.";
+
+export const patAdminListScreen: ProjectionListScreenDefinition = {
+  id: PAT_ADMIN_SCREEN_ID,
+  type: "projectionList",
+  agent: { expose: false },
+  visibleWhen: PAT_SCREEN_VISIBLE_WHEN,
+  description: i18nKey("pat.admin.description"),
+  query: PatQueries.adminList,
+  pagination: false,
+  pageSize: MAX_LIST_LIMIT,
+  columns: [
+    { field: "name", label: i18nKey("pat.list.col.name"), sortable: false },
+    {
+      field: "userId",
+      label: i18nKey("pat.admin.col.owner"),
+      refEntity: "user:user",
+      refLabelField: "displayName",
+      sortable: false,
+    },
+    {
+      field: "kind",
+      label: i18nKey("pat.admin.col.kind"),
+      sortable: false,
+      hideOnNarrow: true,
+      renderer: { format: "enumOption", keyPrefix: PAT_KIND_OPTION_KEY_PREFIX },
+    },
+    {
+      field: "prefix",
+      label: i18nKey("pat.list.col.prefix"),
+      sortable: false,
+      hideOnNarrow: true,
+    },
+    {
+      field: "status",
+      label: i18nKey("pat.list.col.status"),
+      sortable: false,
+      renderer: { format: "enumOption", keyPrefix: PAT_STATUS_OPTION_KEY_PREFIX },
+    },
+    {
+      field: "lastUsedAt",
+      label: i18nKey("pat.admin.col.lastUsed"),
+      sortable: false,
+      emptyPlaceholder: "—",
+      renderer: { format: "timestamp" },
+    },
+    {
+      field: "expiresAt",
+      label: i18nKey("pat.list.col.expires"),
+      sortable: false,
+      hideOnNarrow: true,
+      renderer: { format: "timestamp" },
+    },
+  ],
+  rowActions: [
+    {
+      kind: "writeHandler",
+      id: "revoke",
+      label: i18nKey("pat.list.revoke"),
+      handler: PatHandlers.adminRevoke,
+      style: "danger",
+      confirm: i18nKey("pat.list.revoke.confirm"),
+      visible: { field: "status", ne: "revoked" },
+    },
+  ],
+  toolbarActions: [
+    {
+      kind: "writeHandler",
+      id: "revoke-all",
+      label: i18nKey("pat.admin.revokeAll"),
+      handler: PatHandlers.adminRevokeAll,
+      style: "danger",
+      confirm: i18nKey("pat.admin.revokeAll.confirm"),
+    },
+  ],
+  emptyState: {
+    title: i18nKey("pat.admin.empty.title"),
+    description: i18nKey("pat.admin.empty.hint"),
+  },
+  access: { roles: access.admin },
+};

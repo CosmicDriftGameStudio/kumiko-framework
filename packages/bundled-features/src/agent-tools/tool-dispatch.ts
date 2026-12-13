@@ -6,6 +6,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/internal/request-context";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import * as z from "zod";
 import { FILTER_OPS, isRecord } from "./filter-ops.ts";
 import type { ToolDispatchDescriptor } from "./types.ts";
 
@@ -123,8 +124,41 @@ function createFailureClassifier(toolName: string, log: Pick<Logger, "error">): 
 
 const SEARCH_RESULT_LIMIT = 10;
 const DEFAULT_LIST_LIMIT = 10;
-const MAX_LIST_LIMIT = 200;
+// Also the most rows one MCP call can return: the row budget reserves this much per call.
+export const MAX_LIST_LIMIT = 200;
 type FilterOp = (typeof FILTER_OPS)[number];
+
+const MAX_CURSOR_LENGTH = 512;
+const changedSinceSchema = z.iso.datetime({ offset: true });
+
+// The one place that decides how many rows a list call asks for; the row budget reserves the same number.
+function listLimitOf(input: Readonly<Record<string, unknown>>): number {
+  const rawLimit = input["limit"];
+  // A non-integer limit is an invalid call, but the reservation is taken first, so it must be a whole number.
+  const limitValue =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit)
+      ? Math.ceil(rawLimit)
+      : DEFAULT_LIST_LIMIT;
+  return Math.min(Math.max(limitValue, 1), MAX_LIST_LIMIT);
+}
+
+/** The most rows this call can return, for the row-budget reservation. */
+export function maxRowsOfToolCall(
+  descriptor: ToolDispatchDescriptor,
+  input: Readonly<Record<string, unknown>>,
+): number {
+  switch (descriptor.kind) {
+    case "search":
+    case "findBy":
+      return SEARCH_RESULT_LIMIT;
+    case "server":
+      if (descriptor.op === "write") return 1;
+      if (descriptor.detail) return 1;
+      return descriptor.list ? listLimitOf(input) : MAX_LIST_LIMIT;
+    default:
+      return 0;
+  }
+}
 
 type PayloadResult =
   | { readonly ok: true; readonly value: Readonly<Record<string, unknown>> }
@@ -160,6 +194,59 @@ function buildFindByPayload(
   };
 }
 
+function validateListFilters(
+  filterableFields: readonly string[],
+  filters: readonly unknown[],
+): { ok: true; value: Array<{ field: string; op: FilterOp; value: unknown }> } | ToolCallFailure {
+  const validated: Array<{ field: string; op: FilterOp; value: unknown }> = [];
+  for (const entry of filters) {
+    if (!isRecord(entry) || typeof entry["field"] !== "string" || !("value" in entry)) {
+      return invalidToolCall(`Each filter must be { field, op, value }`);
+    }
+    if (!filterableFields.includes(entry["field"])) {
+      return invalidToolCall(`Field "${entry["field"]}" is not filterable on this entity`);
+    }
+    if (!isFilterOp(entry["op"])) {
+      return invalidToolCall(`Unsupported filter operator "${String(entry["op"])}"`);
+    }
+    validated.push({ field: entry["field"], op: entry["op"], value: entry["value"] });
+  }
+  return { ok: true, value: validated };
+}
+
+/** The incremental-read arguments of `list_<entity>`: `changedSince` (ISO with offset) and the
+ *  `cursor` of the previous page. */
+function buildListPagingPayload(
+  list: { readonly changedSince?: true },
+  input: Readonly<Record<string, unknown>>,
+): PayloadResult {
+  const payload: Record<string, unknown> = {};
+  const changedSince = input["changedSince"];
+  if (changedSince !== undefined) {
+    if (!list.changedSince) return invalidToolCall("This tool has no changedSince argument");
+    if (input["sort"] !== undefined) {
+      return invalidToolCall(
+        `"changedSince" orders by the change time and cannot be combined with "sort"`,
+      );
+    }
+    const parsed = changedSinceSchema.safeParse(changedSince);
+    if (!parsed.success) {
+      return invalidToolCall(`"changedSince" must be an ISO timestamp with a UTC offset`);
+    }
+    payload["changedSince"] = parsed.data;
+  }
+
+  const cursor = input["cursor"];
+  if (cursor !== undefined) {
+    if (typeof cursor !== "string" || cursor.length === 0 || cursor.length > MAX_CURSOR_LENGTH) {
+      return invalidToolCall(`"cursor" must be the nextCursor of the previous page`);
+    }
+    payload["cursor"] = cursor;
+  }
+
+  return { ok: true, value: payload };
+}
+
 /** Builds the `entityListSchema` payload for `list_<entity>`, validating `filters` against the
  *  catalog's per-entity allowlist. The allowlist keeps the model from probing non-filterable /
  *  access-restricted columns through an arbitrary WHERE clause — rejecting here is an error
@@ -168,6 +255,7 @@ function buildEntityListPayload(
   list: {
     readonly searchableFields: readonly string[];
     readonly filterableFields: readonly string[];
+    readonly changedSince?: true;
   },
   input: Readonly<Record<string, unknown>>,
 ): PayloadResult {
@@ -189,25 +277,20 @@ function buildEntityListPayload(
     if (!Array.isArray(filters)) {
       return invalidToolCall(`"filters" must be an array`);
     }
-    const validated: Array<{ field: string; op: FilterOp; value: unknown }> = [];
-    for (const entry of filters) {
-      if (!isRecord(entry) || typeof entry["field"] !== "string" || !("value" in entry)) {
-        return invalidToolCall(`Each filter must be { field, op, value }`);
-      }
-      if (!list.filterableFields.includes(entry["field"])) {
-        return invalidToolCall(`Field "${entry["field"]}" is not filterable on this entity`);
-      }
-      if (!isFilterOp(entry["op"])) {
-        return invalidToolCall(`Unsupported filter operator "${String(entry["op"])}"`);
-      }
-      validated.push({ field: entry["field"], op: entry["op"], value: entry["value"] });
-    }
-    if (validated.length > 0) payload["filters"] = validated;
+    const validated = validateListFilters(list.filterableFields, filters);
+    if (!validated.ok) return validated;
+    if (validated.value.length > 0) payload["filters"] = validated.value;
   }
 
-  const rawLimit = input["limit"];
-  const limitValue = typeof rawLimit === "number" ? rawLimit : DEFAULT_LIST_LIMIT;
-  payload["limit"] = Math.min(Math.max(limitValue, 1), MAX_LIST_LIMIT);
+  const paging = buildListPagingPayload(list, input);
+  if (!paging.ok) return paging;
+  Object.assign(payload, paging.value);
+
+  const limit = input["limit"];
+  if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit))) {
+    return invalidToolCall(`"limit" must be an integer`);
+  }
+  payload["limit"] = listLimitOf(input);
 
   return { ok: true, value: payload };
 }

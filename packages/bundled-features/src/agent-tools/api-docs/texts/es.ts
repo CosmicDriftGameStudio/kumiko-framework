@@ -145,6 +145,8 @@ export const esApiDocsTexts = {
       "Este token envió demasiadas peticiones en poco tiempo. Espera un momento y reintenta.",
   },
   listParameters: {
+    changedSince:
+      "Devuelve solo las filas creadas o modificadas en este instante ISO 8601 o después.",
     cursor: "Posición de `nextCursor` de la página anterior.",
     limit: "Filas por página, {default} por defecto, como máximo {max}.",
     search: "Búsqueda de texto completo en los campos con búsqueda.",

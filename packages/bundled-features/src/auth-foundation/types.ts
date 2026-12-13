@@ -17,7 +17,12 @@ import type {
   SessionRevoker,
 } from "@cosmicdrift/kumiko-framework/api";
 import type { DbConnection, DbRunner } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import type {
+  EffectiveFeaturesResolver,
+  Registry,
+  SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
+import type { Redis } from "ioredis";
 
 export const EXT_TOKEN_VERIFIER = "tokenVerifier" as const;
 
@@ -27,8 +32,13 @@ export const EXT_TOKEN_VERIFIER = "tokenVerifier" as const;
  * for a point-read + live-role-resolution, not a per-request ctx (there is
  * no tenant/session yet at verify-time).
  */
-export type AuthProviderBuildDeps = {
-  readonly db: DbConnection;
+export type AuthProviderBaseDeps = { readonly db: DbConnection };
+
+/** Deps of a token verifier: everything is passed in explicitly, a provider keeps no module state. */
+export type AuthProviderBuildDeps = AuthProviderBaseDeps & {
+  readonly redis: Redis;
+  // Which features are on for a tenant; a provider that belongs to a toggleable feature refuses tokens of tenants that switched it off.
+  readonly effectiveFeatures: EffectiveFeaturesResolver;
 };
 
 /** How to recognize this provider's tokens by looking at the raw bearer value. */
@@ -90,7 +100,7 @@ export type SessionStore = {
 };
 
 export type SessionStoreProvider = {
-  readonly build: (deps: AuthProviderBuildDeps) => Promise<SessionStore> | SessionStore;
+  readonly build: (deps: AuthProviderBaseDeps) => Promise<SessionStore> | SessionStore;
 };
 
 export function isSessionStoreProvider(o: unknown): o is SessionStoreProvider {
@@ -108,7 +118,7 @@ export type CredentialRevoker = {
   readonly revokeAllForUser: (
     runner: DbRunner,
     userId: string,
-    options: { readonly keepSessionId?: string | undefined },
+    options: { readonly keepSessionId?: string | undefined; readonly registry: Registry },
   ) => Promise<number>;
 };
 
@@ -146,11 +156,11 @@ export type TenantExistsFn = (tenantId: string) => Promise<boolean> | boolean;
 
 export type TenantResolverProvider = {
   readonly trust: TenantResolverTrust;
-  readonly build: (deps: AuthProviderBuildDeps) => Promise<TenantResolverFn> | TenantResolverFn;
+  readonly build: (deps: AuthProviderBaseDeps) => Promise<TenantResolverFn> | TenantResolverFn;
 };
 
 export type TenantExistenceProvider = {
-  readonly build: (deps: AuthProviderBuildDeps) => Promise<TenantExistsFn> | TenantExistsFn;
+  readonly build: (deps: AuthProviderBaseDeps) => Promise<TenantExistsFn> | TenantExistsFn;
 };
 
 export function isTenantResolverTrust(v: unknown): v is TenantResolverTrust {

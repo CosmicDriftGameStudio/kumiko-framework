@@ -63,6 +63,9 @@ import type { PatScopeConfig } from "../web/scopes.ts";
 // allowed → 200, out-of-scope → 403 (while a JWT user could call it),
 // revoked/expired/unknown/membership-removed → 401.
 
+// Only the PAT gate reads this; every tenant has the feature on.
+const ALL_FEATURES_ON: ReadonlySet<string> = new Set(["personal-access-tokens"]);
+
 let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
 
@@ -148,7 +151,15 @@ beforeAll(async () => {
       // instead of the app wiring a dedicated patResolver — resolved
       // generically here, same as run-prod-app/run-dev-app do.
       tokenVerifier: (raw: string) =>
-        resolveTokenVerifier({ db: stack.db, registry: stack.registry }, raw),
+        resolveTokenVerifier(
+          {
+            db: stack.db,
+            redis: stack.redis.redis,
+            effectiveFeatures: () => ALL_FEATURES_ON,
+            registry: stack.registry,
+          },
+          raw,
+        ),
       // Low per-token cap so the rate-limit test can exhaust it. Other tests do
       // ≤2 requests per (distinct) token, so this ceiling never trips them.
       patRateLimiter: createInMemoryLoginRateLimiter(3, 60_000),
@@ -413,7 +424,15 @@ describe("PAT create: MFA re-auth gate", () => {
         membershipQuery: "tenant:query:memberships",
         loginHandler: AuthHandlers.login,
         tokenVerifier: (raw: string) =>
-          resolveTokenVerifier({ db: mfaStack.db, registry: mfaStack.registry }, raw),
+          resolveTokenVerifier(
+            {
+              db: mfaStack.db,
+              redis: mfaStack.redis.redis,
+              effectiveFeatures: () => ALL_FEATURES_ON,
+              registry: mfaStack.registry,
+            },
+            raw,
+          ),
         patRateLimiter: createInMemoryLoginRateLimiter(10, 60_000),
       },
     });

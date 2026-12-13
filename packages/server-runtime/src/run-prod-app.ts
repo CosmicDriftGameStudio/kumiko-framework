@@ -72,7 +72,10 @@ import type { ComposedEnvSchema, KumikoBootError } from "@cosmicdrift/kumiko-fra
 import type { ErrorDocsConfig } from "@cosmicdrift/kumiko-framework/errors";
 import { assertSeedModeNotInProduction } from "@cosmicdrift/kumiko-framework/event-store";
 import type { JobRunnerOptions } from "@cosmicdrift/kumiko-framework/jobs";
-import type { ObservabilityProvider } from "@cosmicdrift/kumiko-framework/observability";
+import {
+  getFallbackProvider,
+  type ObservabilityProvider,
+} from "@cosmicdrift/kumiko-framework/observability";
 import type { MasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import type {
   PageHeadMeta,
@@ -860,7 +863,13 @@ async function bootProdApp(
   warnIfRowLevelSecurityOff(config.rowLevelSecurity, log);
 
   const requestContext = await buildProdRequestContext(options, config, composed, connections);
-  const authWiring = await wireProdAuth(config, composed, connections);
+  const authWiring = await wireProdAuth(
+    config,
+    composed,
+    connections,
+    effectiveFeatures,
+    (options.observability ?? getFallbackProvider()).meter,
+  );
   const entrypointOptions = buildProdEntrypointOptions(
     options,
     config,

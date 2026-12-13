@@ -8,4 +8,14 @@ export {
 export { createEscapeHatchAuditSink, ESCAPE_HATCH_USED_EVENT } from "./escape-hatch-audit-sink.ts";
 export { type AuditFeatureOptions, createAuditFeature } from "./feature.ts";
 export type { AuditObjectFacetOption } from "./screens.ts";
+export {
+  createTokenAudit,
+  type RowReservation,
+  TOKEN_REJECTION_REASONS,
+  type TokenAudit,
+  type TokenAuditDeps,
+  type TokenCallOutcome,
+  type TokenRejectionReason,
+} from "./token-access.ts";
+export { notifyAdminsOfTokenAbuse, TOKEN_ALERT_NOTIFICATION } from "./token-alerts.ts";
 export { AUDIT_FEATURE, AuditQueries } from "./web/constants.ts";

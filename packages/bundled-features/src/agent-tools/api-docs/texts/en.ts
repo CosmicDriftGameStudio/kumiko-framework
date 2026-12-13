@@ -143,6 +143,7 @@ export const enApiDocsTexts = {
     pat_rate_limited: "This token sent too many requests in a short time. Wait a moment and retry.",
   },
   listParameters: {
+    changedSince: "Return only rows inserted or changed at or after this ISO 8601 time.",
     cursor: "Position from `nextCursor` of the previous page.",
     limit: "Rows per page, {default} by default, at most {max}.",
     search: "Full-text search across the searchable fields.",

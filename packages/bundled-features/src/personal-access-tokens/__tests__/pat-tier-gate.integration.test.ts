@@ -7,6 +7,7 @@ import { createTenantFeature } from "../../tenant/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import {
+  PAT_ADMIN_SCREEN_ID,
   PAT_FEATURE,
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
@@ -100,7 +101,7 @@ describe("GET /api/schema for a tenant whose tier excludes tokens", () => {
   test("keeps the token screens with their fallback so the upgrade screen can render", async () => {
     const pat = await patFeatureSchema(adminWithoutTier);
     expect(pat?.screens.map((s) => s.id).sort()).toEqual(
-      [PAT_MINT_SCREEN_ID, PAT_SCREEN_ID].sort(),
+      [PAT_ADMIN_SCREEN_ID, PAT_MINT_SCREEN_ID, PAT_SCREEN_ID].sort(),
     );
     for (const screen of pat?.screens ?? []) {
       expect(screen.fallback).toBe(LOCKED_FALLBACK_SCREEN);

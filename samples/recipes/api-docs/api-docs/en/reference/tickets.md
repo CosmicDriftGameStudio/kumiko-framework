@@ -76,6 +76,7 @@ Lists tickets, newest first.
 | `filter.field` | string | yes |  |
 | `filter.op` | "eq" \| "ne" \| "lt" \| "gt" \| "lte" \| "gte" \| "in" \| "containsIgnoreCase" | yes |  |
 | `filter.value` | any | yes |  |
+| `changedSince` | string (date-time) | no | ISO timestamp with a UTC offset. Returns only rows created or changed at or after it, oldest change first; page with `cursor` until `nextCursor` is null. |
 | `filters` | array of object | no | Several field filters, each with `field`, `op` and `value`. `op` is one of `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `in`, `containsIgnoreCase`. |
 | `namedFilter` | string | no | Name of a predefined filter of the entity, for example a work queue. |
 | `aggregate` | object | no | Returns aggregated values instead of rows. |

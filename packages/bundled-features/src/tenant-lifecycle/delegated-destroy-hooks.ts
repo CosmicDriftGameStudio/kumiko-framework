@@ -18,6 +18,7 @@ import {
   scheduleTenantDestroyHook,
   transactionTenantDestroyHook,
 } from "../ledger/index.ts";
+import { apiTokenTenantDestroyHook, PAT_FEATURE } from "../personal-access-tokens/index.ts";
 import {
   COMPLIANCE_PROFILE_ENTITY_NAME,
   complianceProfileTenantDestroyHook,
@@ -50,6 +51,7 @@ export const DELEGATED_DESTROY_HOOKS: readonly DelegatedDestroyHook[] = [
     phase: "tenant-row",
   },
   { entity: "access-log", owner: AUDIT_FEATURE, destroy: accessLogTenantDestroyHook },
+  { entity: "api-token", owner: PAT_FEATURE, destroy: apiTokenTenantDestroyHook },
   {
     entity: "account",
     owner: LEDGER_FEATURE_NAME,

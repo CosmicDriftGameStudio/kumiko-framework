@@ -291,6 +291,11 @@ const ENFORCING: Record<string, Violating> = {
     code: "declare function defineWriteHandler(cfg: unknown): unknown;\nexport const h = defineWriteHandler({});\n",
     expectedMessage: /handler definition finding\(s\) (?:over baseline|without a baseline file)/,
   },
+  "Access-Log-Append-Only Guard": {
+    path: `${CWD}/packages/bundled-features/src/x/handlers/y.ts`,
+    code: "declare const db: unknown;\ndeclare const accessLogTable: unknown;\ndeclare function insertOne(...a: unknown[]): void;\nexport const a = () => insertOne(db, accessLogTable, {});\n",
+    expectedMessage: /insertOne on store_access_log outside audit\/access-log\.ts/,
+  },
   "Feature Import Cycles": {
     path: `${FEAT}/alpha/a.ts`,
     code: 'import { b } from "../beta/b";\nexport const a = () => b;\n',

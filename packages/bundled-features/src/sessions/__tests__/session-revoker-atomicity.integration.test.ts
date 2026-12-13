@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
-import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { createRegistry, type Registry, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -105,10 +105,9 @@ describe("sessionRevoker atomicity", () => {
 const USER_ID = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_SID = "00000000-0000-4000-8000-000000000002";
 
-function registryWith(
-  ...revokers: readonly CredentialRevoker[]
-): Pick<Registry, "getExtensionUsages"> {
+function registryWith(...revokers: readonly CredentialRevoker[]): Registry {
   return {
+    ...createRegistry([]),
     getExtensionUsages: () =>
       revokers.map((revoker, index) => ({
         extensionName: EXT_CREDENTIAL_REVOKER,

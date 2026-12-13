@@ -19,6 +19,7 @@ import { createFileFoundationFeature } from "../file-foundation/feature.ts";
 import { createInboundMailFoundationFeature } from "../inbound-mail-foundation/feature.ts";
 import { createLetterFoundationFeature } from "../letter-foundation/feature.ts";
 import { createMailFoundationFeature } from "../mail-foundation/feature.ts";
+import { createMcpServerFeature } from "../mcp-server/feature.ts";
 import { createRendererFoundationFeature } from "../renderer-foundation/feature.ts";
 import { createTenantFeature } from "../tenant/feature.ts";
 import { createTenantHandoverFeature } from "../tenant-handover/feature.ts";
@@ -58,6 +59,7 @@ const TYPED_EXTENSION_POINTS = [
   "accountClaimCleanup",
   "adminResetCleanup",
   "letterProvider",
+  "mcpHandler",
 ] as const satisfies readonly (keyof KumikoExtensionOptionsMap)[];
 
 const UNTYPED_BY_DESIGN: Record<string, string> = {
@@ -80,6 +82,7 @@ const DECLARING_FEATURE_DIRS = [
   "inbound-mail-foundation",
   "letter-foundation",
   "mail-foundation",
+  "mcp-server",
   "renderer-foundation",
   "tenant",
   "tenant-handover",
@@ -125,6 +128,7 @@ function allRegistrarExtensionNames(): readonly string[] {
     createInboundMailFoundationFeature(),
     createLetterFoundationFeature(),
     createMailFoundationFeature(),
+    createMcpServerFeature(),
     createRendererFoundationFeature(),
     createTenantFeature(),
     createTenantHandoverFeature({ grantSecret: "test-secret-min-32-chars-long-enough" }),

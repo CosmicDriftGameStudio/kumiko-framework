@@ -149,6 +149,8 @@ export const deApiDocsTexts = {
       "Dieser Token hat in kurzer Zeit zu viele Anfragen gesendet. Warte einen Moment und wiederhole.",
   },
   listParameters: {
+    changedSince:
+      "Nur Zeilen, die zu diesem ISO-8601-Zeitpunkt oder danach angelegt oder geändert wurden.",
     cursor: "Position aus `nextCursor` der vorherigen Seite.",
     limit: "Zeilen pro Seite, standardmäßig {default}, höchstens {max}.",
     search: "Volltextsuche über die durchsuchbaren Felder.",

@@ -19,6 +19,8 @@ an `index.json` that a website or an agent can read.
 - **The output is a golden.** `api-docs/` is committed and the golden test fails when the
   generator would produce something else.
 
+- **The same handlers can be an MCP server.** `createMcpServerFeature()` in `kumiko.config.ts` (with `createAgentToolsFeature()` and `createAuditFeature()`) exposes the low-risk reads at `POST /api/mcp` for tokens of kind `mcp`; see the guide "Your app as an MCP server". `src/__tests__/mcp-server.test.ts` checks the tool list.
+
 ## Commands
 
 Record the examples (writes `api-examples/`, needs Postgres from `docker compose up -d`):

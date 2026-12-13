@@ -64,6 +64,7 @@ type AuthRoutesConfig = {
   sessionChecker?: SessionChecker;
   tokenVerifier?: TokenVerifier;
   patRateLimiter?: LoginRateLimiter;
+  onPatRejected?: PatRejectedHook;
   resolveTenantLifecycleStatus?: TenantLifecycleStatusResolver;
   passwordReset?: PasswordResetConfig;
   emailVerification?: EmailVerificationConfig;
@@ -252,6 +253,28 @@ type JwtPayload = {
   jti?: string;
   exp?: number;
 };
+```
+
+## packages/framework/src/api/mcp-route.ts
+
+```ts
+interface KumikoExtensionOptionsMap {
+  [EXT_MCP_HANDLER]: McpHandlerPlugin;
+}
+type McpHandlerPlugin = {
+  createHandler: McpRouteHandlerFactory;
+};
+type McpRouteDeps = {
+  registry: Registry;
+  dispatcher: Dispatcher;
+  meter: Meter;
+  db: AppContext["db"];
+  redis: AppContext["redis"]; // Absent when the app runs without Redis; the MCP handler needs it for audit throttling and refuses to boot without.
+  effectiveFeatures: EffectiveFeaturesResolver | undefined;
+  runWithSignal: <T>(signal: AbortSignal, fn: () => T) => T; // Runs `fn` with `signal` as the request's cancellation signal, so queries stop at the next query boundary when the call deadline passes.
+};
+type McpRouteHandler = (c: Context, user: SessionUser, deps: McpRouteDeps) => Promise<Response>;
+type McpRouteHandlerFactory = (deps: McpRouteDeps) => McpRouteHandler; // Runs once at server build, so a broken MCP setup (tool name collision) fails boot, not the first call.
 ```
 
 ## packages/framework/src/api/post-auth-landing.ts

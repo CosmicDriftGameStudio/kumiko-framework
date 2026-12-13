@@ -23,7 +23,10 @@ import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope
 import type { buildEntityTable } from "../db/table-builder.ts";
 import { createTenantDb } from "../db/tenant-db.ts";
 import type { defineTransitions } from "../engine/state-machine.ts";
-import type { EffectiveFeaturesResolver } from "../engine/tier-resolver-extension.ts";
+import {
+  type EffectiveFeaturesResolver,
+  isFeatureEnabledForTenant,
+} from "../engine/tier-resolver-extension.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 import type {
   AppContext,
@@ -519,15 +522,9 @@ export async function checkFeatureEnabled(
   // happen for registry-built handlers, but guards against edge-case
   // runtime injections.
   if (!owner) return undefined;
-  const set = effectiveFeatures(tenantId);
-  if (set.has(owner)) return undefined;
-  // Feature is off for the stored tier — give the live trial-gate a last
-  // chance. Time-derived (tenant.inserted_at + window), so it can't live in
-  // the boot-cached sync resolver; consulted only on this already-disabled
-  // cold path, never on the hot enabled path.
-  if (effectiveFeatures.trialGate && (await effectiveFeatures.trialGate(tenantId, owner))) {
-    return undefined;
-  }
+  // The live trial gate is time-derived (tenant.inserted_at + window), so it cannot live in the
+  // boot-cached sync set; isFeatureEnabledForTenant consults it only when that set says off.
+  if (await isFeatureEnabledForTenant(effectiveFeatures, tenantId, owner)) return undefined;
   return new FeatureDisabledError(owner, qualifiedHandler);
 }
 

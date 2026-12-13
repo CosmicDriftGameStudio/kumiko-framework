@@ -148,6 +148,8 @@ export const itApiDocsTexts = {
       "Questo token ha inviato troppe richieste in poco tempo. Attendi un momento e riprova.",
   },
   listParameters: {
+    changedSince:
+      "Restituisce solo le righe create o modificate in questo istante ISO 8601 o dopo.",
     cursor: "Posizione da `nextCursor` della pagina precedente.",
     limit: "Righe per pagina, {default} per impostazione predefinita, al massimo {max}.",
     search: "Ricerca full-text nei campi ricercabili.",

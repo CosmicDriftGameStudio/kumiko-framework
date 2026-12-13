@@ -1,7 +1,9 @@
 import {
+  type DbRunner,
   deleteMany,
   type EntityTableMeta,
   index,
+  insertOne,
   instant,
   jsonb,
   table as pgTable,
@@ -94,6 +96,32 @@ export async function recordAccess(
     action: parsed.action,
     details: parsed.details ?? {},
   });
+}
+
+// For callers with no handler context (the token resolver and the MCP route run before dispatch);
+// the actor is written as given because there is no session user yet.
+export async function appendAccessLogRow(
+  db: DbRunner | TenantDb,
+  row: {
+    readonly tenantId: TenantId;
+    readonly actorId: string;
+    readonly occurredAt: Temporal.Instant;
+  },
+  entry: AccessLogEntry,
+): Promise<string> {
+  const parsed = accessLogEntrySchema.parse(entry);
+  const id = generateId();
+  await insertOne(db, accessLogTable, {
+    id,
+    tenantId: row.tenantId,
+    occurredAt: row.occurredAt,
+    actorId: row.actorId,
+    subjectType: parsed.subjectType,
+    subjectId: parsed.subjectId,
+    action: parsed.action,
+    details: parsed.details ?? {},
+  });
+  return id;
 }
 
 export async function pruneExpiredAccessLog(args: {

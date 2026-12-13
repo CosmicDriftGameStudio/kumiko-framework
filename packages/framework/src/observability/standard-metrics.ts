@@ -25,6 +25,27 @@ export const STANDARD_METRIC_DEFS: readonly MetricDefinition[] = [
     labels: ["route", "method"],
     buckets: [0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
   },
+  // MCP route. Names are an infra contract (alarms are written against them);
+  // `tool` comes from the tool catalog only, never from client input.
+  {
+    name: "kumiko_mcp_calls_total",
+    type: "counter",
+    description: "MCP requests by JSON-RPC method, tool and outcome.",
+    labels: ["method", "tool", "outcome"],
+  },
+  {
+    name: "kumiko_mcp_audit_write_failures_total",
+    type: "counter",
+    description: "Token access-log writes that failed (the call itself was not affected).",
+    labels: ["kind"],
+  },
+  {
+    name: "kumiko_mcp_call_duration_seconds",
+    type: "histogram",
+    description: "MCP request latency in seconds.",
+    labels: ["method"],
+    buckets: [0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30],
+  },
   {
     name: "kumiko_dispatcher_handler_duration_seconds",
     type: "histogram",
@@ -380,4 +401,33 @@ export function emitJobLastSuccess(meter: Meter, job: string): void {
 // no tenant or user input reaches the label set.
 export function emitEscapeHatchUse(meter: Meter, handler: string, kind: string): void {
   meter.counter("kumiko_escape_hatch_uses_total").inc(1, { handler, kind });
+}
+
+export const MCP_OUTCOMES = [
+  "ok",
+  "tool_error",
+  "invalid",
+  "unknown_tool",
+  "denied",
+  "feature_disabled",
+  "timeout",
+  "error",
+] as const;
+export type McpOutcome = (typeof MCP_OUTCOMES)[number];
+
+// `tool` is "" for methods that call no tool (initialize, tools/list, ...).
+export function emitMcpCall(
+  meter: Meter,
+  labels: { readonly method: string; readonly tool: string; readonly outcome: McpOutcome },
+  durationSeconds: number,
+): void {
+  meter.counter("kumiko_mcp_calls_total").inc(1, labels);
+  meter.histogram("kumiko_mcp_call_duration_seconds").observe(durationSeconds, {
+    method: labels.method,
+  });
+}
+
+// `kind` is "access" or "rejection"; a rising count means the access log is going blind.
+export function emitMcpAuditWriteFailure(meter: Meter, kind: "access" | "rejection"): void {
+  meter.counter("kumiko_mcp_audit_write_failures_total").inc(1, { kind });
 }

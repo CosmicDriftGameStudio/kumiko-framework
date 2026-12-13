@@ -1,3 +1,4 @@
+import { collectPiiSubjectFields } from "@cosmicdrift/kumiko-framework/crypto";
 import type {
   AgentRisk,
   EntityDefinition,
@@ -154,14 +155,16 @@ function addToolsForListHandler(
   roles: readonly string[],
   sink: CatalogSink,
 ): void {
-  const searchableFields = registry.getSearchableFields(entityName);
+  const searchableFields = searchableFieldsOf(registry, entityName, sink);
   if (searchableFields.length > 0) {
     const tool = buildSearchTool(entityName, searchableFields);
     addTool(sink, tool, { kind: "search", entityName, qn });
   }
 
+  const personalFields = sink.excludePii ? collectPiiSubjectFields(entity) : [];
   for (const [fieldName, field] of Object.entries(entity.fields)) {
     if (!isFilterable(field) || !isReadableWithoutRowCondition(field, roles)) continue;
+    if (personalFields.includes(fieldName)) continue;
     const fieldSchema = jsonSchemaTypeForField(field);
     if (!fieldSchema) continue;
     const tool = buildFindByTool(entityName, fieldName, fieldSchema);
@@ -200,8 +203,17 @@ function buildGetTool(
 function buildListInputSchema(
   searchableFields: readonly string[],
   filterableFields: readonly string[],
+  changedSince: boolean,
 ): Readonly<Record<string, unknown>> {
   const properties: Record<string, unknown> = {};
+  if (changedSince) {
+    properties["changedSince"] = {
+      type: "string",
+      format: "date-time",
+      description:
+        "Only records created or changed at or after this ISO timestamp (with a UTC offset, e.g. 2026-12-13T10:00:00Z), oldest change first. Read on with `cursor` until nextCursor is null; then keep the newest change time as the next changedSince.",
+    };
+  }
   if (searchableFields.length > 0) {
     properties["search"] = {
       type: "string",
@@ -225,6 +237,10 @@ function buildListInputSchema(
     };
   }
   properties["limit"] = { type: "integer", minimum: 1, maximum: 200 };
+  properties["cursor"] = {
+    type: "string",
+    description: "The nextCursor of the previous page; null there means the end.",
+  };
   return { type: "object", properties, required: [], additionalProperties: false };
 }
 
@@ -235,6 +251,7 @@ function buildListTool(
   searchableFields: readonly string[],
   filterableFields: readonly string[],
   risk: AgentRisk,
+  changedSince: boolean,
 ): { tool: ToolDefinition; descriptor: ToolDispatchDescriptor } {
   const descriptionParts = [`List ${label} records.`];
   if (searchableFields.length > 0) {
@@ -249,7 +266,7 @@ function buildListTool(
     tool: {
       name: `list_${entityName}`,
       description: descriptionParts.join(" "),
-      inputSchema: buildListInputSchema(searchableFields, filterableFields),
+      inputSchema: buildListInputSchema(searchableFields, filterableFields, changedSince),
     },
     descriptor: {
       kind: "server",
@@ -257,9 +274,30 @@ function buildListTool(
       qn,
       risk,
       entity: entityName,
-      list: { searchableFields, filterableFields },
+      list: {
+        searchableFields,
+        filterableFields,
+        ...(changedSince && { changedSince: true as const }),
+      },
     },
   };
+}
+
+function isPersonalField(entity: EntityDefinition | undefined, fieldName: string): boolean {
+  return entity !== undefined && collectPiiSubjectFields(entity).includes(fieldName);
+}
+
+/** An entity with any searchable personal-data field gets no search at all: the server searches every
+ *  searchable field at once, so a hit would confirm a pii value. */
+function searchableFieldsOf(
+  registry: RegistrySearchView,
+  entityName: string,
+  sink: CatalogSink,
+): readonly string[] {
+  const fields = registry.getSearchableFields(entityName);
+  if (!sink.excludePii) return fields;
+  const entity = registry.getEntity(entityName);
+  return fields.some((name) => isPersonalField(entity, name)) ? [] : fields;
 }
 
 function filterableFieldsOf(
@@ -319,9 +357,12 @@ function shortQnHash(qn: string): string {
 /** Sanitizing, verb-dropping and truncation make distinct QNs share a tool name; the
  *  first QN in manifest order keeps the plain name, later ones get a QN-hash suffix so
  *  no handler silently disappears from the catalog. */
-function uniqueToolNameForQn(qn: string, usedNames: ReadonlySet<string>): string {
+function uniqueToolNameForQn(qn: string, sink: CatalogSink): string {
   const plainName = toolNameForQn(qn);
-  if (!usedNames.has(plainName)) return plainName;
+  if (!sink.usedNames.has(plainName)) return plainName;
+  if (sink.strictNames) {
+    throw new Error(`tool name "${plainName}" is claimed twice (${qn}); tool names are a contract`);
+  }
   const hashSuffix = `_${shortQnHash(qn)}`;
   return `${plainName.slice(0, MAX_TOOL_NAME_LENGTH - hashSuffix.length)}${hashSuffix}`;
 }
@@ -431,14 +472,25 @@ type CatalogSink = {
   readonly tools: ToolDefinition[];
   readonly dispatchTable: Map<string, ToolDispatchDescriptor>;
   readonly usedNames: Set<string>;
+  readonly strictNames: boolean;
+  readonly includeChangedSince: boolean;
+  readonly excludePii: boolean;
 };
+
+function duplicateToolNameMessage(name: string, descriptor: ToolDispatchDescriptor): string {
+  const qn = "qn" in descriptor ? ` (${descriptor.qn})` : "";
+  return `tool name "${name}" is claimed twice${qn}; rename one of the handlers or entities, tool names are a contract`;
+}
 
 function claimDispatchName(
   sink: CatalogSink,
   name: string,
   descriptor: ToolDispatchDescriptor,
 ): boolean {
-  if (sink.usedNames.has(name)) return false;
+  if (sink.usedNames.has(name)) {
+    if (sink.strictNames) throw new Error(duplicateToolNameMessage(name, descriptor));
+    return false;
+  }
   sink.dispatchTable.set(name, descriptor);
   sink.usedNames.add(name);
   return true;
@@ -529,12 +581,13 @@ function addListTools(
   const listEntries = [...listQnByEntity.entries()].sort((a, b) => compareByCodePoint(a[0], b[0]));
   for (const [entityName, qn] of listEntries) {
     const label = entityDisplayLabel(entityByName.get(entityName), entityName);
-    const searchableFields = registry.getSearchableFields(entityName);
+    const searchableFields = searchableFieldsOf(registry, entityName, sink);
+    const entityDefinition = registry.getEntity(entityName);
     const filterableFields = filterableFieldsOf(
       entityByName.get(entityName),
-      registry.getEntity(entityName),
+      entityDefinition,
       roles,
-    );
+    ).filter((name) => !sink.excludePii || !isPersonalField(entityDefinition, name));
     const { tool, descriptor } = buildListTool(
       entityName,
       qn,
@@ -542,6 +595,7 @@ function addListTools(
       searchableFields,
       filterableFields,
       entityHandlerRisk(registry, qn),
+      sink.includeChangedSince,
     );
     addTool(sink, tool, descriptor);
   }
@@ -557,7 +611,7 @@ function addQueryHandlerTools(
     if (handler.kind !== "query") continue;
     if (denyQns.has(handler.qn)) continue;
     if (entityListDetailQns.has(handler.qn)) continue;
-    const name = uniqueToolNameForQn(handler.qn, sink.usedNames);
+    const name = uniqueToolNameForQn(handler.qn, sink);
 
     addTool(
       sink,
@@ -582,7 +636,7 @@ function addWriteHandlerTools(
   for (const handler of manifest.handlers) {
     if (handler.kind !== "write") continue;
     if (denyQns.has(handler.qn)) continue;
-    const name = uniqueToolNameForQn(handler.qn, sink.usedNames);
+    const name = uniqueToolNameForQn(handler.qn, sink);
 
     const detailQn =
       handler.entity !== undefined ? detailQnByEntity.get(handler.entity) : undefined;
@@ -651,7 +705,14 @@ export function buildToolCatalog(
   manifest: AgentManifest,
   options: ToolCatalogOptions,
 ): ToolCatalog {
-  const sink: CatalogSink = { tools: [], dispatchTable: new Map(), usedNames: new Set() };
+  const sink: CatalogSink = {
+    tools: [],
+    dispatchTable: new Map(),
+    usedNames: new Set(),
+    strictNames: options.strictNames === true,
+    includeChangedSince: options.includeChangedSince === true,
+    excludePii: options.excludePii === true,
+  };
   const roleFilter = { roles: manifest.builtForRoles };
   const entityByName = new Map(manifest.entities.map((entity) => [entity.name, entity]));
   const denyQns = new Set(options.denyQns ?? []);

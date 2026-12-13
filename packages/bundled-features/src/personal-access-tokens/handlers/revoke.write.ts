@@ -4,6 +4,7 @@ import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { refuseTokenSession } from "../../shared/index.ts";
 import { PAT_REVOKED_AGGREGATE_TYPE, PAT_REVOKED_EVENT_QN } from "../pat-revoked-event.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
 import { API_TOKEN_ENTITY_NAME, PatErrors } from "../web/constants.ts";
@@ -26,6 +27,7 @@ export const revokePatWrite = defineWriteHandler({
     "Permanently revokes one of the caller's own personal access tokens so it stops authenticating; use it when a token leaked or is no longer needed.",
   agent: { risk: "high" },
   handler: async (event, ctx) => {
+    refuseTokenSession(event.user);
     const updated = await updateMany(
       ctx.db,
       apiTokenTable,

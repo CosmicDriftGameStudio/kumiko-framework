@@ -139,6 +139,18 @@ token_session_tenant_bound:
     Nutze für diese Aktion eine Session-Anmeldung oder einen Handler ohne
     Tenant-Wechsel.
 
+token_session_manages_tokens:
+  endUser: |
+    Ein Zugriffstoken kann keine Zugriffstokens erstellen oder widerrufen.
+    Melde dich normal an, um Tokens zu verwalten.
+  developer: |
+    `AccessDeniedError`: eine Token-Session (Personal Access Token oder MCP) hat
+    einen Write-Handler des Features `personal-access-tokens` aufgerufen. Tokens
+    verwalten keine Tokens, egal welche Scopes sie tragen; ein geleaktes Token
+    kann so weder einen Nachfolger erzeugen noch fremde Tokens widerrufen.
+
+    Rufe den Handler aus einer normalen Benutzer-Session auf.
+
 tenant_override_requires_system_admin:
   endUser: |
     Diese Aktion ist für eine andere Organisation nicht erlaubt.

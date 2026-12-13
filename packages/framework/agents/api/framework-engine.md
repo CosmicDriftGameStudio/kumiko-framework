@@ -116,6 +116,7 @@ function isAgentVisibleScreen(screen: { agent?: AgentScreenHints; }): boolean; /
 function isAssignableByRole(assignableFrom: AssignableFromRole, actorRole: AssignableFromRole): boolean; // True when `actorRole` ranks at least as high as the role an app role is assignable from.
 function isDeliveryErrorCode(value: unknown): value is DeliveryErrorCode;
 function isEncryptedAtRest(def: Pick<ConfigKeyDefinition, "encrypted" | "backing">): boolean;
+function isFeatureEnabledForTenant(resolver: EffectiveFeaturesResolver, tenantId: TenantId, featureName: string): Promise<boolean>; // The one feature-on check every gate shares: the synchronous set first, then the live trial gate for a feature the stored tier leaves off.
 function isFieldsEditSection(section: EditSectionSpec): section is EditFieldsSection;
 function isOpenToAllGranted(rule: AccessRule): boolean;
 function isSystemTenant(tenantId: TenantId | null | undefined): boolean;
@@ -1861,6 +1862,7 @@ type SessionUser = {
     tokenId: string;
     scopes: string[];
     allowedQns: string[];
+    kind?: "api" | "mcp";
   };
   origin?: SessionUserOrigin;
 };

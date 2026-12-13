@@ -4156,4 +4156,47 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vos clés d'accès sont conservées car vous appartenez à d'autres organisations. Si vous avez perdu un appareil, supprimez vous-même sa clé d'accès sous Compte et sécurité.",
   "auth-mfa.mail.adminReset.notYou":
     "Si vous ne vous y attendiez pas, contactez immédiatement les administrateurs de votre organisation.",
+  "audit:nav.tokenAccess": "Accès des jetons",
+  "screen:token-access.title": "Quel jeton a lu quoi",
+  "audit.token.description":
+    "Chaque appel d'un jeton d'accès, avec l'outil utilisé, le nombre de lignes lues et son éventuel refus. Les valeurs des arguments ne sont jamais enregistrées.",
+  "audit.token.col.token": "Jeton",
+  "audit.token.col.owner": "Titulaire",
+  "audit.token.col.tool": "Outil",
+  "audit.token.col.rows": "Lignes lues",
+  "audit.token.col.outcome": "Résultat",
+  "audit.token.col.reason": "Refusé car",
+  "audit.token.outcome.ok": "Réussi",
+  "audit.token.outcome.error": "Échoué",
+  "audit.token.outcome.rejected": "Refusé",
+  "audit.token.reason.scope": "Non autorisé pour ce jeton",
+  "audit.token.reason.rate_limit": "Trop d'appels par minute",
+  "audit.token.reason.feature_disabled": "Fonction désactivée",
+  "audit.token.reason.budget": "Limite quotidienne de lignes atteinte",
+  "audit.token.reason.origin": "Origine incorrecte",
+  "audit.token.empty.title": "Aucun appel de jeton pour l'instant",
+  "audit.token.empty.hint":
+    "Les appels effectués avec un jeton d'accès via MCP apparaissent ici dès qu'ils ont lieu.",
+  "audit.token.search": "Rechercher le nom ou le préfixe du jeton",
+  "screen:api-tokens-admin.title": "Tous les jetons d'accès",
+  "personal-access-tokens:nav.admin": "Jetons d'accès",
+  "pat.admin.description":
+    "Tous les jetons d'accès de cette organisation, avec leur titulaire et leur dernière utilisation. Révoquez-les tous si un jeton a pu fuiter.",
+  "pat.admin.col.owner": "Titulaire",
+  "pat.admin.col.kind": "Usage",
+  "pat.admin.col.lastUsed": "Dernière utilisation",
+  "pat.list.kind.api": "API HTTP",
+  "pat.list.kind.mcp": "MCP",
+  "pat.admin.revokeAll": "Révoquer tous les jetons",
+  "pat.admin.revokeAll.confirm":
+    "Révoquer tous les jetons d'accès de cette organisation ? Toutes les intégrations et tous les agents qui en utilisent un cessent immédiatement de fonctionner ; les utilisateurs créent ensuite de nouveaux jetons.",
+  "pat.admin.empty.title": "Aucun jeton d'accès pour l'instant",
+  "pat.admin.empty.hint": "Les jetons créés par les membres apparaîtront ici.",
+  "pat.errors.mcpLifetimeTooLong":
+    "Un jeton MCP est valable {maxDays} jours au maximum. Choisissez une durée plus courte.",
+  "personal-access-tokens:entity:__action-form__:field:kind": "Usage",
+  "personal-access-tokens:entity:__action-form__:field:kind:option:api":
+    "API HTTP (scripts et intégrations)",
+  "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
+    "MCP (agents IA, durée plus courte, limite quotidienne de lignes)",
 };

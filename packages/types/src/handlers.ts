@@ -219,6 +219,8 @@ export type SessionUser = {
     readonly tokenId: string;
     readonly scopes: readonly string[];
     readonly allowedQns: readonly string[];
+    // "mcp" tokens are only accepted on /api/mcp, "api" tokens everywhere else; absent means "api".
+    readonly kind?: "api" | "mcp";
   };
   readonly origin?: SessionUserOrigin;
 };

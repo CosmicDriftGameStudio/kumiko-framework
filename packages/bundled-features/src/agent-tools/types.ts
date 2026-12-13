@@ -22,6 +22,17 @@ export type ToolCatalogOptions = {
    *  `buildAgentManifest`, or the manifest will still describe what the catalog
    *  no longer offers. */
   readonly denyQns?: readonly string[];
+  /** Throw when two tools would claim the same name instead of hash-suffixing or dropping
+   *  the later one. MCP tool names are a contract; a manifest-order dependent suffix is not. */
+  readonly strictNames?: boolean;
+  /** Give every `list_<entity>` tool a `changedSince` argument (created or changed at or
+   *  after the timestamp), so a client can read changes without an event feed. */
+  readonly includeChangedSince?: boolean;
+  /** Leave `pii` fields out of `find_<entity>_by_<field>`, list filters and searches. Hit/miss
+   *  probing and `totalCount` would otherwise leak a value the result never shows; an entity
+   *  with a searchable pii field loses `search` entirely, because the server searches all of
+   *  its searchable fields at once. */
+  readonly excludePii?: boolean;
 };
 
 /** Mirrors `ToolDefinition` in `@cosmicdriftgamestudio/kumiko-ai-foundation` (providers/types.ts)
@@ -66,6 +77,8 @@ export type ToolDispatchDescriptor =
       readonly list?: {
         readonly searchableFields: readonly string[];
         readonly filterableFields: readonly string[];
+        /** `changedSince` is accepted as an argument. */
+        readonly changedSince?: true;
       };
       /** Set for `get_<entity>`. */
       readonly detail?: true;

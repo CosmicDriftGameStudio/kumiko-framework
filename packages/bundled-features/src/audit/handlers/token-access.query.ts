@@ -1,0 +1,161 @@
+import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import * as z from "zod";
+import { refuseTokenSession } from "../../shared/index.ts";
+import { type AccessLogDetails, accessLogTable } from "../access-log.ts";
+import { TOKEN_REJECTED_ACTION, TOKEN_SUBJECT_TYPE } from "../web/constants.ts";
+
+const DEFAULT_LIMIT = 50;
+const MAX_SCAN_BATCHES = 20;
+const OUTCOMES = ["ok", "error", "rejected"] as const;
+type TokenOutcome = (typeof OUTCOMES)[number];
+
+// The patAdminList query of personal-access-tokens, called by name: audit must not import that
+// feature, which in turn binds audit.
+const PAT_ADMIN_LIST_QUERY = "personal-access-tokens:query:admin-list";
+
+const outcomeFilterSchema = z.strictObject({
+  field: z.literal("outcome"),
+  op: z.literal("in"),
+  value: z.array(z.enum(OUTCOMES)).max(OUTCOMES.length),
+});
+
+type LogRow = {
+  readonly id: string;
+  readonly occurredAt: Temporal.Instant;
+  readonly actorId: string;
+  readonly subjectId: string;
+  readonly action: string;
+  readonly details: AccessLogDetails;
+};
+
+const patListSchema = z.object({
+  rows: z.array(z.object({ id: z.string(), name: z.string(), prefix: z.string() })),
+});
+
+function outcomeOf(row: LogRow): TokenOutcome {
+  if (row.action === TOKEN_REJECTED_ACTION) return "rejected";
+  return row.details["outcome"] === "error" ? "error" : "ok";
+}
+
+function numberOrNull(value: string | number | boolean | undefined): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+type PageFetcher = (cursor: string | undefined) => Promise<readonly LogRow[]>;
+
+// jsonb outcome cannot be filtered in SQL, so a page is filled by scanning batches.
+async function scanMatchingRows(
+  fetchPage: PageFetcher,
+  before: string | undefined,
+  isWanted: (row: LogRow) => boolean,
+  limit: number,
+): Promise<{ matched: LogRow[]; cursor: string | undefined; exhausted: boolean }> {
+  const matched: LogRow[] = [];
+  let cursor = before;
+  let exhausted = false;
+  for (let batch = 0; batch < MAX_SCAN_BATCHES && matched.length < limit && !exhausted; batch++) {
+    const rows = await fetchPage(cursor);
+    exhausted = rows.length < limit;
+    for (const row of rows) {
+      cursor = row.id;
+      if (isWanted(row)) matched.push(row);
+      if (matched.length === limit) {
+        exhausted = false;
+        break;
+      }
+    }
+  }
+  return { matched, cursor, exhausted };
+}
+
+function toAccessRow(r: LogRow, labels: ReadonlyMap<string, string>) {
+  const outcome = outcomeOf(r);
+  const rejected = outcome === "rejected";
+  return {
+    id: r.id,
+    occurredAt: r.occurredAt.toString(),
+    tokenId: r.subjectId,
+    token: labels.get(r.subjectId) ?? r.subjectId,
+    userId: r.actorId,
+    tool: rejected ? null : r.action,
+    rowCount: numberOrNull(r.details["rowCount"]),
+    durationMs: numberOrNull(r.details["durationMs"]),
+    outcome,
+    reason: rejected ? String(r.details["reason"] ?? "") : null,
+    argKeys: typeof r.details["argKeys"] === "string" ? r.details["argKeys"] : null,
+  };
+}
+
+export const tokenAccessQuery = defineQueryHandler({
+  name: "token-access",
+  description:
+    "Lists which personal access token called which tool, newest first with cursor paging: time, token, owner, tool, number of rows returned, duration, outcome (ok, error, rejected) and, for refused calls, the reason and how often it happened in that minute; filterable by token, tool, time range and outcome, and searchable by token name or prefix; the next page is loaded with `cursor`, `nextCursor` is null at the end. Argument values are never stored, only the argument names.",
+  schema: z
+    .object({
+      tokenId: z.string().max(128).optional(),
+      tool: z.string().max(64).optional(),
+      search: z.string().max(128).optional(),
+      from: z.iso.datetime().optional(),
+      to: z.iso.datetime().optional(),
+      filters: z.array(outcomeFilterSchema).max(1).optional(),
+      cursor: z.uuid().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    })
+    .refine((v) => !v.from || !v.to || v.from <= v.to, {
+      message: "`from` must be less than or equal to `to`",
+      path: ["from"],
+    }),
+  access: { roles: access.admin },
+  systemScope: true,
+  handler: async (query, ctx) => {
+    refuseTokenSession(query.user);
+    const p = query.payload;
+    const limit = p.limit ?? DEFAULT_LIMIT;
+    const wanted = new Set<TokenOutcome>(p.filters?.[0]?.value ?? []);
+    const db = ctx.systemDb.assertTenantMatch(query.user.tenantId);
+    const range = {
+      ...(p.from && { gte: Temporal.Instant.from(p.from) }),
+      ...(p.to && { lte: Temporal.Instant.from(p.to) }),
+    };
+    const fetchPage: PageFetcher = (cursor) =>
+      db.selectMany<LogRow>(
+        accessLogTable,
+        {
+          tenantId: query.user.tenantId,
+          subjectType: TOKEN_SUBJECT_TYPE,
+          ...(p.tokenId !== undefined && { subjectId: p.tokenId }),
+          ...(p.tool !== undefined && { action: p.tool }),
+          ...(Object.keys(range).length > 0 && { occurredAt: range }),
+          ...(cursor !== undefined && { id: { lt: cursor } }),
+        },
+        { orderBy: { col: "id", direction: "desc" }, limit },
+      );
+    const labels = new Map<string, string>();
+    // Without the feature (not mounted or switched off for the tenant) rows keep the token id as label.
+    if (
+      ctx.registry.getFeature("personal-access-tokens") &&
+      (await ctx.hasFeature("personal-access-tokens"))
+    ) {
+      const tokens = patListSchema.safeParse(await ctx.dispatch.query(PAT_ADMIN_LIST_QUERY, {}));
+      if (tokens.success) {
+        for (const t of tokens.data.rows) labels.set(t.id, `${t.name} (${t.prefix})`);
+      }
+    }
+    const needle = p.search?.trim().toLowerCase();
+    const matchesSearch = (row: LogRow): boolean =>
+      !needle ||
+      row.subjectId === needle ||
+      (labels.get(row.subjectId) ?? row.subjectId).toLowerCase().includes(needle);
+    const { matched, cursor, exhausted } = await scanMatchingRows(
+      fetchPage,
+      p.cursor,
+      (row) => (wanted.size === 0 || wanted.has(outcomeOf(row))) && matchesSearch(row),
+      limit,
+    );
+
+    return {
+      rows: matched.map((r) => toAccessRow(r, labels)),
+      nextCursor: exhausted ? null : (cursor ?? null),
+    };
+  },
+});

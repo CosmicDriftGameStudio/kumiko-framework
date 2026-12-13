@@ -12,7 +12,18 @@ export const PatErrors = {
   // Only after the password was right, so it tells nobody without the password anything. The
   // account confirms by a mailed code and minting a token has no mail-code path.
   reauthCodeUnsupported: "reauth_code_unsupported",
+  // An mcp token may not outlive the tenant's mcpTokenMaxDays.
+  mcpLifetimeTooLong: "mcp_lifetime_too_long",
 } as const;
+
+export const PAT_KINDS = ["api", "mcp"] as const;
+export type PatKind = (typeof PAT_KINDS)[number];
+
+export const MCP_TOKEN_MAX_DAYS_KEY = "personal-access-tokens:config:mcp-token-max-days" as const;
+export const MCP_TOKEN_MAX_DAYS_CEILING = 90;
+export const DEFAULT_MCP_TOKEN_MAX_DAYS = MCP_TOKEN_MAX_DAYS_CEILING;
+// A token is marked used at most this often, so the hot auth path does not write per request.
+export const PAT_LAST_USED_RESOLUTION_MS = 5 * 60 * 1000;
 
 // expiresInDays default when omitted at mint time. A silent "never expires"
 // default is a standing-credential risk; the existing 3650-day cap still
@@ -27,13 +38,19 @@ export const PAT_SCREEN_ID = "api-tokens";
 // Declarative secretMint screen id — mints a new token, reveals it once.
 export const PAT_MINT_SCREEN_ID = "api-token-create";
 
+// Tenant admin: every token of the tenant, revoke all.
+export const PAT_ADMIN_SCREEN_ID = "api-tokens-admin";
+
 export const PatHandlers = {
   create: "personal-access-tokens:write:create",
   revoke: "personal-access-tokens:write:revoke",
+  adminRevokeAll: "personal-access-tokens:write:admin-revoke-all",
+  adminRevoke: "personal-access-tokens:write:admin-revoke",
 } as const;
 
 export const PatQueries = {
   mine: "personal-access-tokens:query:mine",
+  adminList: "personal-access-tokens:query:admin-list",
   availableScopes: "personal-access-tokens:query:available-scopes",
   availability: "personal-access-tokens:query:availability",
 } as const;
@@ -41,6 +58,7 @@ export const PatQueries = {
 // Only the first chars of a minted token are stored (alongside the hash) so the
 // UI can show "kpat_ab12…" for recognition without ever holding the secret.
 export const PAT_PREFIX_DISPLAY_LENGTH = 12;
+export const MCP_TOKEN_PREFIX = "kmcp_";
 
 export type PatRateLimit = { readonly maxRequests: number; readonly windowMs: number };
 

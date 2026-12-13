@@ -27,6 +27,7 @@ export {
 } from "./feature.ts";
 export { resolveAnonymousAccessFromRegistry } from "./resolve-anonymous-access.ts";
 export {
+  type AuthProviderBaseDeps,
   type AuthProviderBuildDeps,
   type AuthProviderPlugin,
   type AuthVerifier,

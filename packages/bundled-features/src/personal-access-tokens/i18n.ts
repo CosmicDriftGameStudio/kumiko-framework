@@ -35,6 +35,26 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   [patRevokeKey("title")]: { en: "Revoke token" },
   [patRevokeKey("field:id")]: { en: "Token" },
 
+  "screen:api-tokens-admin.title": { en: "All access tokens" },
+  "personal-access-tokens:nav.admin": { en: "Access tokens" },
+  "pat.admin.description": {
+    en: "Every access token of this organization, with its owner and when it was last used. Revoke all if a token may have leaked.",
+  },
+  "pat.admin.col.owner": { en: "Owner" },
+  "pat.admin.col.kind": { en: "Used for" },
+  "pat.admin.col.lastUsed": { en: "Last used" },
+  "pat.list.kind.api": { en: "HTTP API" },
+  "pat.list.kind.mcp": { en: "MCP" },
+  "pat.admin.revokeAll": { en: "Revoke all tokens" },
+  "pat.admin.revokeAll.confirm": {
+    en: "Revoke every access token of this organization? All integrations and agents using one stop working immediately; users create new tokens afterwards.",
+  },
+  "pat.admin.empty.title": { en: "No access tokens yet" },
+  "pat.admin.empty.hint": { en: "Tokens that members create will show up here." },
+  "pat.errors.mcpLifetimeTooLong": {
+    en: "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",
+  },
+
   "pat.create.title": { en: "Create a new token" },
   "pat.create.submit": { en: "Create token" },
   "pat.create.reauth": { en: "Confirm your identity" },
@@ -52,6 +72,13 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   // boot-validator (requiredKeysFromScreen); the declarative renderer
   // resolves these through the schema payload, not a client component's t().
   [mintFieldKey("name")]: { en: "Name" },
+  [mintFieldKey("kind")]: { en: "Used for" },
+  [fieldOptionLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, "kind", "api")]: {
+    en: "HTTP API (scripts and integrations)",
+  },
+  [fieldOptionLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, "kind", "mcp")]: {
+    en: "MCP (AI agents, shorter lifetime, daily row limit)",
+  },
   [mintFieldKey("scopes")]: { en: "Per-API access" },
   [mintFieldKey("expiresInDays")]: { en: "Expires in (days)" },
   [mintFieldKey("currentPassword")]: { en: "Password (to confirm)" },

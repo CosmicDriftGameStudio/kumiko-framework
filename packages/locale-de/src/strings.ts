@@ -4117,4 +4117,47 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa:entity:__action-form__:field:currentPassword": "Dein Passwort",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Dein Code aus der Authenticator-App",
   "auth-mfa:entity:__action-form__:field:userId": "Person",
+  "audit:nav.tokenAccess": "Token-Zugriffe",
+  "screen:token-access.title": "Welcher Token hat was gelesen",
+  "audit.token.description":
+    "Jeder Aufruf eines Zugriffstokens, mit dem genutzten Werkzeug, der Zahl gelesener Zeilen und ob er abgelehnt wurde. Werte der Argumente werden nie gespeichert.",
+  "audit.token.col.token": "Token",
+  "audit.token.col.owner": "Inhaber",
+  "audit.token.col.tool": "Werkzeug",
+  "audit.token.col.rows": "Gelesene Zeilen",
+  "audit.token.col.outcome": "Ergebnis",
+  "audit.token.col.reason": "Abgelehnt, weil",
+  "audit.token.outcome.ok": "Erledigt",
+  "audit.token.outcome.error": "Fehlgeschlagen",
+  "audit.token.outcome.rejected": "Abgelehnt",
+  "audit.token.reason.scope": "Für diesen Token nicht erlaubt",
+  "audit.token.reason.rate_limit": "Zu viele Aufrufe pro Minute",
+  "audit.token.reason.feature_disabled": "Funktion ausgeschaltet",
+  "audit.token.reason.budget": "Tageslimit an Zeilen erreicht",
+  "audit.token.reason.origin": "Falsche Herkunft",
+  "audit.token.empty.title": "Noch keine Token-Aufrufe",
+  "audit.token.empty.hint":
+    "Aufrufe mit einem Zugriffstoken über MCP erscheinen hier, sobald sie stattfinden.",
+  "audit.token.search": "Tokenname oder Präfix suchen",
+  "screen:api-tokens-admin.title": "Alle Zugriffstokens",
+  "personal-access-tokens:nav.admin": "Zugriffstokens",
+  "pat.admin.description":
+    "Alle Zugriffstokens dieses Mandanten, mit Inhaber und letzter Nutzung. Widerrufe alle, falls ein Token abgeflossen sein könnte.",
+  "pat.admin.col.owner": "Inhaber",
+  "pat.admin.col.kind": "Verwendung",
+  "pat.admin.col.lastUsed": "Zuletzt verwendet",
+  "pat.list.kind.api": "HTTP-API",
+  "pat.list.kind.mcp": "MCP",
+  "pat.admin.revokeAll": "Alle Tokens widerrufen",
+  "pat.admin.revokeAll.confirm":
+    "Alle Zugriffstokens dieses Mandanten widerrufen? Alle Integrationen und Agenten, die einen nutzen, funktionieren sofort nicht mehr; Nutzer erstellen danach neue Tokens.",
+  "pat.admin.empty.title": "Noch keine Zugriffstokens",
+  "pat.admin.empty.hint": "Tokens, die Mitglieder erstellen, erscheinen hier.",
+  "pat.errors.mcpLifetimeTooLong":
+    "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wähle eine kürzere Laufzeit.",
+  "personal-access-tokens:entity:__action-form__:field:kind": "Verwendung",
+  "personal-access-tokens:entity:__action-form__:field:kind:option:api":
+    "HTTP-API (Skripte und Integrationen)",
+  "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
+    "MCP (KI-Agenten, kürzere Laufzeit, Tageslimit an Zeilen)",
 };

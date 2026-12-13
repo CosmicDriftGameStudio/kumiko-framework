@@ -1,5 +1,6 @@
 import { insertOne } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -7,6 +8,7 @@ import {
   encryptForDirectWrite,
   type ReauthMfaVerifier,
   reauthFailure,
+  refuseTokenSession,
   unprocessable,
 } from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
@@ -14,7 +16,10 @@ import { mintPatToken } from "../hash.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_ENTITY_NAME,
+  DEFAULT_MCP_TOKEN_MAX_DAYS,
+  MCP_TOKEN_MAX_DAYS_KEY,
   PAT_DEFAULT_EXPIRES_IN_DAYS,
+  PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PatErrors,
 } from "../web/constants.ts";
@@ -52,6 +57,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
     schema: z.object({
       name: z.string().min(1).max(120),
       scopes: z.array(z.string().min(1)).min(1),
+      kind: z.enum(PAT_KINDS).optional(),
       expiresInDays: z.number().int().positive().max(PAT_MAX_EXPIRES_IN_DAYS).optional(),
       currentPassword: z.string().min(1),
       mfaCode: z.string().optional(),
@@ -77,6 +83,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
     // LLM transcript, where it stays valid until revoked.
     agent: { expose: false },
     handler: async (event, ctx) => {
+      refuseTokenSession(event.user);
       const systemUser = createSystemUser(event.user.tenantId);
       const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
         id: event.user.id,
@@ -94,7 +101,25 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       if (failure === "code") return reauthCodeUnsupported();
       if (failure !== null) return reauthFailed();
 
-      const { raw, hash, prefix } = mintPatToken();
+      const kind = event.payload.kind ?? "api";
+      let expiresInDays = event.payload.expiresInDays ?? PAT_DEFAULT_EXPIRES_IN_DAYS;
+      if (kind === "mcp") {
+        const configured = await ctx.config?.(MCP_TOKEN_MAX_DAYS_KEY);
+        const maxDays = typeof configured === "number" ? configured : DEFAULT_MCP_TOKEN_MAX_DAYS;
+        if (event.payload.expiresInDays === undefined) {
+          expiresInDays = Math.min(expiresInDays, maxDays);
+        } else if (expiresInDays > maxDays) {
+          return writeFailure(
+            new UnprocessableError(PatErrors.mcpLifetimeTooLong, {
+              i18nKey: "pat.errors.mcpLifetimeTooLong",
+              i18nParams: { maxDays },
+              details: { maxDays },
+            }),
+          );
+        }
+      }
+
+      const { raw, hash, prefix } = mintPatToken(kind);
       const now = Temporal.Now.instant();
       const id = generateId();
       const row = await encryptForDirectWrite(
@@ -109,10 +134,10 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
           prefix,
           scopes: JSON.stringify(event.payload.scopes),
           createdAt: now,
-          expiresAt: now.add({
-            hours: 24 * (event.payload.expiresInDays ?? PAT_DEFAULT_EXPIRES_IN_DAYS),
-          }),
+          kind,
+          expiresAt: now.add({ hours: 24 * expiresInDays }),
           revokedAt: null,
+          lastUsedAt: null,
         },
         "pat:create",
       );

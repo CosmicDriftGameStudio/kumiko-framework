@@ -4112,4 +4112,47 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Le tue passkey restano perché appartieni ad altre organizzazioni. Se hai perso un dispositivo, rimuovi tu stesso la sua passkey in Account e sicurezza.",
   "auth-mfa.mail.adminReset.notYou":
     "Se non te lo aspettavi, contatta subito gli amministratori della tua organizzazione.",
+  "audit:nav.tokenAccess": "Accessi dei token",
+  "screen:token-access.title": "Quale token ha letto cosa",
+  "audit.token.description":
+    "Ogni chiamata di un token di accesso, con lo strumento usato, quante righe ha letto e se è stata rifiutata. I valori degli argomenti non vengono mai salvati.",
+  "audit.token.col.token": "Token",
+  "audit.token.col.owner": "Titolare",
+  "audit.token.col.tool": "Strumento",
+  "audit.token.col.rows": "Righe lette",
+  "audit.token.col.outcome": "Esito",
+  "audit.token.col.reason": "Rifiutata perché",
+  "audit.token.outcome.ok": "Riuscita",
+  "audit.token.outcome.error": "Non riuscita",
+  "audit.token.outcome.rejected": "Rifiutata",
+  "audit.token.reason.scope": "Non consentito per questo token",
+  "audit.token.reason.rate_limit": "Troppe chiamate al minuto",
+  "audit.token.reason.feature_disabled": "Funzione disattivata",
+  "audit.token.reason.budget": "Limite giornaliero di righe raggiunto",
+  "audit.token.reason.origin": "Origine errata",
+  "audit.token.empty.title": "Ancora nessuna chiamata di token",
+  "audit.token.empty.hint":
+    "Le chiamate effettuate con un token di accesso tramite MCP compaiono qui non appena avvengono.",
+  "audit.token.search": "Cerca nome o prefisso del token",
+  "screen:api-tokens-admin.title": "Tutti i token di accesso",
+  "personal-access-tokens:nav.admin": "Token di accesso",
+  "pat.admin.description":
+    "Tutti i token di accesso di questa organizzazione, con il titolare e l'ultimo utilizzo. Revocali tutti se un token potrebbe essere stato divulgato.",
+  "pat.admin.col.owner": "Titolare",
+  "pat.admin.col.kind": "Uso",
+  "pat.admin.col.lastUsed": "Ultimo utilizzo",
+  "pat.list.kind.api": "API HTTP",
+  "pat.list.kind.mcp": "MCP",
+  "pat.admin.revokeAll": "Revoca tutti i token",
+  "pat.admin.revokeAll.confirm":
+    "Revocare tutti i token di accesso di questa organizzazione? Tutte le integrazioni e gli agenti che ne usano uno smettono subito di funzionare; gli utenti creano poi nuovi token.",
+  "pat.admin.empty.title": "Ancora nessun token di accesso",
+  "pat.admin.empty.hint": "I token creati dai membri compariranno qui.",
+  "pat.errors.mcpLifetimeTooLong":
+    "Un token MCP può essere valido al massimo {maxDays} giorni. Scegli una durata più breve.",
+  "personal-access-tokens:entity:__action-form__:field:kind": "Uso",
+  "personal-access-tokens:entity:__action-form__:field:kind:option:api":
+    "API HTTP (script e integrazioni)",
+  "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
+    "MCP (agenti IA, durata più breve, limite giornaliero di righe)",
 };

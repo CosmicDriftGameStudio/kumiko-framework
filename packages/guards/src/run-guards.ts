@@ -26,6 +26,7 @@ import { acquireGuardRunSlot } from "./_lib/run-slots";
 import { writeSecurityBaselines } from "./_lib/security-baseline-cli";
 import { guard as asCasts } from "./check-as-casts";
 import { guard as complexity } from "./check-complexity";
+import { guard as accessLogAppendOnly } from "./guard-access-log-append-only";
 import { guard as appFeatureStructure } from "./guard-app-feature-structure";
 import { guard as commentIssueRefOnly } from "./guard-comment-issue-ref-only";
 import { guard as crossFeatureImports } from "./guard-cross-feature-imports";
@@ -79,6 +80,7 @@ export const GUARDS = [
   testEnvWrites,
   seedRuntimeImports,
   testEsRowWrites,
+  accessLogAppendOnly,
   testTemplateDrift,
   fileSize,
   dataTestid,
