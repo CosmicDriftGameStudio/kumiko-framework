@@ -3,7 +3,13 @@ import type { BootRuleTable } from "@cosmicdrift/kumiko-framework/engine";
 export const LIFECYCLE_MAILS_BOOT_RULES = {
   unknownNotificationType: {
     id: "lifecycle-mails/unknown-notification-type",
-    summary: "Every step's notificationType is registered by a mounted feature.",
-    fix: "Register the type with r.notification in an app feature, or correct the qualified name in the step.",
+    summary:
+      "The notificationType of every step and announcement is registered by a mounted feature.",
+    fix: "Register the type with r.notification in an app feature, or correct the qualified name.",
+  },
+  announcementRequiresOptIn: {
+    id: "lifecycle-mails/announcement-requires-opt-in",
+    summary: "An announcement's notificationType does not carry requiresOptIn.",
+    fix: "Announcements are contract and service notices for every customer: drop requiresOptIn, or send marketing as a step of the series.",
   },
 } as const satisfies BootRuleTable;

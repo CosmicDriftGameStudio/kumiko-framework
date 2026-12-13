@@ -1,5 +1,5 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import type { LifecycleMailStepDefinition } from "./options.ts";
+import type { LifecycleAnnouncementDefinition, LifecycleMailStepDefinition } from "./options.ts";
 
 const MS_PER_DAY = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,6 +50,43 @@ export function validateLifecycleSteps(steps: readonly LifecycleMailStepDefiniti
       throw new Error(
         `lifecycle-mails: step "${step.id}" needs a finite afterDays >= 0, got ${step.afterDays}`,
       );
+    }
+  }
+}
+
+// Shares the step table; the prefix keeps an announcement apart from a series step of the same id.
+export function announcementStepId(announcement: LifecycleAnnouncementDefinition): string {
+  return `announcement:${announcement.id}`;
+}
+
+export function selectDueAnnouncements(args: {
+  readonly announcements: readonly LifecycleAnnouncementDefinition[];
+  readonly tenantCreatedAt: Temporal.Instant;
+  readonly now: Temporal.Instant;
+}): readonly LifecycleAnnouncementDefinition[] {
+  const { announcements, tenantCreatedAt, now } = args;
+  return announcements.filter((announcement) => {
+    const from = parseLifecycleStartDate(announcement.sendFrom);
+    const until = parseLifecycleStartDate(announcement.sendUntil);
+    return (
+      Temporal.Instant.compare(tenantCreatedAt, from) < 0 &&
+      Temporal.Instant.compare(now, from) >= 0 &&
+      Temporal.Instant.compare(now, until) < 0
+    );
+  });
+}
+
+export function validateLifecycleAnnouncements(
+  announcements: readonly LifecycleAnnouncementDefinition[],
+): void {
+  const seen = new Set<string>();
+  for (const { id, sendFrom, sendUntil } of announcements) {
+    if (id.trim() === "") throw new Error("lifecycle-mails: an announcement has an empty id");
+    if (seen.has(id)) throw new Error(`lifecycle-mails: duplicate announcement id "${id}"`);
+    seen.add(id);
+    const from = parseLifecycleStartDate(sendFrom);
+    if (Temporal.Instant.compare(from, parseLifecycleStartDate(sendUntil)) >= 0) {
+      throw new Error(`lifecycle-mails: announcement "${id}" needs sendFrom before sendUntil`);
     }
   }
 }

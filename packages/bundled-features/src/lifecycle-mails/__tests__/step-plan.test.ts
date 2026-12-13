@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   parseLifecycleStartDate,
+  selectDueAnnouncements,
   selectDueLifecycleStep,
+  validateLifecycleAnnouncements,
   validateLifecycleSteps,
 } from "../step-plan.ts";
 
@@ -96,5 +98,45 @@ describe("validateLifecycleSteps", () => {
     ["infinite days", [step("a", Number.POSITIVE_INFINITY)]],
   ])("rejects %s", (_name, steps) => {
     expect(() => validateLifecycleSteps(steps)).toThrow(/lifecycle-mails/);
+  });
+});
+
+const ANNOUNCEMENT = {
+  id: "new-sub-processor",
+  sendFrom: "2030-03-01",
+  sendUntil: "2030-04-01",
+  notificationType: "app:notify:notice",
+};
+
+describe("selectDueAnnouncements", () => {
+  const due = (created: string, now: string) =>
+    selectDueAnnouncements({
+      announcements: [ANNOUNCEMENT],
+      tenantCreatedAt: Temporal.Instant.from(created),
+      now: Temporal.Instant.from(now),
+    }).length;
+
+  test.each([
+    ["before the window", "2030-02-01T00:00:00Z", "2030-02-28T23:59:59Z", 0],
+    ["from its first moment", "2030-02-01T00:00:00Z", "2030-03-01T00:00:00Z", 1],
+    ["until the change takes effect", "2030-02-01T00:00:00Z", "2030-03-31T23:59:59Z", 1],
+    ["not from then on", "2030-02-01T00:00:00Z", "2030-04-01T00:00:00Z", 0],
+    ["not for a tenant that signed up later", "2030-03-01T00:00:00Z", "2030-03-02T00:00:00Z", 0],
+  ])("%s", (_name, created, now, expected) => {
+    expect(due(created, now)).toBe(expected);
+  });
+});
+
+describe("validateLifecycleAnnouncements", () => {
+  test("accepts a valid announcement", () => {
+    expect(() => validateLifecycleAnnouncements([ANNOUNCEMENT])).not.toThrow();
+  });
+
+  test.each([
+    ["empty id", [{ ...ANNOUNCEMENT, id: " " }]],
+    ["duplicate id", [ANNOUNCEMENT, ANNOUNCEMENT]],
+    ["an empty window", [{ ...ANNOUNCEMENT, sendUntil: ANNOUNCEMENT.sendFrom }]],
+  ])("rejects %s", (_name, announcements) => {
+    expect(() => validateLifecycleAnnouncements(announcements)).toThrow(/lifecycle-mails/);
   });
 });
