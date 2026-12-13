@@ -28,7 +28,7 @@ export type {
   HeaderSelectionSpec,
   HeaderSpec,
 } from "./header-spec.ts";
-export { SELECTION_DELETE_KEY, SELECTION_END_KEY } from "./header-spec.ts";
+export { SELECTION_DELETE_KEY, SELECTION_END_KEY, searchHintOf } from "./header-spec.ts";
 
 /** What changes how the header looks; handlers are not part of it, so a new closure per render leaves the header alone. `destructiveColor` is the theme tint of destructive buttons: a light/dark switch must reset the header. */
 export function headerSignature(
@@ -329,11 +329,12 @@ export function useHeaderBridge(
         show();
       },
       // The size of a large title depends on its length, so a title that arrives later sets it again.
-      setTitle: (next: string) =>
+      setTitle: (next: string, look?: "small") =>
         navigation.setOptions({
           title: next,
           ...(largeTitleOn.current &&
             withHeadingFont(extras(next), headingFontOf(themeRef.current))),
+          ...(look === "small" && { headerLargeTitleEnabled: false }),
         }),
       collapsing,
     }),
@@ -366,6 +367,3 @@ export function sheetStoreOf(
       }),
   };
 }
-
-/** The system search field draws its own magnifier; a trailing ellipsis in the hint only repeats it. */
-export const searchHintOf = (text: string): string => text.replace(/[.…]+$/, "");

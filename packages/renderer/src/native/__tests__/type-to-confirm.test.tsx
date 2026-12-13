@@ -388,3 +388,58 @@ describe("a bulk action with a word", () => {
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a list whose rows and whose selection both have a delete", () => {
+  const withBothDeletes = (onRow: () => void, onBulk: () => void): DataTableProps => {
+    const table = bulkProps(onBulk);
+    return {
+      ...table,
+      rowActions: [{ id: "delete", label: "Löschen", style: "danger", onTrigger: onRow }],
+      ...(table.bulk !== undefined && {
+        bulk: {
+          ...table.bulk,
+          actions: table.bulk.actions.map((action) => ({ ...action, id: "delete" })),
+        },
+      }),
+    };
+  };
+
+  test("iOS offers one delete, the one of the selection", async () => {
+    setOs("ios");
+    const onRow = mock(() => {});
+    const onBulk = mock(() => {});
+    const out: { current: Selection | undefined } = { current: undefined };
+    render(
+      <NativeToastHost>
+        <SelectionProbe table={withBothDeletes(onRow, onBulk)} out={out} />
+      </NativeToastHost>,
+    );
+    act(() => out.current?.start?.());
+    act(() => out.current?.selection?.toggle("l1"));
+    const toolbar = out.current?.bar?.toolbar ?? [];
+    expect(toolbar.map((action) => action.id)).toEqual(["delete"]);
+    act(() => toolbar[0]?.onPress());
+    await act(async () => promptConfirm(0).onPress?.("löschen"));
+    expect(onBulk).toHaveBeenCalledTimes(1);
+    expect(onRow).not.toHaveBeenCalled();
+  });
+
+  test("Android puts it on the bin of the bar and not into the overflow as well", () => {
+    setOs("android");
+    const out: { current: Selection | undefined } = { current: undefined };
+    render(
+      <NativeToastHost>
+        <SelectionProbe
+          table={withBothDeletes(
+            () => {},
+            () => {},
+          )}
+          out={out}
+        />
+      </NativeToastHost>,
+    );
+    act(() => out.current?.selection?.toggle("l1"));
+    expect(out.current?.bar?.onDelete).toBeDefined();
+    expect(out.current?.bar?.overflow).toEqual([]);
+  });
+});

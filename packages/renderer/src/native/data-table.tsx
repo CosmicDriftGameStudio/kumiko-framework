@@ -59,6 +59,7 @@ import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
 import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
+import { SELECTION_TOOLBAR_SPACE } from "./selection-toolbar.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -78,6 +79,7 @@ const tableStyles = createThemedStyles((colors) => {
     // The slices carry the side margins and the card colour, so the large title above them stays on the page.
     sliced: { marginBottom: 32 },
     belowFab: { marginBottom: FAB_CLEARANCE },
+    aboveToolbar: { paddingBottom: SELECTION_TOOLBAR_SPACE },
     headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
@@ -154,7 +156,7 @@ function useSelectionHeaderTitle(
         });
   useEffect(() => {
     if (screenHeader?.setTitle === undefined || selectingTitle === undefined) return;
-    screenHeader.setTitle(selectingTitle);
+    screenHeader.setTitle(selectingTitle, "small");
     return () => {
       if (headerTitle !== undefined) screenHeader.setTitle?.(headerTitle);
     };
@@ -349,13 +351,20 @@ function ListEmpty({
 }
 
 function contentStyleOf(
-  styles: { readonly inset: object; readonly sliced: object; readonly belowFab: object },
+  styles: {
+    readonly inset: object;
+    readonly sliced: object;
+    readonly belowFab: object;
+    readonly aboveToolbar: object;
+  },
   inset: boolean,
   sliced: boolean,
+  selecting: boolean,
 ): StyleProp<ViewStyle> {
-  if (!inset) return undefined;
-  if (sliced) return [styles.sliced, Platform.OS === "android" && styles.belowFab];
-  return [styles.inset, Platform.OS === "android" && styles.belowFab];
+  const foot = selecting && Platform.OS === "ios" && styles.aboveToolbar;
+  if (!inset) return foot || undefined;
+  if (sliced) return [styles.sliced, foot, Platform.OS === "android" && styles.belowFab];
+  return [styles.inset, foot, Platform.OS === "android" && styles.belowFab];
 }
 
 type CollapsingTitle = ReturnType<typeof useCollapsingTitle>;
@@ -368,6 +377,7 @@ function sharedListPropsOf(args: {
     readonly inset: object;
     readonly sliced: object;
     readonly belowFab: object;
+    readonly aboveToolbar: object;
     readonly headerSlot: object;
   };
   readonly collapsingTitle: CollapsingTitle;
@@ -376,6 +386,7 @@ function sharedListPropsOf(args: {
   readonly searchText: ListHeader["searchText"];
   readonly inset: boolean;
   readonly sliced: boolean;
+  readonly selecting: boolean;
   readonly emptyOnPage: boolean;
 }) {
   const { props, styles, collapsingTitle, toolbar, pageChips, sliced } = args;
@@ -386,7 +397,7 @@ function sharedListPropsOf(args: {
     onScroll: collapsingTitle.onScroll,
     scrollEventThrottle: collapsingTitle.onScroll === undefined ? undefined : 16,
     contentInsetAdjustmentBehavior: "automatic",
-    contentContainerStyle: contentStyleOf(styles, args.inset, sliced),
+    contentContainerStyle: contentStyleOf(styles, args.inset, sliced, args.selecting),
     keyboardShouldPersistTaps: "handled",
     ListHeaderComponent: (
       <>
@@ -739,6 +750,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     searchText,
     inset,
     sliced,
+    selecting: bar !== undefined,
     emptyOnPage,
   });
   const list = (

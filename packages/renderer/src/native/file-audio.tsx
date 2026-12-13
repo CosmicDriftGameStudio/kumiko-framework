@@ -140,9 +140,10 @@ export function AudioDuration({
   readonly testId: string | undefined;
 }): ReactNode {
   const styles = useThemedStyles(audioStyles);
+  const { playing, positionSeconds, durationSeconds } = playback.state;
   return (
     <Text testID={testId === undefined ? undefined : `${testId}-duration`} style={styles.duration}>
-      {formatAudioDuration(playback.state.durationSeconds)}
+      {formatAudioDuration(playing ? (positionSeconds ?? durationSeconds) : durationSeconds)}
     </Text>
   );
 }

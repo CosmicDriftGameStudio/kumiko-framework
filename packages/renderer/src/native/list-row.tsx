@@ -101,12 +101,10 @@ const rowStyles = createThemedStyles((colors) => {
     toggleText: { fontSize: 12, color: colors.mutedForeground, ...font },
     rule: {
       position: "absolute",
-      left: ROW_INSET + TILE_SIZE + TEXT_GAP,
       right: Platform.OS === "ios" ? ROW_INSET : 0,
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.borderStrong,
     },
-    ruleBare: { left: ROW_INSET },
     ruleAtBottom: { bottom: 0 },
     ruleAtTop: { top: 0 },
     expansion: {
@@ -372,6 +370,7 @@ function RowContent({
   row,
   locale,
   opens,
+  selecting,
   tile,
   checked,
   look,
@@ -381,6 +380,7 @@ function RowContent({
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
   readonly opens: boolean;
+  readonly selecting: boolean;
   readonly tile: ReturnType<typeof useRowTile> & { readonly initials: string };
   readonly checked: boolean;
   readonly look: RowLook;
@@ -390,7 +390,8 @@ function RowContent({
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
-  const hasChevron = opens && Platform.OS !== "android";
+  // A tap in select mode chooses the row and opens nothing.
+  const hasChevron = opens && !selecting && Platform.OS !== "android";
   const tileNode =
     tile.initials !== "" && !checked ? (
       <InitialsAvatar initials={tile.initials} />
@@ -588,6 +589,7 @@ function RowTail({
   selecting,
   ruleAt,
   tileDrawn,
+  hasCircle,
 }: {
   readonly rowTestId: string;
   readonly title: string;
@@ -597,6 +599,7 @@ function RowTail({
   readonly selecting: boolean;
   readonly ruleAt: "top" | "bottom" | undefined;
   readonly tileDrawn: boolean;
+  readonly hasCircle: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   return (
@@ -611,7 +614,12 @@ function RowTail({
           style={[
             styles.rule,
             ruleAt === "top" ? styles.ruleAtTop : styles.ruleAtBottom,
-            tileDrawn ? undefined : styles.ruleBare,
+            {
+              left:
+                ROW_INSET +
+                (tileDrawn ? TILE_SIZE + TEXT_GAP : 0) +
+                (hasCircle ? CIRCLE_SIZE + ROW_INSET : 0),
+            },
           ]}
         />
       )}
@@ -659,6 +667,7 @@ export function ListRow({
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
   const { tile, checkedTile } = checkedRowTileOf(baseTile, title, checked);
+  const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);
   const editedFields = new Set(editors.map((entry) => entry.field));
@@ -668,6 +677,7 @@ export function ListRow({
       row={row}
       locale={locale}
       opens={open !== undefined}
+      selecting={selecting}
       tile={tile}
       checked={checkedTile}
       look={look}
@@ -689,9 +699,7 @@ export function ListRow({
             checked && Platform.OS === "android" && { backgroundColor: theme.secondaryContainer },
           ]}
         >
-          {selecting && Platform.OS === "ios" && toggle !== undefined && (
-            <SelectCircle checked={checked} />
-          )}
+          {hasCircle && <SelectCircle checked={checked} />}
           {expansion !== undefined && (
             <ExpansionToggle
               title={title}
@@ -721,6 +729,7 @@ export function ListRow({
             selecting={selecting}
             ruleAt={ruleSideOf(first, last)}
             tileDrawn={tile.drawn}
+            hasCircle={hasCircle}
           />
         </View>
       </RowSwipe>

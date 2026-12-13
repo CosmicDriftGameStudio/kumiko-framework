@@ -216,6 +216,7 @@ const createAudioPlayer: NonNullable<NativeSystemControls["createAudioPlayer"]> 
         listener({
           playing: status.playing,
           durationSeconds: status.duration > 0 ? status.duration : undefined,
+          positionSeconds: status.currentTime,
         });
       });
       return () => subscription.remove();

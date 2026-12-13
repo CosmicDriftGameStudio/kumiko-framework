@@ -26,9 +26,11 @@ export function offeredActions(
 
 type ReportFailure = (error: unknown) => void;
 
+export const DELETE_ACTION_ID = "delete";
+
 // Only the delete action itself: other destructive actions (revoke, cancel) keep their own confirm.
 export function isDeleteAction(action: DataTableRowAction): boolean {
-  return action.id === "delete";
+  return action.id === DELETE_ACTION_ID;
 }
 
 /** An author-set confirm or typed word must be asked; the swipe's undo snackbar cannot stand in for it. */

@@ -89,3 +89,6 @@ export type HeaderSpec = {
   readonly selection?: HeaderSelectionSpec;
   readonly collapse?: HeaderCollapseSpec;
 };
+
+/** The system search field draws its own magnifier; a trailing ellipsis in the hint only repeats it. */
+export const searchHintOf = (text: string): string => text.replace(/[.…]+$/, "");

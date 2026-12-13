@@ -12,8 +12,8 @@ export type ScreenHeaderControl = {
   /** Buttons that stay in the bar next to those of `setSpec`, e.g. the page help; absent in a bare control. */
   readonly setExtraButtons?: (buttons: readonly HeaderButtonSpec[]) => void;
   readonly enableLargeTitle: () => void;
-  /** Absent where no navigator owns the title. */
-  readonly setTitle?: (title: string) => void;
+  /** Absent where no navigator owns the title. `small` keeps it in the bar while a large title is on. */
+  readonly setTitle?: (title: string, look?: "small") => void;
 };
 
 export const ScreenHeaderContext = createContext<ScreenHeaderControl | undefined>(undefined);

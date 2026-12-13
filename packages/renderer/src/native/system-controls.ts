@@ -60,6 +60,8 @@ export type NativeAudioPlayerState = {
   readonly playing: boolean;
   /** Undefined until the audio has loaded far enough to know its length. */
   readonly durationSeconds: number | undefined;
+  /** Shown instead of the length while the file plays. */
+  readonly positionSeconds?: number;
 };
 
 /** One audio file ready to play. `release` frees the device player; the object is unusable after. */

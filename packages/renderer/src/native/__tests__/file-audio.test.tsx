@@ -121,6 +121,23 @@ describe("audio in a file row", () => {
     expect(player.pause).toHaveBeenCalledTimes(1);
   });
 
+  test("while it plays the row counts the seconds, afterwards it shows the length again", async () => {
+    const player = fakePlayer({ playing: false, durationSeconds: 14 });
+    render(
+      <Wrapped
+        controls={{ createAudioPlayer: () => player }}
+        server={serverFor("memo.m4a", "audio/mp4")}
+      >
+        <NativeFileValueList fileIds={["a1"]} testId="files" />
+      </Wrapped>,
+    );
+    await findReadyPlayButton();
+    act(() => player.emit({ playing: true, durationSeconds: 14, positionSeconds: 5 }));
+    expect(screen.getByTestId("files-a1-duration").textContent).toBe("0:05");
+    act(() => player.emit({ playing: false, durationSeconds: 14, positionSeconds: 0 }));
+    expect(screen.getByTestId("files-a1-duration").textContent).toBe("0:14");
+  });
+
   test("a file recognised by its audio MIME type gets the button too", async () => {
     render(
       <Wrapped

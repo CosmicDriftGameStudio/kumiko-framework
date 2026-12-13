@@ -15,6 +15,7 @@ import { showNativeConfirm } from "./confirm.ts";
 import { rowTitleText, type Translate } from "./data-table-text.ts";
 import type { HeaderSelectionSpec } from "./header-bridge.ts";
 import {
+  DELETE_ACTION_ID,
   isDeleteAction,
   offeredActions,
   runRowAction,
@@ -223,6 +224,8 @@ export function useListSelection(props: DataTableProps): {
   };
 
   const bulk = props.bulk;
+  // A list that declares "delete" for the whole selection replaces the rows' own delete.
+  const bulkDelete = bulk?.actions.find((action) => action.id === DELETE_ACTION_ID);
   const appliesToSelection = (action: DataTableBulkAction): boolean =>
     selectedRows.every((row) => bulkActionAppliesTo(action, row));
   const runBulk = (action: DataTableBulkAction): void => {
@@ -233,7 +236,7 @@ export function useListSelection(props: DataTableProps): {
   const triggerBulk = (action: DataTableBulkAction): void =>
     confirmBulk(action, count, t, () => runBulk(action));
   const overflow: ActionMenuItemSpec[] = (bulk?.actions ?? [])
-    .filter(appliesToSelection)
+    .filter((action) => action !== bulkDelete && appliesToSelection(action))
     .map((action) => ({
       id: action.id,
       label: action.label,
@@ -248,13 +251,21 @@ export function useListSelection(props: DataTableProps): {
     disabled: count === 0 || !appliesToSelection(action),
     onPress: () => triggerBulk(action),
   }));
-  const anyDelete = props.rows.some((row) => deleteActionOf(menuActions, row) !== undefined);
+  const needsRowDelete =
+    bulkDelete === undefined &&
+    props.rows.some((row) => deleteActionOf(menuActions, row) !== undefined);
+  const onRowDelete = canDelete ? deleteSelected : undefined;
+  const onBulkDelete =
+    bulkDelete !== undefined && appliesToSelection(bulkDelete)
+      ? () => triggerBulk(bulkDelete)
+      : undefined;
+  const onDelete = bulkDelete === undefined ? onRowDelete : onBulkDelete;
   const toolbar: readonly SelectionToolbarAction[] = [
     ...toolbarBulk,
-    ...(anyDelete
+    ...(needsRowDelete
       ? [
           {
-            id: "delete",
+            id: DELETE_ACTION_ID,
             label: t("kumiko.actions.delete"),
             destructive: true,
             disabled: count === 0 || !canDelete,
@@ -269,7 +280,7 @@ export function useListSelection(props: DataTableProps): {
     bar: {
       count,
       onEnd: end,
-      onDelete: canDelete && count > 0 ? deleteSelected : undefined,
+      onDelete: count > 0 ? onDelete : undefined,
       overflow,
       toolbar,
     },
