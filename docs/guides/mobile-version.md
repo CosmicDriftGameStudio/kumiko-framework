@@ -124,10 +124,10 @@ For the framework itself, `.kumiko-native-parity-baseline.json` lists the web pr
 
 ## Known limits
 
-The open points are listed in section 7 of `docs/plans/native-app-aus-dem-schema.md`. The ones that matter when you plan an app:
+The open points that matter when you plan an app:
 
 - Hand-built screens need your own native component or show the "Open on the web" page; many such pages are a risk in Apple's app review, and the browser asks for a second sign-in.
 - Bulk actions that ask for a typed word are not offered in the iOS multi-select yet.
 - Photo capture, opening and sharing files are verified in unit tests only; audio level on a real device is not measured yet.
 - Slide Over and Split View on the iPad are not measured.
-- Android is bound and was accepted on 2026-12-09; it is checked against the system apps of an emulator (`docs/plans/native-app-entwurf-android.md`); the iPad design is in `docs/plans/native-app-entwurf-ipad.md`.
+- Android is bound and was accepted on 2026-12-09; it is checked against the system apps of an emulator.

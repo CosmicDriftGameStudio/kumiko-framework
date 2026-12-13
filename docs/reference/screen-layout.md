@@ -601,7 +601,7 @@ fallback: { forbidden: "upgrade-plan", notFound: "app-list" },
 
 A `timeline` screen draws lanes on a time axis, one query per lane. Use it for a plan such as a broadcast schedule, where entries run over days or weeks and may overlap.
 
-```ts
+```ts illustration
 r.screen({
   id: "schedule",
   type: "timeline",
