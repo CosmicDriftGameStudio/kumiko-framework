@@ -2,7 +2,7 @@
 status: in-progress
 verified: 2026-12-13
 issue: kumiko-framework#4480
-next: "Die restlichen Elemente sind abgenommen und gemergt (#4557, #4559, #4560, solon#855). Als Nächstes die PublicStatus-App für die Stores (publicstatus, docs/plans/native-app-store.md), das Veridom-Bedienkonzept mit Marc und ganz am Ende das Framework-Release G2. Offen: Push für angemeldete Nutzer samt Schaltern, APNs-Versand (Zustellung nicht belegt)."
+next: "Die restlichen Elemente sind abgenommen und gemergt (#4557, #4559, #4560, solon#855). PublicStatus 1.0.0 ist seit 2026-12-13 im App Store, Google Play prüft noch. Als Nächstes der Push für angemeldete Nutzer samt Schaltern (publicstatus, docs/plans/native-app-store.md, Paket 5; Zustellung über APNs noch nicht belegt), das Veridom-Bedienkonzept mit Marc und ganz am Ende das Framework-Release G2."
 ---
 
 # Native App aus dem Schema
