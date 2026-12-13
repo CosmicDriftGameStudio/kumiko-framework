@@ -9,6 +9,7 @@ import {
 } from "../headless/config-cascade-levels.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { ConfigCascadeViewProps, ConfigSourceBadgeProps } from "../primitives.tsx";
+import { RowRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -57,7 +58,6 @@ const cascadeStyles = createThemedStyles((colors) => {
       paddingVertical: 11,
       paddingHorizontal: 16,
     },
-    separated: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     level: { flexShrink: 0, maxWidth: "45%", fontSize: 15, color: colors.mutedForeground, ...font },
     value: { flex: 1, fontSize: 15, color: colors.mutedForeground, textAlign: "right", ...font },
     activeText: { color: colors.foreground, fontWeight: "600" },
@@ -79,10 +79,8 @@ function LevelRow({
   const { level } = display;
   const emphasis = level.isActive ? styles.activeText : undefined;
   return (
-    <View
-      testID={`config-cascade-level-${display.badgeSource}`}
-      style={[styles.row, ruled ? styles.separated : undefined]}
-    >
+    <View testID={`config-cascade-level-${display.badgeSource}`} style={styles.row}>
+      {ruled ? <RowRule /> : null}
       <Text style={[styles.level, emphasis]}>
         {t(CONFIG_SOURCE_LABEL_KEY[display.badgeSource])}
       </Text>

@@ -8,7 +8,7 @@ import { NativeField } from "./field.tsx";
 import { FieldBlurContext } from "./field-context.ts";
 import { FieldGroupStack } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
-import { RuledRows } from "./layout-helpers.tsx";
+import { ROW_CONTENT_INSET, RuledRows } from "./layout-helpers.tsx";
 import {
   canResetFilters,
   dateRangesOf,
@@ -25,7 +25,6 @@ import { NativeSheet } from "./sheet.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
-const ROW_TEXT_INSET = 16;
 const FIELD_STACK_GAP = Platform.OS === "android" ? 16 : 12;
 
 const filterSheetStyles = createThemedStyles((colors) => {
@@ -52,7 +51,7 @@ const filterSheetStyles = createThemedStyles((colors) => {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: ROW_TEXT_INSET,
+      paddingHorizontal: ROW_CONTENT_INSET,
       backgroundColor: colors.card,
     },
     optionTexts: { flex: 1, paddingVertical: 8 },
@@ -90,7 +89,7 @@ export function RowCard({ children }: { readonly children: ReactNode }): ReactNo
   const styles = useThemedStyles(filterSheetStyles);
   return (
     <View style={styles.card}>
-      <RuledRows inset={Platform.OS === "ios" ? ROW_TEXT_INSET : 0}>{children}</RuledRows>
+      <RuledRows>{children}</RuledRows>
     </View>
   );
 }

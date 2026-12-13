@@ -25,6 +25,7 @@ import { panelCellText, panelColumnsOf, panelTimeText } from "./dashboard-cells.
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
+import { RowRule } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import {
   androidSectionHeading,
@@ -68,7 +69,6 @@ const rowStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
       paddingVertical: 10,
     },
-    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     tile: {
       width: 28,
       height: 28,
@@ -147,18 +147,15 @@ function GroupRow({
   const styles = useThemedStyles(rowStyles);
   if (onPress === undefined) {
     return (
-      <View testID={testId} style={[styles.row, ruled && styles.rule]}>
+      <View testID={testId} style={styles.row}>
+        {ruled ? <RowRule /> : null}
         {children}
       </View>
     );
   }
   return (
-    <Pressable
-      role="button"
-      testID={testId}
-      style={[styles.row, ruled && styles.rule]}
-      onPress={onPress}
-    >
+    <Pressable role="button" testID={testId} style={styles.row} onPress={onPress}>
+      {ruled ? <RowRule /> : null}
       {children}
       {Platform.OS === "android" ? null : <ControlSymbol name="chevron-right" size={18} />}
     </Pressable>

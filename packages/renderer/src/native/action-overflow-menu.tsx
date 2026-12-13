@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ActionOverflowMenuProps } from "../primitives.tsx";
+import { RowRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { NativeSheet } from "./sheet.tsx";
@@ -30,7 +31,6 @@ const overflowStyles = createThemedStyles((colors) => {
       paddingVertical: 8,
       backgroundColor: colors.card,
     },
-    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     rowDim: { opacity: 0.5 },
     label: { fontSize: 16, color: colors.foreground, ...font },
     labelDanger: { color: colors.destructive },
@@ -80,8 +80,9 @@ function ActionRow({
       accessibilityState={{ disabled }}
       testID={item.testId}
       onPress={() => onPress(item)}
-      style={[styles.row, ruled ? styles.rowRule : undefined, disabled ? styles.rowDim : undefined]}
+      style={[styles.row, disabled ? styles.rowDim : undefined]}
     >
+      {ruled ? <RowRule /> : null}
       <Text style={[styles.label, item.variant === "danger" ? styles.labelDanger : undefined]}>
         {item.label}
       </Text>

@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ChoiceOption } from "./choice-list.tsx";
 import { FIELD_FONT_SIZE } from "./field-box-styles.ts";
 import { FieldLabelContext } from "./field-context.ts";
+import { RowRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -28,7 +29,6 @@ const choiceCardStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
       paddingVertical: 12,
     },
-    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     rowSelected: { backgroundColor: colors.secondary },
     rowDim: { opacity: 0.5 },
     dot: { width: TONE_DOT_SIZE, height: TONE_DOT_SIZE, borderRadius: TONE_DOT_SIZE / 2 },
@@ -95,7 +95,6 @@ export function ChoiceCards({
             onPress={() => onPick(option)}
             style={[
               styles.row,
-              index > 0 ? styles.rowRule : undefined,
               selected ? styles.rowSelected : undefined,
               selected && toneName !== undefined
                 ? { backgroundColor: toneColors(theme, toneName).surface }
@@ -103,6 +102,7 @@ export function ChoiceCards({
               blocked ? styles.rowDim : undefined,
             ]}
           >
+            {index > 0 ? <RowRule /> : null}
             {tone === undefined ? null : <ToneDot tone={tone} />}
             <View style={styles.texts}>
               <Text style={styles.label}>{option.label}</Text>

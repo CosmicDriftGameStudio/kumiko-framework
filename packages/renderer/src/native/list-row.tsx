@@ -102,7 +102,7 @@ const rowStyles = createThemedStyles((colors) => {
     rule: {
       position: "absolute",
       left: ROW_INSET + TILE_SIZE + TEXT_GAP,
-      right: 0,
+      right: Platform.OS === "ios" ? ROW_INSET : 0,
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.borderStrong,
     },

@@ -10,6 +10,7 @@ import type {
 } from "../primitives-share-types.ts";
 import { NativeButton } from "./button.tsx";
 import { CopyIconButton } from "./copy-share.tsx";
+import { RowRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { androidSectionHeading, sectionHeadingStyle } from "./section-heading.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -22,7 +23,6 @@ const sharePanelStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     group: { backgroundColor: colors.card, borderRadius: radius, overflow: "hidden" },
     secretRow: { gap: 4, minHeight: 44, paddingVertical: 11, paddingHorizontal: 16 },
-    separated: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     secretHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     toggle: { minHeight: 44, justifyContent: "center" },
     toggleLabel: { fontSize: 15, color: colors.primary, ...font },
@@ -69,10 +69,8 @@ function SecretValueRow({
   const text = shown ? entry.value : MASK;
   const toggleLabel = t(shown ? "kumiko.secretMint.hide" : "kumiko.secretMint.show");
   return (
-    <View
-      testID={`secret-reveal-${entry.label}`}
-      style={[styles.secretRow, ruled ? styles.separated : undefined]}
-    >
+    <View testID={`secret-reveal-${entry.label}`} style={styles.secretRow}>
+      {ruled ? <RowRule /> : null}
       <View style={styles.secretHeader}>
         <Text style={styles.secretLabel}>{entry.label}</Text>
         <Pressable

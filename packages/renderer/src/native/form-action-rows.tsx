@@ -4,7 +4,7 @@ import { RenderEditActionButton } from "../components/render-edit-action-button.
 import { FooterStartGroup } from "../components/render-edit-header-actions.tsx";
 import type { ButtonProps } from "../primitives.tsx";
 import { ActionRowLookContext } from "./field-context.ts";
-import { flattenChildren } from "./layout-helpers.tsx";
+import { flattenChildren, RowRule } from "./layout-helpers.tsx";
 import { radiusScale } from "./palette.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -57,7 +57,6 @@ const rowStyles = createThemedStyles((colors) =>
       borderColor: colors.borderRow,
       overflow: "hidden",
     },
-    separated: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
   }),
 );
 
@@ -69,8 +68,9 @@ export function FormActionRows({ rows }: { readonly rows: readonly FormActionRow
     <View testID="form-action-rows" style={styles.card}>
       <ActionRowLookContext value>
         {rows.map((row, index) => (
-          <View key={row.key} style={index > 0 ? styles.separated : undefined}>
+          <View key={row.key}>
             {row.node}
+            {index > 0 ? <RowRule /> : null}
           </View>
         ))}
       </ActionRowLookContext>

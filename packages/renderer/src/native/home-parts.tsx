@@ -15,6 +15,7 @@ import { lastSegment, useTranslation } from "../index.ts";
 import { WebOnlyScreensContext } from "./custom-screen-web.ts";
 import type { HomeEntry, HomeGroup } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
+import { ROW_CONTENT_INSET, RowRule } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import {
   androidSectionHeading,
@@ -28,6 +29,7 @@ import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx
 import { toneColors, toneNameOf } from "./tone-colors.ts";
 
 const TILE_SIZE = 32;
+const ROW_GAP = 12;
 
 export const homeStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -56,11 +58,10 @@ export const homeStyles = createThemedStyles((colors) => {
       minHeight: 48,
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      paddingHorizontal: 16,
+      gap: ROW_GAP,
+      paddingHorizontal: ROW_CONTENT_INSET,
       paddingVertical: 8,
     },
-    rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderRow },
     rowSelected: { backgroundColor: colors.secondary },
     tile: {
       width: TILE_SIZE,
@@ -111,13 +112,12 @@ type HomeTheme = ReturnType<(typeof homeStyles)["create"]>;
 
 function rowStyleOf(
   styles: HomeTheme,
-  state: { readonly sidebar: boolean; readonly ruled: boolean; readonly selected: boolean },
+  state: { readonly sidebar: boolean; readonly selected: boolean },
 ): StyleProp<ViewStyle> {
-  const { sidebar, ruled, selected } = state;
+  const { sidebar, selected } = state;
   return [
     styles.row,
     sidebar && styles.sidebarRow,
-    !sidebar && ruled && styles.rowRule,
     selected && (sidebar ? styles.sidebarRowSelected : styles.rowSelected),
   ];
 }
@@ -202,6 +202,8 @@ export function Row({
   const reveal = useContext(RevealRowContext);
   const sidebar = useContext(SidebarLookContext);
   const onAccent = sidebar && selected === true;
+  const tileDrawn = useSystemControls().Symbol !== undefined && icon !== undefined;
+  const textInset = tileDrawn ? ROW_CONTENT_INSET + TILE_SIZE + ROW_GAP : ROW_CONTENT_INSET;
   const rowRef = useRef<HostInstance>(null);
   useEffect(() => {
     if (selected === true && rowRef.current !== null) reveal?.(rowRef.current);
@@ -212,9 +214,10 @@ export function Row({
       role="button"
       testID={testID}
       aria-selected={selected === true}
-      style={rowStyleOf(styles, { sidebar, ruled, selected: selected === true })}
+      style={rowStyleOf(styles, { sidebar, selected: selected === true })}
       onPress={onPress}
     >
+      {ruled && !sidebar ? <RowRule inset={textInset} /> : null}
       <RowTile icon={icon} onAccent={onAccent} />
       <RowLabel
         label={label}

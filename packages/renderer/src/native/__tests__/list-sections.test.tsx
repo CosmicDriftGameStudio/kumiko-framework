@@ -24,6 +24,10 @@ afterEach(cleanup);
 
 const { COLORS } = await import("../palette.ts");
 
+function SymbolName({ name }: { readonly name: string }): ReactNode {
+  return <span data-testid={`symbol-${name}`} />;
+}
+
 function rgbOf(css: string): string {
   return (css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).join(",");
 }
@@ -121,6 +125,25 @@ describe("a grouped native list", () => {
     screen.getByTestId("row-l3");
     await userEvent.setup().click(screen.getByTestId("list-section-active"));
     expect(groups.onToggle).toHaveBeenCalledWith("active");
+  });
+
+  test("the heading shows whether its group is folded", () => {
+    const groups = owner([
+      group("active", 2, { label: "Laufend", collapsed: true }),
+      group("rest", 4, { label: "Übrige" }),
+    ]);
+    render(
+      <SystemControlsContext value={{ Symbol: SymbolName }}>
+        <NativeDataTable {...groupedProps(groups)} />
+      </SystemControlsContext>,
+    );
+    const symbolIn = (key: string) =>
+      screen
+        .getByTestId(`list-section-${key}`)
+        .querySelector("[data-testid^=symbol-]")
+        ?.getAttribute("data-testid");
+    expect(symbolIn("active")).toBe("symbol-chevron-right");
+    expect(symbolIn("rest")).toBe("symbol-chevron-down");
   });
 
   test("a heading that appears reports itself so its rows get loaded", () => {
