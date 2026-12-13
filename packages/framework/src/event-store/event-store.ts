@@ -159,13 +159,20 @@ export function mapAppendUniqueViolation(error: unknown, event: EventToAppend): 
 // bypass this deliberately — they replay historical rows verbatim.
 function stampOrigin(event: EventToAppend): EventToAppend {
   const origin = requestContext.get();
-  const { writeOrigin: _droppedCallerWriteOrigin, ...restMetadata } = event.metadata;
+  const {
+    writeOrigin: _droppedCallerWriteOrigin,
+    channel: _droppedCallerChannel,
+    patId: _droppedCallerPatId,
+    ...restMetadata
+  } = event.metadata;
   return {
     ...event,
     metadata: {
       ...restMetadata,
       feature: origin?.feature ?? UNATTRIBUTED_ORIGIN,
       handler: origin?.handler ?? UNATTRIBUTED_ORIGIN,
+      ...(origin?.channel && { channel: origin.channel }),
+      ...(origin?.patId && { patId: origin.patId }),
       ...(origin?.writeOrigin &&
         isPersonalDataGated(origin.writeOrigin) && { writeOrigin: origin.writeOrigin }),
     },

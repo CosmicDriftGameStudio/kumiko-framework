@@ -1,4 +1,18 @@
-import type { AgentExposure, AgentHandlerHints, AgentScreenHints } from "./handlers.ts";
+import {
+  type AgentExposure,
+  type AgentHandlerHints,
+  type AgentScreenHints,
+  ENTITY_CONVENTION_CROSS_TENANT_BRAND,
+} from "./handlers.ts";
+
+/** An agent tool call is refused for a convention handler with `escapeHatch` (it reaches across every
+ *  tenant), so such a handler is never offered as a tool. */
+export function isAgentRefusedCrossTenantHandler(def: object): boolean {
+  return (
+    ENTITY_CONVENTION_CROSS_TENANT_BRAND in def &&
+    def[ENTITY_CONVENTION_CROSS_TENANT_BRAND] === true
+  );
+}
 
 /** Fail-closed: a handler without a `description` stays invisible to the agent
  *  unless it opts in explicitly. `kind` is a parameter because write and query
@@ -8,6 +22,7 @@ export function resolveAgentExposure(
     readonly description?: string;
     readonly agent?: AgentHandlerHints;
     readonly dispatchOnly?: boolean;
+    readonly [ENTITY_CONVENTION_CROSS_TENANT_BRAND]?: true;
   },
   kind: "query" | "write",
 ): AgentExposure {
@@ -15,7 +30,9 @@ export function resolveAgentExposure(
   return {
     // A dispatch-only handler is a sub-step of a server flow, never a tool on its own.
     expose:
-      def.dispatchOnly === true ? false : (def.agent?.expose ?? def.description !== undefined),
+      def.dispatchOnly === true || isAgentRefusedCrossTenantHandler(def)
+        ? false
+        : (def.agent?.expose ?? def.description !== undefined),
     risk: def.agent?.risk ?? (kind === "query" ? "low" : "mid"),
     ...(effect !== undefined && { effect }),
   };

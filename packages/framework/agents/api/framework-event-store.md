@@ -86,6 +86,8 @@ type EventMetadata = {
   headers?: Readonly<Record<string, string | number | boolean>>;
   feature?: string;
   handler?: string;
+  channel?: EventChannel;
+  patId?: string;
   writeOrigin?: WriteOrigin;
 };
 type OpenStream = {

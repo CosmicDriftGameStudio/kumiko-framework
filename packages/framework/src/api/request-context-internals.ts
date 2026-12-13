@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { IrreversibleWithoutEntryHandler } from "@cosmicdrift/kumiko-types/config";
-import type { WriteOrigin } from "@cosmicdrift/kumiko-types/event-store-types";
+import type { EventChannel, WriteOrigin } from "@cosmicdrift/kumiko-types/event-store-types";
 import type { AgentRisk } from "@cosmicdrift/kumiko-types/handlers";
 import type { ErrorDocsConfig } from "../errors/docs-url.ts";
 
@@ -72,6 +72,13 @@ export type RequestContextData = {
   // Set by the agent-tools dispatch and inherited by every nested dispatch, so an
   // LLM-driven call can never pick up ctx.crossTenantReads, however deep it is nested.
   readonly agentToolCall?: true;
+  // How this request entered the system, stamped on every event it writes. Resolved after
+  // authentication (mutable, like userId); an agent tool call replaces it with its own.
+  channel?: EventChannel;
+  // Set by the /api auth middleware when the session is a personal access token: marks a token
+  // session. Inherited by every nested dispatch and agent tool call so no handler can leave the
+  // token's tenant, and stamped on events as patId.
+  patId?: string;
   // Set only by the job runner and consumer delivery for the pipeline itself; the irreversible-operation
   // gate lets a primitive call without an entryHandler pass only when it is set. Hook wraps and agent
   // tool calls drop it, and `run` is not part of the public view, so no caller can set it.
@@ -79,6 +86,14 @@ export type RequestContextData = {
 };
 
 export const storage = new AsyncLocalStorage<RequestContextData>();
+
+export function setRequestChannel(channel: EventChannel, patId?: string): void {
+  const store = storage.getStore();
+  // skip: outside a request scope there is no event attribution to enrich
+  if (!store) return;
+  store.channel = channel;
+  if (patId !== undefined) store.patId = patId;
+}
 
 export function setRequestIdentity(identity: { tenantId: string; userId?: string }): void {
   const store = storage.getStore();

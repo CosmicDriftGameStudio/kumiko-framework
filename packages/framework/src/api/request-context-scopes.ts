@@ -1,5 +1,6 @@
 import { isPersonalDataGated, type WriteOrigin } from "@cosmicdrift/kumiko-types/event-store-types";
 import type { AgentRisk } from "@cosmicdrift/kumiko-types/handlers";
+import { AccessDeniedError, FrameworkReasons } from "../errors/index.ts";
 import { requestContext } from "./request-context.ts";
 import type { RequestContextData } from "./request-context-internals.ts";
 
@@ -64,6 +65,28 @@ export function runWithOrigin<T>(
 
 export function isAgentToolCallScope(): boolean {
   return requestContext.get()?.agentToolCall === true;
+}
+
+// True for every token session: gates the tenant boundary and the escape-hatch grants alike.
+// Gates tenantIdOverride, identity switches into another tenant, tenants.config(other), unsafeAllTenants.
+export function isTokenBoundScope(): boolean {
+  return requestContext.get()?.patId !== undefined;
+}
+
+// The framework's own membership lookup dispatches the app's membershipQuery (a system-scope
+// handler) as an auth step. It runs without the token marker, for the session's own tenant only;
+// every other caller keeps the marker, so a token cannot reach that handler through /api/query.
+export function runMembershipResolutionOutsideTokenScope<T>(tenantId: string, fn: () => T): T {
+  const current = requestContext.get();
+  if (current?.patId === undefined) return fn();
+  if (current.tenantId !== tenantId) {
+    throw new AccessDeniedError({
+      message: "a token session never resolves a membership outside its own tenant",
+      details: { reason: FrameworkReasons.tokenSessionTenantBound },
+    });
+  }
+  const { patId: _patId, ...unmarked } = current;
+  return requestContext.run(unmarked, fn);
 }
 
 function withoutIrreversibleExemption(data: RequestContextData): RequestContextData {

@@ -4,8 +4,11 @@ import {
   createRegistry,
   createSelectField,
   createTextField,
+  defineEntityListHandler,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { resolveAgentExposure } from "@cosmicdrift/kumiko-types/agent-exposure";
+import { ENTITY_CONVENTION_CROSS_TENANT_BRAND } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { buildAgentManifest } from "../agent-manifest.ts";
 import { buildToolCatalog, OPEN_FORM_TOOL_NAME, toolNameForQn } from "../tool-catalog.ts";
@@ -575,5 +578,34 @@ describe("toolNameForQn", () => {
     expect(toolNameForQn("agent-tools-test-vendor:write:vendor:approve")).toBe(
       "agent_tools_test_vendor_vendor_approve",
     );
+  });
+});
+
+describe("buildToolCatalog — a generated handler with escapeHatch is not offered", () => {
+  const vaultEntity = createEntity({
+    name: "vault",
+    fields: { label: createTextField({ personal: false, reason: "technical_reference" }) },
+  });
+
+  test("the list tool of a cross-tenant convention handler is absent, an agent tool call is refused for it", () => {
+    const feature = defineFeature("vault-test", (r) => {
+      r.entity(vaultEntity);
+      r.queryHandler(
+        defineEntityListHandler("vault", vaultEntity, {
+          access: { roles: ["SystemAdmin"] },
+          escapeHatch: { reason: "operator overview across tenants" },
+        }),
+      );
+    });
+    const registry = createRegistry([feature]);
+    const manifest = buildAgentManifest(registry, { locale: "en", roles: ["SystemAdmin"] });
+    const names = buildToolCatalog(registry, manifest, { mode: "edit" }).tools.map((t) => t.name);
+    expect(names.some((name) => name.includes("vault"))).toBe(false);
+  });
+
+  test("the brand switches exposure off even with a description", () => {
+    const def = { description: "Rename.", [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: true as const };
+    expect(resolveAgentExposure(def, "write").expose).toBe(false);
+    expect(resolveAgentExposure({ description: "Rename." }, "write").expose).toBe(true);
   });
 });

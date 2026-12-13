@@ -58,6 +58,25 @@ export function buildTicketingFeature(): FeatureDefinition {
       access: { roles: ["system"] },
       description: "Syncs a ticket from the job runner.",
     });
+    r.writeHandler({
+      name: "ticket:raw-export",
+      schema: z.object({}),
+      handler: async () => ({ isSuccess: true as const, data: {} }),
+      access: OPEN_ACCESS,
+      escapeHatch: { reason: "fixture for a tenant-crossing handler", grants: ["unsafeRaw"] },
+      description: "Exports with raw SQL.",
+    });
+    r.queryHandler({
+      name: "ticket:all-tenants",
+      schema: z.object({}),
+      handler: async () => ({}),
+      access: OPEN_ACCESS,
+      escapeHatch: {
+        reason: "fixture for a tenant-crossing handler",
+        grants: ["crossTenantReads"],
+      },
+      description: "Counts across tenants.",
+    });
     r.screen({
       id: "sync-ticket",
       type: "actionForm",
@@ -148,6 +167,20 @@ export function buildWebhookFixtureFeatures(): FeatureDefinition[] {
   ];
 }
 
+/** A system-scope feature whose handler a token session can never reach. */
+export function buildSystemScopeFeature(): FeatureDefinition {
+  return defineFeature("ticketing-system", (r) => {
+    r.systemScope();
+    r.queryHandler({
+      name: "platform-usage",
+      schema: z.object({}),
+      handler: async () => ({}),
+      access: OPEN_ACCESS,
+      description: "Platform-wide usage.",
+    });
+  });
+}
+
 export function buildFixtureFeatures(
   options: { readonly reverse?: boolean; readonly events?: readonly string[] } = {},
 ) {
@@ -157,6 +190,7 @@ export function buildFixtureFeatures(
     createTenantFeature(),
     createAuthFoundationFeature(),
     buildTicketingFeature(),
+    buildSystemScopeFeature(),
     buildLocalePackageFeature(),
     ...(options.events === undefined ? [] : buildWebhookFixtureFeatures()),
     createPersonalAccessTokensFeature({
@@ -164,12 +198,13 @@ export function buildFixtureFeatures(
         tickets: {
           label: "Tickets",
           ...(options.events !== undefined && { events: options.events }),
-          read: ["ticketing:query:*"],
+          read: ["ticketing:query:*", "ticketing-system:query:*"],
           write: [
             "ticketing:write:ticket:close",
             "ticketing:write:ticket:sync",
             "ticketing:write:ticket:create",
             "ticketing:write:ticket:update",
+            "ticketing:write:ticket:raw-export",
           ],
         },
       },

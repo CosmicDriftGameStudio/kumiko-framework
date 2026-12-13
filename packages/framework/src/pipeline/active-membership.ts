@@ -2,6 +2,7 @@
 // tenant-lifecycle checks so login, switch-tenant and MFA completion can't independently drift.
 
 import type { ActiveMembershipResult } from "@cosmicdrift/kumiko-types/handlers";
+import { runMembershipResolutionOutsideTokenScope } from "../api/request-context-scopes.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import {
@@ -15,7 +16,6 @@ import { EXT_PRINCIPAL_STATUS, EXT_TENANT_LIFECYCLE_STATUS } from "../engine/ext
 import { createSystemUser } from "../engine/system-user.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 import type { Registry } from "../engine/types/index.ts";
-
 import { InternalError } from "../errors/index.ts";
 import { executeQuery } from "./dispatch-query.ts";
 import { type DispatchContext, resolveDbSource } from "./dispatch-shared.ts";
@@ -68,13 +68,15 @@ async function findMembership(
 ): Promise<RawMembershipRow | undefined> {
   const membershipUser = createSystemUser(tenantId);
   // Auth-flow entry point, so it is its own root; tx is the calling handler's, if any.
-  const rawMemberships = await executeQuery(
-    ctx,
-    ctx.membershipQuery,
-    { userId },
-    membershipUser,
-    rootWriteOrigin(ctx.registry, ctx.membershipQuery, membershipUser),
-    tx,
+  const rawMemberships = await runMembershipResolutionOutsideTokenScope(tenantId, () =>
+    executeQuery(
+      ctx,
+      ctx.membershipQuery,
+      { userId },
+      membershipUser,
+      rootWriteOrigin(ctx.registry, ctx.membershipQuery, membershipUser),
+      tx,
+    ),
   );
   if (!Array.isArray(rawMemberships) || !rawMemberships.every(isMembershipRow)) {
     throw new InternalError({

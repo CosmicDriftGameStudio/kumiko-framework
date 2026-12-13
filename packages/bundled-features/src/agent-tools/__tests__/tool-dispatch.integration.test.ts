@@ -7,7 +7,7 @@
 //     gets denied, not an empty-but-"ok" result.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createEntityExecutor,
@@ -308,6 +308,34 @@ describe("dispatchToolCall — a write tool result carries no event", () => {
     if (!result.ok) throw new Error(result.error);
     expect(result.data).not.toHaveProperty("event");
     expect(JSON.stringify(result.data)).not.toContain("eventId");
+  });
+});
+
+describe("dispatchToolCall — the write channel is stamped on the events", () => {
+  async function channelOfGizmoEvent(channel?: "agent" | "mcp"): Promise<unknown> {
+    await resetTestTables(stack.db, [eventsTable, "agent_tools_test_gizmos"]);
+    const manifest = buildAgentManifest(stack.registry, { locale: "en", roles: adminA.roles });
+    const catalog = buildToolCatalog(stack.registry, manifest, { mode: "edit" });
+    const result = await dispatchToolCall({
+      dispatcher: stack.dispatcher,
+      user: adminA,
+      toolName: toolNameForQn("agent-tools-test-gizmo:write:register-gizmo-mid"),
+      input: { label: "Channel gizmo" },
+      dispatchTable: catalog.dispatchTable,
+      runId: `run-channel-${channel ?? "default"}`,
+      toolCallId: `call-channel-${channel ?? "default"}`,
+      ...(channel !== undefined && { channel }),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const rows = await selectMany(stack.db, eventsTable, { aggregateType: "gizmo" });
+    expect(rows).toHaveLength(1);
+    const metadata = (rows[0]?.["metadata"] ?? {}) as { channel?: string };
+    return metadata.channel;
+  }
+
+  test("defaults to agent, takes mcp when the caller says so", async () => {
+    expect(await channelOfGizmoEvent()).toBe("agent");
+    expect(await channelOfGizmoEvent("mcp")).toBe("mcp");
   });
 });
 

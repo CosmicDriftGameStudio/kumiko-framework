@@ -1,5 +1,5 @@
-import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import {
+  mayOverrideTenant,
   type SessionUser,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -17,12 +17,9 @@ export type SecretTarget =
   | { readonly ok: true; readonly tenantId: TenantId }
   | { readonly ok: false; readonly error: AccessDeniedError };
 
-export function resolveSecretTarget(
-  user: Pick<SessionUser, "tenantId" | "roles">,
-  scope: SecretScope,
-): SecretTarget {
+export function resolveSecretTarget(user: SessionUser, scope: SecretScope): SecretTarget {
   if (scope !== "system") return { ok: true, tenantId: user.tenantId };
-  if (!user.roles.includes(ROLES.SystemAdmin)) {
+  if (!mayOverrideTenant(user)) {
     return {
       ok: false,
       error: new AccessDeniedError({ message: "system-scope secrets need the SystemAdmin role" }),

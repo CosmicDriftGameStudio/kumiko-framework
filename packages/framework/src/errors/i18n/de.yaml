@@ -126,6 +126,19 @@ identity_switch_denied:
     (oder am `r.hook(...)`-Aufruf, wenn der Wechsel in einem Hook passiert),
     oder verlagere die Logik in ein `r.systemScope()`-Feature oder einen Job.
 
+token_session_tenant_bound:
+  endUser: |
+    Ein Zugriffstoken wirkt nur innerhalb der eigenen Organisation.
+    Nutze für diese Aktion eine normale Anmeldung.
+  developer: |
+    `AccessDeniedError`: eine Token-Session (Personal Access Token / MCP) bleibt
+    in ihrem eigenen Tenant. Handler mit `crossTenantReads`, `unsafeRaw` oder
+    `globalWrites`, System-Scope, `tenantIdOverride` oder Cross-Tenant-
+    Konventions-Handler werden für sie abgelehnt.
+
+    Nutze für diese Aktion eine Session-Anmeldung oder einen Handler ohne
+    Tenant-Wechsel.
+
 tenant_override_requires_system_admin:
   endUser: |
     Diese Aktion ist für eine andere Organisation nicht erlaubt.

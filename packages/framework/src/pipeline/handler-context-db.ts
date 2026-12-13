@@ -1,6 +1,6 @@
 import type { TenantWriteTarget } from "@cosmicdrift/kumiko-types/handlers";
 import { crossTenantReadsGrantFor, escapeHatchFor } from "@cosmicdrift/kumiko-types/handlers";
-import { isAgentToolCallScope } from "../api/request-context-scopes.ts";
+import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
 
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import { createHandlerCrossTenantReads } from "../db/cross-tenant-reads.ts";
@@ -11,7 +11,7 @@ import {
   type TenantDb,
 } from "../db/tenant-db.ts";
 import { createDerivativesContext } from "../derivatives/derivatives-context.ts";
-import { mayOverrideTenant } from "../engine/cross-tenant.ts";
+import { isTokenSession, mayOverrideTenant } from "../engine/cross-tenant.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 
 import { AccessDeniedError, FrameworkReasons } from "../errors/index.ts";
@@ -35,8 +35,10 @@ export function buildTenantScopedDb(
 ): TenantDb {
   const { user, context, registry, origin, isSystem, writeEscapeHatch, handlerEscapeHatch } = scope;
   // An agent tool call feeds the LLM context with the user's session: raw SQL and global writes
-  // would bypass the tenant and read filtering the tool result relies on.
-  const grantsEscapeHatches = foreignTenantId === undefined && !isAgentToolCallScope();
+  // would bypass the tenant and read filtering the tool result relies on. A token session never
+  // leaves its tenant.
+  const grantsEscapeHatches =
+    foreignTenantId === undefined && !isAgentToolCallScope() && !isTokenBoundScope();
   const options = {
     db: source,
     tenantId: foreignTenantId ?? user.tenantId,
@@ -68,9 +70,10 @@ function buildHandlerCrossTenantReads(scope: HandlerContextScope) {
   const { user, context, registry, origin, dbSource, reqCtx, handlerEscapeHatch } = scope;
   // An agent tool call runs with the user's session but feeds the LLM context, so
   // cross-tenant rows must never reach it, even when unsafeRaw implies the grant.
-  const crossTenantReadsReason = isAgentToolCallScope()
-    ? undefined
-    : crossTenantReadsGrantFor(handlerEscapeHatch)?.reason;
+  const crossTenantReadsReason =
+    isAgentToolCallScope() || isTokenBoundScope()
+      ? undefined
+      : crossTenantReadsGrantFor(handlerEscapeHatch)?.reason;
   return dbSource && crossTenantReadsReason !== undefined
     ? createHandlerCrossTenantReads({
         db: dbSource,
@@ -178,7 +181,11 @@ export function buildWriteTarget(
           }
           if (!mayOverrideTenant(user)) {
             throw new AccessDeniedError({
-              details: { reason: FrameworkReasons.tenantOverrideRequiresSystemAdmin },
+              details: {
+                reason: isTokenSession(user)
+                  ? FrameworkReasons.tokenSessionTenantBound
+                  : FrameworkReasons.tenantOverrideRequiresSystemAdmin,
+              },
             });
           }
           return {

@@ -12,6 +12,7 @@ import type {
   RateLimitDeclaration,
 } from "@cosmicdrift/kumiko-types/handlers";
 import {
+  ENTITY_CONVENTION_CROSS_TENANT_BRAND,
   ENTITY_CONVENTION_QUERY_BRAND,
   ENTITY_CONVENTION_WRITE_BRAND,
 } from "@cosmicdrift/kumiko-types/handlers";
@@ -87,6 +88,7 @@ const WRITE_HANDLER_KEY_KINDS: Record<keyof WriteHandlerDef, KeyClassification> 
   schema: "modeled",
   handler: "modeled",
   [ENTITY_CONVENTION_WRITE_BRAND]: "opaque",
+  [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: "opaque",
   access: "modeled",
   description: "modeled",
   agent: "modeled",
@@ -111,6 +113,7 @@ const QUERY_HANDLER_KEY_KINDS: Record<keyof QueryHandlerDef, KeyClassification> 
   schema: "modeled",
   handler: "modeled",
   [ENTITY_CONVENTION_QUERY_BRAND]: "opaque",
+  [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: "opaque",
   access: "modeled",
   description: "modeled",
   agent: "modeled",

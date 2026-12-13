@@ -94,6 +94,14 @@ describe("generateApiDocs", () => {
     expect(JSON.stringify(problems)).not.toContain("ticket:sync");
   });
 
+  test("handlers a token can never reach (grants, system scope) are not documented even when a scope matches them", () => {
+    for (const [path, content] of files) {
+      expect(content, path).not.toContain("ticket:raw-export");
+      expect(content, path).not.toContain("ticket:all-tenants");
+      expect(content, path).not.toContain("platform-usage");
+    }
+  });
+
   test("handlers outside the scopes appear neither in markdown nor in openapi", () => {
     for (const [path, content] of files) {
       expect(content, path).not.toContain("internal:purge");

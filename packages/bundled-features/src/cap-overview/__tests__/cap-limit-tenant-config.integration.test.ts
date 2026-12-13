@@ -129,6 +129,16 @@ const batchedCap: CapSpec = {
 
 let stack: TestStack;
 
+const ADMIN_TOKEN = "kpat_cap-config-admin";
+const tokenAdminA = {
+  ...createTestUser({ id: 93014, tenantId: TENANT_A, roles: ["TenantAdmin", "SystemAdmin"] }),
+  pat: {
+    tokenId: "00000000-0000-4000-8000-0000000093a1",
+    scopes: [],
+    allowedQns: [READ_FOR_QUERY],
+  },
+};
+
 const adminA = createTestUser({
   id: 93011,
   tenantId: TENANT_A,
@@ -146,6 +156,10 @@ beforeAll(async () => {
       tenantId: SYSTEM_TENANT_ID,
       searchableFields: ["name"],
       rankingFields: ["name"],
+    },
+    authConfig: {
+      membershipQuery: "cap-seats-probe:query:nonexistent",
+      tokenVerifier: async (raw) => (raw === ADMIN_TOKEN ? tokenAdminA : null),
     },
     features: [
       createConfigFeature(),
@@ -376,5 +390,19 @@ describe("ctx.configFor gate", () => {
       createSystemUser(TENANT_A),
     );
     expect(viaSystem).toMatchObject({ value: 222 });
+  });
+
+  test("a token session reads its own tenant's config but never another tenant's, even as SystemAdmin", async () => {
+    const readFor = (tenantId: string) =>
+      stack.app.request("/api/query", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ type: READ_FOR_QUERY, payload: { tenantId } }),
+      });
+
+    const own = await readFor(TENANT_A);
+    expect(own.status).toBe(200);
+    expect(((await own.json()) as { data: { value: unknown } }).data.value).toBe(111);
+    expect((await readFor(TENANT_B)).status).toBe(403);
   });
 });

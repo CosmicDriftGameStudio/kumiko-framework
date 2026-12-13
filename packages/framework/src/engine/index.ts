@@ -254,7 +254,7 @@ export {
   TENANT_CURRENCY_CONFIG_KEY,
   tenantChannel,
 } from "./constants.ts";
-export { mayOverrideTenant } from "./cross-tenant.ts";
+export { isTokenSession, mayOverrideTenant } from "./cross-tenant.ts";
 export { dedupeFeatures } from "./dedupe-features.ts";
 export { defineFeature } from "./define-feature.ts";
 export type {

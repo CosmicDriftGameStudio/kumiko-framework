@@ -1,9 +1,14 @@
+import { isTokenBoundScope } from "../api/request-context-scopes.ts";
 import { ROLES } from "../auth/roles.ts";
 import { AccessDeniedError, FrameworkReasons } from "../errors/index.ts";
 import type { SessionUser } from "./types/index.ts";
 
 export function mayOverrideTenant(user: SessionUser): boolean {
-  return user.roles.includes(ROLES.SystemAdmin);
+  return user.roles.includes(ROLES.SystemAdmin) && !isTokenSession(user);
+}
+
+export function isTokenSession(user: SessionUser): boolean {
+  return user.pat !== undefined || isTokenBoundScope();
 }
 
 function carriesTenantOverride(payload: unknown): boolean {
@@ -25,6 +30,10 @@ export function tenantOverrideDenied(
 ): AccessDeniedError | undefined {
   if (!carriesTenantOverride(parsedPayload) || mayOverrideTenant(user)) return undefined;
   return new AccessDeniedError({
-    details: { reason: FrameworkReasons.tenantOverrideRequiresSystemAdmin },
+    details: {
+      reason: isTokenSession(user)
+        ? FrameworkReasons.tokenSessionTenantBound
+        : FrameworkReasons.tenantOverrideRequiresSystemAdmin,
+    },
   });
 }

@@ -8,6 +8,7 @@ import type {
 } from "@cosmicdrift/kumiko-types/handlers";
 import { escapeHatchFor } from "@cosmicdrift/kumiko-types/handlers";
 import type { LifecycleHookFn } from "@cosmicdrift/kumiko-types/hooks";
+import { isTokenBoundScope } from "../api/request-context-scopes.ts";
 import { withSystemDbUnsafeRawGrant, withUnsafeRawGrant } from "../db/tenant-db.ts";
 import { SYSTEM_ROLE, SYSTEM_USER_ID } from "../engine/system-user.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
@@ -101,6 +102,13 @@ export function unsafeAllTenantsDenied(callerLabel: string): AccessDeniedError {
   });
 }
 
+function tokenSessionTenantBoundDenied(callerLabel: string, what: string): AccessDeniedError {
+  return new AccessDeniedError({
+    message: `${callerLabel} may not ${what} in a token session: it never leaves its own tenant`,
+    details: { reason: FrameworkReasons.tokenSessionTenantBound },
+  });
+}
+
 type GatedIdentitySwitchSource = {
   readonly ungated: IdentitySwitch;
   readonly caller: SessionUser | undefined;
@@ -142,6 +150,10 @@ export function createGatedIdentitySwitch(
   const assertSwitchAllowed = (asUser: SessionUser): void => {
     if (!isIdentitySwitchAllowed(caller, asUser, hasGrant)) {
       throw identitySwitchDenied(callerLabel, asUser);
+    }
+    // A grant never carries a token session into another tenant; SYSTEM inside its own tenant stays open.
+    if (isTokenBoundScope() && asUser.tenantId !== caller?.tenantId) {
+      throw tokenSessionTenantBoundDenied(callerLabel, "switch identity into another tenant");
     }
     reportGrantedSwitch(caller, asUser, hasGrant, audit);
   };
@@ -203,6 +215,9 @@ export function createGatedProjectionReader(
   ): Promise<readonly T[]> => {
     if (options?.unsafeAllTenants === true && projectionHasTenantColumn(qualifiedName)) {
       if (!hasGrant) throw unsafeAllTenantsDenied(callerLabel);
+      if (isTokenBoundScope()) {
+        throw tokenSessionTenantBoundDenied(callerLabel, "read a projection across tenants");
+      }
       if (audit?.reason !== undefined) {
         audit.report("unsafe-all-tenants", audit.reason);
       }
@@ -353,6 +368,11 @@ function regatedDb(
   return gatedDb;
 }
 
+// A token session never gets raw db access back through a hook of its own.
+function hookRawHatch(escapeHatch: EscapeHatchDeclaration | undefined) {
+  return isTokenBoundScope() ? undefined : escapeHatchFor(escapeHatch, "unsafeRaw");
+}
+
 export function withHookEscapeHatchGrant<TContext extends object>(
   context: TContext,
   callerLabel: string,
@@ -372,7 +392,7 @@ export function withHookEscapeHatchGrant<TContext extends object>(
   const ctxDbOutsideTransaction = readObjectMember(ctxDb, "outsideTransaction");
   const ctxSystemDb = readObjectMember(context, "systemDb");
   const identityHatch = escapeHatchFor(escapeHatch, "systemIdentity");
-  const rawHatch = escapeHatchFor(escapeHatch, "unsafeRaw");
+  const rawHatch = hookRawHatch(escapeHatch);
   if (
     !ctxQueryAs &&
     !ctxWriteAs &&

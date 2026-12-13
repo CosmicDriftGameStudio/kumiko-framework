@@ -1,3 +1,4 @@
+import type { EventChannel } from "@cosmicdrift/kumiko-types/event-store-types";
 import { generateId } from "../utils/index.ts";
 import { type RequestContextData, storage } from "./request-context-internals.ts";
 
@@ -35,18 +36,18 @@ export const requestContext = {
     return generateId();
   },
 };
-// Public view: `run` would let a caller replace the request scope (entryHandler,
-// writeOrigin), so only the read side is exposed through the /api barrel.
-// Enter a scope that attributes every event written inside it. Keeps the
-// surrounding request's ids so correlation survives, and mints fresh ones
-// when there is no surrounding request (job-runner, event-dispatcher) —
-// requestId/correlationId are mandatory, `get()` may be undefined.
+
+export type AgentToolCallChannel = Extract<EventChannel, "agent" | "mcp">;
+
 // Clears entryHandler so the next dispatch inside fn becomes the new entry, letting
 // the irreversible-operation gate see the invoked tool handler instead of the
 // surrounding turn/approve handler. Reserved for dispatchToolCall, so it also marks
 // the scope as an agent tool call; it always mints a scope, because an agent loop
 // running outside any request must still carry that marker.
-export function runAsAgentToolCallEntry<T>(fn: () => T): T {
+export function runAsAgentToolCallEntry<T>(
+  fn: () => T,
+  channel: AgentToolCallChannel = "agent",
+): T {
   const current = requestContext.get();
   const requestId = current?.requestId ?? requestContext.generateId();
   const {
@@ -60,6 +61,7 @@ export function runAsAgentToolCallEntry<T>(fn: () => T): T {
       requestId,
       correlationId: current?.correlationId ?? requestId,
       agentToolCall: true,
+      channel,
     },
     fn,
   );

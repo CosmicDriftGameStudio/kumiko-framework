@@ -7,6 +7,7 @@ import type {
   WriteEvent,
 } from "@cosmicdrift/kumiko-types/handlers";
 import {
+  ENTITY_CONVENTION_CROSS_TENANT_BRAND,
   ENTITY_CONVENTION_QUERY_BRAND,
   ENTITY_CONVENTION_WRITE_BRAND,
   escapeHatchAllows,
@@ -16,9 +17,9 @@ import type { CrossTenantReads } from "@cosmicdrift/kumiko-types/tenant-db-types
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type * as z from "zod";
 import type { ZodType } from "zod";
-import { isAgentToolCallScope } from "../api/request-context-scopes.ts";
+import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
 import { hasSystemDb } from "../db/tenant-db.ts";
-import { AccessDeniedError, InternalError } from "../errors/index.ts";
+import { AccessDeniedError, FrameworkReasons, InternalError } from "../errors/index.ts";
 import { isMemberResolutionPrincipal } from "../pipeline/dispatch-context-helpers.ts";
 import type { ContainsSecret } from "../secrets/types.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
@@ -135,7 +136,7 @@ function systemScopeContext<TMap extends object>(
   return ctx;
 }
 
-// Agent tool calls and resolved member principals never receive ctx.crossTenantReads by design
+// Agent tool calls, token sessions and resolved member principals never receive ctx.crossTenantReads by design
 // (handler-context-db.ts, handler-context-member-resolution.ts), so those are denials; any other
 // absence means the app context wired no db.
 function crossTenantReadsContext<
@@ -145,6 +146,12 @@ function crossTenantReadsContext<
   if (isAgentToolCallScope()) {
     throw new AccessDeniedError({
       message: `Handler "${handlerName}" declares the crossTenantReads grant, which an agent tool call never receives.`,
+    });
+  }
+  if (isTokenBoundScope()) {
+    throw new AccessDeniedError({
+      message: `Handler "${handlerName}" declares the crossTenantReads grant, which a token session never receives.`,
+      details: { reason: FrameworkReasons.tokenSessionTenantBound },
     });
   }
   if (isMemberResolutionPrincipal(ctx.user)) {
@@ -342,6 +349,10 @@ export function isPagedQueryHandler(def: object): boolean {
 
 export function isEntityConventionQueryHandler(def: object): boolean {
   return propertyOf(def, ENTITY_CONVENTION_QUERY_BRAND) === true;
+}
+
+export function isEntityConventionCrossTenantHandler(def: object): boolean {
+  return propertyOf(def, ENTITY_CONVENTION_CROSS_TENANT_BRAND) === true;
 }
 
 export function isEntityConventionWriteHandler(def: object): boolean {

@@ -9,6 +9,8 @@ export interface VersionConflict extends Error {
   readonly expectedVersion: number;
 }
 
+export type EventChannel = "ui" | "api" | "mcp" | "agent";
+
 export type EventMetadata = {
   readonly userId: string;
   readonly requestId?: string;
@@ -46,6 +48,11 @@ export type EventMetadata = {
   // every new row carries both, falling back to UNATTRIBUTED_ORIGIN.
   readonly feature?: string;
   readonly handler?: string;
+  // How the write entered the system, and for a personal access token the token id. Derived in
+  // event-store.append() from the request scope like feature/handler; a caller-supplied value is
+  // dropped. Absent means a system run (job, seed, boot write) or an older row.
+  readonly channel?: EventChannel;
+  readonly patId?: string;
   // Only set under an anonymous root without public-intake, so event-triggered
   // jobs keep the personal-data gate.
   readonly writeOrigin?: WriteOrigin;

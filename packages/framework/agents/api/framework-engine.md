@@ -123,6 +123,7 @@ function isTenantDataExtensionHooks(o: unknown): o is TenantDataExtensionHooks;
 function isTenantResourceExtensionHooks(o: unknown): o is TenantResourceExtensionHooks;
 function isTierResolverPlugin(v: unknown): v is TierResolverPlugin; // Narrows a registration's untyped `options` bag to the tier-resolver plugin shape — the only thing every implementation must provide is the `build` factory.
 function isToggleableFeature(feature: FeatureDefinition): feature is FeatureDefinition & { toggleableDefault: boolean; };
+function isTokenSession(user: SessionUser): boolean;
 function isUnchangedValue(a: unknown, b: unknown): boolean;
 function isUuid(value: unknown): value is string;
 function isValidIban(value: string): boolean;
@@ -154,7 +155,7 @@ function readSoftDeleteGraceDays(config: ((qualifiedKey: string) => Promise<unkn
 function referenceGroupLabels(ctx: HandlerContext, user: SessionUser, sourceTableName: string, groupByField: string, keys: AggregateKey[], db: TenantDb): Promise<ReadonlyMap<string, string>>;
 function registeredEntityExecutor(registry: Pick<Registry, "getEntity">, entityName: string): EventStoreExecutor | undefined;
 function requireTierResolverPlugin(usage: RegistrarExtensionRegistration): TierResolverPlugin;
-function resolveAgentExposure(def: { description?: string; agent?: AgentHandlerHints; dispatchOnly?: boolean; }, kind: "query" | "write"): AgentExposure; // Fail-closed: a handler without a `description` stays invisible to the agent unless it opts in explicitly.
+function resolveAgentExposure(def: { description?: string; agent?: AgentHandlerHints; dispatchOnly?: boolean; [ENTITY_CONVENTION_CROSS_TENANT_BRAND]?: true; }, kind: "query" | "write"): AgentExposure; // Fail-closed: a handler without a `description` stays invisible to the agent unless it opts in explicitly.
 function resolveEntityTransferAdjacency(entities: ReadonlyMap<string, EntityDefinition>, rootEntityType?: string): TransferAdjacency;
 function resolveNamedListFilters(ctx: HandlerContext, user: SessionUser, entityName: string, name: string): Promise<NamedListFilterCondition[]>;
 function resolveParentWriteAccess(input: { accessMap: OwnershipMap | undefined; user: SessionUser; rows: Readonly<Record<string, unknown>>[]; db: TenantDb; parents: ParentRuleResolver | undefined; }): Promise<OwnershipMap | undefined>;
@@ -1593,6 +1594,7 @@ type QueryHandlerDef = {
   schema: ZodType;
   handler: QueryHandlerFn;
   [ENTITY_CONVENTION_QUERY_BRAND]?: true; // Set only by defineEntityListHandler/defineEntityDetailHandler, which wire the parent-ref read-gate.
+  [ENTITY_CONVENTION_CROSS_TENANT_BRAND]?: true;
   access: AccessRule;
   description?: string;
   agent?: AgentHandlerHints;
@@ -2085,6 +2087,7 @@ type WriteHandlerDef = {
   schema: ZodType;
   handler: WriteHandlerFn;
   [ENTITY_CONVENTION_WRITE_BRAND]?: true; // Set only by the entity write factories (defineEntityUpdateHandler, …), which wire the parent-ref visibility gate.
+  [ENTITY_CONVENTION_CROSS_TENANT_BRAND]?: true;
   access: AccessRule;
   description?: string;
   agent?: AgentHandlerHints;

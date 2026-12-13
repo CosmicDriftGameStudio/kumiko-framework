@@ -42,3 +42,20 @@ describe("mayOverrideTenant", () => {
     expect(mayOverrideTenant(user(["TenantAdmin", "Admin"]))).toBe(false);
   });
 });
+
+describe("token sessions", () => {
+  const tokenSystemAdmin: SessionUser = {
+    ...user(["SystemAdmin"]),
+    pat: { tokenId: "tok", scopes: [], allowedQns: [] },
+  };
+
+  test("a SystemAdmin token may not override the tenant", () => {
+    expect(mayOverrideTenant(tokenSystemAdmin)).toBe(false);
+    const denied = tenantOverrideDenied(tokenSystemAdmin, { tenantIdOverride: "other" });
+    expect(denied?.details).toEqual({ reason: FrameworkReasons.tokenSessionTenantBound });
+  });
+
+  test("a token payload without an override passes", () => {
+    expect(tenantOverrideDenied(tokenSystemAdmin, { slug: "a" })).toBeUndefined();
+  });
+});

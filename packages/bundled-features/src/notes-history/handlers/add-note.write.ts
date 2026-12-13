@@ -1,14 +1,10 @@
-import { fetchOne, runInSavepointIfSupported } from "@cosmicdrift/kumiko-framework/db";
 import { type AccessRule, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { decryptStoredPii, denyUnlessJoinRowParentVisible } from "../../shared/index.ts";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
-import { userTable } from "../../user/index.ts";
+import { USER_FEATURE, userTable } from "../../user/index.ts";
 import { type noteEntryExecutor, noteMentionExecutor } from "../executor.ts";
 import { addNotePayloadSchema } from "../schemas.ts";
-
-const READ_AUTHOR_DISPLAY_NAME_REASON =
-  "reads the author's displayName from the global users table inside a savepoint so a missing user feature cannot poison the note transaction";
 
 // add-note — appends a note-entry to (entityType, entityId). authorId is
 // NEVER read from the payload: it is always the authenticated caller
@@ -29,10 +25,6 @@ export function createAddNoteHandler(access: AccessRule, entryExecutor: typeof n
     access,
     description:
       "Appends a note to one host entity's history, stamping the author from the authenticated caller rather than the payload; use it for every remark and correction alike, because entries can never be edited or removed afterwards.",
-    escapeHatch: {
-      grants: ["unsafeRaw"],
-      reason: READ_AUTHOR_DISPLAY_NAME_REASON,
-    },
     handler: async (event, ctx) => {
       const payload = event.payload;
 
@@ -64,17 +56,21 @@ export function createAddNoteHandler(access: AccessRule, entryExecutor: typeof n
 
       let authorName: string | null = null;
       try {
-        // read_users is tenant-agnostic → ctx.db.unsafeRaw, not the tenant-scoped ctx.db.
-        // Postgres aborts the whole tx after any error inside it, even one that's
-        // caught — so the lookup runs in a savepoint where available, otherwise directly
-        // (pool statements are their own units).
-        authorName = await runInSavepointIfSupported(ctx.db.unsafeRawAllTenants(), async (sp) => {
-          const userRow = await fetchOne<{ displayName: string | null }>(sp, userTable, {
-            id: event.user.id,
-          });
-          if (!userRow?.displayName) return null;
-          return decryptStoredPii(userRow.displayName, "displayName", "notes-history:add-note");
-        });
+        // Reads the caller's own row through the tenancy-global user table: no unsafeRaw grant,
+        // so the lookup also works in a token session. Without the user feature there is no
+        // table, and a failed statement would abort the surrounding transaction.
+        const userRow = ctx.registry.features.has(USER_FEATURE)
+          ? await ctx.db
+              .global(userTable)
+              .fetchOne<{ displayName: string | null }>({ id: event.user.id })
+          : undefined;
+        if (userRow?.displayName) {
+          authorName = await decryptStoredPii(
+            userRow.displayName,
+            "displayName",
+            "notes-history:add-note",
+          );
+        }
       } catch (e) {
         ctx.obs.log?.warn("notes-history: authorName lookup failed", {
           error: e,

@@ -1,7 +1,16 @@
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import type { SubjectId } from "@cosmicdrift/kumiko-framework/crypto";
-import { createSystemUser, parseTenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, reraiseAsKumikoError } from "@cosmicdrift/kumiko-framework/errors";
+import {
+  createSystemUser,
+  isTokenSession,
+  parseTenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
+import {
+  AccessDeniedError,
+  FrameworkReasons,
+  InternalError,
+  reraiseAsKumikoError,
+} from "@cosmicdrift/kumiko-framework/errors";
 import type { HookDefinition } from "@cosmicdrift/kumiko-types/feature-registrar";
 import { FORGET_SUBJECT_QUALIFIED_NAME } from "./constants.ts";
 
@@ -30,6 +39,14 @@ export function subjectForgetAfterDeleteHook(
       grants: ["systemIdentity"],
     },
     handler: async (deleted, ctx) => {
+      // forget-subject erases keys across tenants on purpose, so a token never triggers it. Checked
+      // first so nothing is written and the delete rolls back with a clear error.
+      if (isTokenSession(ctx.user)) {
+        throw new AccessDeniedError({
+          message: "deleting this row also forgets its subjects, which a token session may not do",
+          details: { reason: FrameworkReasons.tokenSessionTenantBound },
+        });
+      }
       const tenantId = parseTenantId(deleted.event.tenantId);
       if (tenantId === null) {
         throw new InternalError({

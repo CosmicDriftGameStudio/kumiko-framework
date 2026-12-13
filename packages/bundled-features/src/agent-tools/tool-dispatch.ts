@@ -1,6 +1,9 @@
 import type { SessionUser, WriteResult } from "@cosmicdrift/kumiko-framework/engine";
 import { isKumikoError } from "@cosmicdrift/kumiko-framework/errors";
-import { runAsAgentToolCallEntry } from "@cosmicdrift/kumiko-framework/internal/request-context";
+import {
+  type AgentToolCallChannel,
+  runAsAgentToolCallEntry,
+} from "@cosmicdrift/kumiko-framework/internal/request-context";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { FILTER_OPS, isRecord } from "./filter-ops.ts";
@@ -47,6 +50,8 @@ export type ToolCallRequest = {
   readonly toolCallId: string;
   /** Receives the cause of unexpected (5xx) failures, which the tool result never carries. */
   readonly log?: Pick<Logger, "error">;
+  /** Stamped on every event the call writes. The MCP route passes "mcp"; defaults to "agent". */
+  readonly channel?: AgentToolCallChannel;
 };
 
 type ToolFailure = {
@@ -431,7 +436,7 @@ function dispatchClient(
  *  `request.user` must be the caller's real identity: server-kind tools run through the same
  *  permission-checked pipeline as an HTTP request. */
 export async function dispatchToolCall(request: ToolCallRequest): Promise<ToolCallResult> {
-  const { dispatcher, user, toolName, input, dispatchTable, runId, toolCallId } = request;
+  const { dispatcher, user, toolName, input, dispatchTable, runId, toolCallId, channel } = request;
   const classifyFailure = createFailureClassifier(toolName, request.log ?? fallbackLog);
   const descriptor = dispatchTable.get(toolName);
   if (!descriptor) {
@@ -460,7 +465,7 @@ export async function dispatchToolCall(request: ToolCallRequest): Promise<ToolCa
                 classifyFailure,
               );
       }
-    });
+    }, channel);
   } catch (err) {
     return classifyFailure(toolFailureOf(err), err);
   }
