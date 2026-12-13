@@ -62,7 +62,7 @@ describe("OfflineBanner", () => {
     );
   });
 
-  test("shows when the browser reports no network", () => {
+  test("stays hidden when only the browser reports no network while requests succeed", () => {
     const dispatcher = createMockDispatcher();
     render(
       <DispatcherProvider dispatcher={dispatcher}>
@@ -73,6 +73,6 @@ describe("OfflineBanner", () => {
     act(() => {
       window.dispatchEvent(new Event("offline"));
     });
-    screen.getByText(OFFLINE_TEXT);
+    expect(screen.queryByText(OFFLINE_TEXT)).toBeNull();
   });
 });

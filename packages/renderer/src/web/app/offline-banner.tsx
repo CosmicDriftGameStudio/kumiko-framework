@@ -1,30 +1,12 @@
-import { type ReactNode, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { useDispatcherStatus, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 
-function subscribeBrowserNetwork(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
-
-function useBrowserOffline(): boolean {
-  return useSyncExternalStore(
-    subscribeBrowserNetwork,
-    () => typeof navigator !== "undefined" && navigator.onLine === false,
-    () => false,
-  );
-}
-
+// navigator.onLine is not consulted: Chrome on macOS reports false behind VPNs and virtual
+// adapters while every request succeeds. A real outage fails the next request.
 export function OfflineBanner(): ReactNode {
   const t = useTranslation();
-  const dispatcherStatus = useDispatcherStatus();
-  const browserOffline = useBrowserOffline();
-  const offline = dispatcherStatus === "offline" || browserOffline;
+  const offline = useDispatcherStatus() === "offline";
   // The container stays mounted so screen readers announce the change.
   return (
     <div role="status" aria-live="polite">
