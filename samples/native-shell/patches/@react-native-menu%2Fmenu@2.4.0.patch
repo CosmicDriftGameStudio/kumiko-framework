@@ -47,7 +47,7 @@ index d36c8e43c55fb8e1b5cea03179333feda908f11a..68b1bbc255c23ed78218bf8bb0a8d6da
              guard let self = self else { return nil }
              return self.menu
          }
-@@ -84,6 +88,74 @@ public class MenuViewImplementation: UIButton {
+@@ -84,6 +88,75 @@ public class MenuViewImplementation: UIButton {
          return configuration
      }
      
@@ -110,7 +110,8 @@ index d36c8e43c55fb8e1b5cea03179333feda908f11a..68b1bbc255c23ed78218bf8bb0a8d6da
 +        ])
 +
 +        let bounds = self.window?.bounds ?? UIScreen.main.bounds
-+        let width = min(bounds.width - 32, 400)
++        // Beside a sidebar iPadOS scales a wider card down, height included, and cuts the title off.
++        let width = min(bounds.width - 32, UIDevice.current.userInterfaceIdiom == .pad ? 320 : 400)
 +        let fitted = controller.view.systemLayoutSizeFitting(
 +            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
 +            withHorizontalFittingPriority: .required,
