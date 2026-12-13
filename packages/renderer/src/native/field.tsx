@@ -18,7 +18,7 @@ import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { FieldProps } from "../primitives.tsx";
 import { useInheritedDefaultNote } from "./cascade-placeholder.ts";
-import { fieldCardShape } from "./field-box-styles.ts";
+import { FIELD_FONT_SIZE, fieldCardShape } from "./field-box-styles.ts";
 import {
   ErrorFieldRegistryContext,
   type FieldChrome,
@@ -36,6 +36,9 @@ import { fontFamilyStyle } from "./palette.ts";
 import { androidSectionHeading, iosSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
+
+// On iOS a name above its field is as large as one beside it.
+const STACKED_LABEL_SIZE = Platform.OS === "ios" ? FIELD_FONT_SIZE : 13;
 
 const fieldStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -58,9 +61,9 @@ const fieldStyles = createThemedStyles((colors) => {
     inlineRow: { flexDirection: "row", alignItems: "center", gap: 12 },
     inlineText: { flex: 1, gap: 4 },
     labelRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
-    label: { fontSize: 13, color: colors.foreground, ...font },
+    label: { fontSize: STACKED_LABEL_SIZE, color: colors.foreground, ...font },
     labelError: { color: colors.destructive },
-    required: { fontSize: 13, color: colors.destructive, ...font },
+    required: { fontSize: STACKED_LABEL_SIZE, color: colors.destructive, ...font },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
     areaLabel: { paddingHorizontal: 16, paddingTop: 10 },
     labelSecondary: { color: colors.mutedForeground },

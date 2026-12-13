@@ -1,14 +1,6 @@
-import {
-  type ComponentProps,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
   Platform,
   SectionList,
   type StyleProp,
@@ -441,123 +433,11 @@ function toolbarOf(args: {
   return <CardSlice edge={closesItsCard ? "both" : "top"}>{content}</CardSlice>;
 }
 
-const NO_ROWS: DataTableProps["rows"] = [];
-
 type SharedListProps = ReturnType<typeof sharedListPropsOf>;
 type RowGroups = {
   readonly owner: NonNullable<DataTableProps["serverGroups"]>;
   readonly sections: ReturnType<typeof sectionsOf>;
 };
-
-function FlatRowList({
-  props,
-  shared,
-  rows,
-  sliced,
-  hasToolbar,
-}: {
-  readonly props: DataTableProps;
-  readonly shared: SharedListProps;
-  readonly rows: DataTableProps["rows"];
-  readonly sliced: boolean;
-  readonly hasToolbar: boolean;
-}): ReactNode {
-  return (
-    <FlatList
-      {...shared}
-      data={rows}
-      keyExtractor={(row) => row.id}
-      renderItem={({ item, index }) => {
-        const row = (
-          <ListRow props={props} row={item} first={index === 0} last={index === rows.length - 1} />
-        );
-        return sliced ? (
-          <CardSlice edge={rowEdgeOf(index, rows.length, hasToolbar)}>{row}</CardSlice>
-        ) : (
-          row
-        );
-      }}
-    />
-  );
-}
-
-function GroupedRowList({
-  props,
-  shared,
-  grouped,
-  sliced,
-}: {
-  readonly props: DataTableProps;
-  readonly shared: SharedListProps;
-  readonly grouped: RowGroups;
-  readonly sliced: boolean;
-}): ReactNode {
-  return (
-    <SectionList
-      {...shared}
-      sections={grouped.sections}
-      stickySectionHeadersEnabled={Platform.OS === "ios"}
-      keyExtractor={(row) => row.id}
-      renderSectionHeader={({ section }) => (
-        <ListSectionHeader
-          group={section.group}
-          owner={grouped.owner}
-          column={props.columns.find((column) => column.field === grouped.owner.field)}
-        />
-      )}
-      renderSectionFooter={({ section }) => (
-        <ListSectionMore group={section.group} owner={grouped.owner} />
-      )}
-      renderItem={({ item, index, section }) => {
-        const last = index === section.data.length - 1;
-        const row = <ListRow props={props} row={item} first={index === 0} last={last} />;
-        // A heading always sits between the toolbar and the first row, so no section's card starts on the toolbar.
-        return sliced ? (
-          <CardSlice edge={rowEdgeOf(index, section.data.length, false)}>{row}</CardSlice>
-        ) : (
-          row
-        );
-      }}
-    />
-  );
-}
-
-function LetterRowList({
-  props,
-  shared,
-  sections,
-  sliced,
-}: {
-  readonly props: DataTableProps;
-  readonly shared: SharedListProps;
-  readonly sections: LetterSection[];
-  readonly sliced: boolean;
-}): ReactNode {
-  return (
-    <SectionList
-      {...shared}
-      sections={sections}
-      stickySectionHeadersEnabled={Platform.OS === "ios"}
-      keyExtractor={(row) => row.id}
-      renderSectionHeader={({ section }) => <ListLetterHeader letter={section.letter} />}
-      renderItem={({ item, index, section }) => {
-        const row = (
-          <ListRow
-            props={props}
-            row={item}
-            first={index === 0}
-            last={index === section.data.length - 1}
-          />
-        );
-        return sliced ? (
-          <CardSlice edge={rowEdgeOf(index, section.data.length, false)}>{row}</CardSlice>
-        ) : (
-          row
-        );
-      }}
-    />
-  );
-}
 
 function useListSections(props: DataTableProps, rows: DataTableProps["rows"]) {
   const locale = useOptionalLocale();
@@ -582,6 +462,54 @@ function useListSections(props: DataTableProps, rows: DataTableProps["rows"]) {
   return { grouped, letterSections };
 }
 
+/** One stretch of rows, whatever the list groups by; a plain list is a single one without a heading. */
+type RowSection = {
+  readonly key: string;
+  // Mutable because SectionList's section type is.
+  data: DataTableProps["rows"][number][];
+  readonly heading: ReactNode;
+  readonly footing: ReactNode;
+  /** Its first row continues the toolbar's card. */
+  readonly joinsToolbar: boolean;
+};
+
+function rowSectionsOf(args: {
+  readonly props: DataTableProps;
+  readonly grouped: RowGroups | undefined;
+  readonly letterSections: LetterSection[] | undefined;
+  readonly rows: DataTableProps["rows"];
+  readonly hasToolbar: boolean;
+}): RowSection[] {
+  const { props, grouped, letterSections, rows } = args;
+  if (props.bodyOverride !== undefined) return [];
+  if (grouped !== undefined) {
+    const { owner, sections } = grouped;
+    const column = props.columns.find((candidate) => candidate.field === owner.field);
+    return sections.map(({ group, data }) => ({
+      key: group.key,
+      data,
+      heading: <ListSectionHeader group={group} owner={owner} column={column} />,
+      footing: <ListSectionMore group={group} owner={owner} />,
+      joinsToolbar: false,
+    }));
+  }
+  if (letterSections !== undefined) {
+    return letterSections.map(({ letter, data }) => ({
+      key: letter,
+      data,
+      heading: <ListLetterHeader letter={letter} />,
+      footing: null,
+      joinsToolbar: false,
+    }));
+  }
+  if (rows.length === 0) return [];
+  return [
+    { key: "rows", data: [...rows], heading: null, footing: null, joinsToolbar: args.hasToolbar },
+  ];
+}
+
+// One list for every shape, so the scroll view stays the same while groups or rows still load: iOS ties the
+// large title to the scroll view it finds when the page appears, and a new one starts with the title folded away.
 function RowListBody({
   props,
   shared,
@@ -592,41 +520,39 @@ function RowListBody({
   hasToolbar,
 }: {
   readonly props: DataTableProps;
-  readonly shared: ComponentProps<typeof FlatRowList>["shared"];
-  readonly grouped: ComponentProps<typeof GroupedRowList>["grouped"] | undefined;
-  readonly letterSections: ComponentProps<typeof LetterRowList>["sections"] | undefined;
+  readonly shared: SharedListProps;
+  readonly grouped: RowGroups | undefined;
+  readonly letterSections: LetterSection[] | undefined;
   readonly rows: DataTableProps["rows"];
   readonly sliced: boolean;
   readonly hasToolbar: boolean;
 }): ReactNode {
-  if (props.bodyOverride !== undefined) {
-    return (
-      <FlatList
-        {...shared}
-        data={NO_ROWS}
-        keyExtractor={(row) => row.id}
-        renderItem={() => null}
-        ListEmptyComponent={<View>{props.bodyOverride}</View>}
-        ListFooterComponent={undefined}
-        onEndReached={undefined}
-      />
-    );
-  }
-  if (grouped !== undefined) {
-    return <GroupedRowList props={props} shared={shared} grouped={grouped} sliced={sliced} />;
-  }
-  if (letterSections !== undefined) {
-    return (
-      <LetterRowList props={props} shared={shared} sections={letterSections} sliced={sliced} />
-    );
-  }
+  const sections = rowSectionsOf({ props, grouped, letterSections, rows, hasToolbar });
+  const hasHeadings = grouped !== undefined || letterSections !== undefined;
   return (
-    <FlatRowList
-      props={props}
-      shared={shared}
-      rows={rows}
-      sliced={sliced}
-      hasToolbar={hasToolbar}
+    <SectionList
+      {...shared}
+      {...(props.bodyOverride !== undefined && {
+        ListEmptyComponent: <View>{props.bodyOverride}</View>,
+        ListFooterComponent: undefined,
+        onEndReached: undefined,
+      })}
+      sections={sections}
+      stickySectionHeadersEnabled={Platform.OS === "ios" && hasHeadings}
+      keyExtractor={(row) => row.id}
+      renderSectionHeader={({ section }) => <>{section.heading}</>}
+      renderSectionFooter={({ section }) => <>{section.footing}</>}
+      renderItem={({ item, index, section }) => {
+        const last = index === section.data.length - 1;
+        const row = <ListRow props={props} row={item} first={index === 0} last={last} />;
+        return sliced ? (
+          <CardSlice edge={rowEdgeOf(index, section.data.length, section.joinsToolbar)}>
+            {row}
+          </CardSlice>
+        ) : (
+          row
+        );
+      }}
     />
   );
 }

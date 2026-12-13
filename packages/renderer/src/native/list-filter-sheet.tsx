@@ -5,7 +5,7 @@ import type { DataTableDateRangeFacet } from "../data-table-facet-types.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableFacet, DataTableProps } from "../primitives.tsx";
 import { NativeField } from "./field.tsx";
-import { fieldCardShape } from "./field-box-styles.ts";
+import { FIELD_FONT_SIZE, fieldCardShape } from "./field-box-styles.ts";
 import { FieldBlurContext } from "./field-context.ts";
 import { FieldGroupStack } from "./field-group.tsx";
 import { NativeInput } from "./input.tsx";
@@ -22,6 +22,7 @@ import {
   searchesOnServer,
 } from "./list-controls-model.ts";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
+import { iosSectionHeading } from "./section-heading.ts";
 import { NativeSheet } from "./sheet.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -35,8 +36,9 @@ const filterSheetStyles = createThemedStyles((colors) => {
     groupTitle: {
       paddingHorizontal: 16,
       paddingVertical: 6,
-      fontSize: 13,
-      color: colors.mutedForeground,
+      ...(Platform.OS === "ios"
+        ? iosSectionHeading(colors)
+        : { fontSize: 13, color: colors.mutedForeground }),
       ...font,
     },
     card: {
@@ -57,10 +59,10 @@ const filterSheetStyles = createThemedStyles((colors) => {
     },
     optionTexts: { flex: 1, paddingVertical: 8 },
     optionDim: { opacity: 0.5 },
-    optionLabel: { fontSize: 16, color: colors.foreground, ...font },
+    optionLabel: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
     optionDestructive: { color: colors.destructive },
     optionSubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
-    resetLabel: { fontSize: 16, color: colors.primary, ...font },
+    resetLabel: { fontSize: FIELD_FONT_SIZE, color: colors.primary, ...font },
   });
 });
 

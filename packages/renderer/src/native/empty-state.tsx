@@ -26,6 +26,7 @@ const emptyStateStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
     },
     description: { fontSize: 15, textAlign: "center", color: colors.mutedForeground, ...font },
+    wayOut: { marginTop: 10, alignItems: "center", gap: 10 },
     actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
   });
 });
@@ -60,7 +61,11 @@ export function EmptyStateLayout({
         </Text>
       )}
       {description === undefined ? null : asText(description, styles.description)}
-      <PillButtonLookContext value={android}>{children}</PillButtonLookContext>
+      <PillButtonLookContext value={true}>
+        {children === undefined || children === null ? null : (
+          <View style={styles.wayOut}>{children}</View>
+        )}
+      </PillButtonLookContext>
     </View>
   );
 }

@@ -334,7 +334,11 @@ export function useHeaderBridge(
           title: next,
           ...(largeTitleOn.current &&
             withHeadingFont(extras(next), headingFontOf(themeRef.current))),
-          ...(look === "small" && { headerLargeTitleEnabled: false }),
+          // Without a large title the bar falls back to the card colour unless it names the page's.
+          ...(look === "small" && {
+            headerLargeTitleEnabled: false,
+            headerStyle: { backgroundColor: themeRef.current.background },
+          }),
         }),
       collapsing,
     }),

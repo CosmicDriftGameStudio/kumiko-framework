@@ -114,7 +114,7 @@ describe("an Android list page", () => {
 });
 
 describe("an iOS empty state", () => {
-  test("keeps the button's own corner radius", () => {
+  test("draws its button as a capsule, like the system", () => {
     render(
       <NativeDataTable
         {...listProps}
@@ -125,7 +125,7 @@ describe("an iOS empty state", () => {
     const radius = Number.parseFloat(
       getComputedStyle(screen.getByRole("button", { name: "Add monitor" })).borderRadius,
     );
-    expect(radius).toBeLessThan(18);
+    expect(radius).toBeGreaterThanOrEqual(18);
   });
 });
 
