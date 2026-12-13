@@ -8,9 +8,14 @@ import {
   type LifecycleMailStepStatus,
 } from "./constants.ts";
 import { loadTenantOwners } from "./load-tenant-owners.ts";
-import type { LifecycleMailStepDefinition, LifecycleMailsOptions } from "./options.ts";
+import type { LifecycleAnnouncementDefinition, LifecycleMailsOptions } from "./options.ts";
 import { lifecycleMailStepTable } from "./state-table.ts";
-import { parseLifecycleStartDate, selectDueLifecycleStep } from "./step-plan.ts";
+import {
+  announcementStepId,
+  parseLifecycleStartDate,
+  selectDueAnnouncements,
+  selectDueLifecycleStep,
+} from "./step-plan.ts";
 
 async function loadHandledStepIds(db: TenantDb, userId: string): Promise<ReadonlySet<string>> {
   const rows = await db.selectMany<{ stepId: string }>(lifecycleMailStepTable, {
@@ -23,7 +28,7 @@ async function loadHandledStepIds(db: TenantDb, userId: string): Promise<Readonl
 async function recordSteps(
   db: TenantDb,
   userId: string,
-  steps: readonly LifecycleMailStepDefinition[],
+  steps: readonly { readonly id: string }[],
   status: LifecycleMailStepStatus,
   at: Temporal.Instant,
 ): Promise<void> {
@@ -64,37 +69,88 @@ function outcomeOf(deliveries: readonly NotifyDelivery[]): StepOutcome {
   return deliveries.some((d) => d.status === "sent" || d.status === "queued") ? "sent" : "skipped";
 }
 
-export async function sendDueLifecycleMails(
-  ctx: JobContext,
-  options: LifecycleMailsOptions,
-): Promise<void> {
-  const tenantId = ctx.systemUser.tenantId;
-  const tenant = await fetchOne<{
-    status: TenantLifecycleStatus;
-    insertedAt: Temporal.Instant;
-  }>(ctx.db.unsafeRawAllTenants(), tenantTable, { id: tenantId });
-  // skip: only active tenants get mails; others are already in a lifecycle step
-  if (tenant?.status !== "active") return;
-  if (options.stopWhen && (await options.stopWhen(ctx))) return;
+type Owner = Awaited<ReturnType<typeof loadTenantOwners>>[number];
 
-  const now = ctx.tz.now();
-  const startDate = parseLifecycleStartDate(options.startDate);
+type OwnerMail = {
+  readonly stepId: string;
+  readonly notificationType: string;
+  readonly priority?: "critical";
+};
+
+type SendToOwner = (owner: Owner, mail: OwnerMail) => Promise<StepOutcome>;
+
+function createOwnerMailer(ctx: JobContext, options: LifecycleMailsOptions): SendToOwner {
+  const tenantId = ctx.systemUser.tenantId;
   const notify = ctx.notify;
   if (!notify) throw new Error("lifecycle-mails: ctx.notify missing, mount delivery");
 
-  // Resolved lazily: tenant name and app data are only needed once some owner has a step to send.
+  // Resolved lazily: tenant name and app data are only needed once some owner has a mail to send.
   let mailData: Readonly<Record<string, unknown>> | undefined;
-  const loadMailData = async () => {
+  return async ({ userId, locale }, { stepId, notificationType, priority }) => {
     mailData ??= {
       ...(await options.data?.(ctx)),
       app: options.appName ?? "",
       tenant: await readTenantName(ctx, tenantId),
     };
-    return mailData;
+    const result = await notify(notificationType, {
+      to: userId,
+      ...(locale !== null && { locale }),
+      ...(priority !== undefined && { priority }),
+      channels: [EMAIL_CHANNEL],
+      immediate: true,
+      data: mailData,
+      idempotencyKey: `${tenantId}:${stepId}:${userId}`,
+    });
+    return outcomeOf(result.deliveries);
   };
+}
 
+async function sendAnnouncements(
+  ctx: JobContext,
+  announcements: readonly LifecycleAnnouncementDefinition[],
+  owners: readonly Owner[],
+  sendToOwner: SendToOwner,
+  now: Temporal.Instant,
+): Promise<void> {
+  if (announcements.length === 0) return;
+  for (const owner of owners) {
+    const handled = await loadHandledStepIds(ctx.db, owner.userId);
+    for (const announcement of announcements) {
+      const stepId = announcementStepId(announcement);
+      if (handled.has(stepId)) continue;
+      const { notificationType } = announcement;
+      const outcome = await sendToOwner(owner, { stepId, notificationType, priority: "critical" });
+      if (outcome === "open") continue;
+      await recordSteps(ctx.db, owner.userId, [{ id: stepId }], outcome, now);
+    }
+  }
+}
+
+export async function sendDueLifecycleMails(
+  ctx: JobContext,
+  options: LifecycleMailsOptions,
+): Promise<void> {
+  const tenant = await fetchOne<{
+    status: TenantLifecycleStatus;
+    insertedAt: Temporal.Instant;
+  }>(ctx.db.unsafeRawAllTenants(), tenantTable, { id: ctx.systemUser.tenantId });
+  // skip: only active tenants get mails; others are already in a lifecycle step
+  if (tenant?.status !== "active") return;
+
+  const now = ctx.tz.now();
+  const startDate = parseLifecycleStartDate(options.startDate);
+  const sendToOwner = createOwnerMailer(ctx, options);
   const owners = await loadTenantOwners(ctx, options.ownerRoles ?? DEFAULT_LIFECYCLE_OWNER_ROLES);
-  for (const { userId, locale } of owners) {
+  const announcements = selectDueAnnouncements({
+    announcements: options.announcements ?? [],
+    tenantCreatedAt: tenant.insertedAt,
+    now,
+  });
+  await sendAnnouncements(ctx, announcements, owners, sendToOwner, now);
+
+  if (options.stopWhen && (await options.stopWhen(ctx))) return;
+  for (const owner of owners) {
+    const { userId } = owner;
     const { send, skip } = selectDueLifecycleStep({
       steps: options.steps,
       tenantCreatedAt: tenant.insertedAt,
@@ -106,15 +162,10 @@ export async function sendDueLifecycleMails(
       await recordSteps(ctx.db, userId, skip, "skipped", now);
       continue;
     }
-    const result = await notify(send.notificationType, {
-      to: userId,
-      ...(locale !== null && { locale }),
-      channels: [EMAIL_CHANNEL],
-      immediate: true,
-      data: await loadMailData(),
-      idempotencyKey: `${tenantId}:${send.id}:${userId}`,
+    const outcome = await sendToOwner(owner, {
+      stepId: send.id,
+      notificationType: send.notificationType,
     });
-    const outcome = outcomeOf(result.deliveries);
     if (outcome === "open") continue;
     await recordSteps(ctx.db, userId, skip, "skipped", now);
     await recordSteps(ctx.db, userId, [send], outcome, now);

@@ -31,6 +31,7 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTzContext, getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
+  deleteRowViaEventStore,
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
@@ -283,6 +284,32 @@ describe("runForgetCleanup :: happy path (Cross-Tenant Account-Deletion)", () =>
     const bobUser = await fetchUser(BOB_ID);
     expect(bobUser?.status).toBe(USER_STATUS.Active);
     expect(bobUser?.email).toBe(`user-${BOB_ID}@example.com`);
+  });
+});
+
+describe("runForgetCleanup :: soft-deleted account", () => {
+  test("a soft-deleted account with a due request is anonymized and reaches Deleted", async () => {
+    const userId = uuid(8);
+    await seedUser(userId, {
+      status: USER_STATUS.DeletionRequested,
+      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
+      email: "soft-deleted@example.com",
+      displayName: "Soft Deleted",
+    });
+    await seedMembership(userId, TENANT_A);
+    await deleteRowViaEventStore(
+      stack.db,
+      { table: userTable, entity: userEntity, entityName: "user" },
+      { id: userId },
+    );
+
+    const result = await runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW() });
+
+    expect(result.errors).toEqual([]);
+    expect(result.processedUserIds).toContain(userId);
+    const row = await fetchUser(userId);
+    expect(row?.status).toBe(USER_STATUS.Deleted);
+    expect(row?.email).toContain("anonymized.invalid");
   });
 });
 

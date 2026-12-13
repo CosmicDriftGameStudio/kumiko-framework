@@ -761,7 +761,8 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
-| <a id="lifecycle-mails-unknown-notification-type"></a>`lifecycle-mails/unknown-notification-type` | Every step's notificationType is registered by a mounted feature. | Register the type with r.notification in an app feature, or correct the qualified name in the step. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
+| <a id="lifecycle-mails-announcement-requires-opt-in"></a>`lifecycle-mails/announcement-requires-opt-in` | An announcement's notificationType does not carry requiresOptIn. | Announcements are contract and service notices for every customer: drop requiresOptIn, or send marketing as a step of the series. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
+| <a id="lifecycle-mails-unknown-notification-type"></a>`lifecycle-mails/unknown-notification-type` | The notificationType of every step and announcement is registered by a mounted feature. | Register the type with r.notification in an app feature, or correct the qualified name. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
 
 ## list
 

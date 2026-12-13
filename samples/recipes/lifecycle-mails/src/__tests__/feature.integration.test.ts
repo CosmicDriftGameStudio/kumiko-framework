@@ -30,6 +30,7 @@ import {
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   createOnboardingLifecycleMails,
+  NEW_SUB_PROCESSOR,
   onboardingFeature,
   SETUP_HELP,
   UPGRADE_OFFER,
@@ -136,5 +137,15 @@ describe("lifecycle-mails recipe", () => {
     mailed.length = 0;
     await runDailyJob();
     expect(mailed).toEqual([]);
+  });
+
+  test("an announcement reaches every owner once, with or without opt-in", async () => {
+    clock.set(Temporal.Instant.from("2100-01-01T06:00:00Z"));
+    await runDailyJob();
+    await runDailyJob();
+    expect(mailed.sort()).toEqual([
+      `${NEW_SUB_PROCESSOR} -> ${OWNER_ID}@acme.test`,
+      `${NEW_SUB_PROCESSOR} -> ${SECOND_OWNER_ID}@acme.test`,
+    ]);
   });
 });

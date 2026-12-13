@@ -168,8 +168,8 @@ export type FieldAccess = {
 //
 // `anonymize` is the per-field function the retention-cleanup job calls when
 // the entity strategy is "anonymize" or a `blockDelete` deadline expired.
-// Sync or async (async when the pseudonym needs a lookup); the job awaits it.
-// Example: `() => "[ANONYMIZED]"` or `() => null`.
+// Sync or async; the job awaits it. Example: `() => null`. On a record-keyed field the cleanup
+// also destroys the row's key, so any replacement except null reads back as "[[erased]]".
 //
 // Background specs (both shipped, kumiko-platform/docs/archive/plans/):
 // datenschutz/crypto-shredding.md, datenschutz/blind-index.md.

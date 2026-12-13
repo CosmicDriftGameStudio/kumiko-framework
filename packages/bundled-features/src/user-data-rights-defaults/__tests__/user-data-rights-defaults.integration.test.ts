@@ -27,9 +27,10 @@ import {
   createFilesFeature,
   createInMemoryFileProvider,
   deriveKey,
+  fileRefEntity,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
+import { deleteRowViaEventStore, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -344,6 +345,31 @@ describe("S2.H1 :: userDeleteHook", () => {
     expect(row.deleted_at).toBeNull(); // no soft delete
   });
 
+  for (const strategy of ["delete", "anonymize"] as const) {
+    test(`strategy="${strategy}" reaches a soft-deleted account`, async () => {
+      const id = uuid(strategy === "delete" ? 1006 : 1007);
+      await seedUser(id);
+      await deleteRowViaEventStore(
+        stack.db,
+        { table: userTable, entity: userEntity, entityName: "user" },
+        { id },
+      );
+
+      await userDeleteHook(
+        {
+          db: createTenantDb({ db: stack.db, tenantId: TENANT_A, mode: "tenant" }),
+          registry: stack.registry,
+          tenantId: TENANT_A,
+          userId: id,
+        },
+        strategy,
+      );
+
+      const row = await fetchUser(id);
+      expect(row?.email).toContain("anonymized.invalid");
+    });
+  }
+
   test("idempotent: second delete call does not crash and state remains correctly deleted", async () => {
     await seedUser(uuid(1005));
 
@@ -537,6 +563,43 @@ describe("fileRefDeleteHook — per-row PII decision", () => {
     expect(row).toBeDefined();
     expect(row.inserted_by_id).toBeNull();
   });
+
+  for (const strategy of ["delete", "anonymize"] as const) {
+    test(`strategy="${strategy}" — a trashed business file loses its uploader and stays trashed`, async () => {
+      const userId = `user-trashed-photo-${strategy}`;
+      const fileId = uuid(strategy === "delete" ? 621 : 622);
+      await seedFileRefWithField(
+        fileId,
+        TENANT_A,
+        userId,
+        "vehicle",
+        "dealerPhoto",
+        "vehicle-trashed.jpg",
+      );
+      await deleteRowViaEventStore(
+        stack.db,
+        { table: fileRefsTable, entity: fileRefEntity, entityName: "fileRef" },
+        { id: fileId },
+        { tenantId: TENANT_A },
+      );
+
+      await fileRefDeleteHook(
+        {
+          db: createTenantDb({ db: stack.db, tenantId: TENANT_A, mode: "tenant" }),
+          registry: stack.registry,
+          tenantId: TENANT_A,
+          userId,
+        },
+        strategy,
+      );
+
+      const [row] = await asRawClient(stack.db).unsafe(
+        `SELECT inserted_by_id, is_deleted FROM file_refs WHERE id = $1`,
+        [fileId],
+      );
+      expect(row).toEqual({ inserted_by_id: null, is_deleted: true });
+    });
+  }
 
   test('strategy="delete" — field marked personal (self): binary + row are gone', async () => {
     const userId = "user-driver-selfie";

@@ -12,7 +12,7 @@ Format: one line per function or constant, object and options types as property 
 | `@cosmicdrift/kumiko-framework/errors` | `api/framework-errors.md` | 33 |
 | `@cosmicdrift/kumiko-framework/ui-types` | `api/framework-ui-types.md` | 241 |
 | `@cosmicdrift/kumiko-framework/db` | `api/framework-db.md` | 185 |
-| `@cosmicdrift/kumiko-framework/event-store` | `api/framework-event-store.md` | 45 |
+| `@cosmicdrift/kumiko-framework/event-store` | `api/framework-event-store.md` | 46 |
 | `@cosmicdrift/kumiko-framework/seeding` | `api/framework-seeding.md` | 6 |
 | `@cosmicdrift/kumiko-renderer/web` | `api/renderer-web.md` | 415 |
 | `@cosmicdrift/kumiko-testing/stack` | `api/testing-stack.md` | 23 |

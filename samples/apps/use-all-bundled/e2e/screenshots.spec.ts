@@ -234,12 +234,22 @@ const exportJobListFlow = () => async (page: Page) => {
   }
   await page.goto("/tenant-admin/export-job-list");
   // Table shell matches empty state too — wait for a data row so a failed
-  // seed cannot green-pass an empty screenshot into the docs.
-  await page
+  // seed cannot green-pass an empty screenshot into the docs. A failed job is no valid shot either.
+  const row = page
     .getByTestId(/^render-list-table/)
     .getByRole("row")
-    .nth(1)
-    .waitFor();
+    .nth(1);
+  await row.waitFor();
+  // The worker runs after the write returns, so the row starts as Pending or Running.
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        return row.textContent();
+      },
+      { timeout: E2E_TIMEOUT_MS.poll },
+    )
+    .toContain("Done");
 };
 
 // auth-mfa-enable is unlisted in any workspace's nav — reach it via an
@@ -315,29 +325,34 @@ const pdfEditorFlow = (stage: "edit" | "preview" | "overrides") => async (page: 
   await page.getByTestId("pdf-page-2").waitFor();
 };
 
-// tenant members — the row menu of an active member that is not the signed-in admin; the
-// seeded extra members have emails without "admin", so "Admin" only appears in the admin's own row.
-const otherMemberRowMenu = async (page: Page) => {
-  await loginAsAdmin(page);
-  await page.goto("/tenant-admin/members");
-  const trigger = page
-    .getByRole("row")
-    .filter({ hasNotText: "Admin" })
+// tenant members — the row menu of a seeded active member that is not the signed-in admin.
+// Crossing a viewport breakpoint swaps the table for the card list and remounts the rows, so the
+// popover and dialog a flow opened are gone for the next viewport. The flow only loads the page; the
+// open state is (re)established per capture in beforeCapture, idempotently.
+const DELETE_MEMBER_ITEM = '[data-testid$="-action-delete-member-account"]';
+const DELETE_MEMBER_DIALOG = '[data-testid$="-action-delete-member-account-dialog"]';
+
+const membersListFlow = () => admin("/tenant-admin/members");
+
+const openOtherMemberRowMenu = async (page: Page) => {
+  if (await page.locator(DELETE_MEMBER_DIALOG).isVisible()) return;
+  if (await page.locator(DELETE_MEMBER_ITEM).isVisible()) return;
+  // Table rows and mobile cards share no role, so climb from the member's email to the
+  // nearest ancestor that carries the row menu.
+  await page
+    .getByText(/^member-dev-\d+@/)
+    .first()
+    .locator("xpath=ancestor::*[.//*[contains(@data-testid, '-actions-menu')]][1]")
     .locator('[data-testid$="-actions-menu"]')
-    .first();
-  await trigger.click();
-  await page.locator('[data-testid$="-action-delete-member-account"]').waitFor();
-  return trigger;
+    .click();
+  await page.locator(DELETE_MEMBER_ITEM).waitFor();
 };
 
-const membersRowMenuFlow = () => async (page: Page) => {
-  await otherMemberRowMenu(page);
-};
-
-const membersDeleteDialogFlow = () => async (page: Page) => {
-  await otherMemberRowMenu(page);
-  await page.locator('[data-testid$="-action-delete-member-account"]').click();
-  await page.locator('[data-testid$="-action-delete-member-account-dialog"]').waitFor();
+const openDeleteMemberDialog = async (page: Page) => {
+  if (await page.locator(DELETE_MEMBER_DIALOG).isVisible()) return;
+  await openOtherMemberRowMenu(page);
+  await page.locator(DELETE_MEMBER_ITEM).click();
+  await page.locator(DELETE_MEMBER_DIALOG).waitFor();
 };
 
 const SCENARIOS: readonly Scenario[] = [
@@ -363,8 +378,16 @@ const SCENARIOS: readonly Scenario[] = [
     waitFor: "form",
   },
   // user-data-rights — admin requests for a member: open row menu and the delete confirmation.
-  { name: "members-data-rights-menu", flow: membersRowMenuFlow() },
-  { name: "members-data-rights-delete-dialog", flow: membersDeleteDialogFlow() },
+  {
+    name: "members-data-rights-menu",
+    flow: membersListFlow(),
+    beforeCapture: openOtherMemberRowMenu,
+  },
+  {
+    name: "members-data-rights-delete-dialog",
+    flow: membersListFlow(),
+    beforeCapture: openDeleteMemberDialog,
+  },
   // managed-pages — TenantAdmin entity-list (about + pricing seeded).
   { name: "managed-pages", flow: admin("/tenant-admin/page-list") },
   // managed-pages — edit screen of the seeded "About Acme" page (Markdown body).

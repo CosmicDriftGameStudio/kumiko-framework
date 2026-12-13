@@ -235,7 +235,7 @@ export const helpdeskReportFlow = () => async (page: Page) => {
   await page.goto("/tenant-admin/report");
   await expect(page.getByText("Goes straight to the publicstatus team")).toBeVisible();
   await page.getByText("Bug", { exact: true }).click();
-  await page.getByLabel("Phone").fill("+49 40 609 412 77");
+  await page.getByLabel("Phone").fill("+49 40 66969 412");
   await page.getByLabel("Subject").fill("Subscriber emails link to the old status page domain");
   await page
     .getByLabel("What happened?")

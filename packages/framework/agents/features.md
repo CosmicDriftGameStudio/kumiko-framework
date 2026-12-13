@@ -536,7 +536,7 @@ Config keys:
 
 ## lifecycle-mails
 
-Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing.
+Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back.
 
 Category: notifications
 

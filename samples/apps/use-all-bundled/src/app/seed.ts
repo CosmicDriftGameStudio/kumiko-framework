@@ -392,6 +392,14 @@ export const seedScreenshotData: SeedFn = async (stack) => {
   // for the whole tenant, not per record.
   const devAdminId = await resolveAdminUserId(stack.db);
 
+  // The sample ships no storage provider selected; uploads, attachments and the GDPR export
+  // worker (its ZIP goes through the tenant's file provider) fail without one.
+  await stack.http.writeOk(
+    "config:write:set",
+    { key: "file-foundation:config:provider", value: "inmemory", scope: "system" },
+    { ...TestUsers.systemAdmin, tenantId: devTenant, id: devAdminId },
+  );
+
   // tags + notes + assignments in the dev tenant for the tags screenshots.
   await seedTagsAndNotes(stack.db, devTenant, devAdminId);
 

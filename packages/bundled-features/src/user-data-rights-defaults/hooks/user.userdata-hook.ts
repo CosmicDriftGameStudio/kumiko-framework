@@ -4,6 +4,7 @@ import {
   type UserDataDeleteHook,
   type UserDataExportHook,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
 import {
   USER_ANONYMIZED_DISPLAY_NAME,
   USER_ANONYMIZED_EMAIL_DOMAIN,
@@ -80,15 +81,14 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
   // TenantDb's own tenant-scoping narrowing never applies to executor writes.
   const systemUser = createSystemUser(ctx.tenantId);
 
+  let result: Awaited<ReturnType<typeof crud.update>>;
+  // includeDeleted on both writes: a soft-deleted account still carries name and mail address.
   if (strategy === "delete") {
     // Remove PII and set status=deleted via an event, so a rebuild replays
-    // the forget operation. Do NOT use softDelete: user is systemStream (a
-    // tenant-agnostic row), and forgetting runs once per tenant. Setting
-    // isDeleted would cause loadById (isDeleted:false) to miss the row for
-    // the second tenant (not_found). status=Deleted blocks login; the row
-    // remains findable and idempotent across tenant passes, as with the old
-    // raw UPDATE.
-    await crud.update(
+    // the forget operation. Do NOT use softDelete: status=Deleted blocks the
+    // login, and the row stays a live target for foreign keys and the audit
+    // trail. Forgetting runs once per tenant; repeating the write is harmless.
+    result = await crud.update(
       {
         id: ctx.userId,
         changes: {
@@ -103,7 +103,7 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
       },
       systemUser,
       ctx.db,
-      { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
+      { skipOptimisticLock: true, includeDeleted: true, writePurpose: WritePurposes.erasure },
     );
   } else {
     // Anonymize PII, but keep the row active so foreign-key references
@@ -111,7 +111,7 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
     // authenticates again — pragmatically acceptable because "anonymize"
     // on the user entity is a rare edge case (hard deletion is typical for
     // users).
-    await crud.update(
+    result = await crud.update(
       {
         id: ctx.userId,
         changes: {
@@ -121,7 +121,10 @@ export const userDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
       },
       systemUser,
       ctx.db,
-      { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
+      { skipOptimisticLock: true, includeDeleted: true, writePurpose: WritePurposes.erasure },
     );
   }
+  const failures: string[] = [];
+  collectErasureFailure(result, "user", ctx.userId, failures);
+  throwIfErasureFailed(failures);
 };

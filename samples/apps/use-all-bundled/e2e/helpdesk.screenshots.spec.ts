@@ -135,12 +135,6 @@ test("report form, list, tile, detail, reply drawer and forwarding", async ({
   });
   await loginAsAdmin(page);
   const openBefore = (await listRequests(page)).filter((row) => row.status === "open").length;
-  // Attachments need a storage provider; the sample ships none selected.
-  await write(page, "config:write:set", {
-    key: "file-foundation:config:provider",
-    value: "inmemory",
-    scope: "system",
-  });
   await write(page, "tier-engine:write:set-tenant-tier", { tenantId: acme.id, tier: "pro" });
   await saveForwardingSettings(page);
   await captureScreenshot(page, "b05-forwarding", { fit: "content" });
@@ -193,7 +187,7 @@ test("report form, list, tile, detail, reply drawer and forwarding", async ({
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Abbrechen" })).toBeVisible();
   await page.getByText("Fehler", { exact: true }).click();
-  await page.getByLabel("Telefon").fill("+49 40 609 412 77");
+  await page.getByLabel("Telefon").fill("+49 40 66969 412");
   await page.getByLabel("Betreff").fill(MONITOR_SUBJECT);
   await page.getByLabel("Was ist passiert?").fill(MONITOR_MESSAGE);
   await page
@@ -289,14 +283,14 @@ test("report form, list, tile, detail, reply drawer and forwarding", async ({
     "href",
     "mailto:jonas@acme-cloud.example",
   );
-  await expect(page.getByRole("link", { name: "+49 40 609 412 77" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "+49 40 66969 412" })).toHaveAttribute(
     "href",
     /^tel:/,
   );
   await expect(
     page.locator('a[href^="mailto:"]', { hasText: "jonas@acme-cloud.example" }),
   ).toHaveCSS("text-decoration-line", "underline");
-  await expect(page.locator('a[href^="tel:"]', { hasText: "+49 40 609 412 77" })).toBeVisible();
+  await expect(page.locator('a[href^="tel:"]', { hasText: "+49 40 66969 412" })).toBeVisible();
   await expect(page.getByText("monitor-api-0-prozent.png")).toBeVisible();
   await expect(page.getByText("curl-frankfurt.txt")).toBeVisible();
   await page.setViewportSize({ width: VIEWPORT.width, height: DETAIL_VIEWPORT_HEIGHT });

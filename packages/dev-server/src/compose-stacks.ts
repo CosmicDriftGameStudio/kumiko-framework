@@ -55,7 +55,10 @@ import {
   type MailFooterResolver,
   type MailHtmlRenderOptions,
 } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
-import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
+import {
+  createSessionsFeature,
+  type SessionsFeatureOptions,
+} from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
   createSubscriptionMollieFeature,
   type SubscriptionMollieOptions,
@@ -142,7 +145,8 @@ export type OpsStackOptions = {
  *  tokenVerifier provider from the caller (e.g. createPersonalAccessTokensFeature
  *  ({ scopes })) — PAT scopes are app-specific, so they stay caller-owned. */
 export type IdentityStackOptions = {
-  readonly sessions?: boolean;
+  /** `true` mounts sessions with defaults; options are passed to createSessionsFeature. */
+  readonly sessions?: boolean | SessionsFeatureOptions;
   readonly mfa?: AuthMfaFeatureOptions;
 };
 
@@ -295,14 +299,17 @@ export function composeIdentityStack(options: IdentityStackOptions = {}): Featur
   const sessions = options.sessions ?? true;
   const out: FeatureDefinition[] = [];
   if (sessions) {
-    out.push(createAuthFoundationFeature(), createSessionsFeature());
+    out.push(
+      createAuthFoundationFeature(),
+      createSessionsFeature(typeof sessions === "object" ? sessions : undefined),
+    );
   }
   if (options.mfa !== undefined) out.push(createAuthMfaFeature(options.mfa));
   return out;
 }
 
 export type AuthStackOptions = {
-  readonly sessions?: boolean;
+  readonly sessions?: boolean | SessionsFeatureOptions;
   readonly mfa?: AuthMfaFeatureOptions;
   /** Mounts auth-passkey (needs the delivery feature for its mails); account-security then shows the passkey panels. Add `authPasskeyClient()` on the client. */
   readonly passkey?: AuthPasskeyFeatureOptions;

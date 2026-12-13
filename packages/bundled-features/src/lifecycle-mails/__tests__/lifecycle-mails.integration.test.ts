@@ -46,11 +46,14 @@ const SECOND_OWNER_EMAIL = "second@lifecycle.test";
 const WELCOME = "mailer:notify:welcome";
 const TIPS = "mailer:notify:tips";
 const OFFER = "mailer:notify:offer";
+const NOTICE = "mailer:notify:notice";
+const NOTICE_STEP = "announcement:new-sub-processor";
 
 const mailer = defineFeature("mailer", (r) => {
   r.requires({ features: ["delivery"] });
   r.notification({ name: "welcome" });
   r.notification({ name: "tips", requiresOptIn: true, unsubscribe: true });
+  r.notification({ name: "notice" });
   r.notification({ name: "offer", requiresOptIn: true, unsubscribe: true });
 });
 
@@ -110,6 +113,14 @@ beforeAll(async () => {
           { id: "welcome", afterDays: 0, notificationType: WELCOME },
           { id: "tips", afterDays: 4, notificationType: TIPS },
           { id: "offer", afterDays: 30, notificationType: OFFER },
+        ],
+        announcements: [
+          {
+            id: "new-sub-processor",
+            sendFrom: "2101-01-01",
+            sendUntil: "2101-02-01",
+            notificationType: NOTICE,
+          },
         ],
         stopWhen: async () => stopped,
         appName: "Acme",
@@ -273,5 +284,45 @@ describe("lifecycle-mails", () => {
     expect(sent[0]?.data?.["replyTo"]).toBe("help@acme.test");
     expect(sent[0]?.data?.["app"]).toBe("Acme");
     expect(sent[0]?.data?.["tenant"]).toBe("Acme Corp");
+  });
+
+  test("an announcement reaches each owner once, even when the series is stopped or mails are disabled", async () => {
+    stopped = true;
+    await stack.http.writeOk(
+      "delivery:write:set-preference",
+      { notificationType: NOTICE, channel: "email", enabled: false },
+      createTestUser({ id: OWNER_ID, tenantId: TENANT }),
+    );
+    clock.set(Temporal.Instant.from("2100-12-31T23:00:00Z"));
+    await runJob();
+    expect(sent).toHaveLength(0);
+
+    clock.set(Temporal.Instant.from("2101-01-01T01:00:00Z"));
+    await runJob();
+    await runJob();
+    expect(sentSubjects()).toEqual([NOTICE]);
+    expect(await stepStatuses()).toEqual({ [NOTICE_STEP]: "sent" });
+  });
+
+  test("an owner the announcement could not reach gets it on a later run, but not after the window", async () => {
+    stopped = true;
+    await seedTenantMembership(stack.db, {
+      userId: SECOND_OWNER_ID,
+      tenantId: TENANT,
+      roles: ["Admin"],
+    });
+    secondOwnerReachable = false;
+    clock.set(Temporal.Instant.from("2101-01-01T01:00:00Z"));
+    await runJob();
+    expect(sent.map((mail) => mail.to)).toEqual([OWNER_EMAIL]);
+
+    secondOwnerReachable = true;
+    clock.set(Temporal.Instant.from("2101-02-01T00:00:00Z"));
+    await runJob();
+    expect(sent).toHaveLength(1);
+
+    clock.set(Temporal.Instant.from("2101-01-02T01:00:00Z"));
+    await runJob();
+    expect(sent.map((mail) => mail.to)).toEqual([OWNER_EMAIL, SECOND_OWNER_EMAIL]);
   });
 });

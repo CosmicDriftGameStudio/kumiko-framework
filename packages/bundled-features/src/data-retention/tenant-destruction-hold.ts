@@ -190,6 +190,8 @@ export async function holdBlockDeleteRowsForDestruction(
           anonymizedIds.add(String(id));
           const result = await executor.update({ id, changes }, systemUser, tdb, {
             skipOptimisticLock: true,
+            // All rows of a held entity are anonymized; not_found for a deleted one would fail the destruction.
+            includeDeleted: true,
             writePurpose: WritePurposes.retention,
           });
           if (!result.isSuccess) {

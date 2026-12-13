@@ -17,6 +17,7 @@ function backfillEventPiiEncryptionBatch(db: DbRunner, registry: Registry, optio
 function createArchivedStreamsTable(db: DbConnection): Promise<void>;
 function createEventsTable(db: DbConnection): Promise<void>;
 function deleteRowsWithoutReplayableStream(db: AnyDb, args: DeleteRowsWithoutReplayableStreamArgs): Promise<string[]>;
+function deleteSnapshotsOfAggregate(db: DbRunner, stream: { tenantId: string; aggregateType: string; aggregateId: string; }): Promise<void>;
 function deleteSnapshotsReachingSubject(db: DbRunner, subjectKey: string): Promise<void>;
 function getEventsHighWaterMark(db: DbRunner): Promise<bigint>;
 function getStreamVersion(db: DbRunner, aggregateId: string, tenantId: TenantId): Promise<number>;

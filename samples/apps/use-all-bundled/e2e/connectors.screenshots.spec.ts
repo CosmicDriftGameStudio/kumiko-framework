@@ -6,15 +6,8 @@
 // SCREENSHOT_DIR=<dir> bun run connectors-shots writes <dir>/c01-empty.png ... c10-files-folder-deleting.png.
 
 import { createHash } from "node:crypto";
-import {
-  CLIENT_IP_HEADER,
-  CSRF_COOKIE_NAME,
-  captureScreenshot,
-  expect,
-  test,
-} from "@cosmicdrift/kumiko-testing/e2e";
+import { CLIENT_IP_HEADER, captureScreenshot, expect, test } from "@cosmicdrift/kumiko-testing/e2e";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { loginAsAdmin } from "./_helpers/login";
 
 const VIEWPORT = { width: 1440, height: 900 } as const;
 const LOCALE_STORAGE_KEY = "kumiko:locale";
@@ -177,18 +170,6 @@ test("file tree: root, folder, delete confirmation", async ({ page, request, see
     name: "Indusnova Werkzeugbau",
     admin: { displayName: "Jens Albrecht", email: "jens@indusnova.example" },
   });
-  // Uploads need a storage provider; the sample ships none selected, and only a SystemAdmin sets it.
-  await loginAsAdmin(page);
-  const csrf =
-    (await page.context().cookies()).find((c) => c.name === CSRF_COOKIE_NAME)?.value ?? "";
-  const provider = await page.request.post("/api/write", {
-    headers: { "X-CSRF-Token": csrf },
-    data: {
-      type: "config:write:set",
-      payload: { key: "file-foundation:config:provider", value: "inmemory", scope: "system" },
-    },
-  });
-  expect(provider.ok()).toBe(true);
   await tenant.loginAs(page, tenant.admin);
   const pairing = await requestPairing(request);
   await pairThroughScreen(page, pairing.userCode, ACTIVE_DEVICE);
