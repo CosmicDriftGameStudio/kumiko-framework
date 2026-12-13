@@ -27,9 +27,10 @@ import {
   createFilesFeature,
   createInMemoryFileProvider,
   deriveKey,
+  fileRefEntity,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
+import { deleteRowViaEventStore, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -348,9 +349,10 @@ describe("S2.H1 :: userDeleteHook", () => {
     test(`strategy="${strategy}" reaches a soft-deleted account`, async () => {
       const id = uuid(strategy === "delete" ? 1006 : 1007);
       await seedUser(id);
-      await asRawClient(stack.db).unsafe(
-        `UPDATE ${userEntity.table} SET is_deleted = TRUE, deleted_at = now() WHERE id = $1`,
-        [id],
+      await deleteRowViaEventStore(
+        stack.db,
+        { table: userTable, entity: userEntity, entityName: "user" },
+        { id },
       );
 
       await userDeleteHook(
@@ -574,9 +576,11 @@ describe("fileRefDeleteHook — per-row PII decision", () => {
         "dealerPhoto",
         "vehicle-trashed.jpg",
       );
-      await asRawClient(stack.db).unsafe(
-        `UPDATE file_refs SET is_deleted = TRUE, deleted_at = now() WHERE id = $1`,
-        [fileId],
+      await deleteRowViaEventStore(
+        stack.db,
+        { table: fileRefsTable, entity: fileRefEntity, entityName: "fileRef" },
+        { id: fileId },
+        { tenantId: TENANT_A },
       );
 
       await fileRefDeleteHook(

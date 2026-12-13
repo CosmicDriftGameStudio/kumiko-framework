@@ -31,6 +31,7 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTzContext, getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
+  deleteRowViaEventStore,
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
@@ -296,9 +297,10 @@ describe("runForgetCleanup :: soft-deleted account", () => {
       displayName: "Soft Deleted",
     });
     await seedMembership(userId, TENANT_A);
-    await asRawClient(stack.db).unsafe(
-      `UPDATE read_users SET is_deleted = TRUE, deleted_at = now() WHERE id = $1`,
-      [userId],
+    await deleteRowViaEventStore(
+      stack.db,
+      { table: userTable, entity: userEntity, entityName: "user" },
+      { id: userId },
     );
 
     const result = await runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW() });
