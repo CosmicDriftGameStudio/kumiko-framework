@@ -3,7 +3,7 @@
 // tooling (ts-morph) as a dependency, so production apps do not pull
 // development tooling into their node_modules.
 
-export { type BillingBootOption, resolveBillingOption } from "./boot-options/billing-option.ts";
+export type { BillingBootOption } from "./boot-options/billing-option.ts";
 export type {
   DemoAccountEntry,
   DemoAccountRole,

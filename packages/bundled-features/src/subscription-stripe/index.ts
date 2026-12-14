@@ -11,9 +11,9 @@ export {
   StripeEventTypes,
   SUBSCRIPTION_STRIPE_FEATURE,
 } from "./constants.ts";
+export { subscriptionStripeEnvSchema } from "./env.ts";
 export {
   createSubscriptionStripeFeature,
   type SubscriptionStripeOptions,
   stripeEnvSchema,
-  subscriptionStripeEnvSchema,
 } from "./feature.ts";

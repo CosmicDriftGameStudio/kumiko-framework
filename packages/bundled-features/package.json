@@ -64,8 +64,12 @@
     "./billing-foundation": "./src/billing-foundation/index.ts",
     "./billing-foundation/testing": "./src/billing-foundation/testing.ts",
     "./billing-foundation/web": "./src/billing-foundation/web/index.ts",
+    "./billing-foundation/web/constants": "./src/billing-foundation/web/constants.ts",
     "./subscription-stripe": "./src/subscription-stripe/index.ts",
+    "./subscription-stripe/constants": "./src/subscription-stripe/constants.ts",
+    "./subscription-stripe/env": "./src/subscription-stripe/env.ts",
     "./subscription-paddle": "./src/subscription-paddle/index.ts",
+    "./subscription-paddle/constants": "./src/subscription-paddle/constants.ts",
     "./subscription-mollie": "./src/subscription-mollie/index.ts",
     "./foundation-shared": "./src/foundation-shared/index.ts",
     "./auth-foundation": "./src/auth-foundation/index.ts",
@@ -413,13 +417,29 @@
         "types": "./dist/billing-foundation/web/index.d.ts",
         "default": "./dist/billing-foundation/web/index.js"
       },
+      "./billing-foundation/web/constants": {
+        "types": "./dist/billing-foundation/web/constants.d.ts",
+        "default": "./dist/billing-foundation/web/constants.js"
+      },
       "./subscription-stripe": {
         "types": "./dist/subscription-stripe/index.d.ts",
         "default": "./dist/subscription-stripe/index.js"
       },
+      "./subscription-stripe/constants": {
+        "types": "./dist/subscription-stripe/constants.d.ts",
+        "default": "./dist/subscription-stripe/constants.js"
+      },
+      "./subscription-stripe/env": {
+        "types": "./dist/subscription-stripe/env.d.ts",
+        "default": "./dist/subscription-stripe/env.js"
+      },
       "./subscription-paddle": {
         "types": "./dist/subscription-paddle/index.d.ts",
         "default": "./dist/subscription-paddle/index.js"
+      },
+      "./subscription-paddle/constants": {
+        "types": "./dist/subscription-paddle/constants.d.ts",
+        "default": "./dist/subscription-paddle/constants.js"
       },
       "./subscription-mollie": {
         "types": "./dist/subscription-mollie/index.d.ts",

@@ -31,6 +31,10 @@
       "types": "./src/build.ts",
       "default": "./src/build.ts"
     },
+    "./compose-security-stack": {
+      "types": "./src/compose-security-stack.ts",
+      "default": "./src/compose-security-stack.ts"
+    },
     "./compose-stacks": {
       "types": "./src/compose-stacks.ts",
       "default": "./src/compose-stacks.ts"
@@ -108,6 +112,10 @@
       "./build": {
         "types": "./dist/build.d.ts",
         "default": "./dist/build.js"
+      },
+      "./compose-security-stack": {
+        "types": "./dist/compose-security-stack.d.ts",
+        "default": "./dist/compose-security-stack.js"
       },
       "./compose-stacks": {
         "types": "./dist/compose-stacks.d.ts",
