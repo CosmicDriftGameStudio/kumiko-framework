@@ -1,3 +1,4 @@
+import { AUDIT_FEATURE, createTokenAudit } from "@cosmicdrift/kumiko-bundled-features/audit";
 import {
   EXT_SESSION_STORE,
   EXT_TOKEN_VERIFIER,
@@ -19,7 +20,11 @@ import {
   type LoginRateLimiter,
   type TokenVerifier,
 } from "@cosmicdrift/kumiko-framework/api";
-import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import type {
+  EffectiveFeaturesResolver,
+  FeatureDefinition,
+} from "@cosmicdrift/kumiko-framework/engine";
+import type { ObservabilityProvider } from "@cosmicdrift/kumiko-framework/observability";
 import { assertMfaSwitchTenantGate, buildSharedAuthRoutes } from "./boot/shared-boot-steps.ts";
 import {
   buildPreviewLoginConfig,
@@ -33,6 +38,8 @@ import { shouldWireProdSessions } from "./session-wiring.ts";
 type PatAuthFragment = {
   readonly tokenVerifier: TokenVerifier;
   readonly patRateLimiter: LoginRateLimiter;
+  // Set when the audit feature is mounted: refusals of the /api/* PAT middleware land in the token log.
+  readonly onPatRejected?: AuthRoutesConfig["onPatRejected"];
 };
 
 export type ProdAuthWiring = {
@@ -51,6 +58,8 @@ export async function wireProdAuth(
   config: ProdBootConfig,
   composed: ProdComposedFeatures,
   connections: ProdConnections,
+  effectiveFeaturesResolver: EffectiveFeaturesResolver | undefined,
+  meter: ObservabilityProvider["meter"],
 ): Promise<ProdAuthWiring> {
   const { features, registry, effectiveAuth } = composed;
   const { db, redis } = connections;
@@ -75,11 +84,28 @@ export async function wireProdAuth(
   // verification.
   const hasTokenVerifierProviders = registry.getExtensionUsages(EXT_TOKEN_VERIFIER).length > 0;
   let patAuthFragment: PatAuthFragment | undefined;
+  // Without a tier engine or feature toggles every mounted feature is on for every tenant.
+  const mountedFeatures: ReadonlySet<string> = new Set(features.map((f) => f.name));
+  const effectiveFeatures = effectiveFeaturesResolver ?? (() => mountedFeatures);
   if (effectiveAuth && patFeature && hasTokenVerifierProviders) {
     const rl = patRateLimitFromFeature(patFeature);
+    const tokenAudit = registry.getFeature(AUDIT_FEATURE)
+      ? createTokenAudit({ db, redis, meter })
+      : undefined;
     patAuthFragment = {
-      tokenVerifier: (rawToken) => resolveTokenVerifier({ db, registry }, rawToken),
+      tokenVerifier: (rawToken) =>
+        resolveTokenVerifier(
+          {
+            db,
+            redis,
+            effectiveFeatures,
+            registry,
+            ...(tokenAudit && { onTokenRefused: tokenAudit.logTokenRefusal }),
+          },
+          rawToken,
+        ),
       patRateLimiter: createRedisLoginRateLimiter(redis, rl.maxRequests, rl.windowMs, "pat"),
+      ...(tokenAudit && { onPatRejected: tokenAudit.logPatRejection }),
     };
   }
   return { mfaFeature, sessionAuthFragment, patAuthFragment };

@@ -156,6 +156,7 @@
     "./auth-passkey/web": "./src/auth-passkey/web/index.ts",
     "./auth-passkey/testing": "./src/auth-passkey/testing.ts",
     "./sessions/testing": "./src/sessions/testing.ts",
+    "./mcp-server": "./src/mcp-server/index.ts",
     "./personal-access-tokens": "./src/personal-access-tokens/index.ts",
     "./feature-toggles": "./src/feature-toggles/index.ts",
     "./feature-toggles/web": "./src/feature-toggles/web/index.ts",
@@ -780,6 +781,10 @@
         "types": "./dist/sessions/testing.d.ts",
         "default": "./dist/sessions/testing.js"
       },
+      "./mcp-server": {
+        "types": "./dist/mcp-server/index.d.ts",
+        "default": "./dist/mcp-server/index.js"
+      },
       "./personal-access-tokens": {
         "types": "./dist/personal-access-tokens/index.d.ts",
         "default": "./dist/personal-access-tokens/index.js"
@@ -967,6 +972,7 @@
     "@cosmicdrift/kumiko-locale-fr": "workspace:*",
     "@cosmicdrift/kumiko-locale-it": "workspace:*",
     "@cosmicdrift/kumiko-testing": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@testing-library/user-event": "^14.6.14",
     "@types/html-to-text": "^9.0.4",
     "@types/mjml": "5.4.2",

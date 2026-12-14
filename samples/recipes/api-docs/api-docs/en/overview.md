@@ -78,6 +78,7 @@ List handlers end in `:list` and accept these fields:
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `changedSince` | string (date-time) | Return only rows inserted or changed at or after this ISO 8601 time. |
 | `cursor` | string | Position from `nextCursor` of the previous page. |
 | `limit` | integer | Rows per page, 50 by default, at most 200. |
 | `search` | string | Full-text search across the searchable fields. |

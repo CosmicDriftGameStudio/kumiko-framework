@@ -421,7 +421,11 @@ export function buildWriteHandlerRowAction(
         throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
       }
       if (action.successMessage !== undefined) {
-        notify?.({ tone: "success", text: translate(action.successMessage) });
+        // The row is read after the write, so a placeholder still gets the values the row had when it was clicked.
+        notify?.({
+          tone: "success",
+          text: resolveRowText(action.successMessage, translate, row.values),
+        });
       }
       await refetchAfterWrite(refetch);
     },

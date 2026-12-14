@@ -134,6 +134,18 @@ token_session_tenant_bound:
     Use a session login for this action, or call a handler without a tenant
     switch.
 
+token_session_manages_tokens:
+  endUser: |
+    An access token cannot create or revoke access tokens.
+    Sign in normally to manage tokens.
+  developer: |
+    `AccessDeniedError`: a token session (personal access token or MCP) called a
+    write handler of the `personal-access-tokens` feature. Tokens never manage
+    tokens, whatever scopes they carry, so a leaked token cannot mint a
+    successor or revoke the tokens of others.
+
+    Call the handler from a normal user session instead.
+
 tenant_override_requires_system_admin:
   endUser: |
     This action isn't allowed for another organization.

@@ -28,7 +28,7 @@ import { ShellHeader } from "../shell-header.tsx";
 
 const user = { id: "u1", roles: ["User"] };
 
-function featureSchema(name: string, screenId = "tickets:screen:detail"): FeatureSchema {
+function featureSchema(name: string, screenId = "detail"): FeatureSchema {
   return {
     featureName: name,
     entities: {},
@@ -120,7 +120,9 @@ function mount(
   dispatcher: Dispatcher,
   live: LiveEventSubscriber,
   navigated: Array<unknown> = [],
-  schema: AppSchema | FeatureSchema = featureSchema(featureName),
+  schema: AppSchema | FeatureSchema = {
+    features: [featureSchema(featureName, "other"), featureSchema("tickets")],
+  },
   extra: {
     readonly placement?: "header" | "overflow";
     readonly headerActions?: ReactNode;
@@ -203,11 +205,12 @@ describe("NotificationBell", () => {
     await waitFor(() => expect(bell.textContent).toBe("3"));
   });
 
-  test("renders no bell while nothing is unread", async () => {
+  test("keeps the bell, without a badge, while nothing is unread, so read warnings stay reachable", async () => {
     const calls: Calls = { queries: [], writes: [] };
     mount("channel-in-app", makeDispatcher(calls, { count: 0 }), makeLive().subscriber);
     await waitFor(() => expect(calls.queries).toContain("channel-in-app:query:unread-count"));
-    expect(document.querySelector('[data-kumiko-layout="notification-bell"]')).toBeNull();
+    screen.getByRole("button", { name: "Notifications" });
+    expect(document.querySelector('[data-kumiko-layout="notification-bell-badge"]')).toBeNull();
   });
 
   test("caps the badge at 99+", async () => {
@@ -225,7 +228,12 @@ describe("NotificationBell", () => {
     const navigated: unknown[] = [];
     mount("channel-in-app", makeDispatcher(calls, { count: 1 }), makeLive().subscriber, navigated);
     fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
-    await screen.findByText("Printer is down");
+    const body = await screen.findByText("Printer is down");
+    // Title and body wrap (up to 3 lines) and keep a line break of the body, instead of ending in "...".
+    expect(body.className).toContain("line-clamp-3");
+    expect(body.className).toContain("whitespace-pre-line");
+    expect(body.className).not.toContain("truncate");
+    expect(screen.getByText("Ticket assigned").className).toContain("line-clamp-3");
     screen.getByText("Welcome");
 
     fireEvent.click(screen.getByText("Ticket assigned"));
@@ -252,8 +260,8 @@ describe("NotificationBell", () => {
     const schema: AppSchema = {
       features: [
         { ...featureSchema("channel-in-app"), screens: [] },
-        featureSchema("crm", "crm:screen:detail"),
-        featureSchema("shop", "shop:screen:detail"),
+        featureSchema("crm"),
+        featureSchema("shop"),
       ],
     };
     mount(
@@ -330,7 +338,7 @@ describe("NotificationBell in the overflow menu", () => {
       makeDispatcher({ queries: [], writes: [] }, { count: 3 }),
       makeLive().subscriber,
       [],
-      featureSchema("channel-in-app"),
+      { features: [featureSchema("channel-in-app", "other"), featureSchema("tickets")] },
       OVERFLOW,
     );
     expect(screen.queryByRole("button", { name: /Notifications/ })).toBeNull();
@@ -349,7 +357,7 @@ describe("NotificationBell in the overflow menu", () => {
       makeDispatcher(calls, { count: 1 }),
       makeLive().subscriber,
       navigated,
-      featureSchema("channel-in-app"),
+      { features: [featureSchema("channel-in-app", "other"), featureSchema("tickets")] },
       OVERFLOW,
     );
     fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
@@ -370,7 +378,7 @@ describe("NotificationBell in the overflow menu", () => {
       makeDispatcher(calls, { count: 1 }),
       makeLive().subscriber,
       [],
-      featureSchema("channel-in-app"),
+      { features: [featureSchema("channel-in-app", "other"), featureSchema("tickets")] },
       OVERFLOW,
     );
     fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));

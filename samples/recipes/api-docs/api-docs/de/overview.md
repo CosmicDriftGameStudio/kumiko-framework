@@ -78,6 +78,7 @@ Listen-Handler enden auf `:list` und akzeptieren diese Felder:
 
 | Feld | Typ | Beschreibung |
 | --- | --- | --- |
+| `changedSince` | string (date-time) | Nur Zeilen, die zu diesem ISO-8601-Zeitpunkt oder danach angelegt oder geändert wurden. |
 | `cursor` | string | Position aus `nextCursor` der vorherigen Seite. |
 | `limit` | integer | Zeilen pro Seite, standardmäßig 50, höchstens 200. |
 | `search` | string | Volltextsuche über die durchsuchbaren Felder. |

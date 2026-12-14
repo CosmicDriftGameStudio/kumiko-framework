@@ -371,8 +371,8 @@ export type RowActionWriteHandler = {
   readonly confirmLabel?: string;
   /** i18n key for the confirm dialog heading. Default = `label`. Needs `confirm` or `style: "danger"`. A `RowI18nRef` fills placeholders from the row; the bulk confirm built from this action has no row, so it uses a plain string heading and falls back to `label` for a `RowI18nRef`. */
   readonly confirmTitle?: string | RowI18nRef;
-  /** i18n key of the toast shown after the handler succeeded; default no toast. */
-  readonly successMessage?: string;
+  /** i18n key of the toast shown after the handler succeeded; default no toast. A `RowI18nRef` fills placeholders from the row, so the toast can name what was changed. */
+  readonly successMessage?: string | RowI18nRef;
   /** Conditional visibility per row. */
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */
@@ -442,6 +442,9 @@ export type RowActionNavigateBase = {
    *  (layout.mode "tabs"); merged into the navigate search params next to
    *  returnTo. Boot validator checks the id exists on the target. */
   readonly tab?: string;
+  /** The target screen may belong to a feature that is not mounted: boot does not reject a missing `screen`
+   *  target, and the action is dropped from the schema the client gets. Without it a missing target fails boot. */
+  readonly optional?: boolean;
   /** Conditional visibility per row. */
   readonly visible?: FieldCondition;
   /** Shown but not clickable while the condition holds. */

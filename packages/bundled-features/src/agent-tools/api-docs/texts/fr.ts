@@ -151,6 +151,8 @@ export const frApiDocsTexts = {
       "Ce jeton a envoyé trop de requêtes en peu de temps. Attends un instant et réessaie.",
   },
   listParameters: {
+    changedSince:
+      "Renvoie uniquement les lignes créées ou modifiées à cet instant ISO 8601 ou après.",
     cursor: "Position issue de `nextCursor` de la page précédente.",
     limit: "Lignes par page, {default} par défaut, au maximum {max}.",
     search: "Recherche plein texte dans les champs interrogeables.",

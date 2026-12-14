@@ -116,6 +116,7 @@ function isAgentVisibleScreen(screen: { agent?: AgentScreenHints; }): boolean; /
 function isAssignableByRole(assignableFrom: AssignableFromRole, actorRole: AssignableFromRole): boolean; // True when `actorRole` ranks at least as high as the role an app role is assignable from.
 function isDeliveryErrorCode(value: unknown): value is DeliveryErrorCode;
 function isEncryptedAtRest(def: Pick<ConfigKeyDefinition, "encrypted" | "backing">): boolean;
+function isFeatureEnabledForTenant(resolver: EffectiveFeaturesResolver, tenantId: TenantId, featureName: string): Promise<boolean>; // The one feature-on check every gate shares: the synchronous set first, then the live trial gate for a feature the stored tier leaves off.
 function isFieldsEditSection(section: EditSectionSpec): section is EditFieldsSection;
 function isOpenToAllGranted(rule: AccessRule): boolean;
 function isPrincipalStatusPlugin(v: unknown): v is PrincipalStatusPlugin;
@@ -1775,7 +1776,7 @@ type RowActionWriteHandler = {
   typeToConfirm?: TypeToConfirm; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
   confirmLabel?: string; // i18n key for the confirm button text in the dialog.
   confirmTitle?: string | RowI18nRef; // i18n key for the confirm dialog heading.
-  successMessage?: string; // i18n key of the toast shown after the handler succeeded; default no toast.
+  successMessage?: string | RowI18nRef; // i18n key of the toast shown after the handler succeeded; default no toast.
   visible?: FieldCondition; // Conditional visibility per row.
   disabled?: FieldCondition; // Shown but not clickable while the condition holds.
   disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
@@ -1872,6 +1873,7 @@ type SessionUser = {
     tokenId: string;
     scopes: string[];
     allowedQns: string[];
+    kind?: "api" | "mcp";
   };
   origin?: SessionUserOrigin;
 };

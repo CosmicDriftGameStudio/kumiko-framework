@@ -14,6 +14,7 @@ import { detailsAllTenantsQuery } from "./handlers/details-all-tenants.query.ts"
 import { createExportQuery, DEFAULT_AUDIT_EXPORT_MAX_ROWS } from "./handlers/export.query.ts";
 import { listQuery } from "./handlers/list.query.ts";
 import { listAllTenantsQuery } from "./handlers/list-all-tenants.query.ts";
+import { tokenAccessQuery } from "./handlers/token-access.query.ts";
 import { runEscapeHatchRetention } from "./run-escape-hatch-retention.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_COLUMNS,
@@ -26,7 +27,9 @@ import {
   type AuditObjectFacetOption,
   auditLogDetailLayout,
   auditLogObjectFacet,
+  tokenAccessScreen,
 } from "./screens.ts";
+import { notifyAdminsOfTokenAbuse, tokenAlertTemplate } from "./token-alerts.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_DETAIL_SCREEN_ID,
   AUDIT_LOG_ALL_TENANTS_NAV_ID,
@@ -35,6 +38,7 @@ import {
   AUDIT_LOG_SCREEN_ID,
   AuditQueries,
   DEFAULT_ESCAPE_HATCH_RETENTION_DAYS,
+  DEFAULT_MCP_ROW_BUDGET_PER_DAY,
 } from "./web/constants.ts";
 import { AUDIT_I18N } from "./web/i18n.ts";
 
@@ -43,6 +47,9 @@ export type AuditFeatureOptions = {
   readonly objectFacetOptions?: readonly AuditObjectFacetOption[];
   /** Largest CSV export in events (default 10 000); a bigger selection is refused so nothing is cut off silently. */
   readonly exportMaxRows?: number;
+  /** Make the whole feature tier-gatable via the tier-engine. Use { default: false } for fail-closed
+   *  gating (feature off, menu entries and screens hidden, until a tier grants it). Omit to keep audit always-on. */
+  readonly toggleable?: { readonly default: boolean };
 };
 
 // Audit feature — exposes a filtered read over the framework's event log.
@@ -65,13 +72,16 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
     "audit",
     (r) => {
       r.describe(
-        "Exposes the framework's event store as a paginated, filterable audit log via the `audit:query:list` handler (accessible to `Admin` and `SystemAdmin` roles). Write history comes from the event store: every entity write already records who, when, what entity, and the event payload with PII stripped. A SystemAdmin can pass `scope: \"system\"` to read the app-instance system events such as `app.started`, and reads the events of every tenant (system tenant excluded) through `audit:query:list-all-tenants` and the `audit-log-all-tenants` screen. Filter by `aggregateType`, `aggregateId`, `eventType`, `userId`, or time range. Also records `audit:event:escape-hatch-used` whenever a handler uses one of the framework's escape hatches (unsafeRaw, acknowledgeCrossTenant, db.global() writes, or a granted identity switch). Read accesses that need proof (e.g. a portal link opened) are recorded with `recordAccess(ctx, { subjectType, subjectId, action, details })` from `@cosmicdrift/kumiko-bundled-features/audit` into the `store_access_log` table outside the caller's transaction, readable by admins through `audit:query:access-log` and pruned per tenant after the compliance profile's audit-log retention (minimal profile without compliance-profiles) by the maintenance job `audit:job:access-log-retention`.",
+        "Exposes the framework's event store as a paginated, filterable audit log via the `audit:query:list` handler (accessible to `Admin` and `SystemAdmin` roles). Write history comes from the event store: every entity write already records who, when, what entity, and the event payload with PII stripped. A SystemAdmin can pass `scope: \"system\"` to read the app-instance system events such as `app.started`, and reads the events of every tenant (system tenant excluded) through `audit:query:list-all-tenants` and the `audit-log-all-tenants` screen. Filter by `aggregateType`, `aggregateId`, `eventType`, `userId`, or time range. Also records `audit:event:escape-hatch-used` whenever a handler uses one of the framework's escape hatches (unsafeRaw, acknowledgeCrossTenant, db.global() writes, or a granted identity switch). Read accesses that need proof (e.g. a portal link opened) are recorded with `recordAccess(ctx, { subjectType, subjectId, action, details })` from `@cosmicdrift/kumiko-bundled-features/audit` into the `store_access_log` table outside the caller's transaction, readable by admins through `audit:query:access-log` and pruned per tenant after the compliance profile's audit-log retention (minimal profile without compliance-profiles) by the maintenance job `audit:job:access-log-retention`. Calls and refusals of personal access tokens are recorded with `recordTokenAccess` and `recordTokenRejection` (subject type `api-token`; argument names only, never values), `checkTokenRowBudget` enforces the daily row limit `mcpRowBudgetPerDay`, admins read them through `audit:query:token-access`, and the job `audit:job:token-alerts` notifies tenant admins of a token refused more than 20 times an hour. Pass { toggleable: { default: false } } to tier-gate the whole feature; MCP then refuses a tenant without audit.",
       );
       r.uiHints({
         displayLabel: "Audit Log",
         category: "compliance",
         recommended: false,
       });
+      // Literal arguments, because the few-shot extractor reads only `{ default: true | false }`.
+      if (options.toggleable?.default === true) r.toggleable({ default: true });
+      if (options.toggleable?.default === false) r.toggleable({ default: false });
       r.translations({ keys: AUDIT_I18N });
       // The all-tenants queries read through ctx.systemDb.acknowledgeCrossTenant; the own-tenant
       // queries use assertTenantMatch on the same handle.
@@ -85,6 +95,11 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
         keys: {
           escapeHatchRetentionDays: createSystemConfig("number", {
             default: DEFAULT_ESCAPE_HATCH_RETENTION_DAYS,
+            bounds: { min: 1 },
+          }),
+          // Rows one MCP token may read per day (tenant timezone); counted from the access log.
+          mcpRowBudgetPerDay: createSystemConfig("number", {
+            default: DEFAULT_MCP_ROW_BUDGET_PER_DAY,
             bounds: { min: 1 },
           }),
         },
@@ -130,8 +145,27 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
         },
       });
 
+      r.notification({
+        name: "token-alert",
+        templates: {
+          inApp: tokenAlertTemplate,
+        },
+      });
+      r.job({
+        name: "token-alerts",
+        trigger: { cron: "*/10 * * * *" },
+        // Reads the token list of the personal-access-tokens feature, an admin query.
+        runAs: { roles: access.admin },
+        perTenant: true,
+        concurrency: "skip",
+        handler: async (_payload, ctx) => {
+          await notifyAdminsOfTokenAbuse(ctx);
+        },
+      });
+
       const queries = {
         accessLog: r.queryHandler(accessLogQuery),
+        tokenAccess: r.queryHandler(tokenAccessQuery),
         list: r.queryHandler(listQuery),
         export: r.queryHandler(
           createExportQuery(options.exportMaxRows ?? DEFAULT_AUDIT_EXPORT_MAX_ROWS),
@@ -229,6 +263,15 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
         description: "audit.log.detail.subtitle",
         listScreenId: AUDIT_LOG_ALL_TENANTS_SCREEN_ID,
         access: { roles: access.systemAdmin },
+      });
+      r.screen(tokenAccessScreen);
+      r.nav({
+        id: "token-access",
+        label: "audit:nav.tokenAccess",
+        icon: "key",
+        screen: "audit:screen:token-access",
+        order: 32,
+        adminArea: "tenant",
       });
       r.nav({
         id: "audit-log",

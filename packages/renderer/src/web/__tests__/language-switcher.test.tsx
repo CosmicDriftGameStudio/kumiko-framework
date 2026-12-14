@@ -138,6 +138,19 @@ describe("LanguageSwitcher", () => {
     screen.getByText("English");
   });
 
+  test("onSelect reports the picked code after the resolver switched", async () => {
+    const user = userEvent.setup();
+    const resolver = makeStatefulResolver("de");
+    const onSelect = mock((_code: string) => {});
+    renderWithResolver(
+      resolver,
+      <LanguageSwitcher locales={locales} testId="lang" onSelect={onSelect} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Sprache" }));
+    await user.click(screen.getByText("English"));
+    expect(onSelect).toHaveBeenCalledWith("en");
+  });
+
   test("clicking a locale calls resolver.setLocale", async () => {
     const user = userEvent.setup();
     const resolver = makeStatefulResolver("de");

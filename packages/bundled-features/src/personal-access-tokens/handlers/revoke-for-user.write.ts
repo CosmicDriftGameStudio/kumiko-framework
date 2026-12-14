@@ -1,5 +1,6 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { refuseTokenSession } from "../../shared/index.ts";
 import { revokePatTokensOfUserInTenant } from "../revoke-for-user.ts";
 
 // Privileged-only: called by other features (tenant remove-member, auth-mfa admin-reset) as the system user, because the
@@ -14,6 +15,7 @@ export const revokePatForUserWrite = defineWriteHandler({
     "Revokes every live personal access token a named user holds in the caller's tenant, leaving their tokens in other tenants alone; use it when an operator resets a member's account access.",
   agent: { expose: false, risk: "high" },
   handler: async (event, ctx) => {
+    refuseTokenSession(event.user);
     const revoked = await revokePatTokensOfUserInTenant(
       ctx,
       event.payload.userId,

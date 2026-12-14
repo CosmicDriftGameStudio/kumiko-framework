@@ -280,6 +280,9 @@ export type EventStoreExecutor<Row extends Record<string, unknown> = Record<stri
       // User-chosen faceted filters (dynamic, additive to the static
       // `filter`). All combined with AND.
       filters?: readonly ListFilterOption[] | undefined;
+      /** ISO timestamp: only rows created or changed at or after it. A row never changed has a
+       *  null modified_at, so the cut is on COALESCE(modified_at, inserted_at). */
+      readonly changedSince?: string | undefined;
     },
     user: SessionUser,
     db: TenantDb,

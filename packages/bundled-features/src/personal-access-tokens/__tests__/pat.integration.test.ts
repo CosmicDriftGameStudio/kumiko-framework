@@ -63,6 +63,9 @@ import type { PatScopeConfig } from "../web/scopes.ts";
 // allowed → 200, out-of-scope → 403 (while a JWT user could call it),
 // revoked/expired/unknown/membership-removed → 401.
 
+// Only the PAT gate reads this; every tenant has the feature on.
+const ALL_FEATURES_ON: ReadonlySet<string> = new Set(["personal-access-tokens"]);
+
 let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
 
@@ -148,7 +151,15 @@ beforeAll(async () => {
       // instead of the app wiring a dedicated patResolver — resolved
       // generically here, same as run-prod-app/run-dev-app do.
       tokenVerifier: (raw: string) =>
-        resolveTokenVerifier({ db: stack.db, registry: stack.registry }, raw),
+        resolveTokenVerifier(
+          {
+            db: stack.db,
+            redis: stack.redis.redis,
+            effectiveFeatures: () => ALL_FEATURES_ON,
+            registry: stack.registry,
+          },
+          raw,
+        ),
       // Low per-token cap so the rate-limit test can exhaust it. Other tests do
       // ≤2 requests per (distinct) token, so this ceiling never trips them.
       patRateLimiter: createInMemoryLoginRateLimiter(3, 60_000),
@@ -188,7 +199,10 @@ describe("PAT auth", () => {
   test("granted scope → 200", async () => {
     const actor = await actorFor("granted@example.com");
     const token = await mintToken(actor);
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(200);
   });
 
@@ -226,7 +240,7 @@ describe("PAT auth", () => {
 
   test("unknown token → 401", async () => {
     const res = await h.authedPost("/api/query", "kpat_deadbeef", {
-      type: PatQueries.mine,
+      type: PatQueries.availableScopes,
       payload: {},
     });
     expect(res.status).toBe(401);
@@ -243,7 +257,10 @@ describe("PAT auth", () => {
     const id = rows[0]?.id;
     expect(id).toBeDefined();
     await stack.http.writeOk(PatHandlers.revoke, { id }, actor);
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(401);
   });
 
@@ -257,7 +274,10 @@ describe("PAT auth", () => {
       actor,
     );
     await updateMany(stack.db, apiTokenTable, { expiresAt: past }, { id: rows[0]?.id });
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(401);
   });
 
@@ -265,10 +285,16 @@ describe("PAT auth", () => {
     const actor = await actorFor("ratelimit@example.com");
     const token = await mintToken(actor);
     for (let i = 0; i < 3; i++) {
-      const ok = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+      const ok = await h.authedPost("/api/query", token, {
+        type: PatQueries.availableScopes,
+        payload: {},
+      });
       expect(ok.status).toBe(200);
     }
-    const limited = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const limited = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(limited.status).toBe(patAuthRejectHttpStatus.pat_rate_limited);
     expect(await limited.json()).toMatchObject({ error: { code: PAT_RATE_LIMITED_CODE } });
   });
@@ -276,33 +302,51 @@ describe("PAT auth", () => {
   test("membership removed → 401 (live roles, no snapshot)", async () => {
     const actor = await actorFor("removed@example.com");
     const token = await mintToken(actor);
-    const ok = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const ok = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(ok.status).toBe(200);
     await deleteMembershipViaEventStore(stack.db, { userId: actor.id, tenantId: actor.tenantId });
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(401);
   });
 
   test("user status Deleted → 401 (blocked principal, same as an unknown token)", async () => {
     const actor = await actorFor("deleted-status@example.com");
     const token = await mintToken(actor);
-    const ok = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const ok = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(ok.status).toBe(200);
 
     await updateUserViaEventStore(stack.db, actor.id, { status: USER_STATUS.Deleted });
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(401);
   });
 
   test("soft-deleted user (status still active) → 401", async () => {
     const actor = await actorFor("soft-deleted@example.com");
     const token = await mintToken(actor);
-    const ok = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const ok = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(ok.status).toBe(200);
 
     await softDeleteUserViaEventStore(stack.db, actor.id);
 
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(401);
   });
 });
@@ -328,7 +372,10 @@ describe("PAT with active KMS: token name is userOwned PII", () => {
       expect(isPiiCiphertext(stored[0]?.name)).toBe(true);
 
       // The token still works (the resolver reads tokenHash, never name).
-      const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+      const res = await h.authedPost("/api/query", token, {
+        type: PatQueries.availableScopes,
+        payload: {},
+      });
       expect(res.status).toBe(200);
     } finally {
       resetPiiSubjectKmsForTests();
@@ -413,7 +460,15 @@ describe("PAT create: MFA re-auth gate", () => {
         membershipQuery: "tenant:query:memberships",
         loginHandler: AuthHandlers.login,
         tokenVerifier: (raw: string) =>
-          resolveTokenVerifier({ db: mfaStack.db, registry: mfaStack.registry }, raw),
+          resolveTokenVerifier(
+            {
+              db: mfaStack.db,
+              redis: mfaStack.redis.redis,
+              effectiveFeatures: () => ALL_FEATURES_ON,
+              registry: mfaStack.registry,
+            },
+            raw,
+          ),
         patRateLimiter: createInMemoryLoginRateLimiter(10, 60_000),
       },
     });
@@ -497,7 +552,7 @@ describe("PAT revoke on password change (#security)", () => {
     const actor = await actorFor("pat-revoke-pwchange@example.com");
     const token = await mintToken(actor);
     const preCheck = await h.authedPost("/api/query", token, {
-      type: PatQueries.mine,
+      type: PatQueries.availableScopes,
       payload: {},
     });
     expect(preCheck.status).toBe(200);
@@ -514,7 +569,10 @@ describe("PAT revoke on password change (#security)", () => {
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.revokedAt !== null)).toBe(true);
 
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(401);
   });
 
@@ -529,7 +587,10 @@ describe("PAT revoke on password change (#security)", () => {
       actor,
     );
 
-    const res = await h.authedPost("/api/query", token, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", token, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(200);
   });
 });
@@ -594,7 +655,10 @@ describe("PAT list projection", () => {
     const err = await stack.http.writeErr(PatHandlers.revoke, { id: tokenAId }, actorB);
     expect(err.details).toMatchObject({ reason: PatErrors.ownershipDenied });
 
-    const res = await h.authedPost("/api/query", tokenA, { type: PatQueries.mine, payload: {} });
+    const res = await h.authedPost("/api/query", tokenA, {
+      type: PatQueries.availableScopes,
+      payload: {},
+    });
     expect(res.status).toBe(200);
   });
 

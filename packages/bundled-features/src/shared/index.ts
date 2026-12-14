@@ -151,6 +151,7 @@ export {
   reauthFailure,
 } from "./reauth.ts";
 export { REDACTED_PII_PLACEHOLDER, redactPiiCiphertext } from "./redact-pii-ciphertext.ts";
+export { refuseTokenSession } from "./refuse-token-session.ts";
 export { requireBootstrapExtension } from "./require-bootstrap-extension.ts";
 export { requireForTenant } from "./require-for-tenant.ts";
 export { resolveFeatureAccess } from "./resolve-feature-access.ts";

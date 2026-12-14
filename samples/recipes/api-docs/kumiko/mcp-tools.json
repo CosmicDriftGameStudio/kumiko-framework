@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "name": "get_ticket",
+      "qn": "ticketing:query:ticket:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "list_ticket",
+      "qn": "ticketing:query:ticket:list",
+      "required": []
+    }
+  ]
+}

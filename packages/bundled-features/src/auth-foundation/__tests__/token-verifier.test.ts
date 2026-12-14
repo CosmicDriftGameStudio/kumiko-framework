@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createRegistry, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import type { Redis } from "ioredis";
 import { validateTokenVerifierMultiplicity } from "../boot-checks.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../feature.ts";
 import {
@@ -18,6 +19,7 @@ import {
 
 // Mock providers never read `deps.db` — a real provider (personal-access-
 // tokens/resolver.ts) does a point-read + live-role-resolution against it.
+const fakeRedis = {} as Redis; // @cast-boundary test fixture, unused by mock providers
 const fakeDb = {} as DbConnection; // @cast-boundary test fixture, unused by mock providers
 
 function jwtLikeUser(): SessionUser {
@@ -65,13 +67,19 @@ describe("resolveTokenVerifier — middleware finds the matching provider", () =
       createAuthFoundationFeature(),
       prefixProvider("pat-mock", "kpat_"),
     ]);
-    const user = await resolveTokenVerifier({ db: fakeDb, registry }, "kpat_valid");
+    const user = await resolveTokenVerifier(
+      { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
+      "kpat_valid",
+    );
     expect(user?.id).toBe("u-jwt");
   });
 
   test("routes a dot-separated token to the jwt-shape provider", async () => {
     const registry = createRegistry([createAuthFoundationFeature(), jwtProvider()]);
-    const user = await resolveTokenVerifier({ db: fakeDb, registry }, "header.payload.sig");
+    const user = await resolveTokenVerifier(
+      { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
+      "header.payload.sig",
+    );
     expect(user?.id).toBe("u-jwt");
   });
 
@@ -80,13 +88,19 @@ describe("resolveTokenVerifier — middleware finds the matching provider", () =
       createAuthFoundationFeature(),
       prefixProvider("pat-mock", "kpat_"),
     ]);
-    const user = await resolveTokenVerifier({ db: fakeDb, registry }, "not-a-pat-token");
+    const user = await resolveTokenVerifier(
+      { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
+      "not-a-pat-token",
+    );
     expect(user).toBeNull();
   });
 
   test("no providers registered at all → null", async () => {
     const registry = createRegistry([createAuthFoundationFeature()]);
-    const user = await resolveTokenVerifier({ db: fakeDb, registry }, "anything");
+    const user = await resolveTokenVerifier(
+      { db: fakeDb, redis: fakeRedis, effectiveFeatures: () => new Set<string>(), registry },
+      "anything",
+    );
     expect(user).toBeNull();
   });
 });

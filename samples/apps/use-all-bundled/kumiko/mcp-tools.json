@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "name": "find_filed-document_by_category",
+      "qn": "documents:query:filed-document:list",
+      "required": ["category"]
+    },
+    {
+      "name": "find_filed-document_by_validUntil",
+      "qn": "documents:query:filed-document:list",
+      "required": ["validUntil"]
+    },
+    {
+      "name": "find_letter_by_addressMismatch",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["addressMismatch"]
+    },
+    {
+      "name": "find_letter_by_approvalMode",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["approvalMode"]
+    },
+    {
+      "name": "find_letter_by_costCenterRef",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["costCenterRef"]
+    },
+    {
+      "name": "find_letter_by_failureReason",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["failureReason"]
+    },
+    {
+      "name": "find_letter_by_preparationIssue",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["preparationIssue"]
+    },
+    {
+      "name": "find_letter_by_sentAt",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["sentAt"]
+    },
+    {
+      "name": "find_letter_by_shippingMode",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["shippingMode"]
+    },
+    {
+      "name": "find_letter_by_sourceEntityId",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["sourceEntityId"]
+    },
+    {
+      "name": "find_letter_by_sourceEntityType",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["sourceEntityType"]
+    },
+    {
+      "name": "find_letter_by_status",
+      "qn": "letter-foundation:query:letter:list",
+      "required": ["status"]
+    },
+    {
+      "name": "find_schedule_by_sourceRef",
+      "qn": "ledger:query:schedule:list",
+      "required": ["sourceRef"]
+    },
+    {
+      "name": "find_schedule_by_subjectId",
+      "qn": "ledger:query:schedule:list",
+      "required": ["subjectId"]
+    },
+    {
+      "name": "find_schedule_by_subjectType",
+      "qn": "ledger:query:schedule:list",
+      "required": ["subjectType"]
+    },
+    {
+      "name": "find_transaction_by_period",
+      "qn": "ledger:query:transaction:list",
+      "required": ["period"]
+    },
+    {
+      "name": "find_transaction_by_reversesTransactionId",
+      "qn": "ledger:query:transaction:list",
+      "required": ["reversesTransactionId"]
+    },
+    {
+      "name": "find_transaction_by_scheduleId",
+      "qn": "ledger:query:transaction:list",
+      "required": ["scheduleId"]
+    },
+    {
+      "name": "find_transaction_by_sourceRef",
+      "qn": "ledger:query:transaction:list",
+      "required": ["sourceRef"]
+    },
+    {
+      "name": "find_transaction_by_subjectId",
+      "qn": "ledger:query:transaction:list",
+      "required": ["subjectId"]
+    },
+    {
+      "name": "find_transaction_by_subjectType",
+      "qn": "ledger:query:transaction:list",
+      "required": ["subjectType"]
+    },
+    {
+      "name": "get_account",
+      "qn": "ledger:query:account:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_filed-document",
+      "qn": "documents:query:filed-document:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_folder",
+      "qn": "folders:query:folder:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_letter",
+      "qn": "letter-foundation:query:letter:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_note",
+      "qn": "notes-demo:query:note:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_page",
+      "qn": "managed-pages:query:page:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_probe-run",
+      "qn": "readiness:query:probe-run:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_schedule",
+      "qn": "ledger:query:schedule:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_tag",
+      "qn": "tags:query:tag:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "get_transaction",
+      "qn": "ledger:query:transaction:detail",
+      "required": ["id"]
+    },
+    {
+      "name": "list_account",
+      "qn": "ledger:query:account:list",
+      "required": []
+    },
+    {
+      "name": "list_field-definition",
+      "qn": "custom-fields:query:field-definition:list",
+      "required": []
+    },
+    {
+      "name": "list_filed-document",
+      "qn": "documents:query:filed-document:list",
+      "required": []
+    },
+    {
+      "name": "list_filed-document-link",
+      "qn": "documents:query:filed-document-link:list",
+      "required": []
+    },
+    {
+      "name": "list_folder",
+      "qn": "folders:query:folder:list",
+      "required": []
+    },
+    {
+      "name": "list_folder-assignment",
+      "qn": "folders:query:folder-assignment:list",
+      "required": []
+    },
+    {
+      "name": "list_letter",
+      "qn": "letter-foundation:query:letter:list",
+      "required": []
+    },
+    {
+      "name": "list_note",
+      "qn": "notes-demo:query:note:list",
+      "required": []
+    },
+    {
+      "name": "list_note-entry",
+      "qn": "notes-history:query:note-entry:list",
+      "required": []
+    },
+    {
+      "name": "list_page",
+      "qn": "managed-pages:query:page:list",
+      "required": []
+    },
+    {
+      "name": "list_probe-run",
+      "qn": "readiness:query:probe-run:list",
+      "required": []
+    },
+    {
+      "name": "list_schedule",
+      "qn": "ledger:query:schedule:list",
+      "required": []
+    },
+    {
+      "name": "list_tag",
+      "qn": "tags:query:tag:list",
+      "required": []
+    },
+    {
+      "name": "list_tag-assignment",
+      "qn": "tags:query:tag-assignment:list",
+      "required": []
+    },
+    {
+      "name": "list_tier-assignment",
+      "qn": "tier-engine:query:tier-assignment:list",
+      "required": []
+    },
+    {
+      "name": "list_transaction",
+      "qn": "ledger:query:transaction:list",
+      "required": []
+    },
+    {
+      "name": "search_filed-document",
+      "qn": "documents:query:filed-document:list",
+      "required": ["query"]
+    },
+    {
+      "name": "search_note",
+      "qn": "notes-demo:query:note:list",
+      "required": ["query"]
+    },
+    {
+      "name": "search_page",
+      "qn": "managed-pages:query:page:list",
+      "required": ["query"]
+    },
+    {
+      "name": "search_tag",
+      "qn": "tags:query:tag:list",
+      "required": ["query"]
+    }
+  ]
+}

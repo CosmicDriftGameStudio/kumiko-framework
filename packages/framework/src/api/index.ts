@@ -58,7 +58,15 @@ export {
 } from "./http-cache.ts";
 export type { JwtHelper } from "./jwt.ts";
 export { loadJwtSecretOrKeyring } from "./jwt.ts";
-export { publicOriginOf } from "./origin-middleware.ts";
+export type {
+  McpHandlerPlugin,
+  McpRouteDeps,
+  McpRouteHandler,
+  McpRouteHandlerFactory,
+} from "./mcp-route.ts";
+export { EXT_MCP_HANDLER, MCP_FEATURE_NAME } from "./mcp-route.ts";
+export { isOriginAllowed, normalizeOrigin, publicOriginOf } from "./origin-middleware.ts";
+export type { PatRejectedHook, PatRejectReason } from "./pat-auth-reject.ts";
 export { PAT_RATE_LIMITED_CODE, patAuthRejectHttpStatus } from "./pat-auth-reject.ts";
 export { patAllows, qnMatches } from "./pat-scope.ts";
 export type {
@@ -79,7 +87,7 @@ export {
   DEFAULT_MAX_REQUEST_BYTES,
   isPrometheusMeter,
 } from "./route-registrars.ts";
-export { MAX_PAYLOAD_DEPTH } from "./routes.ts";
+export { assertPayloadDepthAllowed, MAX_PAYLOAD_DEPTH } from "./routes.ts";
 export type { ServerOptions } from "./server.ts";
 export { buildServer } from "./server.ts";
 export { resolveBaseDbAndSearchAdapter } from "./server-event-dispatcher.ts";

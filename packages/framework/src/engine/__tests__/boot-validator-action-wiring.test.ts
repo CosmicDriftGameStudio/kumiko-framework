@@ -110,6 +110,54 @@ describe("validateBoot — action wiring (no function values)", () => {
     expect(() => validateBoot([feature])).toThrow(/rowAction "edit" visible is a function/);
   });
 
+  describe("navigate row action to a screen of a feature that may not be mounted", () => {
+    function featureWithTarget(optional: boolean) {
+      return defineFeature("shop", (r) => {
+        r.entity(
+          createEntity({
+            name: "product",
+            fields: {
+              name: createTextField({ personal: false, reason: "test_fixture", sortable: true }),
+            },
+          }),
+        );
+        r.screen({
+          id: "product-list",
+          type: "entityList",
+          entity: "product",
+          columns: ["name"],
+          defaultSort: { field: "name", dir: "asc" },
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "log",
+              label: "actions.log",
+              screen: "missing:screen:log",
+              filter: { field: "id", valueField: "id" },
+              ...(optional && { optional: true }),
+            },
+          ],
+        });
+        r.translations({
+          keys: {
+            "screen:product-list.title": { de: "Liste", en: "List" },
+            "shop:entity:product:field:name": { de: "Name", en: "Name" },
+          },
+        });
+      });
+    }
+
+    test("optional without a mounted target boots", () => {
+      expect(() => validateBoot([featureWithTarget(true)])).not.toThrow();
+    });
+
+    test("without optional a missing target fails boot", () => {
+      expect(() => validateBoot([featureWithTarget(false)])).toThrow(
+        /does not resolve to a registered screen/,
+      );
+    });
+  });
+
   test("rowAction navigate filter naming an unknown row field → Throw", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(

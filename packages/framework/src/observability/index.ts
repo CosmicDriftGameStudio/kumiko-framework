@@ -1,4 +1,6 @@
 // Public surface of the observability module.
+
+export { getFallbackProvider } from "./fallback.ts";
 export {
   createMetricsForFactory,
   createMetricsHandle,
@@ -23,6 +25,12 @@ export {
   DEFAULT_SENSITIVE_CONFIG,
   mergeSensitiveConfig,
 } from "./sensitive-filter.ts";
+export {
+  emitMcpAuditWriteFailure,
+  emitMcpCall,
+  MCP_OUTCOMES,
+  type McpOutcome,
+} from "./standard-metrics.ts";
 export type {
   MetricsHandle,
   ObservabilityOptions,

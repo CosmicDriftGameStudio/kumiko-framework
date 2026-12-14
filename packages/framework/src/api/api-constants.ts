@@ -12,6 +12,7 @@ export const Routes = {
   command: "/command",
   sse: "/sse",
   stream: "/stream",
+  mcp: "/mcp",
   exportXlsx: "/export/xlsx",
   auth: "/auth",
   authLogin: "/auth/login",
@@ -108,6 +109,7 @@ export const NON_PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
   `/api${Routes.command}`,
   `/api${Routes.sse}`,
   `/api${Routes.stream}`,
+  `/api${Routes.mcp}`,
   `/api${Routes.exportXlsx}`,
   // Namespace prefix used only for body-limit registration
   // (`/api/auth/*` in route-registrars.ts) — never dispatched as its own

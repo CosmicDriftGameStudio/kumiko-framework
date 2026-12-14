@@ -9,14 +9,14 @@ import type {
 } from "@cosmicdrift/kumiko-framework/api";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { resolveTenantExistence, resolveTenantResolver } from "./feature.ts";
-import type { AuthProviderBuildDeps } from "./types.ts";
+import type { AuthProviderBaseDeps } from "./types.ts";
 
 // Features whose routes are anonymous and need an `anonymousAccess` entry to resolve a tenant.
 const ANONYMOUS_ROUTE_FEATURES = ["host-routing", "managed-pages", "legal-pages"] as const;
 
 export async function resolveAnonymousAccessFromRegistry(
   base: AnonymousAccessResolved | AnonymousAccessConfig | undefined,
-  deps: AuthProviderBuildDeps & {
+  deps: AuthProviderBaseDeps & {
     readonly registry: Registry;
     readonly warn?: (message: string) => void;
   },

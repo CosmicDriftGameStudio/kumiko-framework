@@ -60,6 +60,20 @@ export type EffectiveFeaturesResolver = ((tenantId: TenantId) => ReadonlySet<str
 };
 
 /**
+ * The one feature-on check every gate shares: the synchronous set first, then the live trial gate
+ * for a feature the stored tier leaves off. Dispatcher, handler context, MCP route and the PAT
+ * resolver all ask this, so a trial tenant is treated the same on every route.
+ */
+export async function isFeatureEnabledForTenant(
+  resolver: EffectiveFeaturesResolver,
+  tenantId: TenantId,
+  featureName: string,
+): Promise<boolean> {
+  if (resolver(tenantId).has(featureName)) return true;
+  return (await resolver.trialGate?.(tenantId, featureName)) === true;
+}
+
+/**
  * Live-Trial-Gate-Shape. Siehe EffectiveFeaturesResolver.trialGate.
  */
 export type TrialGate = (tenantId: TenantId, featureName: string) => Promise<boolean>;

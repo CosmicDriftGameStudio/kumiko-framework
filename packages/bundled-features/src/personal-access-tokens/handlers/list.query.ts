@@ -3,7 +3,7 @@ import { definePagedQueryHandler, MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-fra
 import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
-import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
+import { decryptStoredPii, KMS_POOL_CONCURRENCY, refuseTokenSession } from "../../shared/index.ts";
 import { isExpiredAt } from "../expiry.ts";
 import { parseScopeNames } from "../parse-scope-names.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
@@ -65,6 +65,7 @@ export const listPatQuery = definePagedQueryHandler({
     nextCursor: z.string().nullable(),
   }),
   handler: async (query, ctx) => {
+    refuseTokenSession(query.user);
     const requestedSort = query.payload.sort;
     const sortColumn: SortableColumn =
       requestedSort !== undefined && isSortableColumn(requestedSort) ? requestedSort : "createdAt";

@@ -1126,6 +1126,7 @@ type LanguageSwitcherProps = {
   triggerContent?: "code" | "label" | "icon-only"; // What the trigger shows next to the icon: the uppercase code (default), the active locale's label, or the icon only.
   variant?: "default" | "chip"; // `default`: icon plus code/label button.
   testId?: string;
+  onSelect?: (code: string) => void; // Called after the resolver switched, e.g. to save the choice on the signed-in user.
 };
 type LiveEvent = {
   type: string;

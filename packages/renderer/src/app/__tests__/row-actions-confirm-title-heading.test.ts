@@ -34,7 +34,12 @@ describe("successMessage on a writeHandler row action", () => {
     write: async () => ({ isSuccess: true, data: {} }),
   } as unknown as Dispatcher;
 
-  function triggerDelete(successMessage: string | undefined, notify: ActionNotifier) {
+  function triggerDelete(
+    successMessage: string | { key: string; params: Record<string, string> } | undefined,
+    notify: ActionNotifier,
+    rowValues: Record<string, unknown> = {},
+    translateText: (key: string, params?: Readonly<Record<string, unknown>>) => string = translate,
+  ) {
     const actions = buildProjectionRowActions({
       rowActions: [
         {
@@ -45,20 +50,36 @@ describe("successMessage on a writeHandler row action", () => {
           ...(successMessage !== undefined && { successMessage }),
         },
       ],
-      translate,
+      translate: translateText,
       dispatcher: okDispatcher,
       nav,
       refetch: async () => {},
       host: undefined,
       clientActions: { handlers: undefined, notify },
     });
-    return actions?.find((a) => a.id === "delete")?.onTrigger(row);
+    return actions
+      ?.find((a) => a.id === "delete")
+      ?.onTrigger({ ...row, values: { ...row.values, ...rowValues } });
   }
 
   test("the translated message goes to the notifier as a success after the write", async () => {
     const notify = mock((_notice: ActionNotice) => {});
     await triggerDelete("actions.deleted", notify);
     expect(notify).toHaveBeenCalledWith({ tone: "success", text: "t(actions.deleted)" });
+  });
+
+  test("a message with row params names the row it acted on", async () => {
+    const notify = mock((_notice: ActionNotice) => {});
+    await triggerDelete(
+      { key: "actions.deleted", params: { name: "name" } },
+      notify,
+      { name: "n8n Wachstumsteam" },
+      (key, params) => `${key}:${String(params?.["name"] ?? "")}`,
+    );
+    expect(notify).toHaveBeenCalledWith({
+      tone: "success",
+      text: "actions.deleted:n8n Wachstumsteam",
+    });
   });
 
   test("without a message nothing is announced", async () => {

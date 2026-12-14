@@ -7,10 +7,12 @@ import { featureNamespacedEnCatalog } from "./en-catalog-feature-namespaced.ts";
 import { inboundMailEnCatalog } from "./en-catalog-inbound-mail.ts";
 import { letterEnCatalog } from "./en-catalog-letter.ts";
 import { rendererEnCatalog } from "./en-catalog-renderer.ts";
+import { tokenAccessEnCatalog } from "./en-catalog-token-access.ts";
 import { userDataRightsEnCatalog } from "./en-catalog-user-data-rights.ts";
 
 export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   ...rendererEnCatalog,
+  ...tokenAccessEnCatalog,
   ...documentDesignerEnCatalog,
   ...featureNamespacedEnCatalog,
   ...userDataRightsEnCatalog,

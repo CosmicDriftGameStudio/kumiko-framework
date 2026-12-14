@@ -1,4 +1,3 @@
-import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { InAppInboxRow } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { Bell } from "lucide-react";
 import { Popover as PopoverPrimitive } from "radix-ui";
@@ -48,11 +47,15 @@ function NotificationRowItem({
         />
         {!row.isRead && <span className="sr-only">{t("kumiko.notifications.unread")}</span>}
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-sm", !row.isRead && "font-semibold")}>
+          <span
+            className={cn("block line-clamp-3 break-words text-sm", !row.isRead && "font-semibold")}
+          >
             {row.title}
           </span>
           {row.body !== null && (
-            <span className="block truncate text-xs text-muted-foreground">{row.body}</span>
+            <span className="block line-clamp-3 whitespace-pre-line break-words text-xs text-muted-foreground">
+              {row.body}
+            </span>
           )}
           <span className="block text-xs text-muted-foreground">{createdLabel}</span>
         </span>
@@ -66,10 +69,11 @@ function unreadBadgeText(unreadCount: number): string {
 }
 
 export function NotificationBell({
-  screens,
+  screenQns,
   menuEntry,
 }: {
-  readonly screens: readonly ScreenDefinition[];
+  /** Qualified ids (`<feature>:screen:<id>`) of the screens a notification may open. */
+  readonly screenQns: ReadonlySet<string>;
   /** Inside the header overflow menu: a menu row instead of the bell button; the list opens at `anchorRef` and survives the menu closing via `onSelect`. */
   readonly menuEntry?: {
     readonly anchorRef: RefObject<HTMLElement | null>;
@@ -93,7 +97,7 @@ export function NotificationBell({
     if (!row.isRead) await inbox.markRead(row.id);
     const target = row.target;
     if (target === null) return;
-    if (!screens.some((screen) => screen.id === target.screenId)) return;
+    if (!screenQns.has(target.screenId)) return;
     const screenId = lastSegment(target.screenId);
     setOpen(false);
     nav.navigate(
@@ -166,27 +170,25 @@ export function NotificationBell({
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       {menuEntry === undefined ? (
-        // Stays mounted while the list is open, else "mark all read" would pull the anchor away.
-        inbox.unreadCount > 0 || open ? (
-          <PopoverPrimitive.Trigger asChild>
-            <button
-              type="button"
-              aria-label={label}
-              data-kumiko-layout="notification-bell"
-              className={triggerClass}
-            >
-              <Bell className="size-4" aria-hidden="true" />
-              {inbox.unreadCount > 0 && (
-                <span
-                  data-kumiko-layout="notification-bell-badge"
-                  className="absolute right-[3px] top-[3px] rounded-full bg-destructive px-1 py-0.5 text-[9.5px] font-semibold leading-none text-destructive-foreground"
-                >
-                  {badge}
-                </span>
-              )}
-            </button>
-          </PopoverPrimitive.Trigger>
-        ) : null
+        // Always shown, also with nothing unread: that is the way back to read warnings.
+        <PopoverPrimitive.Trigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            data-kumiko-layout="notification-bell"
+            className={triggerClass}
+          >
+            <Bell className="size-4" aria-hidden="true" />
+            {inbox.unreadCount > 0 && (
+              <span
+                data-kumiko-layout="notification-bell-badge"
+                className="absolute right-[3px] top-[3px] rounded-full bg-destructive px-1 py-0.5 text-[9.5px] font-semibold leading-none text-destructive-foreground"
+              >
+                {badge}
+              </span>
+            )}
+          </button>
+        </PopoverPrimitive.Trigger>
       ) : (
         <>
           <PopoverPrimitive.Anchor virtualRef={menuEntry.anchorRef} />

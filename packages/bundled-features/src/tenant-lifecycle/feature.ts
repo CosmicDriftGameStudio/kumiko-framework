@@ -98,6 +98,7 @@ export function createTenantLifecycleFeature(): FeatureDefinition {
       ...delegated("tenant-retention-override"),
     });
     r.applyExtension({ name: EXT_TENANT_DATA, entity: "access-log", ...delegated("access-log") });
+    r.applyExtension({ name: EXT_TENANT_DATA, entity: "api-token", ...delegated("api-token") });
     r.applyExtension({ name: EXT_TENANT_DATA, entity: "account", ...delegated("account") });
     r.applyExtension({ name: EXT_TENANT_DATA, entity: "transaction", ...delegated("transaction") });
     r.applyExtension({ name: EXT_TENANT_DATA, entity: "schedule", ...delegated("schedule") });

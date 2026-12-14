@@ -314,7 +314,7 @@ async function closeUserLoginDoor(
     { writePurpose: WritePurposes.erasure, includeDeleted: true },
   );
   if (ctx.registry.features.has("personal-access-tokens")) {
-    await revokeAllPatTokensForUser(runner, userId);
+    await revokeAllPatTokensForUser(ctx.registry, runner, userId);
   }
 }
 

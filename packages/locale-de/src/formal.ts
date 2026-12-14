@@ -35,6 +35,14 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Diese Liste enthält Angaben, die Sie nicht sehen dürfen. Zeilen mit solchen Angaben können Sie nicht verschieben, und die Angaben können Sie nicht ändern.",
   "errors.validation.hidden_row_removed":
     "Eine Zeile enthält Inhalte, die Sie nicht sehen dürfen, und kann daher nicht entfernt werden.",
+  "pat.errors.mcpTokenLimitReached":
+    "Sie haben bereits {maxTokens} aktive MCP-Tokens. Widerrufen Sie eines, bevor Sie ein neues anlegen.",
+  "pat.errors.mcpLifetimeTooLong":
+    "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wählen Sie eine kürzere Laufzeit.",
+  "pat.admin.revoke.done":
+    "„{name}“ widerrufen. Wird es weiter gebraucht, legen Sie ein neues Token an.",
+  "pat.admin.description":
+    "Alle Zugriffstokens dieses Mandanten, mit Inhaber und letzter Nutzung. Widerrufen Sie alle, falls ein Token abgeflossen sein könnte.",
   "kumiko.screen.forbidden": "Sie haben keinen Zugriff auf diese Seite.",
   "kumiko.native.loadFailed":
     "Die App konnte nicht geladen werden. Prüfen Sie, ob der Server läuft.",

@@ -1,4 +1,5 @@
 import {
+  access,
   i18nKey,
   MAX_LIST_LIMIT,
   type ProjectionListScreenDefinition,
@@ -7,8 +8,10 @@ import {
 import { ACTION_FORM_ENTITY } from "@cosmicdrift/kumiko-framework/ui-types";
 import { fieldOptionLabelKeyPrefix } from "@cosmicdrift/kumiko-renderer/headless";
 import {
+  PAT_ADMIN_SCREEN_ID,
   PAT_DEFAULT_EXPIRES_IN_DAYS,
   PAT_FEATURE,
+  PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
@@ -132,6 +135,7 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     handler: PatHandlers.create,
     fields: {
       name: { type: "text", required: true, maxLength: 120 },
+      kind: { type: "select", options: [...PAT_KINDS], default: "api", required: true },
       scopes: {
         type: "multiSelect",
         required: true,
@@ -150,7 +154,7 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     },
     layout: {
       sections: [
-        { fields: ["name", "scopes", "expiresInDays"] },
+        { fields: ["name", "kind", "scopes", "expiresInDays"] },
         // Separate section: create.write requires password (+ MFA code, if
         // enrolled) even though the request is already session-authed.
         {
@@ -178,3 +182,130 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     },
   };
 }
+
+// The token log belongs to the audit feature, which must not be imported from here; without it the
+// action is left out of the client schema.
+const PAT_TOKEN_LOG_ROW_ACTION: NonNullable<ProjectionListScreenDefinition["rowActions"]>[number] =
+  {
+    kind: "navigate",
+    id: "log",
+    label: i18nKey("pat.admin.log"),
+    display: "icon",
+    icon: "list",
+    screen: "audit:screen:token-access",
+    optional: true,
+    filter: { field: "tokenId", valueField: "id", labelField: "name" },
+  };
+
+export const patAdminListScreen: ProjectionListScreenDefinition = {
+  id: PAT_ADMIN_SCREEN_ID,
+  type: "projectionList",
+  agent: { expose: false },
+  visibleWhen: PAT_SCREEN_VISIBLE_WHEN,
+  description: i18nKey("pat.admin.description"),
+  query: PatQueries.adminList,
+  pagination: "infinite",
+  // Finds a token by the name or prefix shown in the list, also among hundreds of tokens.
+  searchable: true,
+  searchPlaceholder: i18nKey("pat.admin.search"),
+  // The query always answers newest first (by id); this only names that order for the boot rule.
+  defaultSort: { field: "createdAt", dir: "desc" },
+  pageSize: MAX_LIST_LIMIT,
+  columns: [
+    { field: "name", label: i18nKey("pat.list.col.name"), sortable: false, multiline: true },
+    {
+      field: "userId",
+      label: i18nKey("pat.admin.col.owner"),
+      refEntity: "user:user",
+      refLabelField: "displayName",
+      sortable: false,
+    },
+    {
+      field: "prefix",
+      label: i18nKey("pat.list.col.prefix"),
+      sortable: false,
+      hideOnNarrow: true,
+    },
+    {
+      field: "status",
+      label: i18nKey("pat.list.col.status"),
+      sortable: false,
+      // A coloured badge, so "Revoked" reads as a state and not as the button of the same name.
+      renderer: {
+        format: "enumOption",
+        keyPrefix: PAT_STATUS_OPTION_KEY_PREFIX,
+        tones: { active: "ok", expired: "neutral", revoked: "bad" },
+      },
+    },
+    {
+      field: "revoked",
+      label: i18nKey("pat.admin.col.revoked"),
+      sortable: false,
+      multiline: true,
+      cardLabel: true,
+      narrowInline: true,
+    },
+    {
+      field: "lastUsedAt",
+      label: i18nKey("pat.admin.col.lastUsed"),
+      sortable: false,
+      cardLabel: true,
+      narrowInline: true,
+      emptyPlaceholder: "—",
+      renderer: { format: "timestamp", dateStyle: "short", timeStyle: "short" },
+    },
+    {
+      field: "expiresAt",
+      label: i18nKey("pat.list.col.expires"),
+      sortable: false,
+      cardLabel: true,
+      narrowInline: true,
+      renderer: { format: "timestamp", dateStyle: "short", timeStyle: "short" },
+    },
+    {
+      field: "createdAt",
+      label: i18nKey("pat.admin.col.created"),
+      sortable: false,
+      hideOnNarrow: true,
+      renderer: { format: "timestamp", dateStyle: "short", timeStyle: "short" },
+    },
+  ],
+  // Set by the "Manage token" action of the token log; shown as a removable chip.
+  facets: [{ type: "param", field: "id", label: i18nKey("pat.list.col.name") }],
+  // Log and revoke both stay visible in the row; the revoke button must not hide behind "...".
+  rowActionMode: "inline",
+  rowActions: [
+    PAT_TOKEN_LOG_ROW_ACTION,
+    {
+      kind: "writeHandler",
+      id: "revoke",
+      label: i18nKey("pat.admin.revoke"),
+      handler: PatHandlers.adminRevoke,
+      style: "danger",
+      confirm: {
+        key: i18nKey("pat.admin.revoke.confirm"),
+        params: { name: "name", prefix: "prefix", owner: "ownerName" },
+      },
+      successMessage: {
+        key: i18nKey("pat.admin.revoke.done"),
+        params: { name: "name" },
+      },
+      visible: { field: "status", ne: "revoked" },
+    },
+  ],
+  toolbarActions: [
+    {
+      kind: "writeHandler",
+      id: "revoke-all",
+      label: i18nKey("pat.admin.revokeAll"),
+      handler: PatHandlers.adminRevokeAll,
+      style: "secondary",
+      confirm: i18nKey("pat.admin.revokeAll.confirm"),
+    },
+  ],
+  emptyState: {
+    title: i18nKey("pat.admin.empty.title"),
+    description: i18nKey("pat.admin.empty.hint"),
+  },
+  access: { roles: access.admin },
+};

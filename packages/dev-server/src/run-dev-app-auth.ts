@@ -1,3 +1,4 @@
+import { AUDIT_FEATURE, createTokenAudit } from "@cosmicdrift/kumiko-bundled-features/audit";
 import {
   EXT_SESSION_STORE,
   resolveSessionStore,
@@ -12,7 +13,11 @@ import {
   PAT_FEATURE,
   patRateLimitFromFeature,
 } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
-import type { SessionMetadata, TokenVerifier } from "@cosmicdrift/kumiko-framework/api";
+import type {
+  AuthRoutesConfig,
+  SessionMetadata,
+  TokenVerifier,
+} from "@cosmicdrift/kumiko-framework/api";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import type {
   EffectiveFeaturesResolver,
@@ -38,11 +43,18 @@ export type DevLateBindings = {
   tierResolver: EffectiveFeaturesResolver | undefined;
   sessionStore: SessionStore | undefined;
   tokenVerifier: TokenVerifier | undefined;
+  onPatRejected: AuthRoutesConfig["onPatRejected"];
   readonly resets: Array<() => void>;
 };
 
 export function createDevLateBindings(): DevLateBindings {
-  return { tierResolver: undefined, sessionStore: undefined, tokenVerifier: undefined, resets: [] };
+  return {
+    tierResolver: undefined,
+    sessionStore: undefined,
+    tokenVerifier: undefined,
+    onPatRejected: undefined,
+    resets: [],
+  };
 }
 
 // Tier-Composition auto-wire: scan features for a
@@ -110,6 +122,8 @@ function createDevPatAuthFragment(patFeature: FeatureDefinition, lateBindings: D
       return lateBindings.tokenVerifier(rawToken);
     },
     patRateLimiter: createInMemoryLoginRateLimiter(rl.maxRequests, rl.windowMs),
+    onPatRejected: (info: Parameters<NonNullable<AuthRoutesConfig["onPatRejected"]>>[0]) =>
+      lateBindings.onPatRejected?.(info),
   };
 }
 
@@ -169,9 +183,41 @@ async function bindDevSessionStore(stack: TestStack, ctx: DevAfterSetupContext):
   lateBindings.sessionStore = store;
 }
 
-function bindDevPatVerifier(stack: TestStack, lateBindings: DevLateBindings): void {
+function bindDevPatVerifier(
+  stack: TestStack,
+  lateBindings: DevLateBindings,
+  features: readonly FeatureDefinition[],
+): void {
+  // Without a tier engine or feature toggles every mounted feature is on for every tenant.
+  const mountedFeatures: ReadonlySet<string> = new Set(features.map((f) => f.name));
+  const effectiveFeatures: EffectiveFeaturesResolver = Object.assign(
+    (tenantId: TenantId) =>
+      lateBindings.tierResolver ? lateBindings.tierResolver(tenantId) : mountedFeatures,
+    {
+      // Delegates: the real trial gate lands on the holder only after the tier plugin has built.
+      trialGate: (tenantId: TenantId, featureName: string): Promise<boolean> =>
+        lateBindings.tierResolver?.trialGate?.(tenantId, featureName) ?? Promise.resolve(false),
+    },
+  );
+  const tokenAudit = stack.registry.getFeature(AUDIT_FEATURE)
+    ? createTokenAudit({
+        db: stack.db,
+        redis: stack.redis.redis,
+        meter: stack.observability.meter,
+      })
+    : undefined;
   lateBindings.tokenVerifier = (rawToken) =>
-    resolveTokenVerifier({ db: stack.db, registry: stack.registry }, rawToken);
+    resolveTokenVerifier(
+      {
+        db: stack.db,
+        redis: stack.redis.redis,
+        effectiveFeatures,
+        registry: stack.registry,
+        ...(tokenAudit && { onTokenRefused: tokenAudit.logTokenRefusal }),
+      },
+      rawToken,
+    );
+  if (tokenAudit) lateBindings.onPatRejected = tokenAudit.logPatRejection;
 }
 
 export async function runDevAfterSetup(stack: TestStack, ctx: DevAfterSetupContext): Promise<void> {
@@ -191,7 +237,7 @@ export async function runDevAfterSetup(stack: TestStack, ctx: DevAfterSetupConte
     await bindDevSessionStore(stack, ctx);
   }
   if (auth.patFeature) {
-    bindDevPatVerifier(stack, lateBindings);
+    bindDevPatVerifier(stack, lateBindings, features);
   }
   // Apply r.config({ seeds }) declared by any registered feature.
   // Runs before user-supplied seed callbacks so those can read /

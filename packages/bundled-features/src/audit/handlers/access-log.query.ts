@@ -1,5 +1,6 @@
 import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { refuseTokenSession } from "../../shared/index.ts";
 import { type AccessLogDetails, accessLogTable } from "../access-log.ts";
 
 const DEFAULT_LIMIT = 50;
@@ -29,6 +30,7 @@ export const accessLogQuery = defineQueryHandler({
   access: { roles: access.admin },
   systemScope: true,
   handler: async (query, ctx) => {
+    refuseTokenSession(query.user);
     const p = query.payload;
     const limit = p.limit ?? DEFAULT_LIMIT;
     const db = ctx.systemDb.assertTenantMatch(query.user.tenantId);

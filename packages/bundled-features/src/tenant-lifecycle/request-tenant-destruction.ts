@@ -15,6 +15,7 @@ import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/
 import { appendDomainEventCore } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { resolveProfileForTenant } from "../compliance-profiles/index.ts";
+import { PAT_FEATURE, revokeAllPatTokensForTenant } from "../personal-access-tokens/index.ts";
 import { type TenantLifecycleStatus, tenantEntity, tenantTable } from "../tenant/index.ts";
 import { DESTRUCTION_REQUESTED_EVENT_QN, TENANT_LIFECYCLE_FEATURE } from "./constants.ts";
 import { revokeTenantSessions } from "./lib/revoke-tenant-sessions.ts";
@@ -97,6 +98,11 @@ export async function requestTenantDestruction(args: RequestTenantDestructionArg
 
   if (args.revokeSessions) {
     await revokeTenantSessions(runner, tenantId);
+  }
+  // Unconditional: a token is a long-lived credential, so a destruction request ends it at once,
+  // whether or not the caller also revokes sessions.
+  if (registry.getFeature(PAT_FEATURE)) {
+    await revokeAllPatTokensForTenant(registry, runner, tenantId);
   }
 
   return {

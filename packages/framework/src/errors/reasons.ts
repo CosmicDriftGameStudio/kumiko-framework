@@ -58,6 +58,10 @@ export const FrameworkReasons = {
   // crossTenantReads, unsafeRaw/global writes, system scope).
   tokenSessionTenantBound: "token_session_tenant_bound",
 
+  // AccessDeniedError: a token session (api or mcp) called a handler that manages personal access
+  // tokens; tokens never mint, revoke or list-revoke tokens.
+  tokenSessionManagesTokens: "token_session_manages_tokens",
+
   // AccessDeniedError: ctx.notify was called with `to: { tenant }` naming a tenant other than the caller's.
   notifyForeignTenantBroadcast: "notify_foreign_tenant_broadcast",
 

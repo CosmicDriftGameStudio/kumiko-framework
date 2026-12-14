@@ -6,7 +6,7 @@ import { markCredentialsChangedAndSettle } from "../shared/index.ts";
 import { EXT_CREDENTIAL_REVOKER, isCredentialRevoker } from "./types.ts";
 
 export async function revokeAllUserCredentials(
-  registry: Pick<Registry, "getExtensionUsages">,
+  registry: Registry,
   runner: DbRunner,
   userId: string,
   options: {
@@ -31,7 +31,10 @@ export async function revokeAllUserCredentials(
 
   const runAll = async (target: DbRunner): Promise<void> => {
     for (const revoker of revokers) {
-      await revoker.revokeAllForUser(target, userId, { keepSessionId: options.keepSessionId });
+      await revoker.revokeAllForUser(target, userId, {
+        keepSessionId: options.keepSessionId,
+        registry,
+      });
     }
   };
 

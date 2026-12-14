@@ -35,6 +35,41 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   [patRevokeKey("title")]: { en: "Revoke token" },
   [patRevokeKey("field:id")]: { en: "Token" },
 
+  "screen:api-tokens-admin.title": { en: "All access tokens" },
+  "personal-access-tokens:nav.admin": { en: "Access tokens" },
+  "pat.admin.description": {
+    en: "Every access token of this organization, with its owner and when it was last used. Revoke all if a token may have leaked.",
+  },
+  "pat.admin.col.owner": { en: "Owner" },
+  "pat.admin.col.kind": { en: "Used for" },
+  "pat.admin.col.lastUsed": { en: "Last used" },
+  "pat.admin.col.created": { en: "Created" },
+  "pat.admin.col.revoked": { en: "Revoked" },
+  "pat.admin.revoked.by": { en: "by {name}" },
+  "pat.list.kind.api": { en: "HTTP API" },
+  "pat.list.kind.mcp": { en: "MCP" },
+  "pat.admin.revokeAll": { en: "Revoke all tokens" },
+  "pat.admin.revokeAll.confirm": {
+    en: "Revoke all active tokens of this business? They stop working immediately and every automation using one stops. This is final.",
+  },
+  "pat.admin.log": { en: "Log" },
+  "pat.admin.revoke.confirm": {
+    en: 'Revoke the token "{name}" ({prefix}) of {owner}? This is final: the token stops working immediately and cannot be reactivated. Everything that uses this token (e.g. automations of {owner}) stops working. {owner} creates a new token in their own account under "API-Tokens".',
+  },
+  "pat.admin.revoke.done": {
+    en: '"{name}" revoked. If it is still needed, create a new token.',
+  },
+  "pat.admin.revoke": { en: "Revoke token" },
+  "pat.admin.empty.title": { en: "No access tokens yet" },
+  "pat.admin.empty.hint": { en: "Tokens that members create will show up here." },
+  "pat.admin.search": { en: "Search token name or prefix" },
+  "pat.errors.mcpTokenLimitReached": {
+    en: "You already have {maxTokens} active MCP tokens. Revoke one before creating another.",
+  },
+  "pat.errors.mcpLifetimeTooLong": {
+    en: "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",
+  },
+
   "pat.create.title": { en: "Create a new token" },
   "pat.create.submit": { en: "Create token" },
   "pat.create.reauth": { en: "Confirm your identity" },
@@ -52,6 +87,13 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   // boot-validator (requiredKeysFromScreen); the declarative renderer
   // resolves these through the schema payload, not a client component's t().
   [mintFieldKey("name")]: { en: "Name" },
+  [mintFieldKey("kind")]: { en: "Used for" },
+  [fieldOptionLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, "kind", "api")]: {
+    en: "HTTP API (scripts and integrations)",
+  },
+  [fieldOptionLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, "kind", "mcp")]: {
+    en: "MCP (AI agents, shorter lifetime, daily row limit)",
+  },
   [mintFieldKey("scopes")]: { en: "Per-API access" },
   [mintFieldKey("expiresInDays")]: { en: "Expires in (days)" },
   [mintFieldKey("currentPassword")]: { en: "Password (to confirm)" },

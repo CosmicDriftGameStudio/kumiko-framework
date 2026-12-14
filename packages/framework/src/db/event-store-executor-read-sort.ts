@@ -149,8 +149,39 @@ export function buildReferenceSortExpr(
   };
 }
 
+// An incremental reader pages "everything since X" and must not lose a row between pages: order
+// by the very value changedSince filters on, ties by id. The text form is fixed-width UTC with
+// microseconds so the keyset cursor compares exactly what Postgres stored.
+function changedAtSort(colSql: (field: string) => string): ListSort {
+  const changedAt = `COALESCE(${colSql("modifiedAt")}, ${colSql("insertedAt")})`;
+  return {
+    kind: "expression",
+    field: "modifiedAt",
+    descending: false,
+    nulls: undefined,
+    sql: () => `to_char(${changedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+  };
+}
+
+// A column sort must not 400 (the renderer sends one per header click), and the order of
+// ciphertext carries no meaning for the user while leaking the order of the plaintext.
+function sortableColumnOf(request: {
+  readonly payload: Pick<ListPayload, "sort">;
+  readonly table: Table;
+  readonly entity: EntityDefinition;
+  readonly fieldReadClause: (field: string) => OwnershipClause;
+}): string | undefined {
+  const sort = request.payload.sort;
+  return sort &&
+    Object.hasOwn(request.table, sort) &&
+    request.fieldReadClause(sort).kind === "pass" &&
+    isListSortAllowed(request.entity, sort)
+    ? sort
+    : undefined;
+}
+
 export function resolveListSort(request: {
-  readonly payload: Pick<ListPayload, "sort" | "sortDirection">;
+  readonly payload: Pick<ListPayload, "sort" | "sortDirection" | "changedSince">;
   readonly table: Table;
   readonly entity: EntityDefinition;
   readonly tableName: string;
@@ -162,7 +193,8 @@ export function resolveListSort(request: {
   readonly user: SessionUser;
   readonly parentVisibility: ParentVisibilityOption | undefined;
 }): ListSort {
-  const { payload, table, entity, referenceSort } = request;
+  const { payload, entity, referenceSort } = request;
+  if (payload.changedSince !== undefined && !payload.sort) return changedAtSort(request.colSql);
   const derivedSql = payload.sort ? request.derivedSortExpr?.(payload.sort) : undefined;
   if (derivedSql !== undefined && payload.sort) {
     return {
@@ -173,15 +205,7 @@ export function resolveListSort(request: {
       sql: derivedSql,
     };
   }
-  // A column sort must not 400 (the renderer sends one per header click), and the order of
-  // ciphertext carries no meaning for the user while leaking the order of the plaintext.
-  const field =
-    payload.sort &&
-    Object.hasOwn(table, payload.sort) &&
-    request.fieldReadClause(payload.sort).kind === "pass" &&
-    isListSortAllowed(entity, payload.sort)
-      ? payload.sort
-      : undefined;
+  const field = sortableColumnOf(request);
   if (field === undefined) return { kind: "unsorted" };
   const descending = payload.sortDirection === "desc";
   const nulls = declaredSortNulls(entity.fields[field]);

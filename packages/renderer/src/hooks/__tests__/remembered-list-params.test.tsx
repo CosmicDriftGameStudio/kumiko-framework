@@ -64,6 +64,14 @@ describe("useRememberedListParams", () => {
     expect(store.read("orders")?.params).toEqual({ q: "linked" });
   });
 
+  test("a navigate target's filter replaces the remembered filter instead of joining it", () => {
+    const store = createMemoryListStateStore();
+    store.write("orders", { params: { "f.status": "open" } });
+    const { params } = renderRemembered({ "orders.f.id": "t1" }, true, store);
+    expect(params()).toEqual({ "orders.f.id": "t1" });
+    expect(store.read("orders")?.params).toEqual({ "f.id": "t1" });
+  });
+
   test("without rememberState nothing is read or written", () => {
     const store = createMemoryListStateStore();
     store.write("orders", { params: { q: "acme" } });
