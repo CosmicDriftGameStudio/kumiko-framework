@@ -2060,6 +2060,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "tenant:entity:tenant:field:status:option:destroying": "Distruzione in corso",
   "tier-admin.error.noTiers":
     "Per questa app non è configurata alcuna TierMap: non ci sono tier assegnabili.",
+  "tier-admin.error.tierNotAllowedForTenant":
+    "Questo tier è riservato a determinate organizzazioni e non può essere assegnato a questa organizzazione.",
   "tier-admin.explainer":
     "Assegna un tier a un'organizzazione senza acquisto. L'assegnazione è contrassegnata come «manuale» e una successiva sincronizzazione della fatturazione non la sovrascriverà.",
   "tier-admin.submit": "Assegna il tier",
@@ -4169,6 +4171,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.admin.search": "Cerca nome o prefisso del token",
   "pat.errors.mcpTokenLimitReached":
     "Hai già {maxTokens} token MCP attivi. Revoca un token prima di crearne un altro.",
+  "pat.errors.kindNotAllowed": "Questa app non offre token di questo tipo.",
   "pat.errors.mcpLifetimeTooLong":
     "Un token MCP può essere valido al massimo {maxDays} giorni. Scegli una durata più breve.",
   "personal-access-tokens:entity:__action-form__:field:kind": "Uso",

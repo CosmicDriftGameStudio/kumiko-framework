@@ -71,6 +71,9 @@ function isInterchangeable(existing: FeatureDefinition, next: FeatureDefinition)
 // First occurrence wins: runtimes late-bind closure state (sessions' autoRevoke) on the kept instance.
 // An app holding its own handle to a later, dropped instance would bind state the registry never
 // runs — resolve the kept instance from the composed list (`features.find(name)`), not a local handle.
+const removeHint = (name: string): string =>
+  `remove one copy, or drop it from the stack that adds it: compose*Stack().filter((feature) => feature.name !== "${name}")`;
+
 export function dedupeFeatures(features: readonly FeatureDefinition[]): FeatureDefinition[] {
   const byName = new Map<string, FeatureDefinition>();
   const result: FeatureDefinition[] = [];
@@ -85,11 +88,11 @@ export function dedupeFeatures(features: readonly FeatureDefinition[]): FeatureD
     if (isInterchangeable(existing, feature)) continue;
     if (existing.dedupeOptions !== undefined && feature.dedupeOptions !== undefined) {
       throw new Error(
-        `Duplicate feature: "${feature.name}" mounted twice with different options — mount it once or pass identical options`,
+        `Duplicate feature: "${feature.name}" mounted twice with different options — mount it once or pass identical options (${removeHint(feature.name)})`,
       );
     }
     throw new Error(
-      `Duplicate feature: "${feature.name}" mounted twice as distinct instances — mount it once`,
+      `Duplicate feature: "${feature.name}" mounted twice as distinct instances — mount it once (${removeHint(feature.name)})`,
     );
   }
 

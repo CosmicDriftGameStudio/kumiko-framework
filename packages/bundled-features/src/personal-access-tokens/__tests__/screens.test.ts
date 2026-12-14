@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-framework/engine";
 import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "../i18n.ts";
-import { patListScreen } from "../screens.ts";
+import { createPatMintScreen, patListScreen } from "../screens.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
 
 const PAT_STATUSES = ["active", "revoked", "expired"] as const;
@@ -76,5 +76,22 @@ describe("PAT list create entry and empty state", () => {
     expect(toolbarCreate?.kind).toBe("navigate");
     expect(emptyAction?.kind).toBe("navigate");
     expect(emptyAction?.id).toBe(toolbarCreate?.id);
+  });
+});
+
+describe("PAT mint screen lifetime default", () => {
+  const lifetimeField = (kinds: readonly ("api" | "mcp")[]) =>
+    createPatMintScreen({}, kinds).fields["expiresInDays"];
+
+  test("an MCP-only form sends no default, so create applies the configured MCP maximum", () => {
+    expect(lifetimeField(["mcp"])).not.toHaveProperty("default");
+  });
+
+  test("mcp preselected next to api also sends no default", () => {
+    expect(lifetimeField(["mcp", "api"])).not.toHaveProperty("default");
+  });
+
+  test("a form that preselects api keeps the 90 day default", () => {
+    expect(lifetimeField(["api"])).toMatchObject({ default: 90 });
   });
 });

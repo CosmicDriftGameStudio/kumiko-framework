@@ -9,6 +9,7 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import type { CapLimitContext } from "../cap-counter/index.ts";
 import { tenantTable } from "../tenant/index.ts";
 import { tierAssignmentTable } from "./table.ts";
+import { isTierAllowedForTenant, type TierTenantRestrictions } from "./tier-tenant-restrictions.ts";
 import { isTrialActive, type TrialPolicy } from "./trial.ts";
 
 export type TierResolverTrial<TTier extends string> = TrialPolicy & {
@@ -22,6 +23,12 @@ export type TierResolverDeps<TTier extends string, TCaps> = {
   readonly isTierName: (value: string) => value is TTier;
   readonly defaultTier: TTier;
   readonly trial?: TierResolverTrial<TTier>;
+  /**
+   * The same map the app gives `createTierEngineFeature({ tierTenantRestrictions })`; the
+   * resolver is app-owned, so it has to be passed to both. A stored tier the tenant may not hold
+   * resolves to `defaultTier`.
+   */
+  readonly tierTenantRestrictions?: TierTenantRestrictions;
 };
 
 export type TierState<TTier extends string> = {
@@ -46,7 +53,11 @@ export function createTierResolver<TTier extends string, TCaps>(
       tenantId: db.tenantId,
     });
     const tier = row?.tier;
-    return typeof tier === "string" && deps.isTierName(tier) ? tier : deps.defaultTier;
+    return typeof tier === "string" &&
+      deps.isTierName(tier) &&
+      isTierAllowedForTenant(deps.tierTenantRestrictions, db.tenantId, tier)
+      ? tier
+      : deps.defaultTier;
   }
 
   async function resolveTierState(db: TenantDb): Promise<TierState<TTier>> {

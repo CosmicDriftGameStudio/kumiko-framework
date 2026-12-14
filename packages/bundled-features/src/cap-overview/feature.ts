@@ -31,7 +31,7 @@ import {
   createTenantCapListScreen,
   platformTenantCapsScreen,
 } from "./screens.ts";
-import type { CapSpec } from "./types.ts";
+import type { CapSpec, TierBinding } from "./types.ts";
 import { CAP_OVERVIEW_FEATURE } from "./web/constants.ts";
 
 export type CreateCapOverviewOptions = {
@@ -48,6 +48,9 @@ export type CreateCapOverviewOptions = {
    *  screen). Defaults to the admin roles (TenantAdmin, Admin, SystemAdmin);
    *  list "User"/"Editor" to show usage to regular members. Built-in roles only. */
   readonly usageVisibleTo?: readonly string[];
+  /** The `tierTenantRestrictions` and `defaultTier` of the tier-engine: a stored tier a tenant
+   *  may not hold is shown and limited as the `defaultTier`. */
+  readonly tierBinding?: TierBinding;
 };
 
 export function createCapOverviewFeature(opts: CreateCapOverviewOptions): FeatureDefinition {
@@ -81,8 +84,8 @@ export function createCapOverviewFeature(opts: CreateCapOverviewOptions): Featur
     r.requires({ features: ["tier-engine"] });
     r.requires({ features: ["billing-foundation"] });
 
-    r.queryHandler(createTenantCapsListQuery(opts.caps, listCaps));
-    r.queryHandler(createCapsUsageQuery(opts.caps, usageRoles));
+    r.queryHandler(createTenantCapsListQuery(opts.caps, listCaps, opts.tierBinding));
+    r.queryHandler(createCapsUsageQuery(opts.caps, usageRoles, opts.tierBinding));
     r.queryHandler(tenantOptionsQuery);
 
     r.screen(createTenantCapListScreen(opts.caps, listCaps, opts.tiers));

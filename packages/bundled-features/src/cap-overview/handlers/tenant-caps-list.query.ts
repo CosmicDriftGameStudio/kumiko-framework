@@ -13,7 +13,14 @@ import * as z from "zod";
 import { subscriptionsProjectionTable } from "../../billing-foundation/index.ts";
 import { decryptTenantNames, tenantTable } from "../../tenant/index.ts";
 import { tierAssignmentTable } from "../../tier-engine/index.ts";
-import type { CapSpec, CapSpecLimitContext, CapSpecLimitTenant, CapUsage } from "../types.ts";
+import {
+  boundTier,
+  type CapSpec,
+  type CapSpecLimitContext,
+  type CapSpecLimitTenant,
+  type CapUsage,
+  type TierBinding,
+} from "../types.ts";
 import { capFieldName } from "../web/constants.ts";
 import { computeFraction } from "../web/usage-math.ts";
 
@@ -197,7 +204,11 @@ function matchesTierFilter(
   }
 }
 
-export function createTenantCapsListQuery(caps: readonly CapSpec[], listCaps: readonly string[]) {
+export function createTenantCapsListQuery(
+  caps: readonly CapSpec[],
+  listCaps: readonly string[],
+  binding?: TierBinding,
+) {
   const listedCaps = caps.filter((cap) => listCaps.includes(cap.id));
 
   return definePagedQueryHandler({
@@ -252,7 +263,7 @@ export function createTenantCapsListQuery(caps: readonly CapSpec[], listCaps: re
             id: tenant.id,
             tenantId: tenant.id,
             key: tenant.key,
-            tier: assignment?.tier ?? "",
+            tier: assignment === undefined ? "" : boundTier(binding, tenant.id, assignment.tier),
             billing: billingLabel(subscriptionByTenant.get(tenant.id), assignment?.source ?? null),
           };
         })

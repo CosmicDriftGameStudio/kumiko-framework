@@ -36,6 +36,8 @@ import {
   MCP_TOKENS_PER_USER_CEILING,
   PAT_DEFAULT_RATE_LIMIT,
   PAT_FEATURE,
+  PAT_KINDS,
+  type PatKind,
   type PatRateLimit,
 } from "./web/constants.ts";
 import type { PatScopeConfig } from "./web/scopes.ts";
@@ -64,6 +66,11 @@ export type PersonalAccessTokensOptions = {
   // mfaVerifierFromFeature (auth-mfa/feature-exports.ts) at app-composition time. No
   // hard dependency on the optional auth-mfa feature.
   readonly mfaVerifier?: CreatePatOptions["mfaVerifier"];
+  /** Token kinds this app offers, default all (`["api", "mcp"]`). The first is preselected in the
+   *  form; `["mcp"]` hides the choice. Create refuses other kinds and the resolver rejects stored
+   *  tokens of other kinds. An `api` token reads over `/api/query` past the MCP protections
+   *  (risk filter, PII stripping, token access log, row budget, 90-day limit). */
+  readonly kinds?: readonly PatKind[];
 };
 
 export type PatFeatureExports = {
@@ -80,6 +87,10 @@ export function createPersonalAccessTokensFeature(
   options: PersonalAccessTokensOptions,
 ): FeatureDefinition {
   const { scopes } = options;
+  const kinds = options.kinds ?? PAT_KINDS;
+  if (kinds.length === 0 || new Set(kinds).size !== kinds.length) {
+    throw new Error("personal-access-tokens: kinds must list each allowed kind once, at least one");
+  }
   return defineFeature(PAT_FEATURE, (r) => {
     r.describe(
       "Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Tokens have a kind: `api` (prefix `kpat_`) or `mcp` (prefix `kmcp_`, own hash input, lifetime capped by `mcpTokenMaxDays`). Tenant admins list the tokens of their tenant and revoke one or all of them (`admin-list`, `admin-revoke`, `admin-revoke-all`); a destruction request revokes them and tenant destroy deletes them. Pass { toggleable: { default: false } } to tier-gate the whole feature.",
@@ -116,6 +127,7 @@ export function createPersonalAccessTokensFeature(
           db: deps.db,
           scopes,
           effectiveFeatures: deps.effectiveFeatures,
+          kinds,
           ...(deps.onTokenRefused && { onTokenRefused: deps.onTokenRefused }),
         }),
     });
@@ -157,7 +169,7 @@ export function createPersonalAccessTokensFeature(
     r.bootCheck(({ features }) => validateScopeEventContracts(scopes, features));
 
     const handlers = {
-      create: r.writeHandler(createPatCreateHandler({ mfaVerifier: options.mfaVerifier })),
+      create: r.writeHandler(createPatCreateHandler({ mfaVerifier: options.mfaVerifier, kinds })),
       revoke: r.writeHandler(revokePatWrite),
       revokeForUser: r.writeHandler(revokePatForUserWrite),
       adminRevokeAll: r.writeHandler(adminRevokeAllPatWrite),
@@ -183,7 +195,7 @@ export function createPersonalAccessTokensFeature(
       ...(slots === undefined ? {} : { slots }),
       ...lockedFallback,
     });
-    r.screen({ ...createPatMintScreen(scopes), ...lockedFallback });
+    r.screen({ ...createPatMintScreen(scopes, kinds), ...lockedFallback });
     r.screen({
       ...patAdminListScreen,
       ...lockedFallback,

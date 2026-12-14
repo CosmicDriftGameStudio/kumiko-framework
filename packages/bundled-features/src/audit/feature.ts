@@ -57,15 +57,12 @@ export type AuditFeatureOptions = {
 // Design: the event-store IS the audit trail for writes (every entity write
 // produces an event with who/when/what/where/delta); the list queries read the
 // existing `events` table, see handlers/list.query.ts for the filter surface.
-// Read accesses are no state change and land in the access log
-// `store_access_log` (recordAccess), pruned per tenant after the compliance
-// profile's auditLog.retention (minimal profile without compliance-profiles).
+// Read accesses land in the access log `store_access_log` (recordAccess), pruned per
+// tenant after the compliance profile's auditLog.retention (minimal without compliance-profiles).
 //
 // Retention: `escapeHatchUse` events are pruned (daily job, config key
 // `escapeHatchRetentionDays`). All other events stay as the source of truth
-// for state; archive or compress policies are a separate concern (tracked
-// with the snapshot/archive infrastructure that already exists in the
-// framework).
+// for state; archive or compress policies are a separate concern.
 export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDefinition {
   const objectFacet = auditLogObjectFacet(options.objectFacetOptions ?? []);
   return defineFeature(
@@ -292,8 +289,9 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
 
       return { queries };
     },
+    // toggleable is part of the dedupe identity, so a copy with another gate fails instead of collapsing.
     (options.objectFacetOptions?.length ?? 0) === 0 && options.exportMaxRows === undefined
-      ? { dedupeOptions: {} }
+      ? { dedupeOptions: { toggleableDefault: options.toggleable?.default } }
       : undefined,
   );
 }

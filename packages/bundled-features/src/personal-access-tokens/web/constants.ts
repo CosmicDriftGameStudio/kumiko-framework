@@ -14,6 +14,8 @@ export const PatErrors = {
   reauthCodeUnsupported: "reauth_code_unsupported",
   // An mcp token may not outlive the system-wide mcpTokenMaxDays.
   mcpLifetimeTooLong: "mcp_lifetime_too_long",
+  // The app mounts the feature with `kinds` that leave this kind out.
+  kindNotAllowed: "kind_not_allowed",
   // The row budget is per token: without a cap a member would multiply it with more tokens.
   mcpTokenLimitReached: "mcp_token_limit_reached",
 } as const;

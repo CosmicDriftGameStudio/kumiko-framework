@@ -2085,6 +2085,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "tenant:entity:tenant:field:status:option:destroying": "Destruction en cours",
   "tier-admin.error.noTiers":
     "Aucune TierMap n'est configurée pour cette application — il n'y a aucun tier attribuable.",
+  "tier-admin.error.tierNotAllowedForTenant":
+    "Ce tier est réservé à certaines organisations et ne peut pas être attribué à cette organisation.",
   "tier-admin.explainer":
     "Attribuez un tier à une organisation sans achat. L'attribution est marquée comme « manuelle » et une synchronisation de facturation ultérieure ne l'écrasera pas.",
   "tier-admin.submit": "Attribuer le tier",
@@ -4214,6 +4216,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.admin.search": "Rechercher le nom ou le préfixe du jeton",
   "pat.errors.mcpTokenLimitReached":
     "Vous avez déjà {maxTokens} jetons MCP actifs. Révoquez-en un avant d'en créer un autre.",
+  "pat.errors.kindNotAllowed": "Cette application ne propose pas de jetons de ce type.",
   "pat.errors.mcpLifetimeTooLong":
     "Un jeton MCP est valable {maxDays} jours au maximum. Choisissez une durée plus courte.",
   "personal-access-tokens:entity:__action-form__:field:kind": "Usage",

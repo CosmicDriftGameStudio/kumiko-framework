@@ -2056,6 +2056,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "tenant:entity:tenant:field:status:option:destroying": "Eliminándose",
   "tier-admin.error.noTiers":
     "Esta aplicación no tiene una TierMap configurada — no hay tiers asignables.",
+  "tier-admin.error.tierNotAllowedForTenant":
+    "Este tier está reservado a determinadas organizaciones y no se puede asignar a esta organización.",
   "tier-admin.explainer":
     "Asigna un tier a una organización sin necesidad de compra. La asignación se marca como «manual» y no será sobrescrita por una sincronización de facturación posterior.",
   "tier-admin.submit": "Asignar tier",
@@ -4161,6 +4163,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "pat.admin.search": "Buscar nombre o prefijo del token",
   "pat.errors.mcpTokenLimitReached":
     "Ya tienes {maxTokens} tokens MCP activos. Revoca uno antes de crear otro.",
+  "pat.errors.kindNotAllowed": "Esta aplicación no ofrece tokens de este tipo.",
   "pat.errors.mcpLifetimeTooLong":
     "Un token MCP puede ser válido como máximo {maxDays} días. Elige una duración más corta.",
   "personal-access-tokens:entity:__action-form__:field:kind": "Uso",

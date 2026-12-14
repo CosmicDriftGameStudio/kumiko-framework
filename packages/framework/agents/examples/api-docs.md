@@ -279,7 +279,7 @@ let actor: SessionUser;
 async function mintToken(scopes: readonly string[]): Promise<string> {
   const minted = await stack.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "Integration", scopes, currentPassword: "super-long-password" },
+    { name: "Integration", scopes, kind: "api", currentPassword: "super-long-password" },
     actor,
   );
   return minted.token;
@@ -771,6 +771,9 @@ export function patFeature() {
       },
     },
     rateLimit: PAT_RATE_LIMIT,
+    // This recipe shows the API docs and the MCP server, so both kinds stay; mcp is preselected.
+    // An app that only offers MCP passes `kinds: ["mcp"]`.
+    kinds: ["mcp", "api"],
   });
 }
 ```
