@@ -9,7 +9,7 @@ feature: audit
 type: breaking
 title: Two new admin navs need a place in apps with their own workspaces
 detail: `audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: "tenant"`. An app on the default admin-shell workspaces sees them without doing anything. An app whose own workspaces (`registerWorkspaces: false`) do not set `collectAdminArea: "tenant"`, or that passes an explicit `navAllowlist`, gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.
-migration: Give the nav a place in your tenant admin workspace. Either set `collectAdminArea: "tenant"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., "audit:nav:token-access", "personal-access-tokens:nav:pat-admin"]`. An app with an explicit `navAllowlist` adds the two QNs to that list. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.
+migration: Give each of these navs your app registers a place in your tenant admin workspace (`personal-access-tokens:nav:pat-admin` exists only when the app mounts `personal-access-tokens`). Either set `collectAdminArea: "tenant"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., "audit:nav:token-access", "personal-access-tokens:nav:pat-admin"]`. An app with an explicit `navAllowlist` adds the two QNs to that list. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.
 affects: audit, personal-access-tokens, navAllowlistExempt
 -->
 
