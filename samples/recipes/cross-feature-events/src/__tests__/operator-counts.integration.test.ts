@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-framework/engine";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { OPERATOR_TENANT_ID, pubsubOrderFeature } from "../feature";
@@ -89,6 +90,21 @@ describe("r.multiStreamProjection with crossTenant", () => {
       { customer: "Cleo", product: "Widget" },
       customerB,
     );
+    expect((await progressOf()).progress?.caughtUp).toBe(false);
+    await stack.eventDispatcher?.runOnce();
+    expect((await progressOf()).progress?.caughtUp).toBe(true);
+
+    // An event type the projection does not subscribe to still moves its cursor, so other features and
+    // tenants writing all day do not keep caughtUp false.
+    await append(stack.db, {
+      aggregateId: crypto.randomUUID(),
+      aggregateType: "unrelated-thing",
+      tenantId: tenantA,
+      expectedVersion: 0,
+      type: "unrelated:thing-happened",
+      payload: {},
+      metadata: { userId: "operator-counts-test" },
+    });
     expect((await progressOf()).progress?.caughtUp).toBe(false);
     await stack.eventDispatcher?.runOnce();
     expect((await progressOf()).progress?.caughtUp).toBe(true);
