@@ -352,7 +352,7 @@ describe("scaffoldApp", () => {
 
     const runConfig = readFileSync(join(dest, "src/run-config.ts"), "utf-8");
     expect(runConfig).toContain(
-      'import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-stacks";',
+      'import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-security-stack";',
     );
     expect(runConfig).toMatch(
       /createSessionsFeature\(\),\s+\.\.\.composeSecurityStack\(\{ includeSessions: false \}\),/,

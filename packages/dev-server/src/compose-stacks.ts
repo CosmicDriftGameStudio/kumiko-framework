@@ -33,7 +33,6 @@ import {
   createCapOverviewFeature,
 } from "@cosmicdrift/kumiko-bundled-features/cap-overview";
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
-import { createCryptoShreddingFeature } from "@cosmicdrift/kumiko-bundled-features/crypto-shredding";
 import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
 import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation";
@@ -82,8 +81,11 @@ import {
   createWaitlistFeature,
   type WaitlistOptions,
 } from "@cosmicdrift/kumiko-bundled-features/waitlist";
-import type { BootOptionName, FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
+import { withBootRequires } from "./compose-security-stack.ts";
+
+export { composeSecurityStack, type SecurityStackOptions } from "./compose-security-stack.ts";
 
 export type FileProviderKind = "inmemory" | "s3" | "s3-env";
 export type MailTransportKind = "inmemory" | "smtp";
@@ -149,18 +151,6 @@ export type IdentityStackOptions = {
   readonly sessions?: boolean | SessionsFeatureOptions;
   readonly mfa?: AuthMfaFeatureOptions;
 };
-
-function withBootRequires<TFeature extends FeatureDefinition>(
-  feature: TFeature,
-  stack: string,
-  options: readonly BootOptionName[],
-  severity: "error" | "warn" = "error",
-): TFeature {
-  return {
-    ...feature,
-    bootRequires: { stack, options, ...(severity === "warn" && { severity }) },
-  };
-}
 
 export function stackFeatureNames(features: readonly FeatureDefinition[]): string[] {
   return features.map((f) => f.name);
@@ -390,21 +380,4 @@ export function composeSaasStack<TCaps extends Readonly<Record<string, unknown>>
   if (options.caps) out.push(createCapCounterFeature(), createCapOverviewFeature(options.caps));
   if (options.waitlist) out.push(createWaitlistFeature(options.waitlist));
   return out;
-}
-
-export type SecurityStackOptions = {
-  /** Default true; pass false when another stack already mounts sessions with other options. */
-  readonly includeSessions?: boolean;
-};
-
-/** sessions, crypto-shredding, rate-limiting, audit: the security baseline the
- *  production boot warning checks. Relies on runProdApp's default L1/L2 rate
- *  limits and an explicit KMS decision. */
-export function composeSecurityStack(options: SecurityStackOptions = {}): FeatureDefinition[] {
-  return [
-    ...(options.includeSessions === false ? [] : [createSessionsFeature()]),
-    withBootRequires(createCryptoShreddingFeature(), "composeSecurityStack", ["kmsMode"]),
-    withBootRequires(createRateLimitingFeature(), "composeSecurityStack", ["rateLimit"]),
-    createAuditFeature(),
-  ];
 }

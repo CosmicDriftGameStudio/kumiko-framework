@@ -8,7 +8,7 @@ import {
   bootstrapAdminEnvSchema,
   demoAdminEnvSchema,
 } from "@cosmicdrift/kumiko-bundled-features/foundation-shared";
-import { subscriptionStripeEnvSchema } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe";
+import { subscriptionStripeEnvSchema } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe/env";
 import { type ComposedEnvSchema, readKumikoMeta } from "@cosmicdrift/kumiko-framework/env";
 import * as z from "zod";
 import { isNamedS3FileProvider, s3KeysOf } from "./file-storage-option.ts";

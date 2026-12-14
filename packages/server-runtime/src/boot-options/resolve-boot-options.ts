@@ -1,15 +1,15 @@
-import { BILLING_FOUNDATION_FEATURE } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
+import { BILLING_FOUNDATION_FEATURE } from "@cosmicdrift/kumiko-bundled-features/billing-foundation/web/constants";
 import { DELIVERY_FEATURE } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { FEATURE_TOGGLES_FEATURE } from "@cosmicdrift/kumiko-bundled-features/feature-toggles";
 import { BOOTSTRAP_ADMIN_EMAIL_ENV } from "@cosmicdrift/kumiko-bundled-features/foundation-shared";
-import { SUBSCRIPTION_PADDLE_FEATURE } from "@cosmicdrift/kumiko-bundled-features/subscription-paddle";
-import { SUBSCRIPTION_STRIPE_FEATURE } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe";
+import { SUBSCRIPTION_PADDLE_FEATURE } from "@cosmicdrift/kumiko-bundled-features/subscription-paddle/constants";
+import { SUBSCRIPTION_STRIPE_FEATURE } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe/constants";
 import { TIER_ENGINE_FEATURE } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import type { ExtraRouteDefinition } from "@cosmicdrift/kumiko-framework/api";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import type { SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import type { ProdSeedEntry } from "../run-prod-app.ts";
-import { type BillingBootOption, resolveBillingOption } from "./billing-option.ts";
+import type { BillingBootOption, resolveBillingOption } from "./billing-option.ts";
 import { buildDemoModeRoute, type DemoModeOption, withDemoReadOnlyFetch } from "./demo-mode.ts";
 import {
   type FeatureTogglesWiring,
@@ -172,11 +172,11 @@ function warnAboutBootOptions(
   }
 }
 
-function wireBillingOption(
+async function wireBillingOption(
   billingOption: BillingBootOption,
   mounted: ReadonlySet<string>,
   envSource: Record<string, string | undefined>,
-): ReturnType<typeof resolveBillingOption> {
+): Promise<ReturnType<typeof resolveBillingOption>> {
   requireFeatures(
     mounted,
     "billing",
@@ -189,7 +189,9 @@ function wireBillingOption(
   if (billingOption.paddle) {
     rejectDoubleMount(mounted, "billing.paddle", SUBSCRIPTION_PADDLE_FEATURE);
   }
-  return resolveBillingOption(billingOption, envSource);
+  // Loads the Stripe SDK and the provider features, a large share of a cold boot, only when billing is set.
+  const { resolveBillingOption: resolve } = await import("./billing-option.ts");
+  return resolve(billingOption, envSource);
 }
 
 /** Runs after the env is validated and KEK slots are decrypted, before any
@@ -234,7 +236,7 @@ export async function resolveBootOptionWiring(
   }
 
   if (options.billing) {
-    const billing = wireBillingOption(options.billing, mounted, envSource);
+    const billing = await wireBillingOption(options.billing, mounted, envSource);
     features.push(...billing.features);
     extraRoutes.push(billing.route);
   }

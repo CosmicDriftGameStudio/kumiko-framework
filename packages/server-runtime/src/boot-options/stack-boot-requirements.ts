@@ -1,4 +1,4 @@
-import { SUBSCRIPTION_PROVIDER_EXTENSION } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
+import { SUBSCRIPTION_PROVIDER_EXTENSION } from "@cosmicdrift/kumiko-bundled-features/billing-foundation/web/constants";
 import {
   type BootOptionName,
   EXT_FILE_PROVIDER,

@@ -380,7 +380,7 @@ const FOUNDATION_FEATURES: ReadonlyArray<ScaffoldFeatureEntry> = [
 // (crypto-shredding, rate-limiting, audit) only follows a mounted sessions entry.
 const SECURITY_BASELINE_FEATURE: ScaffoldFeatureEntry = {
   name: "security-baseline",
-  importPath: "@cosmicdrift/kumiko-dev-server/compose-stacks",
+  importPath: "@cosmicdrift/kumiko-dev-server/compose-security-stack",
   exportName: "composeSecurityStack",
   callExpression: "...composeSecurityStack({ includeSessions: false })",
   callArgs: [{ includeSessions: false }],
