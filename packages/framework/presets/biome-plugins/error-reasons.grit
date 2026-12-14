@@ -39,6 +39,7 @@ or {
       `globalWrites`,
       `unsafeRaw`,
       `crossTenantReads`,
+      `crossTenant`,
       `unfilteredResult`
     }),
     not $member <: within `$callee($...)` where {

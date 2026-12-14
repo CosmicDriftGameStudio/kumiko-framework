@@ -461,6 +461,23 @@ export function buildUiExtensionsMethods<TName extends string>(
             `Declare at least one event type it reacts to, otherwise the dispatcher has nothing to route.`,
         });
       }
+      if (definition.crossTenant !== undefined) {
+        const { targetTenant, reason } = definition.crossTenant;
+        const crossTenantProblem =
+          typeof targetTenant === "string" && targetTenant.trim() === ""
+            ? "targetTenant must be a tenant id or a function returning one"
+            : typeof reason === "string"
+              ? reasonProblem(reason)
+              : "reason is required: state why this projection reads every tenant";
+        if (crossTenantProblem !== undefined) {
+          throw bootRuleError(
+            DEFINITION_UI_EXTENSION_RULES.multiStreamProjectionCrossTenantInvalid,
+            {
+              message: `[Feature ${name}] MultiStreamProjection "${definition.name}" declares an invalid crossTenant — ${crossTenantProblem}`,
+            },
+          );
+        }
+      }
       state.multiStreamProjections[definition.name] = definition;
     },
     extendEntityProjection(entityName: string, extension: EntityProjectionExtension): void {

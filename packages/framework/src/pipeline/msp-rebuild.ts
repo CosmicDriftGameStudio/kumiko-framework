@@ -38,6 +38,7 @@ import { createFallbackLogger } from "../logging/utils.ts";
 import { emitProjectionRebuild } from "../observability/standard-metrics.ts";
 import type { Meter } from "../observability/types/metric.ts";
 import { SHARED_INSTANCE_SENTINEL } from "./event-consumer-state.ts";
+import { runInCrossTenantTarget } from "./msp-cross-tenant.ts";
 import {
   capPendingGapsBelowCursor,
   mergeContiguousGapRanges,
@@ -245,8 +246,13 @@ async function replayMultiStreamProjectionIntoShadow(
               tenantId: row.tenantId,
             });
             batchIds.push(row.id);
-            const applyFn = msp.apply[row.type];
-            if (!applyFn) continue;
+            const declaredApply = msp.apply[row.type];
+            if (!declaredApply) continue;
+            const { crossTenant } = msp;
+            const applyFn: typeof declaredApply = crossTenant
+              ? (event, runner, ctx) =>
+                  runInCrossTenantTarget(crossTenant, () => declaredApply(event, runner, ctx))
+              : declaredApply;
             if (skipApplyErrors) {
               // Driver-native savepoint: a throwing SQL statement would
               // otherwise poison the rebuild tx (25P02) AND make the driver

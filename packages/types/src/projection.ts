@@ -2,6 +2,7 @@ import type { IrreversibleWithoutEntryHandler, RunIn } from "./config.ts";
 import type { StoredEvent } from "./event-store-types.ts";
 import type { ExecutorManagedRunner } from "./executor-brand.ts";
 import type { EntityDefinition } from "./fields.ts";
+import type { TenantId } from "./identifiers.ts";
 import type { MultiStreamApplyContext } from "./multi-stream-apply-context-types.ts";
 import type { SchemaTable } from "./schema-table-types.ts";
 
@@ -130,6 +131,14 @@ export type MspErrorMode = {
   readonly rebuild?: MspErrorPolicy;
 };
 
+// Declared opt-in for a MultiStreamProjection that folds events of every tenant into rows of exactly one
+// target tenant (operator figures in a house tenant). Counted in the escape-hatch metric and audited as
+// "cross-tenant-read" like the crossTenantReads grant; see decisions.md 2026-12-14.
+export type MspCrossTenantGrant = {
+  readonly targetTenant: TenantId | (() => TenantId);
+  readonly reason: string;
+};
+
 // Marten-style MultiStreamProjection: aggregates events from many streams
 // into one cross-cutting read-model. Unlike ProjectionDefinition (single-
 // source, inline in the write-TX), an MSP is ASYNC — the event-dispatcher
@@ -152,6 +161,9 @@ export type MultiStreamProjectionDefinition = {
   // cares about directly. Extract the identity/grouping key inside the
   // apply handler from the event payload.
   readonly apply: Readonly<Record<string, MultiStreamApplyFn>>;
+  // Without it the apply runs for the event's own tenant. With it the apply runs in the tenant scope of
+  // targetTenant, so every row it writes belongs to that tenant. Events of other tenants are measured and audited.
+  readonly crossTenant?: MspCrossTenantGrant;
   // How the dispatcher handles apply-throws. Default strict (retry + dead).
   readonly errorMode?: MspErrorMode;
   // Which deploy-lane runs this MSP's dispatcher. Default "worker". MSPs

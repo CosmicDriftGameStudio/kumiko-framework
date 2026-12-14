@@ -1,0 +1,14 @@
+---
+"@cosmicdrift/kumiko-types": patch
+"@cosmicdrift/kumiko-framework": patch
+---
+
+`r.multiStreamProjection` accepts an explicit `crossTenant: { targetTenant, reason }` grant: the projection processes the events of all tenants and writes into exactly one target tenant. The reason is validated at boot like an escape-hatch reason, foreign events are counted in the escape-hatch metric and audited as `cross-tenant-read`, and the transfer rule accepts such a projection on a transferable entity when it applies `system:aggregate.transferred`.
+
+<!-- kumiko-changes
+feature: framework
+type: feature
+title: Multi-stream projections can span tenants with an explicit grant
+detail: `crossTenant: { targetTenant, reason }` on `r.multiStreamProjection` runs the apply in the target tenant's scope for events of every tenant; it is measured and audited like cross-tenant reads, and a projection without it behaves unchanged.
+migration: None.
+-->
