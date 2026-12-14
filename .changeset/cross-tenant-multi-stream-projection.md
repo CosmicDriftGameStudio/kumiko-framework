@@ -9,7 +9,7 @@ Handlers can ask how far a multi-stream projection has processed with `ctx.dispa
 
 <!-- kumiko-changes
 feature: framework
-type: feature
+type: improvement
 title: Multi-stream projections can span tenants with an explicit grant
 detail: `crossTenant: { targetTenant, reason }` on `r.multiStreamProjection` runs the apply in the target tenant's scope for events of every tenant; it is measured and audited like cross-tenant reads, and a projection without it behaves unchanged.
 migration: None.
