@@ -189,7 +189,7 @@ async function wireBillingOption(
   if (billingOption.paddle) {
     rejectDoubleMount(mounted, "billing.paddle", SUBSCRIPTION_PADDLE_FEATURE);
   }
-  // The stripe and paddle SDKs weigh a large share of a cold boot and only load with the option.
+  // Loads the Stripe SDK and the provider features, a large share of a cold boot, only when billing is set.
   const { resolveBillingOption: resolve } = await import("./billing-option.ts");
   return resolve(billingOption, envSource);
 }

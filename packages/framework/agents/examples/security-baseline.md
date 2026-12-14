@@ -17,7 +17,7 @@ used to be silent; now the boot validator warns at `NODE_ENV=production`.
 
 ## What it shows
 
-- **`composeSecurityStack()`** (`@cosmicdrift/kumiko-dev-server/compose-stacks`) —
+- **`composeSecurityStack()`** (`@cosmicdrift/kumiko-dev-server/compose-security-stack`) —
   returns the four features in one call, fresh instances per call.
   `runProdApp` refuses to boot it without a KMS decision (`kmsMode`) or with
   `rateLimit: false`; see [`compose-stacks`](../compose-stacks/).
@@ -176,7 +176,7 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-stacks";
+import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-security-stack";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 
 export const APP_FEATURES: FeatureDefinition[] = [

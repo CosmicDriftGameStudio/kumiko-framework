@@ -7,7 +7,7 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-stacks";
+import { composeSecurityStack } from "@cosmicdrift/kumiko-dev-server/compose-security-stack";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 
 export const APP_FEATURES: FeatureDefinition[] = [
