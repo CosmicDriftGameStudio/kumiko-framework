@@ -6,12 +6,14 @@ import {
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createAuditFeature } from "../../audit/feature.ts";
+import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createCapOverviewFeature } from "../../cap-overview/feature.ts";
 import type { CapSpec } from "../../cap-overview/types.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
+import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createTierEngineFeature } from "../../tier-engine/feature.ts";
@@ -386,5 +388,31 @@ describe("admin-shell overview wiring", () => {
         expect(overviewOrder, `${overview} before ${other}`).toBeLessThan(order);
       }
     }
+  });
+});
+
+describe("admin-shell places the token navs", () => {
+  const tenantWorkspace = `${ADMIN_SHELL_FEATURE}:workspace:${DEFAULT_TENANT_WORKSPACE_ID}`;
+  const withTokens = [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthFoundationFeature(),
+    createAuditFeature(),
+    createPersonalAccessTokensFeature({ scopes: {} }),
+    createJobsFeature(),
+    ...ADMIN_SHELL_METRICS_FEATURES,
+    createTierEngineFeature(),
+    createAdminShellFeature({ metrics: ADMIN_SHELL_TEST_METRICS }),
+  ];
+
+  test("an app that assigns no nav to a workspace gets the token navs in the tenant workspace without an unreachable warning", () => {
+    const { warnings } = validateBoot(withTokens);
+    const unreachable = warnings.filter((warning) => warning.kind === "nav/screen-unreachable");
+    expect(unreachable).toEqual([]);
+    const registry = createRegistry(withTokens);
+    const tenantNavs = registry.getWorkspaceNavs(tenantWorkspace);
+    expect(tenantNavs).toContain("audit:nav:token-access");
+    expect(tenantNavs).toContain("personal-access-tokens:nav:pat-admin");
   });
 });
