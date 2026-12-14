@@ -28,6 +28,7 @@
 // send notifications, post webhooks, sync external systems. The tx
 // argument is still live for the apply() if you need it.
 
+import { selectMany, table, upsertByPk, uuid } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createEntityExecutor,
@@ -47,6 +48,21 @@ export const orderEntity = createEntity({
     customer: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     product: createTextField({ personal: false, reason: "is_business_data", required: true }),
   },
+});
+
+// --- Operator read model ---
+//
+// One row per order, held by the operator tenant: the rows carry the operator's tenant_id, so a session
+// of any other tenant sees none of them. Counting per order (instead of +1 per event) keeps a rebuild
+// correct: a replay reads moved events under their new tenant. Live, the row keeps its old source tenant
+// after a handover; an entity that is transferable needs an apply for system:aggregate.transferred too.
+
+export const OPERATOR_TENANT_ID = "00000000-0000-4000-8000-0000000000f0";
+
+export const operatorOrderCountsTable = table("read_sample_pubsub_operator_counts", {
+  orderId: uuid("order_id").primaryKey(),
+  sourceTenantId: uuid("source_tenant_id").notNull(),
+  tenantId: uuid("tenant_id").notNull(),
 });
 
 // --- Subscriber capture (for the integration test) ---
@@ -133,6 +149,60 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
           type: event.type,
           payload,
           tenantId: event.tenantId,
+        });
+      },
+    },
+  });
+
+  // Read side: runs in the caller's tenant scope, so the operator tenant sees every counter row and any
+  // other tenant sees none.
+  r.queryHandler({
+    name: "operator:counts",
+    schema: z.object({}),
+    access: { roles: ["Admin"] },
+    handler: async (_query, ctx) => ({
+      rows: await selectMany<{ sourceTenantId: string }>(ctx.db, operatorOrderCountsTable),
+    }),
+  });
+
+  // How far the projection has processed the event log. A dashboard shows a day once this timestamp is
+  // past the end of the day, or once caughtUp is true (a quiet night brings no later event); ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
+  // and needs neither systemDb nor unsafeRaw. Allowed only for the target tenant of a crossTenant projection
+  // (or an r.systemScope() handler); the cursor is global, so any other tenant would see foreign activity.
+  r.queryHandler({
+    name: "operator:progress",
+    schema: z.object({}),
+    access: { roles: ["Admin"] },
+    handler: async (_query, ctx) => {
+      const progress = await ctx.dispatch.projectionProgress(
+        "pubsub-orders:projection:operator-order-counts",
+      );
+      return {
+        progress: progress && {
+          processedUpTo: progress.lastEventCreatedAt.toString(),
+          caughtUp: progress.caughtUp,
+        },
+      };
+    },
+  });
+
+  // Cross-tenant MSP: records the orders of every tenant as rows of the operator tenant. `crossTenant`
+  // makes the apply run in the operator tenant's scope, so each row belongs to it; every order of
+  // another tenant is counted in the escape-hatch metric and audited as "cross-tenant-read" once
+  // per reporting window. `reason` is checked at boot like an escapeHatch reason.
+  r.multiStreamProjection({
+    name: "operator-order-counts",
+    table: operatorOrderCountsTable,
+    crossTenant: {
+      targetTenant: () => OPERATOR_TENANT_ID,
+      reason: "operator dashboard shows how many orders each tenant placed",
+    },
+    apply: {
+      [orderPlaced.name]: async (event, tx) => {
+        await upsertByPk(tx, operatorOrderCountsTable, {
+          orderId: event.aggregateId,
+          sourceTenantId: event.tenantId,
+          tenantId: OPERATOR_TENANT_ID,
         });
       },
     },

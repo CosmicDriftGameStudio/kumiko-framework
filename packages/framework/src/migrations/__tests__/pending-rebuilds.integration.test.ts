@@ -68,6 +68,12 @@ const mspItemNamesTable = pgTable("read_pending_msp_names", {
   name: text("name"),
 });
 
+const xtTargetTenant = "00000000-0000-4000-8000-0000000000f0";
+const xtNamesTable = pgTable("read_pending_xt_names", {
+  id: uuid("id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+});
+
 // Exists in the DB but has no registered projection — models an owning
 // feature missing from the composition (distinct from a deliberately DROPped
 // table, which is never pushed at all).
@@ -116,8 +122,25 @@ const feature = defineFeature("pendingtest", (r) => {
   });
 });
 
+const xtFeature = defineFeature("pendingxt", (r) => {
+  r.multiStreamProjection({
+    name: "pending-xt",
+    table: xtNamesTable,
+    crossTenant: { targetTenant: xtTargetTenant, reason: "operator figures over every tenant" },
+    apply: {
+      "pending-item.created": async (event, tx) => {
+        await asRawClient(tx).unsafe(
+          `INSERT INTO "read_pending_xt_names" (id, tenant_id) VALUES ($1::uuid, $2::uuid) ON CONFLICT (id) DO NOTHING`,
+          [event.aggregateId, xtTargetTenant],
+        );
+      },
+    },
+  });
+});
+
 const admin = TestUsers.admin;
 const registry = createRegistry([feature]);
+const xtRegistry = createRegistry([feature, xtFeature]);
 const executor = createEventStoreExecutor(itemTable, itemEntity, { entityName: "pending-item" });
 
 let testDb: TestDb;
@@ -133,6 +156,7 @@ beforeAll(async () => {
     readPendingCounts: countsTable,
     readOrphanProjection: orphanProjectionTable,
     readPendingMspNames: mspItemNamesTable,
+    readPendingXtNames: xtNamesTable,
   });
   tdb = createTenantDb({ db: testDb.db, tenantId: admin.tenantId });
   markerDir = mkdtempSync(join(tmpdir(), "pending-rebuilds-"));
@@ -148,7 +172,7 @@ beforeEach(async () => {
   failMspApply = false;
   await withEsMaintenance(testDb.db, (tx) =>
     asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, read_pending_items, read_pending_counts, read_orphan_projection, read_pending_msp_names, kumiko_projections RESTART IDENTITY CASCADE`,
+      `TRUNCATE kumiko_events, read_pending_items, read_pending_counts, read_orphan_projection, read_pending_msp_names, read_pending_xt_names, kumiko_projections RESTART IDENTITY CASCADE`,
     ),
   );
   await asRawClient(testDb.db).unsafe(`DROP TABLE IF EXISTS kumiko_pending_rebuilds`);
@@ -286,6 +310,31 @@ CREATE TABLE "read_pending_counts" ("group_id" uuid PRIMARY KEY, "tenant_id" uui
     const consumerAfter = await getConsumerState(testDb.db, MSP_PROJECTION_NAME);
     expect(consumerAfter?.status).toBe("idle");
     expect(consumerAfter?.lastProcessedEventId).toBe(cursorBefore);
+  });
+
+  test("a queued rebuild of a crossTenant projection writes the cross-tenant-read audit event", async () => {
+    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
+    writeRebuildMarker(markerDir, "0006_xt.sql", ["read_pending_xt_names"]);
+    await queueRebuildsFromMarkers(testDb.db, {
+      migrationsDir: markerDir,
+      appliedIds: ["0006_xt"],
+    });
+    const audited: { kind: string; handler: string; reason: string }[] = [];
+
+    const run = await runPendingRebuilds(testDb.db, xtRegistry, {
+      escapeHatchAuditSink: async (event) => {
+        audited.push(event);
+      },
+    });
+
+    expect(run.failed).toEqual([]);
+    expect(audited).toEqual([
+      expect.objectContaining({
+        kind: "cross-tenant-read",
+        handler: "pendingxt:projection:pending-xt",
+        reason: "operator figures over every tenant",
+      }),
+    ]);
   });
 
   test("skipApplyErrors on a multi-stream projection is reported as ignored, not dropped silently", async () => {

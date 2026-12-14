@@ -132,6 +132,13 @@ export type HandlerEvents<TMap extends object = KumikoEventTypeMap> = {
   ) => Promise<import("./snapshot-types.ts").LoadAggregateWithSnapshotResult<TState>>;
 };
 
+// Timestamp of the newest event the projection has fully processed, with no unresolved id gap before it.
+export type ProjectionProgress = {
+  readonly lastEventCreatedAt: Temporal.Instant;
+  // True when the cursor is on the newest event of the store and no id gap is open.
+  readonly caughtUp: boolean;
+};
+
 /**
  * Cross-feature bridge: `query`/`write` run the target handler AS THE CURRENT USER, sharing the
  * active tx + afterCommit queue. `queryAs`/`writeAs` switch identity; any target other than the
@@ -153,6 +160,11 @@ export type HandlerDispatch = {
     qualifiedName: string,
     options?: { readonly unsafeAllTenants?: boolean },
   ) => Promise<readonly T[]>;
+  // How far a multi-stream projection has processed the event log, without reading its rows:
+  // lastEventCreatedAt is the timestamp of the newest event it has fully processed, caughtUp whether it has seen every event stored so far; null while it has
+  // processed nothing. Only for a projection that declares crossTenant with the caller's tenant as
+  // target, or from an r.systemScope() handler; anything else throws, because the cursor is global.
+  readonly projectionProgress: (qualifiedName: string) => Promise<ProjectionProgress | null>;
 };
 
 export type HandlerAuth = {

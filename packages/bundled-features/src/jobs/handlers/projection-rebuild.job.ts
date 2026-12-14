@@ -30,6 +30,11 @@ export const projectionRebuildJob: JobHandlerFn = async (rawPayload, ctx): Promi
   const result = await rebuildProjectionOrMultiStream(projection, {
     db,
     registry: ctx.registry,
+    ...(ctx.obs.meter && { meter: ctx.obs.meter }),
+    ...(ctx.obs.log && { log: ctx.obs.log }),
+    ...(ctx.services._escapeHatchAuditSink && {
+      escapeHatchAuditSink: ctx.services._escapeHatchAuditSink,
+    }),
     ...(skipApplyErrors === true && { errorPolicy: { skipApplyErrors: true } }),
   });
   ctx.obs.log?.info?.(

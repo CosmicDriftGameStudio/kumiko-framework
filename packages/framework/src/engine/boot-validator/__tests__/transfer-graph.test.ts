@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
+import { AGGREGATE_TRANSFERRED_EVENT_TYPE } from "../../../crypto/system-event-pii.ts";
 import { buildEntityTable } from "../../../db/table-builder.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
@@ -244,6 +245,7 @@ describe("validateTransferGraph: multi-stream projections fed by a transferable 
   function validateMultiStream(opts: {
     readonly sourceTransferable: boolean;
     readonly withTable: boolean;
+    readonly crossTenant?: { readonly withTransferredApply: boolean };
   }): void {
     const run = entity({ transferable: opts.sourceTransferable });
     const rollup = createEntity({
@@ -256,11 +258,42 @@ describe("validateTransferGraph: multi-stream projections fed by a transferable 
       r.multiStreamProjection({
         name: "run-rollup",
         ...(opts.withTable && { table: buildEntityTable(rollup) }),
-        apply: { "run.created": async () => {} },
+        ...(opts.crossTenant && {
+          crossTenant: {
+            targetTenant: "00000000-0000-4000-8000-0000000000f0",
+            reason: "operator figures per tenant",
+          },
+        }),
+        apply: {
+          "run.created": async () => {},
+          ...(opts.crossTenant?.withTransferredApply && {
+            [AGGREGATE_TRANSFERRED_EVENT_TYPE]: async () => {},
+          }),
+        },
       });
     });
     validateTransferGraph(feature, new Map([[feature.name, feature]]));
   }
+
+  test("accepts a crossTenant projection that applies the aggregate-transferred event", () => {
+    expect(() =>
+      validateMultiStream({
+        sourceTransferable: true,
+        withTable: true,
+        crossTenant: { withTransferredApply: true },
+      }),
+    ).not.toThrow();
+  });
+
+  test("rejects a crossTenant projection of a transferable entity without a transferred apply", () => {
+    expect(() =>
+      validateMultiStream({
+        sourceTransferable: true,
+        withTable: true,
+        crossTenant: { withTransferredApply: false },
+      }),
+    ).toThrow(/declares crossTenant.*no apply for "kumiko:system:aggregate.transferred"/);
+  });
 
   test("rejects a table-backed multi-stream projection of a transferable entity", () => {
     expect(() => validateMultiStream({ sourceTransferable: true, withTable: true })).toThrow(

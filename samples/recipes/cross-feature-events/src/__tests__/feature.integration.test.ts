@@ -33,7 +33,7 @@ beforeEach(async () => {
   capturedEvents.length = 0;
   stack.events.reset();
   // Reset events + consumer cursors so each test starts from a clean log.
-  await resetEventStore(stack, ["read_sample_pubsub_orders"]);
+  await resetEventStore(stack, ["read_sample_pubsub_orders", "read_sample_pubsub_operator_counts"]);
 });
 
 describe("cross-feature reactions via ctx.events.append + r.multiStreamProjection", () => {

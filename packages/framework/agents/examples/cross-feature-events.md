@@ -179,7 +179,7 @@ beforeEach(async () => {
   capturedEvents.length = 0;
   stack.events.reset();
   // Reset events + consumer cursors so each test starts from a clean log.
-  await resetEventStore(stack, ["read_sample_pubsub_orders"]);
+  await resetEventStore(stack, ["read_sample_pubsub_orders", "read_sample_pubsub_operator_counts"]);
 });
 
 describe("cross-feature reactions via ctx.events.append + r.multiStreamProjection", () => {
@@ -257,6 +257,156 @@ describe("cross-feature reactions via ctx.events.append + r.multiStreamProjectio
 });
 ```
 
+### src/__tests__/operator-counts.integration.test.ts
+
+```ts
+// Cross-tenant MSP (crossTenant grant): the orders of two tenants are recorded as rows of the
+// operator tenant. A session of a source tenant sees none of them, and every foreign event is
+// measured and audited like a crossTenantReads use.
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-framework/engine";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { OPERATOR_TENANT_ID, pubsubOrderFeature } from "../feature";
+
+const OPERATOR_PROJECTION = "pubsub-orders:projection:operator-order-counts";
+const auditEvents: EscapeHatchUseEvent[] = [];
+
+const tenantA = testTenantId(1);
+const tenantB = testTenantId(2);
+const customerA = createTestUser({ roles: ["Customer", "Admin"], tenantId: tenantA });
+const customerB = createTestUser({ roles: ["Customer", "Admin"], tenantId: tenantB });
+const operator = createTestUser({ roles: ["Admin"], tenantId: OPERATOR_TENANT_ID });
+
+type CountRow = { readonly sourceTenantId: string };
+
+let stack: TestStack;
+
+beforeAll(async () => {
+  stack = await setupTestStack({
+    features: [pubsubOrderFeature],
+    extraContext: {
+      _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+        auditEvents.push(event);
+      },
+    },
+  });
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+beforeEach(async () => {
+  auditEvents.length = 0;
+  stack.events.reset();
+  await resetEventStore(stack, ["read_sample_pubsub_orders", "read_sample_pubsub_operator_counts"]);
+});
+
+async function countsSeenBy(user: typeof operator): Promise<readonly CountRow[]> {
+  const data = await stack.http.queryOk<{ rows: readonly CountRow[] }>(
+    "pubsub-orders:query:operator:counts",
+    {},
+    user,
+  );
+  return data.rows;
+}
+
+type ProgressResult = {
+  readonly progress: { readonly processedUpTo: string; readonly caughtUp: boolean } | null;
+};
+
+describe("r.multiStreamProjection with crossTenant", () => {
+  test("orders of two tenants land in the operator tenant, a source tenant sees 0 rows, the read is audited once", async () => {
+    const progressOf = () =>
+      stack.http.queryOk<ProgressResult>("pubsub-orders:query:operator:progress", {}, operator);
+    expect((await progressOf()).progress).toBeNull();
+
+    for (const [user, customer] of [
+      [customerA, "Alice"],
+      [customerA, "Anna"],
+      [customerB, "Bob"],
+    ] as const) {
+      await stack.http.writeOk(
+        "pubsub-orders:write:order:place",
+        { customer, product: "Widget" },
+        user,
+      );
+    }
+    await stack.eventDispatcher?.runOnce();
+
+    // The timestamp of the last processed event, read without systemDb or unsafeRaw.
+    const { progress } = await progressOf();
+    expect(
+      Temporal.Instant.compare(
+        Temporal.Instant.from(progress?.processedUpTo ?? ""),
+        Temporal.Now.instant(),
+      ),
+    ).toBeLessThanOrEqual(0);
+
+    expect(progress?.caughtUp).toBe(true);
+    await stack.http.writeOk(
+      "pubsub-orders:write:order:place",
+      { customer: "Cleo", product: "Widget" },
+      customerB,
+    );
+    expect((await progressOf()).progress?.caughtUp).toBe(false);
+    await stack.eventDispatcher?.runOnce();
+    expect((await progressOf()).progress?.caughtUp).toBe(true);
+
+    // An event type the projection does not subscribe to still moves its cursor, so other features and
+    // tenants writing all day do not keep caughtUp false.
+    await append(stack.db, {
+      aggregateId: crypto.randomUUID(),
+      aggregateType: "unrelated-thing",
+      tenantId: tenantA,
+      expectedVersion: 0,
+      type: "unrelated:thing-happened",
+      payload: {},
+      metadata: { userId: "operator-counts-test" },
+    });
+    expect((await progressOf()).progress?.caughtUp).toBe(false);
+    await stack.eventDispatcher?.runOnce();
+    expect((await progressOf()).progress?.caughtUp).toBe(true);
+
+    const rows = await countsSeenBy(operator);
+    const ordersPerTenant = (tenantId: string) =>
+      rows.filter((row) => row.sourceTenantId === tenantId).length;
+    expect(rows).toHaveLength(4);
+    expect(ordersPerTenant(tenantA)).toBe(2);
+    expect(ordersPerTenant(tenantB)).toBe(2);
+    expect(await countsSeenBy(customerA)).toEqual([]);
+    expect(await countsSeenBy(customerB)).toEqual([]);
+
+    // Three foreign events, one audit event: the reporting window dedups the rest.
+    const reads = auditEvents.filter(
+      (event) => event.kind === "cross-tenant-read" && event.handler === OPERATOR_PROJECTION,
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.reason).toBe("operator dashboard shows how many orders each tenant placed");
+    expect(reads[0]?.tenantId).toBe(OPERATOR_TENANT_ID);
+  });
+
+  test("a tenant that is not the target cannot read the projection's progress", async () => {
+    await stack.http.writeOk(
+      "pubsub-orders:write:order:place",
+      { customer: "Alice", product: "Widget" },
+      customerA,
+    );
+    await stack.eventDispatcher?.runOnce();
+
+    const rejected = await stack.http.queryErr(
+      "pubsub-orders:query:operator:progress",
+      {},
+      customerA,
+    );
+    expect(rejected.code).toBe("internal_error");
+  });
+});
+```
+
 ### src/feature.ts
 
 ```ts
@@ -290,6 +440,7 @@ describe("cross-feature reactions via ctx.events.append + r.multiStreamProjectio
 // send notifications, post webhooks, sync external systems. The tx
 // argument is still live for the apply() if you need it.
 
+import { selectMany, table, upsertByPk, uuid } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createEntityExecutor,
@@ -309,6 +460,21 @@ export const orderEntity = createEntity({
     customer: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     product: createTextField({ personal: false, reason: "is_business_data", required: true }),
   },
+});
+
+// --- Operator read model ---
+//
+// One row per order, held by the operator tenant: the rows carry the operator's tenant_id, so a session
+// of any other tenant sees none of them. Counting per order (instead of +1 per event) keeps a rebuild
+// correct: a replay reads moved events under their new tenant. Live, the row keeps its old source tenant
+// after a handover; an entity that is transferable needs an apply for system:aggregate.transferred too.
+
+export const OPERATOR_TENANT_ID = "00000000-0000-4000-8000-0000000000f0";
+
+export const operatorOrderCountsTable = table("read_sample_pubsub_operator_counts", {
+  orderId: uuid("order_id").primaryKey(),
+  sourceTenantId: uuid("source_tenant_id").notNull(),
+  tenantId: uuid("tenant_id").notNull(),
 });
 
 // --- Subscriber capture (for the integration test) ---
@@ -395,6 +561,60 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
           type: event.type,
           payload,
           tenantId: event.tenantId,
+        });
+      },
+    },
+  });
+
+  // Read side: runs in the caller's tenant scope, so the operator tenant sees every counter row and any
+  // other tenant sees none.
+  r.queryHandler({
+    name: "operator:counts",
+    schema: z.object({}),
+    access: { roles: ["Admin"] },
+    handler: async (_query, ctx) => ({
+      rows: await selectMany<{ sourceTenantId: string }>(ctx.db, operatorOrderCountsTable),
+    }),
+  });
+
+  // How far the projection has processed the event log. A dashboard shows a day once this timestamp is
+  // past the end of the day, or once caughtUp is true (a quiet night brings no later event); ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
+  // and needs neither systemDb nor unsafeRaw. Allowed only for the target tenant of a crossTenant projection
+  // (or an r.systemScope() handler); the cursor is global, so any other tenant would see foreign activity.
+  r.queryHandler({
+    name: "operator:progress",
+    schema: z.object({}),
+    access: { roles: ["Admin"] },
+    handler: async (_query, ctx) => {
+      const progress = await ctx.dispatch.projectionProgress(
+        "pubsub-orders:projection:operator-order-counts",
+      );
+      return {
+        progress: progress && {
+          processedUpTo: progress.lastEventCreatedAt.toString(),
+          caughtUp: progress.caughtUp,
+        },
+      };
+    },
+  });
+
+  // Cross-tenant MSP: records the orders of every tenant as rows of the operator tenant. `crossTenant`
+  // makes the apply run in the operator tenant's scope, so each row belongs to it; every order of
+  // another tenant is counted in the escape-hatch metric and audited as "cross-tenant-read" once
+  // per reporting window. `reason` is checked at boot like an escapeHatch reason.
+  r.multiStreamProjection({
+    name: "operator-order-counts",
+    table: operatorOrderCountsTable,
+    crossTenant: {
+      targetTenant: () => OPERATOR_TENANT_ID,
+      reason: "operator dashboard shows how many orders each tenant placed",
+    },
+    apply: {
+      [orderPlaced.name]: async (event, tx) => {
+        await upsertByPk(tx, operatorOrderCountsTable, {
+          orderId: event.aggregateId,
+          sourceTenantId: event.tenantId,
+          tenantId: OPERATOR_TENANT_ID,
         });
       },
     },

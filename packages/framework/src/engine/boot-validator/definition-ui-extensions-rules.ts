@@ -86,6 +86,12 @@ export const DEFINITION_UI_EXTENSION_RULES = {
     summary: "A multi-stream projection declares at least one apply handler.",
     fix: "Declare at least one event type the projection reacts to.",
   },
+  multiStreamProjectionCrossTenantInvalid: {
+    id: "projection/multi-stream-cross-tenant-invalid",
+    summary:
+      "A multi-stream projection crossTenant grant names a target tenant and a reason that is not a placeholder.",
+    fix: "Set crossTenant: { targetTenant, reason } with the operator use case as the reason.",
+  },
   extendEntityProjectionWithoutApply: {
     id: "projection/extend-without-apply",
     summary: "extendEntityProjection declares at least one apply handler.",

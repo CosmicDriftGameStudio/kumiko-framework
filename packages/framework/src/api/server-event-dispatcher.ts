@@ -23,6 +23,11 @@ import {
   type EventDispatcher,
 } from "../pipeline/event-dispatcher.ts";
 import { createJobTriggerEventConsumer } from "../pipeline/job-trigger-consumer.ts";
+import {
+  createCrossTenantApplyReporter,
+  resolveCrossTenantTarget,
+  runInCrossTenantTarget,
+} from "../pipeline/msp-cross-tenant.ts";
 import { createMultiStreamApplyContext } from "../pipeline/multi-stream-apply-context.ts";
 import { catchUpJobsOf } from "../pipeline/registry-consumer-names.ts";
 import {
@@ -247,6 +252,11 @@ function buildMultiStreamProjectionConsumer(
   },
 ): EventConsumer {
   const { registry, mspJobs, baseDb, context, fileProviderResolver } = deps;
+  const { crossTenant } = msp;
+  // Resolve once at boot so an invalid target stops the app instead of the first event.
+  if (crossTenant) resolveCrossTenantTarget(crossTenant);
+  const reportForeignEvent =
+    crossTenant && createCrossTenantApplyReporter(msp.name, crossTenant, context);
   return {
     name: msp.name,
     // Feature-toggle gating: carry the owning feature so the event-dispatcher
@@ -318,6 +328,11 @@ function buildMultiStreamProjectionConsumer(
             }),
           }),
         });
+        if (crossTenant && reportForeignEvent) {
+          reportForeignEvent(event.tenantId);
+          await runInCrossTenantTarget(crossTenant, () => applyFn(upcastEvent, runner, applyCtx));
+          return;
+        }
         await applyFn(upcastEvent, runner, applyCtx);
       };
       // Inside the turn tx the apply's writes commit together with the cursor, so a crash between apply and

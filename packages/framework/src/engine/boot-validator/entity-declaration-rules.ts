@@ -144,8 +144,8 @@ export const ENTITY_DECLARATION_RULES = {
   transferMultiStreamProjection: {
     id: "transfer/multi-stream-projection",
     summary:
-      "A multi-stream projection with a table applies no events of a transferable entity, since tenant-handover moves only the entity table rows.",
-    fix: "Move the projected columns into the entity, drop the projection's table (side effects only), or drop transferable from the source entity.",
+      "A multi-stream projection with a table applies no events of a transferable entity, since tenant-handover moves only the entity table rows. A projection with crossTenant may, if it also applies system:aggregate.transferred.",
+    fix: "Move the projected columns into the entity, drop the projection's table (side effects only), declare crossTenant with an apply for system:aggregate.transferred, or drop transferable from the source entity.",
   },
   globalWithoutSystemStream: {
     id: "entity/global-without-system-stream",

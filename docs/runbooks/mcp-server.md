@@ -48,7 +48,7 @@ or several pods. A call whose result is larger than the reservation and the rest
 (roles TenantAdmin, Admin, SystemAdmin) get an in-app message when a token is refused more than 20 times in an hour
 or hits the limit: one message per token and hour of the incident.
 
-PromQL (metrics of the MCP route; `tool` is a catalog name or `unknown_tool`, never client input):
+PromQL (metrics of the MCP route; `tool` is a catalog name or empty (`''`) for an unknown tool, never client input):
 
 ```promql
 # calls per minute by outcome

@@ -1,4 +1,5 @@
 import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
+import { AGGREGATE_TRANSFERRED_EVENT_TYPE } from "../../crypto/system-event-pii.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { tableNameOf } from "../ownership.ts";
 import { parseRefTargetEntityName } from "../parse-ref-target.ts";
@@ -139,7 +140,8 @@ function validateNoSideProjection(
 
 // A multi-stream projection with a table that folds a transferable entity's events keeps its rows in the
 // source tenant. Without a table (workflow triggers, custom fields, notifications) there is nothing to
-// move. Apply keys are matched by the `<entity>.` prefix of lifecycle and entity-named domain events.
+// move. A projection with crossTenant keeps all rows in its one target tenant and is exempt when it applies
+// system:aggregate.transferred, since a handover then only reassigns an aggregate between source tenants. Apply keys are matched by the `<entity>.` prefix of lifecycle and entity-named domain events.
 function validateNoMultiStreamProjectionTable(
   feature: FeatureDefinition,
   transferableTables: ReadonlyMap<string, string>,
@@ -151,6 +153,17 @@ function validateNoMultiStreamProjectionTable(
     for (const [entityName, entityTable] of transferableTables) {
       if (entityTable === projectionTable) continue;
       if (!applyKeys.some((key) => key.startsWith(`${entityName}.`))) continue;
+      if (projection.crossTenant !== undefined) {
+        if (applyKeys.includes(AGGREGATE_TRANSFERRED_EVENT_TYPE)) continue;
+        throw bootRuleError(ENTITY_DECLARATION_RULES.transferMultiStreamProjection, {
+          message:
+            `[Kumiko TransferGraph] multi-stream projection "${projection.name}" (feature: "${feature.name}") ` +
+            `declares crossTenant and applies events of the transferable entity "${entityName}", but has no apply ` +
+            `for "${AGGREGATE_TRANSFERRED_EVENT_TYPE}". A tenant-handover would leave the figures of the source ` +
+            `tenant unchanged. Fix: add an apply for "${AGGREGATE_TRANSFERRED_EVENT_TYPE}" that reassigns the aggregate ` +
+            `from payload.sourceTenantId to payload.destinationTenantId, or drop transferable from "${entityName}".`,
+        });
+      }
       throw bootRuleError(ENTITY_DECLARATION_RULES.transferMultiStreamProjection, {
         message:
           `[Kumiko TransferGraph] multi-stream projection "${projection.name}" (feature: "${feature.name}") ` +

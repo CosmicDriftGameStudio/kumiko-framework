@@ -24,6 +24,7 @@ import type { JobRunner } from "../jobs/index.ts";
 import type { Logger } from "../logging/types.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { rebuildMultiStreamProjection, rebuildProjection } from "../pipeline/index.ts";
+import type { MspRebuildDeps } from "../pipeline/msp-rebuild.ts";
 import type { RebuildResult } from "../pipeline/projection-rebuild.ts";
 
 import { buildProjectionTableIndex } from "./projection-table-index.ts";
@@ -166,7 +167,21 @@ export type RunPendingRebuildsOptions = {
    *  drained. Without this option, every unmapped table is treated as
    *  pre-existing and benign. */
   readonly thisRunTables?: readonly string[];
+  /** Meter, log and audit sink for crossTenant multi-stream projections rebuilt by this run. */
+  readonly meter?: MspRebuildDeps["meter"];
+  readonly log?: MspRebuildDeps["log"];
+  readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
 };
+
+type CrossTenantReporting = Pick<MspRebuildDeps, "meter" | "log" | "escapeHatchAuditSink">;
+
+function crossTenantReportingOf(from: CrossTenantReporting): CrossTenantReporting {
+  return {
+    ...(from.meter && { meter: from.meter }),
+    ...(from.log && { log: from.log }),
+    ...(from.escapeHatchAuditSink && { escapeHatchAuditSink: from.escapeHatchAuditSink }),
+  };
+}
 
 // buildProjectionTableIndex maps both single-stream and multi-stream projection
 // tables to their name, so the rebuild has to pick the matching path. Callers
@@ -182,6 +197,11 @@ export async function rebuildProjectionOrMultiStream(
     // MSPs take their skip mode from the declaration (msp.errorMode), no override.
     readonly errorPolicy?: { readonly skipApplyErrors?: boolean };
     readonly logger?: Pick<Logger, "error"> & Partial<Pick<Logger, "warn" | "debug">>;
+    // Meter and log count and report the foreign events of a crossTenant multi-stream projection; the
+    // audit sink writes the audit event. Without a sink the use is only logged.
+    readonly meter?: MspRebuildDeps["meter"];
+    readonly log?: MspRebuildDeps["log"];
+    readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
   },
 ): Promise<RebuildResult> {
   const { db, registry, signal, errorPolicy } = deps;
@@ -197,6 +217,7 @@ export async function rebuildProjectionOrMultiStream(
       registry,
       markDeadOnFailure: false,
       ...(signal && { signal }),
+      ...crossTenantReportingOf(deps),
     });
   }
   return rebuildProjection(name, {
@@ -297,7 +318,11 @@ export async function runPendingRebuilds(
   const failed: { projection: string; error: string }[] = [];
   for (const [projection, tables] of byProjection) {
     try {
-      const result = await rebuildProjectionOrMultiStream(projection, { db, registry });
+      const result = await rebuildProjectionOrMultiStream(projection, {
+        db,
+        registry,
+        ...crossTenantReportingOf(options),
+      });
       await clearPendingRebuilds(db, snapshotRows(tables));
       rebuilt.push({ projection, eventsProcessed: result.eventsProcessed });
     } catch (e) {
@@ -320,6 +345,10 @@ export type EnqueueProjectionRebuildDeps = {
   // Present + projection-rebuild job registered (jobs composed) → tracked,
   // retryable job (store_job_runs + store_job_run_logs). Absent → inline rebuild.
   readonly jobRunner?: JobRunner;
+  // Used by the inline rebuild only; the job reads them from its own context.
+  readonly meter?: MspRebuildDeps["meter"];
+  readonly log?: MspRebuildDeps["log"];
+  readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
 };
 
 // Capability detection via registry.getJob (NOT hasFeature) — deterministic, no toggle-runtime dependency.
@@ -332,6 +361,10 @@ export async function enqueueProjectionRebuild(
     const bullJobId = await jobRunner.dispatch(PROJECTION_REBUILD_JOB, { projection });
     return { mode: "dispatched", bullJobId };
   }
-  const result = await rebuildProjectionOrMultiStream(projection, { db, registry });
+  const result = await rebuildProjectionOrMultiStream(projection, {
+    db,
+    registry,
+    ...crossTenantReportingOf(deps),
+  });
   return { mode: "inline", result };
 }

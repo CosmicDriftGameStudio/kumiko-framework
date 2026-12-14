@@ -20,6 +20,7 @@ import {
   runAtomicEventWrite,
   type SubsequentEventInsertRow,
   selectAggregateMaxVersion,
+  selectCreatedAtOfLatestEventUpTo,
   selectEventRowsOfAggregatesByType,
   selectEventsHighWaterMark,
   selectStreamMaxVersion,
@@ -523,6 +524,18 @@ export async function getUnscopedStreamMaxVersionForSeed(
 // (boot, fresh tenant, post-archive).
 export async function getEventsHighWaterMark(db: DbRunner): Promise<bigint> {
   return selectEventsHighWaterMark(db);
+}
+
+// Timestamp of the newest event at or below an event id, null when there is none.
+export async function getCreatedAtOfLatestEventUpTo(
+  db: DbRunner,
+  eventId: bigint,
+): Promise<Temporal.Instant | null> {
+  const createdAt = await selectCreatedAtOfLatestEventUpTo(db, eventId);
+  if (createdAt === null) return null;
+  return createdAt instanceof Date
+    ? Temporal.Instant.fromEpochMilliseconds(createdAt.getTime())
+    : Temporal.Instant.from(createdAt);
 }
 
 // Load events strictly newer than a given version. Used by snapshot-aware

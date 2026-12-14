@@ -33,16 +33,19 @@ import {
 } from "@cosmicdrift/kumiko-types/websocket-route";
 import type { EntityTableMeta } from "../db/entity-table-meta.ts";
 import { markExecutorManagedTable } from "../db/executor-managed-tables.ts";
+import { TENANT_COLUMN } from "../db/render-rls-ddl.ts";
 import { bindHookEscapeHatchGrant } from "../pipeline/system-identity-switch.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
 import { DEFINITION_UI_EXTENSION_RULES } from "./boot-validator/definition-ui-extensions-rules.ts";
 import type { LifecycleHookType } from "./constants.ts";
 import { LifecycleHookTypes } from "./constants.ts";
+import { crossTenantTargetProblem } from "./cross-tenant-target.ts";
 import { reasonProblem } from "./escape-hatch-reason.ts";
 import type { FeatureBuilderState } from "./feature-builder-state.ts";
 import { resolveName } from "./handler-helpers.ts";
 import { HookPhases } from "./hook-helpers.ts";
 import { isObjectArgument, throwObjectArgumentRequired } from "./object-form.ts";
+import { columnSqlName } from "./ownership.ts";
 import { isKebabSegment, isValidQn, qualifyEntityName, toKebab } from "./qualified-name.ts";
 import type { HttpRouteDefinition } from "./types/http-route.ts";
 
@@ -460,6 +463,27 @@ export function buildUiExtensionsMethods<TName extends string>(
             `[Feature ${name}] MultiStreamProjection "${definition.name}" has no apply handlers. ` +
             `Declare at least one event type it reacts to, otherwise the dispatcher has nothing to route.`,
         });
+      }
+      if (definition.crossTenant !== undefined) {
+        const { targetTenant, reason } = definition.crossTenant;
+        const crossTenantProblem =
+          typeof targetTenant !== "function" && crossTenantTargetProblem(targetTenant) !== undefined
+            ? crossTenantTargetProblem(targetTenant)
+            : typeof reason !== "string"
+              ? "reason is required: state why this projection reads every tenant"
+              : (reasonProblem(reason) ??
+                (definition.table !== undefined &&
+                columnSqlName(definition.table, "tenantId") !== TENANT_COLUMN
+                  ? `its table needs a "${TENANT_COLUMN}" column, otherwise row-level security cannot keep the rows in the target tenant`
+                  : undefined));
+        if (crossTenantProblem !== undefined) {
+          throw bootRuleError(
+            DEFINITION_UI_EXTENSION_RULES.multiStreamProjectionCrossTenantInvalid,
+            {
+              message: `[Feature ${name}] MultiStreamProjection "${definition.name}" declares an invalid crossTenant — ${crossTenantProblem}`,
+            },
+          );
+        }
       }
       state.multiStreamProjections[definition.name] = definition;
     },
