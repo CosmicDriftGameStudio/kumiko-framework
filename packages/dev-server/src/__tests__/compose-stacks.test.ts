@@ -575,7 +575,7 @@ describe("auth, saas and security stacks", () => {
         ...composeSecurityStack(),
       ]),
     ).toThrow(
-      /Duplicate feature: "audit".*different options.*remove one copy, or filter it out of composeSecurityStack/,
+      /Duplicate feature: "audit".*different options.*remove one copy, or filter it out of the compose\*Stack that adds it \(for example composeOpsStack\(\{ audit: false \}\)\)/,
     );
   });
 

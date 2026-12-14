@@ -95,7 +95,8 @@ export type CreateTierEngineOptions<TCaps extends Readonly<Record<string, unknow
   /**
    * Binds a tier to tenants, e.g. `{ operator: [houseTenantId] }`: any other tenant
    * gets 422 `tier_not_allowed_for_tenant` from `set-tenant-tier` and tier-assignment
-   * create/update (billing sync). Keys must be in `tierMap` and not `defaultTier` (boot check).
+   * create/update; an assignment already stored resolves to the default tier's features and is
+   * logged. Keys must be in `tierMap`, not `defaultTier`, not `trial.tier` (boot check).
    */
   readonly tierTenantRestrictions?: TierTenantRestrictions;
 };
@@ -109,10 +110,7 @@ export function createTierEngineFeature<
   TCaps extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
 >(opts: CreateTierEngineOptions<TCaps> = {}): FeatureDefinition {
   const restrictions = opts.tierTenantRestrictions;
-  if (restrictions !== undefined) {
-    const tierNames = opts.tierMap ? new Set(Object.keys(opts.tierMap)) : undefined;
-    validateTierTenantRestrictions(restrictions, tierNames, opts.defaultTier);
-  }
+  if (restrictions !== undefined) validateTierTenantRestrictions(restrictions, opts);
   return defineFeature(
     TIER_ENGINE_FEATURE,
     (r) => {
@@ -252,6 +250,7 @@ export function createTierEngineFeature<
         tierMap: opts.tierMap,
         defaultTier: opts.defaultTier,
         trial: opts.trial,
+        restrictions,
       });
       onTierAssigned.fn = tierCache.applyAssignment;
 

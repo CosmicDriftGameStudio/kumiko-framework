@@ -155,7 +155,9 @@ export function createPatMintScreen(
         integer: true,
         min: 1,
         max: PAT_MAX_EXPIRES_IN_DAYS,
-        default: PAT_DEFAULT_EXPIRES_IN_DAYS,
+        // Without a default the form sends none and create applies the configured MCP maximum;
+        // a sent 90 would be refused where `mcpTokenMaxDays` is lower.
+        ...(kinds.includes("api") && { default: PAT_DEFAULT_EXPIRES_IN_DAYS }),
       },
       currentPassword: { type: "text", required: true, format: "password", sensitive: true },
       mfaCode: { type: "text" },

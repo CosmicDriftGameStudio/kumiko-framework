@@ -18,6 +18,9 @@ export const TIER_ENGINE_I18N: Readonly<Record<string, LocalizedString>> = {
   "tier-admin.error.noTiers": {
     en: "This app has no TierMap configured — there are no assignable tiers.",
   },
+  "tier-admin.error.tierNotAllowedForTenant": {
+    en: "This tier is reserved for specific tenants and cannot be assigned to this tenant.",
+  },
   "tier-engine:entity:__action-form__:field:tenantId": { en: "Tenant" },
   "tier-engine:entity:__action-form__:field:tier": { en: "New tier" },
   "tier-admin.submit": { en: "Assign tier" },

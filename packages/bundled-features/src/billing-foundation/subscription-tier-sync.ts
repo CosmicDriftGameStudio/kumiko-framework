@@ -6,6 +6,7 @@
 import {
   isTierAssignmentSource,
   TIER_ENGINE_FEATURE,
+  TIER_NOT_ALLOWED_FOR_TENANT,
   type TierAssignmentSource,
   TierAssignmentSources,
   TierEngineHandlers,
@@ -98,6 +99,15 @@ type SyncOutcome<TTier extends string> =
 // A manual grant that differs from what billing would assign is reported with this
 // code but never fails the webhook: a provider retry cannot resolve it.
 export const TIER_SYNC_MANUAL_GRANT_SKIPPED = "tier_sync_manual_grant_skipped";
+// Same for a tier the tier-engine binds to other tenants (`tierTenantRestrictions`): a retry
+// cannot lift the binding either.
+export const TIER_SYNC_TIER_RESTRICTED = "tier_sync_tier_restricted";
+
+const isSkippedSyncCode = (code: string): boolean =>
+  code === TIER_SYNC_MANUAL_GRANT_SKIPPED || code === TIER_SYNC_TIER_RESTRICTED;
+
+const hasRestrictionReason = (details: unknown): boolean =>
+  isPlainObject(details) && details["reason"] === TIER_NOT_ALLOWED_FOR_TENANT;
 
 export function effectiveTierFromSubscription<TTier extends string>(
   status: string | undefined,
@@ -159,12 +169,26 @@ export function createSubscriptionTierSync<TTier extends string>(
     const decidesAgain = (code: string | undefined): boolean =>
       code === VERSION_CONFLICT_CODE && !afterVersionConflict;
     const settleWrite = (
-      written: { readonly isSuccess: boolean; readonly error?: { readonly code?: string } },
+      written: {
+        readonly isSuccess: boolean;
+        readonly error?: {
+          readonly code?: string;
+          readonly details?: unknown;
+        };
+      },
       action: string,
       effective: TTier,
     ): Promise<SyncOutcome<TTier>> | SyncOutcome<TTier> => {
       if (written.isSuccess) return { error: null, applied: { tier: effective, changed: true } };
       if (decidesAgain(written.error?.code)) return runTierSync(tenantId, routeDeps, true);
+      if (hasRestrictionReason(written.error?.details)) {
+        return {
+          error: {
+            code: TIER_SYNC_TIER_RESTRICTED,
+            message: `tier "${effective}" is bound to other tenants and was not assigned to this tenant`,
+          },
+        };
+      }
       return {
         error: {
           code: "tier_sync_failed",
@@ -293,11 +317,11 @@ export function createSubscriptionTierSync<TTier extends string>(
             dispatchSystemWrite: ({ handlerQn, payload }) => ctx.dispatch.write(handlerQn, payload),
           });
           if (outcome.error !== null) {
-            if (outcome.error.code === TIER_SYNC_MANUAL_GRANT_SKIPPED) {
+            if (isSkippedSyncCode(outcome.error.code)) {
               ctx.obs.log.warn(`[subscription-tier-sync] ${outcome.error.message}`);
               return {
                 isSuccess: true as const,
-                data: { skipped: TIER_SYNC_MANUAL_GRANT_SKIPPED },
+                data: { skipped: outcome.error.code },
               };
             }
             throw new InternalError({
@@ -342,10 +366,7 @@ export function createSubscriptionTierSync<TTier extends string>(
           console.warn(
             `[subscription-tier-sync] tier sync for tenant ${tenantId} after successful webhook write: ${syncError.code} ${syncError.message}`,
           );
-          if (
-            deps.onSyncError === "fail-webhook" &&
-            syncError.code !== TIER_SYNC_MANUAL_GRANT_SKIPPED
-          ) {
+          if (deps.onSyncError === "fail-webhook" && !isSkippedSyncCode(syncError.code)) {
             return {
               isSuccess: false,
               error: {

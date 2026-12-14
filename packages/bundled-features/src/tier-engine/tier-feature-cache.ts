@@ -30,6 +30,7 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { tenantTable } from "../tenant/index.ts";
 import type { TierMap } from "./compose-app.ts";
 import { tierAssignmentTable } from "./table.ts";
+import type { TierTenantRestrictions } from "./tier-tenant-restrictions.ts";
 import { isTrialActive, type TrialPolicy } from "./trial.ts";
 
 const log = createFallbackLogger("tier-engine");
@@ -85,12 +86,14 @@ export function createTierFeatureCache<TCaps extends Readonly<Record<string, unk
   readonly tierMap: TierMap<TCaps>;
   readonly defaultTier: string | undefined;
   readonly trial: TrialPolicy | undefined;
+  readonly restrictions?: TierTenantRestrictions | undefined;
 }): {
   readonly applyAssignment: (tenantId: TenantId, tier: string) => void;
   readonly removeAssignment: (tenantId: TenantId) => void;
   readonly plugin: TierResolverPlugin;
 } {
-  const { tierMap, defaultTier, trial } = opts;
+  const { tierMap, defaultTier, trial, restrictions } = opts;
+  const warnedDisallowed = new Set<string>();
 
   // Per-tenant tier name. Hooks keep it current during the process lifetime;
   // build() pre-loads existing assignments at boot.
@@ -263,6 +266,18 @@ export function createTierFeatureCache<TCaps extends Readonly<Record<string, unk
         if (tenantId === SYSTEM_TENANT_ID) return systemTenantFeatures;
         const tier = cache.get(tenantId);
         if (tier === undefined) return fallbackFeatures;
+        // A row stored before the binding existed must not keep a reserved tier.
+        const allowedTenants = restrictions?.[tier];
+        if (allowedTenants !== undefined && !allowedTenants.includes(tenantId)) {
+          if (!warnedDisallowed.has(`${tenantId}:${tier}`)) {
+            warnedDisallowed.add(`${tenantId}:${tier}`);
+            log.error("tier is reserved for other tenants, using the default tier's features", {
+              tenantId,
+              tier,
+            });
+          }
+          return fallbackFeatures;
+        }
         // Unknown tier name: only the always-on features.
         return effectiveByTier.get(tier) ?? alwaysOn;
       };

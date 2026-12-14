@@ -85,11 +85,11 @@ export function dedupeFeatures(features: readonly FeatureDefinition[]): FeatureD
     if (isInterchangeable(existing, feature)) continue;
     if (existing.dedupeOptions !== undefined && feature.dedupeOptions !== undefined) {
       throw new Error(
-        `Duplicate feature: "${feature.name}" mounted twice with different options — mount it once or pass identical options (remove one copy, or filter it out of composeSecurityStack)`,
+        `Duplicate feature: "${feature.name}" mounted twice with different options — mount it once or pass identical options (remove one copy, or filter it out of the compose*Stack that adds it (for example composeOpsStack({ audit: false })))`,
       );
     }
     throw new Error(
-      `Duplicate feature: "${feature.name}" mounted twice as distinct instances — mount it once (remove one copy, or filter it out of composeSecurityStack)`,
+      `Duplicate feature: "${feature.name}" mounted twice as distinct instances — mount it once (remove one copy, or filter it out of the compose*Stack that adds it (for example composeOpsStack({ audit: false })))`,
     );
   }
 

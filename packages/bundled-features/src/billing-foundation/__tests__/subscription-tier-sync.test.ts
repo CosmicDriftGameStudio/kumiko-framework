@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  TIER_NOT_ALLOWED_FOR_TENANT,
   TierAssignmentSources,
   TierEngineQueries,
   tierAssignmentAggregateId,
@@ -16,6 +17,7 @@ import {
   createSubscriptionTierSync,
   effectiveTierFromSubscription,
   TIER_SYNC_MANUAL_GRANT_SKIPPED,
+  TIER_SYNC_TIER_RESTRICTED,
 } from "../subscription-tier-sync.ts";
 import type { SubscriptionEvent } from "../types.ts";
 import {
@@ -109,6 +111,47 @@ describe("syncTierFromSubscription with a manual grant", () => {
     const { deps, writes } = fakeRouteDeps("pro", "pro");
     expect(await syncTierFromSubscription(tenantId, deps)).toBeNull();
     expect(writes).toEqual([]);
+  });
+});
+
+describe("syncTierFromSubscription with a tier bound to other tenants", () => {
+  const tenantId = "00000000-0000-4000-8000-000000000044" as TenantId;
+  const { syncTierFromSubscription } = createSubscriptionTierSync({
+    isTierName,
+    defaultTier: "free",
+  });
+
+  test("a refused write because of the binding is skipped, not a failed sync", async () => {
+    let writes = 0;
+    const outcome = await syncTierFromSubscription(tenantId, {
+      dispatchSystemQuery: async ({ handlerQn }: { handlerQn: string }) =>
+        handlerQn === SubscriptionFoundationQueries.listSubscriptions
+          ? {
+              rows: [
+                {
+                  id: subscriptionAggregateId(tenantId),
+                  status: SubscriptionStatuses.active,
+                  tier: "pro",
+                },
+              ],
+            }
+          : { rows: [] },
+      dispatchSystemWrite: async (): Promise<WriteResult> => {
+        writes += 1;
+        return {
+          isSuccess: false,
+          error: {
+            code: "unprocessable",
+            httpStatus: 422,
+            i18nKey: "tier-admin.error.tierNotAllowedForTenant",
+            message: "reserved",
+            details: { reason: TIER_NOT_ALLOWED_FOR_TENANT },
+          },
+        };
+      },
+    });
+    expect(outcome?.code).toBe(TIER_SYNC_TIER_RESTRICTED);
+    expect(writes).toBe(1);
   });
 });
 

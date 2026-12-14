@@ -1087,6 +1087,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "tenant.members.roles.edit.submit": "Save roles",
   "tenant.nav.members": "Team",
   "tier-admin.error.noTiers": "This app has no TierMap configured — there are no assignable tiers.",
+  "tier-admin.error.tierNotAllowedForTenant":
+    "This tier is reserved for specific tenants and cannot be assigned to this tenant.",
   "tier-admin.explainer":
     "Grant a tenant a tier without a purchase. The grant is marked as “manual” and a later billing sync won't overwrite it.",
   "tier-admin.submit": "Assign tier",

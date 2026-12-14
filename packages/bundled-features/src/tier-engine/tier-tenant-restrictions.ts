@@ -24,6 +24,7 @@ export function tierRestrictionFailure(
   return writeFailure(
     new UnprocessableError(TIER_NOT_ALLOWED_FOR_TENANT, {
       message: `Tier "${tier}" is reserved for specific tenants and cannot be assigned to tenant ${tenantId}.`,
+      i18nKey: "tier-admin.error.tierNotAllowedForTenant",
       details: { tier, tenantId },
     }),
   );
@@ -52,18 +53,26 @@ export function withTierTenantRestriction<THandler extends WriteHandlerDef>(
 
 export function validateTierTenantRestrictions(
   restrictions: TierTenantRestrictions,
-  tierNames: ReadonlySet<string> | undefined,
-  defaultTier: string | undefined,
+  opts: {
+    readonly tierMap?: Readonly<Record<string, unknown>> | undefined;
+    readonly defaultTier?: string | undefined;
+    readonly trial?: { readonly tier: string } | undefined;
+  },
 ): void {
   for (const tier of Object.keys(restrictions)) {
-    if (tierNames !== undefined && !tierNames.has(tier)) {
+    if (opts.tierMap !== undefined && !(tier in opts.tierMap)) {
       throw new Error(
         `tier-engine: tierTenantRestrictions names "${tier}", which is not in tierMap`,
       );
     }
-    if (tier === defaultTier) {
+    if (tier === opts.defaultTier) {
       throw new Error(
         `tier-engine: defaultTier "${tier}" cannot be restricted, every new tenant is assigned it`,
+      );
+    }
+    if (tier === opts.trial?.tier) {
+      throw new Error(
+        `tier-engine: trial.tier "${tier}" cannot be restricted, every new tenant gets its features during the trial`,
       );
     }
   }

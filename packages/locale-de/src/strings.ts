@@ -2078,6 +2078,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "tenant:entity:tenant:field:status:option:destroying": "Wird gelöscht",
   "tier-admin.error.noTiers":
     "Für diese App sind keine Tiers konfiguriert. Es gibt nichts, das sich zuweisen lässt.",
+  "tier-admin.error.tierNotAllowedForTenant":
+    "Dieses Tier ist für bestimmte Mandanten reserviert und lässt sich diesem Mandanten nicht zuweisen.",
   "tier-admin.explainer":
     "Weise einem Mandanten ein Tier ohne Kauf zu. Die manuelle Zuweisung bleibt bestehen, auch wenn sich die Abrechnung später automatisch aktualisiert.",
   "tier-admin.submit": "Tier zuweisen",
@@ -4175,6 +4177,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.admin.search": "Tokenname oder Präfix suchen",
   "pat.errors.mcpTokenLimitReached":
     "Du hast bereits {maxTokens} aktive MCP-Tokens. Widerrufe eines, bevor du ein neues anlegst.",
+  "pat.errors.kindNotAllowed": "Dieser Token-Typ wird in dieser App nicht angeboten.",
   "pat.errors.mcpLifetimeTooLong":
     "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wähle eine kürzere Laufzeit.",
   "personal-access-tokens:entity:__action-form__:field:kind": "Verwendung",

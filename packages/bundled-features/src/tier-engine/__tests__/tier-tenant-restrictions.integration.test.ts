@@ -119,4 +119,15 @@ describe("tierTenantRestrictions config checks", () => {
       }),
     ).toThrow(/defaultTier "free" cannot be restricted/);
   });
+
+  test("a trial on a restricted tier fails at boot", () => {
+    expect(() =>
+      createTierEngineFeature({
+        tierMap,
+        defaultTier: "free",
+        trial: { tier: "operator", durationHours: 24 },
+        tierTenantRestrictions: { operator: [HOUSE_TENANT] },
+      }),
+    ).toThrow(/trial.tier "operator" cannot be restricted/);
+  });
 });

@@ -39,6 +39,10 @@ export {
   type TierResolverTrial,
   type TierState,
 } from "./tier-resolver.ts";
+export {
+  TIER_NOT_ALLOWED_FOR_TENANT,
+  type TierTenantRestrictions,
+} from "./tier-tenant-restrictions.ts";
 export { isTrialActive, type TrialPolicy } from "./trial.ts";
 export {
   isTierAssignmentSource,
