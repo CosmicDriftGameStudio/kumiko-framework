@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-bundled-features": minor
 ---
 
 The 0.429 upgrade notes now name the three changes that broke apps on upgrade: the new token admin navs, the split of the auth provider deps type and the new `resolveTokenVerifier` deps.
@@ -8,8 +8,8 @@ The 0.429 upgrade notes now name the three changes that broke apps on upgrade: t
 feature: audit
 type: breaking
 title: Two new admin navs need a place in apps with their own workspaces
-detail: `audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: "tenant"`. An app on the default admin-shell workspaces sees them without doing anything. An app with its own workspaces (`registerWorkspaces: false`) gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.
-migration: Give the nav a place in your tenant admin workspace. Either set `collectAdminArea: "tenant"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., "audit:nav:token-access", "personal-access-tokens:nav:pat-admin"]`. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.
+detail: `audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: "tenant"`. An app on the default admin-shell workspaces sees them without doing anything. An app with its own workspaces (`registerWorkspaces: false`) or an explicit `navAllowlist` gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.
+migration: Give the nav a place in your tenant admin workspace. Either set `collectAdminArea: "tenant"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., "audit:nav:token-access", "personal-access-tokens:nav:pat-admin"]`. An app with an explicit `navAllowlist` adds the two QNs to that list. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.
 affects: audit, personal-access-tokens, navAllowlistExempt
 -->
 
@@ -17,8 +17,8 @@ affects: audit, personal-access-tokens, navAllowlistExempt
 feature: auth-foundation
 type: breaking
 title: AuthProviderBuildDeps is split, session store and tenant providers take AuthProviderBaseDeps
-detail: `AuthProviderBaseDeps` (`{ db }`) is the deps type of the `build` function of `sessionStore`, `tenantResolver` and `tenantExists` providers. `AuthProviderBuildDeps` keeps its name but now adds `redis`, `effectiveFeatures` and `onTokenRefused`, and is only the deps type of `tokenVerifier` providers. A `build` function of a session store or tenant provider that still declares its parameter as `AuthProviderBuildDeps` fails with TS2345, because it asks for more than the framework passes. An alias is not possible, the old name has a new meaning.
-migration: Declare the parameter of your session store, tenant resolver and tenant exists `build` function as `AuthProviderBaseDeps` (exported from `@cosmicdrift/kumiko-bundled-features/auth-foundation`): `build: (deps: AuthProviderBaseDeps) => ...`. Token verifier providers keep `AuthProviderBuildDeps`.
+detail: `AuthProviderBaseDeps` (`{ db }`) is the deps type of the `build` function of `sessionStore`, `tenantResolver` and `tenantExistence` providers. `AuthProviderBuildDeps` keeps its name but now adds `redis`, `effectiveFeatures` and `onTokenRefused`, and is only the deps type of `tokenVerifier` providers. A `build` function of a session store or tenant provider that still declares its parameter as `AuthProviderBuildDeps` fails with TS2345, because it asks for more than the framework passes. An alias is not possible, the old name has a new meaning.
+migration: Declare the parameter of your session store, tenant resolver and tenant existence `build` function as `AuthProviderBaseDeps` (exported from `@cosmicdrift/kumiko-bundled-features/auth-foundation`): `build: (deps: AuthProviderBaseDeps) => ...`. Token verifier providers keep `AuthProviderBuildDeps`.
 affects: AuthProviderBuildDeps, AuthProviderBaseDeps
 -->
 
