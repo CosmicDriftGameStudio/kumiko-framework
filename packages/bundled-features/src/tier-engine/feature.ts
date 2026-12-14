@@ -40,6 +40,11 @@ import { getActiveTierQuery } from "./handlers/active-tier.query.ts";
 import { getTenantTierQuery } from "./handlers/get-tenant-tier.query.ts";
 import { createSetTenantTierWrite } from "./handlers/set-tenant-tier.write.ts";
 import { createTierFeatureCache } from "./tier-feature-cache.ts";
+import {
+  type TierTenantRestrictions,
+  validateTierTenantRestrictions,
+  withTierTenantRestriction,
+} from "./tier-tenant-restrictions.ts";
 import type { TrialPolicy } from "./trial.ts";
 import { TIER_ADMIN_SCREEN_ID, TIER_ENGINE_FEATURE, TierEngineHandlers } from "./web/constants.ts";
 import { TIER_ENGINE_I18N } from "./web/i18n.ts";
@@ -86,6 +91,13 @@ export type CreateTierEngineOptions<TCaps extends Readonly<Record<string, unknow
    * scheduler is used.
    */
   readonly trial?: TrialPolicy;
+
+  /**
+   * Binds a tier to tenants, e.g. `{ operator: [houseTenantId] }`: any other tenant
+   * gets 422 `tier_not_allowed_for_tenant` from `set-tenant-tier` and tier-assignment
+   * create/update (billing sync). Keys must be in `tierMap` and not `defaultTier` (boot check).
+   */
+  readonly tierTenantRestrictions?: TierTenantRestrictions;
 };
 
 /**
@@ -96,6 +108,11 @@ export type CreateTierEngineOptions<TCaps extends Readonly<Record<string, unknow
 export function createTierEngineFeature<
   TCaps extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
 >(opts: CreateTierEngineOptions<TCaps> = {}): FeatureDefinition {
+  const restrictions = opts.tierTenantRestrictions;
+  if (restrictions !== undefined) {
+    const tierNames = opts.tierMap ? new Set(Object.keys(opts.tierMap)) : undefined;
+    validateTierTenantRestrictions(restrictions, tierNames, opts.defaultTier);
+  }
   return defineFeature(
     TIER_ENGINE_FEATURE,
     (r) => {
@@ -114,18 +131,25 @@ export function createTierEngineFeature<
 
       const validTierNames = opts.tierMap ? new Set(Object.keys(opts.tierMap)) : undefined;
 
-      // Standard-CRUD via Helper.
       const createTierAssignmentRef = r.writeHandler(
-        defineEntityCreateHandler("tier-assignment", tierAssignmentEntity, {
-          ...writeAccess,
-          agent: { expose: false },
-        }),
+        withTierTenantRestriction(
+          defineEntityCreateHandler("tier-assignment", tierAssignmentEntity, {
+            ...writeAccess,
+            agent: { expose: false },
+          }),
+          restrictions,
+          (payload) => payload["tier"],
+        ),
       );
       const updateTierAssignmentRef = r.writeHandler(
-        defineEntityUpdateHandler("tier-assignment", tierAssignmentEntity, {
-          ...writeAccess,
-          agent: { expose: false },
-        }),
+        withTierTenantRestriction(
+          defineEntityUpdateHandler("tier-assignment", tierAssignmentEntity, {
+            ...writeAccess,
+            agent: { expose: false },
+          }),
+          restrictions,
+          (payload) => (isPlainObject(payload["changes"]) ? payload["changes"]["tier"] : undefined),
+        ),
       );
       if (validTierNames) {
         r.hook({
@@ -141,7 +165,6 @@ export function createTierEngineFeature<
         });
       }
 
-      // Reads.
       r.queryHandler(
         defineEntityListHandler("tier-assignment", tierAssignmentEntity, {
           ...adminAccess,
@@ -164,6 +187,7 @@ export function createTierEngineFeature<
         createSetTenantTierWrite({
           onAssigned: (tenantId, tier) => onTierAssigned.fn(tenantId, tier),
           validTiers: validTierNames,
+          tierTenantRestrictions: restrictions,
         }),
       );
       r.queryHandler(getTenantTierQuery);
@@ -178,14 +202,9 @@ export function createTierEngineFeature<
         }),
       );
 
-      // Declarative form for the manual grant. SystemAdmin-only, hard-wired
-      // (platform-admin authority, not app-configurable). Apps place it only
-      // via r.nav("tier-engine:screen:tier-admin"); tier options are built
-      // statically from the tierMap closure. Always registered — even in
-      // storage-only mode (no tierMap) — so the screen shows an honest
-      // "no tiers configured" message instead of vanishing (samples like
-      // use-all-bundled deliberately mount storage-only to screenshot that
-      // empty state).
+      // Declarative form for the manual grant: SystemAdmin-only, placed by apps via
+      // r.nav("tier-engine:screen:tier-admin"). Always registered, even without tierMap, so the
+      // screen shows an honest "no tiers configured" message instead of vanishing.
       r.translations({ keys: TIER_ENGINE_I18N });
       r.screen({
         id: TIER_ADMIN_SCREEN_ID,
@@ -223,7 +242,7 @@ export function createTierEngineFeature<
       });
 
       // ───────────────────────────────────────────────────────────────────
-      // Resolver extension (only when tierMap is configured)
+      // Resolver extension (only with tierMap)
       // ───────────────────────────────────────────────────────────────────
       // skip: without tierMap the feature provides storage only; resolver and
       // invalidation hooks need tierMap.

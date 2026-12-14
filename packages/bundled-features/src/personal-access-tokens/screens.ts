@@ -16,6 +16,7 @@ import {
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
   PatHandlers,
+  type PatKind,
   PatQueries,
 } from "./web/constants.ts";
 import type { PatScopeConfig } from "./web/scopes.ts";
@@ -126,7 +127,12 @@ export function patGrantOptions(scopes: PatScopeConfig): string[] {
   return out;
 }
 
-export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDefinition {
+export function createPatMintScreen(
+  scopes: PatScopeConfig,
+  kinds: readonly PatKind[] = PAT_KINDS,
+): SecretMintScreenDefinition {
+  // One allowed kind needs no choice: the handler fills it in.
+  const offersKindChoice = kinds.length > 1;
   return {
     id: PAT_MINT_SCREEN_ID,
     type: "secretMint",
@@ -135,7 +141,9 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     handler: PatHandlers.create,
     fields: {
       name: { type: "text", required: true, maxLength: 120 },
-      kind: { type: "select", options: [...PAT_KINDS], default: "api", required: true },
+      ...(offersKindChoice && {
+        kind: { type: "select", options: [...kinds], default: kinds[0], required: true },
+      }),
       scopes: {
         type: "multiSelect",
         required: true,
@@ -154,7 +162,11 @@ export function createPatMintScreen(scopes: PatScopeConfig): SecretMintScreenDef
     },
     layout: {
       sections: [
-        { fields: ["name", "kind", "scopes", "expiresInDays"] },
+        {
+          fields: offersKindChoice
+            ? ["name", "kind", "scopes", "expiresInDays"]
+            : ["name", "scopes", "expiresInDays"],
+        },
         // Separate section: create.write requires password (+ MFA code, if
         // enrolled) even though the request is already session-authed.
         {

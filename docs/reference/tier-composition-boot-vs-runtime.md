@@ -23,3 +23,7 @@ Whether the boot-time half ever gets a caller is a product question:
 kumiko-studio's BYO pivot differentiates tiers by caps, not by feature set.
 Delete `composeApp` only once no app plans to differentiate by feature set —
 the engine itself is app-agnostic.
+
+## Binding a tier to tenants
+
+`createTierEngineFeature({ tierTenantRestrictions: { operator: [houseTenantId] } })` lets only the listed tenants hold that tier. `set-tenant-tier` and the tier-assignment create/update handlers (the billing sync path) refuse any other tenant with 422 `tier_not_allowed_for_tenant`. Keys must be in `tierMap` and must not be the `defaultTier`.

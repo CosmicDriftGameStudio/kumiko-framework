@@ -16,7 +16,13 @@ import { hashPatToken } from "./hash.ts";
 import { parseScopeNames } from "./parse-scope-names.ts";
 import { apiTokenTable } from "./schema/api-token.ts";
 import { touchTokenLastUsed } from "./touch-last-used.ts";
-import { MCP_TOKEN_PREFIX, PAT_FEATURE, PAT_LAST_USED_RESOLUTION_MS } from "./web/constants.ts";
+import {
+  MCP_TOKEN_PREFIX,
+  PAT_FEATURE,
+  PAT_KINDS,
+  PAT_LAST_USED_RESOLUTION_MS,
+  type PatKind,
+} from "./web/constants.ts";
 import { expandScopes, type PatScopeConfig } from "./web/scopes.ts";
 
 const log = createFallbackLogger("pat-resolver");
@@ -32,8 +38,10 @@ export function createPatResolver(opts: {
   // Per-tenant feature state (tier engine, feature toggles). Without it every tenant counts as enabled.
   readonly effectiveFeatures: EffectiveFeaturesResolver;
   readonly onTokenRefused?: AuthProviderBuildDeps["onTokenRefused"];
+  /** Kinds the app allows; a stored token of another kind is no token. Default all. */
+  readonly kinds?: readonly PatKind[];
 }): TokenVerifier {
-  const { db, scopes, effectiveFeatures, onTokenRefused } = opts;
+  const { db, scopes, effectiveFeatures, onTokenRefused, kinds = PAT_KINDS } = opts;
   // A failing report must not change the answer: the caller still gets the uniform 401.
   const reportRefused = async (
     row: { id: string; userId: string; tenantId: string },
@@ -74,6 +82,8 @@ export function createPatResolver(opts: {
     if (!row) return null;
     // The prefix and the stored kind must agree; a mismatch is no token.
     if ((row.kind === "mcp") !== rawToken.startsWith(MCP_TOKEN_PREFIX)) return null;
+    // Tokens minted before the app narrowed `kinds` stop working at once, like a revoked token.
+    if (!kinds.includes(row.kind === "mcp" ? "mcp" : "api")) return null;
     if (row.revokedAt !== null) {
       await reportRefused(row, "revoked");
       return null;

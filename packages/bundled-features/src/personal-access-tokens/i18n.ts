@@ -66,6 +66,9 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.errors.mcpTokenLimitReached": {
     en: "You already have {maxTokens} active MCP tokens. Revoke one before creating another.",
   },
+  "pat.errors.kindNotAllowed": {
+    en: "This app does not offer tokens of this kind.",
+  },
   "pat.errors.mcpLifetimeTooLong": {
     en: "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",
   },

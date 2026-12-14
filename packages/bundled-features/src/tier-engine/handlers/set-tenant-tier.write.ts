@@ -5,6 +5,10 @@ import { requireForTenant } from "../../shared/index.ts";
 import { tierAssignmentAggregateId } from "../aggregate-id.ts";
 import { type TierAssignmentRow, tierAssignmentEntity } from "../entity.ts";
 import { tierAssignmentTable } from "../table.ts";
+import {
+  type TierTenantRestrictions,
+  tierRestrictionFailure,
+} from "../tier-tenant-restrictions.ts";
 import { type TierAssignmentSource, TierAssignmentSources } from "../web/constants.ts";
 
 // A SystemAdmin can set the tier of ANY tenant as a manual grant without
@@ -41,6 +45,7 @@ export type SetTenantTierOptions = {
    *  returns an empty set for unknown names; otherwise the tenant would silently
    *  lose all tier gates.) */
   readonly validTiers?: ReadonlySet<string>;
+  readonly tierTenantRestrictions?: TierTenantRestrictions;
 };
 
 export function createSetTenantTierWrite(opts: SetTenantTierOptions = {}) {
@@ -72,6 +77,8 @@ export function createSetTenantTierWrite(opts: SetTenantTierOptions = {}) {
       const tenantId = event.payload.tenantId as TenantId; // @cast-boundary engine-bridge
       const { db: tdb, streamTenantId } = requireForTenant(ctx, tenantId);
       const tier = event.payload.tier;
+      const restricted = tierRestrictionFailure(opts.tierTenantRestrictions, tenantId, tier);
+      if (restricted) return restricted;
       const source: TierAssignmentSource = event.payload.source;
 
       const existing = await fetchOne<TierAssignmentRow>(tdb, tierAssignmentTable, { tenantId });

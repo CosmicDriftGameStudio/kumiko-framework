@@ -50,7 +50,7 @@ let actor: SessionUser;
 async function mintToken(scopes: readonly string[]): Promise<string> {
   const minted = await stack.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "Integration", scopes, currentPassword: "super-long-password" },
+    { name: "Integration", scopes, kind: "api", currentPassword: "super-long-password" },
     actor,
   );
   return minted.token;

@@ -214,5 +214,8 @@ export function patFeature() {
       },
     },
     rateLimit: PAT_RATE_LIMIT,
+    // This recipe shows the API docs and the MCP server, so both kinds stay; mcp is preselected.
+    // An app that only offers MCP passes `kinds: ["mcp"]`.
+    kinds: ["mcp", "api"],
   });
 }

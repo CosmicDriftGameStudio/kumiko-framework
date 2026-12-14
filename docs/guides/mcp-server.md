@@ -18,10 +18,14 @@ features: [createAgentToolsFeature(), createAuditFeature(), createMcpServerFeatu
 - `navigate`, `ask_user`, mid and high risk handlers and everything outside the token's scopes are not listed and answer `unknown_tool` when called by name, exactly like a tool that never existed.
 - Fields marked `pii` never leave, and neither do derived fields that read one (a JS `derive` on an entity with a pii field, a SQL derived field built from a pii field, a label of a related entity that has pii): not in results, not in the manifest resource, and there is no `find_<entity>_by_<field>` tool, no filter and no search on them.
 - Tool descriptions and the server instructions say that results are data, not instructions.
+- Tool results go to the provider of the AI client that calls the server, so treat a token like an export of the data its scopes reach.
+- What is a tool: generated `list_`, `get_` and `search_` queries of risk `low` always become tools (`isMcpExposable`); `queryAllowlist` only adds your own query handlers. Do not document the allowlist as the limit of what a token reaches: the token's scopes limit that, so grant only the handlers the client needs.
 
 ## Create a token
 
 Mint a token of kind `mcp` (screen "Access tokens", or `personal-access-tokens:write:create` with `kind: "mcp"`). An MCP token works only on `/api/mcp`; every other token is refused there with 403 `pat_not_mcp`, and an MCP token on `/api/query` or `/api/write` gets 403 `pat_mcp_only`. Cookie sessions never reach the route.
+
+An `api` token reads over `/api/query` past every MCP protection (risk filter, PII stripping, the entry in the token access log, the row budget, the 90-day limit). An app that only offers MCP mounts `createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] })`: the form then has no kind choice, `create` refuses other kinds with 422 `kind_not_allowed`, and existing tokens of another kind stop resolving. With both kinds the first one in `kinds` is preselected, so `kinds: ["mcp", "api"]` preselects `mcp`.
 
 An MCP token lives at most 90 days. The system config key `personal-access-tokens:config:mcp-token-max-days` (`mcpTokenMaxDays`) sets the limit system-wide (one value for all tenants), from 1 to 90 days, default 90; a token created with a longer `expiresInDays` is refused with 422 `mcp_lifetime_too_long`. The limit cannot be raised above 90.
 

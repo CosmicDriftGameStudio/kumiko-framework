@@ -25,6 +25,7 @@ import {
   PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PatErrors,
+  type PatKind,
 } from "../web/constants.ts";
 
 export type PatMfaVerifyResult = Awaited<ReturnType<ReauthMfaVerifier>>;
@@ -35,10 +36,21 @@ export type CreatePatOptions = {
   // here, same decoupling as login.write.ts's mfaStatusChecker: this
   // feature must not import auth-mfa's types, only this shape.
   readonly mfaVerifier?: ReauthMfaVerifier;
+  /** Kinds the app allows; the first is the default. Default all, `api` first. */
+  readonly kinds?: readonly PatKind[];
 };
 
 function reauthFailed() {
   return unprocessable(PatErrors.reauthRequired, "errors.reauthRequired");
+}
+
+function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
+  return writeFailure(
+    new UnprocessableError(PatErrors.kindNotAllowed, {
+      i18nKey: "pat.errors.kindNotAllowed",
+      details: { kind, allowedKinds },
+    }),
+  );
 }
 
 function reauthCodeUnsupported() {
@@ -58,7 +70,8 @@ const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
 // session-authed — a stolen/leaked session cookie must not be enough to
 // stand up a durable API credential.
 export function createPatCreateHandler(opts: CreatePatOptions = {}) {
-  return defineWriteHandler({
+  const kinds = opts.kinds ?? PAT_KINDS;
+  const create = defineWriteHandler({
     name: "create",
     schema: z.object({
       name: z.string().min(1).max(120),
@@ -174,4 +187,14 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       return { isSuccess: true, data: { id, token: raw, prefix } };
     },
   });
+  // Fills in the default kind and refuses one the app does not offer, before any password check.
+  const guarded: typeof create = {
+    ...create,
+    handler: async (event, ctx) => {
+      const kind = event.payload.kind ?? kinds[0] ?? "api";
+      if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
+      return create.handler({ ...event, payload: { ...event.payload, kind } }, ctx);
+    },
+  };
+  return guarded;
 }

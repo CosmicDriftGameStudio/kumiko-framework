@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createAuthEmailPasswordFeature } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
@@ -564,6 +565,27 @@ describe("auth, saas and security stacks", () => {
         ...composeSecurityStack(),
       ]),
     ).toThrow(/Duplicate feature: "sessions".*different options/);
+  });
+
+  test("audit mounted with a toggleable gate next to the stack's audit throws and names the way out", () => {
+    expect(() =>
+      createRegistry([
+        ...securityHostFeatures(),
+        createAuditFeature({ toggleable: { default: false } }),
+        ...composeSecurityStack(),
+      ]),
+    ).toThrow(
+      /Duplicate feature: "audit".*different options.*remove one copy, or filter it out of composeSecurityStack/,
+    );
+  });
+
+  test("audit with a toggleable gate boots once the stack's own copy is filtered out", () => {
+    const registry = createRegistry([
+      ...securityHostFeatures(),
+      createAuditFeature({ toggleable: { default: false } }),
+      ...composeSecurityStack().filter((feature) => feature.name !== "audit"),
+    ]);
+    expect(registry.getFeature("audit")?.name).toBe("audit");
   });
 
   test("auth + security + gdpr + ops + saas boot together without duplicates", () => {
