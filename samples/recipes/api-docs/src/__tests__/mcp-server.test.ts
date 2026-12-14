@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   buildMcpToolSnapshot,
+  compareMcpToolSnapshot,
   createMcpServerFeature,
+  MCP_SERVER_FEATURE_NAME,
+  MCP_TOOLS_SNAPSHOT_PATH,
+  type McpToolSnapshot,
+  mcpServerOptionsOf,
 } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
 import { allAppFeatures } from "@cosmicdrift/kumiko-framework/config";
 import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
@@ -24,5 +31,20 @@ describe("MCP server in the api-docs app", () => {
     );
     expect(names.some((name) => name.includes("ticket"))).toBe(true);
     expect(names.some((name) => name.includes("purge"))).toBe(false);
+  });
+
+  test("the checked-in tool list kumiko/mcp-tools.json matches the app, so `kumiko agent lint` stays green", () => {
+    const features = allAppFeatures(config);
+    const registry = createRegistry(composeFeatures(features, { includeBundled: true }));
+    const feature = features.find((candidate) => candidate.name === MCP_SERVER_FEATURE_NAME);
+    const options = feature === undefined ? undefined : mcpServerOptionsOf(feature);
+    const current = buildMcpToolSnapshot(registry, {
+      writeAllowlist: new Set(options?.writeAllowlist ?? []),
+      queryAllowlist: new Set(options?.queryAllowlist ?? []),
+    });
+    const committed = JSON.parse(
+      readFileSync(join(import.meta.dir, "../..", MCP_TOOLS_SNAPSHOT_PATH), "utf8"),
+    ) as McpToolSnapshot;
+    expect(compareMcpToolSnapshot(committed, current)).toEqual([]);
   });
 });

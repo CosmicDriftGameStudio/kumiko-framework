@@ -1,4 +1,4 @@
-import { access, defineQueryHandler, MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { refuseTokenSession } from "../../shared/index.ts";
 import { type AccessLogDetails, accessLogTable } from "../access-log.ts";
@@ -10,6 +10,8 @@ import {
 
 const DEFAULT_LIMIT = 50;
 const MAX_SCAN_BATCHES = 20;
+// Same cap as the `ids` parameter of the token list; a page holds at most `limit` (100) rows.
+const MAX_LABEL_IDS = 100;
 const OUTCOMES = ["ok", "error", "rejected"] as const;
 type TokenOutcome = (typeof OUTCOMES)[number];
 
@@ -40,7 +42,40 @@ type LogRow = {
 
 const patListSchema = z.object({
   rows: z.array(z.object({ id: z.string(), name: z.string(), prefix: z.string() })),
+  nextCursor: z.string().nullable(),
 });
+
+type TokenReader = (payload: Record<string, unknown>) => Promise<z.infer<typeof patListSchema>>;
+
+// The name is stored encrypted, so the token list does the name search; only a search walks it.
+async function findSearchHits(readTokens: TokenReader, needle: string): Promise<Set<string>> {
+  const hits = new Set<string>();
+  let tokenCursor: string | null = null;
+  do {
+    const page: z.infer<typeof patListSchema> = await readTokens({
+      search: needle,
+      ...(tokenCursor !== null && { cursor: tokenCursor }),
+    });
+    for (const t of page.rows) hits.add(t.id);
+    tokenCursor = page.nextCursor;
+  } while (tokenCursor !== null);
+  return hits;
+}
+
+// Labels only for the tokens on this page: one lookup by id instead of the whole token list.
+async function labelsOf(
+  readTokens: TokenReader,
+  rows: readonly LogRow[],
+): Promise<Map<string, string>> {
+  const labels = new Map<string, string>();
+  const shown = [...new Set(rows.map((r) => r.subjectId))].filter(
+    (id) => z.uuid().safeParse(id).success,
+  );
+  if (shown.length === 0) return labels;
+  const page = await readTokens({ ids: shown.slice(0, MAX_LABEL_IDS) });
+  for (const t of page.rows) labels.set(t.id, `${t.name} (${t.prefix})`);
+  return labels;
+}
 
 function outcomeOf(row: LogRow): TokenOutcome {
   if (row.action === TOKEN_REJECTED_ACTION) return "rejected";
@@ -152,31 +187,22 @@ export const tokenAccessQuery = defineQueryHandler({
         },
         { orderBy: { col: "id", direction: "desc" }, limit },
       );
-    const labels = new Map<string, string>();
     // Without the feature (not mounted or switched off for the tenant) rows keep the token id as label.
-    if (
-      ctx.registry.getFeature("personal-access-tokens") &&
-      (await ctx.hasFeature("personal-access-tokens"))
-    ) {
-      // admin-list is capped per call and newest first: walk all pages so older tokens keep their
-      // name and the name search finds them.
-      let before: string | undefined;
-      for (;;) {
-        const page = patListSchema.safeParse(
-          await ctx.dispatch.query(PAT_ADMIN_LIST_QUERY, before === undefined ? {} : { before }),
-        );
-        if (!page.success) break;
-        for (const t of page.data.rows) labels.set(t.id, `${t.name} (${t.prefix})`);
-        const last = page.data.rows.at(-1);
-        if (page.data.rows.length < MAX_LIST_LIMIT || last === undefined) break;
-        before = last.id;
-      }
-    }
+    const patAvailable =
+      ctx.registry.getFeature("personal-access-tokens") !== undefined &&
+      (await ctx.hasFeature("personal-access-tokens"));
+    const readTokens = async (
+      payload: Record<string, unknown>,
+    ): Promise<z.infer<typeof patListSchema>> => {
+      const page = patListSchema.safeParse(await ctx.dispatch.query(PAT_ADMIN_LIST_QUERY, payload));
+      return page.success ? page.data : { rows: [], nextCursor: null };
+    };
+
     const needle = p.search?.trim().toLowerCase();
+    const searchHits =
+      needle && patAvailable ? await findSearchHits(readTokens, needle) : new Set<string>();
     const matchesSearch = (row: LogRow): boolean =>
-      !needle ||
-      row.subjectId === needle ||
-      (labels.get(row.subjectId) ?? row.subjectId).toLowerCase().includes(needle);
+      !needle || row.subjectId === needle || searchHits.has(row.subjectId);
     const { matched, cursor, exhausted } = await scanMatchingRows(
       fetchPage,
       p.cursor,
@@ -186,6 +212,8 @@ export const tokenAccessQuery = defineQueryHandler({
         matchesSearch(row),
       limit,
     );
+
+    const labels = patAvailable ? await labelsOf(readTokens, matched) : new Map<string, string>();
 
     return {
       rows: matched.map((r) => toAccessRow(r, labels)),

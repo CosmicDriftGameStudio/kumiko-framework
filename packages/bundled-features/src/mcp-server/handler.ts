@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   assertPayloadDepthAllowed,
   isOriginAllowed,
@@ -125,6 +125,23 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeo
   }
 }
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+// Only an identical call (same tool, same arguments, any key order) may replay under one Idempotency-Key.
+function callFingerprint(toolName: string, args: Json): string {
+  return createHash("sha256")
+    .update(`${toolName}\n${canonicalJson(args)}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
 function loggableArgKeys(input: Json, tool: ToolDefinition | undefined): string[] {
   const properties = tool?.inputSchema["properties"];
   if (!isJsonObject(properties)) return [];
@@ -212,17 +229,14 @@ export function createMcpRouteHandler(
     reason: "scope" | "feature_disabled" | "budget" | "origin",
     tool?: string,
   ): Promise<void> {
-    try {
-      await recordTokenRejection({
-        tenantId: user.tenantId,
-        userId: user.id,
-        ...(user.pat !== undefined && { tokenId: user.pat.tokenId }),
-        reason,
-        ...(tool !== undefined && { tool }),
-      });
-    } catch (error) {
-      log.error("mcp rejection could not be recorded", { cause: error });
-    }
+    // recordTokenRejection logs its own failures and never throws.
+    await recordTokenRejection({
+      tenantId: user.tenantId,
+      userId: user.id,
+      ...(user.pat !== undefined && { tokenId: user.pat.tokenId }),
+      reason,
+      ...(tool !== undefined && { tool }),
+    });
   }
 
   function jsonResponse(status: number, body: Json, headers?: Record<string, string>): Response {
@@ -254,13 +268,12 @@ export function createMcpRouteHandler(
 
   async function reserveRows(
     user: SessionUser,
-    tokenId: string,
     id: RpcId,
     rows: number,
   ): Promise<{ reservation: RowReservation } | { blocked: Response }> {
     const budget = await checkTokenRowBudget({
       tenantId: user.tenantId,
-      tokenId,
+      userId: user.id,
       reserveRows: rows,
     });
     if (budget.ok) return { reservation: budget.reservation };
@@ -383,7 +396,6 @@ export function createMcpRouteHandler(
     if ("response" in prepared) return prepared;
     const reserved = await reserveRows(
       user,
-      tokenId,
       id,
       maxRowsOfToolCall(prepared.descriptor, prepared.rawArgs),
     );
@@ -415,7 +427,8 @@ export function createMcpRouteHandler(
     const { toolName, rawArgs, descriptor, restricted } = prepared;
     const started = performance.now();
     const idempotencyKey = c.req.header(MCP_IDEMPOTENCY_HEADER);
-    // The JSON-RPC id is client-chosen and restarts at 1 per client; it must never be the key.
+    // The JSON-RPC id is client-chosen and restarts at 1 per client; it must never be the key. The key
+    // plus a hash of tool and arguments scopes the write id: reusing a key for another call runs it.
     const abort = new AbortController();
     const outcomeOfCall = await withDeadline(
       deps.runWithSignal(abort.signal, () =>
@@ -426,7 +439,10 @@ export function createMcpRouteHandler(
           input: rawArgs,
           dispatchTable: restricted.dispatchTable,
           runId: `mcp:${tokenId}`,
-          toolCallId: idempotencyKey ?? randomUUID(),
+          toolCallId:
+            idempotencyKey === undefined
+              ? randomUUID()
+              : `${idempotencyKey}:${callFingerprint(toolName, rawArgs)}`,
           log,
           channel: "mcp",
         }),
@@ -442,7 +458,7 @@ export function createMcpRouteHandler(
         userId: user.id,
         tokenId,
         // Only catalog names and schema keys reach the log; client text would hit the
-        // accessLogEntrySchema limits (64 chars, 20 keys) and fail the whole call.
+        // accessLogEntrySchema limits (64 chars, 20 keys) and the entry would be dropped.
         action: (qnsOfTool(descriptor)[0] ?? toolName).slice(0, 64),
         argKeys: loggableArgKeys(
           rawArgs,
@@ -574,29 +590,17 @@ export function createMcpRouteHandler(
         })),
       handlers: manifest.handlers.filter((handler) => qns.has(handler.qn)),
     };
-    try {
-      await recordTokenAccess({
-        tenantId: user.tenantId,
-        userId: user.id,
-        tokenId,
-        action: "resources/read",
-        argKeys: ["uri"],
-        rowCount: 0,
-        durationMs: performance.now() - started,
-        outcome: "ok",
-      });
-    } catch (error) {
-      log.error("mcp access could not be recorded", { cause: error });
-      return {
-        response: jsonResponse(
-          200,
-          rpcBody(id, { error: rpcError(JSON_RPC_ERRORS.internal, "Internal error") }),
-        ),
-        method,
-        tool: "",
-        outcome: "error",
-      };
-    }
+    // recordTokenAccess logs its own failures and never throws.
+    await recordTokenAccess({
+      tenantId: user.tenantId,
+      userId: user.id,
+      tokenId,
+      action: "resources/read",
+      argKeys: ["uri"],
+      rowCount: 0,
+      durationMs: performance.now() - started,
+      outcome: "ok",
+    });
     return {
       response: jsonResponse(
         200,

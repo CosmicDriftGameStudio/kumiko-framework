@@ -4166,6 +4166,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.token.manage": "Gestisci token",
   "pat.admin.empty.title": "Ancora nessun token di accesso",
   "pat.admin.empty.hint": "I token creati dai membri compariranno qui.",
+  "pat.admin.search": "Cerca nome o prefisso del token",
   "pat.errors.mcpTokenLimitReached":
     "Hai già {maxTokens} token MCP attivi. Revoca un token prima di crearne un altro.",
   "pat.errors.mcpLifetimeTooLong":

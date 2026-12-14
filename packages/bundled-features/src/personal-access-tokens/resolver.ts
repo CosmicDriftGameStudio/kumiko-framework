@@ -8,6 +8,7 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import type { AuthProviderBuildDeps } from "../auth-foundation/index.ts";
 import { resolveLiveTenantRoles } from "../tenant/index.ts";
 import { isExpiredAt } from "./expiry.ts";
@@ -15,7 +16,7 @@ import { hashPatToken } from "./hash.ts";
 import { parseScopeNames } from "./parse-scope-names.ts";
 import { apiTokenTable } from "./schema/api-token.ts";
 import { touchTokenLastUsed } from "./touch-last-used.ts";
-import { MCP_TOKEN_PREFIX, PAT_FEATURE } from "./web/constants.ts";
+import { MCP_TOKEN_PREFIX, PAT_FEATURE, PAT_LAST_USED_RESOLUTION_MS } from "./web/constants.ts";
 import { expandScopes, type PatScopeConfig } from "./web/scopes.ts";
 
 const log = createFallbackLogger("pat-resolver");
@@ -68,6 +69,7 @@ export function createPatResolver(opts: {
       kind: string;
       revokedAt: unknown;
       expiresAt: { epochMilliseconds: number } | null;
+      lastUsedAt: { epochMilliseconds: number } | null;
     }>(db, apiTokenTable, { tokenHash: hashPatToken(rawToken) });
     if (!row) return null;
     // The prefix and the stored kind must agree; a mismatch is no token.
@@ -87,7 +89,15 @@ export function createPatResolver(opts: {
     const live = await resolveLiveTenantRoles(db, row.userId, row.tenantId);
     // Blocked, removed and unknown principals all get the same 401 as an unknown token: no status oracle.
     if (live.kind !== "active") return null;
-    await markUsed(tenantId, row.id);
+    // The row was just read: a recently used token needs no UPDATE at all. The UPDATE keeps its own
+    // condition for parallel pods that read the same stale value.
+    if (
+      row.lastUsedAt === null ||
+      getTemporal().Now.instant().epochMilliseconds - row.lastUsedAt.epochMilliseconds >=
+        PAT_LAST_USED_RESOLUTION_MS
+    ) {
+      await markUsed(tenantId, row.id);
+    }
     const granted = parseScopeNames(row.scopes);
     return {
       id: row.userId,

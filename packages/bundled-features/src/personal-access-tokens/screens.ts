@@ -204,7 +204,12 @@ export const patAdminListScreen: ProjectionListScreenDefinition = {
   visibleWhen: PAT_SCREEN_VISIBLE_WHEN,
   description: i18nKey("pat.admin.description"),
   query: PatQueries.adminList,
-  pagination: false,
+  pagination: "infinite",
+  // Finds a token by the name or prefix shown in the list, also among hundreds of tokens.
+  searchable: true,
+  searchPlaceholder: i18nKey("pat.admin.search"),
+  // The query always answers newest first (by id); this only names that order for the boot rule.
+  defaultSort: { field: "createdAt", dir: "desc" },
   pageSize: MAX_LIST_LIMIT,
   columns: [
     { field: "name", label: i18nKey("pat.list.col.name"), sortable: false, multiline: true },

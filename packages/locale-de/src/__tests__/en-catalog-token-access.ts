@@ -55,6 +55,7 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "audit.token.manage": "Manage token",
   "pat.admin.empty.title": "No access tokens yet",
   "pat.admin.empty.hint": "Tokens that members create will show up here.",
+  "pat.admin.search": "Search token name or prefix",
   "pat.errors.mcpTokenLimitReached":
     "You already have {maxTokens} active MCP tokens. Revoke one before creating another.",
   "pat.errors.mcpLifetimeTooLong":

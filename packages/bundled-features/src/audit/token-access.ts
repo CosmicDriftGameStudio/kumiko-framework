@@ -123,8 +123,10 @@ function dayBounds(now: Temporal.Instant, timezone: string) {
   return { start: start.toInstant(), resetsAt: start.add({ days: 1 }).startOfDay().toInstant() };
 }
 
-function budgetKey(tenantId: TenantId, tokenId: string, dayStartMs: number): string {
-  return `mcp:rows:${tenantId}:${tokenId}:${dayStartMs}`;
+// The budget belongs to the user, not to a token: revoking a token and minting a new one must not
+// hand out a fresh budget.
+function budgetKey(tenantId: TenantId, userId: string, dayStartMs: number): string {
+  return `mcp:rows:${tenantId}:${userId}:${dayStartMs}`;
 }
 
 // One instance per process, built at boot with the connections it works on. The daily row counter
@@ -301,14 +303,14 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
   // Rows read today before the counter existed (first call of the day, or Redis lost its keys).
   async function usedFromAccessLog(
     tenantId: TenantId,
-    tokenId: string,
+    userId: string,
     start: Temporal.Instant,
   ): Promise<number> {
     const rows = await inTenant(tenantId, () =>
       selectMany<{ details: AccessLogDetails }>(db, accessLogTable, {
         tenantId,
         subjectType: TOKEN_SUBJECT_TYPE,
-        subjectId: tokenId,
+        actorId: clip(userId, SUBJECT_MAX),
         occurredAt: { gte: start },
       }),
     );
@@ -321,14 +323,14 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
   }
 
   // Budget semantics: before the call, `reserveRows` (the most one call can return) is added to the
-  // token's daily counter in one atomic step. If that pushes the counter past the budget the
+  // user's daily counter (all tokens of the user together) in one atomic step. If that pushes the counter past the budget the
   // reservation is taken back and the call is refused until the tenant-timezone day rolls over.
   // The budget is therefore never exceeded, not even by parallel calls or several pods; the price is
   // that a call close to the budget can be refused although it would have returned few rows.
   // `recordTokenAccess` settles the reservation against the rows actually returned. `now` is for tests.
   async function checkTokenRowBudget(args: {
     readonly tenantId: TenantId;
-    readonly tokenId: string;
+    readonly userId: string;
     readonly reserveRows: number;
     readonly now?: Temporal.Instant;
   }): Promise<
@@ -340,12 +342,12 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
       readConfig(db, args.tenantId, config),
     );
     const { start, resetsAt } = dayBounds(now, timezone);
-    const key = budgetKey(args.tenantId, args.tokenId, start.epochMilliseconds);
+    const key = budgetKey(args.tenantId, args.userId, start.epochMilliseconds);
     const expiresAtSeconds =
       Math.ceil(resetsAt.epochMilliseconds / 1000) + BUDGET_KEY_GRACE_SECONDS;
 
     if ((await redis.exists(key)) === 0) {
-      const seeded = await usedFromAccessLog(args.tenantId, args.tokenId, start);
+      const seeded = await usedFromAccessLog(args.tenantId, args.userId, start);
       await redis.set(key, String(seeded), "NX");
     }
     const used = await redis.incrby(key, args.reserveRows);

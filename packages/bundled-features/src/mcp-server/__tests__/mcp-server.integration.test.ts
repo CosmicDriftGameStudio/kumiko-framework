@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { fetchOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
+  createDerivedField,
   createEntity,
   createMultiSelectField,
   createSelectField,
@@ -66,6 +67,22 @@ const ticketEntity = createEntity({
     }),
     status: createSelectField({ options: ["open", "closed"] as const, filterable: true }),
     contactEmail: createTextField({ filterable: true, personal: "self", find: "exact" }),
+  },
+  derivedFields: {
+    // Both read the personal contactEmail, so neither may leave over MCP.
+    contactDomain: createDerivedField({
+      valueType: "text",
+      derive: (row) => String(row["contactEmail"] ?? "").split("@")[1] ?? "",
+    }),
+    shownContact: createDerivedField({
+      valueType: "text",
+      sql: { kind: "coalesce", fields: ["contactEmail", "title"] },
+    }),
+    // Reads only a non-personal field, so it stays visible.
+    shownTitle: createDerivedField({
+      valueType: "text",
+      sql: { kind: "coalesce", fields: ["title"] },
+    }),
   },
 });
 
@@ -482,6 +499,29 @@ describe("what a token sees", () => {
     expect(JSON.stringify(listed.json)).not.toContain("a@b.c");
   });
 
+  test("pii: a derived field computed from a personal field is cut, one from plain fields stays", async () => {
+    await stack.http.writeOk(
+      "crm:write:ticket:create",
+      { title: "derive-probe", contactEmail: "someone@derived-leak.example" },
+      actorA,
+    );
+    const direct = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
+      "crm:query:ticket:list",
+      {},
+      actorA,
+    );
+    const probe = direct.rows.find((row) => row["title"] === "derive-probe");
+    // Guards the test itself: the derived values exist on the plain query route.
+    expect(probe?.["contactDomain"]).toBe("derived-leak.example");
+    const listed = await call(readToken, "list_ticket", {});
+    const text = JSON.stringify(listed.json);
+    expect(text).toContain("derive-probe");
+    expect(text).not.toContain("derived-leak.example");
+    expect(text).not.toContain("contactDomain");
+    expect(text).not.toContain("shownContact");
+    expect(text).toContain("shownTitle");
+  });
+
   test("tenant A cannot read tenant B", async () => {
     const response = await call(tokenB, "list_ticket", {});
     expect(JSON.stringify(response.json)).not.toContain("pii row");
@@ -655,12 +695,12 @@ describe("row count of own queries", () => {
       redis: stack.redis.redis,
       meter: stack.observability.meter,
     });
-    const { token, id } = await mintWithId("rows@a.test");
+    const { token, id, actor } = await mintWithId("rows@a.test");
     const name = (await toolNames(token)).find((n) => n.includes("many")) ?? "";
     // 9,790 of 10,000 used: the 200-row reservation fits, 250 returned rows do not.
     await audit.recordTokenAccess({
       tenantId: TENANT_A,
-      userId: "u",
+      userId: actor.id,
       tokenId: id,
       action: "earlier",
       argKeys: [],
@@ -697,7 +737,7 @@ describe("row count of own queries", () => {
     // One row of the 10,000 left: the write's single reserved row fits, its five tags would not.
     await audit.recordTokenAccess({
       tenantId: TENANT_A,
-      userId: "u",
+      userId,
       tokenId: minted.id,
       action: "earlier",
       argKeys: [],
@@ -870,6 +910,18 @@ describe("writes", () => {
     );
     expect(after.rows.length - before.rows.length).toBe(3);
   });
+
+  test("a reused Idempotency-Key with other arguments runs the new call, only an identical retry is skipped", async () => {
+    const list = async () =>
+      (await stack.http.queryOk<{ rows: unknown[] }>("crm:query:suggestion:list", {}, actorA)).rows;
+    const before = (await list()).length;
+    const name = (await toolNames(suggestToken)).find((n) => n.includes("suggest_reply")) ?? "";
+    const keyed = { "idempotency-key": "reused-key-1" };
+    await call(suggestToken, name, { text: "first" }, keyed);
+    await call(suggestToken, name, { text: "second" }, keyed);
+    await call(suggestToken, name, { text: "second" }, keyed);
+    expect((await list()).length - before).toBe(2);
+  });
 });
 
 describe("event metadata", () => {
@@ -880,7 +932,10 @@ describe("event metadata", () => {
       tokenHash: hashPatToken(suggestToken),
     });
     const events = await selectMany(stack.db, eventsTable, { aggregateType: "suggestion" });
-    const metadata = events[events.length - 1]?.["metadata"];
+    const probe = events.find((event) =>
+      JSON.stringify(event["payload"]).includes("channel-probe"),
+    );
+    const metadata = probe?.["metadata"];
     expect(metadata).toMatchObject({ channel: "mcp", patId: tokenRow?.id });
     expect(tokenRow?.id).toBeDefined();
   });

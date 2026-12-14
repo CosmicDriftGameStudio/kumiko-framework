@@ -55,6 +55,7 @@ const T2 = testTenantId(52);
 const T_REQUEST = testTenantId(53);
 const T_DESTROY = testTenantId(54);
 const T_TOGGLE = testTenantId(55);
+const T_MANY = testTenantId(56);
 const SCOPES: PatScopeConfig = {
   tokens: {
     label: "Tokens",
@@ -136,7 +137,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, apiTokenEntity);
   await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  for (const [i, id] of [T1, T2, T_REQUEST, T_DESTROY, T_TOGGLE].entries()) {
+  for (const [i, id] of [T1, T2, T_REQUEST, T_DESTROY, T_TOGGLE, T_MANY].entries()) {
     await stack.http.writeOk(
       TenantHandlers.create,
       { id, key: `mcp-admin-${i}`, name: `mcp-admin-${i}` },
@@ -164,7 +165,7 @@ async function userIn(tenantId: TenantId, roles: string[] = ["User"]): Promise<S
 
 async function mint(
   actor: SessionUser,
-  extra: { kind?: "api" | "mcp"; expiresInDays?: number; scopes?: string[] } = {},
+  extra: { name?: string; kind?: "api" | "mcp"; expiresInDays?: number; scopes?: string[] } = {},
 ): Promise<{ id: string; token: string }> {
   return stack.http.writeOk<{ id: string; token: string }>(
     PatHandlers.create,
@@ -182,13 +183,15 @@ async function status(token: string): Promise<number> {
 }
 
 describe("admin list paging", () => {
-  test("`before` returns only the tokens below that id, so a caller can walk past the cap", async () => {
+  type Page = { rows: { id: string; name: string }[]; nextCursor: string | null };
+  const admin: SessionUser = { id: "admin-page", tenantId: T_TOGGLE, roles: ["Admin"] };
+  const listPage = (payload: Record<string, unknown>) =>
+    stack.http.queryOk<Page>(PatQueries.adminList, payload, admin);
+
+  test("`cursor` walks past the cap, `nextCursor` ends the list, id and cursor narrow each other", async () => {
     const owner = await userIn(T_TOGGLE);
     const minted = [await mint(owner), await mint(owner), await mint(owner)];
-    const admin: SessionUser = { id: "admin-page", tenantId: T_TOGGLE, roles: ["Admin"] };
-    const ids = (
-      await stack.http.queryOk<{ rows: { id: string }[] }>(PatQueries.adminList, {}, admin)
-    ).rows.map((r) => r.id);
+    const ids = (await listPage({})).rows.map((r) => r.id);
     expect(ids.sort().reverse()).toEqual(
       minted
         .map((m) => m.id)
@@ -196,18 +199,56 @@ describe("admin list paging", () => {
         .reverse(),
     );
     const [newest, middle, oldest] = ids.sort().reverse();
-    const page = await stack.http.queryOk<{ rows: { id: string }[] }>(
-      PatQueries.adminList,
-      { before: middle },
-      admin,
-    );
-    expect(page.rows.map((r) => r.id)).toEqual([oldest ?? ""]);
-    expect(newest).toBeDefined();
-    // id and before narrow each other: a token at or above `before` is not returned by its id.
-    const byId = (id: string | undefined, before: string | undefined) =>
-      stack.http.queryOk<{ rows: { id: string }[] }>(PatQueries.adminList, { id, before }, admin);
+
+    const first = await listPage({ limit: 2 });
+    expect(first.rows.map((r) => r.id)).toEqual([newest ?? "", middle ?? ""]);
+    expect(first.nextCursor).toBe(middle ?? null);
+    const second = await listPage({ limit: 2, cursor: first.nextCursor });
+    expect(second.rows.map((r) => r.id)).toEqual([oldest ?? ""]);
+    expect(second.nextCursor).toBeNull();
+
+    const byId = (id: string | undefined, cursor: string | undefined) => listPage({ id, cursor });
     expect((await byId(oldest, middle)).rows.map((r) => r.id)).toEqual([oldest ?? ""]);
     expect((await byId(newest, middle)).rows).toHaveLength(0);
+  });
+
+  test("a search finds an old token behind more than 200 newer ones, by name and by prefix", async () => {
+    const tenant = T_MANY;
+    const owner = await userIn(tenant);
+    const leaked = await mint(owner, { name: "Zebra automation" });
+    const template = await fetchOne<Record<string, unknown>>(stack.db, apiTokenTable, {
+      id: leaked.id,
+    });
+    for (let i = 0; i < 205; i++) {
+      await insertOne(stack.db, apiTokenTable, {
+        ...template,
+        id: generateId(),
+        name: `filler ${i}`,
+        prefix: `fill${String(i).padStart(4, "0")}`,
+        tokenHash: `many-${i}-${leaked.id}`,
+      });
+    }
+    const tenantAdmin: SessionUser = { id: "admin-many", tenantId: tenant, roles: ["Admin"] };
+    const query = (payload: Record<string, unknown>) =>
+      stack.http.queryOk<Page>(PatQueries.adminList, payload, tenantAdmin);
+
+    const firstPage = await query({});
+    expect(firstPage.rows).toHaveLength(200);
+    expect(firstPage.rows.some((r) => r.id === leaked.id)).toBe(false);
+    expect(firstPage.nextCursor).not.toBeNull();
+
+    const byName = await query({ search: "zebra" });
+    expect(byName.rows.map((r) => r.id)).toEqual([leaked.id]);
+    expect(byName.rows[0]?.name).toBe("Zebra automation");
+    expect(byName.nextCursor).toBeNull();
+
+    const prefix = String(template?.["prefix"]);
+    expect((await query({ search: prefix.slice(0, 8) })).rows.some((r) => r.id === leaked.id)).toBe(
+      true,
+    );
+    expect((await query({ search: "nothing-like-this" })).rows).toHaveLength(0);
+    // `ids` loads just the named tokens, however old.
+    expect((await query({ ids: [leaked.id] })).rows.map((r) => r.id)).toEqual([leaked.id]);
   });
 });
 
@@ -239,6 +280,29 @@ describe("active MCP tokens per user", () => {
     const admin: SessionUser = { id: "admin-limit", tenantId: T2, roles: ["Admin"] };
     await stack.http.writeOk(PatHandlers.adminRevoke, { id: minted[0]?.id }, admin);
     expect((await mint(owner, { kind: "mcp" })).token.startsWith("kmcp_")).toBe(true);
+  });
+});
+
+describe("parallel creates at the cap", () => {
+  test("two parallel creates with one slot left let exactly one through", async () => {
+    const owner = await userIn(T2);
+    const first = await mint(owner, { kind: "mcp" });
+    const template = await fetchOne<Record<string, unknown>>(stack.db, apiTokenTable, {
+      id: first.id,
+    });
+    for (let i = 0; i < 3; i++) {
+      await insertOne(stack.db, apiTokenTable, {
+        ...template,
+        id: generateId(),
+        tokenHash: `race-${seq}-${i}`,
+      });
+    }
+    const body = { name: "t", scopes: ["tokens:read"], currentPassword: "pw", kind: "mcp" };
+    const results = await Promise.all([
+      stack.http.write(PatHandlers.create, body, owner),
+      stack.http.write(PatHandlers.create, body, owner),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 422]);
   });
 });
 
@@ -471,6 +535,32 @@ describe("token access log screen query", () => {
     expect(res.rows.map((row) => row.reason)).toEqual(["revoked"]);
   });
 
+  test("labels come from the tokens on the page only, and the search matches the token name", async () => {
+    const owner = await userIn(T1);
+    const wanted = await mint(owner, { name: "Quokka sync" });
+    const other = await mint(owner, { name: "Other tool" });
+    for (const tokenId of [wanted.id, other.id]) {
+      await audit.recordTokenAccess({
+        tenantId: T1,
+        userId: owner.id,
+        tokenId,
+        action: "list_x",
+        argKeys: [],
+        rowCount: 1,
+        durationMs: 1,
+        outcome: "ok",
+      });
+    }
+    const all = await stack.http.queryOk<AccessPage>(AuditQueries.tokenAccess, {}, admin(T1));
+    expect(all.rows.find((row) => row.tokenId === wanted.id)?.token).toContain("Quokka sync (");
+    const found = await stack.http.queryOk<AccessPage>(
+      AuditQueries.tokenAccess,
+      { search: "quokka" },
+      admin(T1),
+    );
+    expect(found.rows.map((row) => row.tokenId)).toEqual([wanted.id]);
+  });
+
   test("with personal-access-tokens off for the tenant it still answers, labelling by token id", async () => {
     const tokenId = `tok-off-${runId}`;
     await audit.recordTokenAccess({
@@ -596,6 +686,28 @@ describe("last_used_at", () => {
     await touchTokenLastUsed(stack.unscopedDb, { tenantId: T1, tokenId: id });
     await touchTokenLastUsed(stack.unscopedDb, { tenantId: T1, tokenId: id });
     expect((await read())?.epochMilliseconds).toBe(first?.epochMilliseconds);
+  });
+
+  test("a request refreshes a stale value and leaves a recent one alone", async () => {
+    const { id, token } = await mint(await userIn(T1));
+    const read = async () =>
+      (
+        await fetchOne<{ lastUsedAt: { epochMilliseconds: number } | null }>(
+          stack.db,
+          apiTokenTable,
+          { id },
+        )
+      )?.lastUsedAt?.epochMilliseconds;
+    expect(await status(token)).toBe(200);
+    const first = await read();
+    expect(first).toBeDefined();
+    expect(await status(token)).toBe(200);
+    expect(await read()).toBe(first);
+
+    const old = getTemporal().Now.instant().subtract({ minutes: 10 });
+    await updateMany(stack.db, apiTokenTable, { lastUsedAt: old }, { id });
+    expect(await status(token)).toBe(200);
+    expect(await read()).toBeGreaterThan(old.epochMilliseconds);
   });
 });
 
@@ -761,24 +873,24 @@ describe("token audit", () => {
 
   describe("row budget reservation", () => {
     const BUDGET = 10_000;
-    const tokenFor = (name: string) => `tok-${name}-${runId}`;
-    const check = (tokenId: string, reserveRows: number, now?: Temporal.Instant) =>
+    const userFor = (name: string) => `user-${name}-${runId}`;
+    const check = (userId: string, reserveRows: number, now?: Temporal.Instant) =>
       audit.checkTokenRowBudget({
         tenantId: T1,
-        tokenId,
+        userId,
         reserveRows,
         ...(now !== undefined && { now }),
       });
-    const reserved = async (tokenId: string, reserveRows: number) => {
-      const result = await check(tokenId, reserveRows);
+    const reserved = async (userId: string, reserveRows: number) => {
+      const result = await check(userId, reserveRows);
       if (!result.ok) throw new Error("expected the reservation to fit");
       return result.reservation;
     };
 
     test("two parallel checks near the budget let exactly one through", async () => {
-      const tokenId = tokenFor("parallel");
-      await (await reserved(tokenId, 9_700)).settle(9_700);
-      const results = await Promise.all([check(tokenId, 200), check(tokenId, 200)]);
+      const userId = userFor("parallel");
+      await (await reserved(userId, 9_700)).settle(9_700);
+      const results = await Promise.all([check(userId, 200), check(userId, 200)]);
       expect(results.filter((r) => r.ok)).toHaveLength(1);
       const refused = results.find((r) => !r.ok);
       expect(refused && !refused.ok && refused.resetsAt.epochMilliseconds).toBeGreaterThan(
@@ -798,47 +910,47 @@ describe("token audit", () => {
           registry: stack.registry,
         },
       });
-      const reserve = (tokenId: string, reserveRows: number) =>
-        overridden.checkTokenRowBudget({ tenantId: T1, tokenId, reserveRows });
-      expect((await reserve(tokenFor("override-over"), 101)).ok).toBe(false);
-      expect((await reserve(tokenFor("override-fits"), 100)).ok).toBe(true);
+      const reserve = (userId: string, reserveRows: number) =>
+        overridden.checkTokenRowBudget({ tenantId: T1, userId, reserveRows });
+      expect((await reserve(userFor("override-over"), 101)).ok).toBe(false);
+      expect((await reserve(userFor("override-fits"), 100)).ok).toBe(true);
       // The same 101 rows fit under the 10,000 default without the resolver.
-      expect((await check(tokenFor("override-default"), 101)).ok).toBe(true);
+      expect((await check(userFor("override-default"), 101)).ok).toBe(true);
     });
 
     test("a call that returned fewer rows gives the rest back", async () => {
-      const tokenId = tokenFor("settle");
-      await (await reserved(tokenId, 200)).settle(5);
-      expect((await check(tokenId, BUDGET - 5)).ok).toBe(true);
-      const tokenId2 = tokenFor("settle-edge");
-      await (await reserved(tokenId2, 200)).settle(5);
-      expect((await check(tokenId2, BUDGET - 4)).ok).toBe(false);
+      const userId = userFor("settle");
+      await (await reserved(userId, 200)).settle(5);
+      expect((await check(userId, BUDGET - 5)).ok).toBe(true);
+      const userId2 = userFor("settle-edge");
+      await (await reserved(userId2, 200)).settle(5);
+      expect((await check(userId2, BUDGET - 4)).ok).toBe(false);
     });
 
     test("a failed call returns the whole reservation, settling twice changes nothing", async () => {
-      const tokenId = tokenFor("release");
-      const reservation = await reserved(tokenId, BUDGET - 1);
-      expect((await check(tokenId, 2)).ok).toBe(false);
+      const userId = userFor("release");
+      const reservation = await reserved(userId, BUDGET - 1);
+      expect((await check(userId, 2)).ok).toBe(false);
       await reservation.settle(0);
       await reservation.settle(0);
-      expect((await check(tokenId, BUDGET)).ok).toBe(true);
+      expect((await check(userId, BUDGET)).ok).toBe(true);
     });
 
     test("a missing counter is seeded from the access log once, then counted", async () => {
-      const tokenId = tokenFor("seed");
+      const userId = userFor("seed");
       await audit.recordTokenAccess({
         tenantId: T1,
-        userId: "u",
-        tokenId,
+        userId,
+        tokenId: "tok-seed",
         action: "list_things",
         argKeys: ["a"],
         rowCount: 9_900,
         durationMs: 5,
         outcome: "ok",
       });
-      expect((await check(tokenId, 200)).ok).toBe(false);
-      expect((await check(tokenId, 100)).ok).toBe(true);
-      expect((await check(tokenId, 1)).ok).toBe(false);
+      expect((await check(userId, 200)).ok).toBe(false);
+      expect((await check(userId, 100)).ok).toBe(true);
+      expect((await check(userId, 1)).ok).toBe(false);
     });
 
     test("a list call reserves the limit it runs with: 50 rows left, limit 20 passes, limit 60 is refused", async () => {
@@ -853,18 +965,34 @@ describe("token audit", () => {
       expect(maxRowsOfToolCall(list, { limit: 9_999 })).toBe(200);
       expect(maxRowsOfToolCall(list, {})).toBe(10);
       expect(maxRowsOfToolCall({ ...list, list: undefined, detail: true }, {})).toBe(1);
-      const tokenId = tokenFor("limit");
-      await (await reserved(tokenId, 9_950)).settle(9_950);
-      expect((await check(tokenId, maxRowsOfToolCall(list, { limit: 60 }))).ok).toBe(false);
-      expect((await check(tokenId, maxRowsOfToolCall(list, { limit: 20 }))).ok).toBe(true);
+      const userId = userFor("limit");
+      await (await reserved(userId, 9_950)).settle(9_950);
+      expect((await check(userId, maxRowsOfToolCall(list, { limit: 60 }))).ok).toBe(false);
+      expect((await check(userId, maxRowsOfToolCall(list, { limit: 20 }))).ok).toBe(true);
+    });
+
+    test("a new token of the same user does not bring a new budget", async () => {
+      const userId = userFor("rotate");
+      await audit.recordTokenAccess({
+        tenantId: T1,
+        userId,
+        tokenId: "tok-old",
+        action: "list_things",
+        argKeys: [],
+        rowCount: BUDGET,
+        durationMs: 5,
+        outcome: "ok",
+      });
+      // Redis lost nothing here, but the seed from the log counts the revoked token's rows too.
+      expect((await check(userId, 1)).ok).toBe(false);
     });
 
     test("the next day starts with a fresh counter", async () => {
-      const tokenId = tokenFor("tomorrow");
-      await reserved(tokenId, BUDGET);
-      expect((await check(tokenId, 1)).ok).toBe(false);
+      const userId = userFor("tomorrow");
+      await reserved(userId, BUDGET);
+      expect((await check(userId, 1)).ok).toBe(false);
       const tomorrow = getTemporal().Now.instant().add({ hours: 25 });
-      expect((await check(tokenId, BUDGET, tomorrow)).ok).toBe(true);
+      expect((await check(userId, BUDGET, tomorrow)).ok).toBe(true);
     });
   });
 });

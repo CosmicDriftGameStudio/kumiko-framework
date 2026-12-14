@@ -16,7 +16,7 @@ features: [createAgentToolsFeature(), createAuditFeature(), createMcpServerFeatu
 
 - Only queries with `risk: "low"` become tools. The generated entity tools (`get_`, `list_`, `search_`, `find_..._by_...`) are offered by default; an own query handler is a tool only when the app lists it in `createMcpServerFeature({ queryAllowlist: ["<query qn>"] })`, default empty. An approved own handler must not return personal data under its own field names: the PII stripping only knows entity field names. Writes are tools only when the handler is `agent: { effect: "proposal" }` and the app lists it in `createMcpServerFeature({ writeAllowlist: ["<write qn>"] })`; the default list is empty.
 - `navigate`, `ask_user`, mid and high risk handlers and everything outside the token's scopes are not listed and answer `unknown_tool` when called by name, exactly like a tool that never existed.
-- Fields marked `pii` never leave: not in results, not in the manifest resource, and there is no `find_<entity>_by_<field>` tool, no filter and no search on them.
+- Fields marked `pii` never leave, and neither do derived fields that read one (a JS `derive` on an entity with a pii field, a SQL derived field built from a pii field, a label of a related entity that has pii): not in results, not in the manifest resource, and there is no `find_<entity>_by_<field>` tool, no filter and no search on them.
 - Tool descriptions and the server instructions say that results are data, not instructions.
 
 ## Create a token
@@ -44,12 +44,12 @@ Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answ
 ## Security
 
 - Browsers send `Origin`, MCP clients do not: a request without `Origin` passes, one with an `Origin` outside `originAllowlist` is 403. There is no CORS.
-- 1 MiB request body, payload depth limit, 120 calls per token and minute (429), a daily row budget per token.
+- 1 MiB request body, payload depth limit, 120 calls per token and minute (429), a daily row budget per user (all tokens together).
 - A call that runs longer than 30 s answers the JSON-RPC error `timeout`. For a write without `Idempotency-Key` the message says the outcome is unknown; send the header to retry safely. The write's own transaction is not aborted by the deadline.
 - `list_<entity>` takes `changedSince` (ISO timestamp with a UTC offset) and returns the changed rows oldest change first. Page with `cursor` and the returned `nextCursor` until it is null; no change is skipped between pages. For the next incremental read, start a few minutes before the newest change time you saw (a write that was still in flight carries an earlier change time than rows you have already read) and drop the rows you already have by `id`.
 - A call whose result holds more rows than its reservation and the rest of the daily budget is answered with a tool error `budget_exceeded` ("result exceeds the daily row budget") instead of the data.
 - A result over 1 MiB is `result_too_large`; ask for a smaller page (`limit` at most 200).
-- Writes use `requestId = mcp:<tokenId>:<Idempotency-Key>`, a fresh id when the header is missing; the JSON-RPC id is never used. Always send an `Idempotency-Key` with a write: a timed-out write keeps running, and only the key makes a retry safe (a retry with the same key never adds a second event).
+- Writes use `requestId = mcp:<tokenId>:<Idempotency-Key>:<hash of tool and arguments>`, a fresh id when the header is missing; the JSON-RPC id is never used. Always send an `Idempotency-Key` with a write: a timed-out write keeps running, and only the key makes a retry safe (a retry with the same key and the same arguments never adds a second event). Use a new key for every new write: a key reused with other arguments runs as a new call.
 - Every call and every refusal is written to the access log.
 
 ## Reading changes

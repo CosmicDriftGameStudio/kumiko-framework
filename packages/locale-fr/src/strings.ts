@@ -4211,6 +4211,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.token.manage": "Gérer le jeton",
   "pat.admin.empty.title": "Aucun jeton d'accès pour l'instant",
   "pat.admin.empty.hint": "Les jetons créés par les membres apparaîtront ici.",
+  "pat.admin.search": "Rechercher le nom ou le préfixe du jeton",
   "pat.errors.mcpTokenLimitReached":
     "Vous avez déjà {maxTokens} jetons MCP actifs. Révoquez-en un avant d'en créer un autre.",
   "pat.errors.mcpLifetimeTooLong":

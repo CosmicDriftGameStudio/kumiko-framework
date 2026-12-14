@@ -45,6 +45,9 @@ function reauthCodeUnsupported() {
   return unprocessable(PatErrors.reauthCodeUnsupported, "pat.errors.reauthCodeUnsupported");
 }
 
+// pg_advisory_xact_lock namespace (int4): 'pmcp' as ASCII, disjoint from the other fixed advisory-lock keys.
+const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
+
 // Mint a PAT for the calling user in their active tenant. The plaintext token
 // is returned ONCE (data.token) and never again — only the hash is stored.
 // `scopes` are granted scope names; unknown names simply grant nothing at
@@ -123,6 +126,8 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       }
 
       if (kind === "mcp") {
+        // Count and insert run under one lock per user, so parallel creates cannot both pass the cap.
+        await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, event.user.id);
         const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
         const maxTokens =
           typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
