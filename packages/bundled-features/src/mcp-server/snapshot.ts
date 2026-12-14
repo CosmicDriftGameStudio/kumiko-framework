@@ -21,7 +21,9 @@ const byName = (a: { readonly name: string }, b: { readonly name: string }): num
 function requiredOf(schema: Readonly<Record<string, unknown>>): readonly string[] {
   const required = schema["required"];
   return Array.isArray(required)
-    ? required.filter((entry): entry is string => typeof entry === "string").sort()
+    ? required
+        .filter((entry): entry is string => typeof entry === "string")
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     : [];
 }
 

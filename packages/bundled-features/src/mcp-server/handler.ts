@@ -182,7 +182,9 @@ export function createMcpRouteHandler(
     ...(options.writeAllowlist ?? []),
     ...(options.queryAllowlist ?? []),
   ]);
-  const originAllowlist = new Set((options.originAllowlist ?? []).map(normalizeOrigin));
+  const originAllowlist = new Set(
+    (options.originAllowlist ?? []).map((origin) => normalizeOrigin(origin)),
+  );
   const callDeadlineMs = options.limits?.callDeadlineMs ?? DEFAULT_CALL_DEADLINE_MS;
   const maxResultBytes = options.limits?.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES;
   const pii = collectPiiFieldNames(registry.getAllEntities());
@@ -209,7 +211,7 @@ export function createMcpRouteHandler(
   const fullByRoles = new Map<string, ToolCatalog>();
   const manifestByKey = new Map<string, ReturnType<typeof buildMcpManifest>>();
   function fullCatalogFor(roles: readonly string[]): ToolCatalog {
-    const key = [...roles].sort().join(",");
+    const key = [...roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(",");
     const cached = fullByRoles.get(key);
     if (cached) return cached;
     if (fullByRoles.size > 50) fullByRoles.clear();
@@ -562,7 +564,7 @@ export function createMcpRouteHandler(
       acceptLanguageTag(c.req.header("accept-language")) ??
         user.locale?.split("-")[0]?.toLowerCase(),
     );
-    const key = `${[...user.roles].sort().join(",")}|${locale}`;
+    const key = `${[...user.roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(",")}|${locale}`;
     let manifest = manifestByKey.get(key);
     if (manifest === undefined) {
       if (manifestByKey.size > 50) manifestByKey.clear();

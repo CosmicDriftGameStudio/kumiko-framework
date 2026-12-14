@@ -28,7 +28,7 @@ export function allRolesOf(registry: Registry): readonly string[] {
       for (const role of access.roles) if (typeof role === "string") roles.add(role);
     }
   }
-  return [...roles].sort();
+  return [...roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export function buildMcpManifest(
