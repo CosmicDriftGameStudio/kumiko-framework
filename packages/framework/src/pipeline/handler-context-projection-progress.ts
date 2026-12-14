@@ -1,4 +1,4 @@
-import type { HandlerDispatch } from "@cosmicdrift/kumiko-types/handler-context-facets";
+import type { HandlerDispatch } from "@cosmicdrift/kumiko-types/handlers";
 import { selectMany } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { InternalError } from "../errors/index.ts";

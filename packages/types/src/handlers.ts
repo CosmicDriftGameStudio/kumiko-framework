@@ -1155,3 +1155,4 @@ export type StreamHandlerDef = {
   // in, same contract as WriteHandlerDef.escapeHatch.
   readonly escapeHatch?: EscapeHatchDeclaration;
 };
+export type { ProjectionProgress } from "./handler-context-facets.ts";
