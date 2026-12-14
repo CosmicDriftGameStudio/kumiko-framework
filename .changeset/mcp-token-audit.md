@@ -2,6 +2,8 @@
 "@cosmicdrift/kumiko-bundled-features": minor
 "@cosmicdrift/kumiko-types": patch
 "@cosmicdrift/kumiko-guards": patch
+"@cosmicdrift/kumiko-server-runtime": patch
+"@cosmicdrift/kumiko-dev-server": patch
 ---
 
 Every token call over MCP is in the access log; admins can revoke all tokens of a tenant.
@@ -14,13 +16,22 @@ A member may hold at most `mcpTokensPerUser` active MCP tokens (system config, d
 
 MCP list tools and `/api/query` read incrementally with `changedSince` (an ISO timestamp with offset, otherwise 400), oldest change first, paged by `cursor` until `nextCursor` is null. Own query handlers are MCP tools only when the app lists them in the `queryAllowlist` option of `mcp-server`; a non-integer `limit` is an invalid tool call.
 
+The production server (`runProdApp`) and the dev server pass `redis`, the effective-features resolver and the token audit to the token verifier, and the audit feature logs refused `/api/*` token calls.
+
+<!-- kumiko-changes
+feature: personal-access-tokens
+type: improvement
+title: Token audit, admin revoke, row budget and tenant-lifecycle cleanup
+detail: Every token call over MCP is in the access log; admins see which token read what, revoke all tokens of a tenant, and tokens get a max lifetime and a daily row budget. Destruction requests revoke tokens; tenant destroy deletes them. MCP tokens are issued with their own kind and prefix (`kmcp_`).
+-->
+
 <!-- kumiko-changes
 feature: personal-access-tokens
 type: breaking
-title: Token audit, admin revoke, row budget and tenant-lifecycle cleanup
-detail: Every token call over MCP is in the access log; admins see which token read what, revoke all tokens of a tenant, and tokens get a max lifetime and a daily row budget. Destruction requests revoke tokens; tenant destroy deletes them. MCP tokens are issued with their own kind and prefix (`kmcp_`). `resolveTokenVerifier` now requires `redis` and `effectiveFeatures` in its deps next to `db` and `registry`.
-affects: resolveTokenVerifier
-migration: Pass `redis` and `effectiveFeatures` to `resolveTokenVerifier`; in tests use the stack's redis and the registry's mounted features. `setupTestStack` offers no ready `effectiveFeatures` value (it only forwards the option you gave it): use `stack.redis.redis` for `redis` and the same function you passed as the stack option, or `() => new Set(stack.registry.features.keys())`.
+title: Token sessions no longer manage or read tokens
+detail: Every write handler of personal-access-tokens, the token lists (`mine`, `admin-list`) and the token access log refuse a token session (api or mcp) with 403 `token_session_manages_tokens`, whatever the scope. A script or agent that created, listed or revoked tokens with a token now gets this error.
+migration: Create, list and revoke tokens with a user session (login), not with a token. Automation that managed tokens with a token needs a user session for these calls; the token's own scopes cannot lift the refusal.
+affects: personal-access-tokens, audit
 -->
 
 <!-- kumiko-changes

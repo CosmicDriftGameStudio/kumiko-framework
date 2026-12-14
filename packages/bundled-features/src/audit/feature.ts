@@ -94,7 +94,7 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
             default: DEFAULT_ESCAPE_HATCH_RETENTION_DAYS,
             bounds: { min: 1 },
           }),
-          // Rows one MCP token may read per day (tenant timezone); counted from the access log.
+          // Rows one user may read over MCP per day in one tenant, summed over all of the user's tokens (tenant timezone); counted in a Redis key per user and tenant.
           mcpRowBudgetPerDay: createSystemConfig("number", {
             default: DEFAULT_MCP_ROW_BUDGET_PER_DAY,
             bounds: { min: 1 },
