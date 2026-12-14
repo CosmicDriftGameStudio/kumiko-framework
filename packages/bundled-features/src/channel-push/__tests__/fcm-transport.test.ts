@@ -188,4 +188,16 @@ describe("fcm transport", () => {
     expect(failure).toBeInstanceOf(PushPermanentError);
     expect((failure as Error).message).toBe("FcmPrivateKeyInvalid");
   });
+
+  test("parallel sends rejected with 401 renew the access token only once", async () => {
+    let tokens = 0;
+    const { transport, calls } = setup((call) => {
+      if (isTokenCall(call)) return tokenReply(`access-${++tokens}`);
+      return call.headers["Authorization"] === "Bearer access-1"
+        ? jsonResponse({}, 401)
+        : jsonResponse({});
+    });
+    await Promise.all([1, 2, 3, 4].map(() => transport.send(MESSAGE)));
+    expect(calls.filter(isTokenCall)).toHaveLength(2);
+  });
 });

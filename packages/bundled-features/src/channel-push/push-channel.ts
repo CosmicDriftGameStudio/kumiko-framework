@@ -7,6 +7,7 @@ import { liveSessionIds } from "../sessions/index.ts";
 import { decryptStoredPii } from "../shared/index.ts";
 import { isPushDevicePlatform } from "./constants.ts";
 import { pushDeviceExecutor, pushDeviceTable } from "./executor.ts";
+import { pushTokenHashOf } from "./token-hash.ts";
 import { DEVICE_NOT_REGISTERED_CODE, isPushPermanentError, type PushTransport } from "./types.ts";
 
 export type PushChannelOptions = {
@@ -98,10 +99,12 @@ async function removeUnregisteredDevice(
   ctx: ChannelContext,
 ): Promise<void> {
   try {
+    // The precondition is checked with the delete, so a token the device registered meanwhile survives.
     const result = await pushDeviceExecutor.delete(
       { id: device.id },
       createSystemUser(ctx.tenantId),
       ctx.db,
+      { expect: { tokenHash: pushTokenHashOf(device.token) } },
     );
     if (!result.isSuccess) throw new Error(result.error.message);
   } catch (err) {
@@ -139,18 +142,32 @@ async function sendToDevice(
 }
 
 // Retrying the whole job would repeat the notification on the devices that already have it.
+// The list is read again before each try: a device that signed out meanwhile gets nothing, one that
+// registered a new token is reached under it.
 async function retryMissedDevices(
   missed: readonly DeliverableDevice[],
   delaysMs: readonly number[],
+  reload: () => Promise<readonly DeliverableDevice[]>,
   send: (device: DeliverableDevice) => Promise<DeviceOutcome>,
+  ctx: ChannelContext,
 ): Promise<void> {
-  let remaining = missed;
+  let openIds = new Set(missed.map((device) => device.id));
   for (const delayMs of delaysMs) {
-    // skip: every device has the notification or refused it for good
-    if (remaining.length === 0) return;
+    // skip: every device has the notification, refused it for good or signed out
+    if (openIds.size === 0) return;
     await Bun.sleep(delayMs);
-    const outcomes = await Promise.all(remaining.map(send));
-    remaining = remaining.filter((_, index) => outcomes[index] === "transient_failure");
+    let current: readonly DeliverableDevice[];
+    try {
+      current = (await reload()).filter((device) => openIds.has(device.id));
+    } catch (err) {
+      // Failing here would repeat the notification on the devices that already have it.
+      ctx.log?.warn(`push device reload failed: ${errorKindOf(err)}`);
+      return;
+    }
+    const outcomes = await Promise.all(current.map(send));
+    openIds = new Set(
+      current.filter((_, index) => outcomes[index] === "transient_failure").map(({ id }) => id),
+    );
   }
 }
 
@@ -174,7 +191,13 @@ function createDeviceChannel(
       const outcomes = await Promise.all(devices.map(send));
       if (outcomes.includes("reached")) {
         const missed = devices.filter((_, index) => outcomes[index] === "transient_failure");
-        await retryMissedDevices(missed, retryDelaysMs, send);
+        await retryMissedDevices(
+          missed,
+          retryDelaysMs,
+          () => deliverableDevicesOf(address, ctx),
+          send,
+          ctx,
+        );
         return { status: "sent", address };
       }
       // Nothing arrived and a retry may still help: throwing makes the delivery job try again.

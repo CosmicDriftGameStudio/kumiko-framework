@@ -21,11 +21,11 @@ const MAX_RESPONSE_CHARS = 16_384;
 // Tokens come from the client and land in the request path, so only hex of a plausible length passes.
 const DEVICE_TOKEN_PATTERN = /^[0-9a-fA-F]{32,200}$/;
 
-export const APNS_BAD_DEVICE_TOKEN_CODE = "BadDeviceToken";
-export const APNS_TOPIC_MISMATCH_CODE = "DeviceTokenNotForTopic";
-export const APNS_INVALID_TOKEN_CODE = "InvalidDeviceToken";
-export const APNS_REJECTED_CODE = "ApnsRejected";
-export const APNS_KEY_INVALID_CODE = "ApnsPrivateKeyInvalid";
+const APNS_BAD_DEVICE_TOKEN_CODE = "BadDeviceToken";
+const APNS_TOPIC_MISMATCH_CODE = "DeviceTokenNotForTopic";
+const APNS_INVALID_TOKEN_CODE = "InvalidDeviceToken";
+const APNS_REJECTED_CODE = "ApnsRejected";
+const APNS_KEY_INVALID_CODE = "ApnsPrivateKeyInvalid";
 
 const credentialsSchema = z.object({
   teamId: z.string().min(1),
@@ -48,6 +48,8 @@ export interface ApnsPushTransportOptions {
   readonly authority?: string;
   readonly requestTimeoutMs?: number;
 }
+
+type ProviderToken = { readonly value: string; readonly issuedAtMs: number };
 
 type ApnsResponse = { readonly status: number; readonly reason: string };
 
@@ -87,7 +89,8 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
 
   let session: ClientHttp2Session | undefined;
   let signingKey: Promise<CryptoKey> | undefined;
-  let providerToken: { readonly value: string; readonly issuedAtMs: number } | undefined;
+  let providerToken: ProviderToken | undefined;
+  let pendingToken: Promise<ProviderToken> | undefined;
 
   function openSession(): ClientHttp2Session {
     if (session !== undefined && !session.closed && !session.destroyed) return session;
@@ -106,11 +109,7 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
     return fresh;
   }
 
-  async function currentProviderToken(): Promise<string> {
-    const now = Date.now();
-    if (providerToken !== undefined && now - providerToken.issuedAtMs < PROVIDER_TOKEN_TTL_MS) {
-      return providerToken.value;
-    }
+  async function signProviderToken(issuedAtMs: number): Promise<ProviderToken> {
     signingKey ??= importPKCS8(privateKey, "ES256");
     let key: CryptoKey;
     try {
@@ -122,10 +121,26 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
     const value = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: keyId })
       .setIssuer(teamId)
-      .setIssuedAt(Math.floor(now / 1000))
+      .setIssuedAt(Math.floor(issuedAtMs / 1000))
       .sign(key);
-    providerToken = { value, issuedAtMs: now };
-    return value;
+    return { value, issuedAtMs };
+  }
+
+  // Parallel sends share one signature: Apple refuses a burst of fresh provider tokens.
+  async function currentProviderToken(): Promise<ProviderToken> {
+    const now = Date.now();
+    if (providerToken !== undefined && now - providerToken.issuedAtMs < PROVIDER_TOKEN_TTL_MS) {
+      return providerToken;
+    }
+    pendingToken ??= signProviderToken(now)
+      .then((fresh) => {
+        providerToken = fresh;
+        return fresh;
+      })
+      .finally(() => {
+        pendingToken = undefined;
+      });
+    return pendingToken;
   }
 
   function post(
@@ -178,14 +193,32 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
     });
   }
 
-  async function attempt(path: string, payload: string, priority: string): Promise<ApnsResponse> {
+  async function attempt(
+    path: string,
+    payload: string,
+    priority: string,
+  ): Promise<{ readonly response: ApnsResponse; readonly used: ProviderToken }> {
     try {
-      return await post(path, payload, await currentProviderToken(), priority);
+      const used = await currentProviderToken();
+      return { response: await post(path, payload, used.value, priority), used };
     } catch (err) {
       if (err instanceof PushPermanentError) throw err;
       log.warn(`push.apns request_failed ${errorKindOf(err)}`);
       throw new Error("ApnsNetworkError");
     }
+  }
+
+  function rejectionOf({ status, reason }: ApnsResponse): Error {
+    if (status === 410 && (reason === "Unregistered" || reason === "ExpiredToken")) {
+      return new PushPermanentError(DEVICE_NOT_REGISTERED_CODE);
+    }
+    if (reason === APNS_BAD_DEVICE_TOKEN_CODE || reason === APNS_TOPIC_MISMATCH_CODE) {
+      return new PushPermanentError(reason);
+    }
+    if (status === 400 || status === 403 || status === 410 || status === 413) {
+      return new PushPermanentError(APNS_REJECTED_CODE);
+    }
+    return new Error("ApnsUnavailable");
   }
 
   return {
@@ -197,26 +230,16 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
       const payload = apnsBodyOf(message, shown);
       const priority = shown.priority === "normal" ? "5" : "10";
       const path = `/3/device/${message.token}`;
-      let response = await attempt(path, payload, priority);
+      let { response, used } = await attempt(path, payload, priority);
       if (response.reason === "ExpiredProviderToken") {
-        providerToken = undefined;
-        response = await attempt(path, payload, priority);
+        // Sends rejected together renew once: only the token still stored is dropped.
+        if (providerToken === used) providerToken = undefined;
+        ({ response, used } = await attempt(path, payload, priority));
       }
       if (response.status === 200) return;
-      const { status, reason } = response;
-      log.warn(`push.apns rejected ${status}`);
-      if (status === 410 && (reason === "Unregistered" || reason === "ExpiredToken")) {
-        throw new PushPermanentError(DEVICE_NOT_REGISTERED_CODE);
-      }
-      if (reason === APNS_BAD_DEVICE_TOKEN_CODE) {
-        throw new PushPermanentError(APNS_BAD_DEVICE_TOKEN_CODE);
-      }
-      if (reason === APNS_TOPIC_MISMATCH_CODE)
-        throw new PushPermanentError(APNS_TOPIC_MISMATCH_CODE);
-      if (status === 400 || status === 403 || status === 410 || status === 413) {
-        throw new PushPermanentError(APNS_REJECTED_CODE);
-      }
-      throw new Error("ApnsUnavailable");
+      const rejection = rejectionOf(response);
+      log.warn(`push.apns ${rejection.message} ${response.status}`);
+      throw rejection;
     },
   };
 }

@@ -18,11 +18,11 @@ const TOKEN_REUSE_MARGIN_MS = 60_000;
 const NOTIFICATION_TTL = "3600s";
 const externalFetch = egress({ kind: "external" });
 
-export const FCM_INVALID_ARGUMENT_CODE = "FcmInvalidArgument";
-export const FCM_SENDER_MISMATCH_CODE = "FcmSenderIdMismatch";
-export const FCM_CREDENTIALS_REJECTED_CODE = "FcmCredentialsRejected";
-export const FCM_KEY_INVALID_CODE = "FcmPrivateKeyInvalid";
-export const FCM_REJECTED_CODE = "FcmRejected";
+const FCM_INVALID_ARGUMENT_CODE = "FcmInvalidArgument";
+const FCM_SENDER_MISMATCH_CODE = "FcmSenderIdMismatch";
+const FCM_CREDENTIALS_REJECTED_CODE = "FcmCredentialsRejected";
+const FCM_KEY_INVALID_CODE = "FcmPrivateKeyInvalid";
+const FCM_REJECTED_CODE = "FcmRejected";
 
 const credentialsSchema = z.object({
   projectId: z.string().min(1),
@@ -156,8 +156,8 @@ export function createFcmPushTransport(options: FcmPushTransportOptions): PushTr
     };
   }
 
-  async function currentAccessToken(): Promise<string> {
-    if (accessToken !== undefined && now() < accessToken.expiresAtMs) return accessToken.value;
+  async function currentAccessToken(): Promise<AccessToken> {
+    if (accessToken !== undefined && now() < accessToken.expiresAtMs) return accessToken;
     pendingToken ??= requestAccessToken()
       .then((fresh) => {
         accessToken = fresh;
@@ -166,20 +166,24 @@ export function createFcmPushTransport(options: FcmPushTransportOptions): PushTr
       .finally(() => {
         pendingToken = undefined;
       });
-    return (await pendingToken).value;
+    return pendingToken;
   }
 
-  async function post(payload: string): Promise<Response> {
+  async function post(
+    payload: string,
+  ): Promise<{ readonly response: Response; readonly used: AccessToken }> {
     try {
-      return await doFetch(sendUrl, {
+      const used = await currentAccessToken();
+      const response = await doFetch(sendUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${await currentAccessToken()}`,
+          Authorization: `Bearer ${used.value}`,
         },
         body: payload,
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
+      return { response, used };
     } catch (err) {
       if (err instanceof PushPermanentError) throw err;
       log.warn(`push.fcm request_failed ${errorKindOf(err)}`);
@@ -187,22 +191,27 @@ export function createFcmPushTransport(options: FcmPushTransportOptions): PushTr
     }
   }
 
+  function rejectionOf(response: Response, code: string): Error {
+    if (code === "UNREGISTERED") return new PushPermanentError(DEVICE_NOT_REGISTERED_CODE);
+    if (code === "SENDER_ID_MISMATCH") return new PushPermanentError(FCM_SENDER_MISMATCH_CODE);
+    if (code === "INVALID_ARGUMENT") return new PushPermanentError(FCM_INVALID_ARGUMENT_CODE);
+    if (response.status === 429 || response.status >= 500) return new Error("FcmUnavailable");
+    return new PushPermanentError(FCM_REJECTED_CODE);
+  }
+
   return {
     async send(message) {
       const payload = fcmMessageOf(message, presentation?.(message) ?? {});
-      let response = await post(payload);
+      let { response, used } = await post(payload);
       if (response.status === 401) {
-        accessToken = undefined;
-        response = await post(payload);
+        // Sends rejected together renew once: only the token still stored is dropped.
+        if (accessToken === used) accessToken = undefined;
+        ({ response, used } = await post(payload));
       }
       if (response.ok) return;
-      const code = errorCodeOf(await jsonOf(response));
-      log.warn(`push.fcm rejected ${response.status}`);
-      if (code === "UNREGISTERED") throw new PushPermanentError(DEVICE_NOT_REGISTERED_CODE);
-      if (code === "SENDER_ID_MISMATCH") throw new PushPermanentError(FCM_SENDER_MISMATCH_CODE);
-      if (code === "INVALID_ARGUMENT") throw new PushPermanentError(FCM_INVALID_ARGUMENT_CODE);
-      if (response.status === 429 || response.status >= 500) throw new Error("FcmUnavailable");
-      throw new PushPermanentError(FCM_REJECTED_CODE);
+      const rejection = rejectionOf(response, errorCodeOf(await jsonOf(response)));
+      log.warn(`push.fcm ${rejection.message} ${response.status}`);
+      throw rejection;
     },
   };
 }

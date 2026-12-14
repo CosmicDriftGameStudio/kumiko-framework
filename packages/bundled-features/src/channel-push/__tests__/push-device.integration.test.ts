@@ -5,7 +5,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createTenantDb, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature, templateVariable } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  type NotifyFactory,
+  templateVariable,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -36,6 +40,7 @@ import {
   deliveryAttemptsTable,
   notificationPreferencesTable,
 } from "../../delivery/index.ts";
+import { createDeliveryNotifyFactory } from "../../delivery/notify-factory.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
@@ -53,6 +58,7 @@ import { pushDeviceTable } from "../executor.ts";
 import { createChannelPushFeature } from "../feature.ts";
 import { createPushChannel } from "../push-channel.ts";
 import { tenantHasPushDevices } from "../tenant-devices.ts";
+import { pushTokenHashOf } from "../token-hash.ts";
 import { createInMemoryPushTransport, type PushMessage, PushPermanentError } from "../types.ts";
 
 const TENANT = testTenantId(1);
@@ -63,8 +69,13 @@ const PASSWORD = "pw-long-enough";
 const recording = createInMemoryPushTransport();
 const transport = {
   sent: recording.sent,
+  transientFailuresLeft: 0,
   failure: undefined as "transient" | "permanent" | "unregistered" | undefined,
   async send(message: PushMessage): Promise<void> {
+    if (this.transientFailuresLeft > 0) {
+      this.transientFailuresLeft -= 1;
+      throw new Error(`provider rejected ${message.token}`);
+    }
     if (this.failure === "unregistered") throw new PushPermanentError("DeviceNotRegistered");
     if (this.failure === "permanent") throw new PushPermanentError("MessageTooBig");
     if (this.failure === "transient") throw new Error(`provider rejected ${message.token}`);
@@ -110,6 +121,7 @@ const probeFeature = defineFeature("push-probe", (r) => {
 });
 
 let stack: TestStack;
+let deliverThroughJobs = false;
 let h: ReturnType<typeof makeSessionHelpers>;
 
 beforeAll(async () => {
@@ -131,15 +143,27 @@ beforeAll(async () => {
       createChannelPushFeature({ transport }),
       probeFeature,
     ],
-    extraContext: (deps) => ({
-      configResolver: resolver,
-      configEncryption: encryption,
-      ...createDeliveryTestContext(deps, {
+    extraContext: (deps) => {
+      const deliveryOptions = {
         tenantUserIdsQuery: TenantQueries.resolveUserIds,
         idempotencyRedis: deps.redis,
         log: recordingLogger,
-      }),
-    }),
+      };
+      const inline = createDeliveryTestContext(deps, deliveryOptions);
+      const inlineFactory = createDeliveryNotifyFactory(inline.deliveryService);
+      const jobsFactory = createDeliveryNotifyFactory(
+        createDeliveryTestContext(deps, { ...deliveryOptions, addressCipher: encryption })
+          .deliveryService,
+      );
+      return {
+        configResolver: resolver,
+        configEncryption: encryption,
+        ...inline,
+        // Without an address cipher the delivery runs a queued channel inline; one test needs the job.
+        _notifyFactory: (...args: Parameters<NotifyFactory>) =>
+          (deliverThroughJobs ? jobsFactory : inlineFactory)(...args),
+      };
+    },
     authConfig: {
       ...bound.asAuthConfig(),
       membershipQuery: "tenant:query:memberships",
@@ -171,6 +195,8 @@ afterAll(async () => {
 beforeEach(async () => {
   transport.sent.length = 0;
   transport.failure = undefined;
+  transport.transientFailuresLeft = 0;
+  deliverThroughJobs = false;
   loggedLines.length = 0;
   await resetTestTables(stack.db, [
     userTable,
@@ -497,6 +523,116 @@ describe("channel-push devices", () => {
       expect(rows.map((row) => row.sessionId)).toEqual([tablet.sid]);
       expect(loggedLines.join("\n")).not.toContain("token-dead");
     });
+  });
+
+  describe("device list during the retry wait", () => {
+    const alarm = { notificationType: PROBE_NOTIFICATION, title: "Alarm", body: "down", data: {} };
+
+    function channelContext() {
+      return buildChannelContext(
+        stack.db,
+        stack.registry,
+        undefined,
+        TENANT,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        recordingLogger,
+      );
+    }
+
+    async function seedTwoDevices(email: string) {
+      const { userId } = await h.seedUser(email, PASSWORD);
+      const phone = await h.login(email, PASSWORD);
+      const tablet = await h.login(email, PASSWORD);
+      await registerDevice(phone.token, "ios", "token-phone");
+      await registerDevice(tablet.token, "android", "token-tablet");
+      return { userId, phone, tablet };
+    }
+
+    test("a session revoked while the retry waits gets no notification", async () => {
+      const { userId, tablet } = await seedTwoDevices("revoked-wait@example.com");
+      const calls: string[] = [];
+      const flaky = {
+        async send(message: PushMessage): Promise<void> {
+          calls.push(message.token);
+          if (message.token !== "token-tablet") return;
+          await updateMany(
+            stack.db,
+            userSessionTable,
+            { expiresAt: Temporal.Now.instant().subtract({ hours: 1 }) },
+            { id: tablet.sid },
+          );
+          throw new Error("provider down");
+        },
+      };
+      const result = await createPushChannel({ transport: flaky, retryDelaysMs: [10] }).send(
+        userId,
+        alarm,
+        channelContext(),
+      );
+      expect(result).toEqual({ status: "sent", address: userId });
+      expect(calls.filter((token) => token === "token-tablet")).toHaveLength(1);
+      expect(calls.filter((token) => token === "token-phone")).toHaveLength(1);
+    });
+
+    test("a token the device registered during the send is used for the retry", async () => {
+      const { userId, tablet } = await seedTwoDevices("new-token-wait@example.com");
+      const calls: string[] = [];
+      const flaky = {
+        async send(message: PushMessage): Promise<void> {
+          calls.push(message.token);
+          if (message.token !== "token-tablet") return;
+          await registerDevice(tablet.token, "android", "token-tablet-new");
+          throw new Error("provider down");
+        },
+      };
+      await createPushChannel({ transport: flaky, retryDelaysMs: [10] }).send(
+        userId,
+        alarm,
+        channelContext(),
+      );
+      expect(calls.filter((token) => token === "token-tablet")).toHaveLength(1);
+      expect(calls.filter((token) => token === "token-tablet-new")).toHaveLength(1);
+    });
+
+    test("an unregistered report for an old token keeps the row that holds a new token", async () => {
+      const { userId, tablet } = await seedTwoDevices("new-token-removal@example.com");
+      const stale = {
+        async send(message: PushMessage): Promise<void> {
+          if (message.token !== "token-tablet") return;
+          await registerDevice(tablet.token, "android", "token-tablet-new");
+          throw new PushPermanentError("DeviceNotRegistered");
+        },
+      };
+      await createPushChannel({ transport: stale }).send(userId, alarm, channelContext());
+      const rows = await selectMany<{ sessionId: string; tokenHash: string }>(
+        stack.db,
+        pushDeviceTable,
+        { sessionId: tablet.sid },
+      );
+      expect(rows.map((row) => row.tokenHash)).toEqual([pushTokenHashOf("token-tablet-new")]);
+    });
+  });
+
+  test("a transient failure on the first try ends in one delivery over the real job path", async () => {
+    const { userId } = await h.seedUser("job-retry@example.com", PASSWORD);
+    const session = await h.login("job-retry@example.com", PASSWORD);
+    await registerDevice(session.token, "ios", "token-secret-value");
+    transport.transientFailuresLeft = 1;
+    deliverThroughJobs = true;
+    await ping(session.token, userId);
+    await stack.drainJobs();
+
+    expect(transport.sent.map((message) => message.token)).toEqual(["token-secret-value"]);
+    const attempts = await selectMany<Record<string, unknown>>(stack.db, deliveryAttemptsTable, {
+      recipientId: userId,
+      channel: "push",
+    });
+    expect(attempts.map((attempt) => attempt["status"])).toEqual(["sent"]);
+    expect(JSON.stringify(attempts)).not.toContain("token-secret-value");
+    expect(loggedLines.join("\n")).not.toContain("token-secret-value");
   });
 
   test("tenantHasPushDevices tells whether anyone in the tenant registered a device", async () => {

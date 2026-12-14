@@ -238,4 +238,22 @@ describe("apns transport", () => {
     expect(failure).toBeInstanceOf(PushPermanentError);
     expect((failure as Error).message).toBe("ApnsPrivateKeyInvalid");
   });
+
+  test("parallel sends share one provider token and a joint rejection renews it once", async () => {
+    const parallel = 4;
+    const { seen, authority } = await startServer([]);
+    const transport = transportFor(authority);
+    await Promise.all(Array.from({ length: parallel }, () => transport.send(MESSAGE)));
+    expect(new Set(seen.map((request) => request.headers["authorization"])).size).toBe(1);
+
+    const expired = await startServer(
+      Array.from({ length: parallel }, () => ({
+        status: 403,
+        body: { reason: "ExpiredProviderToken" },
+      })),
+    );
+    const rejected = transportFor(expired.authority);
+    await Promise.all(Array.from({ length: parallel }, () => rejected.send(MESSAGE)));
+    expect(new Set(expired.seen.map((request) => request.headers["authorization"])).size).toBe(2);
+  });
 });
