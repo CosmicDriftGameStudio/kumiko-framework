@@ -40,6 +40,7 @@ export {
   type TierState,
 } from "./tier-resolver.ts";
 export {
+  isTierAllowedForTenant,
   TIER_NOT_ALLOWED_FOR_TENANT,
   type TierTenantRestrictions,
 } from "./tier-tenant-restrictions.ts";

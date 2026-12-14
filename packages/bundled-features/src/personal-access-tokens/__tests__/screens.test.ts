@@ -87,7 +87,11 @@ describe("PAT mint screen lifetime default", () => {
     expect(lifetimeField(["mcp"])).not.toHaveProperty("default");
   });
 
-  test("a form that offers api keeps the 90 day default", () => {
+  test("mcp preselected next to api also sends no default", () => {
+    expect(lifetimeField(["mcp", "api"])).not.toHaveProperty("default");
+  });
+
+  test("a form that preselects api keeps the 90 day default", () => {
     expect(lifetimeField(["api"])).toMatchObject({ default: 90 });
   });
 });

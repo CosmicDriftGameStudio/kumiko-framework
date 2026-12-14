@@ -11,6 +11,15 @@ export type TierTenantRestrictions = Readonly<Record<string, readonly TenantId[]
 
 export const TIER_NOT_ALLOWED_FOR_TENANT = "tier_not_allowed_for_tenant";
 
+export function isTierAllowedForTenant(
+  restrictions: TierTenantRestrictions | undefined,
+  tenantId: string,
+  tier: string,
+): boolean {
+  const allowed = restrictions?.[tier];
+  return allowed === undefined || allowed.some((id) => id === tenantId);
+}
+
 // One check for every path that stores a tier (set-tenant-tier, the tier-assignment
 // create/update the billing sync uses): they write through the executor, so validation
 // hooks never see them.
@@ -19,8 +28,7 @@ export function tierRestrictionFailure(
   tenantId: TenantId,
   tier: string,
 ): WriteFailure | null {
-  const allowed = restrictions?.[tier];
-  if (allowed === undefined || allowed.includes(tenantId)) return null;
+  if (isTierAllowedForTenant(restrictions, tenantId, tier)) return null;
   return writeFailure(
     new UnprocessableError(TIER_NOT_ALLOWED_FOR_TENANT, {
       message: `Tier "${tier}" is reserved for specific tenants and cannot be assigned to tenant ${tenantId}.`,

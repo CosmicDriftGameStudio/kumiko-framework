@@ -7,7 +7,7 @@ import {
 import { AccessDeniedError, FrameworkReasons } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { tierAssignmentTable } from "../../tier-engine/index.ts";
-import type { CapSpec, CapUsageWithMeta } from "../types.ts";
+import { boundTier, type CapSpec, type CapUsageWithMeta, type TierBinding } from "../types.ts";
 import { computeFraction, computeTone, computeUnclampedFraction } from "../web/usage-math.ts";
 
 type TierAssignmentRow = { readonly tenantId: string; readonly tier: string };
@@ -15,6 +15,7 @@ type TierAssignmentRow = { readonly tenantId: string; readonly tier: string };
 export function createCapsUsageQuery(
   caps: readonly CapSpec[],
   usageRoles: readonly string[],
+  binding?: TierBinding,
 ): QueryHandlerDefinition {
   return defineQueryHandler({
     name: "caps:usage",
@@ -46,7 +47,8 @@ export function createCapsUsageQuery(
       const assignmentRows = await selectMany<TierAssignmentRow>(db, tierAssignmentTable, {
         tenantId: [targetTenantId],
       });
-      const tier = assignmentRows[0]?.tier ?? "";
+      const storedTier = assignmentRows[0]?.tier;
+      const tier = storedTier === undefined ? "" : boundTier(binding, targetTenantId, storedTier);
 
       // Override path: limits must read the TARGET tenant's config, not the
       // SystemAdmin caller's.

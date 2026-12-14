@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   findTierResolverUsage,
   requireTierResolverPlugin,
@@ -22,6 +23,7 @@ import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { tierAssignmentEntity } from "../entity.ts";
 import { createTierEngineFeature } from "../feature.ts";
+import { createTierResolver } from "../tier-resolver.ts";
 import { TierEngineHandlers } from "../web/constants.ts";
 
 const HOUSE_TENANT = testTenantId(7101);
@@ -80,5 +82,19 @@ describe("tierTenantRestrictions and assignments that already exist", () => {
 
     expect(resolver(HOUSE_TENANT).has("feat-operator")).toBe(true);
     expect(resolver(OTHER_TENANT).has("feat-operator")).toBe(false);
+  });
+
+  test("resolveTierCaps gives a foreign tenant the default tier's caps, the house tenant its own", async () => {
+    const capsByTier = { free: { seats: 1 }, operator: { seats: 99 } };
+    const { resolveTierCaps } = createTierResolver({
+      capsForTier: (tier: "free" | "operator") => capsByTier[tier],
+      isTierName: (value): value is "free" | "operator" => value in capsByTier,
+      defaultTier: "free",
+      tierTenantRestrictions: { operator: [HOUSE_TENANT] },
+    });
+    const capsFor = (tenantId: typeof HOUSE_TENANT) =>
+      resolveTierCaps(createTenantDb({ db: stack.db, tenantId }));
+    expect(await capsFor(HOUSE_TENANT)).toEqual({ seats: 99 });
+    expect(await capsFor(OTHER_TENANT)).toEqual({ seats: 1 });
   });
 });

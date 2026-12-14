@@ -30,7 +30,7 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { tenantTable } from "../tenant/index.ts";
 import type { TierMap } from "./compose-app.ts";
 import { tierAssignmentTable } from "./table.ts";
-import type { TierTenantRestrictions } from "./tier-tenant-restrictions.ts";
+import { isTierAllowedForTenant, type TierTenantRestrictions } from "./tier-tenant-restrictions.ts";
 import { isTrialActive, type TrialPolicy } from "./trial.ts";
 
 const log = createFallbackLogger("tier-engine");
@@ -267,8 +267,7 @@ export function createTierFeatureCache<TCaps extends Readonly<Record<string, unk
         const tier = cache.get(tenantId);
         if (tier === undefined) return fallbackFeatures;
         // A row stored before the binding existed must not keep a reserved tier.
-        const allowedTenants = restrictions?.[tier];
-        if (allowedTenants !== undefined && !allowedTenants.includes(tenantId)) {
+        if (!isTierAllowedForTenant(restrictions, tenantId, tier)) {
           if (!warnedDisallowed.has(`${tenantId}:${tier}`)) {
             warnedDisallowed.add(`${tenantId}:${tier}`);
             log.error("tier is reserved for other tenants, using the default tier's features", {

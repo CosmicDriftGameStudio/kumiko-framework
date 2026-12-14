@@ -1,6 +1,10 @@
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import {
+  UnprocessableError,
+  type WriteFailure,
+  writeFailure,
+} from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -69,9 +73,27 @@ const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
 // (and MFA code, if enrolled) even though the request is already
 // session-authed — a stolen/leaked session cookie must not be enough to
 // stand up a durable API credential.
+// A sent lifetime above the configured MCP maximum is refused; an absent one is capped to it.
+async function mcpLifetimeDays(
+  config: ((key: typeof MCP_TOKEN_MAX_DAYS_KEY) => Promise<unknown>) | undefined,
+  requested: number | undefined,
+): Promise<number | WriteFailure> {
+  const configured = await config?.(MCP_TOKEN_MAX_DAYS_KEY);
+  const maxDays = typeof configured === "number" ? configured : DEFAULT_MCP_TOKEN_MAX_DAYS;
+  if (requested === undefined) return Math.min(PAT_DEFAULT_EXPIRES_IN_DAYS, maxDays);
+  if (requested <= maxDays) return requested;
+  return writeFailure(
+    new UnprocessableError(PatErrors.mcpLifetimeTooLong, {
+      i18nKey: "pat.errors.mcpLifetimeTooLong",
+      i18nParams: { maxDays },
+      details: { maxDays },
+    }),
+  );
+}
+
 export function createPatCreateHandler(opts: CreatePatOptions = {}) {
   const kinds = opts.kinds ?? PAT_KINDS;
-  const create = defineWriteHandler({
+  return defineWriteHandler({
     name: "create",
     schema: z.object({
       name: z.string().min(1).max(120),
@@ -103,6 +125,9 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
     agent: { expose: false },
     handler: async (event, ctx) => {
       refuseTokenSession(event.user);
+      // Before the password check: an app that does not offer this kind never asks for it.
+      const kind = event.payload.kind ?? kinds[0] ?? "api";
+      if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
       const systemUser = createSystemUser(event.user.tenantId);
       const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
         id: event.user.id,
@@ -120,23 +145,12 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       if (failure === "code") return reauthCodeUnsupported();
       if (failure !== null) return reauthFailed();
 
-      const kind = event.payload.kind ?? "api";
-      let expiresInDays = event.payload.expiresInDays ?? PAT_DEFAULT_EXPIRES_IN_DAYS;
-      if (kind === "mcp") {
-        const configured = await ctx.config?.(MCP_TOKEN_MAX_DAYS_KEY);
-        const maxDays = typeof configured === "number" ? configured : DEFAULT_MCP_TOKEN_MAX_DAYS;
-        if (event.payload.expiresInDays === undefined) {
-          expiresInDays = Math.min(expiresInDays, maxDays);
-        } else if (expiresInDays > maxDays) {
-          return writeFailure(
-            new UnprocessableError(PatErrors.mcpLifetimeTooLong, {
-              i18nKey: "pat.errors.mcpLifetimeTooLong",
-              i18nParams: { maxDays },
-              details: { maxDays },
-            }),
-          );
-        }
-      }
+      const lifetime =
+        kind === "mcp"
+          ? await mcpLifetimeDays(ctx.config, event.payload.expiresInDays)
+          : (event.payload.expiresInDays ?? PAT_DEFAULT_EXPIRES_IN_DAYS);
+      if (typeof lifetime !== "number") return lifetime;
+      const expiresInDays = lifetime;
 
       if (kind === "mcp") {
         // Count and insert run under one lock per user, so parallel creates cannot both pass the cap.
@@ -187,14 +201,4 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       return { isSuccess: true, data: { id, token: raw, prefix } };
     },
   });
-  // Fills in the default kind and refuses one the app does not offer, before any password check.
-  const guarded: typeof create = {
-    ...create,
-    handler: async (event, ctx) => {
-      const kind = event.payload.kind ?? kinds[0] ?? "api";
-      if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
-      return create.handler({ ...event, payload: { ...event.payload, kind } }, ctx);
-    },
-  };
-  return guarded;
 }

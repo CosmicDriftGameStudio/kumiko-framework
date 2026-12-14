@@ -4,6 +4,8 @@ import type { CapLimitContext } from "../cap-counter/index.ts";
 
 /** "cents" are EUR minor units and always render as a euro amount (e.g. "12,34 €"); caps in another
  *  currency are not supported. */
+import { isTierAllowedForTenant, type TierTenantRestrictions } from "../tier-engine/index.ts";
+
 export type CapUnit = "count" | "mb" | "tokens" | "cents";
 
 // Closed vocabulary for the dashboard cards' icon chip — cap-cards-panel.tsx
@@ -93,3 +95,19 @@ export type CapUsageWithMeta = CapUsage & {
   /** Values for the placeholders of `subLabel`. */
   readonly subLabelParams?: Readonly<Record<string, string>>;
 };
+
+export type TierBinding = {
+  readonly restrictions: TierTenantRestrictions;
+  readonly defaultTier: string;
+};
+
+/** A stored tier the tenant may not hold counts as the default tier. */
+export function boundTier(
+  binding: TierBinding | undefined,
+  tenantId: string,
+  tier: string,
+): string {
+  return binding === undefined || isTierAllowedForTenant(binding.restrictions, tenantId, tier)
+    ? tier
+    : binding.defaultTier;
+}
