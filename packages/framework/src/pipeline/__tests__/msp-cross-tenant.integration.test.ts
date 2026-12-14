@@ -4,8 +4,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
-import { table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
+import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { selectMany, updateMany, upsertByPk } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
 import { archiveStream } from "../../event-store/archive.ts";
@@ -29,6 +30,14 @@ const REASON = "operator figures: how many things each tenant registered";
 const thingOwnerTable = pgTable("read_xtmsp_thing_owner", {
   thingId: pgUuid("thing_id").primaryKey(),
   ownerTenantId: pgUuid("owner_tenant_id").notNull(),
+  tenantId: pgUuid("tenant_id").notNull(),
+});
+
+// The apply loads the stream of the event it handles: a stream of the event's own tenant, which for a
+// system-tenant event is not the target tenant.
+const thingLoadedTable = pgTable("read_xtmsp_thing_loaded", {
+  thingId: pgUuid("thing_id").primaryKey(),
+  loadedEvents: pgInteger("loaded_events").notNull(),
   tenantId: pgUuid("tenant_id").notNull(),
 });
 
@@ -58,6 +67,24 @@ const feature = defineFeature("xtmsp", (r) => {
           type: thingNoted.name,
           payload: {},
           blindAppendReason: "test follow-up on a stream the apply does not read",
+        });
+      },
+    },
+  });
+
+  r.multiStreamProjection({
+    name: "thing-loaded",
+    errorMode: { rebuild: { skipApplyErrors: true } },
+    table: thingLoadedTable,
+    crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
+    apply: {
+      [thingRegistered.name]: async (event, tx, ctx) => {
+        const label = (event.payload as { label: string }).label;
+        const stream = await ctx.loadAggregate(label === "thing" ? event.aggregateId : label);
+        await upsertByPk(tx, thingLoadedTable, {
+          thingId: event.aggregateId,
+          loadedEvents: stream.length,
+          tenantId: HOUSE_TENANT,
         });
       },
     },
@@ -109,10 +136,10 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  await resetEventStore(stack, ["read_xtmsp_thing_owner"]);
+  await resetEventStore(stack, ["read_xtmsp_thing_owner", "read_xtmsp_thing_loaded"]);
 });
 
-async function register(tenantId: string): Promise<string> {
+async function register(tenantId: string, label = "thing"): Promise<string> {
   const aggregateId = crypto.randomUUID();
   await append(stack.db, {
     aggregateId,
@@ -120,7 +147,7 @@ async function register(tenantId: string): Promise<string> {
     tenantId,
     expectedVersion: 0,
     type: thingRegisteredName,
-    payload: { label: "thing" },
+    payload: { label },
     metadata: { userId: "xtmsp-test" },
   });
   return aggregateId;
@@ -225,6 +252,40 @@ describe("r.multiStreamProjection crossTenant", () => {
     (await selectMany<{ type: string }>(stack.db, eventsTable, { aggregateId })).map(
       (event) => event.type,
     );
+
+  test("loadAggregate in the apply sees the stream of the event's tenant, live and in a rebuild", async () => {
+    const fromSource = await register(tenantA);
+    const fromSystem = await register(SYSTEM_TENANT_ID);
+    await stack.eventDispatcher?.runOnce();
+    const loadedEvents = async () =>
+      (await selectMany<{ thingId: string; loadedEvents: number }>(stack.db, thingLoadedTable))
+        .map((row) => `${row.thingId}|${row.loadedEvents}`)
+        .sort();
+
+    // an event of a source tenant that asks for a stream stored under the system tenant, and one that asks
+    // for a stream of another tenant
+    const pointsAtSystem = await register(tenantA, fromSystem);
+    const fromOther = await register(tenantB);
+    const pointsAtOther = await register(tenantA, fromOther);
+    await stack.eventDispatcher?.runOnce();
+
+    const live = await loadedEvents();
+    expect(live).toEqual(
+      [
+        `${fromSource}|1`,
+        `${fromSystem}|1`,
+        `${fromOther}|1`,
+        `${pointsAtSystem}|0`,
+        `${pointsAtOther}|0`,
+      ].sort(),
+    );
+
+    await rebuildMultiStreamProjection("xtmsp:projection:thing-loaded", {
+      db: stack.db,
+      registry: stack.registry,
+    });
+    expect(await loadedEvents()).toEqual(live);
+  });
 
   test("an append from the apply on a live stream of the source tenant succeeds", async () => {
     const aggregateId = await touchThing(false);
