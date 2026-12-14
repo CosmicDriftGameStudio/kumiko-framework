@@ -218,8 +218,7 @@ export function buildEntityHandlerMethods<TName extends string>(
         ...(def.escapeHatch && { escapeHatch: def.escapeHatch }),
         ...(def.systemScope === true && { systemScope: true as const }),
         ...transactionPhaseSlots(def),
-        ...(def.dispatchOnly && { dispatchOnly: true }),
-        ...(def.tenantlessAnonymous && { tenantlessAnonymous: true }),
+        ...httpEntryFlags(def),
         // Forward the pipeline-build closure so boot-validators and
         // Designer/AI tooling can inspect the step list. Absent on
         // free-form handlers — defineWriteHandler only sets `perform`
@@ -305,5 +304,15 @@ function queryHandlerBrands(def: object): Record<string, true> {
     ...(isEntityConventionCrossTenantHandler(def) && {
       [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: true as const,
     }),
+  };
+}
+
+function httpEntryFlags(
+  def: Pick<WriteHandlerDefinition, "dispatchOnly" | "runsWhenFeatureOff" | "tenantlessAnonymous">,
+) {
+  return {
+    ...(def.dispatchOnly && { dispatchOnly: true }),
+    ...(def.runsWhenFeatureOff && { runsWhenFeatureOff: true }),
+    ...(def.tenantlessAnonymous && { tenantlessAnonymous: true }),
   };
 }

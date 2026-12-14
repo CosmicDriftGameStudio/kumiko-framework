@@ -115,6 +115,7 @@ function pickWriteHandlerSafetyFlags<
     ...(def.escapeHatch && { escapeHatch: def.escapeHatch }),
     ...(def.systemScope === true && { systemScope: true as const }),
     ...(def.dispatchOnly && { dispatchOnly: true }),
+    ...(def.runsWhenFeatureOff && { runsWhenFeatureOff: true }),
     ...(def.tenantlessAnonymous && { tenantlessAnonymous: true }),
     ...(def.transaction && { transaction: def.transaction }),
   };

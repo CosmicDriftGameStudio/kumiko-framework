@@ -321,6 +321,11 @@ export function validateDispatchOnly(
   handlerName: string,
   handler: FeatureDefinition["writeHandlers"][string] | FeatureDefinition["queryHandlers"][string],
 ): void {
+  if ("runsWhenFeatureOff" in handler && handler.runsWhenFeatureOff && !handler.dispatchOnly) {
+    throw bootRuleError(HANDLER_ACCESS_RULES.runsWhenFeatureOffNeedsDispatchOnly, {
+      message: `${kind} handler "${featureName}:${kind}:${handlerName}" declares runsWhenFeatureOff without dispatchOnly — a handler that ignores the feature gate must not be reachable over HTTP. Add dispatchOnly: true or drop runsWhenFeatureOff.`,
+    });
+  }
   // skip: handler is reachable through the HTTP entry
   if (!handler.dispatchOnly) return;
   const where = `${kind} handler "${featureName}:${kind}:${handlerName}" declares dispatchOnly`;

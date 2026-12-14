@@ -34,9 +34,12 @@ export type PreHandlerGateResult =
 
 async function rejectDisabledFeature(
   ctx: DispatchContext,
+  handler: WriteHandlerDef,
   type: string,
   user: SessionUser,
 ): Promise<WriteFailure | undefined> {
+  // skip: a revocation only removes access, so a switched-off feature must not block it
+  if (handler.runsWhenFeatureOff) return undefined;
   const disabledErr = await checkFeatureEnabled(ctx, type, user.tenantId);
   return disabledErr ? writeFailure(disabledErr) : undefined;
 }
@@ -144,7 +147,7 @@ async function rejectBeforeParse(
   user: SessionUser,
   mode: PreHandlerGateMode,
 ): Promise<WriteFailure | undefined> {
-  const disabled = await rejectDisabledFeature(ctx, type, user);
+  const disabled = await rejectDisabledFeature(ctx, handler, type, user);
   if (disabled) return disabled;
   if (mode === "charge" && !handler.rateLimitCost) {
     const rateLimited = await rejectRateLimited(ctx, handler, type, user);

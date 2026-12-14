@@ -2116,6 +2116,7 @@ type WriteHandlerDef = {
   beforeTransactionWhenNested?: BeforeTransactionWhenNested; // `"skip"`: a nested ctx.dispatch.write of this handler runs without the beforeTransaction phase (`event.prepared` is undefined) and without a reservation, so the handler does that work inside its own transaction.
   transaction?: WriteHandlerTransactionMode; // `"perCommand"`: the handler runs without a transaction of its own.
   dispatchOnly?: boolean; // Reachable only from server code (ctx.dispatch, jobs, server routes), never through the generic HTTP entry: POST /api/write, /api/batch and /api/command answer 404 as for an unknown handler.
+  runsWhenFeatureOff?: boolean; // The feature gate lets this handler through even when its feature is switched off for the tenant.
   tenantlessAnonymous?: boolean; // The only way an anonymous write from the generic HTTP entry runs under SYSTEM_TENANT_ID (default tenant, host resolver or tenantless fallback); without it that write fails with 422 tenant_required.
   perform?: PipelineDef;
 };
@@ -2136,6 +2137,7 @@ type WriteHandlerDefinition<TName extends string = string, TSchema extends ZodTy
   beforeTransaction?: BeforeTransactionPhase<z.infer<TSchema>, TPrepared>;
   beforeTransactionWhenNested?: TWhenNested;
   dispatchOnly?: boolean;
+  runsWhenFeatureOff?: boolean;
   tenantlessAnonymous?: boolean;
   transaction?: WriteHandlerTransactionMode;
   handler: (event: PreparedWriteEvent<z.infer<TSchema>, PreparedOrSkipped<TPrepared, TWhenNested>>, context: HandlerContext<TMap>) => Promise<WriteResult<TData>>;
@@ -2158,6 +2160,7 @@ type WriteHandlerInput<TName extends string = string, TSchema extends ZodType = 
   beforeTransaction?: BeforeTransactionPhase<z.infer<TSchema>, TPrepared>;
   beforeTransactionWhenNested?: TWhenNested;
   dispatchOnly?: boolean;
+  runsWhenFeatureOff?: boolean;
   tenantlessAnonymous?: boolean;
   transaction?: WriteHandlerTransactionMode;
 };

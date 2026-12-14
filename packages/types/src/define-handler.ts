@@ -64,6 +64,7 @@ export type WriteHandlerDefinition<
   readonly beforeTransaction?: BeforeTransactionPhase<z.infer<TSchema>, TPrepared>;
   readonly beforeTransactionWhenNested?: TWhenNested;
   readonly dispatchOnly?: boolean;
+  readonly runsWhenFeatureOff?: boolean;
   readonly tenantlessAnonymous?: boolean;
   readonly transaction?: WriteHandlerTransactionMode;
   readonly handler: (
@@ -121,6 +122,7 @@ export type WriteHandlerInput<
   readonly beforeTransaction?: BeforeTransactionPhase<z.infer<TSchema>, TPrepared>;
   readonly beforeTransactionWhenNested?: TWhenNested;
   readonly dispatchOnly?: boolean;
+  readonly runsWhenFeatureOff?: boolean;
   readonly tenantlessAnonymous?: boolean;
   readonly transaction?: WriteHandlerTransactionMode;
 } & ( // A literal `systemScope: true` switches the handler's context; absent keeps HandlerContext.

@@ -14,6 +14,7 @@ Runtime global feature toggles without reboot.
 
 - Dispatcher gate → `feature_disabled` when a feature is off
 - Cross-feature hooks skipped when a dependency toggle is off
+- A revocation handler (`dispatchOnly` + `runsWhenFeatureOff`) still runs from a neighbouring feature's flow while its feature is off, so removing a member never fails on a switched-off feature
 
 ## Source
 
@@ -49,8 +50,10 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
+  createOffboardingFeature,
   createProductAuditFeature,
   createProductFeature,
+  PRODUCT_REVOKE_ALL,
   productAuditTable,
   productTable,
 } from "../feature";
@@ -66,6 +69,7 @@ beforeAll(async () => {
     features: [
       createProductFeature(),
       createProductAuditFeature(),
+      createOffboardingFeature(),
       createFeatureTogglesFeature({ getRuntime: () => runtimeHolder.get() }),
     ],
     effectiveFeatures: () => effective(),
@@ -150,6 +154,23 @@ describe("feature-toggles showcase", () => {
     expect(await auditNames()).toHaveLength(0);
   });
 });
+
+describe("revocation while the feature is off", () => {
+  test("removing a member still runs the product revoke, and HTTP cannot reach it", async () => {
+    runtime.apply("product", false);
+
+    const create = await createProduct("epsilon");
+    expect(((await create.json()) as { error?: { code: string } }).error?.code).toBe(
+      "feature_disabled",
+    );
+
+    const offboard = await stack.http.write("offboarding:write:remove-member", {}, admin);
+    expect(((await offboard.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
+
+    const direct = await stack.http.write(PRODUCT_REVOKE_ALL, {}, admin);
+    expect(direct.status).toBe(404);
+  });
+});
 ```
 
 ### src/feature.ts
@@ -160,6 +181,8 @@ describe("feature-toggles showcase", () => {
 //
 //   1. Dispatcher-gate on the owner feature's handler (403 feature_disabled)
 //   2. Hook-filter on a cross-feature r.hook({ allOf }) (skipped when hook-owner off)
+//   3. A revocation handler (dispatchOnly + runsWhenFeatureOff) that a neighbouring feature's flow
+//      still reaches while the owner feature is off
 //
 // The feature-toggles bundled-feature itself is loaded in the integration
 // test so the canonical wiring (runtime accessor + effectiveFeatures
@@ -168,6 +191,7 @@ describe("feature-toggles showcase", () => {
 
 import { buildEntityTable, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
+  access,
   createBooleanField,
   createEntity,
   createSystemUser,
@@ -217,6 +241,43 @@ export function createProductFeature(): FeatureDefinition {
             "product catalog is system-wide, not tenant-scoped",
           );
           return productCrud.create(event.payload, event.user, db);
+        },
+      }),
+    );
+    // A revocation only removes access, so an off feature must not block the flow that calls it:
+    // it passes the feature gate, and dispatchOnly keeps it off HTTP.
+    r.writeHandler(
+      defineWriteHandler({
+        name: "revoke-all",
+        schema: z.object({}),
+        access: { roles: access.privileged },
+        dispatchOnly: true,
+        runsWhenFeatureOff: true,
+        handler: async () => ({ isSuccess: true as const, data: { revoked: true } }),
+      }),
+    );
+  });
+}
+
+export const PRODUCT_REVOKE_ALL = "product:write:revoke-all";
+
+// offboarding — not toggleable. Its flow revokes product access as part of removing a member,
+// whatever the tenant's tier says about product.
+export function createOffboardingFeature(): FeatureDefinition {
+  return defineFeature("offboarding", (r) => {
+    r.systemScope();
+    r.writeHandler(
+      defineWriteHandler({
+        name: "remove-member",
+        schema: z.object({}),
+        access: { roles: ["SystemAdmin"] },
+        handler: async (event, ctx) => {
+          const revoked = await ctx.dispatch.writeAs(
+            createSystemUser(event.user.tenantId),
+            PRODUCT_REVOKE_ALL,
+            {},
+          );
+          return revoked.isSuccess ? { isSuccess: true as const, data: {} } : revoked;
         },
       }),
     );

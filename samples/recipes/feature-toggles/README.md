@@ -6,6 +6,7 @@ Runtime global feature toggles without reboot.
 
 - Dispatcher gate → `feature_disabled` when a feature is off
 - Cross-feature hooks skipped when a dependency toggle is off
+- A revocation handler (`dispatchOnly` + `runsWhenFeatureOff`) still runs from a neighbouring feature's flow while its feature is off, so removing a member never fails on a switched-off feature
 
 ## Source
 

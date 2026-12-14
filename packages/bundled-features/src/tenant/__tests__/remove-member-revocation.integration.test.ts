@@ -25,7 +25,11 @@ import { createConfigFeature } from "../../config/index.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
 import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
-import { PatHandlers, PatQueries } from "../../personal-access-tokens/web/constants.ts";
+import {
+  PAT_FEATURE,
+  PatHandlers,
+  PatQueries,
+} from "../../personal-access-tokens/web/constants.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
@@ -77,9 +81,15 @@ const failingTokenRevokeFeature = defineFeature("personal-access-tokens", (r) =>
   );
 });
 
-function useRevocationStack(patFeature: MountedFeature): void {
+type EffectiveFeatures = NonNullable<Parameters<typeof setupTestStack>[0]["effectiveFeatures"]>;
+
+function useRevocationStack(
+  patFeature: MountedFeature,
+  effectiveFeatures?: EffectiveFeatures,
+): void {
   beforeAll(async () => {
     stack = await setupTestStack({
+      ...(effectiveFeatures && { effectiveFeatures }),
       features: [
         createConfigFeature(),
         createUserFeature(),
@@ -217,5 +227,67 @@ describe("removeMember with a failing access-token revoke", () => {
       tenantId: TENANT_A,
     });
     expect(rows).toHaveLength(1);
+  });
+});
+
+let tokensTierEnabled = true;
+
+describe("removeMember when the tier excludes personal access tokens", () => {
+  useRevocationStack(
+    createPersonalAccessTokensFeature({
+      scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
+      toggleable: { default: false },
+    }),
+    () =>
+      new Set([
+        "config",
+        "user",
+        "tenant",
+        "auth-foundation",
+        "sessions",
+        ...(tokensTierEnabled ? [PAT_FEATURE] : []),
+      ]),
+  );
+
+  beforeEach(() => {
+    tokensTierEnabled = true;
+  });
+
+  test("removal succeeds and a token minted while the tier had the feature is revoked", async () => {
+    const member = await seedMemberInBothTenants();
+    await stack.http.writeOk(
+      PatHandlers.create,
+      { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
+      member,
+    );
+    tokensTierEnabled = false;
+
+    const blocked = await stack.http.write(PatHandlers.revoke, { id: "x" }, admin);
+    expect(((await blocked.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "feature_disabled",
+    );
+
+    await stack.http.writeOk(TenantHandlers.removeMember, { userId: member.id }, admin);
+
+    const rows = await selectMany<{ revokedAt: string | null }>(stack.db, apiTokenTable, {
+      userId: member.id,
+      tenantId: TENANT_A,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.revokedAt).not.toBeNull();
+    const membership = await selectMany(stack.db, tenantMembershipsTable, {
+      userId: member.id,
+      tenantId: TENANT_A,
+    });
+    expect(membership).toHaveLength(0);
+  });
+
+  test("the revoke handler is not reachable over HTTP", async () => {
+    const res = await stack.http.write(
+      "personal-access-tokens:write:revoke-for-user",
+      { userId: admin.id },
+      admin,
+    );
+    expect(res.status).toBe(404);
   });
 });
