@@ -8,7 +8,7 @@ The 0.429 upgrade notes now name the three changes that broke apps on upgrade: t
 feature: audit
 type: breaking
 title: Two new admin navs need a place in apps with their own workspaces
-detail: `audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: "tenant"`. An app on the default admin-shell workspaces sees them without doing anything. An app with its own workspaces (`registerWorkspaces: false`) or an explicit `navAllowlist` gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.
+detail: `audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: "tenant"`. An app on the default admin-shell workspaces sees them without doing anything. An app whose own workspaces (`registerWorkspaces: false`) do not set `collectAdminArea: "tenant"`, or that passes an explicit `navAllowlist`, gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.
 migration: Give the nav a place in your tenant admin workspace. Either set `collectAdminArea: "tenant"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., "audit:nav:token-access", "personal-access-tokens:nav:pat-admin"]`. An app with an explicit `navAllowlist` adds the two QNs to that list. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.
 affects: audit, personal-access-tokens, navAllowlistExempt
 -->
@@ -26,7 +26,7 @@ affects: AuthProviderBuildDeps, AuthProviderBaseDeps
 feature: auth-foundation
 type: breaking
 title: resolveTokenVerifier needs redis and effectiveFeatures
-detail: `resolveTokenVerifier(deps, rawToken)` requires `redis` and `effectiveFeatures` in `deps` next to `db` and `registry`. Both stay required: without `effectiveFeatures` a token of a tenant that switched the feature off would be accepted, and without `redis` the MCP row budget cannot be held.
+detail: `resolveTokenVerifier(deps, rawToken)` requires `redis` and `effectiveFeatures` in `deps` next to `db` and `registry`. Both are required: without `effectiveFeatures` a token of a tenant that switched the feature off would be accepted. `redis` is part of `AuthProviderBuildDeps` and goes to every token verifier's `build`; `resolveTokenVerifier` itself does not enforce the MCP row budget.
 migration: Pass both where you call `resolveTokenVerifier`, for example `resolveTokenVerifier({ db, registry, redis, effectiveFeatures }, rawToken)`. In an app, `redis` is the connection the server already holds and `effectiveFeatures` the same resolver you gave the server. In tests use `stack.redis.redis` and the function you passed as the stack option, or `() => new Set(stack.registry.features.keys())`.
 affects: resolveTokenVerifier
 -->
