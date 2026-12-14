@@ -20,16 +20,6 @@ import { runProjectionsForEvent } from "./projections-runner.ts";
 // `multi-stream-apply-context.appendEvent` (MSP-apply-side). Both call-sites
 // differ only in where `userId` comes from (SessionUser vs. triggering event
 // metadata) — everything after that is identical.
-// The archive row carries the stream's tenant_id, so it is only visible in that tenant's scope; the caller's
-// scope differs for cross-tenant projections, which write in their target tenant's scope.
-function isArchivedInStreamScope(
-  db: DbRunner,
-  tenantId: TenantId,
-  aggregateId: string,
-): Promise<boolean> {
-  return inEventStreamScope(tenantId, () => isStreamArchived(db, tenantId, aggregateId));
-}
-
 export type AppendDomainEventCoreDeps = {
   readonly registry: Registry;
   readonly db: DbRunner;
@@ -55,6 +45,16 @@ function requirePayloadObject(payload: unknown, eventType: string): Record<strin
     });
   }
   return payload;
+}
+
+// The archive row carries the stream's tenant_id, so it is only visible in that tenant's scope; the caller's
+// scope differs for cross-tenant projections, which write in their target tenant's scope.
+function isArchivedInStreamScope(
+  db: DbRunner,
+  tenantId: TenantId,
+  aggregateId: string,
+): Promise<boolean> {
+  return inEventStreamScope(tenantId, () => isStreamArchived(db, tenantId, aggregateId));
 }
 
 async function resolveExpectedVersion(

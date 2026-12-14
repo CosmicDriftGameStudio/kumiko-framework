@@ -16,6 +16,7 @@ import {
   transferAggregateStreams,
 } from "../../event-store/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
+import { getConsumerState } from "../event-dispatcher-admin.ts";
 import { rebuildMultiStreamProjection } from "../index.ts";
 
 const HOUSE_TENANT = testTenantId(900);
@@ -197,7 +198,7 @@ describe("r.multiStreamProjection crossTenant", () => {
     expect(reads[0]?.tenantId).toBe(HOUSE_TENANT);
   });
 
-  test("an append from the apply on an archived stream of the source tenant is still refused", async () => {
+  async function touchThing(archive: boolean): Promise<string> {
     const aggregateId = await register(tenantA);
     await append(stack.db, {
       aggregateId,
@@ -208,16 +209,33 @@ describe("r.multiStreamProjection crossTenant", () => {
       payload: {},
       metadata: { userId: "xtmsp-test" },
     });
-    await archiveStream(stack.db, {
-      tenantId: tenantA,
-      aggregateId,
-      aggregateType: "xtmsp-thing",
-      archivedBy: "xtmsp-test",
-    });
+    if (archive) {
+      await archiveStream(stack.db, {
+        tenantId: tenantA,
+        aggregateId,
+        aggregateType: "xtmsp-thing",
+        archivedBy: "xtmsp-test",
+      });
+    }
     await stack.eventDispatcher?.runOnce();
+    return aggregateId;
+  }
 
-    const events = await selectMany<{ type: string }>(stack.db, eventsTable, { aggregateId });
-    expect(events.map((event) => event.type)).not.toContain(thingNotedName);
+  const eventTypesOf = async (aggregateId: string) =>
+    (await selectMany<{ type: string }>(stack.db, eventsTable, { aggregateId })).map(
+      (event) => event.type,
+    );
+
+  test("an append from the apply on a live stream of the source tenant succeeds", async () => {
+    const aggregateId = await touchThing(false);
+    expect(await eventTypesOf(aggregateId)).toContain(thingNotedName);
+  });
+
+  test("an append from the apply on an archived stream of the source tenant is refused by the archive guard", async () => {
+    const aggregateId = await touchThing(true);
+    expect(await eventTypesOf(aggregateId)).not.toContain(thingNotedName);
+    const state = await getConsumerState(stack.db, "xtmsp:projection:thing-noter");
+    expect(state?.lastError).toContain("is archived");
   });
 
   test("a rebuild reports foreign events like live delivery", async () => {

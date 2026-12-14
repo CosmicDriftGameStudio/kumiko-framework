@@ -522,6 +522,10 @@ export async function getUnscopedStreamMaxVersionForSeed(
 // projection/consumer lag math: lag = HWM - cursor. Single-row aggregate over
 // the bigserial PK index — sub-millisecond cost. Returns 0n on an empty log
 // (boot, fresh tenant, post-archive).
+export async function getEventsHighWaterMark(db: DbRunner): Promise<bigint> {
+  return selectEventsHighWaterMark(db);
+}
+
 // Timestamp of the newest event at or below an event id, null when there is none.
 export async function getCreatedAtOfLatestEventUpTo(
   db: DbRunner,
@@ -532,10 +536,6 @@ export async function getCreatedAtOfLatestEventUpTo(
   return createdAt instanceof Date
     ? Temporal.Instant.fromEpochMilliseconds(createdAt.getTime())
     : Temporal.Instant.from(createdAt);
-}
-
-export async function getEventsHighWaterMark(db: DbRunner): Promise<bigint> {
-  return selectEventsHighWaterMark(db);
 }
 
 // Load events strictly newer than a given version. Used by snapshot-aware

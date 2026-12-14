@@ -167,9 +167,21 @@ export type RunPendingRebuildsOptions = {
    *  drained. Without this option, every unmapped table is treated as
    *  pre-existing and benign. */
   readonly thisRunTables?: readonly string[];
-  /** Audit sink for crossTenant multi-stream projections rebuilt by this run. */
+  /** Meter, log and audit sink for crossTenant multi-stream projections rebuilt by this run. */
+  readonly meter?: MspRebuildDeps["meter"];
+  readonly log?: MspRebuildDeps["log"];
   readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
 };
+
+type CrossTenantReporting = Pick<MspRebuildDeps, "meter" | "log" | "escapeHatchAuditSink">;
+
+function crossTenantReportingOf(from: CrossTenantReporting): CrossTenantReporting {
+  return {
+    ...(from.meter && { meter: from.meter }),
+    ...(from.log && { log: from.log }),
+    ...(from.escapeHatchAuditSink && { escapeHatchAuditSink: from.escapeHatchAuditSink }),
+  };
+}
 
 // buildProjectionTableIndex maps both single-stream and multi-stream projection
 // tables to their name, so the rebuild has to pick the matching path. Callers
@@ -185,7 +197,10 @@ export async function rebuildProjectionOrMultiStream(
     // MSPs take their skip mode from the declaration (msp.errorMode), no override.
     readonly errorPolicy?: { readonly skipApplyErrors?: boolean };
     readonly logger?: Pick<Logger, "error"> & Partial<Pick<Logger, "warn" | "debug">>;
-    // Receives the audit event of a crossTenant multi-stream projection; without it the use is only logged.
+    // Meter and log count and report the foreign events of a crossTenant multi-stream projection; the
+    // audit sink writes the audit event. Without a sink the use is only logged.
+    readonly meter?: MspRebuildDeps["meter"];
+    readonly log?: MspRebuildDeps["log"];
     readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
   },
 ): Promise<RebuildResult> {
@@ -202,7 +217,7 @@ export async function rebuildProjectionOrMultiStream(
       registry,
       markDeadOnFailure: false,
       ...(signal && { signal }),
-      ...(deps.escapeHatchAuditSink && { escapeHatchAuditSink: deps.escapeHatchAuditSink }),
+      ...crossTenantReportingOf(deps),
     });
   }
   return rebuildProjection(name, {
@@ -306,7 +321,7 @@ export async function runPendingRebuilds(
       const result = await rebuildProjectionOrMultiStream(projection, {
         db,
         registry,
-        ...(options.escapeHatchAuditSink && { escapeHatchAuditSink: options.escapeHatchAuditSink }),
+        ...crossTenantReportingOf(options),
       });
       await clearPendingRebuilds(db, snapshotRows(tables));
       rebuilt.push({ projection, eventsProcessed: result.eventsProcessed });
@@ -330,6 +345,10 @@ export type EnqueueProjectionRebuildDeps = {
   // Present + projection-rebuild job registered (jobs composed) → tracked,
   // retryable job (store_job_runs + store_job_run_logs). Absent → inline rebuild.
   readonly jobRunner?: JobRunner;
+  // Used by the inline rebuild only; the job reads them from its own context.
+  readonly meter?: MspRebuildDeps["meter"];
+  readonly log?: MspRebuildDeps["log"];
+  readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
 };
 
 // Capability detection via registry.getJob (NOT hasFeature) — deterministic, no toggle-runtime dependency.
@@ -342,6 +361,10 @@ export async function enqueueProjectionRebuild(
     const bullJobId = await jobRunner.dispatch(PROJECTION_REBUILD_JOB, { projection });
     return { mode: "dispatched", bullJobId };
   }
-  const result = await rebuildProjectionOrMultiStream(projection, { db, registry });
+  const result = await rebuildProjectionOrMultiStream(projection, {
+    db,
+    registry,
+    ...crossTenantReportingOf(deps),
+  });
   return { mode: "inline", result };
 }

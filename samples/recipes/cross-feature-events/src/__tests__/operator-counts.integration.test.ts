@@ -52,7 +52,7 @@ async function countsSeenBy(user: typeof operator): Promise<readonly CountRow[]>
 }
 
 type ProgressResult = {
-  readonly progress: { readonly position: string; readonly processedUpTo: string } | null;
+  readonly progress: { readonly processedUpTo: string } | null;
 };
 
 describe("r.multiStreamProjection with crossTenant", () => {
@@ -74,9 +74,8 @@ describe("r.multiStreamProjection with crossTenant", () => {
     }
     await stack.eventDispatcher?.runOnce();
 
-    // The cursor and the timestamp of the last processed event, read without systemDb or unsafeRaw.
+    // The timestamp of the last processed event, read without systemDb or unsafeRaw.
     const { progress } = await progressOf();
-    expect(BigInt(progress?.position ?? "0")).toBeGreaterThan(0n);
     expect(
       Temporal.Instant.compare(
         Temporal.Instant.from(progress?.processedUpTo ?? ""),
@@ -100,5 +99,21 @@ describe("r.multiStreamProjection with crossTenant", () => {
     expect(reads).toHaveLength(1);
     expect(reads[0]?.reason).toBe("operator dashboard shows how many orders each tenant placed");
     expect(reads[0]?.tenantId).toBe(OPERATOR_TENANT_ID);
+  });
+
+  test("a tenant that is not the target cannot read the projection's progress", async () => {
+    await stack.http.writeOk(
+      "pubsub-orders:write:order:place",
+      { customer: "Alice", product: "Widget" },
+      customerA,
+    );
+    await stack.eventDispatcher?.runOnce();
+
+    const rejected = await stack.http.queryErr(
+      "pubsub-orders:query:operator:progress",
+      {},
+      customerA,
+    );
+    expect(rejected.code).toBe("internal_error");
   });
 });

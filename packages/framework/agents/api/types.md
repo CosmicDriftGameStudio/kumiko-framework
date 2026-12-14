@@ -4626,6 +4626,9 @@ type GeoTzProvider = {
 
 ```ts
 type PhaseWithoutTransaction = "events" | "notify" | "dispatch" | "lifecycle";
+type ProjectionProgress = {
+  lastEventCreatedAt: Temporal.Instant;
+};
 ```
 
 ## packages/types/src/handler-context-services.ts
@@ -5400,6 +5403,10 @@ type EntityProjectionExtension = {
   sources?: string[];
   rowIdOf?: ProjectionRowIdOf;
   apply: Readonly<Record<string, SingleStreamApplyFn>>;
+};
+type MspCrossTenantGrant = {
+  targetTenant: TenantId | (() => TenantId);
+  reason: string;
 };
 type MspErrorPolicy = {
   skipApplyErrors?: boolean;

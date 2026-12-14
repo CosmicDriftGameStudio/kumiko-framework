@@ -1009,6 +1009,7 @@ type HandlerDispatch = { // Cross-feature bridge: `query`/`write` run the target
   writeAs: ContractWriteAs;
   queryAsMember: MemberReader;
   queryProjection: <T = Record<string, unknown>>(qualifiedName: string, options?: { unsafeAllTenants?: boolean; }) => Promise<T[]>;
+  projectionProgress: (qualifiedName: string) => Promise<ProjectionProgress | null>;
 };
 type HandlerEvents<TMap extends object = KumikoEventTypeMap> = { // Event-store surface of a handler.
   append: AppendEventFn<TMap>; // Default append: a typed domain event on one aggregate stream in the current tx.
@@ -1308,6 +1309,7 @@ type MultiStreamProjectionDefinition = {
   name: string;
   table?: ProjectionTable;
   apply: Readonly<Record<string, MultiStreamApplyFn>>;
+  crossTenant?: MspCrossTenantGrant;
   errorMode?: MspErrorMode;
   runIn?: RunIn;
   delivery?: "shared" | "per-instance";

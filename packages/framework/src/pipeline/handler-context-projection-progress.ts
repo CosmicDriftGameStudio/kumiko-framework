@@ -1,46 +1,63 @@
 import type { HandlerDispatch } from "@cosmicdrift/kumiko-types/handler-context-facets";
+import { selectMany } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { InternalError } from "../errors/index.ts";
 import { getCreatedAtOfLatestEventUpTo } from "../event-store/event-store.ts";
 import { requireDbSource } from "./dispatch-context-helpers.ts";
-import { getConsumerState } from "./event-dispatcher-admin.ts";
+import { eventConsumerStateTable, SHARED_INSTANCE_SENTINEL } from "./event-consumer-state.ts";
+import type { ConsumerStateRow } from "./event-dispatcher-delivery.ts";
 import type { HandlerContextScope } from "./handler-context-scope.ts";
+import { resolveCrossTenantTarget } from "./msp-cross-tenant.ts";
 
-// Reads only the consumer cursor and the timestamp of the event it points at, never the projection's
-// rows, so a handler can ask "has this projection passed the end of the day" without a systemDb.
+// Reads only the consumer cursor and one event timestamp, never the projection's rows. The cursor is
+// global event-log state, so the call is limited to the tenant a crossTenant projection writes into (or a
+// r.systemScope() handler); any other tenant could read foreign activity from it.
 export function buildHandlerProjectionProgress(
   scope: HandlerContextScope,
 ): HandlerDispatch["projectionProgress"] {
-  const { ctx, type, tx, registry } = scope;
-  const callerFeature = type.split(":")[0] ?? "";
+  const { ctx, type, tx, registry, user, isSystem } = scope;
   return async (qualifiedName) => {
     const label = `ctx.dispatch.projectionProgress("${qualifiedName}")`;
     const known = registry.getAllMultiStreamProjections();
-    if (!known.has(qualifiedName)) {
+    const definition = known.get(qualifiedName);
+    if (definition === undefined) {
       throw new InternalError({
         message: `${label} — multi-stream projection not registered. Known: ${[...known.keys()].join(", ") || "(none)"}`,
       });
     }
-    const owner = qualifiedName.split(":")[0] ?? "";
-    const requires = registry.getFeature(callerFeature)?.requires ?? [];
-    if (owner !== callerFeature && !requires.includes(owner)) {
+    if (definition.delivery === "per-instance") {
       throw new InternalError({
-        message: `${label} — handler "${type}" may only ask projections of its own feature or of a feature it lists in r.requires; "${owner}" is neither.`,
+        message: `${label} — projection has per-instance delivery, so there is no single cursor to report.`,
+      });
+    }
+    const isTargetTenant =
+      definition.crossTenant !== undefined &&
+      resolveCrossTenantTarget(definition.crossTenant) === user.tenantId;
+    if (!isSystem && !isTargetTenant) {
+      throw new InternalError({
+        message: `${label} — handler "${type}" may only ask a projection that declares crossTenant with the caller's tenant as target, or run in r.systemScope(); the cursor is global and would show other tenants' activity.`,
       });
     }
     const db = requireDbSource(ctx, tx, label);
     return runInSystemRowLevelSecurityScope(
       "projection progress reads the consumer cursor and one event timestamp, no tenant rows",
       async () => {
-        const state = await getConsumerState(db, qualifiedName);
-        if (state === null) return null;
-        const lastEventCreatedAt = await getCreatedAtOfLatestEventUpTo(
-          db,
-          state.lastProcessedEventId,
-        );
-        return lastEventCreatedAt === null
-          ? null
-          : { position: state.lastProcessedEventId, lastEventCreatedAt };
+        const [state] = await selectMany<ConsumerStateRow>(db, eventConsumerStateTable, {
+          name: qualifiedName,
+          instanceId: SHARED_INSTANCE_SENTINEL,
+        });
+        if (!state) return null;
+        // Ids inside a pending gap may still commit later, so the processed prefix ends before the first one.
+        const firstGapStart = state.pendingGaps.reduce<bigint | null>((lowest, gap) => {
+          const from = BigInt(gap.from);
+          return lowest === null || from < lowest ? from : lowest;
+        }, null);
+        const completeUpTo =
+          firstGapStart === null || firstGapStart > state.lastProcessedEventId
+            ? state.lastProcessedEventId
+            : firstGapStart - 1n;
+        const lastEventCreatedAt = await getCreatedAtOfLatestEventUpTo(db, completeUpTo);
+        return lastEventCreatedAt === null ? null : { lastEventCreatedAt };
       },
     );
   };
