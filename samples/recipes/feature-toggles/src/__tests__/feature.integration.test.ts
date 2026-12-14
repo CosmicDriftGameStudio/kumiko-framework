@@ -14,8 +14,10 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
+  createOffboardingFeature,
   createProductAuditFeature,
   createProductFeature,
+  PRODUCT_REVOKE_ALL,
   productAuditTable,
   productTable,
 } from "../feature";
@@ -31,6 +33,7 @@ beforeAll(async () => {
     features: [
       createProductFeature(),
       createProductAuditFeature(),
+      createOffboardingFeature(),
       createFeatureTogglesFeature({ getRuntime: () => runtimeHolder.get() }),
     ],
     effectiveFeatures: () => effective(),
@@ -113,5 +116,22 @@ describe("feature-toggles showcase", () => {
     expect(await productNames()).toHaveLength(1);
     // Audit hook owned by product-audit — silently skipped.
     expect(await auditNames()).toHaveLength(0);
+  });
+});
+
+describe("revocation while the feature is off", () => {
+  test("removing a member still runs the product revoke, and HTTP cannot reach it", async () => {
+    runtime.apply("product", false);
+
+    const create = await createProduct("epsilon");
+    expect(((await create.json()) as { error?: { code: string } }).error?.code).toBe(
+      "feature_disabled",
+    );
+
+    const offboard = await stack.http.write("offboarding:write:remove-member", {}, admin);
+    expect(((await offboard.json()) as { isSuccess: boolean }).isSuccess).toBe(true);
+
+    const direct = await stack.http.write(PRODUCT_REVOKE_ALL, {}, admin);
+    expect(direct.status).toBe(404);
   });
 });

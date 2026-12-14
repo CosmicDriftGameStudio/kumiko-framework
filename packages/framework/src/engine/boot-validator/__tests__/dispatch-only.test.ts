@@ -19,7 +19,10 @@ import { buildQueryHandlerMap } from "../projection-list-screens.ts";
 import { validateQueryRefs } from "../query-refs.ts";
 
 type HandlerOverrides = Partial<
-  Pick<WriteHandlerDefinition, "access" | "rateLimit" | "agent" | "tenantlessAnonymous">
+  Pick<
+    WriteHandlerDefinition,
+    "access" | "rateLimit" | "agent" | "tenantlessAnonymous" | "dispatchOnly" | "runsWhenFeatureOff"
+  >
 >;
 
 function featureWith(overrides: HandlerOverrides) {
@@ -55,6 +58,17 @@ describe("validateHandlerAccess — dispatchOnly", () => {
     expect(() => validateHandlerAccess(feature)).toThrow(
       /dispatch-only-tenantless|feature:write:name/,
     );
+  });
+
+  test("runsWhenFeatureOff without dispatchOnly is rejected", () => {
+    const feature = featureWith({ dispatchOnly: false, runsWhenFeatureOff: true });
+    expect(() => validateHandlerAccess(feature)).toThrow(
+      /runs-when-feature-off-needs-dispatch-only|runsWhenFeatureOff without dispatchOnly/,
+    );
+  });
+
+  test("runsWhenFeatureOff together with dispatchOnly boots", () => {
+    expect(() => validateHandlerAccess(featureWith({ runsWhenFeatureOff: true }))).not.toThrow();
   });
 
   test("a dispatchOnly query with agent.expose: true is rejected", () => {

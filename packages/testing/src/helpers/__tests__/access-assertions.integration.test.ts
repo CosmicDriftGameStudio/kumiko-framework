@@ -74,7 +74,11 @@ describe("expectRoleRestrictedHandlersDenyForeignRole", () => {
       minimumHandlerCount: 3,
     });
 
-    expect(result).toEqual({ checkedWriteHandlers: 2, checkedQueryHandlers: 1 });
+    expect(result).toEqual({
+      checkedWriteHandlers: 2,
+      checkedQueryHandlers: 1,
+      featureDisabledHandlers: [],
+    });
   });
 
   test("throws when a dispatchOnly handler answers over HTTP", async () => {
@@ -106,5 +110,56 @@ describe("expectRoleRestrictedHandlersDenyForeignRole", () => {
     await expect(
       expectRoleRestrictedHandlersDenyForeignRole(stack, { minimumHandlerCount: 4 }),
     ).rejects.toThrow(/at least 4/);
+  });
+});
+
+describe("expectRoleRestrictedHandlersDenyForeignRole with a switched-off feature", () => {
+  const gatedFeature = defineFeature("gated", (r) => {
+    r.toggleable({ default: false });
+    r.writeHandler({
+      name: "restricted-write",
+      schema: z.object({}),
+      access: { roles: [HANDLER_ROLE] },
+      handler: async () => ({ isSuccess: true as const, data: {} }),
+    });
+    r.queryHandler({
+      name: "restricted-query",
+      schema: z.object({}),
+      access: { roles: [HANDLER_ROLE] },
+      handler: async () => [],
+    });
+  });
+
+  test("feature_disabled counts as denied and the handlers are listed as not role-checked", async () => {
+    const gatedStack = await setupTestStack({
+      features: [contractFeature, gatedFeature],
+      effectiveFeatures: () => new Set(["contract"]),
+    });
+    try {
+      const result = await expectRoleRestrictedHandlersDenyForeignRole(gatedStack);
+
+      expect(result.checkedWriteHandlers).toBe(3);
+      expect(result.checkedQueryHandlers).toBe(2);
+      expect(result.featureDisabledHandlers.sort()).toEqual([
+        "gated:query:restricted-query",
+        "gated:write:restricted-write",
+      ]);
+    } finally {
+      await gatedStack.cleanup();
+    }
+  });
+
+  test("with the feature on for the tenant the role check runs and nothing is listed", async () => {
+    const openStack = await setupTestStack({
+      features: [contractFeature, gatedFeature],
+      effectiveFeatures: () => new Set(["contract", "gated"]),
+    });
+    try {
+      const result = await expectRoleRestrictedHandlersDenyForeignRole(openStack);
+
+      expect(result.featureDisabledHandlers).toEqual([]);
+    } finally {
+      await openStack.cleanup();
+    }
   });
 });

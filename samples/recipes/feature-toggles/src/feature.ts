@@ -3,6 +3,8 @@
 //
 //   1. Dispatcher-gate on the owner feature's handler (403 feature_disabled)
 //   2. Hook-filter on a cross-feature r.hook({ allOf }) (skipped when hook-owner off)
+//   3. A revocation handler (dispatchOnly + runsWhenFeatureOff) that a neighbouring feature's flow
+//      still reaches while the owner feature is off
 //
 // The feature-toggles bundled-feature itself is loaded in the integration
 // test so the canonical wiring (runtime accessor + effectiveFeatures
@@ -11,6 +13,7 @@
 
 import { buildEntityTable, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
+  access,
   createBooleanField,
   createEntity,
   createSystemUser,
@@ -60,6 +63,43 @@ export function createProductFeature(): FeatureDefinition {
             "product catalog is system-wide, not tenant-scoped",
           );
           return productCrud.create(event.payload, event.user, db);
+        },
+      }),
+    );
+    // A revocation only removes access, so an off feature must not block the flow that calls it:
+    // it passes the feature gate, and dispatchOnly keeps it off HTTP.
+    r.writeHandler(
+      defineWriteHandler({
+        name: "revoke-all",
+        schema: z.object({}),
+        access: { roles: access.privileged },
+        dispatchOnly: true,
+        runsWhenFeatureOff: true,
+        handler: async () => ({ isSuccess: true as const, data: { revoked: true } }),
+      }),
+    );
+  });
+}
+
+export const PRODUCT_REVOKE_ALL = "product:write:revoke-all";
+
+// offboarding — not toggleable. Its flow revokes product access as part of removing a member,
+// whatever the tenant's tier says about product.
+export function createOffboardingFeature(): FeatureDefinition {
+  return defineFeature("offboarding", (r) => {
+    r.systemScope();
+    r.writeHandler(
+      defineWriteHandler({
+        name: "remove-member",
+        schema: z.object({}),
+        access: { roles: ["SystemAdmin"] },
+        handler: async (event, ctx) => {
+          const revoked = await ctx.dispatch.writeAs(
+            createSystemUser(event.user.tenantId),
+            PRODUCT_REVOKE_ALL,
+            {},
+          );
+          return revoked.isSuccess ? { isSuccess: true as const, data: {} } : revoked;
         },
       }),
     );
