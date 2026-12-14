@@ -4628,6 +4628,7 @@ type GeoTzProvider = {
 type PhaseWithoutTransaction = "events" | "notify" | "dispatch" | "lifecycle";
 type ProjectionProgress = {
   lastEventCreatedAt: Temporal.Instant;
+  caughtUp: boolean;
 };
 ```
 

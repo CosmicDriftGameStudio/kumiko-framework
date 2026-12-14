@@ -314,7 +314,7 @@ async function countsSeenBy(user: typeof operator): Promise<readonly CountRow[]>
 }
 
 type ProgressResult = {
-  readonly progress: { readonly processedUpTo: string } | null;
+  readonly progress: { readonly processedUpTo: string; readonly caughtUp: boolean } | null;
 };
 
 describe("r.multiStreamProjection with crossTenant", () => {
@@ -345,12 +345,22 @@ describe("r.multiStreamProjection with crossTenant", () => {
       ),
     ).toBeLessThanOrEqual(0);
 
+    expect(progress?.caughtUp).toBe(true);
+    await stack.http.writeOk(
+      "pubsub-orders:write:order:place",
+      { customer: "Cleo", product: "Widget" },
+      customerB,
+    );
+    expect((await progressOf()).progress?.caughtUp).toBe(false);
+    await stack.eventDispatcher?.runOnce();
+    expect((await progressOf()).progress?.caughtUp).toBe(true);
+
     const rows = await countsSeenBy(operator);
     const ordersPerTenant = (tenantId: string) =>
       rows.filter((row) => row.sourceTenantId === tenantId).length;
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(ordersPerTenant(tenantA)).toBe(2);
-    expect(ordersPerTenant(tenantB)).toBe(1);
+    expect(ordersPerTenant(tenantB)).toBe(2);
     expect(await countsSeenBy(customerA)).toEqual([]);
     expect(await countsSeenBy(customerB)).toEqual([]);
 
@@ -551,8 +561,8 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     }),
   });
 
-  // How far the projection has processed the event log. A dashboard shows a day only once this timestamp is
-  // past the end of the day; ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
+  // How far the projection has processed the event log. A dashboard shows a day once this timestamp is
+  // past the end of the day, or once caughtUp is true (a quiet night brings no later event); ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
   // and needs neither systemDb nor unsafeRaw. Allowed only for the target tenant of a crossTenant projection
   // (or an r.systemScope() handler); the cursor is global, so any other tenant would see foreign activity.
   r.queryHandler({
@@ -566,6 +576,7 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
       return {
         progress: progress && {
           processedUpTo: progress.lastEventCreatedAt.toString(),
+          caughtUp: progress.caughtUp,
         },
       };
     },

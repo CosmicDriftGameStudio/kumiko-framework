@@ -52,7 +52,7 @@ async function countsSeenBy(user: typeof operator): Promise<readonly CountRow[]>
 }
 
 type ProgressResult = {
-  readonly progress: { readonly processedUpTo: string } | null;
+  readonly progress: { readonly processedUpTo: string; readonly caughtUp: boolean } | null;
 };
 
 describe("r.multiStreamProjection with crossTenant", () => {
@@ -83,12 +83,22 @@ describe("r.multiStreamProjection with crossTenant", () => {
       ),
     ).toBeLessThanOrEqual(0);
 
+    expect(progress?.caughtUp).toBe(true);
+    await stack.http.writeOk(
+      "pubsub-orders:write:order:place",
+      { customer: "Cleo", product: "Widget" },
+      customerB,
+    );
+    expect((await progressOf()).progress?.caughtUp).toBe(false);
+    await stack.eventDispatcher?.runOnce();
+    expect((await progressOf()).progress?.caughtUp).toBe(true);
+
     const rows = await countsSeenBy(operator);
     const ordersPerTenant = (tenantId: string) =>
       rows.filter((row) => row.sourceTenantId === tenantId).length;
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(ordersPerTenant(tenantA)).toBe(2);
-    expect(ordersPerTenant(tenantB)).toBe(1);
+    expect(ordersPerTenant(tenantB)).toBe(2);
     expect(await countsSeenBy(customerA)).toEqual([]);
     expect(await countsSeenBy(customerB)).toEqual([]);
 

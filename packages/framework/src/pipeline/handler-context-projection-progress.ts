@@ -2,7 +2,10 @@ import type { HandlerDispatch } from "@cosmicdrift/kumiko-types/handlers";
 import { selectMany } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { InternalError } from "../errors/index.ts";
-import { getCreatedAtOfLatestEventUpTo } from "../event-store/event-store.ts";
+import {
+  getCreatedAtOfLatestEventUpTo,
+  getEventsHighWaterMark,
+} from "../event-store/event-store.ts";
 import { requireDbSource } from "./dispatch-context-helpers.ts";
 import { eventConsumerStateTable, SHARED_INSTANCE_SENTINEL } from "./event-consumer-state.ts";
 import type { ConsumerStateRow } from "./event-dispatcher-delivery.ts";
@@ -57,7 +60,13 @@ export function buildHandlerProjectionProgress(
             ? state.lastProcessedEventId
             : firstGapStart - 1n;
         const lastEventCreatedAt = await getCreatedAtOfLatestEventUpTo(db, completeUpTo);
-        return lastEventCreatedAt === null ? null : { lastEventCreatedAt };
+        if (lastEventCreatedAt === null) return null;
+        // Only a boolean leaves here: a quiet night brings no new event, so the timestamp alone never
+        // shows that the projection has seen everything.
+        const caughtUp =
+          firstGapStart === null &&
+          state.lastProcessedEventId >= (await getEventsHighWaterMark(db));
+        return { lastEventCreatedAt, caughtUp };
       },
     );
   };

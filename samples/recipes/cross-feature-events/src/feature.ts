@@ -165,8 +165,8 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     }),
   });
 
-  // How far the projection has processed the event log. A dashboard shows a day only once this timestamp is
-  // past the end of the day; ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
+  // How far the projection has processed the event log. A dashboard shows a day once this timestamp is
+  // past the end of the day, or once caughtUp is true (a quiet night brings no later event); ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
   // and needs neither systemDb nor unsafeRaw. Allowed only for the target tenant of a crossTenant projection
   // (or an r.systemScope() handler); the cursor is global, so any other tenant would see foreign activity.
   r.queryHandler({
@@ -180,6 +180,7 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
       return {
         progress: progress && {
           processedUpTo: progress.lastEventCreatedAt.toString(),
+          caughtUp: progress.caughtUp,
         },
       };
     },
