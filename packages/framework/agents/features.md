@@ -599,6 +599,14 @@ Category: content
 
 Requires: `config`, `branding`
 
+## mcp-server
+
+Serves the app's handlers as MCP tools at POST /api/mcp for external agents (Claude, Claude Code, n8n) that authenticate with an MCP personal access token. Only low-risk queries and allowlisted proposal writes are exposed, cut by the token's scopes; fields marked pii never leave.
+
+Category: ai
+
+Requires: `personal-access-tokens`, `agent-tools`, `audit`
+
 ## metrics
 
 Declarative tenant-scoped metrics: each metric declaration becomes an admin-only query that aggregates a read-model table for the caller's own tenant and returns the shape dashboard panels consume (stat value with period delta, time series, ranked rows).

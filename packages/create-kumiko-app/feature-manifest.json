@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled APP_FEATURES (composeFeatures includeBundled + signup)",
-  "featureCount": 98,
+  "featureCount": 99,
   "features": [
     {
       "name": "account-security",
@@ -2560,6 +2560,34 @@
       "uiHints": {
         "displayLabel": "Managed Pages · Public CMS",
         "category": "content",
+        "recommended": false
+      }
+    },
+    {
+      "name": "mcp-server",
+      "description": "Serves the app's handlers as MCP tools at POST /api/mcp for external agents (Claude, Claude Code, n8n) that authenticate with an MCP personal access token. Only low-risk queries and allowlisted proposal writes are exposed, cut by the token's scopes; fields marked pii never leave.",
+      "toggleableDefault": true,
+      "requires": [
+        "personal-access-tokens",
+        "agent-tools",
+        "audit"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "mcpHandler",
+          "entityName": "mcp-server"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [],
+      "uiHints": {
+        "displayLabel": "MCP server",
+        "category": "ai",
         "recommended": false
       }
     },

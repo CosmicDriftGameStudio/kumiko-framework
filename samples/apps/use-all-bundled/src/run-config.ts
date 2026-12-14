@@ -77,6 +77,7 @@ import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled
 import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress";
 import { createLifecycleMailsFeature } from "@cosmicdrift/kumiko-bundled-features/lifecycle-mails";
 import { createManagedPagesFeature } from "@cosmicdrift/kumiko-bundled-features/managed-pages";
+import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
 import {
   createMetricsFeature,
   createSystemMetricsFeature,
@@ -504,6 +505,7 @@ export const APP_FEATURES = [
   // ocrLanguage/maxPagesPerFile config, no handlers yet (kumiko-framework#1497).
   createDocumentIngestFoundationFeature(),
   createAgentToolsFeature(),
+  createMcpServerFeature(),
 ] as const;
 
 // runProdApp / runDevApp mount feature-toggles themselves with `featureToggles: true`

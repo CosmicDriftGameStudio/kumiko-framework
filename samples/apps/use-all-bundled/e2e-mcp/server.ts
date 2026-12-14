@@ -5,7 +5,6 @@
 // hourly schedule. Only this server mounts them; the shared dev app and its specs stay untouched.
 
 import { seedUserWithPassword } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
-import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
 import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import { runDevApp } from "@cosmicdrift/kumiko-dev-server";
 import { createE2eSeedRoutes } from "@cosmicdrift/kumiko-dev-server/testing";
@@ -38,7 +37,6 @@ const admin = devAppOptions.auth.admin;
 
 await runDevApp({
   ...devAppOptions,
-  features: [...devAppOptions.features, createMcpServerFeature()],
   extraRoutes: [...devAppOptions.extraRoutes, ...createE2eSeedRoutes(), runTokenAlertsRoute],
   auth: {
     ...devAppOptions.auth,

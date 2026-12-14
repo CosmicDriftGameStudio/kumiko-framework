@@ -128,6 +128,8 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createMailTransportSmtpFeature } from "@cosmicdrift/kumiko-bundled-features/mail-transport-smtp"`; requires `config`, `secrets`, `mail-foundation`; secrets `mail-transport-smtp:secret:smtp-password`
 - `managed-pages`: Tenant-editable, server-rendered public pages with per-tenant branding.
   `import { createManagedPagesFeature } from "@cosmicdrift/kumiko-bundled-features/managed-pages"`; requires `config`, `branding`
+- `mcp-server`: Serves the app's handlers as MCP tools at POST /api/mcp for external agents (Claude, Claude Code, n8n) that authenticate with an MCP personal access token.
+  `import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server"`; requires `personal-access-tokens`, `agent-tools`, `audit`
 - `metrics`: Declarative tenant-scoped metrics: each metric declaration becomes an admin-only query that aggregates a read-model table for the caller's own tenant and returns the shape dashboard panels consume (stat value with period delta, time series, ranked rows).
   `import { createMetricsFeature } from "@cosmicdrift/kumiko-bundled-features/metrics"`; requires `jobs`, `delivery`, `sessions`
 - `metrics-system`: Declarative platform-wide metrics for SystemAdmin: each metric declaration becomes a query that aggregates a read-model table across all tenants (optionally narrowed to one tenant) and returns the shape dashboard panels consume.
