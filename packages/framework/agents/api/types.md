@@ -3345,6 +3345,7 @@ type E2eSeederContext = {
 type CheckedHandlerCounts = {
   checkedWriteHandlers: number;
   checkedQueryHandlers: number;
+  featureDisabledHandlers: string[]; // Handlers whose feature is switched off for the probe's tenant: they refused with 403 feature_disabled before the role check ran, so their role rule was not exercised.
 };
 ```
 
