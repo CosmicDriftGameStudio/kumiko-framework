@@ -32,7 +32,18 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
     if (storesDevices) r.requires({ features: ["delivery", "sessions", "jobs"] });
     else r.requires({ features: ["delivery"] });
 
-    r.translations({ keys: { "delivery.channel.push": { en: "Push" } } });
+    r.translations({
+      keys: {
+        "delivery.channel.push": { en: "Push" },
+        "channel-push:write:register-device:title": { en: "Register device for notifications" },
+        "channel-push:write:register-device:field:platform": { en: "Platform" },
+        "channel-push:write:register-device:field:token": { en: "Device token" },
+        "channel-push:write:remove-session-devices:title": {
+          en: "Remove devices of signed-out sessions",
+        },
+        "channel-push:write:remove-session-devices:field:sessionIds": { en: "Sessions" },
+      },
+    });
     r.applyExtension({
       name: DELIVERY_CHANNEL_EXTENSION,
       entity: "push",
@@ -49,17 +60,6 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
       entity: "push-device",
       export: pushDeviceExportHook,
       delete: pushDeviceDeleteHook,
-    });
-    r.translations({
-      keys: {
-        "channel-push:write:register-device:title": { en: "Register device for notifications" },
-        "channel-push:write:register-device:field:platform": { en: "Platform" },
-        "channel-push:write:register-device:field:token": { en: "Device token" },
-        "channel-push:write:remove-session-devices:title": {
-          en: "Remove devices of signed-out sessions",
-        },
-        "channel-push:write:remove-session-devices:field:sessionIds": { en: "Sessions" },
-      },
     });
     r.writeHandler(registerDeviceWrite);
     r.writeHandler(removeSessionDevicesWrite);
