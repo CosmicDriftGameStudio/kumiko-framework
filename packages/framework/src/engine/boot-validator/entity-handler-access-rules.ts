@@ -67,6 +67,7 @@ export const HANDLER_ACCESS_RULES = {
     summary: "A dispatchOnly handler is not tenantlessAnonymous.",
     fix: "Drop one of the two flags; tenantlessAnonymous only matters for the HTTP entry dispatchOnly closes.",
   },
+  // The option is for revocations only; dispatchOnly closes the generic HTTP entries, own routes are the app's concern.
   runsWhenFeatureOffNeedsDispatchOnly: {
     id: "handler/runs-when-feature-off-needs-dispatch-only",
     summary: "A runsWhenFeatureOff handler is also dispatchOnly.",

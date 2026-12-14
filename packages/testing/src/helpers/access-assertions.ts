@@ -93,7 +93,8 @@ const DISPATCH_ONLY_UNREACHABLE: DeniedAnswer = {
  * gates / dispatch-query), so an empty payload is enough. A dispatchOnly handler
  * must answer 404 not_found instead, proving HTTP cannot reach it at all. A handler of a feature that is
  * switched off for the probe's tenant answers 403 feature_disabled before the role check; that counts as
- * denied and is listed in `featureDisabledHandlers`. openToAll and
+ * denied but is only listed in `featureDisabledHandlers`: it is not counted as checked and does not
+ * count towards `minimumHandlerCount`, because its role rule never ran. openToAll and
  * anySignedIn handlers and handlers without access are skipped. Throws once with all deviations;
  * `minimumHandlerCount` guards against an empty registry walk passing silently.
  */
@@ -107,29 +108,36 @@ export async function expectRoleRestrictedHandlersDenyForeignRole(
   let checkedWriteHandlers = 0;
   let checkedQueryHandlers = 0;
   const featureDisabledHandlers: string[] = [];
-  const recordOutcome = (outcome: DeniedOutcome, label: string, handlerName: string): void => {
-    if (!outcome) return;
-    if ("featureDisabled" in outcome) featureDisabledHandlers.push(handlerName);
-    else deviations.push(`${label}: ${outcome.deviation}`);
+  // A handler whose feature is off never reached its role check, so it must not count as checked.
+  const recordOutcome = (
+    outcome: DeniedOutcome,
+    label: string,
+    handlerName: string,
+    countChecked: () => void,
+  ): void => {
+    if (outcome && "featureDisabled" in outcome) {
+      featureDisabledHandlers.push(handlerName);
+      return;
+    }
+    countChecked();
+    if (outcome) deviations.push(`${label}: ${outcome.deviation}`);
   };
 
   for (const [handlerName, handler] of stack.registry.getAllWriteHandlers()) {
     if (!isRoleRestricted(handler.access)) continue;
-    checkedWriteHandlers++;
     const outcome = await deniedOutcome(
       await stack.http.write(handlerName, {}, probe),
       handler.dispatchOnly ? DISPATCH_ONLY_UNREACHABLE : ACCESS_DENIED,
     );
-    recordOutcome(outcome, `write ${handlerName}`, handlerName);
+    recordOutcome(outcome, `write ${handlerName}`, handlerName, () => checkedWriteHandlers++);
   }
   for (const [handlerName, handler] of stack.registry.getAllQueryHandlers()) {
     if (!isRoleRestricted(handler.access)) continue;
-    checkedQueryHandlers++;
     const outcome = await deniedOutcome(
       await stack.http.query(handlerName, {}, probe),
       handler.dispatchOnly ? DISPATCH_ONLY_UNREACHABLE : ACCESS_DENIED,
     );
-    recordOutcome(outcome, `query ${handlerName}`, handlerName);
+    recordOutcome(outcome, `query ${handlerName}`, handlerName, () => checkedQueryHandlers++);
   }
 
   const checked = checkedWriteHandlers + checkedQueryHandlers;

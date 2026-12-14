@@ -138,14 +138,28 @@ describe("expectRoleRestrictedHandlersDenyForeignRole with a switched-off featur
     try {
       const result = await expectRoleRestrictedHandlersDenyForeignRole(gatedStack);
 
-      expect(result.checkedWriteHandlers).toBe(3);
-      expect(result.checkedQueryHandlers).toBe(2);
+      expect(result.checkedWriteHandlers).toBe(2);
+      expect(result.checkedQueryHandlers).toBe(1);
       expect(result.featureDisabledHandlers.sort()).toEqual([
         "gated:query:restricted-query",
         "gated:write:restricted-write",
       ]);
     } finally {
       await gatedStack.cleanup();
+    }
+  });
+
+  test("a run where every handler is switched off fails the minimum instead of passing", async () => {
+    const offStack = await setupTestStack({
+      features: [gatedFeature],
+      effectiveFeatures: () => new Set<string>(),
+    });
+    try {
+      await expect(expectRoleRestrictedHandlersDenyForeignRole(offStack)).rejects.toThrow(
+        /at least 1 role-restricted handlers, checked 0/,
+      );
+    } finally {
+      await offStack.cleanup();
     }
   });
 

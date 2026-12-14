@@ -1064,7 +1064,8 @@ export type WriteHandlerDef = {
   /** The feature gate lets this handler through even when its feature is switched off for the tenant. Only for
    *  revocations, which strip access: a switched-off feature must not block removing a member, and credentials
    *  issued before the feature went off must not outlive the removal. Role and access checks stay. Boot requires
-   *  dispatchOnly, so no client can reach the handler over HTTP. */
+   *  dispatchOnly, which closes /write, /batch and /command; app routes that call dispatcher.write with a
+   *  caller-chosen type must not forward to such a handler. */
   readonly runsWhenFeatureOff?: boolean;
   /** The only way an anonymous write from the generic HTTP entry runs under SYSTEM_TENANT_ID (default tenant, host resolver or tenantless fallback); without it that write fails with 422 tenant_required. Also enables the tenantless fallback when the host resolves no tenant. Boot requires access.roles: ["anonymous"] and an ip-scoped rateLimit. */
   readonly tenantlessAnonymous?: boolean;
