@@ -108,7 +108,10 @@ function createSerializedNestedWriter(scope: HandlerContextScope, sinks: CommitS
   };
 }
 
-export type DispatchFacetInput = Pick<HandlerDispatch, "queryAsMember" | "queryProjection">;
+export type DispatchFacetInput = Pick<
+  HandlerDispatch,
+  "queryAsMember" | "queryProjection" | "projectionProgress"
+>;
 
 export function buildDispatchFacet(
   scope: HandlerContextScope,

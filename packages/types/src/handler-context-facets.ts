@@ -138,6 +138,11 @@ export type HandlerEvents<TMap extends object = KumikoEventTypeMap> = {
  * caller itself (or a subset of its roles) needs r.systemScope(), a job, or an escapeHatch.
  * A typed result across features: ctx.dispatch.query(ref, payload) with the ref r.queryHandler returns, or a queryContract.
  */
+export type ProjectionProgress = {
+  readonly position: bigint;
+  readonly lastEventCreatedAt: Temporal.Instant;
+};
+
 export type HandlerDispatch = {
   readonly query: ContractQuery;
   readonly queryAs: ContractQueryAs;
@@ -149,6 +154,11 @@ export type HandlerDispatch = {
   // Read rows from a registered projection table, tenant-scoped to the current user. Auto-applies
   // the tenant_id filter when the projection table has a tenant_id column; { unsafeAllTenants: true }
   // opts out but requires r.systemScope() or a declared escapeHatch. Unknown projection name throws.
+  // How far a multi-stream projection has processed the event log, without reading its rows: position is
+  // the consumer cursor, lastEventCreatedAt the timestamp of the newest event at or below it. null while
+  // the projection has processed nothing. Only projections of the caller's own feature or of a feature in
+  // its r.requires are allowed; anything else throws.
+  readonly projectionProgress: (qualifiedName: string) => Promise<ProjectionProgress | null>;
   readonly queryProjection: <T = Record<string, unknown>>(
     qualifiedName: string,
     options?: { readonly unsafeAllTenants?: boolean },

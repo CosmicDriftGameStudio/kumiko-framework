@@ -51,8 +51,16 @@ async function countsSeenBy(user: typeof operator): Promise<readonly CountRow[]>
   return data.rows;
 }
 
+type ProgressResult = {
+  readonly progress: { readonly position: string; readonly processedUpTo: string } | null;
+};
+
 describe("r.multiStreamProjection with crossTenant", () => {
   test("orders of two tenants land in the operator tenant, a source tenant sees 0 rows, the read is audited once", async () => {
+    const progressOf = () =>
+      stack.http.queryOk<ProgressResult>("pubsub-orders:query:operator:progress", {}, operator);
+    expect((await progressOf()).progress).toBeNull();
+
     for (const [user, customer] of [
       [customerA, "Alice"],
       [customerA, "Anna"],
@@ -65,6 +73,16 @@ describe("r.multiStreamProjection with crossTenant", () => {
       );
     }
     await stack.eventDispatcher?.runOnce();
+
+    // The cursor and the timestamp of the last processed event, read without systemDb or unsafeRaw.
+    const { progress } = await progressOf();
+    expect(BigInt(progress?.position ?? "0")).toBeGreaterThan(0n);
+    expect(
+      Temporal.Instant.compare(
+        Temporal.Instant.from(progress?.processedUpTo ?? ""),
+        Temporal.Now.instant(),
+      ),
+    ).toBeLessThanOrEqual(0);
 
     const rows = await countsSeenBy(operator);
     const ordersPerTenant = (tenantId: string) =>

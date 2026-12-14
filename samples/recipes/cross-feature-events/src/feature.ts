@@ -54,7 +54,8 @@ export const orderEntity = createEntity({
 //
 // One row per order, held by the operator tenant: the rows carry the operator's tenant_id, so a session
 // of any other tenant sees none of them. Counting per order (instead of +1 per event) keeps a rebuild
-// and a tenant handover correct: a replay reads moved events under their new tenant.
+// correct: a replay reads moved events under their new tenant. Live, the row keeps its old source tenant
+// after a handover; an entity that is transferable needs an apply for system:aggregate.transferred too.
 
 export const OPERATOR_TENANT_ID = "00000000-0000-4000-8000-0000000000f0";
 
@@ -162,6 +163,26 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     handler: async (_query, ctx) => ({
       rows: await selectMany<{ sourceTenantId: string }>(ctx.db, operatorOrderCountsTable),
     }),
+  });
+
+  // How far the projection has processed the event log. A dashboard shows a day only once this timestamp is
+  // past the end of the day; ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
+  // and needs neither systemDb nor unsafeRaw. Allowed for projections of this feature or of r.requires.
+  r.queryHandler({
+    name: "operator:progress",
+    schema: z.object({}),
+    access: { roles: ["Admin"] },
+    handler: async (_query, ctx) => {
+      const progress = await ctx.dispatch.projectionProgress(
+        "pubsub-orders:projection:operator-order-counts",
+      );
+      return {
+        progress: progress && {
+          position: String(progress.position),
+          processedUpTo: progress.lastEventCreatedAt.toString(),
+        },
+      };
+    },
   });
 
   // Cross-tenant MSP: records the orders of every tenant as rows of the operator tenant. `crossTenant`

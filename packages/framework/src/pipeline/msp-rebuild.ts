@@ -1,3 +1,4 @@
+import type { MultiStreamProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import { isEncryptionUnavailable } from "../crypto/index.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import {
@@ -25,7 +26,7 @@ import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope
 import { withoutStatementTimeout } from "../db/statement-timeout.ts";
 import { extractTableInfo } from "../db/table-info.ts";
 import { withExecutorManagedWrites } from "../db/tenant-db.ts";
-import type { Registry, TenantId } from "../engine/types/index.ts";
+import type { AppContext, Registry, TenantId } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
 import type { EventMetadata } from "../event-store/event-store.ts";
 import { eventsTable, type StoredEvent, upcastStoredEvent } from "../event-store/index.ts";
@@ -38,7 +39,7 @@ import { createFallbackLogger } from "../logging/utils.ts";
 import { emitProjectionRebuild } from "../observability/standard-metrics.ts";
 import type { Meter } from "../observability/types/metric.ts";
 import { SHARED_INSTANCE_SENTINEL } from "./event-consumer-state.ts";
-import { runInCrossTenantTarget } from "./msp-cross-tenant.ts";
+import { createCrossTenantApplyReporter, runInCrossTenantTarget } from "./msp-cross-tenant.ts";
 import {
   capPendingGapsBelowCursor,
   mergeContiguousGapRanges,
@@ -128,6 +129,9 @@ export type MspRebuildDeps = {
   // projection=<mspName> label (same metric namespace as single-stream —
   // one rebuild series per projection, regardless of flavor).
   readonly meter?: Meter;
+  // Where a crossTenant projection's foreign events are logged and audited, like in live delivery.
+  readonly log?: AppContext["log"];
+  readonly escapeHatchAuditSink?: AppContext["_escapeHatchAuditSink"];
   // Test-hook — independent of `meter`, fires on success only.
   readonly onMetrics?: (result: RebuildResult) => void;
   // Default true. The rebuild TX rolls back completely (cursor reset included),
@@ -152,6 +156,30 @@ export function rebuildMultiStreamProjection(
   );
 }
 
+function createRebuildForeignEventReporter(
+  msp: MultiStreamProjectionDefinition,
+  deps: MspRebuildDeps,
+): ((eventTenantId: TenantId) => void) | undefined {
+  if (!msp.crossTenant) return undefined;
+  return createCrossTenantApplyReporter(msp.name, msp.crossTenant, {
+    ...(deps.meter && { meter: deps.meter }),
+    ...(deps.log && { log: deps.log }),
+    ...(deps.escapeHatchAuditSink && { _escapeHatchAuditSink: deps.escapeHatchAuditSink }),
+  });
+}
+
+type MspApplyFn = MultiStreamProjectionDefinition["apply"][string];
+
+function inCrossTenantTargetOf(
+  msp: MultiStreamProjectionDefinition,
+  apply: MspApplyFn,
+): MspApplyFn {
+  const { crossTenant } = msp;
+  if (!crossTenant) return apply;
+  return (event, runner, ctx) =>
+    runInCrossTenantTarget(crossTenant, () => apply(event, runner, ctx));
+}
+
 async function replayMultiStreamProjectionIntoShadow(
   mspName: string,
   deps: MspRebuildDeps,
@@ -165,6 +193,7 @@ async function replayMultiStreamProjectionIntoShadow(
       }`,
     });
   }
+  const reportForeignEvent = createRebuildForeignEventReporter(msp, deps);
   if (!msp.table) {
     throw new InternalError({
       message: `MultiStreamProjection "${mspName}" has no backing table — it is a pure side-effect consumer (webhooks, notifications, external sync). Rebuild would re-invoke those side-effects by replaying the log. For poison events use bun kumiko consumer skip / restart; there is no analogous "rebuild" concept for side-effect sinks.`,
@@ -248,11 +277,8 @@ async function replayMultiStreamProjectionIntoShadow(
             batchIds.push(row.id);
             const declaredApply = msp.apply[row.type];
             if (!declaredApply) continue;
-            const { crossTenant } = msp;
-            const applyFn: typeof declaredApply = crossTenant
-              ? (event, runner, ctx) =>
-                  runInCrossTenantTarget(crossTenant, () => declaredApply(event, runner, ctx))
-              : declaredApply;
+            reportForeignEvent?.(row.tenantId);
+            const applyFn = inCrossTenantTargetOf(msp, declaredApply);
             if (skipApplyErrors) {
               // Driver-native savepoint: a throwing SQL statement would
               // otherwise poison the rebuild tx (25P02) AND make the driver

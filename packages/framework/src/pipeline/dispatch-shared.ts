@@ -91,6 +91,7 @@ import {
   withoutTransactionDenied,
 } from "./handler-context-phase-denials.ts";
 import { buildHandlerProjectionReader } from "./handler-context-projection.ts";
+import { buildHandlerProjectionProgress } from "./handler-context-projection-progress.ts";
 import {
   buildLifecycleSignal,
   buildPreSave,
@@ -238,6 +239,7 @@ export async function buildHandlerContext(
   const dispatchFacet = buildDispatchFacet(scope, sinks, {
     queryAsMember: authFacet.queryAsMember,
     queryProjection: buildHandlerProjectionReader(scope),
+    projectionProgress: buildHandlerProjectionProgress(scope),
   });
   const tz = await resolveHandlerTz(scope, configFacet.config);
   const locale = resolveHandlerLocale(scope);

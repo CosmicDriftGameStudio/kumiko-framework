@@ -259,7 +259,10 @@ describe("validateTransferGraph: multi-stream projections fed by a transferable 
         name: "run-rollup",
         ...(opts.withTable && { table: buildEntityTable(rollup) }),
         ...(opts.crossTenant && {
-          crossTenant: { targetTenant: "house-tenant", reason: "operator figures per tenant" },
+          crossTenant: {
+            targetTenant: "00000000-0000-4000-8000-0000000000f0",
+            reason: "operator figures per tenant",
+          },
         }),
         apply: {
           "run.created": async () => {},

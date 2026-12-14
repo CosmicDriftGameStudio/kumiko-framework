@@ -5,6 +5,8 @@
 
 `r.multiStreamProjection` accepts an explicit `crossTenant: { targetTenant, reason }` grant: the projection processes the events of all tenants and writes into exactly one target tenant. The reason is validated at boot like an escape-hatch reason, foreign events are counted in the escape-hatch metric and audited as `cross-tenant-read`, and the transfer rule accepts such a projection on a transferable entity when it applies `system:aggregate.transferred`.
 
+Handlers can ask how far a multi-stream projection has processed with `ctx.dispatch.projectionProgress(name)`: it returns the cursor position and the timestamp of the last processed event, or `null`, without `systemDb` or `unsafeRaw`. Only projections of the handler's own feature or of a feature in its `r.requires` are allowed.
+
 <!-- kumiko-changes
 feature: framework
 type: feature

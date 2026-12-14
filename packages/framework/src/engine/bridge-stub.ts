@@ -73,6 +73,7 @@ export function bridgeStub(opts?: {
       writeAs: notAvailable("dispatch.writeAs"),
       queryAsMember: notAvailable("dispatch.queryAsMember"),
       queryProjection: notAvailable("dispatch.queryProjection"),
+      projectionProgress: notAvailable("dispatch.projectionProgress"),
       ...opts?.dispatch,
     },
     events: {

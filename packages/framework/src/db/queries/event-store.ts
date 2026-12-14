@@ -454,6 +454,19 @@ export async function selectEventsHighWaterMark(db: AnyDb): Promise<bigint> {
   return BigInt(raw);
 }
 
+// created_at of the newest event at or below `eventId`; the cursor itself may sit on a gap or a pruned id.
+export async function selectCreatedAtOfLatestEventUpTo(
+  db: AnyDb,
+  eventId: bigint,
+): Promise<Date | string | null> {
+  const rows = await unsafeReadRetrying<{ created_at: Date | string }>(
+    db,
+    `SELECT "created_at" FROM "kumiko_events" WHERE "id" <= $1 ORDER BY "id" DESC LIMIT 1`,
+    [eventId],
+  );
+  return rows[0]?.created_at ?? null;
+}
+
 /** Head event id for lag metrics — alias for selectEventsHighWaterMark. */
 export async function selectEventsHeadId(db: AnyDb): Promise<bigint> {
   return selectEventsHighWaterMark(db);

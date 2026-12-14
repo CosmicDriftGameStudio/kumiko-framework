@@ -25,6 +25,7 @@ import {
 import { createJobTriggerEventConsumer } from "../pipeline/job-trigger-consumer.ts";
 import {
   createCrossTenantApplyReporter,
+  resolveCrossTenantTarget,
   runInCrossTenantTarget,
 } from "../pipeline/msp-cross-tenant.ts";
 import { createMultiStreamApplyContext } from "../pipeline/multi-stream-apply-context.ts";
@@ -252,6 +253,8 @@ function buildMultiStreamProjectionConsumer(
 ): EventConsumer {
   const { registry, mspJobs, baseDb, context, fileProviderResolver } = deps;
   const { crossTenant } = msp;
+  // Resolve once at boot so an invalid target stops the app instead of the first event.
+  if (crossTenant) resolveCrossTenantTarget(crossTenant);
   const reportForeignEvent =
     crossTenant && createCrossTenantApplyReporter(msp.name, crossTenant, context);
   return {

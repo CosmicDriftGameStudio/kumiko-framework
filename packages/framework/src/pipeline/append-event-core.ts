@@ -11,6 +11,7 @@ import { InternalError, validationErrorFromZod } from "../errors/index.ts";
 import { isStreamArchived } from "../event-store/archive.ts";
 import { ArchivedStreamError } from "../event-store/errors.ts";
 import { append, getStreamVersion, type StoredEvent } from "../event-store/event-store.ts";
+import { inEventStreamScope } from "../event-store/stream-scope.ts";
 import { runProjectionsForEvent } from "./projections-runner.ts";
 
 // Shared append-pipeline: Schema-validate → archive-guard → stream-version →
@@ -19,6 +20,16 @@ import { runProjectionsForEvent } from "./projections-runner.ts";
 // `multi-stream-apply-context.appendEvent` (MSP-apply-side). Both call-sites
 // differ only in where `userId` comes from (SessionUser vs. triggering event
 // metadata) — everything after that is identical.
+// The archive row carries the stream's tenant_id, so it is only visible in that tenant's scope; the caller's
+// scope differs for cross-tenant projections, which write in their target tenant's scope.
+function isArchivedInStreamScope(
+  db: DbRunner,
+  tenantId: TenantId,
+  aggregateId: string,
+): Promise<boolean> {
+  return inEventStreamScope(tenantId, () => isStreamArchived(db, tenantId, aggregateId));
+}
+
 export type AppendDomainEventCoreDeps = {
   readonly registry: Registry;
   readonly db: DbRunner;
@@ -124,7 +135,7 @@ export async function appendDomainEventCore(
   // Archive guard: block writes on archived streams. Without this an append
   // would produce an "invisible" row that loadAggregate filters out by default
   // — silent data loss from the caller's POV.
-  if (await isStreamArchived(deps.db, deps.tenantId, args.aggregateId)) {
+  if (await isArchivedInStreamScope(deps.db, deps.tenantId, args.aggregateId)) {
     throw new ArchivedStreamError(deps.tenantId, args.aggregateId);
   }
 
@@ -156,7 +167,7 @@ export async function appendDomainEventCore(
   });
 
   // An archive committing after this probe still hides the event: archiving takes no per-stream lock by design.
-  if (await isStreamArchived(deps.db, deps.tenantId, args.aggregateId)) {
+  if (await isArchivedInStreamScope(deps.db, deps.tenantId, args.aggregateId)) {
     throw new ArchivedStreamError(deps.tenantId, args.aggregateId);
   }
 

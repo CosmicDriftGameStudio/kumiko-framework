@@ -24,6 +24,7 @@ import type { JobRunner } from "../jobs/index.ts";
 import type { Logger } from "../logging/types.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { rebuildMultiStreamProjection, rebuildProjection } from "../pipeline/index.ts";
+import type { MspRebuildDeps } from "../pipeline/msp-rebuild.ts";
 import type { RebuildResult } from "../pipeline/projection-rebuild.ts";
 
 import { buildProjectionTableIndex } from "./projection-table-index.ts";
@@ -166,6 +167,8 @@ export type RunPendingRebuildsOptions = {
    *  drained. Without this option, every unmapped table is treated as
    *  pre-existing and benign. */
   readonly thisRunTables?: readonly string[];
+  /** Audit sink for crossTenant multi-stream projections rebuilt by this run. */
+  readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
 };
 
 // buildProjectionTableIndex maps both single-stream and multi-stream projection
@@ -182,6 +185,8 @@ export async function rebuildProjectionOrMultiStream(
     // MSPs take their skip mode from the declaration (msp.errorMode), no override.
     readonly errorPolicy?: { readonly skipApplyErrors?: boolean };
     readonly logger?: Pick<Logger, "error"> & Partial<Pick<Logger, "warn" | "debug">>;
+    // Receives the audit event of a crossTenant multi-stream projection; without it the use is only logged.
+    readonly escapeHatchAuditSink?: MspRebuildDeps["escapeHatchAuditSink"];
   },
 ): Promise<RebuildResult> {
   const { db, registry, signal, errorPolicy } = deps;
@@ -197,6 +202,7 @@ export async function rebuildProjectionOrMultiStream(
       registry,
       markDeadOnFailure: false,
       ...(signal && { signal }),
+      ...(deps.escapeHatchAuditSink && { escapeHatchAuditSink: deps.escapeHatchAuditSink }),
     });
   }
   return rebuildProjection(name, {
@@ -297,7 +303,11 @@ export async function runPendingRebuilds(
   const failed: { projection: string; error: string }[] = [];
   for (const [projection, tables] of byProjection) {
     try {
-      const result = await rebuildProjectionOrMultiStream(projection, { db, registry });
+      const result = await rebuildProjectionOrMultiStream(projection, {
+        db,
+        registry,
+        ...(options.escapeHatchAuditSink && { escapeHatchAuditSink: options.escapeHatchAuditSink }),
+      });
       await clearPendingRebuilds(db, snapshotRows(tables));
       rebuilt.push({ projection, eventsProcessed: result.eventsProcessed });
     } catch (e) {

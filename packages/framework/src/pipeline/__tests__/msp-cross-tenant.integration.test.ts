@@ -8,9 +8,11 @@ import * as z from "zod";
 import { table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { selectMany, updateMany, upsertByPk } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
+import { archiveStream } from "../../event-store/archive.ts";
 import { append } from "../../event-store/event-store.ts";
 import {
   AGGREGATE_TRANSFERRED_EVENT_TYPE,
+  eventsTable,
   transferAggregateStreams,
 } from "../../event-store/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
@@ -30,12 +32,35 @@ const thingOwnerTable = pgTable("read_xtmsp_thing_owner", {
 });
 
 let thingRegisteredName = "";
+let thingTouchedName = "";
+let thingNotedName = "";
 
 const feature = defineFeature("xtmsp", (r) => {
   const thingRegistered = r.defineEvent("thing-registered", z.object({ label: z.string() }), {
     piiFields: "none",
   });
   thingRegisteredName = thingRegistered.name;
+  const thingTouched = r.defineEvent("thing-touched", z.object({}), { piiFields: "none" });
+  const thingNoted = r.defineEvent("thing-noted", z.object({}), { piiFields: "none" });
+  thingTouchedName = thingTouched.name;
+  thingNotedName = thingNoted.name;
+
+  // Table-less on purpose: appends from a crossTenant apply must still see the stream's archive row.
+  r.multiStreamProjection({
+    name: "thing-noter",
+    crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
+    apply: {
+      [thingTouched.name]: async (event, _tx, ctx) => {
+        await ctx.unsafeAppendEvent({
+          aggregateId: event.aggregateId,
+          aggregateType: "xtmsp-thing",
+          type: thingNoted.name,
+          payload: {},
+          blindAppendReason: "test follow-up on a stream the apply does not read",
+        });
+      },
+    },
+  });
 
   r.multiStreamProjection({
     name: "thing-owners",
@@ -170,5 +195,46 @@ describe("r.multiStreamProjection crossTenant", () => {
     expect(reads.length).toBeGreaterThanOrEqual(1);
     expect(reads[0]?.reason).toBe(REASON);
     expect(reads[0]?.tenantId).toBe(HOUSE_TENANT);
+  });
+
+  test("an append from the apply on an archived stream of the source tenant is still refused", async () => {
+    const aggregateId = await register(tenantA);
+    await append(stack.db, {
+      aggregateId,
+      aggregateType: "xtmsp-thing",
+      tenantId: tenantA,
+      expectedVersion: 1,
+      type: thingTouchedName,
+      payload: {},
+      metadata: { userId: "xtmsp-test" },
+    });
+    await archiveStream(stack.db, {
+      tenantId: tenantA,
+      aggregateId,
+      aggregateType: "xtmsp-thing",
+      archivedBy: "xtmsp-test",
+    });
+    await stack.eventDispatcher?.runOnce();
+
+    const events = await selectMany<{ type: string }>(stack.db, eventsTable, { aggregateId });
+    expect(events.map((event) => event.type)).not.toContain(thingNotedName);
+  });
+
+  test("a rebuild reports foreign events like live delivery", async () => {
+    await register(tenantA);
+    await stack.eventDispatcher?.runOnce();
+    auditEvents.length = 0;
+    await rebuildMultiStreamProjection(MSP_NAME, {
+      db: stack.db,
+      registry: stack.registry,
+      escapeHatchAuditSink: async (event) => {
+        auditEvents.push(event);
+      },
+    });
+    expect(
+      auditEvents.filter(
+        (event) => event.kind === "cross-tenant-read" && event.handler === MSP_NAME,
+      ),
+    ).toHaveLength(1);
   });
 });
