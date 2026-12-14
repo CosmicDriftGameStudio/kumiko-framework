@@ -1,9 +1,22 @@
+import type { PushDevicePlatform } from "./constants.ts";
+
 export type PushMessage = {
   readonly token: string;
   readonly title: string;
   readonly body: string | undefined;
   readonly data: Readonly<Record<string, unknown>> | undefined;
+  readonly notificationType?: string;
+  readonly platform?: PushDevicePlatform;
 };
+
+export type PushPresentation = {
+  readonly sound?: "default";
+  readonly priority?: "default" | "normal" | "high";
+  readonly channelId?: string;
+  readonly interruptionLevel?: "active" | "passive" | "time-sensitive";
+};
+
+export const DEVICE_NOT_REGISTERED_CODE = "DeviceNotRegistered";
 
 export type PushTransport = {
   send(message: PushMessage): Promise<void>;

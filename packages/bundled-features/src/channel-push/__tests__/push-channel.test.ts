@@ -52,7 +52,13 @@ describe("push channel with resolveToken", () => {
     const result = await channel.send("token-known", message, unusedContext);
     expect(result).toEqual({ status: "sent", address: "token-known" });
     expect(transport.sent).toEqual([
-      { token: "token-known", title: "Ping", body: "hello", data: message.data },
+      {
+        token: "token-known",
+        title: "Ping",
+        body: "hello",
+        data: message.data,
+        notificationType: "probe:notify:ping",
+      },
     ]);
   });
 });

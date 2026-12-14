@@ -2,12 +2,18 @@ import { egress } from "@cosmicdrift/kumiko-framework/http";
 import { createFallbackLogger, errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
 import { pushTokenHashOf } from "./token-hash.ts";
-import { PushPermanentError, type PushTransport } from "./types.ts";
+import {
+  DEVICE_NOT_REGISTERED_CODE,
+  type PushMessage,
+  PushPermanentError,
+  type PushPresentation,
+  type PushTransport,
+} from "./types.ts";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
 export const EXPO_PUSH_ERROR_CODES = [
-  "DeviceNotRegistered",
+  DEVICE_NOT_REGISTERED_CODE,
   "InvalidCredentials",
   "MessageTooBig",
   "MessageRateExceeded",
@@ -16,7 +22,7 @@ export const EXPO_PUSH_ERROR_CODES = [
 
 // A retry cannot fix these: the token is gone, the credentials are wrong or the message is too big.
 const PERMANENT_ERROR_CODES: ReadonlySet<string> = new Set([
-  "DeviceNotRegistered",
+  DEVICE_NOT_REGISTERED_CODE,
   "InvalidCredentials",
   "MessageTooBig",
   "MismatchSenderId",
@@ -62,6 +68,7 @@ interface PendingTicket {
 }
 
 export interface ExpoPushTransportOptions {
+  readonly presentation?: (message: PushMessage) => PushPresentation;
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   readonly schedule?: (run: () => Promise<void>, delayMs: number) => void;
   readonly log?: { info(message: string): void; warn(message: string): void };
@@ -92,6 +99,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
   const schedule = options?.schedule ?? scheduleWithTimer;
   const log = options?.log ?? createFallbackLogger("push");
   const onDeviceNotRegistered = options?.onDeviceNotRegistered;
+  const presentation = options?.presentation;
 
   // Expo asks senders to stop sending to a token it reports as unregistered.
   async function removeDeadDevice(tokenHash: string): Promise<void> {
@@ -132,7 +140,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
           result.error += 1;
           const code = expoErrorCodeOf(receipt.details?.error);
           log.warn(`push.receipt ${code} ${hashPrefixOf(ticket.tokenHash)}`);
-          if (code === "DeviceNotRegistered") await removeDeadDevice(ticket.tokenHash);
+          if (code === DEVICE_NOT_REGISTERED_CODE) await removeDeadDevice(ticket.tokenHash);
         }
       }
     } catch (err) {
@@ -178,6 +186,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
+          ...presentation?.(message),
           to: message.token,
           title: message.title,
           body: message.body,
@@ -202,7 +211,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
       }
       const code = expoErrorCodeOf(ticket.details?.error);
       log.warn(`push.ticket ${code} ${hashPrefixOf(tokenHash)}`);
-      if (code === "DeviceNotRegistered") await removeDeadDevice(tokenHash);
+      if (code === DEVICE_NOT_REGISTERED_CODE) await removeDeadDevice(tokenHash);
       // The code, never Expo's free text: that can carry the push token and delivery logs the message.
       if (PERMANENT_ERROR_CODES.has(code)) throw new PushPermanentError(code);
       throw new Error(code);

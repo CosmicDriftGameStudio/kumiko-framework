@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { createExpoPushTransport, expoErrorCodeOf } from "../expo-transport.ts";
+import {
+  createExpoPushTransport,
+  type ExpoPushTransportOptions,
+  expoErrorCodeOf,
+} from "../expo-transport.ts";
 import { pushTokenHashOf } from "../token-hash.ts";
 import { PushPermanentError } from "../types.ts";
 
@@ -13,6 +17,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 function setup(
   respond: (url: string, body: unknown) => Response | Promise<Response>,
   onDeviceNotRegistered?: (tokenHash: string) => Promise<void>,
+  presentation?: ExpoPushTransportOptions["presentation"],
 ) {
   const calls: { url: string; body: unknown }[] = [];
   const logs: string[] = [];
@@ -27,6 +32,7 @@ function setup(
     schedule: (run, delayMs) => scheduled.push({ run, delayMs }),
     log: { info: (m) => logs.push(m), warn: (m) => logs.push(m) },
     ...(onDeviceNotRegistered !== undefined && { onDeviceNotRegistered }),
+    ...(presentation !== undefined && { presentation }),
   });
   async function fireNextTimer() {
     const next = scheduled.shift();
@@ -36,12 +42,47 @@ function setup(
     await new Promise((resolve) => setImmediate(resolve));
   }
   const receiptCalls = () => calls.filter((call) => call.url.endsWith("/getReceipts"));
-  return { transport, logs, scheduled, fireNextTimer, receiptCalls };
+  return { transport, calls, logs, scheduled, fireNextTimer, receiptCalls };
 }
 
 const acceptTicket = (id = "t1") => jsonResponse({ data: { status: "ok", id } });
 
 describe("expo push transport", () => {
+  test("without presentation the request body holds exactly token, title, body and data", async () => {
+    const { transport, calls } = setup(() => acceptTicket());
+    await transport.send({ ...MESSAGE, notificationType: "app:notify:alarm" });
+    expect(calls[0]?.body).toEqual({ to: MESSAGE.token, title: "t", body: "b", data: {} });
+  });
+
+  test("presentation adds sound, priority, channel and interruption level to the body, chosen per message", async () => {
+    const { transport, calls } = setup(
+      () => acceptTicket(),
+      undefined,
+      (message) =>
+        message.notificationType === "app:notify:alarm"
+          ? {
+              sound: "default",
+              priority: "high",
+              channelId: "alarm",
+              interruptionLevel: "time-sensitive",
+            }
+          : {},
+    );
+    await transport.send({ ...MESSAGE, notificationType: "app:notify:alarm" });
+    await transport.send({ ...MESSAGE, notificationType: "app:notify:digest" });
+    expect(calls[0]?.body).toEqual({
+      to: MESSAGE.token,
+      title: "t",
+      body: "b",
+      data: {},
+      sound: "default",
+      priority: "high",
+      channelId: "alarm",
+      interruptionLevel: "time-sensitive",
+    });
+    expect(calls[1]?.body).toEqual({ to: MESSAGE.token, title: "t", body: "b", data: {} });
+  });
+
   test("a push request Expo rejects with 4xx is permanent, so the send job does not retry it", async () => {
     for (const status of [400, 401, 403]) {
       const { transport } = setup(() => jsonResponse({}, status));

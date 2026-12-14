@@ -3,6 +3,10 @@ export const CHANNEL_PUSH_FEATURE = "channel-push";
 export const PUSH_DEVICE_PLATFORMS = ["ios", "android"] as const;
 export type PushDevicePlatform = (typeof PUSH_DEVICE_PLATFORMS)[number];
 
+export function isPushDevicePlatform(value: string): value is PushDevicePlatform {
+  return PUSH_DEVICE_PLATFORMS.some((platform) => platform === value);
+}
+
 export const PUSH_DEVICE_TOKEN_MAX_LENGTH = 4096;
 
 export const PushDeviceHandlers = {
