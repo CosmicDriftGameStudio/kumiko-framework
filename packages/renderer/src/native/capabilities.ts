@@ -479,6 +479,15 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
   },
   {
     group: "list",
+    key: "notice",
+    label: "Notice above the table (text, tone, link to a screen)",
+    web: "yes",
+    ios: "yes",
+    android: "yes",
+    note: "Drawn through the Banner primitive on every platform.",
+  },
+  {
+    group: "list",
     key: "exportCsv",
     label: "Export (exportCsv toolbar action)",
     web: "yes",

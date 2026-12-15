@@ -67,6 +67,11 @@ r.config({
   under the audience hub (Platform / Organisation / Personal) from the key's
   scope and type. No `r.screen`, no `r.nav`. `mask.title` is the i18n label key.
 
+- **`ctx.tenants.config(tenantId)`** — in a job of a feature that declares `r.systemScope()`, reads
+  the effective value of a key for any tenant (the cascade of that tenant, each read audited).
+  Without `r.systemScope()` a job only has `ctx.config` for its own tenant. See the
+  `smtp-host-sweep` job.
+
 ## Boot wiring
 
 ```ts illustration
@@ -130,6 +135,7 @@ Proves:
 - `backing: "secrets"` routes to secrets store, not `config_values`
 - Owning feature reads revealed plaintext; cascade queries stay masked
 - Tenant SMTP override wins locally and never leaks to another tenant
+- A system-scope job reads the effective `smtp-host` of two tenants via `ctx.tenants.config`
 - Boot rejects `integrationsFeature` without the `secrets` feature mounted
 
 ## What's not in this recipe
@@ -187,7 +193,12 @@ import {
   type TestStack,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { integrationsFeature, paymentApiKeyHandle, smtpHostHandle } from "../feature";
+import {
+  integrationsFeature,
+  paymentApiKeyHandle,
+  smtpHostHandle,
+  smtpHostsSeen,
+} from "../feature";
 
 const TENANT_A = testTenantId(1);
 const TENANT_B = testTenantId(2);
@@ -210,6 +221,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [createConfigFeature(), createSecretsFeature(), integrationsFeature],
+    jobs: { consumerLane: "worker" },
     extraContext: ({ db, registry }) => {
       const resolver = createConfigResolver();
       return {
@@ -326,6 +338,25 @@ describe("managed config — tenant cascade override", () => {
   });
 });
 
+describe("ctx.tenants.config in a system-scope job", () => {
+  test("one run reads the effective smtp-host of several tenants", async () => {
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: smtpHostHandle.name, value: "smtp.acme.example", scope: "tenant" },
+      acmeAdmin,
+    );
+    await stack.jobRunner?.dispatch("integrations:job:smtp-host-sweep", {
+      tenantId: TENANT_A,
+      tenantIds: [TENANT_A, TENANT_B],
+    });
+    await stack.drainJobs();
+    expect(Object.fromEntries(smtpHostsSeen)).toEqual({
+      [TENANT_A]: "smtp.acme.example",
+      [TENANT_B]: "smtp.system.example",
+    });
+  });
+});
+
 describe("feature contract — backing:secrets declares the secrets dependency", () => {
   test("registry build rejects integrationsFeature without the secrets feature", () => {
     // r.requires({ features: ["secrets"] }) is what makes this throw: without the dependency a
@@ -376,8 +407,14 @@ export const smtpHostHandle: ConfigKeyHandle<"text"> = {
   type: "text",
 };
 
+// What the sweep job saw per tenant; the test reads it because a job has no response.
+export const smtpHostsSeen = new Map<string, unknown>();
+
 export const integrationsFeature = defineFeature(FEATURE, (r) => {
   r.requires({ features: ["config"] });
+  // A job of a system-scope feature may read the config of any tenant (each read is audited);
+  // a job outside r.systemScope() only has ctx.config for its own tenant.
+  r.systemScope();
   // backing:"secrets" stores payment-api-key in the secrets envelope, which
   // the secrets feature provisions — declare the dependency so registry-build
   // enforces it instead of leaving a consumer to discover the missing
@@ -435,6 +472,21 @@ export const integrationsFeature = defineFeature(FEATURE, (r) => {
       return { value: await ctx.config(paymentApiKeyHandle) };
     },
     access: { roles: ["SystemAdmin"] },
+  });
+
+  // Reads the effective smtp-host of each listed tenant in one run, e.g. a nightly mail audit.
+  r.job({
+    name: "smtp-host-sweep",
+    trigger: { manual: true },
+    handler: async (payload, ctx) => {
+      const tenantIds = Array.isArray(payload["tenantIds"]) ? payload["tenantIds"] : [];
+      const configFor = ctx.tenants?.config;
+      if (!configFor) throw new Error("ctx.tenants.config needs r.systemScope()");
+      for (const tenantId of tenantIds) {
+        if (typeof tenantId !== "string") continue;
+        smtpHostsSeen.set(tenantId, await configFor(tenantId)(smtpHostHandle));
+      }
+    },
   });
 
   r.translations({

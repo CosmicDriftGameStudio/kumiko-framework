@@ -181,6 +181,7 @@ export type {
   ListColumnSpec,
   ListEmptyStateSpec,
   ListFacetSpec,
+  ListNotice,
   ListRowAction,
   ListRowDecoration,
   ListSortOption,

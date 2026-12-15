@@ -52,6 +52,13 @@ export const SignupRequestBody = z.object({
   source: z.enum(["web", "app"]).optional().catch(undefined),
 });
 
+// A sign-in link is requested either for an address or, from the page of a dead link, by that
+// link's token. The handler enforces that one of the two is present.
+export const LoginLinkRequestBody = z.object({
+  email: z.email().optional(),
+  token: z.string().min(1).max(512).optional(),
+});
+
 // Shape guard for "handler not registered" — the only legitimate reason to
 // fall back to a single-tenant reply on /auth/tenants or /auth/switch-tenant.
 // Every other error (DB down, revoker throws, access denied, …) has to
@@ -105,7 +112,7 @@ export function registerTokenRequestRoute(opts: {
   // reset/verify/unlock keep the plain RequestTokenBody; signup passes its
   // own schema (adds an optional `handover`, see SignupRequestBody above)
   // so the extra field reaches the handler instead of being parsed away.
-  schema?: typeof RequestTokenBody | typeof SignupRequestBody;
+  schema?: typeof RequestTokenBody | typeof SignupRequestBody | typeof LoginLinkRequestBody;
 }): void {
   const body = opts.schema ?? RequestTokenBody;
   opts.api.post(opts.path, async (c) => {

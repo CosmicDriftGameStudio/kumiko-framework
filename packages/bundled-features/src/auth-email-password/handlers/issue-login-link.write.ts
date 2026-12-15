@@ -6,17 +6,22 @@ import * as z from "zod";
 import { resolveHandlerMailLocale, storeLoginLink } from "../../shared/index.ts";
 import type { AuthMailLocale } from "../email-templates.ts";
 import { appendTokenAndReturnTo, resolveAppUrl } from "../magic-link-mail.ts";
-import { AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
+import {
+  AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES,
+  AUTH_LOGIN_LINK_MAX_TTL_MINUTES,
+} from "../web/constants.ts";
 import { findAuthUser } from "./token-request-handler.ts";
 
 export type LoginLinkOptions = {
   /** Page that mounts the login-link screen; the handler appends `?token=…`. Apps with language-in-path routing pass a function that picks the page for the resolved locale. */
   readonly appUrl: string | ((locale: string) => string);
-  /** Lifetime of a link issued by the app. Default: 7 days. A link requested by mail never lives longer than an hour. */
+  /** Lifetime of a link issued by the app. Default: 7 days, at most 90. A link requested by mail never lives longer than an hour. */
   readonly tokenTtlMinutes?: number;
   /** Path the visitor lands on after the link signed them in; carried in the link as `returnTo`. Without it the server's post-auth landing decides. */
   readonly landingPath?: string;
   readonly appName?: string;
+  /** Translation key of the sentence on the link page that says why the visitor is there ("You opened the link from your weekly email"). Default: a generic sentence. */
+  readonly reasonKey?: string;
   /** Fallback mail locale for the link-request mail and for the page chosen for an issued link. */
   readonly locale?: AuthMailLocale;
 };
@@ -34,7 +39,11 @@ export type IssueLoginLinkData = {
 };
 
 export function createIssueLoginLinkHandler(opts: LoginLinkOptions) {
-  const ttlSeconds = (opts.tokenTtlMinutes ?? AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES) * 60;
+  const ttlSeconds =
+    Math.min(
+      opts.tokenTtlMinutes ?? AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES,
+      AUTH_LOGIN_LINK_MAX_TTL_MINUTES,
+    ) * 60;
 
   return defineWriteHandler<"issue-login-link", typeof IssueLoginLinkSchema, IssueLoginLinkData>({
     name: "issue-login-link",

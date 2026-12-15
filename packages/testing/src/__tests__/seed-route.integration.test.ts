@@ -608,6 +608,60 @@ describe("seedTenant fixture: addUser identity", () => {
   });
 });
 
+describe("POST /__test/seed-user is idempotent per email", () => {
+  test("a second call with the same email returns the same user with the requested roles and a working password", async () => {
+    const h = await boot();
+    const seeded = await seedTenantVia(h);
+    const body = {
+      tenantId: seeded.id,
+      roles: ["Member"],
+      email: "seed-route-twice@example.test",
+      displayName: "Twice",
+    };
+
+    const first = await post(h, SEED_ROUTES.seedUser, body);
+    expect(first.status).toBe(200);
+    const firstUser = seedUserResponseSchema.parse(await first.json());
+
+    const second = await post(h, SEED_ROUTES.seedUser, { ...body, roles: ["TenantAdmin"] });
+    expect(second.status).toBe(200);
+    const secondUser = seedUserResponseSchema.parse(await second.json());
+
+    expect(secondUser.id).toBe(firstUser.id);
+    const memberships = await selectMany(h.stack.db, tenantMembershipsTable, {
+      tenantId: seeded.id,
+      userId: firstUser.id,
+    });
+    expect(memberships).toHaveLength(1);
+    expect(parseRoles(memberships[0]?.["roles"])).toEqual(["TenantAdmin"]);
+    expect((await login(h, secondUser.email, secondUser.password)).status).toBe(200);
+  });
+});
+
+describe("POST /__test/seed-user refuses accounts outside the seeded tenant", () => {
+  test("an email owned by another tenant's account is an error and its password stays", async () => {
+    const h = await boot();
+    const owner = await seedTenantVia(h);
+    const other = await seedTenantVia(h);
+    const email = "seed-route-foreign@example.test";
+    const created = await post(h, SEED_ROUTES.seedUser, {
+      tenantId: owner.id,
+      roles: ["Member"],
+      email,
+    });
+    const creds = seedUserResponseSchema.parse(await created.json());
+
+    const res = await post(h, SEED_ROUTES.seedUser, {
+      tenantId: other.id,
+      roles: ["Member"],
+      email,
+    });
+
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect((await login(h, email, creds.password)).status).toBe(200);
+  });
+});
+
 describe("POST /__test/seed-user tenant this route did not seed", () => {
   test("a random tenant id is 403 and creates nothing", async () => {
     const h = await boot();

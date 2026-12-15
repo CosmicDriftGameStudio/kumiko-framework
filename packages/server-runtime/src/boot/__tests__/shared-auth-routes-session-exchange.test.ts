@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   AuthErrors,
   AuthHandlers,
+  AuthQueries,
   LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
@@ -40,7 +41,10 @@ describe("buildSharedAuthRoutes with sessionExchangeHandlers", () => {
 
     test("boots next to auth-mfa and wires the request route, exchange method and 422", () => {
       const routes = buildSharedAuthRoutes({}, true, [authFeature]);
-      expect(routes.loginLink).toEqual({ requestHandler: AuthHandlers.requestLoginLink });
+      expect(routes.loginLink).toEqual({
+        requestHandler: AuthHandlers.requestLoginLink,
+        infoHandler: AuthQueries.loginLinkInfo,
+      });
       expect(routes.sessionExchangeHandlers).toEqual({
         [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
       });

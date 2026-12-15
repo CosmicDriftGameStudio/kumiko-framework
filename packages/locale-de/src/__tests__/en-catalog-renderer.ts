@@ -195,6 +195,12 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.field.dropzone.title": "Drop files here or click to choose",
   "kumiko.field.file-list.move-down": "Move file down",
   "kumiko.field.file-list.move-up": "Move file up",
+  "kumiko.field.file-input.pick": "Choose file",
+  "kumiko.field.file-input.drop": "or drop a file here, or paste the text below",
+  "kumiko.field.file-input.summary": "{name}: {count} lines",
+  "kumiko.field.file-input.summary-rows": "{name}: {count} rows",
+  "kumiko.field.file-input.not-utf8":
+    "{name} is not a UTF-8 text file, so it was not read. Save the file as UTF-8 (for example CSV UTF-8) and choose it again.",
   "kumiko.field.file-upload.attached": "File attached",
   "kumiko.field.file-upload.change": "Change",
   "kumiko.field.file-upload.remove": "Remove",

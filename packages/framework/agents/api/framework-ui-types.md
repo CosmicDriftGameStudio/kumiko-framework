@@ -692,6 +692,15 @@ type ListEmptyStateSpec = { // Replacement for the default "no rows" box of a li
   icon?: IconKey; // Leads the `tip`; without a `tip` it draws nothing.
   action?: RowAction;
 };
+type ListNotice = { // A full-width note above a list's table, e.g. to explain what the list shows.
+  text: string;
+  tone?: "info" | "warn"; // Default "info".
+  link?: {
+    label: string;
+    screen: string;
+    params?: Readonly<Record<string, string>>;
+  }; // Opens a screen; `params` named like a filter of a target list screen open it with that filter set.
+};
 type ListRowAction = RowAction | RowActionDownload; // A row action of a projectionList or relatedList: any `RowAction`, or a `download` that fetches the row's file.
 type ListRowDecoration = { // Computed fields for the loaded rows: `query` calls with `{ ...params, ids }`, answering `{ rows: [{ id, ...fields }] }`.
   query: string;
@@ -989,7 +998,7 @@ type StepListItem = { // One step of an `EditStepListSection`; `status` renders 
   statusTone?: SelectOptionTone;
   description?: string;
 };
-type TextFieldDef = PiiAndFieldState & {
+type TextFieldDef = PiiAndFieldState & TextFileInputField & {
   type: "text";
   description?: string; // Optional free-text semantics for the AI agent manifest — never rendered; the i18n label is what users see.
   maxLength?: number;

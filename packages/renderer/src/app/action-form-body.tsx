@@ -38,6 +38,7 @@ import { usePrimitives } from "../primitives.tsx";
 import { HideRequiredMarkerContext } from "../required-marker-context.ts";
 import { screenFillsHeight } from "../screen-fills-height.ts";
 import { statusToneForOptionTone } from "../status-tone.ts";
+import { parseActionFormDownloads } from "./action-form-downloads.ts";
 import { useActionFormConfirmAndLabels } from "./action-form-extras.tsx";
 import {
   ActionFormPreviewPanel,
@@ -467,11 +468,12 @@ function deliverSuccessMessage(input: {
 }
 
 // Without a message of its own, a form that resets, redirects or declares success content still confirms the write.
-function showsDefaultSuccess(screen: ActionFormScreenDefinition): boolean {
+function showsDefaultSuccess(screen: ActionFormScreenDefinition, resultData: unknown): boolean {
   return (
     declaresSuccessContent(screen) ||
     screen.resetOnSuccess === true ||
-    screen.redirect !== undefined
+    screen.redirect !== undefined ||
+    parseActionFormDownloads(resultData).length > 0
   );
 }
 
@@ -515,6 +517,7 @@ function buildSuccessState(
       nav,
       translate,
     ),
+    downloads: parseActionFormDownloads(resultData),
   };
 }
 
@@ -785,7 +788,7 @@ export function ActionFormBody({
         };
         if (screen.successMessage !== undefined) {
           resolveMessage(publish);
-        } else if (showsDefaultSuccess(screen)) {
+        } else if (showsDefaultSuccess(screen, result.data)) {
           publish(effectiveTranslate("kumiko.actionForm.success"));
         }
         if (screen.resetOnSuccess === true) {

@@ -228,6 +228,16 @@ export function createE2eSeedRoutesWith(
             verified.roles,
             { displayName: verified.displayName, email: verified.email },
             bundled,
+            {
+              read: (handlerQn, payload, tenantId) =>
+                deps.dispatchSystemQuery({ handlerQn, payload, tenantId }),
+              ack: async (handlerQn, payload, tenantId) => {
+                unwrapWriteData(
+                  handlerQn,
+                  await deps.dispatchSystemWrite({ handlerQn, payload, tenantId }),
+                );
+              },
+            },
           ),
         );
       } catch (error) {

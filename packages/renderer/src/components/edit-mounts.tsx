@@ -144,7 +144,14 @@ export function EditSlotMount({
   activeTabId,
 }: {
   readonly slot: PlatformComponent;
-  readonly slotName: "header" | "titleAction" | "afterForm" | "sidebar" | "afterSection" | "footer";
+  readonly slotName:
+    | "header"
+    | "titleAction"
+    | "beforeForm"
+    | "afterForm"
+    | "sidebar"
+    | "afterSection"
+    | "footer";
   readonly screenId: string;
   readonly entityName: string;
   readonly entityId: string | null;

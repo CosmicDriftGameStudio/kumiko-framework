@@ -92,6 +92,11 @@ export const DEFINITION_UI_EXTENSION_RULES = {
       "A multi-stream projection crossTenant grant names a target tenant and a reason that is not a placeholder.",
     fix: "Set crossTenant: { targetTenant, reason } with the operator use case as the reason.",
   },
+  projectionTenantRefColumnMissing: {
+    id: "projection/tenant-ref-column-missing",
+    summary: "A projection tenantRef names a column of the projection's table.",
+    fix: "Set tenantRef to a column that exists on the table (and give a multi-stream projection a table).",
+  },
   extendEntityProjectionWithoutApply: {
     id: "projection/extend-without-apply",
     summary: "extendEntityProjection declares at least one apply handler.",

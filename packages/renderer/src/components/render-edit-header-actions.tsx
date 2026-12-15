@@ -255,7 +255,7 @@ function renderSecondaryFormActions<TValues extends FormValues, TCtx>(
 function renderEditSlot<TValues extends FormValues, TCtx>(
   { engine: { props, form, sections } }: RenderEditModel<TValues, TCtx>,
   slot: PlatformComponent | undefined,
-  slotName: "header" | "titleAction",
+  slotName: "header" | "titleAction" | "beforeForm",
 ): ReactNode {
   if (slot === undefined) return undefined;
   return (
@@ -296,6 +296,12 @@ export function renderSidebarSlot<TValues extends FormValues, TCtx>(
       {mounted}
     </>
   );
+}
+
+export function renderBeforeFormSlot<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+): ReactNode {
+  return renderEditSlot(model, model.engine.props.screen.slots?.beforeForm, "beforeForm");
 }
 
 export function renderAfterFormSlot<TValues extends FormValues, TCtx>(

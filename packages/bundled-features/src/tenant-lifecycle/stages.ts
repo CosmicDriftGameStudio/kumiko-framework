@@ -10,6 +10,7 @@ import {
   createEventStoreExecutor,
   createTenantDataDestroyDb,
   type DbRunner,
+  purgeTenantRefRows,
   selectMany,
   WritePurposes,
 } from "@cosmicdrift/kumiko-framework/db";
@@ -202,7 +203,25 @@ async function runTenantDataHooks(
     };
     total.add(await destroy(hookCtx));
   }
+  if (phase === "app-data") await purgeProjectionRowsReferencingTenant(ctx);
   return total.outcome();
+}
+
+// Idempotent, so a retried stage deletes nothing the second time.
+async function purgeProjectionRowsReferencingTenant(ctx: DestructionStageCtx): Promise<void> {
+  const deleted = await purgeTenantRefRows({
+    db: ctx.db,
+    registry: ctx.registry,
+    tenantId: ctx.tenantId,
+    report: createEscapeHatchReporter({
+      handler: "tenant-lifecycle:tenant-ref",
+      tenantId: ctx.tenantId,
+      actor: ctx.actor ?? UNATTRIBUTED_ACTOR,
+      sink: ctx.escapeHatchAuditSink,
+      log: ctx.escapeHatchAuditLog ?? createFallbackLogger("tenant-lifecycle"),
+    }),
+  });
+  if (deleted > 0) ctx.log?.(`[tenant-lifecycle] removed ${deleted} projection rows via tenantRef`);
 }
 
 const IRREVERSIBLY_DESTROYED_STATUSES: ReadonlySet<string> = new Set<TenantLifecycleStatus>([

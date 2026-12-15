@@ -1009,6 +1009,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.field.dropzone.title": "Déposez des fichiers ici ou cliquez pour choisir",
   "kumiko.field.file-list.move-down": "Descendre le fichier",
   "kumiko.field.file-list.move-up": "Monter le fichier",
+  "kumiko.field.file-input.pick": "Choisir un fichier",
+  "kumiko.field.file-input.drop": "ou déposez un fichier ici, ou collez le texte ci-dessous",
+  "kumiko.field.file-input.summary": "{name} : {count} lignes",
+  "kumiko.field.file-input.summary-rows": "{name} : {count} lignes de données",
+  "kumiko.field.file-input.not-utf8":
+    "{name} n’est pas un fichier texte UTF-8 et n’a pas été lu. Enregistrez le fichier en UTF-8 (par exemple CSV UTF-8) et choisissez-le à nouveau.",
   "kumiko.field.file-upload.attached": "Fichier joint",
   "kumiko.field.file-upload.change": "Modifier",
   "kumiko.field.file-upload.remove": "Supprimer",
@@ -4254,4 +4260,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.successBody":
     "Si un compte existe pour cette adresse, un nouveau lien de connexion est en route.",
   "auth.loginLink.backToLogin": "Retour à la connexion",
+  "auth.loginLink.reason": "Vous avez ouvert le lien de connexion de votre e-mail.",
+  "auth.loginLink.signingInAs": "Vous vous connectez en tant que {name}",
+  "auth.loginLink.enter": "Se connecter",
+  "auth.loginLink.passwordless": "Sans mot de passe",
+  "auth.loginLink.validUntil": "Le lien fonctionne une seule fois, jusqu'au {until}.",
+  "auth.loginLink.endedBody":
+    "Ce lien ne fonctionne plus. Par sécurité, il ne vaut qu'une fois et quelques heures.",
+  "auth.loginLink.sendNew": "M'envoyer un nouveau lien",
+  "auth.loginLink.sentTo": "Nous l'avons envoyé à {email} ; regardez aussi dans vos spams.",
 };

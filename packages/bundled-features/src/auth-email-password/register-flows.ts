@@ -12,6 +12,7 @@ import { inviteInfoQuery } from "./handlers/invite-info.query.ts";
 import { createInviteSignupCompleteHandler } from "./handlers/invite-signup-complete.write.ts";
 import { createIssueLoginLinkHandler } from "./handlers/issue-login-link.write.ts";
 import { createLoginHandler } from "./handlers/login.write.ts";
+import { createLoginLinkInfoQuery } from "./handlers/login-link-info.query.ts";
 import { loginOptionsQuery } from "./handlers/login-options.query.ts";
 import { createLoginWithCodeHandler } from "./handlers/login-with-code.write.ts";
 import { createLoginWithLinkHandler } from "./handlers/login-with-link.write.ts";
@@ -73,6 +74,7 @@ export function registerLoginLinkHandlers(r: AuthRegistrar, opts: AuthEmailPassw
   r.writeHandler(createIssueLoginLinkHandler(opts.loginLink));
   r.writeHandler(createLoginWithLinkHandler({ mfaStatusChecker: opts.mfaStatusChecker }));
   r.writeHandler(createRequestLoginLinkHandler(opts.loginLink));
+  r.queryHandler(createLoginLinkInfoQuery(opts.loginLink));
 }
 
 export function registerTokenFlows(r: AuthRegistrar, opts: AuthEmailPasswordOptions): void {

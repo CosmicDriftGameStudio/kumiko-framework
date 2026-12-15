@@ -90,7 +90,7 @@ import { createLiveDispatcher } from "../../live/index.ts";
 import { lastSegment } from "../layout/nav-tree.tsx";
 import { ScreenFocus } from "../layout/screen-focus.tsx";
 import { downloadUrlAsFile } from "../lib/download-url.ts";
-import { saveCsvTextAsFile } from "../lib/save-text-file.ts";
+import { saveCsvTextAsFile, saveTextAsFile } from "../lib/save-text-file.ts";
 import { clearFileMetaCache } from "../primitives/file-thumbnail.tsx";
 import { defaultPrimitives, ScreenWidthProvider } from "../primitives/index.tsx";
 import { ToastProvider } from "../primitives/toast.tsx";
@@ -609,7 +609,11 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
     >
       <BoundaryErrorHandlerContext.Provider value={handleBoundaryError}>
         <BasePathProvider basePath={basePath}>
-          <TextFileSaverProvider saver={saveCsvTextAsFile} urlDownloader={downloadUrlAsFile}>
+          <TextFileSaverProvider
+            saver={saveCsvTextAsFile}
+            urlDownloader={downloadUrlAsFile}
+            mimeSaver={saveTextAsFile}
+          >
             <KumikoAppRoot
               initialApp={initialApp}
               screenQn={options.screenQn}

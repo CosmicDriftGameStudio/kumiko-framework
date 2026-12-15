@@ -4,11 +4,14 @@ import {
   SYSTEM_USER_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import type { Redis } from "ioredis";
 import * as z from "zod";
 import {
   consumeLoginLink,
+  credentialsChangedSince,
   decryptStoredUserEmail,
   type LoginLinkGrant,
+  loginLinksRevokedSince,
   normalizeEmail,
   recipientDigestOf,
 } from "../../shared/index.ts";
@@ -23,7 +26,7 @@ import {
 import { findAuthUser } from "./token-request-handler.ts";
 
 // The row holds ciphertext under an active KMS, so the digest is compared with the decrypted address.
-async function isBoundToCurrentAddress(
+export async function isBoundToCurrentAddress(
   found: AuthUserRow,
   grant: LoginLinkGrant,
 ): Promise<boolean> {
@@ -32,6 +35,26 @@ async function isBoundToCurrentAddress(
   return (
     currentEmail !== null &&
     recipientDigestOf(normalizeEmail(currentEmail)) === grant.recipientDigest
+  );
+}
+
+/** The checks on the account behind a link that redemption, the info page and the new-link request share. */
+export async function usableLinkOwner(
+  owner: AuthUserRow | null,
+  grant: LoginLinkGrant,
+): Promise<AuthUserRow | null> {
+  if (!owner || owner.isDeleted || !gateEnforceAccountStatus(owner).ok) return null;
+  // A mailed link is bound to the address it went to; an address change since then kills it.
+  const bound = grant.source !== "mailed" || (await isBoundToCurrentAddress(owner, grant));
+  return bound ? owner : null;
+}
+
+/** Whether the user's credentials or links were revoked after this link was issued. A dead link's
+ *  trace outlives the credentials marker, so the page and the new-link request check both. */
+export async function isLinkRevoked(redis: Redis, grant: LoginLinkGrant): Promise<boolean> {
+  return (
+    (await credentialsChangedSince(redis, grant.userId, grant.issuedAtMs)) ||
+    (await loginLinksRevokedSince(redis, grant.userId, grant.issuedAtMs))
   );
 }
 
@@ -75,14 +98,11 @@ export function createLoginWithLinkHandler(opts: LoginWithLinkOptions = {}) {
       );
       if (grant === null) return invalidLoginLink();
 
-      const found = await findAuthUser(ctx, createSystemUser(SYSTEM_USER_ID), { id: grant.userId });
-      if (!found || found.isDeleted) return invalidLoginLink();
-      if (!gateEnforceAccountStatus(found).ok) return invalidLoginLink();
-
-      // A mailed link is bound to the address it went to; an address change since then kills it.
-      if (grant.source === "mailed" && !(await isBoundToCurrentAddress(found, grant))) {
-        return invalidLoginLink();
-      }
+      const found = await usableLinkOwner(
+        await findAuthUser(ctx, createSystemUser(SYSTEM_USER_ID), { id: grant.userId }),
+        grant,
+      );
+      if (!found) return invalidLoginLink();
 
       // The click proves the mailbox, so an unconfirmed account is claimed before the gates:
       // factors a pre-registrant set up must not lock the real owner out (same as login-with-code).

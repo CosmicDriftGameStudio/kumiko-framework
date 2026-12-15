@@ -17,6 +17,7 @@ export const renderFileKind: KindRenderer<"file" | "image"> = (props) => (
     {...(props.directory !== undefined && { directory: props.directory })}
     {...(props.multiple !== undefined && { multiple: props.multiple })}
     {...(props.onFilesPicked !== undefined && { onFilesPicked: props.onFilesPicked })}
+    {...(props.acceptDrop !== undefined && { acceptDrop: props.acceptDrop })}
     {...(props.pickLabel !== undefined && { pickLabel: props.pickLabel })}
     {...(props.testId !== undefined && { testId: props.testId })}
   />

@@ -14,6 +14,7 @@ Multi-tenant data isolation by default.
 
 - Tenant filter on ordinary handlers
 - `ctx.db.upsert`: insert-or-update on a tenant-scoped, non-event-sourced table. `conflictTarget` must contain `tenantId` and match a declared unique index (here `tenant_id, key`); event-fed tables are rejected
+- `tenantRef` on a projection: a global read table with a column that points at another tenant; destroying that tenant deletes the rows, other tenants' rows stay (`src/__tests__/tenant-ref.integration.test.ts`)
 - What breaks if you forget tenancy (and how the framework prevents it)
 
 ## Source
@@ -185,11 +186,99 @@ describe("ctx.db.upsert", () => {
 });
 ```
 
+### src/__tests__/tenant-ref.integration.test.ts
+
+```ts
+// tenantRef: destroying a tenant also deletes the rows of a global read table that point at it.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
+import {
+  driveDestructionToCompletion,
+  seedDestroyingTenant,
+} from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle/testing";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { dealerLinkFeature, importedDealersTable } from "../feature";
+
+const dealerOne = testTenantId(61);
+const dealerTwo = testTenantId(62);
+
+let stack: TestStack;
+
+beforeAll(async () => {
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createTenantFeature(),
+      createComplianceProfilesFeature(),
+      createUserFeature(),
+      createTenantLifecycleFeature(),
+      dealerLinkFeature,
+    ],
+    jobs: { consumerLane: "worker" },
+  });
+  await unsafePushTables(stack.db, { readSampleImportedDealers: importedDealersTable });
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+describe("tenantRef", () => {
+  test("destroying a tenant deletes the rows that point at it and keeps the others", async () => {
+    for (const [key, id] of [
+      ["dealer-one", dealerOne],
+      ["dealer-two", dealerTwo],
+    ] as const) {
+      await stack.http.writeOk(
+        "tenant:write:create",
+        { id, key, name: key },
+        TestUsers.systemAdmin,
+      );
+    }
+    expect(
+      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerOne }),
+    ).toHaveLength(1);
+
+    await seedDestroyingTenant(stack, dealerOne);
+    expect(await driveDestructionToCompletion(stack, stack.db, dealerOne)).toBe("destroyed");
+
+    expect(
+      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerOne }),
+    ).toHaveLength(0);
+    expect(
+      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerTwo }),
+    ).toHaveLength(1);
+  });
+});
+```
+
 ### src/feature.ts
 
 ```ts
-import { defineUnmanagedTable } from "@cosmicdrift/kumiko-framework/db";
-import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineUnmanagedTable,
+  insertOne,
+  table as pgTable,
+  text,
+  uuid,
+} from "@cosmicdrift/kumiko-framework/db";
+import {
+  createEntity,
+  createTextField,
+  defineApply,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 
 export const noteEntity = createEntity({
@@ -254,6 +343,34 @@ export const noteFeature = defineFeature("notes", (r) => {
       return { isSuccess: true, data: { value: row?.value, changes: row?.changes } };
     },
     ...adminWrite,
+  });
+});
+
+// Rows of this table are keyed by the tenant that owns them (`tenantId`) and point at another
+// tenant (`dealerTenantId`). The tenant filter does not cover that second column.
+export const importedDealersTable = pgTable("read_sample_imported_dealers", {
+  id: uuid("id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  dealerTenantId: text("dealer_tenant_id").notNull(),
+});
+
+// `tenantRef` names the column that holds a tenant id: when that tenant is destroyed, the rows
+// pointing at it are deleted too. Boot fails when the table has no such column.
+export const dealerLinkFeature = defineFeature("dealer-links", (r) => {
+  r.projection({
+    name: "imported-dealers",
+    source: "tenant",
+    table: importedDealersTable,
+    tenantRef: "dealerTenantId",
+    apply: {
+      "tenant.created": defineApply(async (event, tx, table) => {
+        await insertOne(tx, table, {
+          id: crypto.randomUUID(),
+          tenantId: event.tenantId,
+          dealerTenantId: event.aggregateId,
+        });
+      }),
+    },
   });
 });
 ```

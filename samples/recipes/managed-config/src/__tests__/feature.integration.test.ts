@@ -32,7 +32,12 @@ import {
   type TestStack,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { integrationsFeature, paymentApiKeyHandle, smtpHostHandle } from "../feature";
+import {
+  integrationsFeature,
+  paymentApiKeyHandle,
+  smtpHostHandle,
+  smtpHostsSeen,
+} from "../feature";
 
 const TENANT_A = testTenantId(1);
 const TENANT_B = testTenantId(2);
@@ -55,6 +60,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [createConfigFeature(), createSecretsFeature(), integrationsFeature],
+    jobs: { consumerLane: "worker" },
     extraContext: ({ db, registry }) => {
       const resolver = createConfigResolver();
       return {
@@ -168,6 +174,25 @@ describe("managed config — tenant cascade override", () => {
     )[smtpHostHandle.name];
     expect(globex?.value).toBe("smtp.system.example");
     expect(globex?.source).toBe("system-row");
+  });
+});
+
+describe("ctx.tenants.config in a system-scope job", () => {
+  test("one run reads the effective smtp-host of several tenants", async () => {
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: smtpHostHandle.name, value: "smtp.acme.example", scope: "tenant" },
+      acmeAdmin,
+    );
+    await stack.jobRunner?.dispatch("integrations:job:smtp-host-sweep", {
+      tenantId: TENANT_A,
+      tenantIds: [TENANT_A, TENANT_B],
+    });
+    await stack.drainJobs();
+    expect(Object.fromEntries(smtpHostsSeen)).toEqual({
+      [TENANT_A]: "smtp.acme.example",
+      [TENANT_B]: "smtp.system.example",
+    });
   });
 });
 

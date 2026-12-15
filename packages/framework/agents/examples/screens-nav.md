@@ -16,6 +16,8 @@ Register screens and navigation.
 - How the admin shell discovers the tree
 - A navigate row action with `filter` opens a list already narrowed by one facet (`{ field, value }` or `{ field, valueField }`); a notification target carries the same `filter`
 - `home: true` on a nav entry with a `screen`: the screen a native shell opens first
+- `slots.beforeForm` on an edit screen: a component rendered full width above the first section (next to `afterForm`)
+- Phone "New" button (not data, so not in `src/feature.ts`): render the app's component inside the renderer's `FloatingAction` (`@cosmicdrift/kumiko-renderer/web`); it is fixed bottom right below `md` and keeps room at the end of `<main>`, so the last row stays readable
 
 ## Source
 
@@ -166,6 +168,13 @@ describe("screens-nav showcase — field specs", () => {
       field: "price",
       renderer,
     });
+  });
+
+  test("beforeForm and afterForm slots reach the registry as component references", () => {
+    const screen = registry.getScreen("bookshop:screen:book-edit");
+    if (screen?.type !== "entityEdit") throw new Error("expected entityEdit");
+    expect(screen.slots?.beforeForm).toEqual({ react: { __component: "BookPublishingHint" } });
+    expect(screen.slots?.afterForm).toEqual({ react: { __component: "BookHistorySidebar" } });
   });
 
   test("declarative FieldCondition survives registry storage intact", () => {
@@ -329,6 +338,8 @@ export function createBookshopFeature(): FeatureDefinition {
         ],
       },
       slots: {
+        // Full width, above the first section (a hint or a status banner for the record).
+        beforeForm: { react: { __component: "BookPublishingHint" } },
         afterForm: { react: { __component: "BookHistorySidebar" } },
       },
       access: { roles: ["Admin", "Editor"] },

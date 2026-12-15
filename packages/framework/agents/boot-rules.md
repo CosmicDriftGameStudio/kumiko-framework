@@ -1124,6 +1124,7 @@
 | <a id="projection-name-duplicate"></a>`projection/name-duplicate` | Projection names are unique per feature. | Rename one of the projections. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
 | <a id="projection-name-not-kebab"></a>`projection/name-not-kebab` | Projection names are kebab-case. | Rename the projection to lowercase letters, digits and dashes. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
 | <a id="projection-per-instance-with-table"></a>`projection/per-instance-with-table` | A MultiStreamProjection with a table uses shared delivery. | Use delivery "shared", or drop the table for side-effect-only consumers. | `packages/framework/src/engine/boot-validator/entity-handler-access-rules.ts` |
+| <a id="projection-tenant-ref-column-missing"></a>`projection/tenant-ref-column-missing` | A projection tenantRef names a column of the projection's table. | Set tenantRef to a column that exists on the table (and give a multi-stream projection a table). | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
 
 ## projection-detail
 

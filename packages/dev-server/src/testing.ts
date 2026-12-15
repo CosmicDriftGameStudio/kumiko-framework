@@ -7,7 +7,7 @@ import {
   getInbox,
 } from "@cosmicdrift/kumiko-bundled-features/mail-transport-inmemory";
 import { TenantHandlers, TenantQueries } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
+import { UserHandlers, UserQueries } from "@cosmicdrift/kumiko-bundled-features/user";
 import type { ExtraRouteDefinition } from "@cosmicdrift/kumiko-framework/api";
 import {
   type FeatureDefinition,
@@ -103,7 +103,13 @@ export async function setupAppTestStack(
   return stack;
 }
 
-const seedBundledApi: SeedBundledApi = { hashPassword, UserHandlers, TenantHandlers };
+const seedBundledApi: SeedBundledApi = {
+  hashPassword,
+  UserHandlers,
+  TenantHandlers,
+  UserQueries,
+  TenantQueries,
+};
 
 const seedRouteBundledApi: SeedRouteBundledApi = {
   ...seedBundledApi,

@@ -35,7 +35,13 @@ import { USER_STATUS } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
-import { AuthErrors, AuthHandlers, LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "../web/constants.ts";
+import { withinAccountMailBudget } from "../handlers/request-login-link.write.ts";
+import {
+  AuthErrors,
+  AuthHandlers,
+  AuthQueries,
+  LOGIN_LINK_SESSION_EXCHANGE_METHOD,
+} from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001";
@@ -89,7 +95,10 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
       loginErrorStatusMap: { [AuthErrors.invalidLoginLink]: 422 },
-      loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+      loginLink: {
+        requestHandler: AuthHandlers.requestLoginLink,
+        infoHandler: AuthQueries.loginLinkInfo,
+      },
       sessionExchangeHandlers: {
         [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
       },
@@ -400,5 +409,115 @@ describe("without the loginLink option", () => {
       expect(result.isSuccess).toBe(false);
       if (!result.isSuccess) expect(result.error.httpStatus).toBe(404);
     }
+  });
+});
+
+type PeekBody = {
+  isSuccess: boolean;
+  data?: {
+    state?: string;
+    accountName?: string;
+    expiresAt?: string;
+    maskedEmail?: string;
+  };
+};
+
+async function peek(token: string): Promise<{ status: number; body: PeekBody; raw: string }> {
+  const res = await stack.http.raw("POST", "/api/auth/login-link-info", { token });
+  const raw = await res.text();
+  const body: PeekBody = JSON.parse(raw);
+  return { status: res.status, body, raw };
+}
+
+describe("login-link-info (peek) and new link by token", () => {
+  test("a live link shows the account name and validity and is not consumed", async () => {
+    const { token } = await issueFor(await seedUser("dora@example.com"));
+
+    const first = await peek(token);
+    expect(first.status).toBe(200);
+    expect(first.body.data?.state).toBe("valid");
+    expect(first.body.data?.accountName).toBe("dora");
+    expect(typeof first.body.data?.expiresAt).toBe("string");
+    expect(first.raw).not.toContain("dora@example.com");
+
+    expect((await peek(token)).body.data?.state).toBe("valid");
+    expect((await redeem(token)).status).toBe(200);
+  });
+
+  test("an unknown token looks exactly like an expired one from outside, without any address", async () => {
+    const userId = await seedUser("erik@example.com");
+    const stale = await issueFor(userId);
+    advanceClock({ hours: 1, seconds: 1 });
+
+    const unknown = await peek(randomBytes(32).toString("base64url"));
+    const expired = await peek(stale.token);
+    expect(unknown.body.data?.state).toBe("expired");
+    expect(expired.body.data?.state).toBe("expired");
+    expect(expired.raw).not.toContain("erik@example.com");
+  });
+
+  test("a used link shows the masked address, never the clear text", async () => {
+    const { token } = await issueFor(await seedUser("florian@example.es"));
+    expect((await redeem(token)).status).toBe(200);
+
+    const after = await peek(token);
+    expect(after.body.data?.state).toBe("expired");
+    expect(after.body.data?.maskedEmail).toBe("f***@e***.es");
+    expect(after.raw).not.toContain("florian@example.es");
+  });
+
+  test("a new link goes to the address behind the dead link, the answer is the same for an unknown token", async () => {
+    const { token } = await issueFor(await seedUser("gina@example.com"));
+    expect((await redeem(token)).status).toBe(200);
+
+    const known = await stack.http.raw("POST", "/api/auth/request-login-link", { token });
+    const unknown = await stack.http.raw("POST", "/api/auth/request-login-link", {
+      token: randomBytes(32).toString("base64url"),
+    });
+    expect(known.status).toBe(200);
+    expect(unknown.status).toBe(200);
+    expect(await known.json()).toEqual(await unknown.json());
+
+    expect(emailTransport.sent).toHaveLength(1);
+    expect(emailTransport.sent[0]?.to).toBe("gina@example.com");
+    expect((await redeem(tokenFromSentMail())).status).toBe(200);
+  });
+
+  test("a restricted account gets neither a mask nor a new link", async () => {
+    const userId = await seedUser("hugo@example.com");
+    const { token } = await issueFor(userId);
+    expect((await redeem(token)).status).toBe(200);
+    await updateUserViaEventStore(stack.db, userId, { status: USER_STATUS.Restricted });
+
+    const after = await peek(token);
+    expect(after.body.data?.maskedEmail).toBeUndefined();
+    await stack.http.raw("POST", "/api/auth/request-login-link", { token });
+    expect(emailTransport.sent).toHaveLength(0);
+  });
+
+  test("a replaced link stays unknown-looking after a revoke, also after the epoch marker expired", async () => {
+    const userId = await seedUser("ida@example.com");
+    const old = await issueFor(userId);
+    await issueFor(userId);
+    await revokeAllUserCredentials(stack.registry, stack.db, userId, { redis: stack.redis.redis });
+    advanceClock({ hours: 25 });
+
+    const after = await peek(old.token);
+    const unknown = await peek(randomBytes(32).toString("base64url"));
+    expect(after.body.data).toEqual(unknown.body.data);
+
+    const sentBefore = emailTransport.sent.length;
+    await stack.http.raw("POST", "/api/auth/request-login-link", { token: old.token });
+    expect(emailTransport.sent).toHaveLength(sentBefore);
+  });
+
+  test("mails by token are capped per account, however many old tokens there are", async () => {
+    const userId = await seedUser("jonas@example.com");
+    const results: boolean[] = [];
+    for (let attempt = 0; attempt < 11; attempt++) {
+      results.push(await withinAccountMailBudget(stack.redis.redis, userId));
+    }
+    expect(results.filter(Boolean)).toHaveLength(10);
+    expect(results[10]).toBe(false);
   });
 });

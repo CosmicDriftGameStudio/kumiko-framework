@@ -12,10 +12,12 @@ import { failNotFound, NotFoundError } from "@cosmicdrift/kumiko-framework/error
 import { type ListTableOptions, MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { z } from "zod";
 import { openAccess } from "./access";
+import { importTasksHandler } from "./handlers/import-tasks";
 import { taskEntity } from "./schema/task-entity";
 import {
   createTaskListScreen,
   taskEditScreen,
+  taskImportScreen,
   taskOverdueScreen,
   taskSetStatusScreen,
   taskSetStatusStrictScreen,
@@ -117,6 +119,11 @@ export function createTaskBoardFeature(
         "task-board:bulk.delete.confirm": {
           en: "Delete the selected tasks? They move to the trash.",
         },
+        "task-board:workload.notice": {
+          en: "Blocked tasks still count towards the workload.",
+        },
+        "task-board:workload.notice-link": { en: "Show blocked tasks" },
+        "screen:task-import.title": { en: "Import tasks" },
         "task-board:nav.tasks": { en: "Tasks" },
         "task-board:nav.list": { en: "All tasks" },
         "task-board:nav.overdue": { en: "Overdue" },
@@ -256,6 +263,9 @@ export function createTaskBoardFeature(
         };
       },
     });
+
+    r.writeHandler(importTasksHandler);
+    r.screen(taskImportScreen);
 
     r.screen(taskSetStatusScreen);
     r.screen(taskSetStatusStrictScreen);

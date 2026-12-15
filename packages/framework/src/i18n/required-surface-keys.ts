@@ -454,6 +454,8 @@ function pushListChromeKeys(
   pushKey(out, list.createLabel);
   pushKey(out, list.searchPlaceholder);
   pushKey(out, list.description);
+  pushKey(out, list.notice?.text);
+  pushKey(out, list.notice?.link?.label);
   pushListEmptyStateKeys(out, list.emptyState);
   for (const action of list.rowActions ?? []) pushRowActionKeys(out, action);
   for (const action of list.toolbarActions ?? []) pushToolbarActionKeys(out, action);

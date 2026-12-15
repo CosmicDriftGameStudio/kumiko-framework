@@ -345,6 +345,8 @@ export type LoginCodeConfig = {
 export type LoginLinkConfig = {
   // Anonymous request handler: mails a fresh link, answers the same for every address.
   requestHandler: string;
+  // System-only query describing a link for the page it opens; mounts POST /auth/login-link-info.
+  infoHandler?: string;
 };
 export type AccountUnlockConfig = {
   requestHandler: string;

@@ -88,6 +88,7 @@ The slot holds one `overflowItems` list per page; the last `PageHeader` that set
 | `description` | entityList, projectionList | i18n key for the hint under the list title (also shown when the list is searchable) |
 | `primaryAction` | projectionDetail | id of a header record action that renders as the filled primary button; the others stay secondary. The boot validator rejects an id that is not a header action |
 | `emptyState` | entityList, projectionList | `{ title, description?, action? }` shown when the list has no rows; `action` is a record action that runs against an empty record and needs a resolvable icon. A search or filter with no match shows a "no entries match" text instead |
+| `notice` | entityList, projectionList | `{ text, tone?: "info" \| "warn", link?: { label, screen, params? } }`: a full-width note above the table, on web and native; `link.screen` must be a registered screen (boot checks it) |
 | `span` | edit field | in a flow layout `span` gives the field a full row |
 | `submit: false` | edit field | shown and validated, but not in the written payload |
 | `footerActions` | actionForm | extra footer buttons: `{ id, label, icon?, variant?, patch }` |
@@ -422,6 +423,9 @@ A primary action with `confirm` stays in the toolbar, so the dialog opens next t
 | `footerHint` | projectionDetail | i18n key of a note left of the footer actions; hidden below `sm`; needs `footerActions` |
 | `initialTab` | projectionDetail | `[{ when, tab }]`: the first rule whose condition holds on the record picks the tab that opens first, else the first visible tab. An explicit `?tab=` wins. Needs `layout.mode: "tabs"` |
 | `slots.sidebar` | entityEdit, actionForm, configEdit | component in a sticky right column from `xl` (section navigation dropped), under the sections below `xl`; it receives the live form values |
+| `slots.beforeForm` | entityEdit, actionForm | component rendered above the form fields, on web and native; it receives the live form values |
+| `fileInput: { accept }` (text field) | actionForm | choose or drop a UTF-8 file into the text field; shows name and row count (CSV: without header), refuses other encodings; web only for now |
+| result `downloads: [{ label, fileName, mimeType, content }]` | actionForm | one save button per file in the success box; web only, native shows none yet |
 | `slots.afterForm` | projectionDetail | component rendered under the active tab's sections; it receives `activeTabId` |
 | `metricsPlacement` | projectionDetail | `{ narrow: "after-guidance" }` moves the metric tiles below summary, banner and steps on screens under `md`, ahead of the tabs |
 | `summary.icon` | projectionDetail | icon (`NavIconKey`) that leads the record sentence |
@@ -554,6 +558,7 @@ See the [writeForm section recipe](/en/samples/recipes-writeform-section/).
 - `display: "button"` on a dashboard list column draws a screen link as a small outline button; `variant: "primary"` draws it filled.
 - `narrowInline: true` columns sit in a wrapping row with natural widths in the phone card; only a single over-long element is truncated.
 - A list that shows its `emptyState` has no entry-count footer.
+- A link (dashboard tile, `notice.link`, row action) that opens a list with a plain search param named like one of its filterable fields (`params: { status: "open" }`) opens it with that filter set; the user can remove it like any chip. A param naming no filter is ignored. The list mounts only after the param moved into its filter key, so no unfiltered query goes out first.
 - A row click does not fire for clicks from controls inside custom cells (button, link, input) or from content portaled out of the row, such as a drawer or menu.
 - A banner with actions wraps below its text on phones: text first, actions on their own line.
 - An entityList sorts on the base columns `insertedAt` and `modifiedAt` without a declared field: list the column and set `defaultSort: { field: "insertedAt", dir: "desc" }` for newest first. The list handler orders by the column with the id as tie-breaker, also across cursor pages.

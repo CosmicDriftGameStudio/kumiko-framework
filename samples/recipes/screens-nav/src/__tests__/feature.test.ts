@@ -133,6 +133,13 @@ describe("screens-nav showcase — field specs", () => {
     });
   });
 
+  test("beforeForm and afterForm slots reach the registry as component references", () => {
+    const screen = registry.getScreen("bookshop:screen:book-edit");
+    if (screen?.type !== "entityEdit") throw new Error("expected entityEdit");
+    expect(screen.slots?.beforeForm).toEqual({ react: { __component: "BookPublishingHint" } });
+    expect(screen.slots?.afterForm).toEqual({ react: { __component: "BookHistorySidebar" } });
+  });
+
   test("declarative FieldCondition survives registry storage intact", () => {
     const screen = registry.getScreen("bookshop:screen:book-edit");
     if (screen?.type !== "entityEdit") throw new Error("expected entityEdit");

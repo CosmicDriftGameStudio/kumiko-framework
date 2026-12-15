@@ -94,6 +94,11 @@ Every append states `expectedVersion` (read `ctx.events.streamVersion` before yo
 React to it with `r.projection(...)` (state on the same stream) or
 `r.multiStreamProjection({ name, apply })` (async consumer across streams,
 at least once, ordered).
+A projection table that holds rows ABOUT another tenant (kept under the system or a platform
+tenant) declares `tenantRef: "<column>"`; tenant destruction then deletes every row whose column
+equals the destroyed tenant. The rows go with the destroy, but a rebuild can bring them back unless
+the source streams are archived too. Jobs read config with `ctx.config`; a `r.systemScope()` job
+reads another tenant's with `ctx.tenants.config(tenantId)`.
 
 **Tenant scoping.** Every request runs for one tenant. `ctx.db`, executors
 and queries are already filtered to that tenant. You do not pass a

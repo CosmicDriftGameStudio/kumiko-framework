@@ -716,6 +716,7 @@ type EntityListScreenDefinition = {
   nav?: ScreenNavSugar;
   detailFor?: string;
   description?: string;
+  notice?: ListNotice; // Full-width note above the table.
   agent?: AgentScreenHints;
   dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.
   visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
@@ -1059,6 +1060,7 @@ type JobContext = {
   triggerName?: string;
   triggerEvent?: JobTriggerEvent;
   config?: ConfigAccessor;
+  tenants?: Pick<HandlerTenants, "config">;
   notify?: NotifyFn;
   services: ContextServices;
   lifecycle: JobLifecycle;
@@ -1310,6 +1312,7 @@ type MultiStreamProjectionDefinition = {
   table?: ProjectionTable;
   apply: Readonly<Record<string, MultiStreamApplyFn>>;
   crossTenant?: MspCrossTenantGrant;
+  tenantRef?: string;
   errorMode?: MspErrorMode;
   runIn?: RunIn;
   delivery?: "shared" | "per-instance";
@@ -1504,6 +1507,7 @@ type ProjectionDefinition = {
   entity?: EntityDefinition;
   apply: Readonly<Record<string, SingleStreamApplyFn>>;
   isImplicit?: boolean;
+  tenantRef?: string;
 };
 type ProjectionDetailScreenDefinition = {
   id: string;
@@ -1558,6 +1562,7 @@ type ProjectionListScreenDefinition = {
   nav?: ScreenNavSugar;
   detailFor?: string;
   description?: string;
+  notice?: ListNotice; // Full-width note above the table.
   footnote?: string; // i18n key of a muted line drawn under the table; `{total}` is the hit count.
   agent?: AgentScreenHints;
   dormant?: boolean; // Screen has no nav entry by design (opened via link or navved by the app); exempts it from the nav-area boot check.

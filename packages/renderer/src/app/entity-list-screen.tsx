@@ -7,6 +7,7 @@ import type {
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { entityListDeclaresSearch } from "@cosmicdrift/kumiko-types/screen";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   type ComponentProps,
   type ReactNode,
@@ -36,6 +37,7 @@ import { EntityListExpandedRow } from "./entity-list-expanded-row.tsx";
 import { resolveEntityFacetSpecs } from "./entity-list-facet-specs.ts";
 import { FacetCountBridges, FacetValueCountBridges } from "./facet-count-bridge.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
+import { LinkFilterGate } from "./link-filter-gate.tsx";
 import { useListBulk } from "./list-bulk-actions.ts";
 import {
   isDefaultFilterActive,
@@ -43,6 +45,7 @@ import {
   useListEmptyContent,
 } from "./list-empty-content.ts";
 import { buildEntityFilterFacets, mergeReferenceFacetOptions } from "./list-facets.ts";
+import { ListNoticeBanner } from "./list-notice-banner.tsx";
 import { translatedSortOptionProps } from "./list-sort-options.ts";
 import {
   buildNamedFilterFacet,
@@ -116,14 +119,19 @@ export function EntityListScreen({
   // Entity resolved — mount the inner component so useQuery only fires
   // when there's actually something to render. A missing entity is a
   // dev-error state; no point hitting the server for it.
+  const filterableFields = Object.entries(entity.fields)
+    .filter(([, field]) => propertyOf(field, "filterable") === true)
+    .map(([name]) => name);
   return (
-    <EntityListBody
-      schema={schema}
-      screen={screen}
-      entity={entity}
-      {...(translate !== undefined && { translate })}
-      {...(onRowClick !== undefined && { onRowClick })}
-    />
+    <LinkFilterGate screenId={screen.id} filterFields={filterableFields}>
+      <EntityListBody
+        schema={schema}
+        screen={screen}
+        entity={entity}
+        {...(translate !== undefined && { translate })}
+        {...(onRowClick !== undefined && { onRowClick })}
+      />
+    </LinkFilterGate>
   );
 }
 
@@ -939,6 +947,7 @@ function EntityListBody({
         onValueCounts={handleFacetValueCounts}
         refreshNonce={facetCountRefreshNonce}
       />
+      <ListNoticeBanner notice={screen.notice} translate={effectiveTranslate} />
       <RenderList
         screen={screen}
         entity={entity}

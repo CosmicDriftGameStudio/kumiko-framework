@@ -4,10 +4,21 @@
 // unknown, used or expired the page shows one sentence and a field that requests a fresh link by
 // mail (the answer is the same for every address).
 
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import { type ReactNode, useRef, useState } from "react";
-import { loginWithLink, requestLoginLink } from "./auth-client.ts";
-import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import {
+  useLocale,
+  useOnKeyChange,
+  usePrimitives,
+  useTranslation,
+} from "@cosmicdrift/kumiko-renderer";
+import { type ReactNode, useCallback, useRef, useState } from "react";
+import {
+  fetchLoginLinkInfo,
+  type LoginLinkInfo,
+  loginWithLink,
+  requestLoginLink,
+  requestLoginLinkByToken,
+} from "./auth-client.ts";
+import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { readReturnToFromWindow } from "./auth-redirect.ts";
 import { EmailRequestScreen } from "./email-request-screen.tsx";
 
@@ -22,19 +33,68 @@ export type LoginLinkScreenProps = {
 
 type Phase = "confirm" | "signing-in" | "expired";
 
+type InfoState =
+  | { readonly kind: "unavailable" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready"; readonly info: LoginLinkInfo };
+
+type LoginLinkBodyProps = Required<Omit<LoginLinkScreenProps, "token">> & {
+  readonly token: string;
+  readonly infoState: InfoState;
+  readonly refetchInfo: () => void;
+};
+
 export function LoginLinkScreen({
   token: tokenProp,
   loggedInHref = "/",
   loginHref = "/login",
 }: LoginLinkScreenProps): ReactNode {
-  const t = useTranslation();
-  const { Button, Link } = usePrimitives();
   const token = useUrlToken(tokenProp);
+  const props = { loggedInHref, loginHref, token };
+  return token === "" ? (
+    <LoginLinkBody {...props} infoState={{ kind: "unavailable" }} refetchInfo={() => undefined} />
+  ) : (
+    <LoginLinkWithInfo {...props} />
+  );
+}
+
+// A failed lookup leaves the page as it was before the lookup existed.
+function LoginLinkWithInfo(
+  props: Omit<LoginLinkBodyProps, "infoState" | "refetchInfo">,
+): ReactNode {
+  const [infoState, setInfoState] = useState<InfoState>({ kind: "loading" });
+  const { token } = props;
+  const load = useCallback(() => {
+    void fetchLoginLinkInfo(token).then((info) =>
+      setInfoState(info === null ? { kind: "unavailable" } : { kind: "ready", info }),
+    );
+  }, [token]);
+  useOnKeyChange(token, load);
+  return <LoginLinkBody {...props} infoState={infoState} refetchInfo={load} />;
+}
+
+function formatUntil(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(
+    new Date(iso),
+  );
+}
+
+function LoginLinkBody({
+  token,
+  loggedInHref,
+  loginHref,
+  infoState,
+  refetchInfo,
+}: LoginLinkBodyProps): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  const { Button, Link } = usePrimitives();
   const [redeemPhase, setRedeemPhase] = useState<Phase>("confirm");
   // The ref closes the gap before the disabled button re-renders: a double click must not send
   // the single-use token twice.
   const redeemStartedRef = useRef(false);
-  const phase: Phase = token === "" ? "expired" : redeemPhase;
+  const info = infoState.kind === "ready" ? infoState.info : undefined;
+  const phase: Phase = token === "" || info?.state === "expired" ? "expired" : redeemPhase;
 
   const redeem = (): void => {
     if (redeemStartedRef.current) return;
@@ -44,6 +104,7 @@ export function LoginLinkScreen({
       (result) => {
         if (result.kind !== "success") {
           setRedeemPhase("expired");
+          refetchInfo();
           return;
         }
         window.location.assign(readReturnToFromWindow() ?? result.data.landingPath ?? loggedInHref);
@@ -51,6 +112,48 @@ export function LoginLinkScreen({
       () => setRedeemPhase("expired"),
     );
   };
+
+  if (phase !== "expired" && infoState.kind === "loading") {
+    return (
+      <AuthCard title={t("auth.loginLink.title")}>
+        <Button type="button" loading disabled>
+          {t("auth.loginLink.confirm")}
+        </Button>
+      </AuthCard>
+    );
+  }
+
+  if (phase !== "expired" && info?.state === "valid") {
+    const signingIn = phase === "signing-in";
+    return (
+      <AuthCard title={info.appName ?? t("auth.loginLink.title")}>
+        {info.accountName !== undefined && (
+          <p className="text-base font-medium">
+            {t("auth.loginLink.signingInAs", { name: info.accountName })}
+          </p>
+        )}
+        <p className="text-sm text-muted-foreground">{t(info.reasonKey)}</p>
+        <Button
+          type="button"
+          className="h-12 w-full text-base"
+          loading={signingIn}
+          disabled={signingIn}
+          onClick={redeem}
+        >
+          {signingIn ? t("auth.loginLink.signingIn") : t("auth.loginLink.enter")}
+        </Button>
+        <p className="text-center text-sm text-muted-foreground">
+          {t("auth.loginLink.passwordless")}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {t("auth.loginLink.validUntil", { until: formatUntil(info.expiresAt, locale) })}
+        </p>
+        <Link href={loginHref} variant="muted">
+          {t("auth.loginLink.backToLogin")}
+        </Link>
+      </AuthCard>
+    );
+  }
 
   if (phase !== "expired") {
     const signingIn = phase === "signing-in";
@@ -64,6 +167,29 @@ export function LoginLinkScreen({
           {t("auth.loginLink.backToLogin")}
         </Link>
       </AuthCard>
+    );
+  }
+
+  return <ExpiredLinkView token={token} info={info} loginHref={loginHref} />;
+}
+
+function ExpiredLinkView({
+  token,
+  info,
+  loginHref,
+}: {
+  readonly token: string;
+  readonly info: LoginLinkInfo | undefined;
+  readonly loginHref: string;
+}): ReactNode {
+  if (info?.state === "expired" && info.maskedEmail !== undefined) {
+    return (
+      <NewLinkOffer
+        token={token}
+        appName={info.appName}
+        maskedEmail={info.maskedEmail}
+        loginHref={loginHref}
+      />
     );
   }
 
@@ -84,5 +210,75 @@ export function LoginLinkScreen({
       }}
       submitEmail={(email) => requestLoginLink(email)}
     />
+  );
+}
+
+// The link is dead but was real: one click sends a new one to the address it belonged to.
+function NewLinkOffer({
+  token,
+  appName,
+  maskedEmail,
+  loginHref,
+}: {
+  readonly token: string;
+  readonly appName: string | undefined;
+  readonly maskedEmail: string;
+  readonly loginHref: string;
+}): ReactNode {
+  const t = useTranslation();
+  const { Button, Link } = usePrimitives();
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = (): void => {
+    if (sending) return;
+    setSending(true);
+    setError(null);
+    void requestLoginLinkByToken(token).then(
+      (res) => {
+        setSending(false);
+        if (res.ok) setSent(true);
+        else {
+          setError(
+            res.error.reason === "rate_limited"
+              ? t("auth.errors.rateLimited")
+              : t("auth.errors.unknownError"),
+          );
+        }
+      },
+      () => {
+        setSending(false);
+        setError(t("auth.errors.unknownError"));
+      },
+    );
+  };
+
+  return (
+    <AuthCard title={appName ?? t("auth.loginLink.expiredTitle")}>
+      {sent ? (
+        <AuthNotice tone="success">
+          <p className="font-medium text-foreground">{t("auth.loginLink.successTitle")}</p>
+          <p className="mt-1">{t("auth.loginLink.sentTo", { email: maskedEmail })}</p>
+        </AuthNotice>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">{t("auth.loginLink.endedBody")}</p>
+          {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
+          <Button
+            type="button"
+            className="h-12 w-full text-base"
+            loading={sending}
+            disabled={sending}
+            onClick={send}
+          >
+            {t("auth.loginLink.sendNew")}
+          </Button>
+        </>
+      )}
+      <Link href={loginHref} variant="muted">
+        {t("auth.loginLink.backToLogin")}
+      </Link>
+    </AuthCard>
   );
 }

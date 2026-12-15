@@ -340,7 +340,11 @@ function buildLoginLinkRoutes(
     return {};
   }
   return {
-    loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+    loginLink: {
+      requestHandler: AuthHandlers.requestLoginLink,
+      // The feature registers the info query with the other two, so the page's lookup never needs the app.
+      infoHandler: AuthQueries.loginLinkInfo,
+    },
     sessionExchangeHandlers: {
       ...effectiveAuth.sessionExchangeHandlers,
       [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,

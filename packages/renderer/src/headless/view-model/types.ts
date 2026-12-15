@@ -357,6 +357,8 @@ export type EditFieldViewModel = {
    *  value; here it only carries an optional `{ rows }` override.
    *  `true` = default rows, `{ rows }` = explicit height. */
   readonly multiline?: boolean | { readonly rows?: number };
+  /** From TextFieldDef.fileInput — the field can be filled from a text file. */
+  readonly fileInput?: { readonly accept: readonly string[] };
   /** From TextFieldDef.format — `password` makes the renderer mask the input. */
   readonly format?: TextFieldDef["format"];
   /** From TextFieldDef.autoComplete — HTML autocomplete token for the text input. */

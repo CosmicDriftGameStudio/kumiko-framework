@@ -791,6 +791,19 @@ export type EntityListFacetConfig = {
 
 export type EntityListTrash = Readonly<Record<string, never>>;
 
+/** A full-width note above a list's table, e.g. to explain what the list shows. `text` and `link.label` are i18n keys. */
+export type ListNotice = {
+  readonly text: string;
+  /** Default "info". */
+  readonly tone?: "info" | "warn";
+  /** Opens a screen; `params` named like a filter of a target list screen open it with that filter set. */
+  readonly link?: {
+    readonly label: string;
+    readonly screen: string;
+    readonly params?: Readonly<Record<string, string>>;
+  };
+};
+
 export type EntityListScreenDefinition = {
   readonly id: string;
   readonly type: "entityList";
@@ -802,6 +815,8 @@ export type EntityListScreenDefinition = {
   readonly nav?: ScreenNavSugar;
   readonly detailFor?: string;
   readonly description?: string;
+  /** Full-width note above the table. */
+  readonly notice?: ListNotice;
   readonly agent?: AgentScreenHints;
   /** Screen has no nav entry by design (opened via link or navved by the
    *  app); exempts it from the nav-area boot check. */

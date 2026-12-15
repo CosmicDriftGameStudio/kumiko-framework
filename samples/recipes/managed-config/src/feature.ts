@@ -35,8 +35,14 @@ export const smtpHostHandle: ConfigKeyHandle<"text"> = {
   type: "text",
 };
 
+// What the sweep job saw per tenant; the test reads it because a job has no response.
+export const smtpHostsSeen = new Map<string, unknown>();
+
 export const integrationsFeature = defineFeature(FEATURE, (r) => {
   r.requires({ features: ["config"] });
+  // A job of a system-scope feature may read the config of any tenant (each read is audited);
+  // a job outside r.systemScope() only has ctx.config for its own tenant.
+  r.systemScope();
   // backing:"secrets" stores payment-api-key in the secrets envelope, which
   // the secrets feature provisions — declare the dependency so registry-build
   // enforces it instead of leaving a consumer to discover the missing
@@ -94,6 +100,21 @@ export const integrationsFeature = defineFeature(FEATURE, (r) => {
       return { value: await ctx.config(paymentApiKeyHandle) };
     },
     access: { roles: ["SystemAdmin"] },
+  });
+
+  // Reads the effective smtp-host of each listed tenant in one run, e.g. a nightly mail audit.
+  r.job({
+    name: "smtp-host-sweep",
+    trigger: { manual: true },
+    handler: async (payload, ctx) => {
+      const tenantIds = Array.isArray(payload["tenantIds"]) ? payload["tenantIds"] : [];
+      const configFor = ctx.tenants?.config;
+      if (!configFor) throw new Error("ctx.tenants.config needs r.systemScope()");
+      for (const tenantId of tenantIds) {
+        if (typeof tenantId !== "string") continue;
+        smtpHostsSeen.set(tenantId, await configFor(tenantId)(smtpHostHandle));
+      }
+    },
   });
 
   r.translations({

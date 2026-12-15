@@ -58,6 +58,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `FileField` | File upload = Field + Input(kind:"file"\|"image"), based on FileRef. |
 | `FilePickButton` | Button that opens the file picker and hands the picked files over without uploading them. |
 | `FileViewAction` | "View" action for a stored file: renders only for PDFs and opens the viewer in a drawer. |
+| `FloatingAction` | A button fixed to the bottom right on phones (hidden from md up), above the bottom bar and the safe area. |
 | `FloatingPanel` | Non-modal panel floating above the page: draggable by its header, resizable from all edges and corners, clamped to the viewport, geometry optionally remembered. |
 | `FormScreenShell` |  |
 | `HeaderActionGroup` |  |
