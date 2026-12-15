@@ -1,4 +1,4 @@
-// A `load` form must show the stored record, not the answer it was first seeded with.
+// A `load` form must show the stored record when opened, and must not rebuild itself after a submit.
 
 import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -54,7 +54,7 @@ function domainInput(): HTMLInputElement {
 }
 
 describe("actionForm load freshness", () => {
-  test("after a successful submit the form is seeded from a fresh load", async () => {
+  test("after a successful submit the form stays put and does not reload", async () => {
     const queries: string[] = [];
     const stored = { domain: "old.example.de" };
     renderSettings(stored, queries);
@@ -65,8 +65,10 @@ describe("actionForm load freshness", () => {
     await user.type(domainInput(), "new.example.de");
     await user.click(screen.getByTestId("render-edit-submit"));
 
-    await waitFor(() => expect(queries).toEqual(["old.example.de", "new.example.de"]));
-    await waitFor(() => expect(domainInput().value).toBe("new.example.de"));
+    await waitFor(() => expect(stored.domain).toBe("new.example.de"));
+    expect(screen.queryByTestId("kumiko-screen-action-form-loading")).toBeNull();
+    expect(domainInput().value).toBe("new.example.de");
+    expect(queries).toEqual(["old.example.de"]);
   });
 
   test("reopening while another view still holds the old answer loads again before showing it", async () => {

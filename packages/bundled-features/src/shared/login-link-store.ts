@@ -16,10 +16,16 @@ import * as z from "zod";
 const TOKEN_PREFIX = "login-link:by-token:";
 const USER_PREFIX = "login-link:by-user:";
 const TRACE_PREFIX = "login-link:trace:";
+const REVOKED_PREFIX = "login-link:revoked-at:";
 
 // A link's trace outlives the link so a visitor holding a used or expired link can still be told
 // "ask for a new one" instead of meeting an unknown token. It carries the same grant, never the token.
 const TRACE_GRACE_SECONDS = 14 * 24 * 60 * 60;
+
+// A revoke cannot find the traces of earlier, replaced links (the index only knows the current
+// one), so it leaves a per-user stamp instead; it must outlive every trace. Ceiling: a link
+// issued with a TTL above ~1 year, whose trace would then outlive the stamp.
+const REVOKED_STAMP_SECONDS = 400 * 24 * 60 * 60;
 
 // "issued": an app handed the link out itself. "mailed": the link went to the account's own
 // mailbox, which proves the mailbox (an unconfirmed account is then claimed, as with a sign-in code).
@@ -153,4 +159,15 @@ export async function deleteLoginLinksOfUser(redis: Redis, userId: string): Prom
     const hash = await redis.getdel(key);
     if (hash !== null) await redis.del(tokenKey(hash), traceKey(hash));
   }
+  await redis.set(`${REVOKED_PREFIX}${userId}`, String(Date.now()), "EX", REVOKED_STAMP_SECONDS);
+}
+
+/** True when the user's links were revoked at or after the moment this link was issued. */
+export async function loginLinksRevokedSince(
+  redis: Redis,
+  userId: string,
+  issuedAtMs: number,
+): Promise<boolean> {
+  const stamp = Number(await redis.get(`${REVOKED_PREFIX}${userId}`));
+  return Number.isFinite(stamp) && stamp > 0 && issuedAtMs <= stamp;
 }

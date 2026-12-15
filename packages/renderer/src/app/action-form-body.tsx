@@ -798,8 +798,6 @@ export function ActionFormBody({
           else void refetchLoadedValues().finally(remountForm);
         } else {
           setPreviewReloadCount((count) => count + 1);
-          // The saved record differs from what the form was seeded with; the next open must not show the old one.
-          void refetchLoadedValues?.();
         }
       }
       // Without a redirect the form stays put; returnTo only replaces an existing

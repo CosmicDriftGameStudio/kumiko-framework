@@ -35,6 +35,7 @@ import { USER_STATUS } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
+import { withinAccountMailBudget } from "../handlers/request-login-link.write.ts";
 import {
   AuthErrors,
   AuthHandlers,
@@ -492,5 +493,31 @@ describe("login-link-info (peek) and new link by token", () => {
     expect(after.body.data?.maskedEmail).toBeUndefined();
     await stack.http.raw("POST", "/api/auth/request-login-link", { token });
     expect(emailTransport.sent).toHaveLength(0);
+  });
+
+  test("a replaced link stays unknown-looking after a revoke, also after the epoch marker expired", async () => {
+    const userId = await seedUser("ida@example.com");
+    const old = await issueFor(userId);
+    await issueFor(userId);
+    await revokeAllUserCredentials(stack.registry, stack.db, userId, { redis: stack.redis.redis });
+    advanceClock({ hours: 25 });
+
+    const after = await peek(old.token);
+    const unknown = await peek(randomBytes(32).toString("base64url"));
+    expect(after.body.data).toEqual(unknown.body.data);
+
+    const sentBefore = emailTransport.sent.length;
+    await stack.http.raw("POST", "/api/auth/request-login-link", { token: old.token });
+    expect(emailTransport.sent).toHaveLength(sentBefore);
+  });
+
+  test("mails by token are capped per account, however many old tokens there are", async () => {
+    const userId = await seedUser("jonas@example.com");
+    const results: boolean[] = [];
+    for (let attempt = 0; attempt < 11; attempt++) {
+      results.push(await withinAccountMailBudget(stack.redis.redis, userId));
+    }
+    expect(results.filter(Boolean)).toHaveLength(10);
+    expect(results[10]).toBe(false);
   });
 });

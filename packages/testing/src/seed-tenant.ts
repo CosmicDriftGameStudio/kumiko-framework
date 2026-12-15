@@ -141,9 +141,10 @@ function membershipTenantIds(memberships: unknown): readonly unknown[] {
   );
 }
 
-// A second seed of the same email re-uses the user instead of failing on the unique email; the
+// A second seed of the same email re-uses the user, but only while it is already a member of the
+// seeded tenant: an account of any other tenant must never be taken over by the seed route. The
 // password is rotated because the stored hash cannot be read back, so the returned credentials
-// always log in.
+// always log in. Global roles of an existing account are left alone.
 async function ensureExistingUserRows(
   write: SeedWriter,
   access: SeedExistingAccess,
@@ -155,9 +156,19 @@ async function ensureExistingUserRows(
   bundled: SeedBundledApi,
 ): Promise<SeededCredentials> {
   const { hashPassword, UserHandlers, TenantHandlers, TenantQueries } = bundled;
-  const { globalRoles, membershipRoles } = splitSeedRoles(roles);
+  const memberships = await access.read(
+    TenantQueries.memberships,
+    { userId: existing.id },
+    tenantId,
+  );
+  if (!membershipTenantIds(memberships).includes(tenantId)) {
+    throw new Error(
+      `seedTenant: ${email} already exists outside tenant ${tenantId}; refusing to reuse it`,
+    );
+  }
+  const { membershipRoles } = splitSeedRoles(roles);
   const password = `pw-${randomUUID()}`;
-  const updated = await write(
+  await write(
     UserHandlers.update,
     {
       id: existing.id,
@@ -170,28 +181,11 @@ async function ensureExistingUserRows(
     },
     tenantId,
   );
-  if (globalRoles.length > 0) {
-    await write(
-      UserHandlers.update,
-      {
-        id: existing.id,
-        version: updated.data.version,
-        changes: { roles: [...globalRoles] },
-      },
-      tenantId,
-    );
-  }
-  const memberships = await access.read(
-    TenantQueries.memberships,
-    { userId: existing.id },
+  await access.ack(
+    TenantHandlers.updateMemberRoles,
+    { userId: existing.id, tenantId, roles: membershipRoles },
     tenantId,
   );
-  const handler = membershipTenantIds(memberships).includes(tenantId)
-    ? TenantHandlers.updateMemberRoles
-    : TenantHandlers.addMember;
-  const membershipPayload = { userId: existing.id, tenantId, roles: membershipRoles };
-  if (handler === TenantHandlers.addMember) await write(handler, membershipPayload, tenantId);
-  else await access.ack(handler, membershipPayload, tenantId);
   return { id: existing.id, email, password };
 }
 

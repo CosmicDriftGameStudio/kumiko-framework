@@ -10,7 +10,6 @@ import type { PayloadRateLimitOption } from "@cosmicdrift/kumiko-types/handlers"
 import type { Redis } from "ioredis";
 import * as z from "zod";
 import {
-  credentialsChangedSince,
   decryptStoredUserEmail,
   normalizeEmail,
   peekLoginLink,
@@ -31,7 +30,7 @@ import { AuthMailNotificationTypes } from "../mail-notifications.ts";
 import { AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
 import type { LoginLinkOptions } from "./issue-login-link.write.ts";
 import { gateEnforceAccountStatus } from "./login.write.ts";
-import { isBoundToCurrentAddress } from "./login-with-link.write.ts";
+import { isLinkRevoked, usableLinkOwner } from "./login-with-link.write.ts";
 import { findAuthUser, recipientTimeZone } from "./token-request-handler.ts";
 
 // A link that anyone can ask for is short-lived; the long one is for links an app hands out itself.
@@ -104,7 +103,10 @@ export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
         // skip: neither field sent, nothing to answer for
         if (token === undefined) return { isSuccess: true, data };
         const address = await addressBehindDeadLink(ctx, ctx.services.redis, token);
-        if (address !== null) {
+        if (
+          address !== null &&
+          (await withinAccountMailBudget(ctx.services.redis, address.user.id))
+        ) {
           await mailFreshLink({
             ctx,
             redis: ctx.services.redis,
@@ -134,6 +136,15 @@ export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
   });
 }
 
+// The token buckets key on the token, so several old tokens of one account would each get their
+// own allowance. This counts the mails per account, like the address bucket of an email request.
+export async function withinAccountMailBudget(redis: Redis, userId: string): Promise<boolean> {
+  const key = `login-link:token-requests:${userId}`;
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS);
+  return count <= AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS;
+}
+
 // Resolves a token to the mailbox its link belonged to. Every refusal is the same null: unknown
 // token, account no longer active, a mailed link whose address has since changed (as at redemption),
 // and credentials revoked after the link was issued.
@@ -145,10 +156,12 @@ async function addressBehindDeadLink(
   const peeked = await peekLoginLink(redis, token, ctx.tz.now().epochMilliseconds);
   if (peeked.state === "unknown") return null;
   const { grant } = peeked;
-  const user = await findAuthUser(ctx, createSystemUser(SYSTEM_TENANT_ID), { id: grant.userId });
-  if (!user || user.isDeleted || !user.email || !gateEnforceAccountStatus(user).ok) return null;
-  if (grant.source === "mailed" && !(await isBoundToCurrentAddress(user, grant))) return null;
-  if (await credentialsChangedSince(redis, user.id, grant.issuedAtMs)) return null;
+  const user = await usableLinkOwner(
+    await findAuthUser(ctx, createSystemUser(SYSTEM_TENANT_ID), { id: grant.userId }),
+    grant,
+  );
+  if (!user?.email) return null;
+  if (await isLinkRevoked(redis, grant)) return null;
   const email = await decryptStoredUserEmail(user.email, "request-login-link");
   return email === null ? null : { user, email: normalizeEmail(email) };
 }

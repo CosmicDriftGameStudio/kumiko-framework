@@ -101,6 +101,7 @@ export {
   deleteLoginLinksOfUser,
   type LoginLinkGrant,
   type LoginLinkSource,
+  loginLinksRevokedSince,
   type PeekedLoginLink,
   peekLoginLink,
   recipientDigestOf,

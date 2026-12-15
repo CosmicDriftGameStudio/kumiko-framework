@@ -6,6 +6,7 @@ import { toKumikoError } from "../errors/to-kumiko-error.ts";
 import { toClientWriteErrorInfo, toWriteErrorInfo } from "../errors/write-error-info.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { Routes } from "./api-constants.ts";
+import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
 import { LoginLinkRequestBody, registerTokenRequestRoute } from "./auth-routes-shared.ts";
 import { toContentfulStatus } from "./contentful-status.ts";
@@ -72,7 +73,7 @@ export function registerPasswordResetRoutes(ctx: AuthRouteContext): void {
 const LoginLinkInfoBody = z.object({ token: z.string().min(1).max(512) });
 
 export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
-  const { api, dispatcher, config } = ctx;
+  const { api, dispatcher, config, getRateLimitClientKey } = ctx;
   // POST /auth/request-login-link — public, silent-success like the other token requests.
   if (config.loginLink) {
     registerTokenRequestRoute({
@@ -88,9 +89,21 @@ export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
   // anonymous query access; the 256-bit token is the only key.
   if (config.loginLink?.infoHandler) {
     const infoHandler = config.loginLink.infoHandler;
+    // Dispatched as SYSTEM, which skips the handler's own rate limit, so the route bounds probing
+    // by IP itself (same limiter and bucketing as login-with-code).
+    const rateLimiter =
+      config.loginRateLimit === null
+        ? null
+        : (config.loginRateLimit ?? inMemoryLoginRateLimiterFallback());
     api.post(Routes.authLoginLinkInfo, async (c) => {
       const parsed = LoginLinkInfoBody.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
+      if (
+        rateLimiter &&
+        !(await rateLimiter.check(`${getRateLimitClientKey(c)}|login-link-info`))
+      ) {
+        return c.json({ isSuccess: false, error: "rate_limited" }, 429);
+      }
       try {
         const data = await dispatcher.query(
           infoHandler,

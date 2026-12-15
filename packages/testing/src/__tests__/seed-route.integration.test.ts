@@ -638,6 +638,30 @@ describe("POST /__test/seed-user is idempotent per email", () => {
   });
 });
 
+describe("POST /__test/seed-user refuses accounts outside the seeded tenant", () => {
+  test("an email owned by another tenant's account is an error and its password stays", async () => {
+    const h = await boot();
+    const owner = await seedTenantVia(h);
+    const other = await seedTenantVia(h);
+    const email = "seed-route-foreign@example.test";
+    const created = await post(h, SEED_ROUTES.seedUser, {
+      tenantId: owner.id,
+      roles: ["Member"],
+      email,
+    });
+    const creds = seedUserResponseSchema.parse(await created.json());
+
+    const res = await post(h, SEED_ROUTES.seedUser, {
+      tenantId: other.id,
+      roles: ["Member"],
+      email,
+    });
+
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect((await login(h, email, creds.password)).status).toBe(200);
+  });
+});
+
 describe("POST /__test/seed-user tenant this route did not seed", () => {
   test("a random tenant id is 403 and creates nothing", async () => {
     const h = await boot();

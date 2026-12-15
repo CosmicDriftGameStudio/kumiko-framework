@@ -87,3 +87,59 @@ describe("actionForm text field with fileInput", () => {
     await waitFor(() => expect(textarea().value).toBe("a;b"));
   });
 });
+
+describe("actionForm text field with fileInput and load", () => {
+  test("the loaded CSV text survives a submit and no loading state replaces the form", async () => {
+    const importWithLoad: ActionFormScreenDefinition = {
+      ...importForm,
+      fields: {
+        ...importForm.fields,
+        label: { type: "text" },
+      },
+      layout: { sections: [{ fields: ["label", "csv"] }] },
+      load: { query: "crm:query:import-defaults", singleton: true },
+    };
+    let loads = 0;
+    let writes = 0;
+    render(
+      <DispatcherProvider
+        dispatcher={createMockDispatcher({
+          query: async () => {
+            loads += 1;
+            return { isSuccess: true, data: { label: "Spring" } };
+          },
+          write: async () => {
+            writes += 1;
+            return { isSuccess: true, data: {} };
+          },
+        })}
+      >
+        <NavProvider
+          value={{
+            route: { screenId: "crm:screen:import" },
+            navigate: () => {},
+            replace: () => {},
+            hrefFor: () => "",
+            searchParams: {},
+            setSearchParams: () => {},
+          }}
+        >
+          <KumikoScreen
+            schema={{ featureName: "crm", entities: {}, screens: [importWithLoad] }}
+            qn="crm:screen:import"
+          />
+        </NavProvider>
+      </DispatcherProvider>,
+    );
+    await waitFor(() => screen.getByTestId("field-file-input-csv-input"));
+    pick("a.csv", new TextEncoder().encode("name\nAda\n"));
+    await waitFor(() => expect(textarea().value).toBe("name\nAda\n"));
+
+    fireEvent.click(screen.getByTestId("render-edit-submit"));
+
+    await waitFor(() => expect(writes).toBe(1));
+    expect(screen.queryByTestId("render-edit-form")).not.toBeNull();
+    expect(textarea().value).toBe("name\nAda\n");
+    expect(loads).toBe(1);
+  });
+});

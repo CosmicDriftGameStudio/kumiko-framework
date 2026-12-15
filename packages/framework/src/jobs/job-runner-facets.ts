@@ -141,6 +141,9 @@ export function buildJobDbFacets(
   return { configDb, tenantScopedDb, jobDb, systemDb, crossTenantReads };
 }
 
+const CROSS_TENANT_CONFIG_REASON =
+  "system-scope job reads the config of a tenant other than its own through ctx.tenants.config";
+
 export function buildJobServiceFacets(
   scope: JobRunnerScope,
   facetInput: JobFacetInput,
@@ -154,7 +157,7 @@ export function buildJobServiceFacets(
   derivatives: JobContext["services"]["derivatives"];
 } {
   const { context, registry } = scope;
-  const { input, systemUser } = facetInput;
+  const { input, systemUser, reportEscapeHatch } = facetInput;
   const { tenantId } = input;
   // Mirror dispatch-shared.ts buildHandlerContext: ctx.services.files must resolve
   // through the same _fileProviderResolver for jobs as for write-handlers,
@@ -186,6 +189,7 @@ export function buildJobServiceFacets(
     facetInput.isSystemJob && configFactory && configDb
       ? (targetTenantId: TenantId): ConfigAccessor => {
           if (targetTenantId === tenantId && config) return config;
+          reportEscapeHatch("cross-tenant-read", CROSS_TENANT_CONFIG_REASON);
           const targetSystemUser = createSystemUser(targetTenantId);
           return configFactory({
             user: { id: targetSystemUser.id, tenantId: targetTenantId },

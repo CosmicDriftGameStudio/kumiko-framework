@@ -13,18 +13,12 @@ import {
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
-import {
-  credentialsChangedSince,
-  decryptStoredPii,
-  decryptStoredUserEmail,
-  peekLoginLink,
-} from "../../shared/index.ts";
+import { decryptStoredPii, decryptStoredUserEmail, peekLoginLink } from "../../shared/index.ts";
 import type { AuthUserRow } from "../auth-user-row.ts";
 import { maskEmailAddress } from "../login-link-mask.ts";
 import { AUTH_LOGIN_LINK_DEFAULT_REASON_KEY } from "../web/constants.ts";
 import type { LoginLinkOptions } from "./issue-login-link.write.ts";
-import { gateEnforceAccountStatus } from "./login.write.ts";
-import { isBoundToCurrentAddress } from "./login-with-link.write.ts";
+import { isLinkRevoked, usableLinkOwner } from "./login-with-link.write.ts";
 import { findAuthUserAsCaller } from "./token-request-handler.ts";
 
 const LoginLinkInfoSchema = z.object({
@@ -77,17 +71,12 @@ export function createLoginLinkInfoQuery(opts: LoginLinkOptions) {
       if (peeked.state === "unknown") return expired();
       const { grant } = peeked;
 
-      const owner = await findAuthUserAsCaller(ctx, { id: grant.userId });
-      if (!owner || owner.isDeleted || !owner.email || !gateEnforceAccountStatus(owner).ok) {
-        return expired();
-      }
-      // Same bindings as the redemption: a mailed link follows its address, a revoked one is gone.
-      if (grant.source === "mailed" && !(await isBoundToCurrentAddress(owner, grant))) {
-        return expired();
-      }
-      if (await credentialsChangedSince(ctx.services.redis, owner.id, grant.issuedAtMs)) {
-        return expired();
-      }
+      const owner = await usableLinkOwner(
+        await findAuthUserAsCaller(ctx, { id: grant.userId }),
+        grant,
+      );
+      if (!owner?.email) return expired();
+      if (await isLinkRevoked(ctx.services.redis, grant)) return expired();
 
       if (peeked.state === "ended") {
         const address = await decryptStoredUserEmail(owner.email, "login-link-info");

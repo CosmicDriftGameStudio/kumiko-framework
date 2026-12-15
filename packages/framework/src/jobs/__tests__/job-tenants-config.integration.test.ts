@@ -6,6 +6,7 @@ import {
   testRunQueueNamePrefix,
 } from "@cosmicdrift/kumiko-testing/stack";
 import type { ConfigAccessor, ConfigAccessorFactory } from "@cosmicdrift/kumiko-types/config";
+import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
 import { createRegistry, defineFeature, type Registry } from "../../engine/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
@@ -19,6 +20,7 @@ const otherTenant = testTenantId(2);
 const configAccessorFactory: ConfigAccessorFactory = (deps) =>
   (async () => `config-of-${deps.user.tenantId}`) as ConfigAccessor;
 
+const auditEvents: EscapeHatchUseEvent[] = [];
 const seen: Array<{ kind: "system" | "tenant"; own: unknown; other: unknown }> = [];
 
 const systemFeature = defineFeature("jobtenantscfg-system", (r) => {
@@ -60,7 +62,13 @@ beforeAll(async () => {
   const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
   jobRunner = createJobRunner({
     registry,
-    context: { db: testDb.db, configAccessorFactory },
+    context: {
+      db: testDb.db,
+      configAccessorFactory,
+      _escapeHatchAuditSink: async (event) => {
+        auditEvents.push(event);
+      },
+    },
     redisUrl,
     consumerLane: "worker",
     queueNamePrefix: testRunQueueNamePrefix("kumiko-job-tenants-config-test"),
@@ -78,11 +86,13 @@ afterAll(async () => {
 describe("job ctx.config and ctx.tenants.config", () => {
   test("a r.systemScope() job reads its own tenant's config and another tenant's", async () => {
     seen.length = 0;
+    auditEvents.length = 0;
     await jobRunner.dispatch("jobtenantscfg-system:job:read", { tenantId: ownTenant });
     await waitFor(() => {
       const entry = seen.find((s) => s.kind === "system");
       expect(entry?.own).toBe(`config-of-${ownTenant}`);
       expect(entry?.other).toBe(`config-of-${otherTenant}`);
+      expect(auditEvents.filter((e) => e.kind === "cross-tenant-read")).toHaveLength(1);
     });
   });
 
