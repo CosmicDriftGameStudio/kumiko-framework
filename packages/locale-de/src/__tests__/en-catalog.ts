@@ -127,6 +127,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.mfa.enable.acknowledge": "I've saved my recovery codes.",
   "auth.mfa.enable.code": "Code from your authenticator app",
   "auth.mfa.enable.manualEntry": "Or enter manually:",
+  "auth.mfa.enable.copyKey": "Copy key",
+  "auth.mfa.enable.copyRecoveryCodes": "Copy recovery codes",
   "auth.mfa.enable.recoveryHint":
     "Save these codes somewhere safe. They're shown only this once and let you back in if you lose your device.",
   "auth.mfa.enable.recoveryTitle": "Recovery codes",
