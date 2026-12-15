@@ -1,12 +1,13 @@
 import type { Hono } from "hono";
 import * as z from "zod";
-import { createAnonymousUser } from "../engine/system-user.ts";
+import { createAnonymousUser, createSystemUser } from "../engine/system-user.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
-import { toClientWriteErrorInfo } from "../errors/write-error-info.ts";
+import { toKumikoError } from "../errors/to-kumiko-error.ts";
+import { toClientWriteErrorInfo, toWriteErrorInfo } from "../errors/write-error-info.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { Routes } from "./api-constants.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
-import { registerTokenRequestRoute } from "./auth-routes-shared.ts";
+import { LoginLinkRequestBody, registerTokenRequestRoute } from "./auth-routes-shared.ts";
 import { toContentfulStatus } from "./contentful-status.ts";
 
 const ResetPasswordBody = z.object({
@@ -68,6 +69,8 @@ export function registerPasswordResetRoutes(ctx: AuthRouteContext): void {
   }
 }
 
+const LoginLinkInfoBody = z.object({ token: z.string().min(1).max(512) });
+
 export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
   const { api, dispatcher, config } = ctx;
   // POST /auth/request-login-link — public, silent-success like the other token requests.
@@ -77,6 +80,31 @@ export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
       dispatcher,
       path: Routes.authRequestLoginLink,
       requestHandler: config.loginLink.requestHandler,
+      schema: LoginLinkRequestBody,
+    });
+  }
+  // POST /auth/login-link-info — the link page asks what the link in its URL is, without using it.
+  // The route dispatches the system-only query itself, so the page needs no session and no
+  // anonymous query access; the 256-bit token is the only key.
+  if (config.loginLink?.infoHandler) {
+    const infoHandler = config.loginLink.infoHandler;
+    api.post(Routes.authLoginLinkInfo, async (c) => {
+      const parsed = LoginLinkInfoBody.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ isSuccess: false, error: "invalid_body" }, 400);
+      try {
+        const data = await dispatcher.query(
+          infoHandler,
+          parsed.data,
+          createSystemUser(SYSTEM_TENANT_ID),
+        );
+        return c.json({ isSuccess: true, data });
+      } catch (e) {
+        const err = toKumikoError(e);
+        return c.json(
+          { isSuccess: false, error: toClientWriteErrorInfo(toWriteErrorInfo(err)) },
+          toContentfulStatus(err.httpStatus),
+        );
+      }
     });
   }
 }

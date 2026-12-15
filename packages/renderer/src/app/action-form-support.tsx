@@ -4,7 +4,7 @@ import type {
   ActionFormValueType,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { fileIdsOf } from "../file-ids-of.ts";
 import {
   applyFormatSpec,
@@ -15,8 +15,10 @@ import {
 import { useQuery } from "../hooks/use-query.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
+import type { ActionFormDownload } from "./action-form-downloads.ts";
 import { isMoneyValue } from "./entity-edit-prefill.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
+import { useMimeFileSaver } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 export const DEFAULT_LOAD_ID_PARAM = "id";
@@ -86,6 +88,29 @@ function pickDeclaredFields(
 
 const NO_FIELDS: readonly string[] = [];
 
+// The hub serves an answer another view still holds (and revalidates it in the background), but the
+// form seeds its inputs once: opening it from that answer would pin stale values.
+function useRefetchOnOpen(query: {
+  readonly data: unknown;
+  readonly refetch: () => Promise<void>;
+}): boolean {
+  const hadCachedAnswer = useRef(query.data !== null);
+  const [refreshedOnOpen, setRefreshedOnOpen] = useState(false);
+  const awaitingFreshAnswer = hadCachedAnswer.current && !refreshedOnOpen;
+  const { refetch } = query;
+  useEffect(() => {
+    if (!awaitingFreshAnswer) return;
+    let active = true;
+    void refetch().finally(() => {
+      if (active) setRefreshedOnOpen(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [awaitingFreshAnswer, refetch]);
+  return awaitingFreshAnswer;
+}
+
 /** Loads the initial values of an actionForm declaring `load`; undefined for a
  *  form without `load`. */
 export function useActionFormLoad(
@@ -104,6 +129,7 @@ export function useActionFormLoad(
     },
     { enabled: load !== undefined && (isSingleton || recordId !== undefined) },
   );
+  const awaitingFreshAnswer = useRefetchOnOpen(query);
   const values = useMemo(
     () => pickDeclaredFields(query.data, fieldNames),
     [query.data, fieldNames],
@@ -115,7 +141,7 @@ export function useActionFormLoad(
   if (load === undefined) return undefined;
   if (!isSingleton && recordId === undefined) return { status: "missing-id" };
   if (query.error !== null) return { status: "error", error: query.error };
-  if (query.loading) return { status: "loading" };
+  if (query.loading || awaitingFreshAnswer) return { status: "loading" };
   if (query.data === null) return { status: "missing-record" };
   return { status: "ready", values, summaryValues, refetch: query.refetch };
 }
@@ -189,6 +215,8 @@ export type ActionFormSuccessState = {
   readonly facts: readonly ResolvedSuccessFact[];
   /** Per-entry hints; while any is shown they replace `text`. */
   readonly items?: readonly ResolvedSuccessItem[];
+  /** Files the handler result offers; each becomes a download button. */
+  readonly downloads?: readonly ActionFormDownload[];
 };
 
 function formatTypedFact(
@@ -431,8 +459,10 @@ export function ActionFormSuccessBanner({
 }: {
   readonly success: ActionFormSuccessState;
 }): ReactNode {
-  const { Banner, Grid, Link, Text } = usePrimitives();
+  const { Banner, Button, Grid, Link, Text } = usePrimitives();
   const items = success.items ?? [];
+  const saveFile = useMimeFileSaver();
+  const downloads = saveFile === undefined ? [] : (success.downloads ?? []);
   const hasFactsOrLinks = success.facts.length > 0 || success.links.length > 0;
   if (items.length > 0 && !hasFactsOrLinks) return <SuccessItemHints items={items} />;
   // Text renders inline, so the message and each fact sit in a one-column grid to get their own lines.
@@ -441,6 +471,18 @@ export function ActionFormSuccessBanner({
       <Grid columns={1}>
         {items.length === 0 && <Text testId="action-form-success-text">{success.text}</Text>}
         <ActionFormFacts facts={success.facts} />
+        {downloads.map((download, position) => (
+          <Button
+            key={`${download.fileName}-${download.label}`}
+            variant="secondary"
+            size="sm"
+            icon="download"
+            onClick={() => saveFile?.(download.fileName, download.mimeType, download.content)}
+            testId={`action-form-success-download-${position}`}
+          >
+            {download.label}
+          </Button>
+        ))}
       </Grid>
       {success.links.map((link) => (
         <Link

@@ -45,8 +45,8 @@ function inputOf(field: string): HTMLInputElement {
   return screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
 }
 
-describe("optional number fields start empty", () => {
-  test("create: an untouched optional number is absent from the payload, a required one is 0", async () => {
+describe("number fields start empty", () => {
+  test("create: an untouched optional number is absent from the payload, a required one starts empty and is sent as typed", async () => {
     const writeCalls: { type: string; payload: unknown }[] = [];
     const dispatcher = makeDispatcher({
       write: async (type: string, payload: unknown) => {
@@ -61,8 +61,10 @@ describe("optional number fields start empty", () => {
     );
     await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
     expect(inputOf("quantity").value).toBe("");
+    expect(inputOf("pieces").value).toBe("");
 
     fireEvent.change(inputOf("title"), { target: { value: "Bolt" } });
+    fireEvent.change(inputOf("pieces"), { target: { value: "0" } });
     await clickSubmitWhenEnabled();
 
     await waitFor(() => expect(writeCalls.length).toBe(1));

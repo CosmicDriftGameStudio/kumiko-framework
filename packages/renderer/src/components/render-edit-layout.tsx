@@ -20,6 +20,7 @@ import {
   buildHeaderActions,
   type HeaderActionsModel,
   renderAfterFormSlot,
+  renderBeforeFormSlot,
   renderSidebarSlot,
 } from "./render-edit-header-actions.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
@@ -204,6 +205,7 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
               hintShown={sections.showsAllRequiredHint}
               markerHidden={props.screen.layout.hideRequiredMarker === true}
             >
+              {renderBeforeFormSlot(model)}
               {showsIntroBox(model) && renderIntroBox(model)}
               {props.leadContent}
               {props.aboveSections?.(form.snapshot.values)}

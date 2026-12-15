@@ -17,6 +17,8 @@ export type LoginLinkOptions = {
   /** Path the visitor lands on after the link signed them in; carried in the link as `returnTo`. Without it the server's post-auth landing decides. */
   readonly landingPath?: string;
   readonly appName?: string;
+  /** Translation key of the sentence on the link page that says why the visitor is there ("You opened the link from your weekly email"). Default: a generic sentence. */
+  readonly reasonKey?: string;
   /** Fallback mail locale for the link-request mail and for the page chosen for an issued link. */
   readonly locale?: AuthMailLocale;
 };

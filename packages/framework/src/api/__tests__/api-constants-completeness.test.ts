@@ -66,6 +66,7 @@ describe("Routes / PUBLIC_API_PATHS classification completeness", () => {
       Routes.authMfaPreauthEnableStart,
       Routes.authRequestLoginCode,
       Routes.authRequestLoginLink,
+      Routes.authLoginLinkInfo,
       Routes.authPasskeyLoginOptions,
       Routes.authRequestPasswordReset,
       Routes.authResetPassword,

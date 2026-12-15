@@ -65,6 +65,8 @@ export const AuthQueries = {
   // Anonymous, read-only invite lookup for the invite-acceptance page —
   // see invite-info.query.ts. Does not consume the token.
   inviteInfo: "auth-email-password:query:invite-info",
+  // Anonymous, read-only description of a sign-in link for its page; does not consume the token.
+  loginLinkInfo: "auth-email-password:query:login-link-info",
 } as const;
 
 // Error codes — kept intentionally generic so clients can't distinguish
@@ -166,6 +168,9 @@ export const AUTH_SIGNUP_DEFAULT_TTL_MINUTES = 24 * 60;
 export const AUTH_INVITE_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
 
 // Login link: a link that signs in without a password lives a week by default, like an invite.
+// Sentence on the link page that says why the visitor is here; an app points `loginLink.reasonKey`
+// at its own translation key.
+export const AUTH_LOGIN_LINK_DEFAULT_REASON_KEY = "auth.loginLink.reason";
 export const AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
 
 export const LOGIN_METHODS = ["password", "code"] as const;

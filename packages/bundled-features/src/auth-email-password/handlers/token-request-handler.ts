@@ -40,6 +40,14 @@ export async function findAuthUser(
   return parseAuthUserRow(await ctx.dispatch.queryAs(as, UserQueries.findForAuth, filter));
 }
 
+// For a handler whose caller already is SYSTEM (an auth route dispatching it): no identity switch.
+export async function findAuthUserAsCaller(
+  ctx: HandlerContext,
+  filter: { readonly id: string },
+): Promise<AuthUserRow | null> {
+  return parseAuthUserRow(await ctx.dispatch.query(UserQueries.findForAuth, filter));
+}
+
 const RequestTokenSchema = z.object({
   email: z.email(),
   // A bad returnTo must not void the request; the mail builder drops unsafe values.

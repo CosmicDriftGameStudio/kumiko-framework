@@ -265,3 +265,19 @@ describe("metrics subField", () => {
     );
   });
 });
+
+describe("list notice link", () => {
+  test("a link to a registered screen boots", () => {
+    const feature = listFeature({
+      screen: { notice: { text: "shop:notice", link: { label: "shop:go", screen: "orders" } } },
+    });
+    expect(ruleIdsOf([feature])).not.toContain("dashboard/panel-link-target");
+  });
+
+  test("a link to a screen that does not exist is dashboard/panel-link-target", () => {
+    const feature = listFeature({
+      screen: { notice: { text: "shop:notice", link: { label: "shop:go", screen: "nowhere" } } },
+    });
+    expect(ruleIdsOf([feature])).toContain("dashboard/panel-link-target");
+  });
+});

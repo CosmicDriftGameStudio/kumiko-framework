@@ -532,12 +532,12 @@ export type InputProps =
       /** Only for kind:"image" — forwarded to the file input's `capture`
        *  attribute so a phone opens the camera instead of the file picker. */
       readonly capture?: "environment" | "user";
-      /** Pick-only: with `onFilesPicked` set, the picked files go to the callback and nothing is
-       *  uploaded. `directory` makes it the web-only folder picker (files carry
-       *  `webkitRelativePath`), `multiple` allows several files. */
+      /** Pick-only: with `onFilesPicked` the files go to the callback and nothing is uploaded; `directory`
+       *  is the web-only folder picker (`webkitRelativePath`), `multiple` allows several, `acceptDrop` also takes dropped files (web). */
       readonly directory?: boolean;
       readonly multiple?: boolean;
       readonly onFilesPicked?: (files: readonly PickedFile[]) => void;
+      readonly acceptDrop?: boolean;
       /** Translated label of the pick button; absent → the upload/change default. */
       readonly pickLabel?: string;
       /** Hidden file input gets `${testId}-input`, the pick button `${testId}-pick`. */

@@ -12,6 +12,8 @@ import { useAppFeatures } from "./app-features-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { FacetCountBridges } from "./facet-count-bridge.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
+import { LinkFilterGate } from "./link-filter-gate.tsx";
+import { ListNoticeBanner } from "./list-notice-banner.tsx";
 import { NamedFilterRemove } from "./named-filter-remove.tsx";
 import { useNav } from "./nav.tsx";
 import { renderDetailInDrawer } from "./projection-detail-body.tsx";
@@ -40,17 +42,28 @@ import { listPager } from "./use-screen-list-rows.ts";
 // from the query handler's Zod schema at buildAppSchema time, not
 // declared here. Pages-mode pagination only — infinite-scroll accumulation
 // isn't wired for projectionList.
-export function ProjectionListBody({
-  schema,
-  screen,
-  translate,
-  onRowClick,
-}: {
+type ProjectionListBodyProps = {
   readonly schema: FeatureSchema;
   readonly screen: ProjectionListScreenDefinition;
   readonly translate?: Translate;
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
-}): ReactNode {
+};
+
+export function ProjectionListBody(props: ProjectionListBodyProps): ReactNode {
+  const facetFields = (props.screen.facets ?? []).map((facet) => facet.field);
+  return (
+    <LinkFilterGate screenId={props.screen.id} filterFields={facetFields}>
+      <ProjectionListContent {...props} />
+    </LinkFilterGate>
+  );
+}
+
+function ProjectionListContent({
+  schema,
+  screen,
+  translate,
+  onRowClick,
+}: ProjectionListBodyProps): ReactNode {
   const isEmbeddedScreen = useIsEmbeddedScreen();
   const { Banner, Text } = usePrimitives();
   const t = useTranslation();
@@ -162,6 +175,7 @@ export function ProjectionListBody({
         onCount={data.handleFacetCount}
         refreshNonce={data.countRefreshNonce}
       />
+      <ListNoticeBanner notice={screen.notice} translate={effectiveTranslate} />
       {renderProjectionList({
         schema,
         screen,

@@ -100,6 +100,7 @@ type LoginCodeConfig = {
 };
 type LoginLinkConfig = {
   requestHandler: string;
+  infoHandler?: string;
 };
 type LoginRateLimiter = {
   check(key: string): Promise<boolean>;
@@ -2503,6 +2504,9 @@ type EditFieldViewModel = {
   columns?: 1 | 2 | 3 | 4; // Set for `type: "multiSelect"` when MultiSelectFieldDef.columns is defined — column count for the checkbox grid at the widest breakpoint.
   maxRows?: number; // Set for `type: "multiSelect"` when MultiSelectFieldDef.maxRows is defined — grid rows visible before the checkbox grid becomes scrollable.
   multiline?: boolean | { rows?: number; }; // For `type: "text"`, set when TextFieldDef.multiline is true — the renderer then renders a textarea instead of a single-line input.
+  fileInput?: {
+    accept: string[];
+  }; // From TextFieldDef.fileInput — the field can be filled from a text file.
   format?: TextFieldDef["format"]; // From TextFieldDef.format — `password` makes the renderer mask the input.
   autoComplete?: string; // From TextFieldDef.autoComplete — HTML autocomplete token for the text input.
   writeOnly?: true; // From TextFieldDef.writeOnly — value is `true` (set) / `null` (empty), never plaintext.

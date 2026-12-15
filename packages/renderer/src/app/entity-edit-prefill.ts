@@ -37,8 +37,8 @@ export function buildInitialValues(
       out[name] = defaultValue;
       continue;
     }
-    // An untouched optional number must not persist as a deliberate 0.
-    if (type === "number" && propertyOf(def, "required") !== true) {
+    // An untouched number must not persist as a deliberate 0; a required one is checked on submit.
+    if (type === "number") {
       out[name] = undefined;
       continue;
     }

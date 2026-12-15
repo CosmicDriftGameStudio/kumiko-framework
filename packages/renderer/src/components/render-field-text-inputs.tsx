@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { RenderInputArgs, SharedInputProps } from "./render-field-input-shared.ts";
 import { resolveFieldIcon } from "./render-field-meta.ts";
 import { stringValue } from "./render-field-values.ts";
+import { TextFileInput } from "./text-file-input.tsx";
 
 function renderPasswordInput(
   { field, Input, onChange }: RenderInputArgs,
@@ -79,6 +80,9 @@ export function renderFallbackInput(args: RenderInputArgs, shared: SharedInputPr
     return renderPasswordInput(args, shared);
   }
   if (field.type === "text" && field.format === "month") return renderMonthInput(args, shared);
+  if (field.type === "text" && field.fileInput !== undefined) {
+    return <TextFileInput args={args} shared={shared} accept={field.fileInput.accept} />;
+  }
   if (field.type === "longText" || (field.type === "text" && field.multiline)) {
     return renderTextareaInput(args, shared);
   }

@@ -81,6 +81,10 @@ export type ProjectionDefinition = {
   // identically to explicit projections. Explicit r.projection definitions on the
   // same table are merged in at registry build so the rebuild replays their columns.
   readonly isImplicit?: boolean;
+  // Column of `table` that holds the id of the tenant a row is ABOUT, for rows kept under another
+  // tenant (or the system tenant). Tenant destruction deletes every row whose column equals the
+  // destroyed tenant, so the destroyed tenant leaves no reference behind.
+  readonly tenantRef?: string;
 };
 
 // Extension merged into an entity's implicit projection at registry build.
@@ -164,6 +168,8 @@ export type MultiStreamProjectionDefinition = {
   // Without it the apply runs for the event's own tenant. With it the apply runs in the tenant scope of
   // targetTenant, so every row it writes belongs to that tenant. Events of other tenants are measured and audited.
   readonly crossTenant?: MspCrossTenantGrant;
+  // Same contract as ProjectionDefinition.tenantRef; requires `table`.
+  readonly tenantRef?: string;
   // How the dispatcher handles apply-throws. Default strict (retry + dead).
   readonly errorMode?: MspErrorMode;
   // Which deploy-lane runs this MSP's dispatcher. Default "worker". MSPs

@@ -608,6 +608,36 @@ describe("seedTenant fixture: addUser identity", () => {
   });
 });
 
+describe("POST /__test/seed-user is idempotent per email", () => {
+  test("a second call with the same email returns the same user with the requested roles and a working password", async () => {
+    const h = await boot();
+    const seeded = await seedTenantVia(h);
+    const body = {
+      tenantId: seeded.id,
+      roles: ["Member"],
+      email: "seed-route-twice@example.test",
+      displayName: "Twice",
+    };
+
+    const first = await post(h, SEED_ROUTES.seedUser, body);
+    expect(first.status).toBe(200);
+    const firstUser = seedUserResponseSchema.parse(await first.json());
+
+    const second = await post(h, SEED_ROUTES.seedUser, { ...body, roles: ["TenantAdmin"] });
+    expect(second.status).toBe(200);
+    const secondUser = seedUserResponseSchema.parse(await second.json());
+
+    expect(secondUser.id).toBe(firstUser.id);
+    const memberships = await selectMany(h.stack.db, tenantMembershipsTable, {
+      tenantId: seeded.id,
+      userId: firstUser.id,
+    });
+    expect(memberships).toHaveLength(1);
+    expect(parseRoles(memberships[0]?.["roles"])).toEqual(["TenantAdmin"]);
+    expect((await login(h, secondUser.email, secondUser.password)).status).toBe(200);
+  });
+});
+
 describe("POST /__test/seed-user tenant this route did not seed", () => {
   test("a random tenant id is 403 and creates nothing", async () => {
     const h = await boot();

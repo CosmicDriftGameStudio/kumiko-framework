@@ -15,6 +15,11 @@ import * as z from "zod";
 
 const TOKEN_PREFIX = "login-link:by-token:";
 const USER_PREFIX = "login-link:by-user:";
+const TRACE_PREFIX = "login-link:trace:";
+
+// A link's trace outlives the link so a visitor holding a used or expired link can still be told
+// "ask for a new one" instead of meeting an unknown token. It carries the same grant, never the token.
+const TRACE_GRACE_SECONDS = 14 * 24 * 60 * 60;
 
 // "issued": an app handed the link out itself. "mailed": the link went to the account's own
 // mailbox, which proves the mailbox (an unconfirmed account is then claimed, as with a sign-in code).
@@ -49,6 +54,10 @@ function userKey(userId: string, source: LoginLinkSource): string {
   return `${USER_PREFIX}${source}:${userId}`;
 }
 
+function traceKey(tokenHash: string): string {
+  return `${TRACE_PREFIX}${tokenHash}`;
+}
+
 // Deletes the index entry only while it still points at this token; a newer link may have taken it.
 const DELETE_IF_EQUAL =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
@@ -57,6 +66,7 @@ const DELETE_IF_EQUAL =
 // so the client's keyPrefix applies (a script must not touch keys it did not declare).
 const STORE_LINK = `
 redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
+redis.call('set', KEYS[3], ARGV[1], 'EX', ARGV[4])
 return redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[2], 'GET')`;
 
 export async function storeLoginLink(
@@ -69,12 +79,14 @@ export async function storeLoginLink(
   // stores each remove the other's token.
   const previousHash = await redis.eval(
     STORE_LINK,
-    2,
+    3,
     tokenKey(tokenHash),
     userKey(args.grant.userId, args.grant.source),
+    traceKey(tokenHash),
     JSON.stringify(args.grant),
     String(args.ttlSeconds),
     tokenHash,
+    String(args.ttlSeconds + TRACE_GRACE_SECONDS),
   );
   if (typeof previousHash === "string") await redis.del(tokenKey(previousHash));
 }
@@ -101,11 +113,44 @@ export async function consumeLoginLink(
   return grant;
 }
 
+export type PeekedLoginLink =
+  | { readonly state: "live"; readonly grant: LoginLinkGrant }
+  // Used, expired or replaced: the link is dead but was real.
+  | { readonly state: "ended"; readonly grant: LoginLinkGrant }
+  | { readonly state: "unknown" };
+
+function parseGrant(raw: string | null): LoginLinkGrant | null {
+  if (raw === null) return null;
+  try {
+    const parsed = StoredLoginLink.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads a link without consuming it, so a page can describe the link before anyone clicks. */
+export async function peekLoginLink(
+  redis: Redis,
+  token: string,
+  nowMs: number,
+): Promise<PeekedLoginLink> {
+  const tokenHash = hashOpaqueTokenSync(token);
+  const live = parseGrant(await redis.get(tokenKey(tokenHash)));
+  if (live !== null) {
+    return nowMs >= live.expiresAtMs
+      ? { state: "ended", grant: live }
+      : { state: "live", grant: live };
+  }
+  const traced = parseGrant(await redis.get(traceKey(tokenHash)));
+  return traced === null ? { state: "unknown" } : { state: "ended", grant: traced };
+}
+
 /** Kills every live link of a user, whichever source. Called when the user's credentials are revoked. */
 export async function deleteLoginLinksOfUser(redis: Redis, userId: string): Promise<void> {
   for (const source of SOURCES) {
     const key = userKey(userId, source);
     const hash = await redis.getdel(key);
-    if (hash !== null) await redis.del(tokenKey(hash));
+    if (hash !== null) await redis.del(tokenKey(hash), traceKey(hash));
   }
 }

@@ -6,7 +6,7 @@
 // With onFilesPicked it only picks and hands the files over.
 
 import { ImageIcon, Loader2, Upload } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, type ReactNode, useRef, useState } from "react";
 import { useSessionEndedSignal, useTrackFormUpload, useTranslation } from "../../index.ts";
 import { useNarrowFileInput } from "../../inside-drawer.ts";
 import { isSessionEndedCause } from "../../session/session-ended.tsx";
@@ -36,6 +36,7 @@ export type FileUploadInputProps = {
   readonly directory?: boolean;
   readonly multiple?: boolean;
   readonly onFilesPicked?: (files: readonly File[]) => void;
+  readonly acceptDrop?: boolean;
   readonly pickLabel?: string;
   readonly testId?: string;
 };
@@ -60,6 +61,7 @@ export function FileUploadInput({
   directory,
   multiple,
   onFilesPicked,
+  acceptDrop,
   pickLabel,
   testId,
 }: FileUploadInputProps): ReactNode {
@@ -69,6 +71,15 @@ export function FileUploadInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const dropsFiles = acceptDrop === true && onFilesPicked !== undefined && disabled !== true;
+
+  function onDrop(e: DragEvent<HTMLDivElement>): void {
+    e.preventDefault();
+    setDragOver(false);
+    const dropped = Array.from(e.dataTransfer.files);
+    if (dropped.length > 0) onFilesPicked?.(multiple === true ? dropped : dropped.slice(0, 1));
+  }
 
   async function onPick(e: ChangeEvent<HTMLInputElement>): Promise<void> {
     if (onFilesPicked !== undefined || directory === true) {
@@ -110,7 +121,20 @@ export function FileUploadInput({
   return (
     <div
       data-slot="file-upload"
-      className={cn("flex items-center", narrow ? "flex-wrap gap-2" : "gap-4")}
+      className={cn(
+        "flex items-center",
+        narrow ? "flex-wrap gap-2" : "gap-4",
+        dropsFiles && "rounded-md border border-dashed p-3",
+        dragOver && "bg-muted",
+      )}
+      {...(dropsFiles && {
+        onDragOver: (e: DragEvent<HTMLDivElement>) => {
+          e.preventDefault();
+          setDragOver(true);
+        },
+        onDragLeave: () => setDragOver(false),
+        onDrop,
+      })}
     >
       {kind === "image" && value !== null && (
         <FileThumbnail

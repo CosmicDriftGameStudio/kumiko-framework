@@ -13,6 +13,7 @@ import {
   validateDrawerTargetAction,
 } from "./screens-actions.ts";
 import { validateDashboardPanelVisibleWhen } from "./screens-dashboard.ts";
+import { validateDashboardPanelLink } from "./screens-dashboard-links.ts";
 import {
   listActionContext,
   rejectEmptyColumns,
@@ -155,4 +156,10 @@ export function validateProjectionListScreen(
   if (screen.toolbarActions !== undefined) {
     validateProjectionListToolbarActions(ctx, screenId, screen.toolbarActions);
   }
+  validateDashboardPanelLink(
+    `[Feature ${featureName}] Screen "${screenId}" (projectionList) notice link`,
+    screen.notice?.link,
+    featureName,
+    ctx.featureMap,
+  );
 }

@@ -101,6 +101,8 @@ export {
   deleteLoginLinksOfUser,
   type LoginLinkGrant,
   type LoginLinkSource,
+  type PeekedLoginLink,
+  peekLoginLink,
   recipientDigestOf,
   storeLoginLink,
 } from "./login-link-store.ts";

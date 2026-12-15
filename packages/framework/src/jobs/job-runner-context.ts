@@ -154,11 +154,15 @@ function buildJobContext(
     isSystemJob: scope.registry.isJobSystemScoped(jobName),
     reportEscapeHatch: createJobEscapeHatchReporter(scope, input, systemUser),
   };
-  const { tenantScopedDb, jobDb, systemDb, crossTenantReads } = buildJobDbFacets(scope, facetInput);
-  const { files, notify, config, derivatives } = buildJobServiceFacets(
+  const { configDb, tenantScopedDb, jobDb, systemDb, crossTenantReads } = buildJobDbFacets(
+    scope,
+    facetInput,
+  );
+  const { files, notify, config, configForTenant, derivatives } = buildJobServiceFacets(
     scope,
     facetInput,
     tenantScopedDb,
+    configDb,
   );
   const dispatchFacets = buildJobDispatchFacets(scope, facetInput);
   const selfRunner = scope.getSelfRunner();
@@ -199,6 +203,7 @@ function buildJobContext(
     lifecycle: scope.context.signal ? { signal: scope.context.signal } : {},
     ...(notify !== undefined && { notify }),
     ...(config !== undefined && { config }),
+    ...(configForTenant && { tenants: { config: configForTenant } }),
     ...(systemDb && { systemDb }),
     ...(crossTenantReads && { crossTenantReads }),
     // The runner owns the registry it resolved this job from — expose it so

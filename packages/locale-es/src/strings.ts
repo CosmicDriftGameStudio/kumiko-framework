@@ -989,6 +989,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.field.dropzone.title": "Arrastra archivos aquí o haz clic para elegir",
   "kumiko.field.file-list.move-down": "Mover archivo hacia abajo",
   "kumiko.field.file-list.move-up": "Mover archivo hacia arriba",
+  "kumiko.field.file-input.pick": "Elegir archivo",
+  "kumiko.field.file-input.drop": "o arrastra un archivo aquí, o pega el texto abajo",
+  "kumiko.field.file-input.summary": "{name}: {count} líneas",
+  "kumiko.field.file-input.summary-rows": "{name}: {count} filas",
+  "kumiko.field.file-input.not-utf8":
+    "{name} no es un archivo de texto UTF-8 y no se ha leído. Guarda el archivo como UTF-8 (por ejemplo CSV UTF-8) y vuelve a elegirlo.",
   "kumiko.field.file-upload.attached": "Archivo adjunto",
   "kumiko.field.file-upload.change": "Cambiar",
   "kumiko.field.file-upload.remove": "Quitar",
@@ -4201,4 +4207,13 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.successBody":
     "Si existe una cuenta para esta dirección, un nuevo enlace de acceso está en camino.",
   "auth.loginLink.backToLogin": "Volver al inicio de sesión",
+  "auth.loginLink.reason": "Has pulsado el enlace de acceso de tu correo.",
+  "auth.loginLink.signingInAs": "Entras como {name}",
+  "auth.loginLink.enter": "Entrar",
+  "auth.loginLink.passwordless": "Sin contraseña",
+  "auth.loginLink.validUntil": "El enlace sirve una vez, hasta {until}.",
+  "auth.loginLink.endedBody":
+    "Este enlace ya no sirve. Por seguridad solo vale una vez y unas horas.",
+  "auth.loginLink.sendNew": "Enviarme un enlace nuevo",
+  "auth.loginLink.sentTo": "Te lo hemos enviado a {email}; revisa también el spam.",
 };

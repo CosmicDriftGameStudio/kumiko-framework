@@ -12,18 +12,43 @@ afterAll(() => {
 
 installFetchMock();
 
-function deadLinkFetch() {
-  const fetchMock = mock(
-    async () =>
-      new Response(JSON.stringify({ error: { details: { reason: "invalid_login_link" } } }), {
-        status: 422,
-      }),
-  );
+const INFO_ROUTE = "/api/auth/login-link-info";
+
+// The info route answers with `info` (or is down when null); the exchange fails like a dead link.
+function linkFetch(info: unknown) {
+  const fetchMock = mock(async (url: string) => {
+    if (url === INFO_ROUTE) {
+      return info === null
+        ? new Response("{}", { status: 404 })
+        : new Response(JSON.stringify({ isSuccess: true, data: info }));
+    }
+    if (url === "/api/auth/request-login-link") return new Response(null, { status: 200 });
+    return new Response(JSON.stringify({ error: { details: { reason: "invalid_login_link" } } }), {
+      status: 422,
+    });
+  });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 }
 
-function exchangeCalls(fetchMock: ReturnType<typeof deadLinkFetch>): number {
+function deadLinkFetch() {
+  return linkFetch(null);
+}
+
+// The button is disabled while the link lookup is running.
+async function enabledSignInButton(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const button = screen.getByRole("button", { name: "Sign in" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    return button;
+  });
+}
+
+function callsOtherThanInfo(fetchMock: ReturnType<typeof linkFetch>): number {
+  return fetchMock.mock.calls.filter((call) => (call as unknown[])[0] !== INFO_ROUTE).length;
+}
+
+function exchangeCalls(fetchMock: ReturnType<typeof linkFetch>): number {
   return fetchMock.mock.calls.filter(
     (call) => (call as unknown[])[0] === "/api/auth/session-exchange",
   ).length;
@@ -40,14 +65,14 @@ describe("LoginLinkScreen", () => {
     );
     await screen.findByRole("button", { name: "Sign in" });
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callsOtherThanInfo(fetchMock)).toBe(0);
   });
 
   test("one click is one call, a double click included", async () => {
     const fetchMock = deadLinkFetch();
 
     renderWithProviders(<LoginLinkScreen token="one-time" />);
-    const button = await screen.findByRole("button", { name: "Sign in" });
+    const button = await enabledSignInButton();
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => screen.getByText("This link is no longer valid"));
@@ -65,7 +90,7 @@ describe("LoginLinkScreen", () => {
     deadLinkFetch();
 
     renderWithProviders(<LoginLinkScreen token="dead" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    fireEvent.click(await enabledSignInButton());
 
     await waitFor(() => screen.getByText("This link is no longer valid"));
     screen.getByRole("button", { name: "Send new link" });
@@ -77,6 +102,63 @@ describe("LoginLinkScreen", () => {
     renderWithProviders(<LoginLinkScreen token="" />);
 
     screen.getByText("This link is no longer valid");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callsOtherThanInfo(fetchMock)).toBe(0);
+  });
+});
+
+describe("LoginLinkScreen with the link peek", () => {
+  const validInfo = {
+    isSuccess: true,
+    data: {
+      state: "valid",
+      appName: "Offlot",
+      accountName: "Autos Valencia",
+      expiresAt: "2027-01-10T20:00:00Z",
+      reasonKey: "auth.loginLink.reason",
+    },
+  } as const;
+  const endedInfo = {
+    isSuccess: true,
+    data: {
+      state: "expired",
+      appName: "Offlot",
+      maskedEmail: "d***@a***.es",
+      reasonKey: "auth.loginLink.reason",
+    },
+  } as const;
+
+  test("a live link names the app and the account and offers one password-free button, without using the link", async () => {
+    const fetchMock = linkFetch(validInfo.data);
+    renderWithProviders(<LoginLinkScreen token="live" />);
+
+    await screen.findByText("Offlot");
+    screen.getByText("You are signing in as Autos Valencia");
+    screen.getByText("You opened the sign-in link from your email.");
+    screen.getByText("No password needed");
+    expect(screen.getByText(/The link works once, until/).textContent).toContain("until");
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
+    expect(callsOtherThanInfo(fetchMock)).toBe(0);
+  });
+
+  test("an ended link says so and sends a new one to the masked address without typing", async () => {
+    const fetchMock = linkFetch(endedInfo.data);
+    renderWithProviders(<LoginLinkScreen token="ended" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Email me a new link" }));
+
+    await screen.findByText("We sent it to d***@a***.es; check your spam folder too.");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/request-login-link",
+      expect.objectContaining({ body: JSON.stringify({ token: "ended" }) }),
+    );
+    expect(screen.queryByLabelText(/^Email/)).toBeNull();
+  });
+
+  test("an ended link without a mask keeps the old form that asks for the address", async () => {
+    linkFetch({ state: "expired", reasonKey: "auth.loginLink.reason" });
+    renderWithProviders(<LoginLinkScreen token="gone" />);
+
+    await screen.findByLabelText(/^Email/);
+    screen.getByRole("button", { name: "Send new link" });
   });
 });

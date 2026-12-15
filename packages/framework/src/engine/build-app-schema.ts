@@ -804,6 +804,8 @@ const FORWARDED_FIELD_PROPERTIES: readonly (readonly [
   // text/longText: textarea row count — DefaultInput renders a single-line
   // input otherwise.
   ["multiline", isBooleanOrJsonSafeObject],
+  // text: the renderer draws a file picker and drop target that fills the value.
+  ["fileInput", isJsonSafeObject],
   // number: Zod write-boundary bounds. date/timestamp/locatedTimestamp:
   // ISO-string picker bounds — same keys, different literal type.
   ["min", isNumberOrStringValue],

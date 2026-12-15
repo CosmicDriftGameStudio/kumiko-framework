@@ -9,6 +9,7 @@
 
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { CSRF_HEADER_NAME, readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
+import * as z from "zod";
 import { LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "./constants.ts";
 import {
   failureFromErrorField,
@@ -458,7 +459,41 @@ export async function loginWithLink(token: string): Promise<LoginResult> {
   });
 }
 
+const LoginLinkInfoSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.literal("valid"),
+    appName: z.string().optional(),
+    accountName: z.string().optional(),
+    expiresAt: z.string(),
+    reasonKey: z.string(),
+  }),
+  z.object({
+    state: z.literal("expired"),
+    appName: z.string().optional(),
+    maskedEmail: z.string().optional(),
+    reasonKey: z.string(),
+  }),
+]);
+
+// Mirrors LoginLinkInfoData of login-link-info.query.ts.
+export type LoginLinkInfo = z.infer<typeof LoginLinkInfoSchema>;
+
+// POST /api/auth/login-link-info. Describes the link without using it; null when the lookup is
+// unavailable (network, server without the route), so the page falls back to its plain form.
+export async function fetchLoginLinkInfo(token: string): Promise<LoginLinkInfo | null> {
+  const result = await postJson("/api/auth/login-link-info", { token });
+  if (result.kind !== "success") return null;
+  const parsed = LoginLinkInfoSchema.safeParse(result.data["data"]);
+  return parsed.success ? parsed.data : null;
+}
+
 // POST /api/auth/request-login-link. Silent success for every address; the new link only travels by mail.
 export async function requestLoginLink(email: string): Promise<AuthTokenResult> {
   return postTokenRequest("/api/auth/request-login-link", { email });
+}
+
+// POST /api/auth/request-login-link with the token of a used or expired link: the server mails a
+// new link to the address that link belonged to. Same silent answer for every token.
+export async function requestLoginLinkByToken(token: string): Promise<AuthTokenResult> {
+  return postTokenRequest("/api/auth/request-login-link", { token });
 }

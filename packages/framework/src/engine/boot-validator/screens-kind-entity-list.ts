@@ -39,6 +39,7 @@ import {
 } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { validateDashboardPanelVisibleWhen } from "./screens-dashboard.ts";
+import { validateDashboardPanelLink } from "./screens-dashboard-links.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
   buildUnknownFieldMessage,
@@ -536,6 +537,12 @@ function validateEntityListActions(
     screen.rowActions,
     featureName,
     ctx,
+    ctx.featureMap,
+  );
+  validateDashboardPanelLink(
+    `[Feature ${featureName}] Screen "${screenId}" (entityList) notice link`,
+    screen.notice?.link,
+    featureName,
     ctx.featureMap,
   );
   validateBulkFormVisibleRefs(screenId, screen, fields, featureName);

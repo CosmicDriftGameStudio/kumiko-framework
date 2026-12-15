@@ -605,7 +605,7 @@ function deriveSelectFieldHints(
 
 type TextFieldHints = Pick<
   EditFieldViewModel,
-  "multiline" | "format" | "writeOnly" | "sensitive" | "autoComplete"
+  "multiline" | "format" | "writeOnly" | "sensitive" | "autoComplete" | "fileInput"
 >;
 
 function deriveTextFieldHints(fieldDef: EntityFieldDef): TextFieldHints {
@@ -614,7 +614,9 @@ function deriveTextFieldHints(fieldDef: EntityFieldDef): TextFieldHints {
   const format = fieldDef.type === "text" ? fieldDef.format : undefined;
   const writeOnly = fieldDef.type === "text" && fieldDef.writeOnly === true;
   const autoComplete = fieldDef.type === "text" ? fieldDef.autoComplete : undefined;
+  const fileInput = fieldDef.type === "text" ? fieldDef.fileInput : undefined;
   return {
+    ...(fileInput !== undefined && { fileInput }),
     ...(multiline !== undefined && { multiline }),
     ...(autoComplete !== undefined && { autoComplete }),
     ...(format !== undefined && { format }),

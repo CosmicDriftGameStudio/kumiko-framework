@@ -293,12 +293,12 @@ export type TextFieldDef = {
   readonly format?: TextFieldFormat;
   readonly default?: string;
   readonly access?: FieldAccess;
-  /** Multiline text causes DefaultInput to render a <textarea> instead of
-   *  <input type="text">. `true` uses four rows by default; `{ rows: N }`
-   *  sets an explicit height. Search, sort, and encryption remain unchanged;
-   *  only the rendering surface differs. */
+  /** Multiline text causes DefaultInput to render a <textarea> instead of <input type="text">.
+   *  `true` uses four rows by default; `{ rows: N }` sets an explicit height. Search, sort, and
+   *  encryption remain unchanged; only the rendering surface differs. */
   readonly multiline?: boolean | { readonly rows?: number };
-} & PiiAndFieldState;
+} & PiiAndFieldState &
+  import("./text-file-input.ts").TextFileInputField;
 
 /**
  * Long-form text content — source code, markdown, blog posts, email

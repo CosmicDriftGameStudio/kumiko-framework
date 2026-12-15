@@ -858,6 +858,8 @@ export type JobContext = {
   // Undefined for cron and manual runs.
   readonly triggerEvent?: JobTriggerEvent;
   readonly config?: ConfigAccessor;
+  // Config of another tenant; only r.systemScope() jobs get it.
+  readonly tenants?: Pick<HandlerTenants, "config">;
   readonly notify?: NotifyFn;
   readonly services: ContextServices;
   readonly lifecycle: JobLifecycle;

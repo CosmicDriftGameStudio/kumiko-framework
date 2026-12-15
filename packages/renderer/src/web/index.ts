@@ -243,6 +243,7 @@ export {
 export type { FileMeta } from "./primitives/file-thumbnail.tsx";
 export { useFileMeta } from "./primitives/file-thumbnail.tsx";
 export { FileViewAction } from "./primitives/file-view-action.tsx";
+export { FloatingAction } from "./primitives/floating-action.tsx";
 export {
   BareFormProvider,
   DefaultCard as Card,

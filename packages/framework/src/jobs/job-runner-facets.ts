@@ -13,6 +13,8 @@ import { createCrossTenantReads } from "../db/cross-tenant-reads.ts";
 import type { ConnectionTenantDb, TenantDb } from "../db/tenant-db.ts";
 import { createTenantDb, createUncheckedSystemDb } from "../db/tenant-db.ts";
 import { createDerivativesContext } from "../derivatives/derivatives-context.ts";
+import { createSystemUser } from "../engine/system-user.ts";
+import type { TenantId } from "../engine/types/identifiers.ts";
 import type { JobDispatch, SessionUser } from "../engine/types/index.ts";
 
 import { InternalError } from "../errors/index.ts";
@@ -79,6 +81,7 @@ export function buildJobDbFacets(
   scope: JobRunnerScope,
   facetInput: JobFacetInput,
 ): {
+  configDb: DbConnection | undefined;
   tenantScopedDb: TenantDb | undefined;
   jobDb: ConnectionTenantDb | undefined;
   systemDb: ReturnType<typeof createUncheckedSystemDb> | undefined;
@@ -135,17 +138,19 @@ export function buildJobDbFacets(
     tenantScopedDb && crossTenantReadsReason !== undefined
       ? createCrossTenantReads(tenantScopedDb, crossTenantReadsReason, reportEscapeHatch)
       : undefined;
-  return { tenantScopedDb, jobDb, systemDb, crossTenantReads };
+  return { configDb, tenantScopedDb, jobDb, systemDb, crossTenantReads };
 }
 
 export function buildJobServiceFacets(
   scope: JobRunnerScope,
   facetInput: JobFacetInput,
   tenantScopedDb: TenantDb | undefined,
+  configDb: DbConnection | undefined,
 ): {
   files: JobContext["services"]["files"];
   notify: ReturnType<NonNullable<JobRunnerScope["context"]["_notifyFactory"]>> | undefined;
   config: ConfigAccessor | undefined;
+  configForTenant: ((tenantId: TenantId) => ConfigAccessor) | undefined;
   derivatives: JobContext["services"]["derivatives"];
 } {
   const { context, registry } = scope;
@@ -176,13 +181,33 @@ export function buildJobServiceFacets(
           secrets: context.secrets,
         })
       : undefined;
+  // Only r.systemScope() jobs may read another tenant's config, same gate as ctx.systemDb.
+  const configForTenant =
+    facetInput.isSystemJob && configFactory && configDb
+      ? (targetTenantId: TenantId): ConfigAccessor => {
+          if (targetTenantId === tenantId && config) return config;
+          const targetSystemUser = createSystemUser(targetTenantId);
+          return configFactory({
+            user: { id: targetSystemUser.id, tenantId: targetTenantId },
+            db: createTenantDb({
+              db: configDb,
+              tenantId: targetTenantId,
+              mode: "tenant",
+              tracer: context.tracer,
+              meter: context.meter,
+              grants: { projectionRegistry: registry },
+            }),
+            secrets: context.secrets,
+          });
+        }
+      : undefined;
   // Mirror dispatch-shared.ts: ctx.services.derivatives needs files+db, same
   // tenant-scoped db the config accessor above uses.
   const derivatives =
     files && tenantScopedDb
       ? createDerivativesContext({ files, registry, db: tenantScopedDb, tenantId })
       : context.derivatives;
-  return { files, notify, config, derivatives };
+  return { files, notify, config, configForTenant, derivatives };
 }
 
 function requireDispatchRef(scope: JobRunnerScope, method: string): DispatchWriteRef {

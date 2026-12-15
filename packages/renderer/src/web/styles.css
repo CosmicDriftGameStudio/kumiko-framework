@@ -366,6 +366,14 @@
   padding-inline-start: var(--kumiko-drawer-inset-left, 0px);
 }
 
+/* A floating action button on a phone (FloatingAction, or any element with data-floating-action) would
+   cover the end of the content: <main> keeps room for the button, 3.5rem high plus its offset. */
+@media (max-width: 47.99rem) {
+  :root:has([data-floating-action]) main {
+    padding-bottom: calc(8.5rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* Light-Mode-Overrides — aktiv wenn `<html>` KEINE `.dark` Klasse
    hat. Dark ist der Default (siehe @theme oben); toggled der User
    auf light, greifen diese Werte. */

@@ -1,0 +1,21 @@
+---
+"@cosmicdrift/kumiko-types": patch
+"@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-renderer": patch
+"@cosmicdrift/kumiko-locale-de": patch
+"@cosmicdrift/kumiko-locale-es": patch
+"@cosmicdrift/kumiko-locale-fr": patch
+"@cosmicdrift/kumiko-locale-it": patch
+---
+
+Forms close four gaps found building an import screen: a `load` form always shows the stored record, a number field starts empty, `slots.beforeForm` renders, and an actionForm reads a text file and offers result downloads.
+
+An actionForm with `load` reloads after a successful submit and, when it opens while another view still holds an older answer, loads again before it shows values, so reopening shows the current record. A number field without a declared `default` starts empty even when required; the required check runs on submit, and an explicit `default` stays. `slots.beforeForm` renders above the form fields on web and native. A text field can declare `fileInput: { accept }`: the user chooses or drops a file, the client reads it as UTF-8 (a byte order mark is dropped), shows file name and line count, and refuses a file that is not UTF-8 with a message instead of garbled text; pasting still works. A write result may carry `downloads: [{ label, fileName, mimeType, content }]`; the success box shows one save button per entry, validated at the boundary, in the browser only.
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: Forms reload fresh, number fields start empty, file input and result downloads
+detail: A load form shows the stored record on reopen and after a submit. A required number field without a default starts empty instead of 0. `slots.beforeForm` renders above the form. A text field with `fileInput: { accept }` is filled from a chosen or dropped UTF-8 file (name and line count shown, other encodings refused), and an actionForm result with `downloads` shows one save button per file. Adds the kumiko.field.file-input.* texts to all locale packages.
+migration: A required number field that relied on starting at 0 must declare `default: 0`. A form now sends no value for an untouched number field.
+-->

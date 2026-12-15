@@ -23,7 +23,7 @@ import {
 import { findAuthUser } from "./token-request-handler.ts";
 
 // The row holds ciphertext under an active KMS, so the digest is compared with the decrypted address.
-async function isBoundToCurrentAddress(
+export async function isBoundToCurrentAddress(
   found: AuthUserRow,
   grant: LoginLinkGrant,
 ): Promise<boolean> {

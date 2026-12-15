@@ -15,6 +15,7 @@ import type {
 import type {
   ListBadgeTone,
   ListColumnSpec,
+  ListNotice,
   ListPaginationMode,
   ListRowAction,
   ListRowDecoration,
@@ -137,6 +138,8 @@ export type ProjectionListScreenDefinition = {
   readonly nav?: ScreenNavSugar;
   readonly detailFor?: string;
   readonly description?: string;
+  /** Full-width note above the table. */
+  readonly notice?: ListNotice;
   /** i18n key of a muted line drawn under the table; `{total}` is the hit count. */
   readonly footnote?: string;
   readonly agent?: AgentScreenHints;

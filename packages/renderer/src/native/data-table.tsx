@@ -357,7 +357,7 @@ function contentStyleOf(
   selecting: boolean,
 ): StyleProp<ViewStyle> {
   const foot = selecting && Platform.OS === "ios" && styles.aboveToolbar;
-  if (!inset) return foot || undefined;
+  if (!inset) return [foot, Platform.OS === "android" && styles.belowFab];
   if (sliced) return [styles.sliced, foot, Platform.OS === "android" && styles.belowFab];
   return [styles.inset, foot, Platform.OS === "android" && styles.belowFab];
 }

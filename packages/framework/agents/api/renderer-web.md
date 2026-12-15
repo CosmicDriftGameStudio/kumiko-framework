@@ -51,6 +51,7 @@ function FeedList(props: { rows: FeedRow[]; emptyContent?: ReactNode; testId?: s
 function FileField(props: FileFieldProps): ReactNode; // File upload = Field + Input(kind:"file"|"image"), based on FileRef.
 function FilePickButton(props: FilePickButtonProps): ReactNode; // Button that opens the file picker and hands the picked files over without uploading them.
 function FileViewAction(props: { fileId: string; }): ReactNode; // "View" action for a stored file: renders only for PDFs and opens the viewer in a drawer.
+function FloatingAction(props: { children: ReactNode; className?: string; }): ReactNode; // A button fixed to the bottom right on phones (hidden from md up), above the bottom bar and the safe area.
 function FloatingPanel(props: FloatingPanelProps): ReactNode; // Non-modal panel floating above the page: draggable by its header, resizable from all edges and corners, clamped to the viewport, geometry optionally remembered.
 function FormScreenShell(props: { children: ReactNode; className?: string; testId?: string; maxWidth?: FormScreenShellWidth; fillHeight?: boolean; }): ReactNode;
 function HeaderActionGroup(props: HeaderActionGroupProps): ReactNode;
@@ -980,9 +981,10 @@ type InputProps =
     fieldName?: string;
     imageVariant?: string; // Only for kind:"image" — variant name for the preview (`/api/files/:id/variant/:name`).
     capture?: "environment" | "user"; // Only for kind:"image" — forwarded to the file input's `capture` attribute so a phone opens the camera instead of the file picker.
-    directory?: boolean; // Pick-only: with `onFilesPicked` set, the picked files go to the callback and nothing is uploaded.
+    directory?: boolean; // Pick-only: with `onFilesPicked` the files go to the callback and nothing is uploaded; `directory` is the web-only folder picker (`webkitRelativePath`), `multiple` allows several, `acceptDrop` also takes dropped files (web).
     multiple?: boolean;
     onFilesPicked?: (files: PickedFile[]) => void;
+    acceptDrop?: boolean;
     pickLabel?: string; // Translated label of the pick button; absent → the upload/change default.
     testId?: string; // Hidden file input gets `${testId}-input`, the pick button `${testId}-pick`.
   }

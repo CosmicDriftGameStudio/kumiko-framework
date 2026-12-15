@@ -18,7 +18,13 @@ export type InboxMessage = {
 export type SeedBundledApi = {
   readonly hashPassword: (password: string) => Promise<string>;
   readonly UserHandlers: { readonly create: string; readonly update: string };
-  readonly TenantHandlers: { readonly create: string; readonly addMember: string };
+  readonly TenantHandlers: {
+    readonly create: string;
+    readonly addMember: string;
+    readonly updateMemberRoles: string;
+  };
+  readonly UserQueries: { readonly findForAuth: string };
+  readonly TenantQueries: { readonly memberships: string };
 };
 
 export type SeedRouteBundledApi = SeedBundledApi & {

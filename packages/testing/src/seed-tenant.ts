@@ -38,6 +38,12 @@ export type SeedWriter = (
   tenantId: TenantId,
 ) => Promise<SavedRow>;
 
+export type SeedReader = (
+  handlerQn: string,
+  payload: unknown,
+  tenantId: TenantId,
+) => Promise<unknown>;
+
 export type PersistedTenant = {
   readonly id: TenantId;
   readonly key: string;
@@ -108,17 +114,118 @@ export function stackSeedWriter(stack: TestStack): SeedWriter {
     );
 }
 
+// A write whose result is only checked for success: the member-role update answers without a row version.
+export type SeedAckWriter = (
+  handlerQn: string,
+  payload: unknown,
+  tenantId: TenantId,
+) => Promise<void>;
+
+export type SeedExistingAccess = {
+  readonly read: SeedReader;
+  readonly ack: SeedAckWriter;
+};
+
+type ExistingSeedUser = { readonly id: string; readonly version: number };
+
+function isExistingSeedUser(value: unknown): value is ExistingSeedUser {
+  return (
+    isPlainObject(value) && typeof value["id"] === "string" && typeof value["version"] === "number"
+  );
+}
+
+function membershipTenantIds(memberships: unknown): readonly unknown[] {
+  if (!Array.isArray(memberships)) return [];
+  return memberships.map((membership) =>
+    isPlainObject(membership) ? membership["tenantId"] : undefined,
+  );
+}
+
+// A second seed of the same email re-uses the user instead of failing on the unique email; the
+// password is rotated because the stored hash cannot be read back, so the returned credentials
+// always log in.
+async function ensureExistingUserRows(
+  write: SeedWriter,
+  access: SeedExistingAccess,
+  existing: ExistingSeedUser,
+  tenantId: TenantId,
+  roles: readonly string[],
+  email: string,
+  displayName: string | undefined,
+  bundled: SeedBundledApi,
+): Promise<SeededCredentials> {
+  const { hashPassword, UserHandlers, TenantHandlers, TenantQueries } = bundled;
+  const { globalRoles, membershipRoles } = splitSeedRoles(roles);
+  const password = `pw-${randomUUID()}`;
+  const updated = await write(
+    UserHandlers.update,
+    {
+      id: existing.id,
+      version: existing.version,
+      changes: {
+        passwordHash: await hashPassword(password),
+        emailVerified: true,
+        ...(displayName !== undefined ? { displayName } : {}),
+      },
+    },
+    tenantId,
+  );
+  if (globalRoles.length > 0) {
+    await write(
+      UserHandlers.update,
+      {
+        id: existing.id,
+        version: updated.data.version,
+        changes: { roles: [...globalRoles] },
+      },
+      tenantId,
+    );
+  }
+  const memberships = await access.read(
+    TenantQueries.memberships,
+    { userId: existing.id },
+    tenantId,
+  );
+  const handler = membershipTenantIds(memberships).includes(tenantId)
+    ? TenantHandlers.updateMemberRoles
+    : TenantHandlers.addMember;
+  const membershipPayload = { userId: existing.id, tenantId, roles: membershipRoles };
+  if (handler === TenantHandlers.addMember) await write(handler, membershipPayload, tenantId);
+  else await access.ack(handler, membershipPayload, tenantId);
+  return { id: existing.id, email, password };
+}
+
 export async function persistUserRows(
   write: SeedWriter,
   tenantId: TenantId,
   roles: readonly string[],
   identity: SeedAdminIdentity,
   bundled: SeedBundledApi,
+  existingAccess?: SeedExistingAccess,
 ): Promise<SeededCredentials> {
-  const { hashPassword, UserHandlers, TenantHandlers } = bundled;
+  const { hashPassword, UserHandlers, TenantHandlers, UserQueries } = bundled;
   const light = lightCredentials(
     identity.email !== undefined ? substituteTenantId(identity.email, tenantId) : undefined,
   );
+  if (existingAccess !== undefined && identity.email !== undefined) {
+    const found = await existingAccess.read(
+      UserQueries.findForAuth,
+      { email: light.email },
+      tenantId,
+    );
+    if (isExistingSeedUser(found)) {
+      return ensureExistingUserRows(
+        write,
+        existingAccess,
+        found,
+        tenantId,
+        roles,
+        light.email,
+        identity.displayName,
+        bundled,
+      );
+    }
+  }
   const { globalRoles, membershipRoles } = splitSeedRoles(roles);
   const created = await write(
     UserHandlers.create,
@@ -176,12 +283,30 @@ export type InProcessSeededTenant = SeededTenant & {
   readonly unsubscribeSse: () => void;
 };
 
+function stackSeedExistingAccess(stack: TestStack): SeedExistingAccess {
+  return {
+    read: (handlerQn, payload, tenantId) =>
+      stack.dispatcher.query(handlerQn, payload, createSystemUser(tenantId)),
+    ack: async (handlerQn, payload, tenantId) => {
+      unwrapWriteData(
+        handlerQn,
+        await stack.dispatcher.write(
+          handlerQn,
+          payload,
+          createSystemUser(tenantId, [ROLES.SystemAdmin]),
+        ),
+      );
+    },
+  };
+}
+
 export async function seedTenant(
   stack: TestStack,
   opts: SeedTenantOptions,
   bundled: SeedBundledApi,
 ): Promise<InProcessSeededTenant> {
   const write = stackSeedWriter(stack);
+  const existingAccess = stackSeedExistingAccess(stack);
   const persist = opts.persist === true;
   const rows = persist ? await persistTenantRows(write, opts, bundled) : lightTenantRows(opts);
   const { id } = rows;
@@ -204,7 +329,7 @@ export async function seedTenant(
     addUser: async (roles = [ROLES.Member], identity = {}) =>
       withSession(
         persist
-          ? await persistUserRows(write, id, roles, identity, bundled)
+          ? await persistUserRows(write, id, roles, identity, bundled, existingAccess)
           : lightCredentials(
               identity.email !== undefined ? substituteTenantId(identity.email, id) : undefined,
             ),

@@ -23,6 +23,7 @@ export {
   requestAccountUnlock,
   requestEmailVerification,
   requestLoginLink,
+  requestLoginLinkByToken,
   requestPasswordReset,
   requestSignup,
   resetPassword,

@@ -405,6 +405,7 @@ export type {
   ListColumnEdit,
   ListColumnHint,
   ListColumnSpec,
+  ListNotice,
   ListPaginationMode,
   ListRowAction,
   ListRowDecoration,
