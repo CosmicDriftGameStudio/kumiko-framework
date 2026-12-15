@@ -12,7 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -289,5 +289,81 @@ describe("removeMember when the tier excludes personal access tokens", () => {
       admin,
     );
     expect(res.status).toBe(404);
+  });
+});
+
+async function seedSecondMemberInA(): Promise<SessionUser> {
+  const { id } = await seedUser(stack.db, {
+    email: "rev-second@example.com",
+    displayName: "Rev Second",
+    passwordHash: await hashPassword(PASSWORD),
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId: TENANT_A, roles: ["User"] });
+  return { id, tenantId: TENANT_A, roles: ["User"] };
+}
+
+function operator(): SessionUser {
+  return { id: crypto.randomUUID(), tenantId: TENANT_A, roles: ["SystemAdmin"] };
+}
+
+type TokenRow = { tenantId: string; revokedAt: string | null };
+
+describe("disable revokes the tenant's access", () => {
+  useRevocationStack(
+    createPersonalAccessTokensFeature({
+      scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
+    }),
+  );
+
+  test("tokens of every member in the tenant are revoked, those of another tenant stay, enable restores none", async () => {
+    const first = await seedMemberInBothTenants();
+    const second = await seedSecondMemberInA();
+    for (const actor of [first, second, { ...first, tenantId: TENANT_B }]) {
+      await stack.http.writeOk(
+        PatHandlers.create,
+        { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
+        actor,
+      );
+    }
+
+    await stack.http.writeOk(TenantHandlers.disable, { id: TENANT_A }, operator());
+
+    const afterDisable = await selectMany<TokenRow>(stack.db, apiTokenTable);
+    const inA = afterDisable.filter((row) => row.tenantId === TENANT_A);
+    const inB = afterDisable.filter((row) => row.tenantId === TENANT_B);
+    expect(inA).toHaveLength(2);
+    for (const row of inA) expect(row.revokedAt).not.toBeNull();
+    expect(inB).toHaveLength(1);
+    expect(inB[0]?.revokedAt).toBeNull();
+
+    await stack.http.writeOk(TenantHandlers.enable, { id: TENANT_A }, operator());
+
+    const afterEnable = await selectMany<TokenRow>(stack.db, apiTokenTable);
+    for (const row of afterEnable.filter((token) => token.tenantId === TENANT_A)) {
+      expect(row.revokedAt).not.toBeNull();
+    }
+  });
+
+  test("a failing session revoke fails the disable, the tenant stays enabled and no token is revoked", async () => {
+    const member = await seedMemberInBothTenants();
+    await stack.http.writeOk(
+      PatHandlers.create,
+      { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
+      member,
+    );
+    sessionsRevokeFails = true;
+
+    const err = await stack.http.writeErr(TenantHandlers.disable, { id: TENANT_A }, operator());
+
+    expect(err.httpStatus).toBe(422);
+    expectErrorIncludes(err, "sessions_unavailable");
+    const tenants = await selectMany<{ isEnabled: boolean }>(stack.db, tenantTable, {
+      id: TENANT_A,
+    });
+    expect(tenants[0]?.isEnabled).toBe(true);
+    const tokens = await selectMany<TokenRow>(stack.db, apiTokenTable);
+    expect(tokens).toHaveLength(1);
+    expect(tokens[0]?.revokedAt).toBeNull();
   });
 });

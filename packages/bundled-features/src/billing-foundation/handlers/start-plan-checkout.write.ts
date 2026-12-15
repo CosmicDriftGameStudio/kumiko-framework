@@ -11,6 +11,7 @@ import {
   assertBillingEnabled,
   assertNoActiveSubscription,
   CHECKOUT_START_RATE_LIMIT,
+  catalogSubscriptionTerms,
   isNonEmptyStringArray,
   joinBaseUrl,
   listOfferedCatalogProviders,
@@ -111,6 +112,8 @@ export function createStartPlanCheckoutHandler(
           )
         : undefined;
 
+      const catalogTerms = await catalogSubscriptionTerms(ctx, catalog, options.now());
+
       const baseUrl = options.baseUrl ?? "";
       const result = await openCheckout(
         ctx,
@@ -127,6 +130,7 @@ export function createStartPlanCheckoutHandler(
           successUrl: joinBaseUrl(baseUrl, catalog.successPath),
           cancelUrl: joinBaseUrl(baseUrl, catalog.cancelPath),
           mode: "subscription",
+          ...catalogTerms,
           ...(consent && consentCheckoutFields(consent)),
           ...(existing?.providerName === providerName &&
             existing.providerCustomerId && { providerCustomerId: existing.providerCustomerId }),

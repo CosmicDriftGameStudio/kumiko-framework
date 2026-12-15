@@ -230,6 +230,9 @@ export type SubscriptionProviderPlugin = {
       /** Let the provider compute and collect tax (prices net) and collect the buyer's tax id.
        *  The foundation only passes it when `supportsAutomaticTax` is set. */
       readonly automaticTax?: boolean;
+      /** Moment the first charge of the new subscription is due, in epoch milliseconds. The
+       *  foundation only passes it in mode "subscription" when `supportsTrialEnd` is set. */
+      readonly trialEndsAtEpochMs?: number;
     },
   ) => Promise<{ readonly url: string; readonly providerCheckoutId: string }>;
 
@@ -242,6 +245,9 @@ export type SubscriptionProviderPlugin = {
 
   /** The provider's checkout honours `automaticTax`. */
   readonly supportsAutomaticTax?: true;
+
+  /** The provider's checkout honours `trialEndsAtEpochMs`. */
+  readonly supportsTrialEnd?: true;
 
   /**
    * Sets the target quantity per price on an existing subscription: a missing position is
@@ -520,6 +526,13 @@ export type BillingPlanCatalog<TTier extends string = string> = {
   /** Blocks a plan whose limits the tenant's current stock exceeds: the plans query lists the
    *  reasons as `blockedReasons`, start-plan-checkout and switch-plan answer 422 `plan_does_not_fit`. */
   readonly fit?: BillingPlanFit;
+  /** Catalog prices are net: `start-plan-checkout` lets the provider compute tax and collect the
+   *  buyer's tax id. The provider must support `supportsAutomaticTax`. */
+  readonly automaticTax?: true;
+  /** End of the tenant's running app trial, `null` without one. A buyer who books a plan during
+   *  the trial is first charged at that moment; an end in the past means a normal purchase. The
+   *  provider must support `supportsTrialEnd`. */
+  readonly trialEndsAtEpochMs?: (db: TenantDb, tenantId: TenantId) => Promise<number | null>;
 };
 
 export type LegalLinkSet = {

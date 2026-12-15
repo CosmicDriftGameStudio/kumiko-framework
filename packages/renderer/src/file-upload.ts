@@ -45,6 +45,8 @@ export class FileUploadFailedError extends Error {
     readonly fromServer: boolean,
     readonly httpStatus?: number,
     readonly code?: string,
+    /** The server's own explanation, e.g. why the app locked uploads. */
+    readonly i18nKey?: string,
   ) {
     super(message);
   }
@@ -58,12 +60,14 @@ export function fileRefIdFromUploadReply(status: number, json: unknown): string 
   if (status < 200 || status >= 300 || typeof id !== "string") {
     const message = propertyOf(json, "error");
     const code = propertyOf(json, "code");
+    const i18nKey = propertyOf(json, "i18nKey");
     throw typeof message === "string"
       ? new FileUploadFailedError(
           message,
           true,
           status,
           typeof code === "string" ? code : undefined,
+          typeof i18nKey === "string" ? i18nKey : undefined,
         )
       : new FileUploadFailedError(`upload failed (${status})`, false, status);
   }

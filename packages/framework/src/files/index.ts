@@ -32,7 +32,7 @@ export {
 } from "./file-handle.ts";
 export { FILE_REF_ENTITY_NAME, fileRefEntity } from "./file-ref-entity.ts";
 export { fileRefsTable } from "./file-ref-table.ts";
-export type { FileAccessGuard, FileRef } from "./file-routes.ts";
+export type { FileAccessGuard, FileRef, FileUploadCheck } from "./file-routes.ts";
 export {
   configuredMaxUploadBytes,
   readFilesRouteOptions,

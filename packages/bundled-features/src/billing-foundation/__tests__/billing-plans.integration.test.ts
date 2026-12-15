@@ -1166,3 +1166,255 @@ describe("catalog.providerName names a provider that is not registered", () => {
     expect(error.i18nKey).toBe("errors.unconfigured");
   });
 });
+
+// =============================================================================
+// 14. start-plan-checkout — automaticTax and the running app trial
+// =============================================================================
+
+describe("start-plan-checkout — automaticTax and trial end", () => {
+  const NOW = Temporal.Instant.from("2027-01-10T00:00:00Z");
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  type ExtrasCall = {
+    priceId: string;
+    mode?: string;
+    automaticTax?: boolean;
+    trialEndsAtEpochMs?: number;
+  };
+  const extrasCalls: ExtrasCall[] = [];
+  let trialEnd: number | null = null;
+
+  function extrasProviderFeature(
+    providerName: string,
+    capabilities: { supportsAutomaticTax?: true; supportsTrialEnd?: true },
+  ) {
+    return defineFeature(`test-${providerName}`, (r) => {
+      r.requires({ features: ["billing-foundation"] });
+      const plugin: SubscriptionProviderPlugin = {
+        verifyAndParseWebhook: async () => null,
+        priceToTier: PRICE_TO_TIER,
+        isBillingEnabled: async () => true,
+        retrievePrices: async (_ctx, priceIds) =>
+          PRICES.filter((p) => priceIds.includes(p.priceId)),
+        createCheckoutSession: async (_ctx, options) => {
+          extrasCalls.push({
+            priceId: options.priceId,
+            ...(options.mode && { mode: options.mode }),
+            ...(options.automaticTax !== undefined && { automaticTax: options.automaticTax }),
+            ...(options.trialEndsAtEpochMs !== undefined && {
+              trialEndsAtEpochMs: options.trialEndsAtEpochMs,
+            }),
+          });
+          return {
+            url: `https://mock.example/checkout/${options.priceId}`,
+            providerCheckoutId: `cs_${options.priceId}`,
+          };
+        },
+        ...capabilities,
+      };
+      r.applyExtension({ name: "subscriptionProvider", entity: providerName, ...plugin });
+    });
+  }
+
+  async function extrasStack(
+    providerName: string,
+    capabilities: { supportsAutomaticTax?: true; supportsTrialEnd?: true },
+    catalogExtras: Partial<BillingPlanCatalog<PlanTier>>,
+  ): Promise<TestStack> {
+    const built = await setupTestStack({
+      features: [
+        createConfigFeature(),
+        createTenantFeature(),
+        createComplianceProfilesFeature(),
+        createTenantLifecycleFeature(),
+        createBillingFoundationFeature({
+          baseUrl: "https://app.example.com",
+          catalog: catalog({ providerName, ...catalogExtras }),
+          now: () => NOW,
+        }),
+        extrasProviderFeature(providerName, capabilities),
+      ],
+    });
+    await unsafeCreateEntityTable(built.db, tenantEntity);
+    await unsafeCreateEntityTable(built.db, tenantComplianceProfileEntity);
+    return built;
+  }
+
+  const trialCatalog = {
+    trialEndsAtEpochMs: async () => trialEnd,
+  } satisfies Partial<BillingPlanCatalog<PlanTier>>;
+
+  let fullStack: TestStack;
+  let taxOnlyStack: TestStack;
+  let plainStack: TestStack;
+
+  beforeAll(async () => {
+    fullStack = await extrasStack(
+      "mock-full-provider",
+      { supportsAutomaticTax: true, supportsTrialEnd: true },
+      { automaticTax: true, ...trialCatalog },
+    );
+    taxOnlyStack = await extrasStack(
+      "mock-tax-only-provider",
+      { supportsAutomaticTax: true },
+      { automaticTax: true, ...trialCatalog },
+    );
+    plainStack = await extrasStack("mock-plain-provider", {}, { automaticTax: true });
+  });
+
+  afterAll(async () => {
+    await fullStack.cleanup();
+    await taxOnlyStack.cleanup();
+    await plainStack.cleanup();
+  });
+
+  beforeEach(() => {
+    extrasCalls.length = 0;
+    trialEnd = null;
+  });
+
+  test("a catalog with automaticTax hands automaticTax to the provider", async () => {
+    await fullStack.http.writeOk(
+      SubscriptionFoundationHandlers.startPlanCheckout,
+      { tier: "pro" },
+      adminFor(7301),
+    );
+    expect(extrasCalls).toEqual([
+      { priceId: "price_pro", mode: "subscription", automaticTax: true },
+    ]);
+  });
+
+  test("a running app trial hands its end to the provider", async () => {
+    trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
+    await fullStack.http.writeOk(
+      SubscriptionFoundationHandlers.startPlanCheckout,
+      { tier: "pro" },
+      adminFor(7302),
+    );
+    expect(extrasCalls).toEqual([
+      {
+        priceId: "price_pro",
+        mode: "subscription",
+        automaticTax: true,
+        trialEndsAtEpochMs: trialEnd,
+      },
+    ]);
+  });
+
+  test("create-checkout-session sells a catalog plan on the same terms, whatever the caller sends", async () => {
+    trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
+    for (const [index, extra] of [{}, { automaticTax: false }].entries()) {
+      await fullStack.http.writeOk(
+        "billing-foundation:write:create-checkout-session",
+        {
+          providerName: "mock-full-provider",
+          priceId: "price_pro",
+          successUrl: "https://app.example.com/ok",
+          cancelUrl: "https://app.example.com/cancel",
+          ...extra,
+        },
+        adminFor(7310 + index),
+      );
+    }
+    const onCatalogTerms = {
+      priceId: "price_pro",
+      automaticTax: true,
+      trialEndsAtEpochMs: trialEnd,
+    };
+    expect(extrasCalls).toEqual([onCatalogTerms, onCatalogTerms]);
+  });
+
+  test("the catalog callback gets the buyer's tenant", async () => {
+    const seen: string[] = [];
+    const recording = await extrasStack(
+      "mock-recording-provider",
+      { supportsAutomaticTax: true, supportsTrialEnd: true },
+      {
+        trialEndsAtEpochMs: async (_db, tenantId) => {
+          seen.push(tenantId);
+          return null;
+        },
+      },
+    );
+    try {
+      const admin = adminFor(7303);
+      await recording.http.writeOk(
+        SubscriptionFoundationHandlers.startPlanCheckout,
+        { tier: "pro" },
+        admin,
+      );
+      expect(seen).toEqual([admin.tenantId]);
+    } finally {
+      await recording.cleanup();
+    }
+  });
+
+  test("a trial that already ended or none at all is a normal purchase", async () => {
+    trialEnd = NOW.epochMilliseconds - DAY_MS;
+    await fullStack.http.writeOk(
+      SubscriptionFoundationHandlers.startPlanCheckout,
+      { tier: "pro" },
+      adminFor(7304),
+    );
+    trialEnd = null;
+    await fullStack.http.writeOk(
+      SubscriptionFoundationHandlers.startPlanCheckout,
+      { tier: "pro" },
+      adminFor(7305),
+    );
+    expect(extrasCalls).toHaveLength(2);
+    for (const call of extrasCalls) expect(call).not.toHaveProperty("trialEndsAtEpochMs");
+  });
+
+  test("a catalog without the new fields sends neither to the provider", async () => {
+    const legacy = await extrasStack(
+      "mock-legacy-provider",
+      { supportsAutomaticTax: true, supportsTrialEnd: true },
+      {},
+    );
+    try {
+      await legacy.http.writeOk(
+        SubscriptionFoundationHandlers.startPlanCheckout,
+        { tier: "pro" },
+        adminFor(7306),
+      );
+      expect(extrasCalls).toEqual([{ priceId: "price_pro", mode: "subscription" }]);
+    } finally {
+      await legacy.cleanup();
+    }
+  });
+
+  test("a provider without automaticTax support answers 422 automatic_tax_not_supported", async () => {
+    const error = await plainStack.http.writeErr(
+      SubscriptionFoundationHandlers.startPlanCheckout,
+      { tier: "pro" },
+      adminFor(7307),
+    );
+    expect(error.httpStatus).toBe(422);
+    expect(error.details).toMatchObject({ reason: "automatic_tax_not_supported" });
+    expect(extrasCalls).toEqual([]);
+  });
+
+  test("a provider without trial-end support answers 422 trial_end_not_supported during a trial", async () => {
+    trialEnd = NOW.epochMilliseconds + 20 * DAY_MS;
+    const error = await taxOnlyStack.http.writeErr(
+      SubscriptionFoundationHandlers.startPlanCheckout,
+      { tier: "pro" },
+      adminFor(7308),
+    );
+    expect(error.httpStatus).toBe(422);
+    expect(error.details).toMatchObject({ reason: "trial_end_not_supported" });
+    expect(extrasCalls).toEqual([]);
+  });
+
+  test("a provider without trial-end support still sells when no trial is running", async () => {
+    await taxOnlyStack.http.writeOk(
+      SubscriptionFoundationHandlers.startPlanCheckout,
+      { tier: "pro" },
+      adminFor(7309),
+    );
+    expect(extrasCalls).toEqual([
+      { priceId: "price_pro", mode: "subscription", automaticTax: true },
+    ]);
+  });
+});

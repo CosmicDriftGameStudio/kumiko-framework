@@ -28,6 +28,7 @@ import * as z from "zod";
 import {
   assertCheckoutAllowed,
   CHECKOUT_START_RATE_LIMIT,
+  catalogSubscriptionTerms,
   lookupPrice,
   type OpenCheckoutInput,
   openCheckout,
@@ -84,6 +85,7 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
     rateLimit: CHECKOUT_START_RATE_LIMIT,
     handler: async (event, ctx) => {
       const payload = event.payload;
+      const mode = payload.mode ?? "subscription";
 
       const openOptions = {
         baseUrl: options.baseUrl,
@@ -100,6 +102,10 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
         ...(payload.mode && { mode: payload.mode }),
         ...(payload.lineItems && { lineItems: payload.lineItems }),
         ...(payload.automaticTax && { automaticTax: payload.automaticTax }),
+        // Last, so a caller cannot buy a catalog plan on other terms than start-plan-checkout grants.
+        ...(mode === "subscription" &&
+          options.catalog &&
+          (await catalogSubscriptionTerms(ctx, options.catalog, options.now()))),
       };
       const checkoutInput = await withOwnProviderCustomer(ctx, requestedInput);
 
@@ -111,7 +117,6 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
         };
       }
 
-      const mode = payload.mode ?? "subscription";
       const plugin = await assertCheckoutAllowed(ctx, openOptions, checkoutInput);
       const price = await lookupPrice(ctx, plugin, payload.providerName, payload.priceId);
       const orderItem =

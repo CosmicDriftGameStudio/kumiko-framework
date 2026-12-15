@@ -17,6 +17,7 @@ import { decryptStoredPii } from "../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import the handler loads the pending invitation and marks it accepted
 import {
   INVITATION_STATUS,
+  isInvitingTenantEnabled,
   tenantInvitationEntity,
   tenantInvitationsTable,
 } from "../tenant/invitation-table.ts";
@@ -89,6 +90,9 @@ export async function consumeInviteToken<TData>(
       id: invitationId,
     });
     if (!row || row.status !== INVITATION_STATUS.pending) return invalidInviteToken();
+    // Accepting mints a session in the invitation's tenant, so an invitation sent before the disable
+    // would otherwise be a way back in. Enabling revives the link.
+    if (!(await isInvitingTenantEnabled(dbConn, row.tenantId))) return invalidInviteToken();
 
     const email = await decryptStoredPii(row.email, "email", piiReason);
     const result = await accept({ ...row, id: invitationId, email }, dbConn);

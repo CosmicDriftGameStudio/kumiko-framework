@@ -25,6 +25,7 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -770,6 +771,43 @@ describe("invite-accept-with-login (Branch 2: anon + existing email)", () => {
     expect(body.error?.details?.fields).toContainEqual(
       expect.objectContaining({ path: "password", code: "custom" }),
     );
+  });
+});
+
+describe("an invitation into a tenant that was disabled afterwards", () => {
+  async function expectInvalidToken(res: Response): Promise<void> {
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
+    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
+  }
+
+  async function setTenantA(handler: string): Promise<void> {
+    await stack.http.writeOk(handler, { id: TENANT_A_ID }, TestUsers.systemAdmin);
+  }
+
+  test("no accept path opens a session there; after enabling the link works again", async () => {
+    const bobToken = await inviteEmail(BOB_EMAIL, "Editor");
+    const carolToken = await inviteEmail(CAROL_EMAIL, "Editor");
+    await setTenantA(TenantHandlers.disable);
+
+    const withLogin = { token: bobToken, email: BOB_EMAIL, password: BOB_PASSWORD };
+    await expectInvalidToken(
+      await authedRaw("POST", "/api/auth/invite-accept", { token: bobToken }, bobSession()),
+    );
+    await expectInvalidToken(
+      await stack.http.raw("POST", "/api/auth/invite-accept-with-login", withLogin),
+    );
+    await expectInvalidToken(
+      await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
+        token: carolToken,
+        password: CAROL_PASSWORD,
+      }),
+    );
+    expect(await selectMany(stack.db, userTable, { email: CAROL_EMAIL })).toHaveLength(0);
+
+    await setTenantA(TenantHandlers.enable);
+    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", withLogin);
+    expect(res.status).toBe(200);
   });
 });
 

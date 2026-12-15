@@ -47,6 +47,8 @@ export type StripeCheckoutSessionRuntimeOptions = {
   readonly paymentInvoiceCreation?: boolean;
   /** Shows Stripe's promotion-code field in checkout. Default false. */
   readonly allowPromotionCodes?: boolean;
+  /** Clock for the trial-end floor. Default `Date.now`. */
+  readonly now?: () => number;
 };
 
 // Stripe's own Locale union also accepts arbitrary strings, so the known set
@@ -108,6 +110,14 @@ export function mapAppLocaleToStripeLocale(
   return knownLocales.find((known) => known === language) ?? "auto";
 }
 
+// Stripe rejects a trial_end less than 48 hours ahead. A nearer end is raised to this floor
+// (plus a margin for the request's travel time) so the buyer is charged later, never earlier.
+const STRIPE_TRIAL_END_MIN_LEAD_MS = (48 * 60 + 5) * 60 * 1000;
+
+function stripeTrialEndSeconds(trialEndsAtEpochMs: number, nowMs: number): number {
+  return Math.ceil(Math.max(trialEndsAtEpochMs, nowMs + STRIPE_TRIAL_END_MIN_LEAD_MS) / 1000);
+}
+
 function isUnknownCustomerStripeError(
   error: unknown,
 ): error is Stripe.errors.StripeInvalidRequestError {
@@ -119,6 +129,7 @@ export function createStripeCheckoutSession(
   {
     paymentInvoiceCreation = true,
     allowPromotionCodes = false,
+    now = () => Date.now(),
   }: StripeCheckoutSessionRuntimeOptions = {},
 ) {
   return async (
@@ -172,7 +183,14 @@ export function createStripeCheckoutSession(
       // rejects it in subscription-mode, which invoices via the subscription
       // itself.
       ...(mode === "subscription"
-        ? { subscription_data: { metadata } }
+        ? {
+            subscription_data: {
+              metadata,
+              ...(options.trialEndsAtEpochMs !== undefined && {
+                trial_end: stripeTrialEndSeconds(options.trialEndsAtEpochMs, now()),
+              }),
+            },
+          }
         : {
             // Session metadata too: a 100% promotion code completes without a PaymentIntent.
             metadata,

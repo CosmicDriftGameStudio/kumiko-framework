@@ -3,7 +3,10 @@ import { isUuid } from "@cosmicdrift/kumiko-types/identifiers";
 import type { RateLimitResolver } from "@cosmicdrift/kumiko-types/rate-limit-types";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Clock } from "@cosmicdrift/kumiko-types/tz-context";
-import type { WriteErrorInfo } from "@cosmicdrift/kumiko-types/write-error-info-types";
+import type {
+  WriteErrorInfo,
+  WriteFailure,
+} from "@cosmicdrift/kumiko-types/write-error-info-types";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getStaleCredentialCode, getUser } from "../api/auth-middleware.ts";
@@ -87,7 +90,7 @@ import { withUploadLedger } from "./upload-ledger.ts";
 // Exactly the httpStatus values declared by KumikoError subclasses across packages/*.
 const ERROR_STATUSES = [400, 401, 403, 404, 409, 422, 429, 500, 503, 504] as const;
 
-export function deleteFailureResponseFor(error: WriteErrorInfo): {
+export function fileFailureResponseFor(error: WriteErrorInfo): {
   readonly status: (typeof ERROR_STATUSES)[number];
   readonly code: string;
 } {
@@ -128,6 +131,14 @@ export type FileAccessGuard = (args: {
   readonly operation: "read" | "delete";
 }) => FileAccessDecision | Promise<FileAccessDecision>;
 
+// Uploads reach no write handler, so an app that locks writes per tenant (unsigned contract, ended
+// plan) must lock them here too. Runs before the body is read, for signed-in callers only. A failure
+// answers with its own status, code and i18nKey. Reading and deleting files stay untouched.
+export type FileUploadCheck = (args: {
+  readonly user: SessionUser;
+  readonly db: TenantDb;
+}) => Promise<WriteFailure | null>;
+
 export type FileRoutesOptions = {
   readonly db: DbConnection;
   // Absent: GET /files/link/:token is not mounted.
@@ -156,6 +167,7 @@ export type FileRoutesOptions = {
   // Replaces the default guard entirely. When set, privilegedRoles, unclaimedUploadReaders and
   // canReadRecord are ignored — the app takes full responsibility.
   readonly accessGuard?: FileAccessGuard;
+  readonly uploadCheck?: FileUploadCheck;
   // Lets the default guard grant read on an attached file to everyone who may
   // read its record. buildServer wires it to the entity's detail query.
   readonly canReadRecord?: RecordReadCheck;
@@ -241,7 +253,7 @@ export function readFilesRouteOptions(
   registry: Registry,
 ): Pick<
   FileRoutesOptions,
-  "accessGuard" | "privilegedRoles" | "unclaimedUploadReaders" | "maxUploadSize"
+  "accessGuard" | "privilegedRoles" | "unclaimedUploadReaders" | "maxUploadSize" | "uploadCheck"
 > {
   const exp = registry.features.get("files")?.exports;
   if (exp && typeof exp === "object" && "routeOptions" in exp) {
@@ -250,7 +262,11 @@ export function readFilesRouteOptions(
       // @cast-boundary feature-exports — typeof-checked read-back from untyped feature.exports
       return ro as Pick<
         FileRoutesOptions,
-        "accessGuard" | "privilegedRoles" | "unclaimedUploadReaders" | "maxUploadSize"
+        | "accessGuard"
+        | "privilegedRoles"
+        | "unclaimedUploadReaders"
+        | "maxUploadSize"
+        | "uploadCheck"
       >;
     }
   }
@@ -392,8 +408,17 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
     return undefined;
   }
 
+  const rejectLockedUpload: MiddlewareHandler = async (c, next) => {
+    const user = getUser(c);
+    if (options.uploadCheck === undefined || isAnonymousSessionUser(user)) return next();
+    const failure = await options.uploadCheck({ user, db: tenantDbFor(user.tenantId) });
+    if (failure === null) return next();
+    const { status, code } = fileFailureResponseFor(failure.error);
+    return c.json({ error: code, i18nKey: failure.error.i18nKey }, status);
+  };
+
   // POST /files — multipart upload.
-  api.post("/files", bodyLimitForCaller, async (c) => {
+  api.post("/files", rejectLockedUpload, bodyLimitForCaller, async (c) => {
     const user = getUser(c);
     const isAnonymous = isAnonymousSessionUser(user);
     // 401 (not 403) lets the client tell an ended session apart. Without any opted-in field
@@ -765,7 +790,7 @@ export function createFileRoutes(options: FileRoutesOptions): Hono {
       // conflict 409, ownership 403, validation 422, internal 500) gets the
       // real status off the error so callers can distinguish recoverable
       // from terminal — a blanket 404 here had obscured exactly that.
-      const { status, code } = deleteFailureResponseFor(result.error);
+      const { status, code } = fileFailureResponseFor(result.error);
       return c.json({ error: code }, status);
     }
     return c.json({ ok: true });

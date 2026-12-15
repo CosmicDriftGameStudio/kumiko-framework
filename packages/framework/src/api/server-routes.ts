@@ -171,6 +171,7 @@ export function mountFileRoutes(
           tenantDbFor: (tenantId) => createProjectingTenantDb(fileDb, tenantId, options.registry),
         }),
         ...(routeOptions.accessGuard ? { accessGuard: routeOptions.accessGuard } : {}),
+        ...(routeOptions.uploadCheck ? { uploadCheck: routeOptions.uploadCheck } : {}),
         ...(routeOptions.privilegedRoles ? { privilegedRoles: routeOptions.privilegedRoles } : {}),
         ...(routeOptions.unclaimedUploadReaders
           ? { unclaimedUploadReaders: routeOptions.unclaimedUploadReaders }

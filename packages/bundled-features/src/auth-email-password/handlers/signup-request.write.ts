@@ -24,6 +24,7 @@
 import { requestContext } from "@cosmicdrift/kumiko-framework/api";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import type { RateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import {
   findSignupHandoverProvider,
@@ -84,6 +85,14 @@ export type SignupRequestOptions = {
   readonly locale?: AuthMailLocale;
 };
 
+// Each request mails a stranger's inbox, so one IP gets ten at once and then about one every six minutes;
+// a real visitor needs one request plus a resend or two.
+export const SIGNUP_REQUEST_IP_RATE_LIMIT = {
+  per: "ip+handler",
+  limit: 10,
+  windowSeconds: 60 * 60,
+} as const satisfies RateLimitOption;
+
 export function createSignupRequestHandler(
   opts: SignupRequestOptions,
   consentOptions?: SignupConsentOptions,
@@ -92,7 +101,7 @@ export function createSignupRequestHandler(
     name: "signup-request",
     schema: SignupRequestSchema,
     access: { roles: ["anonymous"] },
-    rateLimit: { per: "ip+handler", limit: 10, windowSeconds: 60 },
+    rateLimit: SIGNUP_REQUEST_IP_RATE_LIMIT,
     additionalRateLimits: AUTH_EMAIL_PAYLOAD_RATE_LIMITS,
     agent: { expose: false },
     description:
