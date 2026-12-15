@@ -247,6 +247,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.trigger": "Desactivar la verificación en dos pasos",
   "auth.mfa.enable.acknowledge": "He guardado mis códigos de recuperación.",
   "auth.mfa.enable.code": "Código de la app de autenticación",
+  "auth.mfa.enable.copyKey": "Copiar clave",
+  "auth.mfa.enable.copyRecoveryCodes": "Copiar códigos de recuperación",
   "auth.mfa.enable.manualEntry": "O introdúcelo manualmente:",
   "auth.mfa.enable.recoveryHint":
     "Guarda estos códigos en un lugar seguro. Solo se muestran esta vez y te permiten entrar si pierdes tu dispositivo.",

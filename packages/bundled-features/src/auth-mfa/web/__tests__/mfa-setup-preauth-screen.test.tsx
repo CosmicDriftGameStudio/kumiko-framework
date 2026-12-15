@@ -102,6 +102,30 @@ describe("MfaSetupPreauthScreen", () => {
     screen.getByText(/code-2/);
   });
 
+  test("the key and the recovery codes can be copied, for a phone that cannot scan its own screen", async () => {
+    const writeText = mock(async () => undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      render(
+        <Wrapper>
+          <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
+        </Wrapper>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Copy key" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy recovery codes" }));
+
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+      expect(writeText).toHaveBeenNthCalledWith(1, "ABCD1234");
+      expect(writeText).toHaveBeenNthCalledWith(2, "code-1\ncode-2");
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   test("Confirm button waits for the recovery-code acknowledgement; an incomplete code is reported on click", async () => {
     render(
       <Wrapper>

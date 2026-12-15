@@ -256,7 +256,7 @@ function TotpSetupForm({
   readonly incompleteCode: IncompleteCodeFeedback;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, Field, Form, Input, Section, SecretReveal } = usePrimitives();
+  const { Button, CopyButton, Field, Form, Input, Section, SecretReveal } = usePrimitives();
   return (
     <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
       <Section testId="mfa-setup-preauth-setup">
@@ -279,6 +279,13 @@ function TotpSetupForm({
           <code className="inline-block break-all rounded bg-muted px-3 py-2 font-mono text-sm">
             {setup.secretParam}
           </code>
+          <CopyButton
+            text={setup.secretParam}
+            label={t("auth.mfa.enable.copyKey")}
+            copiedLabel={t("kumiko.secretMint.copied")}
+            variant="secondary"
+            testId="mfa-setup-preauth-copy-key"
+          />
         </div>
 
         <Stack gap="sm">
@@ -287,6 +294,13 @@ function TotpSetupForm({
           <code className="block whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
             {setup.recoveryCodes.join("\n")}
           </code>
+          <CopyButton
+            text={setup.recoveryCodes.join("\n")}
+            label={t("auth.mfa.enable.copyRecoveryCodes")}
+            copiedLabel={t("kumiko.secretMint.copied")}
+            variant="secondary"
+            testId="mfa-setup-preauth-copy-recovery"
+          />
           <Field id="mfa-setup-preauth-ack" label={t("auth.mfa.enable.acknowledge")}>
             <Input
               kind="boolean"

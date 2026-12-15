@@ -17,7 +17,7 @@ export function MfaRecoveryCodesReveal({
   onDismiss,
 }: MfaRecoveryCodesRevealProps): ReactNode {
   const t = useTranslation();
-  const { Button, Field, Input, Section } = usePrimitives();
+  const { Button, CopyButton, Field, Input, Section } = usePrimitives();
   const [acknowledged, setAcknowledged] = useState(false);
 
   return (
@@ -30,6 +30,13 @@ export function MfaRecoveryCodesReveal({
         <code className="inline-block whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
           {codes.join("\n")}
         </code>
+        <CopyButton
+          text={codes.join("\n")}
+          label={t("auth.mfa.enable.copyRecoveryCodes")}
+          copiedLabel={t("kumiko.secretMint.copied")}
+          variant="secondary"
+          testId="mfa-regenerate-copy-recovery"
+        />
       </div>
       <Field id="mfa-regenerate-ack" label={t("auth.mfa.regenerate.acknowledge")}>
         <Input

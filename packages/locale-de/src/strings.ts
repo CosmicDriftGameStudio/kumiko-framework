@@ -252,6 +252,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.trigger": "Bestätigung in zwei Schritten deaktivieren",
   "auth.mfa.enable.acknowledge": "Ich habe die Recovery-Codes gespeichert.",
   "auth.mfa.enable.code": "Code aus der Authenticator-App",
+  "auth.mfa.enable.copyKey": "Schlüssel kopieren",
+  "auth.mfa.enable.copyRecoveryCodes": "Recovery-Codes kopieren",
   "auth.mfa.enable.manualEntry": "Oder manuell eingeben:",
   "auth.mfa.enable.recoveryHint":
     "Speichere diese Codes an einem sicheren Ort. Sie werden nur dieses eine Mal angezeigt und erlauben dir den Zugriff, falls du dein Gerät verlierst.",

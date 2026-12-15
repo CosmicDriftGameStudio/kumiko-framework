@@ -247,6 +247,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mfa.disable.trigger": "Disattiva la verifica in due passaggi",
   "auth.mfa.enable.acknowledge": "Ho salvato i miei codici di recupero.",
   "auth.mfa.enable.code": "Codice della tua app di autenticazione",
+  "auth.mfa.enable.copyKey": "Copia chiave",
+  "auth.mfa.enable.copyRecoveryCodes": "Copia codici di recupero",
   "auth.mfa.enable.manualEntry": "Oppure inseriscilo manualmente:",
   "auth.mfa.enable.recoveryHint":
     "Conserva questi codici in un luogo sicuro. Vengono mostrati una sola volta e ti permettono di rientrare se perdi il dispositivo.",
