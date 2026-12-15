@@ -1,14 +1,6 @@
 import type {
-  AccountLockoutOptions,
-  AccountUnlockOptions,
   AuthEmailPasswordOptions,
   AuthMailLocale,
-  EmailVerificationOptions,
-  InviteOptions,
-  LoginCodeOptions,
-  LoginMethod,
-  PasswordResetOptions,
-  SignupOptions,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 
 /** Shape of any run{Prod,Dev}App auth block that can carry a
@@ -17,17 +9,7 @@ import type {
  *  a structural-typed lookup on the auth-only subset is enough. Lets
  *  buildComposeAuthOptions be called with both RunProd- and
  *  RunDev-AuthOptions without building the helper twice. */
-export type AuthOptionsCarrier = {
-  readonly passwordReset?: PasswordResetOptions;
-  readonly emailVerification?: EmailVerificationOptions;
-  readonly signup?: SignupOptions;
-  readonly invite?: InviteOptions;
-  readonly accountUnlock?: AccountUnlockOptions;
-  readonly accountLockout?: AccountLockoutOptions;
-  readonly loginMethods?: readonly LoginMethod[];
-  readonly loginCode?: LoginCodeOptions;
-  readonly signupConsent?: AuthEmailPasswordOptions["signupConsent"];
-};
+export type AuthOptionsCarrier = Omit<AuthEmailPasswordOptions, "mfaStatusChecker">;
 
 /** Builds the authOptions block for composeFeatures from a wrapper auth
  *  block. Passes through ONLY the feature-side fields (hmacSecret,
@@ -96,6 +78,9 @@ export function buildComposeAuthOptions(
   }
   if (auth.loginCode) {
     opts.loginCode = auth.loginCode;
+  }
+  if (auth.loginLink) {
+    opts.loginLink = auth.loginLink;
   }
   if (auth.accountLockout) {
     opts.accountLockout = auth.accountLockout;

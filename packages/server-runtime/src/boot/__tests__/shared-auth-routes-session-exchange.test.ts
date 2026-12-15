@@ -6,7 +6,7 @@ import {
   LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
-import { buildSharedAuthRoutes } from "../shared-boot-steps.ts";
+import { buildSharedAuthRoutes, composeAppFeatures } from "../shared-boot-steps.ts";
 
 describe("buildSharedAuthRoutes with sessionExchangeHandlers", () => {
   const handlers = { code: "demo-exchange:write:code" };
@@ -50,6 +50,15 @@ describe("buildSharedAuthRoutes with sessionExchangeHandlers", () => {
       });
       expect(routes.loginErrorStatusMap?.[AuthErrors.invalidLoginLink]).toBe(422);
       expect(routes.loginErrorStatusMap?.[AuthErrors.invalidCredentials]).toBe(401);
+    });
+
+    test("the loginLink of a run*App auth block registers the handlers and mounts the routes", () => {
+      const auth = { loginLink: { appUrl: "https://app.example/login/link" } };
+      const routes = buildSharedAuthRoutes({}, false, composeAppFeatures([], [], auth));
+      expect(routes.loginLink?.requestHandler).toBe(AuthHandlers.requestLoginLink);
+      expect(routes.sessionExchangeHandlers).toEqual({
+        [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+      });
     });
 
     test("another exchange handler still aborts boot with auth-mfa", () => {

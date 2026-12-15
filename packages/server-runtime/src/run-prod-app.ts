@@ -43,6 +43,7 @@ import type {
   EmailVerificationOptions,
   InviteOptions,
   LoginCodeOptions,
+  LoginLinkOptions,
   LoginMethod,
   PasswordResetOptions,
   SignupOptions,
@@ -287,6 +288,10 @@ export type AppRuntimeAuthOptions = {
   readonly loginMethods?: readonly LoginMethod[];
   /** Mail link and locale of the sign-in code mail; only read with loginMethods "code". */
   readonly loginCode?: LoginCodeOptions;
+  /** Passwordless sign-in links for accounts the app created (see AuthEmailPasswordOptions.loginLink).
+   *  Registers issue-login-link and mounts the request, info and exchange routes. `mail` does not
+   *  set it, because only the app knows who gets a link. */
+  readonly loginLink?: LoginLinkOptions;
   /** Marketing-consent checkbox on the self-signup form (see AuthEmailPasswordOptions.signupConsent). */
   readonly signupConsent?: AuthEmailPasswordOptions["signupConsent"];
   /** Domain attribute for both auth cookies (see
