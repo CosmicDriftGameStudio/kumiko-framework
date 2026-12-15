@@ -5,6 +5,10 @@ export type GermanAddress = "informal" | "formal";
 
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.mail.loginLink.subject": "Ihr Anmeldelink",
+  "auth.loginLink.reason": "Sie haben den Anmeldelink aus Ihrer E-Mail geöffnet.",
+  "auth.loginLink.signingInAs": "Sie melden sich an als {name}",
+  "kumiko.field.file-input.not-utf8":
+    "{name} ist keine UTF-8-Textdatei und wurde nicht gelesen. Speichern Sie die Datei als UTF-8 (z. B. CSV UTF-8) und wählen Sie sie erneut.",
   "kumiko.native.signIn.intro": "Melden Sie sich mit Ihrem Konto an.",
   "kumiko.native.emailRequest.sentTitle": "Schauen Sie in Ihre E‑Mails",
   "kumiko.native.changePassword.intro":
