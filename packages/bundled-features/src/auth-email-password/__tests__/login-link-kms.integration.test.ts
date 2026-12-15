@@ -1,6 +1,6 @@
 // With an active PII-KMS the user row holds ciphertext, so a mailed link must be bound to the
 // decrypted address: an update that keeps the address leaves the link valid, an address change
-// kills it.
+// kills it, and a destroyed subject key (erasure) can never redeem one.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
@@ -44,6 +44,7 @@ const EMAIL = "kms-link@example.com";
 const emailTransport = createInMemoryTransport();
 let stack: TestStack;
 let userId: string;
+let kms: InMemoryKmsAdapter;
 
 beforeAll(async () => {
   stack = await setupTestStack({
@@ -91,7 +92,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // KMS and blind-index key must be set before seeding so the rows are encrypted like in production.
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
+  kms = new InMemoryKmsAdapter();
+  configurePiiSubjectKms(kms);
   configureBlindIndexKey(BIDX_KEY);
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, tenantTable, eventsTable]);
   await stack.redis.flushNamespace();
@@ -141,6 +143,14 @@ describe("mailed login link with an encrypted address", () => {
     const token = await requestedToken();
 
     await updateUserViaEventStore(stack.db, userId, { email: "moved-kms@example.com" });
+
+    expect((await redeem(token)).status).toBe(422);
+  });
+
+  test("a destroyed subject key makes the link invalid instead of failing", async () => {
+    const token = await requestedToken();
+
+    await kms.eraseKey({ kind: "user", userId });
 
     expect((await redeem(token)).status).toBe(422);
   });
