@@ -28,19 +28,19 @@ export function LoginLinkScreen({
   const t = useTranslation();
   const { Link } = usePrimitives();
   const token = useUrlToken(tokenProp);
-  const [redeemed, setPhase] = useState<Phase>("signing-in");
+  const [redeemPhase, setRedeemPhase] = useState<Phase>("signing-in");
   // useOnKeyChange fires once per key, so a re-render or strict-mode remount cannot redeem the
   // single-use token twice. An empty token has nothing to redeem and goes straight to the form.
   useOnKeyChange(token === "" ? null : token, (key) => {
     void loginWithLink(key).then((result) => {
       if (result.kind !== "success") {
-        setPhase("expired");
+        setRedeemPhase("expired");
         return;
       }
       window.location.assign(readReturnToFromWindow() ?? result.data.landingPath ?? loggedInHref);
     });
   });
-  const phase: Phase = token === "" ? "expired" : redeemed;
+  const phase: Phase = token === "" ? "expired" : redeemPhase;
 
   if (phase === "signing-in") {
     return (
@@ -57,7 +57,6 @@ export function LoginLinkScreen({
 
   return (
     <EmailRequestScreen
-      title={t("auth.loginLink.expiredTitle")}
       loginHref={loginHref}
       fieldId="login-link-email"
       textKeys={{

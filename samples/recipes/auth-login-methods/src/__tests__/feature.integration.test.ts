@@ -9,6 +9,7 @@ import {
   AuthErrors,
   AuthHandlers,
   createAuthEmailPasswordFeature,
+  LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import { seedUserWithOptionalPassword } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
 import {
@@ -40,7 +41,11 @@ import {
 import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import { createUserFeature, UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
 import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  type SessionUser,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -76,7 +81,10 @@ beforeAll(async () => {
         transport: emailTransport,
         resolveEmail: async () => "unused@test.local",
       }),
-      createAuthEmailPasswordFeature({ loginMethods: ["code"] }),
+      createAuthEmailPasswordFeature({
+        loginMethods: ["code"],
+        loginLink: { appUrl: "https://app.example.test/login/link", landingPath: "/offers" },
+      }),
       createAuthPasskeyFeature({ rpId: RP_ID, rpName: "Kumiko Sample", origins: [ORIGIN] }),
       createSensitiveActionFeature({
         deliverCode: async (userId, code) => {
@@ -87,7 +95,14 @@ beforeAll(async () => {
     extraContext: (deps) => createDeliveryTestContext(deps),
     authConfig: {
       membershipQuery: "tenant:query:memberships",
-      loginErrorStatusMap: { [AuthErrors.invalidLoginCode]: 422 },
+      loginErrorStatusMap: {
+        [AuthErrors.invalidLoginCode]: 422,
+        [AuthErrors.invalidLoginLink]: 422,
+      },
+      loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+      sessionExchangeHandlers: {
+        [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+      },
       loginCode: {
         requestHandler: AuthHandlers.requestLoginCode,
         loginHandler: AuthHandlers.loginWithCode,
@@ -191,6 +206,35 @@ describe("code login without a password", () => {
       password: "whatever-long-enough",
     });
     expect(login.status).toBe(404);
+  });
+});
+
+describe("sign-in link for an account the app created", () => {
+  test("the app issues a link, the click signs in once, the second click is rejected", async () => {
+    const user = await seedPasswordlessUser("link@example.com");
+    // The system identity is in-process only, so the app calls the handler directly.
+    const issued = await stack.dispatcher.write(
+      AuthHandlers.issueLoginLink,
+      { userId: user.id },
+      createSystemUser(TENANT),
+    );
+    if (!issued.isSuccess) throw new Error("issue-login-link failed");
+    const { url } = issued.data as { url: string };
+    const token = new URL(url).searchParams.get("token");
+    if (!token) throw new Error("issued url carries no token");
+    expect(emailTransport.sent).toHaveLength(0);
+
+    const exchange = () =>
+      stack.http.raw("POST", "/api/auth/session-exchange", {
+        method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
+        payload: { token },
+      });
+    const first = await exchange();
+    expect(first.status).toBe(200);
+    expect(first.headers.get("set-cookie")).toContain("kumiko_auth");
+    expect(((await first.json()) as { user: { id: string } }).user.id).toBe(user.id);
+
+    expect((await exchange()).status).toBe(422);
   });
 });
 

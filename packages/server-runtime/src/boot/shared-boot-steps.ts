@@ -322,6 +322,11 @@ function buildOptionalRouteSettings(
   };
 }
 
+const DEFAULT_LOGIN_ERROR_STATUS_MAP = {
+  [AuthErrors.invalidCredentials]: 401,
+  [AuthErrors.noMembership]: 403,
+};
+
 // The loginLink option on the auth feature is all an app passes: the exchange method, the request
 // route and the 422 for a dead link follow from the registered handlers.
 function buildLoginLinkRoutes(
@@ -341,10 +346,7 @@ function buildLoginLinkRoutes(
       [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
     },
     loginErrorStatusMap: {
-      ...(effectiveAuth.loginErrorStatusMap ?? {
-        [AuthErrors.invalidCredentials]: 401,
-        [AuthErrors.noMembership]: 403,
-      }),
+      ...(effectiveAuth.loginErrorStatusMap ?? DEFAULT_LOGIN_ERROR_STATUS_MAP),
       [AuthErrors.invalidLoginLink]: 422,
     },
   };
@@ -384,10 +386,7 @@ export function buildSharedAuthRoutes(
   return {
     membershipQuery: TenantQueries.memberships,
     ...buildSignInRoutes(features),
-    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? {
-      [AuthErrors.invalidCredentials]: 401,
-      [AuthErrors.noMembership]: 403,
-    },
+    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? DEFAULT_LOGIN_ERROR_STATUS_MAP,
     ...buildOptionalRouteSettings(effectiveAuth),
     ...buildLoginLinkRoutes(effectiveAuth, features),
     ...buildMfaRoutes(hasMfa, features),

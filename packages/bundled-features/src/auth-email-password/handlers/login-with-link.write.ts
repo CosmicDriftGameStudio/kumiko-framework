@@ -5,7 +5,14 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { consumeLoginLink, normalizeEmail, recipientDigestOf } from "../../shared/index.ts";
+import {
+  consumeLoginLink,
+  decryptStoredUserEmail,
+  type LoginLinkGrant,
+  normalizeEmail,
+  recipientDigestOf,
+} from "../../shared/index.ts";
+import type { AuthUserRow } from "../auth-user-row.ts";
 import { invalidLoginLink } from "../errors.ts";
 import {
   claimAccountForProvenMailbox,
@@ -14,6 +21,19 @@ import {
   type LoginHandlerOptions,
 } from "./login.write.ts";
 import { findAuthUser } from "./token-request-handler.ts";
+
+// The row holds ciphertext under an active KMS, so the digest is compared with the decrypted address.
+async function isBoundToCurrentAddress(
+  found: AuthUserRow,
+  grant: LoginLinkGrant,
+): Promise<boolean> {
+  if (!found.email) return false;
+  const currentEmail = await decryptStoredUserEmail(found.email, "login-with-link");
+  return (
+    currentEmail !== null &&
+    recipientDigestOf(normalizeEmail(currentEmail)) === grant.recipientDigest
+  );
+}
 
 export type LoginWithLinkOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">;
 
@@ -60,10 +80,7 @@ export function createLoginWithLinkHandler(opts: LoginWithLinkOptions = {}) {
       if (!gateEnforceAccountStatus(found).ok) return invalidLoginLink();
 
       // A mailed link is bound to the address it went to; an address change since then kills it.
-      if (
-        grant.source === "mailed" &&
-        (!found.email || recipientDigestOf(normalizeEmail(found.email)) !== grant.recipientDigest)
-      ) {
+      if (grant.source === "mailed" && !(await isBoundToCurrentAddress(found, grant))) {
         return invalidLoginLink();
       }
 

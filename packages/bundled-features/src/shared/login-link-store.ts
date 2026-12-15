@@ -27,8 +27,9 @@ const StoredLoginLink = z.object({
   expiresAtMs: z.number(),
   // Wall clock, like the credentials epoch it is compared with; not the app clock behind expiresAtMs.
   issuedAtMs: z.number(),
-  // Mailed links only: digest of the normalized address the link went to. A later address change
-  // of the account must not leave a link in the hands of the old mailbox.
+  // Mailed links only: digest of the normalized address the link was requested for. At redemption
+  // it is compared with the decrypted current address (never the raw column, which is ciphertext
+  // under an active KMS), so an address change kills the link and an unrelated row update does not.
   recipientDigest: z.string().optional(),
 });
 
@@ -52,13 +53,11 @@ function userKey(userId: string, source: LoginLinkSource): string {
 const DELETE_IF_EQUAL =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
 
-// The full token prefix (client keyPrefix included) is passed in because ioredis prefixes KEYS but
-// not keys built inside a script.
+// Returns the hash the index pointed at before; the caller deletes that token with a normal command
+// so the client's keyPrefix applies (a script must not touch keys it did not declare).
 const STORE_LINK = `
 redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
-local previous = redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[2], 'GET')
-if previous then redis.call('del', ARGV[4] .. previous) end
-return 1`;
+return redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[2], 'GET')`;
 
 export async function storeLoginLink(
   redis: Redis,
@@ -68,7 +67,7 @@ export async function storeLoginLink(
   // One script: token first, then the index swap. A concurrent revoke (which reads the index)
   // therefore either sees the new link and kills it, or runs before the store, and two concurrent
   // stores each remove the other's token.
-  await redis.eval(
+  const previousHash = await redis.eval(
     STORE_LINK,
     2,
     tokenKey(tokenHash),
@@ -76,8 +75,8 @@ export async function storeLoginLink(
     JSON.stringify(args.grant),
     String(args.ttlSeconds),
     tokenHash,
-    `${redis.options.keyPrefix ?? ""}${TOKEN_PREFIX}`,
   );
+  if (typeof previousHash === "string") await redis.del(tokenKey(previousHash));
 }
 
 /** Consumes the token: a valid, unexpired link is returned once, every later call gets null. */

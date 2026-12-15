@@ -4,6 +4,7 @@
 //
 //   createAuthEmailPasswordFeature({ loginMethods: ["code"] })  // passwordless: mailed 6-digit code
 //   createAuthPasskeyFeature({ rpId, rpName, origins })         // Face ID, Touch ID, security key
+//   createAuthEmailPasswordFeature({ loginLink: { appUrl } })   // app-issued one-time sign-in link
 //
 // Routes follow from what is mounted: POST /api/auth/request-login-code and
 // /api/auth/login-with-code for the code, /api/auth/passkey/login-options and

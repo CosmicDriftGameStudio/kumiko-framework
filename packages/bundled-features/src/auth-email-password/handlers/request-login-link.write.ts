@@ -77,7 +77,7 @@ export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
           source: "mailed",
           expiresAtMs: expiresAt.epochMilliseconds,
           issuedAtMs: Date.now(),
-          recipientDigest: recipientDigestOf(normalizeEmail(user.email)),
+          recipientDigest: recipientDigestOf(normalizeEmail(event.payload.email)),
         },
         ttlSeconds,
       });
