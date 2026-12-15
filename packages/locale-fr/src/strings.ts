@@ -4239,7 +4239,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.loginLink.footer":
     "Vous recevez cet e-mail parce qu'un lien de connexion a été émis pour cette adresse.",
   "auth.errors.invalidLoginLink": "Ce lien de connexion n'est plus valable.",
-  "auth.loginLink.title": "Connexion en cours",
+  "auth.loginLink.title": "Connexion",
+  "auth.loginLink.confirmBody": "Cliquez sur le bouton pour terminer la connexion.",
+  "auth.loginLink.confirm": "Se connecter",
   "auth.loginLink.signingIn": "Connexion en cours…",
   "auth.loginLink.expiredTitle": "Ce lien n'est plus valable",
   "auth.loginLink.intro":

@@ -11,7 +11,9 @@ import type { TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 export const defaultTranslations: TranslationsByLocale = {
   en: {
     "auth.errors.invalidLoginLink": "This sign-in link is no longer valid.",
-    "auth.loginLink.title": "Signing you in",
+    "auth.loginLink.title": "Sign in",
+    "auth.loginLink.confirmBody": "Click the button to finish signing in.",
+    "auth.loginLink.confirm": "Sign in",
     "auth.loginLink.signingIn": "Signing you in…",
     "auth.loginLink.expiredTitle": "This link is no longer valid",
     "auth.loginLink.intro":

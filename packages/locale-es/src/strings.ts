@@ -4186,7 +4186,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.loginLink.footer":
     "Recibes este correo porque se emitió un enlace de acceso para esta dirección.",
   "auth.errors.invalidLoginLink": "Este enlace de acceso ya no es válido.",
-  "auth.loginLink.title": "Iniciando sesión",
+  "auth.loginLink.title": "Iniciar sesión",
+  "auth.loginLink.confirmBody": "Pulsa el botón para terminar de iniciar sesión.",
+  "auth.loginLink.confirm": "Iniciar sesión",
   "auth.loginLink.signingIn": "Iniciando sesión…",
   "auth.loginLink.expiredTitle": "Este enlace ya no es válido",
   "auth.loginLink.intro":

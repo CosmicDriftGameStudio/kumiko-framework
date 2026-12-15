@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { LoginLinkScreen } from "../login-link-screen.tsx";
 import { installFetchMock } from "./fetch-mock.ts";
@@ -30,7 +30,7 @@ function exchangeCalls(fetchMock: ReturnType<typeof deadLinkFetch>): number {
 }
 
 describe("LoginLinkScreen", () => {
-  test("redeems the token exactly once, also under StrictMode double effects", async () => {
+  test("opening the page does not use the link", async () => {
     const fetchMock = deadLinkFetch();
 
     renderWithProviders(
@@ -38,6 +38,18 @@ describe("LoginLinkScreen", () => {
         <LoginLinkScreen token="one-time" />
       </StrictMode>,
     );
+    await screen.findByRole("button", { name: "Sign in" });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("one click is one call, a double click included", async () => {
+    const fetchMock = deadLinkFetch();
+
+    renderWithProviders(<LoginLinkScreen token="one-time" />);
+    const button = await screen.findByRole("button", { name: "Sign in" });
+    fireEvent.click(button);
+    fireEvent.click(button);
     await waitFor(() => screen.getByText("This link is no longer valid"));
 
     expect(exchangeCalls(fetchMock)).toBe(1);
@@ -49,10 +61,11 @@ describe("LoginLinkScreen", () => {
     );
   });
 
-  test("a dead token falls back to the form that requests a new link", async () => {
+  test("a dead token after the click falls back to the form that requests a new link", async () => {
     deadLinkFetch();
 
     renderWithProviders(<LoginLinkScreen token="dead" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
 
     await waitFor(() => screen.getByText("This link is no longer valid"));
     screen.getByRole("button", { name: "Send new link" });

@@ -4201,7 +4201,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.loginLink.footer":
     "Diese E-Mail kommt, weil für diese Adresse ein Anmeldelink ausgestellt wurde.",
   "auth.errors.invalidLoginLink": "Dieser Anmeldelink ist nicht mehr gültig.",
-  "auth.loginLink.title": "Anmeldung läuft",
+  "auth.loginLink.title": "Anmelden",
+  "auth.loginLink.confirmBody": "Ein Klick auf den Knopf schließt die Anmeldung ab.",
+  "auth.loginLink.confirm": "Anmelden",
   "auth.loginLink.signingIn": "Anmeldung läuft…",
   "auth.loginLink.expiredTitle": "Dieser Link ist nicht mehr gültig",
   "auth.loginLink.intro":
