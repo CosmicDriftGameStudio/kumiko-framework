@@ -176,3 +176,5 @@ export const AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
 export const LOGIN_METHODS = ["password", "code"] as const;
 export type LoginMethod = (typeof LOGIN_METHODS)[number];
 export const DEFAULT_LOGIN_METHODS: readonly LoginMethod[] = ["password"];
+// Upper bound of `tokenTtlMinutes`: the revoke stamp of the link store outlives the longest link plus its trace.
+export const AUTH_LOGIN_LINK_MAX_TTL_MINUTES = 90 * 24 * 60;

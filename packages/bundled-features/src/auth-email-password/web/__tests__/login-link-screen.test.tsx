@@ -162,3 +162,36 @@ describe("LoginLinkScreen with the link peek", () => {
     screen.getByRole("button", { name: "Send new link" });
   });
 });
+
+describe("LoginLinkScreen when the link peek fails", () => {
+  const failures: ReadonlyArray<readonly [string, () => Promise<Response>]> = [
+    ["404", async () => new Response("{}", { status: 404 })],
+    ["429", async () => new Response("{}", { status: 429 })],
+    ["500", async () => new Response("{}", { status: 500 })],
+    [
+      "a network error",
+      async () => {
+        throw new TypeError("network down");
+      },
+    ],
+  ];
+
+  for (const [name, answerInfo] of failures) {
+    test(`${name} leaves the plain sign-in button, and the click redeems the link`, async () => {
+      const fetchMock = mock(async (url: string) =>
+        url === INFO_ROUTE
+          ? answerInfo()
+          : new Response(JSON.stringify({ error: { details: { reason: "invalid_login_link" } } }), {
+              status: 422,
+            }),
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      renderWithProviders(<LoginLinkScreen token="one-time" />);
+      fireEvent.click(await enabledSignInButton());
+
+      await waitFor(() => screen.getByText("This link is no longer valid"));
+      expect(exchangeCalls(fetchMock)).toBe(1);
+    });
+  }
+});

@@ -271,14 +271,6 @@ function registersWriteHandler(features: readonly FeatureDefinition[], qualified
   );
 }
 
-function registersQueryHandler(features: readonly FeatureDefinition[], qualified: string): boolean {
-  return features.some((feature) =>
-    Object.keys(feature.queryHandlers ?? {}).some(
-      (name) => `${feature.name}:query:${name}` === qualified,
-    ),
-  );
-}
-
 function buildSignInRoutes(
   features: readonly FeatureDefinition[],
 ): Pick<SharedAuthRoutes, "loginHandler" | "loginCode" | "passkey"> {
@@ -350,9 +342,8 @@ function buildLoginLinkRoutes(
   return {
     loginLink: {
       requestHandler: AuthHandlers.requestLoginLink,
-      ...(registersQueryHandler(features, AuthQueries.loginLinkInfo) && {
-        infoHandler: AuthQueries.loginLinkInfo,
-      }),
+      // The feature registers the info query with the other two, so the page's lookup never needs the app.
+      infoHandler: AuthQueries.loginLinkInfo,
     },
     sessionExchangeHandlers: {
       ...effectiveAuth.sessionExchangeHandlers,

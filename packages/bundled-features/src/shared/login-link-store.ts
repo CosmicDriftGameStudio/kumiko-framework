@@ -23,8 +23,8 @@ const REVOKED_PREFIX = "login-link:revoked-at:";
 const TRACE_GRACE_SECONDS = 14 * 24 * 60 * 60;
 
 // A revoke cannot find the traces of earlier, replaced links (the index only knows the current
-// one), so it leaves a per-user stamp instead; it must outlive every trace. Ceiling: a link
-// issued with a TTL above ~1 year, whose trace would then outlive the stamp.
+// one), so it leaves a per-user stamp instead; it must outlive every trace: link TTL (capped at
+// 90 days by the issuing handler) plus the 14-day grace.
 const REVOKED_STAMP_SECONDS = 400 * 24 * 60 * 60;
 
 // "issued": an app handed the link out itself. "mailed": the link went to the account's own
