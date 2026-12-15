@@ -304,3 +304,33 @@ describe("POST /auth/session-exchange", () => {
     });
   });
 });
+
+describe("createAuthRoutes next to MFA", () => {
+  const mfa: Partial<AuthRoutesConfig> = {
+    mfaVerifyHandler: "auth-mfa:write:verify",
+    switchTenantMfaGateHandler: "auth-mfa:write:switch-gate",
+  };
+
+  test("starts with an exchange handler that gates MFA itself", () => {
+    expect(() =>
+      buildApp(sessionResult, [], {
+        ...mfa,
+        sessionExchangeHandlers: { "login-link": "auth-email-password:write:login-with-link" },
+        mfaSelfGatedExchangeHandlers: ["auth-email-password:write:login-with-link"],
+      }),
+    ).not.toThrow();
+  });
+
+  test("still refuses any other exchange handler", () => {
+    expect(() =>
+      buildApp(sessionResult, [], {
+        ...mfa,
+        sessionExchangeHandlers: {
+          "login-link": "auth-email-password:write:login-with-link",
+          apple: APPLE_QN,
+        },
+        mfaSelfGatedExchangeHandlers: ["auth-email-password:write:login-with-link"],
+      }),
+    ).toThrow(/mfaVerifyHandler and sessionExchangeHandlers are both set/);
+  });
+});

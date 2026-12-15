@@ -8,7 +8,11 @@ import { toClientWriteErrorInfo } from "../errors/write-error-info.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { parseRoles } from "../utils/serialization.ts";
 import type { PendingMfaStep } from "./auth-routes-shared.ts";
-import { isUnknownHandlerError, pendingMfaStepResponse } from "./auth-routes-shared.ts";
+import {
+  exchangeHandlersWithoutMfaGate,
+  isUnknownHandlerError,
+  pendingMfaStepResponse,
+} from "./auth-routes-shared.ts";
 import type { AuthRoutesConfig, SessionMetadata } from "./auth-routes-types.ts";
 import type { ClientIpResolver } from "./client-ip.ts";
 import {
@@ -177,7 +181,13 @@ export function createAuthRouteContext(
         "POST /auth/switch-tenant would mint admin sessions without the second factor",
     );
   }
-  if (config.mfaVerifyHandler && Object.keys(config.sessionExchangeHandlers ?? {}).length > 0) {
+  if (
+    config.mfaVerifyHandler &&
+    exchangeHandlersWithoutMfaGate(
+      config.sessionExchangeHandlers,
+      config.mfaSelfGatedExchangeHandlers,
+    ).length > 0
+  ) {
     throw new Error(
       "createAuthRoutes: mfaVerifyHandler and sessionExchangeHandlers are both set; " +
         "POST /auth/session-exchange would mint sessions without the second factor",
