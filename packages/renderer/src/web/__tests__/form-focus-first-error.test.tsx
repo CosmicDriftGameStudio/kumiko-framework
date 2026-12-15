@@ -87,4 +87,31 @@ describe("focus the first invalid field after a failed submit", () => {
     await submit();
     await waitFor(() => expect(document.activeElement).toBe(inputOf("notes")));
   });
+
+  test("a refusal no field can show scrolls the error banner into view", async () => {
+    const dispatcher = createMockDispatcher({
+      write: async () => ({
+        isSuccess: false,
+        error: {
+          code: "unprocessable",
+          httpStatus: 422,
+          i18nKey: "errors.validation.custom",
+          message: "locked",
+        },
+      }),
+    });
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      renderForm(dispatcher, { title: "Ok", notes: "x" });
+      await submit();
+      const banner = await screen.findByTestId("render-edit-form-error");
+      await waitFor(() => expect(scrolled).toEqual([banner]));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });

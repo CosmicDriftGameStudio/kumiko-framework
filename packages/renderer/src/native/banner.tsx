@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import type { BannerProps } from "../primitives.tsx";
 import { asText } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
+import { useErrorRegistration } from "./scroll-to-first-error.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -118,8 +119,10 @@ export function NativeBanner({
   const look = toneColors(useNativeTheme(), variant);
   const compact = density === "compact";
   const actionsBelow = actionsPlacement === "below" && !compact && actions !== undefined;
+  const errorRef = useErrorRegistration(useId(), variant === "error", "banner");
   const banner = (
     <View
+      ref={errorRef}
       role={variant === "error" ? "alert" : undefined}
       nativeID={id}
       testID={testId}

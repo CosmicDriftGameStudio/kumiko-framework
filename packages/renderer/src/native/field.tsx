@@ -3,7 +3,6 @@ import {
   type ReactNode,
   type RefObject,
   useContext,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -21,7 +20,6 @@ import type { FieldProps } from "../primitives.tsx";
 import { useInheritedDefaultNote } from "./cascade-placeholder.ts";
 import { FIELD_FONT_SIZE, fieldCardShape } from "./field-box-styles.ts";
 import {
-  ErrorFieldRegistryContext,
   type FieldChrome,
   FieldChromeContext,
   FieldFocusRefContext,
@@ -34,6 +32,7 @@ import { FieldGroupCellContext, type GroupEntry, type GroupPosition } from "./fi
 import { NativeInput } from "./input.tsx";
 import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
+import { useErrorRegistration } from "./scroll-to-first-error.ts";
 import { androidSectionHeading, iosSectionHeading } from "./section-heading.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
@@ -791,15 +790,4 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
       </FieldFocusRefContext>
     </FieldLabelContext>
   );
-}
-
-function useErrorRegistration(id: string, hasError: boolean): RefObject<HostInstance | null> {
-  const ref = useRef<HostInstance | null>(null);
-  const registry = useContext(ErrorFieldRegistryContext);
-  useEffect(() => {
-    if (!hasError || registry === undefined) return;
-    registry.add(id, ref);
-    return () => registry.remove(id);
-  }, [id, hasError, registry]);
-  return ref;
 }

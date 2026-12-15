@@ -1,6 +1,10 @@
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useContext, useEffect, useMemo, useRef } from "react";
 import type { HostInstance, ScrollViewInstance } from "react-native";
-import type { ErrorFieldRegistry } from "./field-context.ts";
+import {
+  type ErrorFieldRegistry,
+  ErrorFieldRegistryContext,
+  type ErrorTargetKind,
+} from "./field-context.ts";
 
 const TOP_MARGIN = 8;
 
@@ -30,13 +34,13 @@ async function isFullyShown(field: HostInstance, scroll: ScrollViewInstance): Pr
   return fieldFrame.top >= scrollFrame.top && fieldFrame.bottom <= scrollFrame.bottom;
 }
 
-async function scrollToHighestField(
+async function scrollToHighest(
   scroll: ScrollViewInstance,
-  fields: ReadonlyMap<string, RefObject<HostInstance | null>>,
+  targets: readonly RefObject<HostInstance | null>[],
 ): Promise<void> {
   const container = scroll.getInnerViewRef();
   if (container === null || container === undefined) return;
-  const measured = [...fields.values()].map(async (ref) => {
+  const measured = targets.map(async (ref) => {
     const node = ref.current;
     if (node === null) return undefined;
     const top = await offsetWithin(node, container);
@@ -50,17 +54,35 @@ async function scrollToHighestField(
   scroll.scrollTo({ y: Math.max(0, highest.top - TOP_MARGIN), animated: true });
 }
 
-/** Scrolls the form to its first field with an error each time the host bumps `focusKey`, unless that field is already in view. */
+/** Registers a field with an error, or an error banner, as a target of the form's scroll. */
+export function useErrorRegistration(
+  id: string,
+  hasError: boolean,
+  kind: ErrorTargetKind = "field",
+): RefObject<HostInstance | null> {
+  const ref = useRef<HostInstance | null>(null);
+  const registry = useContext(ErrorFieldRegistryContext);
+  useEffect(() => {
+    if (!hasError || registry === undefined) return;
+    registry.add(id, ref, kind);
+    return () => registry.remove(id);
+  }, [id, hasError, kind, registry]);
+  return ref;
+}
+
+/** Scrolls the form to its first field with an error or error banner each time the host bumps `focusKey`, unless that one is already in view. */
 export function useScrollToFirstError(focusKey: number | undefined): {
   readonly scrollRef: RefObject<ScrollViewInstance | null>;
   readonly registry: ErrorFieldRegistry;
 } {
   const scrollRef = useRef<ScrollViewInstance | null>(null);
-  const fields = useRef(new Map<string, RefObject<HostInstance | null>>());
+  const targets = useRef(
+    new Map<string, { ref: RefObject<HostInstance | null>; kind: ErrorTargetKind }>(),
+  );
   const registry = useMemo<ErrorFieldRegistry>(
     () => ({
-      add: (id, ref) => void fields.current.set(id, ref),
-      remove: (id) => void fields.current.delete(id),
+      add: (id, ref, kind) => void targets.current.set(id, { ref, kind }),
+      remove: (id) => void targets.current.delete(id),
     }),
     [],
   );
@@ -68,8 +90,14 @@ export function useScrollToFirstError(focusKey: number | undefined): {
   useEffect(() => {
     if (focusKey === seenKey.current) return;
     seenKey.current = focusKey;
-    if (scrollRef.current === null || fields.current.size === 0) return;
-    void scrollToHighestField(scrollRef.current, fields.current);
+    const all = [...targets.current.values()];
+    const fields = all.filter((target) => target.kind === "field");
+    const candidates = fields.length > 0 ? fields : all;
+    if (scrollRef.current === null || candidates.length === 0) return;
+    void scrollToHighest(
+      scrollRef.current,
+      candidates.map((target) => target.ref),
+    );
   }, [focusKey]);
   return { scrollRef, registry };
 }

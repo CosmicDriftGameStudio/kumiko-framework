@@ -12,12 +12,15 @@ export const FieldFocusRefContext = createContext<RefObject<(() => void) | null>
   undefined,
 );
 
+/** "banner" is only a target while no field has an error. */
+export type ErrorTargetKind = "field" | "banner";
+
 export type ErrorFieldRegistry = {
-  readonly add: (id: string, ref: RefObject<HostInstance | null>) => void;
+  readonly add: (id: string, ref: RefObject<HostInstance | null>, kind: ErrorTargetKind) => void;
   readonly remove: (id: string) => void;
 };
 
-/** Set by NativeForm: fields with an error register so the form can scroll to the first one. */
+/** Set by NativeForm: fields with an error and error banners register so the form can scroll to the first one. */
 export const ErrorFieldRegistryContext = createContext<ErrorFieldRegistry | undefined>(undefined);
 
 /** "cards": a radio list drawn as its own card; the field only adds the heading above it. "group": the control is a whole group of rows (a checkbox list), so the field draws no card around it. */
