@@ -34,6 +34,7 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import { isValidLocaleTag } from "@cosmicdrift/kumiko-framework/i18n";
+import type { PayloadRateLimitOption, RateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { resolveHandlerMailLocale } from "../../shared/index.ts";
@@ -62,6 +63,23 @@ import { invalidateExistingInviteToken, storeInviteToken } from "../invite-token
 import { dispatchMagicLinkMail } from "../magic-link-mail.ts";
 import { AuthMailNotificationTypes } from "../mail-notifications.ts";
 import { AUTH_INVITE_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
+
+const INVITE_LIMIT_WINDOW_SECONDS = 24 * 60 * 60;
+
+// A freshly registered tenant must not turn into a mail relay; a team of up to 50 people still fits into day one.
+export const INVITE_CREATE_TENANT_RATE_LIMIT = {
+  per: "tenant+handler",
+  limit: 50,
+  windowSeconds: INVITE_LIMIT_WINDOW_SECONDS,
+} as const satisfies RateLimitOption;
+
+// Resends to one address stay possible, repeated mails to the same inbox do not.
+export const INVITE_CREATE_RECIPIENT_RATE_LIMIT = {
+  per: { payloadField: "email" },
+  limit: 5,
+  windowSeconds: INVITE_LIMIT_WINDOW_SECONDS,
+  normalize: "email",
+} as const satisfies PayloadRateLimitOption;
 
 const GlobalRolesSchema = z
   .array(z.enum(GLOBAL_ROLE_OPTIONS))
@@ -313,6 +331,8 @@ export function createInviteCreateHandler(opts: InviteCreateOptions) {
     name: "invite-create",
     schema: InviteCreateSchema,
     access: { roles: access.admin },
+    rateLimit: INVITE_CREATE_TENANT_RATE_LIMIT,
+    additionalRateLimits: [INVITE_CREATE_RECIPIENT_RATE_LIMIT],
     agent: { expose: false },
     description:
       "Invites an email address into the caller's tenant with a chosen membership role, creating or reusing the invitation and mailing the invitee a fresh accept link; re-inviting the same address invalidates the previous link.",

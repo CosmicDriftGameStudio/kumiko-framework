@@ -368,6 +368,102 @@ describe("createStripeCheckoutSession", () => {
     );
   });
 
+  describe("trialEndsAtEpochMs", () => {
+    const NOW_MS = Date.UTC(2027, 0, 10, 12, 0, 0);
+    const HOUR_MS = 60 * 60 * 1000;
+    const baseOptions = {
+      priceId: "price_x",
+      tenantId: "tenant-trial",
+      successUrl: "https://x/s",
+      cancelUrl: "https://x/c",
+    };
+
+    async function createSession(
+      options: Partial<Parameters<ReturnType<typeof createStripeCheckoutSession>>[1]>,
+    ) {
+      const stripe = buildStripe();
+      const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
+        stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }),
+      );
+      await createStripeCheckoutSession(ctxRuntime(stripe), { now: () => NOW_MS })(stubCtx, {
+        ...baseOptions,
+        ...options,
+      });
+      return createMock;
+    }
+
+    test("lands as trial_end in whole seconds, rounded up", async () => {
+      const endsAt = NOW_MS + 27 * 24 * HOUR_MS + 400;
+      const createMock = await createSession({ trialEndsAtEpochMs: endsAt });
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subscription_data: {
+            metadata: { tenantId: "tenant-trial" },
+            trial_end: Math.ceil(endsAt / 1000),
+          },
+        }),
+      );
+    });
+
+    test("an end 47 hours ahead is raised to 48 hours plus 5 minutes", async () => {
+      const createMock = await createSession({ trialEndsAtEpochMs: NOW_MS + 47 * HOUR_MS });
+      const raisedMs = NOW_MS + 48 * HOUR_MS + 5 * 60 * 1000;
+      expect(raisedMs).toBeGreaterThan(NOW_MS + 48 * HOUR_MS);
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subscription_data: {
+            metadata: { tenantId: "tenant-trial" },
+            trial_end: raisedMs / 1000,
+          },
+        }),
+      );
+    });
+
+    test("without a value the field is absent", async () => {
+      const createMock = await createSession({});
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({ subscription_data: { metadata: { tenantId: "tenant-trial" } } }),
+      );
+      expect(createMock.mock.calls[0]?.[0]).not.toHaveProperty("subscription_data.trial_end");
+    });
+
+    test("mode payment never carries it", async () => {
+      const createMock = await createSession({
+        mode: "payment",
+        trialEndsAtEpochMs: NOW_MS + 30 * 24 * HOUR_MS,
+      });
+      expect(createMock.mock.calls[0]?.[0]).not.toHaveProperty("subscription_data");
+      expect(JSON.stringify(createMock.mock.calls[0]?.[0])).not.toContain("trial_end");
+    });
+
+    test("the retry without the stale customer keeps it", async () => {
+      const stripe = buildStripe();
+      const createMock = spyOn(stripe.checkout.sessions, "create")
+        .mockRejectedValueOnce(
+          new Stripe.errors.StripeInvalidRequestError({
+            type: "invalid_request_error",
+            code: "resource_missing",
+            param: "customer",
+            message: "No such customer: 'cus_stale'",
+          }),
+        )
+        .mockResolvedValueOnce(stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }));
+      const endsAt = NOW_MS + 20 * 24 * HOUR_MS;
+
+      await createStripeCheckoutSession(ctxRuntime(stripe), { now: () => NOW_MS })(stubCtx, {
+        ...baseOptions,
+        providerCustomerId: "cus_stale",
+        trialEndsAtEpochMs: endsAt,
+      });
+
+      expect(createMock).toHaveBeenCalledTimes(2);
+      for (const call of createMock.mock.calls) {
+        expect(call[0]).toMatchObject({ subscription_data: { trial_end: endsAt / 1000 } });
+      }
+      expect(createMock.mock.calls[1]?.[0]).not.toHaveProperty("customer");
+    });
+  });
+
   test("throws when Stripe returns no url (defensive — should never happen with mode=subscription)", async () => {
     const stripe = buildStripe();
     spyOn(stripe.checkout.sessions, "create").mockResolvedValue(

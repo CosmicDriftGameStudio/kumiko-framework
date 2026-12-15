@@ -300,6 +300,8 @@ export type OpenCheckoutInput = {
   readonly lineItems?: readonly SubscriptionLineItem[];
   /** Provider-computed tax with prices net plus tax-id collection; needs `supportsAutomaticTax`. */
   readonly automaticTax?: boolean;
+  /** Epoch milliseconds of the first charge; mode "subscription" only and needs `supportsTrialEnd`. */
+  readonly trialEndsAtEpochMs?: number;
 };
 
 export type QuantityPriceViolation = {
@@ -386,6 +388,19 @@ function assertCheckoutExtrasAllowed(
     throw new UnprocessableError("automatic_tax_not_supported", {
       message: `subscription-foundation: provider "${input.providerName}" does not support automaticTax`,
     });
+  }
+  if (input.trialEndsAtEpochMs !== undefined) {
+    if (mode !== "subscription") {
+      throw new UnprocessableError("trial_end_needs_subscription_mode", {
+        message:
+          "subscription-foundation: trialEndsAtEpochMs is only supported in mode:'subscription'",
+      });
+    }
+    if (plugin.supportsTrialEnd !== true) {
+      throw new UnprocessableError("trial_end_not_supported", {
+        message: `subscription-foundation: provider "${input.providerName}" does not support trialEndsAtEpochMs`,
+      });
+    }
   }
 }
 
@@ -512,6 +527,9 @@ export async function startProviderCheckout(
     ...(input.lineItems !== undefined &&
       input.lineItems.length > 0 && { lineItems: input.lineItems }),
     ...(input.automaticTax === true && { automaticTax: true }),
+    ...(input.trialEndsAtEpochMs !== undefined && {
+      trialEndsAtEpochMs: input.trialEndsAtEpochMs,
+    }),
   });
   await appendCheckoutOpened(ctx, ctx.user.tenantId, {
     providerName: input.providerName,

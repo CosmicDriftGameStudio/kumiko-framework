@@ -57,6 +57,16 @@ async function pickCheckoutProvider(
   return only;
 }
 
+async function runningTrialEnd(
+  ctx: HandlerContext,
+  catalog: BillingPlanCatalog,
+  now: Temporal.Instant,
+): Promise<number | undefined> {
+  if (!catalog.trialEndsAtEpochMs) return undefined;
+  const endsAt = await catalog.trialEndsAtEpochMs(ctx.db, ctx.user.tenantId);
+  return endsAt !== null && endsAt > now.epochMilliseconds ? endsAt : undefined;
+}
+
 export function createStartPlanCheckoutHandler(
   options: ResolvedBillingFoundationOptions,
   catalog: BillingPlanCatalog,
@@ -111,6 +121,8 @@ export function createStartPlanCheckoutHandler(
           )
         : undefined;
 
+      const trialEndsAtEpochMs = await runningTrialEnd(ctx, catalog, options.now());
+
       const baseUrl = options.baseUrl ?? "";
       const result = await openCheckout(
         ctx,
@@ -127,6 +139,8 @@ export function createStartPlanCheckoutHandler(
           successUrl: joinBaseUrl(baseUrl, catalog.successPath),
           cancelUrl: joinBaseUrl(baseUrl, catalog.cancelPath),
           mode: "subscription",
+          ...(catalog.automaticTax === true && { automaticTax: true }),
+          ...(trialEndsAtEpochMs !== undefined && { trialEndsAtEpochMs }),
           ...(consent && consentCheckoutFields(consent)),
           ...(existing?.providerName === providerName &&
             existing.providerCustomerId && { providerCustomerId: existing.providerCustomerId }),
