@@ -17,7 +17,7 @@ feature: renderer
 type: breaking
 title: Required number fields without a default start empty instead of 0
 detail: A number field without a declared `default` starts empty in every form kind (entity forms, actionForm, configEdit, secretMint), also when it is required. The required check runs on submit.
-migration: A field that relied on starting at 0 must declare `default: 0`. Tests and e2e specs that expect 0 in an untouched field, or submit without filling it, must fill the field or expect it empty.
+migration: A field that relied on starting at 0 must declare `default: 0`. Tests and e2e specs that expect 0 in an untouched field, or submit without filling it, must fill the field or expect it empty. In a wizard with `saveAndCloseOnCreate`, saving early now leads to the step of an empty required number field instead of storing 0.
 affects: createNumberField, actionForm, configEdit, secretMint
 -->
 
