@@ -1,3 +1,4 @@
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { isSelfPiiField } from "../../crypto/is-self-pii-field.ts";
 import { isRecordKeyedField } from "../../crypto/subject-resolver.ts";
 import type { ResolvedPiiFlags } from "../types/fields.ts";
@@ -46,6 +47,66 @@ export function validateRecordKeyHeldByOneOwner(feature: FeatureDefinition): voi
       throw bootRuleError(ENTITY_DECLARATION_RULES.recordKeyOneOwner, {
         message: `[Feature ${feature.name}] entity "${entityName}" uses whenAbsent: "self" with several owner fields (${owners}) — they share the record key "record:${entityName}:<id>", so forgetting one owner would erase the others' data. Use one owner field for all whenAbsent: "self" fields, or give the others whenAbsent: "tenant".`,
       });
+    }
+  }
+}
+
+const FILE_FIELD_TYPES: ReadonlySet<string> = new Set(["file", "image", "files", "images"]);
+
+function hasForeignKey(field: object): boolean {
+  return (
+    propertyOf(field, "pii") === true ||
+    propertyOf(field, "tenantOwned") === true ||
+    propertyOf(field, "userOwned") !== undefined
+  );
+}
+
+// Allow-list: a field is plain non-personal (personal: false) or keyed on the row's own record key.
+// "self" is refused too, because user:<id> can be a real account's key.
+function isPersonalDataOutlivingRow(field: object): boolean {
+  if (hasForeignKey(field)) return true;
+  if (propertyOf(field, "recordOwned") === true) return false;
+  if (propertyOf(field, "encrypted") === true || propertyOf(field, "sensitive") === true)
+    return true;
+  return (
+    propertyOf(field, "allowPlaintext") !== undefined &&
+    propertyOf(field, "anonymize") !== undefined
+  );
+}
+
+// Destroying the referenced tenant forgets the row and erases its record key. Anything encrypted under
+// another key, any plaintext personal data or any file would stay readable in the old events or storage.
+export function validateEntityTenantRef(feature: FeatureDefinition): void {
+  for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
+    if (entity.tenantRef === undefined) continue;
+    const where = `[Feature ${feature.name}] entity "${entityName}" declares tenantRef "${entity.tenantRef}"`;
+    const refField = entity.fields[entity.tenantRef];
+    if (refField === undefined || (refField.type !== "text" && refField.type !== "reference")) {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefFieldInvalid, {
+        message: `${where} but that is not a text or reference field of the entity. Point tenantRef at a text or reference field that stores a tenant id.`,
+      });
+    }
+    if (isPersonalDataOutlivingRow(refField) || propertyOf(refField, "recordOwned") === true) {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefFieldInvalid, {
+        message: `${where} but that field is personal and encrypted, so a lookup would compare ciphertext with the tenant id and the destruction would silently delete nothing. Declare the field with personal: false and a reason such as "technical_reference".`,
+      });
+    }
+    if (entity.retention?.strategy === "blockDelete") {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefBlockDelete, {
+        message: `${where} and retention.strategy "blockDelete" — the destruction would have to delete a row the retention policy forbids deleting. Remove tenantRef, or choose a retention strategy that allows deleting the row.`,
+      });
+    }
+    for (const [fieldName, field] of Object.entries(entity.fields)) {
+      if (FILE_FIELD_TYPES.has(field.type)) {
+        throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefFileField, {
+          message: `${where} and field "${fieldName}" holds a file: its fileRef and bytes would stay after the row is forgotten. Keep files on another entity or drop tenantRef.`,
+        });
+      }
+      if (isPersonalDataOutlivingRow(field)) {
+        throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefSharedKeyField, {
+          message: `${where} and field "${fieldName}" is personal data that outlives the row (self, tenant or user key, encrypted without a record key, or plaintext with anonymize), so its old events would stay readable after the referenced tenant is destroyed. Use personal: { of: "id" } for the field, make it personal: false without anonymize, or drop tenantRef.`,
+        });
+      }
     }
   }
 }

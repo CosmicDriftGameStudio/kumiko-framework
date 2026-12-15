@@ -182,9 +182,3 @@ export {
   scopeTenantDbToTenant,
 } from "./tenant-db.ts";
 export { runInOwnSavepoint, runInOwnTransaction } from "./tenant-db-scoped-rebind.ts";
-export {
-  purgeTenantRefRows,
-  TENANT_REF_PURGE_REASON,
-  type TenantRefTarget,
-  tenantRefTargetsOf,
-} from "./tenant-ref-purge.ts";

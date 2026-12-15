@@ -94,11 +94,24 @@ Every append states `expectedVersion` (read `ctx.events.streamVersion` before yo
 React to it with `r.projection(...)` (state on the same stream) or
 `r.multiStreamProjection({ name, apply })` (async consumer across streams,
 at least once, ordered).
-A projection table that holds rows ABOUT another tenant (kept under the system or a platform
-tenant) declares `tenantRef: "<column>"`; tenant destruction then deletes every row whose column
-equals the destroyed tenant. The rows go with the destroy, but a rebuild can bring them back unless
-the source streams are archived too. Jobs read config with `ctx.config`; a `r.systemScope()` job
-reads another tenant's with `ctx.tenants.config(tenantId)`.
+A read table row about another tenant (kept under an operator tenant) disappears only through an
+event: apply on `tenant.updated` with `changes.status === "destroyed"` (the last destruction stage
+writes it), so live and after a rebuild the row stays gone.
+`createEntity({ tenantRef: "<field>" })` is for an event-sourced entity whose rows sit
+under an operator tenant but are ABOUT another tenant (a dealer's name and mail): destroying that
+tenant forgets each such row (soft-deleted ones too) as the owning tenant and erases the record key of its
+personal fields (`record:<entity>:<id>`), so the old events are unreadable as well;
+`forget` alone would leave them readable. Every field on such an entity is `personal: false` (no
+anonymize) or `personal: { of: "id" }`; `"self"`, tenant and user keys, `encrypted`, file fields and an
+entity `blockDelete` fail at boot, as does a `tenantRef` that is not an unencrypted text or reference
+field. A row the owner's retention (override or preset) may still hold is kept: only a row whose
+retention date is provably older than keepFor is deleted, no date or no reference column keeps it. A
+kept row stays readable after the destruction and no later run of the stage picks it up; after keepFor
+the owner's retention only runs the `anonymize` functions of its fields. The stage is idempotent and
+resumes by deadline.
+
+Jobs read config with `ctx.config`; a `r.systemScope()` job reads another tenant's with
+`ctx.tenants.config(tenantId)`.
 
 **Tenant scoping.** Every request runs for one tenant. `ctx.db`, executors
 and queries are already filtered to that tenant. You do not pass a

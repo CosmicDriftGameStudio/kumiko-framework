@@ -1,5 +1,6 @@
 import {
   defineUnmanagedTable,
+  deleteMany,
   insertOne,
   table as pgTable,
   text,
@@ -86,14 +87,36 @@ export const importedDealersTable = pgTable("read_sample_imported_dealers", {
   dealerTenantId: text("dealer_tenant_id").notNull(),
 });
 
-// `tenantRef` names the column that holds a tenant id: when that tenant is destroyed, the rows
-// pointing at it are deleted too. Boot fails when the table has no such column.
+// An event-sourced entity can declare `tenantRef` instead: its rows live under the operator tenant and
+// hold personal data of another tenant's dealer. On destruction the row is forgotten and the record key
+// of the personal field is erased, so the event history is unreadable too. The `tenantRef` field is
+// `personal: false`; other personal fields must be `personal: { of: "id" }`. Self-, tenant- and
+// user-keyed fields, files and an entity blockDelete fail at boot.
+export const knownDealerEntity = createEntity({
+  name: "known-dealer",
+  table: "read_sample_known_dealers",
+  tenantRef: "dealerTenantId",
+  fields: {
+    dealerTenantId: createTextField({
+      personal: false,
+      reason: "technical_reference",
+      required: true,
+    }),
+    email: createTextField({ personal: { of: "id" }, find: "none" }),
+  },
+});
+
+const tenantUpdatePayload = z.object({ changes: z.object({ status: z.string().optional() }) });
+
+// A row leaves a read table only through an event: the last destruction stage marks the tenant
+// destroyed with a `tenant.updated` event, and this apply deletes the rows about it. A rebuild replays
+// the same event, so the row stays gone after it.
 export const dealerLinkFeature = defineFeature("dealer-links", (r) => {
+  r.entity(knownDealerEntity);
   r.projection({
     name: "imported-dealers",
     source: "tenant",
     table: importedDealersTable,
-    tenantRef: "dealerTenantId",
     apply: {
       "tenant.created": defineApply(async (event, tx, table) => {
         await insertOne(tx, table, {
@@ -101,6 +124,10 @@ export const dealerLinkFeature = defineFeature("dealer-links", (r) => {
           tenantId: event.tenantId,
           dealerTenantId: event.aggregateId,
         });
+      }),
+      "tenant.updated": defineApply(async (event, tx, table) => {
+        if (tenantUpdatePayload.parse(event.payload).changes.status !== "destroyed") return;
+        await deleteMany(tx, table, { dealerTenantId: event.aggregateId });
       }),
     },
   });

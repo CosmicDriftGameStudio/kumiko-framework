@@ -9,9 +9,10 @@ import type { FieldsMap } from "@cosmicdrift/kumiko-types/fields";
 import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
+import { createEntity, createFileField, createTextField } from "../../factories.ts";
 import type { FeatureDefinition } from "../../types/index.ts";
 import {
+  validateEntityTenantRef,
   validateForgetWithSubject,
   validateRecordKeyHeldByOneOwner,
   validateRecordOwnedSubjects,
@@ -162,5 +163,104 @@ describe("validateRecordKeyHeldByOneOwner", () => {
 
   test("validateBoot runs the rule", () => {
     expect(() => validateBoot([withRecordOwned()])).toThrow(/recordOwned/);
+  });
+});
+
+describe("validateEntityTenantRef", () => {
+  function tenantRefFeature(tenantRef: string, extra: FieldsMap = {}): FeatureDefinition {
+    return defineFeature("refs", (r) => {
+      r.entity(
+        createEntity({
+          name: "imported-dealer",
+          table: "fw_tenant_ref_dealers",
+          tenantRef,
+          fields: {
+            dealerTenantId: plaintextText,
+            email: createTextField({ personal: { of: "id" }, find: "none" }),
+            ...extra,
+          },
+        }),
+      );
+    });
+  }
+
+  test("a text field with record-keyed personal data boots fine", () => {
+    expect(() => validateEntityTenantRef(tenantRefFeature("dealerTenantId"))).not.toThrow();
+  });
+
+  test("a tenantRef naming a missing field fails with the fix text", () => {
+    expect(() => validateEntityTenantRef(tenantRefFeature("noSuchField"))).toThrow(
+      /not a text or reference field/,
+    );
+  });
+
+  test("an encrypted tenantRef field is never found by the purge and fails", () => {
+    const feature = defineFeature("refs-enc", (r) => {
+      r.entity(
+        createEntity({
+          name: "enc-dealer",
+          table: "fw_tenant_ref_enc_dealers",
+          tenantRef: "dealerTenantId",
+          fields: { dealerTenantId: createTextField({ personal: { of: "id" }, find: "none" }) },
+        }),
+      );
+    });
+    expect(() => validateEntityTenantRef(feature)).toThrow(/personal and encrypted/);
+  });
+
+  const rejects = (extra: FieldsMap, pattern: RegExp) =>
+    expect(() => validateEntityTenantRef(tenantRefFeature("dealerTenantId", extra))).toThrow(
+      pattern,
+    );
+
+  test("a tenant-keyed personal field would outlive the row and fails", () => {
+    rejects({ note: createTextField({ personal: "tenant", find: "none" }) }, /outlives the row/);
+  });
+
+  test('a personal: "self" field fails, user:<id> can be a real account', () => {
+    rejects({ note: createTextField({ personal: "self", find: "none" }) }, /outlives the row/);
+  });
+
+  test("a user-keyed field fails", () => {
+    rejects(
+      {
+        owner: createTextField({ personal: false, reason: "test_fixture" }),
+        note: createTextField({ personal: { of: "owner" }, find: "none" }),
+      },
+      /outlives the row/,
+    );
+  });
+
+  test("a secret field and encrypted: true without a record key fail", () => {
+    rejects(
+      { secret: createTextField({ personal: false, reason: "test_fixture", encrypted: true }) },
+      /outlives the row/,
+    );
+  });
+
+  test("plaintext personal data with an anonymize function fails", () => {
+    rejects(
+      { name: createTextField({ personal: false, reason: "test_fixture", anonymize: () => null }) },
+      /outlives the row/,
+    );
+  });
+
+  test("a file field fails", () => {
+    rejects({ photo: createFileField() }, /holds a file/);
+  });
+
+  test("retention blockDelete fails", () => {
+    const feature = defineFeature("refs-block", (r) => {
+      r.entity(
+        createEntity({
+          name: "block-dealer",
+          table: "fw_tenant_ref_block_dealers",
+          tenantRef: "dealerTenantId",
+          retention: { keepFor: "1y", strategy: "blockDelete" },
+          fields: { dealerTenantId: plaintextText },
+        }),
+      );
+    });
+    expect(() => validateEntityTenantRef(feature)).toThrow(/blockDelete/);
   });
 });
