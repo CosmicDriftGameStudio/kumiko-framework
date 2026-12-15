@@ -47,7 +47,15 @@ export const AuthHandlers = {
   switchTenantMfaGate: "auth-email-password:write:switch-tenant-mfa-gate",
   requestLoginCode: "auth-email-password:write:request-login-code",
   loginWithCode: "auth-email-password:write:login-with-code",
+  // Passwordless login link: the app issues it (system-only, no mail), the visitor consumes it,
+  // and an expired one is re-requested by mail.
+  issueLoginLink: "auth-email-password:write:issue-login-link",
+  loginWithLink: "auth-email-password:write:login-with-link",
+  requestLoginLink: "auth-email-password:write:request-login-link",
 } as const;
+
+// Method name under which the login link is exchanged for a session at POST /api/auth/session-exchange.
+export const LOGIN_LINK_SESSION_EXCHANGE_METHOD = "login-link";
 
 // Qualified query names. Anonymous-readable status so the (unauthenticated)
 // signup page can decide whether to show its own link/form.
@@ -66,6 +74,8 @@ export const AuthErrors = {
   invalidCredentials: "invalid_credentials",
   // One code for expired, wrong and unknown e-mail login codes (no probing of which part failed).
   invalidLoginCode: "invalid_login_code",
+  // One code for unknown, used, expired and superseded login links, and for a blocked account behind one.
+  invalidLoginLink: "invalid_login_link",
   noMembership: "no_membership",
   // Reset-flow: the route maps every reset-token verify failure (malformed,
   // bad signature, expired) to this single code so a probing client can't
@@ -154,6 +164,9 @@ export const AUTH_SIGNUP_DEFAULT_TTL_MINUTES = 24 * 60;
 // Slack); invitees often need longer to respond than in self-signup,
 // where the user's intent is fresh.
 export const AUTH_INVITE_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
+
+// Login link: a link that signs in without a password lives a week by default, like an invite.
+export const AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES = 7 * 24 * 60;
 
 export const LOGIN_METHODS = ["password", "code"] as const;
 export type LoginMethod = (typeof LOGIN_METHODS)[number];

@@ -180,6 +180,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.signup-activation.label": "Attivazione della registrazione",
   "auth-email-password:notify.invite.label": "Invito",
   "auth-email-password:notify.login-code.label": "Codice di accesso",
+  "auth-email-password:notify.login-link.label": "Link di accesso",
   "auth.login.unlockAccount": "Sbloccare l'account?",
   "auth.mail.activation.button": "Attiva l'account",
   "auth.mail.activation.consentNote":
@@ -4184,4 +4185,28 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "API HTTP (script e integrazioni)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
     "MCP (agenti IA, durata più breve, limite giornaliero di righe)",
+  "auth.mail.loginLink.subject": "Il tuo link di accesso",
+  "auth.mail.loginLink.greeting": "Ciao,",
+  "auth.mail.loginLink.intro": "ecco il link per accedere senza password:",
+  "auth.mail.loginLink.button": "Accedi",
+  "auth.mail.loginLink.expiry":
+    "Il link è valido per {duration} (fino al {when}) e funziona una sola volta. Un link più recente lo sostituisce.",
+  "auth.mail.loginLink.ignore": "Se non aspettavi questa e-mail, puoi ignorarla.",
+  "auth.mail.loginLink.footer":
+    "Ricevi questa e-mail perché è stato emesso un link di accesso per questo indirizzo.",
+  "auth.errors.invalidLoginLink": "Questo link di accesso non è più valido.",
+  "auth.loginLink.title": "Accedi",
+  "auth.loginLink.confirmBody": "Premi il pulsante per completare l'accesso.",
+  "auth.loginLink.confirm": "Accedi",
+  "auth.loginLink.signingIn": "Accesso in corso…",
+  "auth.loginLink.expiredTitle": "Questo link non è più valido",
+  "auth.loginLink.intro":
+    "Il link è scaduto o è già stato usato. Inserisci il tuo indirizzo e-mail e ne invieremo uno nuovo.",
+  "auth.loginLink.email": "E-mail",
+  "auth.loginLink.submit": "Invia un nuovo link",
+  "auth.loginLink.submitting": "Invio…",
+  "auth.loginLink.successTitle": "Controlla la posta in arrivo",
+  "auth.loginLink.successBody":
+    "Se esiste un account per questo indirizzo, un nuovo link di accesso è in arrivo.",
+  "auth.loginLink.backToLogin": "Torna all'accesso",
 };

@@ -319,7 +319,8 @@ export type VerifiedUserLookup = { readonly email: string } | { readonly userId:
 // otherwise an attacker who pre-registered the victim's email with a known
 // password would share the account the victim later reaches via this method.
 // A lookup by userId trusts that the app linked the identity itself. There is
-// no MFA gate: boot refuses to combine auth-mfa with sessionExchangeHandlers.
+// no MFA gate here: boot refuses sessionExchangeHandlers next to auth-mfa, except login-with-link,
+// which runs its own MFA gate.
 export async function sessionForVerifiedUser(
   ctx: HandlerContext,
   lookup: VerifiedUserLookup,

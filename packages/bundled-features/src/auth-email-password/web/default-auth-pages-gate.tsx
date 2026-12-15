@@ -16,6 +16,7 @@ import {
 import { ConfirmAccountUnlockScreen } from "./confirm-account-unlock-screen.tsx";
 import { ForgotPasswordScreen } from "./forgot-password-screen.tsx";
 import { InviteAcceptScreen } from "./invite-accept-screen.tsx";
+import { LoginLinkScreen } from "./login-link-screen.tsx";
 import { RequestAccountUnlockScreen } from "./request-account-unlock-screen.tsx";
 import { ResetPasswordScreen } from "./reset-password-screen.tsx";
 import { SignupCompleteScreen } from "./signup-complete-screen.tsx";
@@ -62,6 +63,8 @@ function pickDefaultAuthPage(
   // No loggedInHref: the server's postAuthLanding decides where the visitor lands.
   if (path === resolvedPaths.signupComplete) return <SignupCompleteScreen loginHref={loginHref} />;
   if (path === resolvedPaths.inviteAccept) return <InviteAcceptScreen loginHref={loginHref} />;
+  // Redeems the token on mount, or shows the request form when the link is missing or spent.
+  if (path === resolvedPaths.loginLink) return <LoginLinkScreen loginHref={loginHref} />;
   if (path === DEFAULT_SIGNUP_PATH) {
     return <DefaultSignupRoute loginHref={loginHref}>{children}</DefaultSignupRoute>;
   }
@@ -84,6 +87,7 @@ function DefaultAuthPagesGateView({
     signupComplete: resolveAuthPath(paths.signupComplete, locale),
     inviteAccept: resolveAuthPath(paths.inviteAccept, locale),
     unlockAccount: resolveAuthPath(paths.unlockAccount, locale),
+    loginLink: resolveAuthPath(paths.loginLink, locale),
   };
   const loginHref = prependBasePath(DEFAULT_LOGIN_PATH, basePath);
   return (

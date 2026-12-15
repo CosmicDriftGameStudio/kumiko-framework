@@ -1462,4 +1462,19 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "Your passkeys remain because you belong to other organizations. If you lost a device, remove its passkey yourself under Account & Security.",
   "auth-mfa.mail.adminReset.notYou":
     "If you did not expect this, contact the administrators of your organization right away.",
+  "auth.errors.invalidLoginLink": "This sign-in link is no longer valid.",
+  "auth.loginLink.title": "Sign in",
+  "auth.loginLink.confirmBody": "Click the button to finish signing in.",
+  "auth.loginLink.confirm": "Sign in",
+  "auth.loginLink.signingIn": "Signing you in…",
+  "auth.loginLink.expiredTitle": "This link is no longer valid",
+  "auth.loginLink.intro":
+    "The link has expired or was already used. Enter your email address and we will send a new one.",
+  "auth.loginLink.email": "Email",
+  "auth.loginLink.submit": "Send new link",
+  "auth.loginLink.submitting": "Sending…",
+  "auth.loginLink.successTitle": "Check your inbox",
+  "auth.loginLink.successBody":
+    "If an account exists for this address, a new sign-in link is on its way.",
+  "auth.loginLink.backToLogin": "Back to sign-in",
 };

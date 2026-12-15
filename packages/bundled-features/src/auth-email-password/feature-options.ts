@@ -1,5 +1,6 @@
 import type { AuthMailLocale } from "./email-templates.ts";
 import type { InviteCreateOptions } from "./handlers/invite-create.write.ts";
+import type { LoginLinkOptions as LoginLinkFlowOptions } from "./handlers/issue-login-link.write.ts";
 import type { LoginHandlerOptions } from "./handlers/login.write.ts";
 import type { RequestAccountUnlockOptions } from "./handlers/request-account-unlock.write.ts";
 import type { LoginCodeOptions } from "./handlers/request-login-code.write.ts";
@@ -75,6 +76,12 @@ export type InviteOptions = InviteCreateOptions;
 // public endpoint.
 export type AccountUnlockOptions = RequestAccountUnlockOptions;
 
+// Passwordless login link. When set, registers issue-login-link (system-only, returns the URL, no
+// mail), login-with-link (anonymous; reached through POST /api/auth/session-exchange with method
+// "login-link") and request-login-link (anonymous, mails a fresh link). Next to auth-mfa the link
+// runs the mfaStatusChecker and is refused for an account whose second factor is due.
+export type LoginLinkOptions = LoginLinkFlowOptions;
+
 export type AuthEmailPasswordOptions = {
   // Second-factor gate. auth-mfa (if mounted) wires this in via
   // mfaStatusCheckerFromFeature() at app-composition time — see
@@ -92,4 +99,5 @@ export type AuthEmailPasswordOptions = {
   readonly loginMethods?: readonly LoginMethod[];
   /** Mail link and locale for the sign-in code mail; only read when `loginMethods` has `"code"`. */
   readonly loginCode?: LoginCodeOptions;
+  readonly loginLink?: LoginLinkOptions;
 };

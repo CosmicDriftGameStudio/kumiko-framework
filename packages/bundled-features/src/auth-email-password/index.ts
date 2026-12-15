@@ -39,6 +39,7 @@ export type {
   AuthEmailPasswordOptions,
   EmailVerificationOptions,
   InviteOptions,
+  LoginLinkOptions,
   PasswordResetOptions,
   SignupOptions,
 } from "./feature.ts";
@@ -78,6 +79,7 @@ export {
   AuthHandlers,
   AuthQueries,
   DEFAULT_LOGIN_METHODS,
+  LOGIN_LINK_SESSION_EXCHANGE_METHOD,
   LOGIN_METHODS,
   type LoginMethod,
 } from "./web/constants.ts";

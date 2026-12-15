@@ -13,6 +13,7 @@ export function registerAuthNotifications(
   r: FeatureRegistrar<"auth-email-password">,
   codeLogin: boolean,
   passwordless: boolean,
+  loginLink = false,
 ): void {
   // Declared unconditionally: apps also issue the activation link from their
   // own flows (issueSignupActivation) without enabling the signup option.
@@ -48,6 +49,14 @@ export function registerAuthNotifications(
     variables: INVITE_MAIL_VARIABLES,
     localizedTemplate: authMailLocalizedTemplate("invite"),
   });
+
+  if (loginLink) {
+    r.notification({
+      name: "login-link",
+      variables: AUTH_MAIL_VARIABLES,
+      localizedTemplate: authMailLocalizedTemplate("loginLink"),
+    });
+  }
 
   if (codeLogin) {
     r.notification({

@@ -182,6 +182,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.signup-activation.label": "Activation de l'inscription",
   "auth-email-password:notify.invite.label": "Invitation",
   "auth-email-password:notify.login-code.label": "Code de connexion",
+  "auth-email-password:notify.login-link.label": "Lien de connexion",
   "auth.login.unlockAccount": "Déverrouiller le compte ?",
   "auth.mail.activation.button": "Activer le compte",
   "auth.mail.activation.consentNote":
@@ -4229,4 +4230,28 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "API HTTP (scripts et intégrations)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
     "MCP (agents IA, durée plus courte, limite quotidienne de lignes)",
+  "auth.mail.loginLink.subject": "Votre lien de connexion",
+  "auth.mail.loginLink.greeting": "Bonjour,",
+  "auth.mail.loginLink.intro": "voici le lien pour vous connecter sans mot de passe :",
+  "auth.mail.loginLink.button": "Se connecter",
+  "auth.mail.loginLink.expiry":
+    "Le lien est valable {duration} (jusqu'au {when}) et ne fonctionne qu'une fois. Un lien plus récent le remplace.",
+  "auth.mail.loginLink.ignore": "Si vous n'attendiez pas cet e-mail, vous pouvez l'ignorer.",
+  "auth.mail.loginLink.footer":
+    "Vous recevez cet e-mail parce qu'un lien de connexion a été émis pour cette adresse.",
+  "auth.errors.invalidLoginLink": "Ce lien de connexion n'est plus valable.",
+  "auth.loginLink.title": "Connexion",
+  "auth.loginLink.confirmBody": "Cliquez sur le bouton pour terminer la connexion.",
+  "auth.loginLink.confirm": "Se connecter",
+  "auth.loginLink.signingIn": "Connexion en cours…",
+  "auth.loginLink.expiredTitle": "Ce lien n'est plus valable",
+  "auth.loginLink.intro":
+    "Le lien a expiré ou a déjà été utilisé. Saisissez votre adresse e-mail et nous vous en enverrons un nouveau.",
+  "auth.loginLink.email": "E-mail",
+  "auth.loginLink.submit": "Envoyer un nouveau lien",
+  "auth.loginLink.submitting": "Envoi…",
+  "auth.loginLink.successTitle": "Consultez votre boîte de réception",
+  "auth.loginLink.successBody":
+    "Si un compte existe pour cette adresse, un nouveau lien de connexion est en route.",
+  "auth.loginLink.backToLogin": "Retour à la connexion",
 };

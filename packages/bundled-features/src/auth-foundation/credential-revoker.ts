@@ -2,7 +2,7 @@ import type { DbRunner } from "@cosmicdrift/kumiko-framework/db";
 import { runnerCanBeginTransaction, transaction } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import type { Redis } from "ioredis";
-import { markCredentialsChangedAndSettle } from "../shared/index.ts";
+import { deleteLoginLinksOfUser, markCredentialsChangedAndSettle } from "../shared/index.ts";
 import { EXT_CREDENTIAL_REVOKER, isCredentialRevoker } from "./types.ts";
 
 export async function revokeAllUserCredentials(
@@ -45,6 +45,12 @@ export async function revokeAllUserCredentials(
   }
   const { redis, afterCommit, claimId } = options;
   if (!redis) return;
+  // The epoch marker lasts a day, a login link far longer.
+  await deleteLoginLinksOfUser(redis, userId);
   await markCredentialsChangedAndSettle(redis, userId, claimId);
-  afterCommit?.(() => markCredentialsChangedAndSettle(redis, userId, claimId));
+  // Repeated after the commit: a link issued between the first delete and the commit must not survive.
+  afterCommit?.(async () => {
+    await deleteLoginLinksOfUser(redis, userId);
+    await markCredentialsChangedAndSettle(redis, userId, claimId);
+  });
 }

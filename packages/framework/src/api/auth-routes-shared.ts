@@ -16,6 +16,21 @@ import { toContentfulStatus } from "./contentful-status.ts";
 
 const log = createFallbackLogger("kumiko");
 
+// login-with-link runs the account's mfaStatusChecker itself and answers invalid_login_link when a
+// second factor is due, so it is the one exchange handler that may boot next to MFA. Fixed here on
+// purpose: an app-supplied list would let any handler past the boot check.
+const MFA_SELF_GATED_EXCHANGE_HANDLER = "auth-email-password:write:login-with-link";
+
+// The exchange route mints sessions without a second factor, so next to MFA every other handler
+// is a way around it.
+export function exchangeHandlersWithoutMfaGate(
+  exchangeHandlers: Readonly<Record<string, string>> | undefined,
+): readonly string[] {
+  return Object.values(exchangeHandlers ?? {}).filter(
+    (qn) => qn !== MFA_SELF_GATED_EXCHANGE_HANDLER,
+  );
+}
+
 // Content is checked where the mail link is built (bundled-features knows the path rules); a bad
 // value must never void the whole body, or the request would silently send no mail.
 const returnToField = z.string().max(MAX_RETURN_PATH_LENGTH).optional().catch(undefined);

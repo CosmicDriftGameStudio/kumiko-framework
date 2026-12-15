@@ -6,6 +6,7 @@ import {
   AuthErrors,
   AuthHandlers,
   AuthQueries,
+  LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import {
   type SeedAdminOptions,
@@ -256,6 +257,7 @@ export type SharedAuthRoutes = AuthFlowRoutes &
     | "mfaPreauthEnableStartHandler"
     | "mfaPreauthConfirmHandler"
     | "loginCode"
+    | "loginLink"
     | "passkey"
   >;
 
@@ -320,6 +322,36 @@ function buildOptionalRouteSettings(
   };
 }
 
+const DEFAULT_LOGIN_ERROR_STATUS_MAP = {
+  [AuthErrors.invalidCredentials]: 401,
+  [AuthErrors.noMembership]: 403,
+};
+
+// The loginLink option on the auth feature is all an app passes: the exchange method, the request
+// route and the 422 for a dead link follow from the registered handlers.
+function buildLoginLinkRoutes(
+  effectiveAuth: SharedAuthRouteSource,
+  features: readonly FeatureDefinition[],
+): Partial<SharedAuthRoutes> {
+  if (
+    !registersWriteHandler(features, AuthHandlers.loginWithLink) ||
+    !registersWriteHandler(features, AuthHandlers.requestLoginLink)
+  ) {
+    return {};
+  }
+  return {
+    loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+    sessionExchangeHandlers: {
+      ...effectiveAuth.sessionExchangeHandlers,
+      [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+    },
+    loginErrorStatusMap: {
+      ...(effectiveAuth.loginErrorStatusMap ?? DEFAULT_LOGIN_ERROR_STATUS_MAP),
+      [AuthErrors.invalidLoginLink]: 422,
+    },
+  };
+}
+
 function buildMfaRoutes(
   hasMfa: boolean,
   features: readonly FeatureDefinition[],
@@ -338,9 +370,12 @@ export function buildSharedAuthRoutes(
   hasMfa: boolean,
   features: readonly FeatureDefinition[],
 ): SharedAuthRoutes {
-  // The exchange route mints sessions without a second factor, so with auth-mfa
-  // mounted it would be a way around MFA.
-  if (hasMfa && Object.keys(effectiveAuth.sessionExchangeHandlers ?? {}).length > 0) {
+  // The exchange route mints sessions without a second factor, so with auth-mfa mounted it would be
+  // a way around MFA; only the login link runs the MFA gate itself.
+  const exchangeMethodsWithoutMfaGate = Object.keys(
+    effectiveAuth.sessionExchangeHandlers ?? {},
+  ).filter((method) => method !== LOGIN_LINK_SESSION_EXCHANGE_METHOD);
+  if (hasMfa && exchangeMethodsWithoutMfaGate.length > 0) {
     throw new Error(
       "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
         "unmount auth-mfa or remove sessionExchangeHandlers.",
@@ -349,11 +384,9 @@ export function buildSharedAuthRoutes(
   return {
     membershipQuery: TenantQueries.memberships,
     ...buildSignInRoutes(features),
-    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? {
-      [AuthErrors.invalidCredentials]: 401,
-      [AuthErrors.noMembership]: 403,
-    },
+    loginErrorStatusMap: effectiveAuth.loginErrorStatusMap ?? DEFAULT_LOGIN_ERROR_STATUS_MAP,
     ...buildOptionalRouteSettings(effectiveAuth),
+    ...buildLoginLinkRoutes(effectiveAuth, features),
     ...buildMfaRoutes(hasMfa, features),
     ...buildAuthFlowRoutes(effectiveAuth),
   };

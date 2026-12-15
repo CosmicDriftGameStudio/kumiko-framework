@@ -96,6 +96,14 @@ export {
   LOGIN_CODE_MAIL_VARIABLES,
   type LoginCodeMailTexts,
 } from "./login-code-mail.ts";
+export {
+  consumeLoginLink,
+  deleteLoginLinksOfUser,
+  type LoginLinkGrant,
+  type LoginLinkSource,
+  recipientDigestOf,
+  storeLoginLink,
+} from "./login-link-store.ts";
 export { createMailLocaleTemplates } from "./mail-locale-templates.ts";
 export {
   mailHeading,
