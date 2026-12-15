@@ -111,8 +111,8 @@ describe("LoginLinkScreen with the link peek", () => {
     isSuccess: true,
     data: {
       state: "valid",
-      appName: "Offlot",
-      accountName: "Autos Valencia",
+      appName: "Acme Cars",
+      accountName: "Northside Motors",
       expiresAt: "2027-01-10T20:00:00Z",
       reasonKey: "auth.loginLink.reason",
     },
@@ -121,7 +121,7 @@ describe("LoginLinkScreen with the link peek", () => {
     isSuccess: true,
     data: {
       state: "expired",
-      appName: "Offlot",
+      appName: "Acme Cars",
       maskedEmail: "d***@a***.es",
       reasonKey: "auth.loginLink.reason",
     },
@@ -131,8 +131,8 @@ describe("LoginLinkScreen with the link peek", () => {
     const fetchMock = linkFetch(validInfo.data);
     renderWithProviders(<LoginLinkScreen token="live" />);
 
-    await screen.findByText("Offlot");
-    screen.getByText("You are signing in as Autos Valencia");
+    await screen.findByText("Acme Cars");
+    screen.getByText("You are signing in as Northside Motors");
     screen.getByText("You opened the sign-in link from your email.");
     screen.getByText("No password needed");
     expect(screen.getByText(/The link works once, until/).textContent).toContain("until");

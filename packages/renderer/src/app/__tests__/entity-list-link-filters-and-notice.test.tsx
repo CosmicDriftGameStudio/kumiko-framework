@@ -175,7 +175,7 @@ describe("list notice", () => {
       <Harness
         initialParams={{}}
         schema={buildSchema({
-          text: "Estos son los compradores importados.",
+          text: "These are the imported accounts.",
           tone: "warn",
           link: {
             label: "Ver importados",
@@ -186,7 +186,7 @@ describe("list notice", () => {
       />,
     );
     const banner = await findByTestId("kumiko-list-notice");
-    expect(banner.textContent).toContain("Estos son los compradores importados.");
+    expect(banner.textContent).toContain("These are the imported accounts.");
     expect(banner.getAttribute("data-variant")).toBe("warning");
     fireEvent.click(await findByTestId("kumiko-list-notice-link"));
     expect(navigated).toEqual([
