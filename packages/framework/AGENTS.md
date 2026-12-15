@@ -100,13 +100,14 @@ writes it), so live and after a rebuild the row stays gone. Jobs read config wit
 reads another tenant's with `ctx.tenants.config(tenantId)`.
 `createEntity({ tenantRef: "<field>" })` is for an event-sourced entity whose rows sit
 under an operator tenant but are ABOUT another tenant (a dealer's name and mail): destroying that
-tenant forgets each such row (soft-deleted ones too) as the owning tenant and erases the keys of its
-personal fields (`user:<id>`, `record:<entity>:<id>`), so the old events are unreadable as well;
-`forget` alone would leave them readable. Personal fields on such an entity must be `personal: "self"`
-or `{ of: "id" }`; tenant- and user-keyed fields outlive the row and fail at boot, as does a
-`tenantRef` that is not a text or reference field of the entity. A row inside its owner's
-`blockDelete` keepFor is kept untouched: the retention duty wins over the destruction. The stage is
-idempotent and resumes by deadline.
+tenant forgets each such row (soft-deleted ones too) as the owning tenant and erases the record key of its
+personal fields (`record:<entity>:<id>`), so the old events are unreadable as well;
+`forget` alone would leave them readable. Every field on such an entity is `personal: false` (no
+anonymize) or `personal: { of: "id" }`; `"self"`, tenant and user keys, `encrypted`, file fields and an
+entity `blockDelete` fail at boot, as does a `tenantRef` that is not an unencrypted text or reference
+field. A row the owner's retention (override or preset) may still hold is kept: only a row whose
+retention date is provably older than keepFor is deleted, no date or no reference column keeps it. The
+stage is idempotent and resumes by deadline.
 
 **Tenant scoping.** Every request runs for one tenant. `ctx.db`, executors
 and queries are already filtered to that tenant. You do not pass a

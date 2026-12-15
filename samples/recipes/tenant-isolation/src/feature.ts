@@ -90,8 +90,8 @@ export const importedDealersTable = pgTable("read_sample_imported_dealers", {
 // An event-sourced entity can declare `tenantRef` instead: its rows live under the operator tenant and
 // hold personal data of another tenant's dealer. On destruction the row is forgotten and the record key
 // of the personal field is erased, so the event history is unreadable too. The `tenantRef` field is
-// `personal: false`; other personal fields must be `personal: { of: "id" }` (or "self"), tenant- and
-// user-keyed fields fail at boot.
+// `personal: false`; other personal fields must be `personal: { of: "id" }`. Self-, tenant- and
+// user-keyed fields, files and an entity blockDelete fail at boot.
 export const knownDealerEntity = createEntity({
   name: "known-dealer",
   table: "read_sample_known_dealers",

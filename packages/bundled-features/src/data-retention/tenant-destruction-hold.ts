@@ -42,6 +42,11 @@ type BlockDeleteEntity = {
   readonly cutoff: Instant;
 };
 
+type BlockDeleteCandidate = Omit<BlockDeleteEntity, "referenceField"> & {
+  /** Null when the policy names a column the table does not have: no row can be dated. */
+  readonly referenceField: string | null;
+};
+
 type TenantHoldArgs = {
   readonly db: DbRunner;
   readonly registry: Registry;
@@ -49,11 +54,11 @@ type TenantHoldArgs = {
   readonly now: Instant;
 };
 
-async function collectBlockDeleteEntities(args: TenantHoldArgs): Promise<BlockDeleteEntity[]> {
+async function collectBlockDeleteCandidates(args: TenantHoldArgs): Promise<BlockDeleteCandidate[]> {
   const { db, registry, tenantId, now } = args;
   const preloadedTenantPreset = await resolveTenantRetentionPreset({ db, registry, tenantId });
   const overrideByEntity = await loadOverrideByEntity(db, tenantId);
-  const found: BlockDeleteEntity[] = [];
+  const found: BlockDeleteCandidate[] = [];
   for (const proj of registry.getAllProjections().values()) {
     if (proj.isImplicit !== true || typeof proj.source !== "string" || !proj.table) continue;
     const entityName = proj.source;
@@ -72,16 +77,26 @@ async function collectBlockDeleteEntities(args: TenantHoldArgs): Promise<BlockDe
     if (propertyOf(proj.table, "tenantId") === undefined) continue;
     const declaredReference = policy.reference ?? DEFAULT_REFERENCE_FIELD;
     const referenceField = FRAMEWORK_REFERENCE_ALIAS[declaredReference] ?? declaredReference;
-    if (propertyOf(proj.table, referenceField) === undefined) continue;
     found.push({
       entityName,
       entity,
       table: proj.table,
-      referenceField,
+      referenceField: propertyOf(proj.table, referenceField) === undefined ? null : referenceField,
       cutoff: computeCutoff(policy.keepFor, now),
     });
   }
   return found;
+}
+
+// A policy naming a column the table lacks is skipped here, as before: it cannot hold rows back.
+async function collectBlockDeleteEntities(args: TenantHoldArgs): Promise<BlockDeleteEntity[]> {
+  const datable: BlockDeleteEntity[] = [];
+  for (const candidate of await collectBlockDeleteCandidates(args)) {
+    if (candidate.referenceField !== null) {
+      datable.push({ ...candidate, referenceField: candidate.referenceField });
+    }
+  }
+  return datable;
 }
 
 async function hasAnyRow(
@@ -100,14 +115,18 @@ export async function tenantHasBlockDeleteRows(args: TenantHoldArgs): Promise<bo
   return false;
 }
 
-export type BlockDeleteWindow = { readonly referenceField: string; readonly cutoff: Instant };
+/** `referenceField` null means the entity's retention cannot date any row: all of its rows stay. */
+export type BlockDeleteWindow = {
+  readonly referenceField: string | null;
+  readonly cutoff: Instant;
+};
 
-/** Per entity the tenant keeps under blockDelete: rows whose referenceField is >= cutoff must not be deleted. */
+/** Per entity the owner keeps under blockDelete: only rows whose referenceField is < cutoff may be deleted. */
 export async function blockDeleteWindowsOfTenant(
   args: TenantHoldArgs,
 ): Promise<ReadonlyMap<string, BlockDeleteWindow>> {
   return new Map(
-    (await collectBlockDeleteEntities(args)).map(
+    (await collectBlockDeleteCandidates(args)).map(
       (held) =>
         [held.entityName, { referenceField: held.referenceField, cutoff: held.cutoff }] as const,
     ),

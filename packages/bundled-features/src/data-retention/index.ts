@@ -21,7 +21,9 @@ export {
 } from "./feature.ts";
 export { computeCutoff, type Instant } from "./keep-for.ts";
 export {
+  forgetRowAndEraseKeys,
   type RetentionCleanupSkip,
+  type RowForgetCause,
   type RunRetentionCleanupArgs,
   type RunRetentionCleanupResult,
   runRetentionCleanup,

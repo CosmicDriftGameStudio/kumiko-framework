@@ -184,8 +184,18 @@ export const ENTITY_DECLARATION_RULES = {
   tenantRefSharedKeyField: {
     id: "pii/tenant-ref-shared-key-field",
     summary:
-      'An entity with tenantRef has personal fields only as personal: "self" or { of: "id" }, because only those keys die with the row.',
-    fix: 'Change the field to personal: { of: "id" } (or "self"), or make it personal: false, or drop tenantRef.',
+      'An entity with tenantRef has only fields without personal data (personal: false, no anonymize) or personal: { of: "id" }, because only the record key dies with the row.',
+    fix: 'Change the field to personal: { of: "id" } or personal: false, or drop tenantRef. personal: "self", "tenant", user keys and encrypted: true are refused.',
+  },
+  tenantRefFileField: {
+    id: "pii/tenant-ref-file-field",
+    summary: "An entity with tenantRef declares no file, image, files or images field.",
+    fix: "Keep files on another entity, or drop tenantRef.",
+  },
+  tenantRefBlockDelete: {
+    id: "pii/tenant-ref-block-delete",
+    summary: 'An entity with tenantRef does not declare retention.strategy "blockDelete".',
+    fix: "Remove tenantRef, or choose a retention strategy that allows deleting the row.",
   },
   recordKeyOneOwner: {
     id: "pii/record-key-one-owner",

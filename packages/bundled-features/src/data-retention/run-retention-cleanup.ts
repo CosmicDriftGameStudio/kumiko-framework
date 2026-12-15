@@ -71,7 +71,10 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
-import { deleteSnapshotsOfAggregate } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  deleteSnapshotsOfAggregate,
+  deleteSnapshotsReachingSubject,
+} from "@cosmicdrift/kumiko-framework/event-store";
 import {
   collectSingleFileHolders,
   type FileContext,
@@ -84,6 +87,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import {
+  purgeSearchDocumentsForSubject,
+  type SearchAdapter,
+} from "@cosmicdrift/kumiko-framework/search";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { decryptStoredPii, errorKindOf, runInSubTransaction } from "../shared/index.ts";
 import { eraseNotesOfDeletedRow } from "./erase-notes-of-deleted-row.ts";
@@ -235,9 +242,9 @@ async function eraseHardDeletedRowKeys(args: {
   readonly entityName: string;
   readonly tenantId: TenantId;
   readonly row: Record<string, unknown>;
+  readonly cause: RowForgetCause;
+  readonly searchAdapter: SearchAdapter | undefined;
 }): Promise<void> {
-  // skip: no KMS adapter, so there are no per-subject keys to erase
-  if (!args.kms) return;
   const subjects = collectHardDeleteEraseSubjects(
     args.entity,
     args.entityName,
@@ -245,13 +252,35 @@ async function eraseHardDeletedRowKeys(args: {
     args.row,
   );
   for (const subject of subjects) {
-    await args.kms.eraseKey(subject, {
-      requestId: `data-retention:hardDelete:${args.entityName}:${String(args.row["id"])}`,
-      eraseReason: "data-retention:hardDelete",
-    });
-    await nullBlindIndexesForSubject(args.tx, args.registry.features, subjectIdToKey(subject));
+    const subjectKey = subjectIdToKey(subject);
+    // skip: no KMS adapter, so there is no per-subject key to erase
+    if (args.kms) {
+      await args.kms.eraseKey(subject, {
+        requestId: `${args.cause.requestPrefix}:${args.entityName}:${String(args.row["id"])}`,
+        eraseReason: args.cause.eraseReason,
+      });
+      await nullBlindIndexesForSubject(args.tx, args.registry.features, subjectKey);
+    }
+    // Snapshots may hold decrypted state and search documents the plaintext of the erased subject.
+    await deleteSnapshotsReachingSubject(args.tx, subjectKey);
+    if (args.searchAdapter) {
+      await purgeSearchDocumentsForSubject(
+        args.tx,
+        args.registry.features,
+        args.searchAdapter,
+        subjectKey,
+        subject,
+      );
+    }
   }
 }
+
+export type RowForgetCause = { readonly requestPrefix: string; readonly eraseReason: string };
+
+const RETENTION_HARD_DELETE_CAUSE: RowForgetCause = {
+  requestPrefix: "data-retention:hardDelete",
+  eraseReason: "data-retention:hardDelete",
+};
 
 // Shared by both hardDelete paths (purgeMatchingRows's op below and
 // purgeHardDeleteRowWithFiles) so the erase-after-forget ordering can't be
@@ -261,7 +290,7 @@ async function eraseHardDeletedRowKeys(args: {
 // not just the forget. The retention job hands in a pool connection, so this
 // must open a real BEGIN there; a savepoint-if-supported helper would run
 // unconfined and leave the row gone with its key still live.
-async function forgetRowAndEraseKeys(args: {
+export async function forgetRowAndEraseKeys(args: {
   readonly db: DbRunner;
   readonly executor: ReturnType<typeof createEventStoreExecutor>;
   readonly entity: EntityDefinition;
@@ -272,7 +301,10 @@ async function forgetRowAndEraseKeys(args: {
   readonly row: Record<string, unknown>;
   readonly kms: KmsAdapter | undefined;
   readonly registry: Registry;
-}): Promise<{ readonly isSuccess: boolean }> {
+  readonly cause?: RowForgetCause;
+  readonly searchAdapter?: SearchAdapter;
+}): Promise<{ readonly isSuccess: boolean; readonly error?: { readonly message: string } }> {
+  const cause = args.cause ?? RETENTION_HARD_DELETE_CAUSE;
   return runInSubTransaction(args.db, async (sp) => {
     const tdb = createTenantDb({
       db: sp,
@@ -281,7 +313,7 @@ async function forgetRowAndEraseKeys(args: {
       reason: "retention sweep forgets rows of the tenant being swept, outside any request scope",
     });
     const result = await args.executor.forget({ id: args.rowId }, args.systemUser, tdb);
-    if (!result.isSuccess) return { isSuccess: false };
+    if (!result.isSuccess) return { isSuccess: false, error: result.error };
     await eraseHardDeletedRowKeys({
       kms: args.kms,
       tx: sp,
@@ -290,6 +322,8 @@ async function forgetRowAndEraseKeys(args: {
       entityName: args.entityName,
       tenantId: args.tenantId,
       row: args.row,
+      cause,
+      searchAdapter: args.searchAdapter,
     });
     await eraseNotesOfDeletedRow({
       registry: args.registry,

@@ -1,10 +1,4 @@
-import {
-  configuredPiiSubjectKms,
-  isRecordKeyedField,
-  isSelfPiiField,
-  type SubjectId,
-  subjectIdToKey,
-} from "@cosmicdrift/kumiko-framework/crypto";
+import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   createEventStoreExecutor,
   type SchemaTable,
@@ -13,17 +7,19 @@ import {
 import {
   createSystemUser,
   type EntityDefinition,
+  type EntityId,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { deleteSnapshotsReachingSubject } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import {
   createEscapeHatchReporter,
   UNATTRIBUTED_ACTOR,
 } from "@cosmicdrift/kumiko-framework/pipeline";
-import { purgeSearchDocumentsForSubject } from "@cosmicdrift/kumiko-framework/search";
-import { type BlockDeleteWindow, blockDeleteWindowsOfTenant } from "../data-retention/index.ts";
+import {
+  type BlockDeleteWindow,
+  blockDeleteWindowsOfTenant,
+  forgetRowAndEraseKeys,
+} from "../data-retention/index.ts";
 import type { DestructionStageCtx } from "./stages.ts";
 
 const PAGE_SIZE = 500;
@@ -54,61 +50,29 @@ function tenantRefEntitiesOf(ctx: DestructionStageCtx): readonly TenantRefEntity
   return found;
 }
 
-// The forget event hides nothing of the OLD events: their ciphertext stays readable while its key
-// lives. So the keys that die with the row (user:<id>, record:<entity>:<id>) are erased too, before
-// the forget, because afterwards the row id is gone and a crashed run could not find the keys again.
-async function eraseRowKeys(
-  ctx: DestructionStageCtx,
-  target: TenantRefEntity,
-  rowId: string,
-): Promise<void> {
-  const kms = configuredPiiSubjectKms();
-  // skip: KMS optional, same as the subject-keys stage
-  if (!kms) return;
-  const fields = Object.values(target.entity.fields);
-  const subjects: SubjectId[] = [];
-  if (fields.some((field) => isSelfPiiField(field))) subjects.push({ kind: "user", userId: rowId });
-  if (fields.some((field) => isRecordKeyedField(field))) {
-    subjects.push({ kind: "record", entity: target.entityName, id: rowId });
-  }
-  for (const subject of subjects) {
-    await kms.eraseKey(subject, {
-      requestId: `tenant-lifecycle:destroy:${ctx.tenantId}`,
-      eraseReason: "tenant-destroy forgets entity rows referencing the tenant",
-    });
-    await deleteSnapshotsReachingSubject(ctx.db, subjectIdToKey(subject));
-    if (ctx.searchAdapter) {
-      await purgeSearchDocumentsForSubject(
-        ctx.db,
-        ctx.registry.features,
-        ctx.searchAdapter,
-        subjectIdToKey(subject),
-        subject,
-      );
-    }
-  }
-}
-
-async function heldRowIds(
+// Only rows whose owner's retention provably expired may go: a missing date or a missing reference
+// column keeps the row. Without a blockDelete window for the entity nothing holds the row.
+async function deletableRowIds(
   ctx: DestructionStageCtx,
   target: TenantRefEntity,
   ownerTenantId: TenantId,
-  rowIds: readonly string[],
+  rowIds: readonly EntityId[],
   windows: ReadonlyMap<string, BlockDeleteWindow>,
-): Promise<ReadonlySet<string>> {
+): Promise<ReadonlySet<EntityId>> {
   const window = windows.get(target.entityName);
-  if (!window) return new Set();
-  const held = await selectMany<{ id: string }>(
+  if (!window) return new Set(rowIds);
+  if (window.referenceField === null) return new Set();
+  const expired = await selectMany<{ id: EntityId }>(
     ctx.db,
     target.table,
     {
       tenantId: ownerTenantId,
       id: { in: [...rowIds] },
-      [window.referenceField]: { gte: window.cutoff },
+      [window.referenceField]: { lt: window.cutoff },
     },
     { fields: ["id"] },
   );
-  return new Set(held.map((row) => row.id));
+  return new Set(expired.map((row) => row.id));
 }
 
 type PurgeRun = {
@@ -136,48 +100,59 @@ async function windowsOfOwner(
   return windows;
 }
 
-// Returns how many of the rows were kept because their owner's retention duty still holds them.
+const FORGET_CAUSE = {
+  requestPrefix: "tenant-lifecycle:destroy-tenant-ref",
+  eraseReason: "tenant-destroy forgets entity rows referencing the tenant",
+} as const;
+
+// Returns how many of the rows were kept because their owner's retention duty may still hold them.
 async function forgetRowsOfOwner(
   run: PurgeRun,
   target: TenantRefEntity,
   ownerTenantId: TenantId,
-  ids: readonly string[],
+  ids: readonly EntityId[],
 ): Promise<{ forgotten: number; kept: number; expired: boolean }> {
   const { ctx } = run;
-  const held = await heldRowIds(
+  const deletable = await deletableRowIds(
     ctx,
     target,
     ownerTenantId,
     ids,
     await windowsOfOwner(run, ownerTenantId),
   );
-  const ownerDb = createTenantDb({
-    db: ctx.db,
-    tenantId: ownerTenantId,
-    mode: "system",
-    reason:
-      "tenant-destroy forgets rows of another tenant that reference the destroyed tenant through the entity tenantRef",
-  });
+  const kept = ids.length - deletable.size;
   const user = createSystemUser(ownerTenantId);
   const executor = createEventStoreExecutor(target.table, target.entity, {
     entityName: target.entityName,
   });
   let forgotten = 0;
   for (const id of ids) {
-    if (held.has(id)) continue;
+    if (!deletable.has(id)) continue;
     // skip: the budget is spent, the stage is called again and finds the remaining rows
-    if (Date.now() >= ctx.deadlineAt) return { forgotten, kept: held.size, expired: true };
+    if (Date.now() >= ctx.deadlineAt) return { forgotten, kept, expired: true };
     run.report("global-write", ENTITY_TENANT_REF_PURGE_REASON);
-    await eraseRowKeys(ctx, target, id);
-    const result = await executor.forget({ id }, user, ownerDb);
+    const result = await forgetRowAndEraseKeys({
+      db: ctx.db,
+      executor,
+      entity: target.entity,
+      entityName: target.entityName,
+      tenantId: ownerTenantId,
+      systemUser: user,
+      rowId: id,
+      row: { id },
+      kms: configuredPiiSubjectKms(),
+      registry: ctx.registry,
+      cause: FORGET_CAUSE,
+      searchAdapter: ctx.searchAdapter,
+    });
     if (!result.isSuccess) {
       throw new Error(
-        `tenant-lifecycle: failed to forget ${target.entityName} row ${id} referencing tenant ${ctx.tenantId}: ${result.error.message}`,
+        `tenant-lifecycle: failed to forget ${target.entityName} row ${String(id)} referencing tenant ${ctx.tenantId}: ${result.error?.message ?? "unknown"}`,
       );
     }
     forgotten += 1;
   }
-  return { forgotten, kept: held.size, expired: false };
+  return { forgotten, kept, expired: false };
 }
 
 // Rows of another tenant that carry a blockDelete keepFor duty stay untouched: the retention duty
@@ -200,9 +175,9 @@ export async function purgeEntityRowsReferencingTenant(ctx: DestructionStageCtx)
   let forgotten = 0;
   let kept = 0;
   for (const target of targets) {
-    let cursor: string | undefined;
+    let cursor: EntityId | undefined;
     for (;;) {
-      const rows = await selectMany<{ id: string; tenantId: TenantId }>(
+      const rows = await selectMany<{ id: EntityId; tenantId: TenantId }>(
         ctx.db,
         target.table,
         cursor === undefined
@@ -213,7 +188,7 @@ export async function purgeEntityRowsReferencingTenant(ctx: DestructionStageCtx)
       // skip: the cursor walked past the last row
       if (rows.length === 0) break;
       cursor = rows[rows.length - 1]?.id;
-      const idsByOwner = new Map<TenantId, string[]>();
+      const idsByOwner = new Map<TenantId, EntityId[]>();
       for (const row of rows) {
         idsByOwner.set(row.tenantId, [...(idsByOwner.get(row.tenantId) ?? []), row.id]);
       }
@@ -227,7 +202,9 @@ export async function purgeEntityRowsReferencingTenant(ctx: DestructionStageCtx)
   }
   if (forgotten > 0) ctx.log?.(`[tenant-lifecycle] forgot ${forgotten} entity rows via tenantRef`);
   if (kept > 0) {
-    ctx.log?.(`[tenant-lifecycle] kept ${kept} tenantRef rows inside a blockDelete keepFor`);
+    ctx.log?.(
+      `[tenant-lifecycle] kept ${kept} tenantRef rows the retention of their owner may still hold`,
+    );
   }
   return true;
 }

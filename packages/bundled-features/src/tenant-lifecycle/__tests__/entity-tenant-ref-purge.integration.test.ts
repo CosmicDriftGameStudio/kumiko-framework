@@ -1,6 +1,6 @@
 // An entity row kept under an operator tenant but ABOUT another tenant (tenantRef): destroying that
 // tenant forgets the row and erases its record key, so neither the row nor its event history keeps
-// readable personal data. Rows of other tenants and rows inside the owner's blockDelete keepFor stay.
+// readable personal data. Rows of other tenants and rows the owner's retention may still hold stay.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -17,6 +17,7 @@ import {
 import {
   createEntity,
   createTextField,
+  createTimestampField,
   defineFeature,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -38,7 +39,11 @@ import {
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import {
+  createDataRetentionFeature,
+  tenantRetentionOverrideEntity,
+  tenantRetentionOverrideTable,
+} from "../../data-retention/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
@@ -68,19 +73,44 @@ const importedDealerEntity = createEntity({
   tenantRef: "dealerTenantId",
   fields: dealerFields,
 });
-const heldDealerEntity = createEntity({
-  name: "heldDealer",
-  table: "read_etr_held_dealer",
+const trashDealerEntity = createEntity({
+  name: "trashDealer",
+  table: "read_etr_trash_dealer",
+  tenantRef: "dealerTenantId",
+  softDelete: true,
+  fields: dealerFields,
+});
+// The owner's tenant override makes these blockDelete; the entity itself may not declare it.
+const periodDealerEntity = createEntity({
+  name: "periodDealer",
+  table: "read_etr_period_dealer",
+  tenantRef: "dealerTenantId",
+  fields: {
+    ...dealerFields,
+    endedAt: createTimestampField({ personal: false, reason: "technical_reference" }),
+  },
+});
+const ghostDealerEntity = createEntity({
+  name: "ghostDealer",
+  table: "read_etr_ghost_dealer",
   tenantRef: "dealerTenantId",
   fields: dealerFields,
-  retention: { keepFor: "1y", strategy: "blockDelete" },
 });
 const importedDealerTable = buildEntityTable(importedDealerEntity);
-const heldDealerTable = buildEntityTable(heldDealerEntity);
+const trashDealerTable = buildEntityTable(trashDealerEntity);
+const periodDealerTable = buildEntityTable(periodDealerEntity);
+const ghostDealerTable = buildEntityTable(ghostDealerEntity);
+const overrideCrud = createEventStoreExecutor(
+  tenantRetentionOverrideTable,
+  tenantRetentionOverrideEntity,
+  { entityName: "tenant-retention-override" },
+);
 
 const probeFeature = defineFeature("etr-probe", (r) => {
   r.entity(importedDealerEntity);
-  r.entity(heldDealerEntity);
+  r.entity(trashDealerEntity);
+  r.entity(periodDealerEntity);
+  r.entity(ghostDealerEntity);
 });
 
 let stack: TestStack;
@@ -103,7 +133,9 @@ beforeAll(async () => {
     },
   });
   await unsafeCreateEntityTable(stack.db, importedDealerEntity);
-  await unsafeCreateEntityTable(stack.db, heldDealerEntity);
+  await unsafeCreateEntityTable(stack.db, trashDealerEntity);
+  await unsafeCreateEntityTable(stack.db, periodDealerEntity);
+  await unsafeCreateEntityTable(stack.db, ghostDealerEntity);
 });
 
 afterAll(async () => {
@@ -115,7 +147,10 @@ beforeEach(async () => {
     tenantTable,
     tenantMembershipsTable,
     importedDealerTable,
-    heldDealerTable,
+    trashDealerTable,
+    periodDealerTable,
+    ghostDealerTable,
+    tenantRetentionOverrideTable,
     eventsTable,
   ]);
   kms = new InMemoryKmsAdapter();
@@ -142,6 +177,7 @@ async function writeDealerRow(
   operator: TenantId,
   dealerTenantId: TenantId,
   email: string,
+  extra: Record<string, unknown> = {},
 ): Promise<string> {
   const db = createTenantDb({
     db: stack.db,
@@ -151,12 +187,25 @@ async function writeDealerRow(
   });
   const user = { id: crypto.randomUUID(), tenantId: operator, roles: ["Admin"] };
   const created = await createEventStoreExecutor(table, entity, { entityName }).create(
-    { dealerTenantId, email },
+    { dealerTenantId, email, ...extra },
     user,
     db,
   );
   if (!created.isSuccess) throw new Error(`seeding ${entityName} failed`);
   return String(created.data.id);
+}
+
+function systemUserOf(owner: TenantId) {
+  return { id: crypto.randomUUID(), tenantId: owner, roles: ["Admin"] };
+}
+
+function systemDbOf(owner: TenantId) {
+  return createTenantDb({
+    db: stack.db,
+    tenantId: owner,
+    mode: "system",
+    reason: "test seeds and trashes rows of the operator tenant",
+  });
 }
 
 async function eventTypesOf(aggregateId: string): Promise<readonly string[]> {
@@ -227,20 +276,53 @@ describe("tenant-lifecycle :: entity tenantRef purge", () => {
     expect((await selectMany(stack.db, eventsTable, {})).length).toBe(eventCount);
   });
 
-  test("a row inside the owner's blockDelete keepFor is kept untouched", async () => {
+  test("a soft-deleted row is forgotten too, with its key", async () => {
     const operator = await createTenant("operator");
     const dealerOne = await createTenant("dealer-one");
-    const heldRow = await writeDealerRow(
-      heldDealerEntity,
-      heldDealerTable,
-      "heldDealer",
+    const rowId = await writeDealerRow(
+      trashDealerEntity,
+      trashDealerTable,
+      "trashDealer",
       operator,
       dealerOne,
       EMAIL_ONE,
     );
+    const trashed = await createEventStoreExecutor(trashDealerTable, trashDealerEntity, {
+      entityName: "trashDealer",
+    }).delete({ id: rowId }, systemUserOf(operator), systemDbOf(operator));
+    expect(trashed.isSuccess).toBe(true);
+    expect(await selectMany(stack.db, trashDealerTable, { id: rowId })).toHaveLength(1);
 
-    // The shared helper sweeps ten years ahead, where the keepFor has long run out.
     await seedDestroyingTenant(stack, dealerOne);
+    expect(await driveDestructionToCompletion(stack, stack.db, dealerOne)).toBe("destroyed");
+
+    expect(await selectMany(stack.db, trashDealerTable, { id: rowId })).toHaveLength(0);
+    expect(await eventTypesOf(rowId)).toContain("trashDealer.forgotten");
+    await expect(
+      kms.getKey({ kind: "record", entity: "trashDealer", id: rowId }),
+    ).rejects.toBeInstanceOf(KeyErasedError);
+  });
+
+  async function setBlockDeleteOverride(
+    owner: TenantId,
+    entityName: string,
+    reference: string,
+  ): Promise<void> {
+    const created = await overrideCrud.create(
+      {
+        entityName,
+        config: JSON.stringify({ keepFor: "1y", strategy: "blockDelete", reference }),
+        reason: "test legal hold",
+      },
+      systemUserOf(owner),
+      systemDbOf(owner),
+    );
+    expect(created.isSuccess).toBe(true);
+  }
+
+  async function destroyWithRealClock(dealer: TenantId): Promise<void> {
+    // The shared helper sweeps ten years ahead, where every keepFor has run out.
+    await seedDestroyingTenant(stack, dealer);
     for (let tick = 0; tick < 20; tick++) {
       await runTenantDestructionSweep({
         db: stack.db,
@@ -248,14 +330,61 @@ describe("tenant-lifecycle :: entity tenantRef purge", () => {
         now: getTemporal().Now.instant(),
       });
     }
-    const [dealerRow] = await selectMany<{ status: string }>(stack.db, tenantTable, {
-      id: dealerOne,
-    });
+    const [dealerRow] = await selectMany<{ status: string }>(stack.db, tenantTable, { id: dealer });
     expect(dealerRow?.status).toBe("destroyed");
+  }
 
-    expect(await selectMany(stack.db, heldDealerTable, { id: heldRow })).toHaveLength(1);
-    expect(await eventTypesOf(heldRow)).not.toContain("heldDealer.forgotten");
-    expect(await kms.getKey({ kind: "record", entity: "heldDealer", id: heldRow })).toBeDefined();
+  test("under the owner's retention only rows with a date older than keepFor go, an undated row stays", async () => {
+    const operator = await createTenant("operator");
+    const dealerOne = await createTenant("dealer-one");
+    await setBlockDeleteOverride(operator, "periodDealer", "endedAt");
+    const write = (email: string, endedAt: unknown) =>
+      writeDealerRow(
+        periodDealerEntity,
+        periodDealerTable,
+        "periodDealer",
+        operator,
+        dealerOne,
+        email,
+        { endedAt },
+      );
+    const now = getTemporal().Now.instant();
+    const expired = await write(
+      "expired@example.com",
+      now.subtract({ hours: 24 * 800 }).toString(),
+    );
+    const recent = await write("recent@example.com", now.subtract({ hours: 24 * 30 }).toString());
+    const undated = await write("undated@example.com", null);
+
+    await destroyWithRealClock(dealerOne);
+
+    expect(await selectMany(stack.db, periodDealerTable, { id: expired })).toHaveLength(0);
+    expect(await eventTypesOf(expired)).toContain("periodDealer.forgotten");
+    for (const kept of [recent, undated]) {
+      expect(await selectMany(stack.db, periodDealerTable, { id: kept })).toHaveLength(1);
+      expect(await eventTypesOf(kept)).not.toContain("periodDealer.forgotten");
+      expect(await kms.getKey({ kind: "record", entity: "periodDealer", id: kept })).toBeDefined();
+    }
+  });
+
+  test("a retention reference column the table lacks keeps every row of the entity", async () => {
+    const operator = await createTenant("operator");
+    const dealerOne = await createTenant("dealer-one");
+    await setBlockDeleteOverride(operator, "ghostDealer", "noSuchColumn");
+    const rowId = await writeDealerRow(
+      ghostDealerEntity,
+      ghostDealerTable,
+      "ghostDealer",
+      operator,
+      dealerOne,
+      EMAIL_ONE,
+    );
+
+    await destroyWithRealClock(dealerOne);
+
+    expect(await selectMany(stack.db, ghostDealerTable, { id: rowId })).toHaveLength(1);
+    expect(await eventTypesOf(rowId)).not.toContain("ghostDealer.forgotten");
+    expect(await kms.getKey({ kind: "record", entity: "ghostDealer", id: rowId })).toBeDefined();
   });
 
   test("an expired run forgets only the rows it reached and the next run finishes the rest", async () => {
