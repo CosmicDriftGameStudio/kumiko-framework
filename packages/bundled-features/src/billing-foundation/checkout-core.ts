@@ -304,6 +304,21 @@ export type OpenCheckoutInput = {
   readonly trialEndsAtEpochMs?: number;
 };
 
+/** What the catalog dictates for every subscription purchase, whichever handler starts it: net
+ *  prices need provider-computed tax, and a running app trial defers the first charge. */
+export async function catalogSubscriptionTerms(
+  ctx: HandlerContext,
+  catalog: BillingPlanCatalog,
+  now: Temporal.Instant,
+): Promise<Pick<OpenCheckoutInput, "automaticTax" | "trialEndsAtEpochMs">> {
+  const trialEndsAt = (await catalog.trialEndsAtEpochMs?.(ctx.db, ctx.user.tenantId)) ?? null;
+  return {
+    ...(catalog.automaticTax === true && { automaticTax: true }),
+    ...(trialEndsAt !== null &&
+      trialEndsAt > now.epochMilliseconds && { trialEndsAtEpochMs: trialEndsAt }),
+  };
+}
+
 export type QuantityPriceViolation = {
   readonly code: "quantity_price_not_allowed" | "invalid_quantity" | "duplicate_quantity_price";
   readonly priceId: string;

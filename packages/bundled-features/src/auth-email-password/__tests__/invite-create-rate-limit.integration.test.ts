@@ -195,6 +195,23 @@ describe("invite-create per-tenant limit", () => {
   });
 });
 
+describe("invite-create by a member without the right to invite", () => {
+  test("rejected calls do not use up the tenant's invitations", async () => {
+    const member: SessionUser = { ...adminA, roles: ["User"] };
+    for (let i = 0; i < TENANT_LIMIT + 1; i += 1) {
+      const err = await stack.http.writeErr(
+        AuthHandlers.inviteCreate,
+        { email: CAROL_EMAIL, role: "User" },
+        member,
+      );
+      expect(err.httpStatus).toBe(403);
+    }
+
+    await invite(CAROL_EMAIL, adminA);
+    expect(mailsTo(CAROL_EMAIL)).toBe(1);
+  });
+});
+
 describe("system-invite-create", () => {
   test("stays unlimited for the same address", async () => {
     const callsOverRecipientLimit = RECIPIENT_LIMIT + 1;

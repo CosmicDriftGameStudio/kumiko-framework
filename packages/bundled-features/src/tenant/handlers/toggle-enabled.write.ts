@@ -18,7 +18,8 @@ import { tenantEntity, tenantTable } from "../schema/tenant.ts";
 const crud = createEventStoreExecutor(tenantTable, tenantEntity, { entityName: "tenant" });
 
 // Login and tenant switch already skip a disabled tenant, but sessions and access tokens minted before stay live
-// until revoked; the per-member path also closes their SSE streams.
+// until revoked; the per-member path also closes their SSE streams. A login that commits in the same moment can
+// still slip through, as with remove-member; disabling again repeats the revocation and catches it.
 async function revokeAccessOfTenantMembers(
   ctx: HandlerContext,
   db: TenantDb,
@@ -49,7 +50,7 @@ function createToggleTenantHandler(enable: boolean, protectedTenantIds: readonly
     ...(enable ? {} : { agent: { risk: "high" as const } }),
     description: enable
       ? "Re-enables a disabled tenant so its members can sign in and switch to it again; this is the undo for tenant:write:disable. Members sign in again; access tokens revoked by the disable stay revoked."
-      : "Marks a tenant disabled and immediately signs every member out of it and revokes the tenant's access tokens; members can no longer sign in to it or switch to it, while all of its data stays in place. Meant as an emergency stop for abuse, not for ending a trial or a subscription.",
+      : "Marks a tenant disabled and immediately signs every member out of it and revokes the tenant's access tokens; members can no longer sign in to it or switch to it, while all of its data stays in place. Calling it again on a disabled tenant repeats the revocation, which also catches a login that happened in the very moment of the first call. Meant as an emergency stop for abuse, not for ending a trial or a subscription.",
     handler: async (event, ctx) => {
       const refused = refuseProtectedTenant(protectedTenantIds, event.payload.id);
       if (refused !== null) return refused;

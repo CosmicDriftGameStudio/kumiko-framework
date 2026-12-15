@@ -1301,6 +1301,29 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     ]);
   });
 
+  test("create-checkout-session sells a catalog plan on the same terms, whatever the caller sends", async () => {
+    trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
+    for (const [index, extra] of [{}, { automaticTax: false }].entries()) {
+      await fullStack.http.writeOk(
+        "billing-foundation:write:create-checkout-session",
+        {
+          providerName: "mock-full-provider",
+          priceId: "price_pro",
+          successUrl: "https://app.example.com/ok",
+          cancelUrl: "https://app.example.com/cancel",
+          ...extra,
+        },
+        adminFor(7310 + index),
+      );
+    }
+    const onCatalogTerms = {
+      priceId: "price_pro",
+      automaticTax: true,
+      trialEndsAtEpochMs: trialEnd,
+    };
+    expect(extrasCalls).toEqual([onCatalogTerms, onCatalogTerms]);
+  });
+
   test("the catalog callback gets the buyer's tenant", async () => {
     const seen: string[] = [];
     const recording = await extrasStack(

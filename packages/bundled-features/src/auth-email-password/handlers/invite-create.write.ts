@@ -332,6 +332,9 @@ export function createInviteCreateHandler(opts: InviteCreateOptions) {
     schema: InviteCreateSchema,
     access: { roles: access.admin },
     rateLimit: INVITE_CREATE_TENANT_RATE_LIMIT,
+    // A cost books the tenant bucket after the access check instead of before it, so a member without
+    // the right to invite cannot use up the tenant's invitations with rejected calls.
+    rateLimitCost: () => 1,
     additionalRateLimits: [INVITE_CREATE_RECIPIENT_RATE_LIMIT],
     agent: { expose: false },
     description:

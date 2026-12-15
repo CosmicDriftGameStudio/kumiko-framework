@@ -167,6 +167,19 @@ describe("disabling a tenant ends its members' sessions", () => {
     expect((await sessionRows()).filter((row) => row.userId === userId)).toHaveLength(0);
   });
 
+  test("disabling again ends a session that slipped in during the first disable", async () => {
+    const { userId } = await h.seedUser("late@example.com", PASSWORD);
+    await stack.http.writeOk(TenantHandlers.disable, { id: TENANT_A }, await mintSystemAdmin());
+    await withMintedSession(sessionCreator, { id: userId, tenantId: TENANT_A, roles: ["User"] });
+    const liveSessions = async () =>
+      (await sessionRows()).filter((row) => row.userId === userId && row.revokedAt === null);
+    expect(await liveSessions()).toHaveLength(1);
+
+    await stack.http.writeOk(TenantHandlers.disable, { id: TENANT_A }, await mintSystemAdmin());
+
+    expect(await liveSessions()).toHaveLength(0);
+  });
+
   test("enabling again keeps the old token dead and a fresh login works", async () => {
     await h.seedUser("back@example.com", PASSWORD);
     const old = await h.login("back@example.com", PASSWORD);
