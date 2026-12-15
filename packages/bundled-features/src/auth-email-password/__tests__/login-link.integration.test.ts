@@ -4,8 +4,9 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
   resetTestTables,
@@ -17,6 +18,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { revokeAllUserCredentials } from "../../auth-foundation/credential-revoker.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
@@ -30,6 +32,7 @@ import { seedTenantMembership } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
+import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers, LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
@@ -127,11 +130,14 @@ function advanceClock(step: { hours?: number; minutes?: number; seconds?: number
 type Issued = { kind: string; url: string; expiresAt: string };
 
 async function issueFor(userId: string): Promise<{ token: string; issued: Issued }> {
-  const issued = await stack.http.writeOk<Issued>(
+  // The system identity is in-process only; JWTs never carry it.
+  const result = await stack.dispatcher.write(
     AuthHandlers.issueLoginLink,
     { userId },
-    TestUsers.systemAdmin,
+    createSystemUser(TENANT_ID),
   );
+  if (!result.isSuccess) throw new Error("issue-login-link failed");
+  const issued = result.data as Issued;
   const token = new URL(issued.url).searchParams.get("token");
   if (!token) throw new Error("issued url carries no token");
   return { token, issued };
@@ -233,22 +239,57 @@ describe("issue-login-link + login-with-link", () => {
     await expectUniformRejection(await redeem("not-a-real-token"));
   });
 
-  test("issue-login-link refuses a regular user and an unknown account", async () => {
+  test("issue-login-link refuses a SystemAdmin and a regular user, and an unknown account is 404", async () => {
     const userId = await seedUser("plain@example.com");
-    const denied = await stack.http.write(
-      AuthHandlers.issueLoginLink,
-      { userId },
+    for (const caller of [
       { id: userId, tenantId: TENANT_ID, roles: ["User"] },
-    );
-    expect(denied.status).toBeGreaterThanOrEqual(400);
+      { id: userId, tenantId: TENANT_ID, roles: ["SystemAdmin"] },
+    ]) {
+      const denied = await stack.http.writeErr(AuthHandlers.issueLoginLink, { userId }, caller);
+      expect(denied.httpStatus).toBe(403);
+    }
     expect(emailTransport.sent).toHaveLength(0);
 
-    const missing = await stack.http.writeErr(
+    const missing = await stack.dispatcher.write(
       AuthHandlers.issueLoginLink,
       { userId: crypto.randomUUID() },
-      TestUsers.systemAdmin,
+      createSystemUser(TENANT_ID),
     );
-    expect(missing.httpStatus).toBe(404);
+    expect(missing.isSuccess).toBe(false);
+    if (!missing.isSuccess) expect(missing.error.httpStatus).toBe(404);
+  });
+
+  test("a link issued before the credentials were revoked is dead, also after the epoch marker expired", async () => {
+    const userId = await seedUser("revoked@example.com");
+    const { token } = await issueFor(userId);
+
+    await revokeAllUserCredentials(stack.registry, stack.db, userId, { redis: stack.redis.redis });
+    advanceClock({ hours: 25 });
+
+    await expectUniformRejection(await redeem(token));
+  });
+
+  test("a refused mailed link leaves an unconfirmed account untouched", async () => {
+    const userId = await seedUser("claim-mfa@example.com");
+    mfaUserId = userId;
+    await requestLink("claim-mfa@example.com");
+
+    await expectUniformRejection(await redeem(tokenFromSentMail()));
+
+    const [row] = await selectMany<{ emailVerified: boolean | null }>(stack.db, userTable, {
+      id: userId,
+    });
+    expect(row?.emailVerified).toBe(false);
+  });
+
+  test("a mailed link is dead once the account's address changed", async () => {
+    const userId = await seedUser("moved@example.com");
+    await requestLink("moved@example.com");
+    const token = tokenFromSentMail();
+
+    await updateUserViaEventStore(stack.db, userId, { email: "moved-on@example.com" });
+
+    await expectUniformRejection(await redeem(token));
   });
 });
 
@@ -284,14 +325,20 @@ describe("request-login-link", () => {
     expect(emailTransport.sent).toHaveLength(0);
   });
 
-  test("a mailed link replaces an issued one", async () => {
+  test("a requested link leaves an app-issued link valid, a newer request replaces an older one", async () => {
     const userId = await seedUser("replace@example.com");
     const issued = await issueFor(userId);
 
     await requestLink("replace@example.com");
+    const firstMailed = tokenFromSentMail();
+    await requestLink("replace@example.com");
+    const secondMailed = tokenFromSentMail();
 
-    await expectUniformRejection(await redeem(issued.token));
-    expect((await redeem(tokenFromSentMail())).status).toBe(200);
+    await expectUniformRejection(await redeem(firstMailed));
+    // Redeeming the mailed link claims the unconfirmed account, which revokes every open link, so
+    // the issued one is used first.
+    expect((await redeem(issued.token)).status).toBe(200);
+    expect((await redeem(secondMailed)).status).toBe(200);
   });
 });
 
@@ -314,13 +361,17 @@ describe("without the loginLink option", () => {
   });
 
   test("none of the three handlers exists", async () => {
+    const userId = crypto.randomUUID();
     for (const type of [
       AuthHandlers.issueLoginLink,
       AuthHandlers.loginWithLink,
       AuthHandlers.requestLoginLink,
     ]) {
-      const res = await plain.http.write(type, {}, TestUsers.systemAdmin);
-      expect(res.status).toBeGreaterThanOrEqual(400);
+      const payload =
+        type === AuthHandlers.requestLoginLink ? { email: "a@example.com" } : { userId };
+      const result = await plain.dispatcher.write(type, payload, createSystemUser(TENANT_ID));
+      expect(result.isSuccess).toBe(false);
+      if (!result.isSuccess) expect(result.error.httpStatus).toBe(404);
     }
   });
 });

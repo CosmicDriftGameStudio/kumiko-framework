@@ -1,14 +1,13 @@
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { consumeLoginLink, normalizeEmail, recipientDigestOf } from "../../shared/index.ts";
 import { invalidLoginLink } from "../errors.ts";
-import { consumeLoginLink } from "../login-link-store.ts";
 import {
   claimAccountForProvenMailbox,
+  completeLoginAfterCredentials,
   gateEnforceAccountStatus,
-  gateEnforceMfa,
   type LoginHandlerOptions,
-  sessionForVerifiedUser,
 } from "./login.write.ts";
 import { findAuthUser } from "./token-request-handler.ts";
 
@@ -16,10 +15,10 @@ const SYSTEM_USER_ID = "00000000-0000-4000-8000-000000000000";
 
 export type LoginWithLinkOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">;
 
-// The route is POST /api/auth/session-exchange (method "login-link"): it mints cookies and the
-// response exactly like the password login, but it can only carry a finished session, not an MFA
-// challenge. An account with a second factor due is therefore refused like a dead link and signs in
-// through the normal login; that is also what lets boot allow this handler next to auth-mfa.
+// The route is POST /api/auth/session-exchange (method "login-link"): it can only carry a finished
+// session, not an MFA challenge. An account with a second factor due is therefore refused like a
+// dead link and signs in through the normal login; that is also what lets boot allow this handler
+// next to auth-mfa.
 export function createLoginWithLinkHandler(opts: LoginWithLinkOptions = {}) {
   return defineWriteHandler({
     name: "login-with-link",
@@ -58,17 +57,28 @@ export function createLoginWithLinkHandler(opts: LoginWithLinkOptions = {}) {
       if (!found || found.isDeleted) return invalidLoginLink();
       if (!gateEnforceAccountStatus(found).ok) return invalidLoginLink();
 
-      if (grant.source === "mailed") {
-        const claimFailure = await claimAccountForProvenMailbox(ctx, found);
-        if (claimFailure !== undefined) return invalidLoginLink();
+      // A mailed link is bound to the address it went to; an address change since then kills it.
+      if (
+        grant.source === "mailed" &&
+        (!found.email || recipientDigestOf(normalizeEmail(found.email)) !== grant.recipientDigest)
+      ) {
+        return invalidLoginLink();
       }
 
-      const session = await sessionForVerifiedUser(ctx, { userId: grant.userId });
-      if (!session.isSuccess) return invalidLoginLink();
-
-      const { tenantId, roles } = session.data.session;
-      const mfaGate = await gateEnforceMfa(ctx, opts, grant.userId, tenantId, roles);
-      return mfaGate === undefined ? session : invalidLoginLink();
+      // Membership, credentials epoch (a link issued before a revoke is dead), MFA, then the claim
+      // of an unconfirmed account, then the session: a refused link leaves the account untouched.
+      const claimAfterGates = async () =>
+        grant.source === "mailed" ? claimAccountForProvenMailbox(ctx, found) : undefined;
+      const login = await completeLoginAfterCredentials(
+        ctx,
+        opts,
+        found,
+        grant.issuedAtMs,
+        claimAfterGates,
+      );
+      return login.isSuccess && login.data.kind === "auth-session"
+        ? { isSuccess: true as const, data: login.data }
+        : invalidLoginLink();
     },
   });
 }

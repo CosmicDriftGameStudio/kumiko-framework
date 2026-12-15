@@ -4,6 +4,7 @@ import { localeDeBundle } from "./strings";
 export type GermanAddress = "informal" | "formal";
 
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
+  "auth.mail.loginLink.subject": "Ihr Anmeldelink",
   "kumiko.native.signIn.intro": "Melden Sie sich mit Ihrem Konto an.",
   "kumiko.native.emailRequest.sentTitle": "Schauen Sie in Ihre E‑Mails",
   "kumiko.native.changePassword.intro":

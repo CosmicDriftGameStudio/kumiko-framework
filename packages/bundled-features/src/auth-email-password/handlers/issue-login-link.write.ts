@@ -3,9 +3,8 @@ import { access, createSystemUser, defineWriteHandler } from "@cosmicdrift/kumik
 import { InternalError, NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
-import { resolveHandlerMailLocale } from "../../shared/index.ts";
+import { resolveHandlerMailLocale, storeLoginLink } from "../../shared/index.ts";
 import type { AuthMailLocale } from "../email-templates.ts";
-import { storeLoginLink } from "../login-link-store.ts";
 import { appendTokenAndReturnTo, resolveAppUrl } from "../magic-link-mail.ts";
 import { AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
 import { findAuthUser } from "./token-request-handler.ts";
@@ -40,8 +39,8 @@ export function createIssueLoginLinkHandler(opts: LoginLinkOptions) {
   return defineWriteHandler<"issue-login-link", typeof IssueLoginLinkSchema, IssueLoginLinkData>({
     name: "issue-login-link",
     schema: IssueLoginLinkSchema,
-    // In-process callers and SystemAdmin only: the response carries a working sign-in credential.
-    access: { roles: [...access.system, ...access.systemAdmin] },
+    // In-process callers only (system identity): the response carries a working sign-in credential.
+    access: { roles: access.system },
     agent: { expose: false },
     escapeHatch: {
       grants: ["systemIdentity"],
@@ -69,7 +68,12 @@ export function createIssueLoginLinkHandler(opts: LoginLinkOptions) {
       const expiresAt = issuedAt.add({ seconds: ttlSeconds });
       await storeLoginLink(ctx.services.redis, {
         token,
-        grant: { userId: user.id, source: "issued", expiresAtMs: expiresAt.epochMilliseconds },
+        grant: {
+          userId: user.id,
+          source: "issued",
+          expiresAtMs: expiresAt.epochMilliseconds,
+          issuedAtMs: Date.now(),
+        },
         ttlSeconds,
       });
 

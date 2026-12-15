@@ -100,7 +100,7 @@ export type TokenRequestOptions = {
 
 // The requester is anonymous, so ctx.tz.user is only the tenant default; the recipient's
 // own profile zone is the one the expiry should be read in.
-function recipientTimeZone(user: AuthUserRow, fallbackTimeZone: string): string {
+export function recipientTimeZone(user: AuthUserRow, fallbackTimeZone: string): string {
   return user.timezone && isValidIanaTimeZone(user.timezone) ? user.timezone : fallbackTimeZone;
 }
 

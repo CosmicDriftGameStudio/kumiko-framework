@@ -65,11 +65,12 @@ createAuthEmailPasswordFeature({
 const { url } = await dispatch.write(AuthHandlers.issueLoginLink, { userId }, systemUser);
 ```
 
-- `issue-login-link` is for the system identity and SystemAdmin only and is never an agent tool. A newer link for the same account replaces the older one.
+- `issue-login-link` is for the system identity only (not even SystemAdmin) and is never an agent tool. A newer issued link for the same account replaces the older issued one; a link the user asks for never replaces an issued one.
 - The link is a 256-bit random token; only its hash is stored. It works once and until its expiry; unknown, used, expired and blocked-account cases all answer the same `invalid_login_link`.
 - `login-with-link` runs through `POST /api/auth/session-exchange` with `method: "login-link"` and answers like the password login (cookies, CSRF, `landingPath`).
 - Next to auth-mfa it boots, and it runs the `mfaStatusChecker`: an account with a second factor due (or still to be set up) gets no session from a link and the same `invalid_login_link`; it signs in through the normal login. Accounts without MFA sign in by link as usual.
 - `request-login-link` (`{ email }`) answers the same for known and unknown addresses and mails a fresh link, valid at most an hour, only to an active account. The default auth pages route `/login/link` to the screen: it redeems the link on load and, if that fails, shows one sentence and an email field for a new link.
+- A mailed link only works for the address it went to; if the account's address changes, it is dead. Revoking the account's credentials (password reset, claim) kills every open link, issued or mailed.
 - Mail scanners that open links before the user can use the link up; the user then asks for a new one on the same page.
 
 ## Your own code flow

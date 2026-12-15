@@ -78,8 +78,8 @@ export type AccountUnlockOptions = RequestAccountUnlockOptions;
 
 // Passwordless login link. When set, registers issue-login-link (system-only, returns the URL, no
 // mail), login-with-link (anonymous; reached through POST /api/auth/session-exchange with method
-// "login-link") and request-login-link (anonymous, mails a fresh link). Single-factor: boot
-// refuses to combine it with auth-mfa.
+// "login-link") and request-login-link (anonymous, mails a fresh link). Next to auth-mfa the link
+// runs the mfaStatusChecker and is refused for an account whose second factor is due.
 export type LoginLinkOptions = LoginLinkFlowOptions;
 
 export type AuthEmailPasswordOptions = {
