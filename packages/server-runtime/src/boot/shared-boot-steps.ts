@@ -15,10 +15,7 @@ import {
 import { AuthMfaHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { AuthPasskeyHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { TenantQueries } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import {
-  type AuthRoutesConfig,
-  exchangeHandlersWithoutMfaGate,
-} from "@cosmicdrift/kumiko-framework/api";
+import type { AuthRoutesConfig } from "@cosmicdrift/kumiko-framework/api";
 import type { KmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   bindAppProjectionRegistry,
@@ -249,7 +246,6 @@ export type SharedAuthRoutes = AuthFlowRoutes &
     | "loginHandler"
     | "loginErrorStatusMap"
     | "sessionExchangeHandlers"
-    | "mfaSelfGatedExchangeHandlers"
     | "sessionExchangeRateLimit"
     | "cookieDomain"
     | "retiredCookieDomains"
@@ -326,10 +322,6 @@ function buildOptionalRouteSettings(
   };
 }
 
-// login-with-link runs the account's mfaStatusChecker itself and refuses (invalid_login_link) when a
-// second factor is due; auth-mfa without mfaStatusChecker fails boot in assertMfaSwitchTenantGate.
-const MFA_SELF_GATED_EXCHANGE_HANDLERS = [AuthHandlers.loginWithLink];
-
 const DEFAULT_LOGIN_ERROR_STATUS_MAP = {
   [AuthErrors.invalidCredentials]: 401,
   [AuthErrors.noMembership]: 403,
@@ -349,7 +341,6 @@ function buildLoginLinkRoutes(
   }
   return {
     loginLink: { requestHandler: AuthHandlers.requestLoginLink },
-    mfaSelfGatedExchangeHandlers: MFA_SELF_GATED_EXCHANGE_HANDLERS,
     sessionExchangeHandlers: {
       ...effectiveAuth.sessionExchangeHandlers,
       [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
@@ -379,15 +370,12 @@ export function buildSharedAuthRoutes(
   hasMfa: boolean,
   features: readonly FeatureDefinition[],
 ): SharedAuthRoutes {
-  // The exchange route mints sessions without a second factor, so with auth-mfa mounted it would
-  // be a way around MFA unless the handler gates it itself.
-  if (
-    hasMfa &&
-    exchangeHandlersWithoutMfaGate(
-      effectiveAuth.sessionExchangeHandlers,
-      MFA_SELF_GATED_EXCHANGE_HANDLERS,
-    ).length > 0
-  ) {
+  // The exchange route mints sessions without a second factor, so with auth-mfa mounted it would be
+  // a way around MFA; only the login link runs the MFA gate itself.
+  const exchangeMethodsWithoutMfaGate = Object.keys(
+    effectiveAuth.sessionExchangeHandlers ?? {},
+  ).filter((method) => method !== LOGIN_LINK_SESSION_EXCHANGE_METHOD);
+  if (hasMfa && exchangeMethodsWithoutMfaGate.length > 0) {
     throw new Error(
       "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
         "unmount auth-mfa or remove sessionExchangeHandlers.",

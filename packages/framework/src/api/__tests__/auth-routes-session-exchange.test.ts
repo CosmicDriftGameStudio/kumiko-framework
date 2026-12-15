@@ -316,7 +316,6 @@ describe("createAuthRoutes next to MFA", () => {
       buildApp(sessionResult, [], {
         ...mfa,
         sessionExchangeHandlers: { "login-link": "auth-email-password:write:login-with-link" },
-        mfaSelfGatedExchangeHandlers: ["auth-email-password:write:login-with-link"],
       }),
     ).not.toThrow();
   });
@@ -329,7 +328,6 @@ describe("createAuthRoutes next to MFA", () => {
           "login-link": "auth-email-password:write:login-with-link",
           apple: APPLE_QN,
         },
-        mfaSelfGatedExchangeHandlers: ["auth-email-password:write:login-with-link"],
       }),
     ).toThrow(/mfaVerifyHandler and sessionExchangeHandlers are both set/);
   });

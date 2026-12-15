@@ -27,7 +27,6 @@ export {
   createInMemoryLoginRateLimiter,
   createRedisLoginRateLimiter,
 } from "./auth-routes.ts";
-export { exchangeHandlersWithoutMfaGate } from "./auth-routes-shared.ts";
 export type { ClientIpResolver } from "./client-ip.ts";
 export {
   createClientIpResolver,

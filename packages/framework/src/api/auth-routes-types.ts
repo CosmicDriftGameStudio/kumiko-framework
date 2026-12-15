@@ -75,9 +75,6 @@ export type AuthRoutesConfig = {
   // itself (e.g. an ID token) and returns { kind: "auth-session", session }.
   // Only handlers listed here may cause a session to be minted.
   sessionExchangeHandlers?: Readonly<Record<string, string>>;
-  // Exchange handlers (QNs from sessionExchangeHandlers) that run the second-factor check
-  // themselves, so they may stay mounted next to mfaVerifyHandler.
-  mfaSelfGatedExchangeHandlers?: readonly string[];
   // Maps feature-specific login error codes to HTTP status codes. Unknown
   // errors default to 400. Keeps the framework unaware of concrete auth codes.
   loginErrorStatusMap?: Readonly<Record<string, number>>;

@@ -183,10 +183,7 @@ export function createAuthRouteContext(
   }
   if (
     config.mfaVerifyHandler &&
-    exchangeHandlersWithoutMfaGate(
-      config.sessionExchangeHandlers,
-      config.mfaSelfGatedExchangeHandlers,
-    ).length > 0
+    exchangeHandlersWithoutMfaGate(config.sessionExchangeHandlers).length > 0
   ) {
     throw new Error(
       "createAuthRoutes: mfaVerifyHandler and sessionExchangeHandlers are both set; " +
