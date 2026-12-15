@@ -74,6 +74,8 @@ the `table` block renders and behaves as before.
   `{ via, values }`; that handler calls `task:set-status` through
   `ctx.dispatch.write` and returns its data unchanged plus `via`, because the
   form reads its redirect and success facts from the response.
+- `notice` on the workload list: a full-width note above the table; its `link.params: { status: "blocked" }` is named like the status filter of `task-list`, so the link opens that list already filtered (the user can remove the chip).
+- `fileInput` on the `csv` text field of the `task-import` form: the user chooses or drops a UTF-8 file (web only; native offers the picker); the handler answers `downloads` with the refused rows, shown as a save button (web only).
 - `table.grouping`: the server groups the list by status; each header shows the
   group's count and estimate sum, "done" starts collapsed and the view menu
   offers grouping by priority or none.
@@ -897,6 +899,31 @@ describe("list-table-options strict status form", () => {
     );
   });
 });
+
+describe("list notice, link filter and file field", () => {
+  test("the workload notice links to the list with the status filter set", () => {
+    const feature = createTaskBoardFeature();
+    expect(() => validateBoot([feature])).not.toThrow();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-workload");
+    expect(screen?.type === "projectionList" ? screen.notice : undefined).toEqual({
+      text: "task-board:workload.notice",
+      tone: "warn",
+      link: {
+        label: "task-board:workload.notice-link",
+        screen: "task-list",
+        params: { status: "blocked" },
+      },
+    });
+  });
+
+  test("the import form declares the file field and its handler is registered", () => {
+    const feature = createTaskBoardFeature();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-import");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    expect(screen.fields["csv"]).toMatchObject({ fileInput: { accept: ["csv", "text/csv"] } });
+    expect(screen.handler).toBe("task-board:write:task:import");
+  });
+});
 ```
 
 ### src/__tests__/workload.integration.test.ts
@@ -1135,6 +1162,46 @@ describe("form bulk action handler", () => {
     expect(tooManyBody.error?.code).toBe("validation_error");
   });
 });
+
+describe("csv import with a file field and result downloads", () => {
+  test("usable lines become tasks and the refused lines come back as a download", async () => {
+    const result = await stack.http.writeOk<{
+      imported: number;
+      rejected: number;
+      downloads: { fileName: string; mimeType: string; content: string }[];
+    }>(
+      "task-board:write:task:import",
+      { csv: "Import one;3\n;5\nImport two;abc\nImport three;2\n" },
+      user,
+    );
+    expect(result.imported).toBe(2);
+    expect(result.rejected).toBe(2);
+    expect(result.downloads).toEqual([
+      expect.objectContaining({
+        fileName: "refused-rows.csv",
+        mimeType: "text/csv",
+        content: ";5\nImport two;abc",
+      }),
+    ]);
+    const list = await stack.http.queryOk<{ rows: { title: string }[] }>(
+      "task-board:query:task:list",
+      { sort: "title" },
+      user,
+    );
+    expect(list.rows.map((row) => row.title)).toEqual(
+      expect.arrayContaining(["Import one", "Import three"]),
+    );
+  });
+
+  test("a clean file has nothing to download", async () => {
+    const result = await stack.http.writeOk<{ downloads: unknown[] }>(
+      "task-board:write:task:import",
+      { csv: "Clean row;1" },
+      user,
+    );
+    expect(result.downloads).toEqual([]);
+  });
+});
 ```
 
 ### src/access.ts
@@ -1164,10 +1231,12 @@ import { failNotFound, NotFoundError } from "@cosmicdrift/kumiko-framework/error
 import { type ListTableOptions, MAX_BULK_SELECTION } from "@cosmicdrift/kumiko-framework/ui-types";
 import { z } from "zod";
 import { openAccess } from "./access";
+import { importTasksHandler } from "./handlers/import-tasks";
 import { taskEntity } from "./schema/task-entity";
 import {
   createTaskListScreen,
   taskEditScreen,
+  taskImportScreen,
   taskOverdueScreen,
   taskSetStatusScreen,
   taskSetStatusStrictScreen,
@@ -1269,6 +1338,11 @@ export function createTaskBoardFeature(
         "task-board:bulk.delete.confirm": {
           en: "Delete the selected tasks? They move to the trash.",
         },
+        "task-board:workload.notice": {
+          en: "Blocked tasks still count towards the workload.",
+        },
+        "task-board:workload.notice-link": { en: "Show blocked tasks" },
+        "screen:task-import.title": { en: "Import tasks" },
         "task-board:nav.tasks": { en: "Tasks" },
         "task-board:nav.list": { en: "All tasks" },
         "task-board:nav.overdue": { en: "Overdue" },
@@ -1409,6 +1483,9 @@ export function createTaskBoardFeature(
       },
     });
 
+    r.writeHandler(importTasksHandler);
+    r.screen(taskImportScreen);
+
     r.screen(taskSetStatusScreen);
     r.screen(taskSetStatusStrictScreen);
     r.screen(taskStatusLinkScreen);
@@ -1437,6 +1514,58 @@ export function createTaskBoardFeature(
     });
   });
 }
+```
+
+### src/handlers/import-tasks.ts
+
+```ts
+import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+import { openAccess } from "../access";
+
+// `title;estimateHours` per line. A line the handler cannot use is not written; it comes back
+// in a `downloads` entry, so the user can fix those lines and import them again.
+export const importTasksHandler = defineWriteHandler({
+  name: "task:import",
+  schema: z.object({ csv: z.string().min(1).max(200_000) }),
+  access: openAccess.access,
+  handler: async (event, ctx) => {
+    const refused: string[] = [];
+    let imported = 0;
+    for (const line of event.payload.csv.split(/\r?\n/).filter((l) => l.trim() !== "")) {
+      const [title = "", hours = ""] = line.split(";");
+      const estimateHours = hours.trim() === "" ? 0 : Number(hours);
+      if (title.trim() === "" || !Number.isFinite(estimateHours)) {
+        refused.push(line);
+        continue;
+      }
+      const created = await ctx.dispatch.write("task-board:write:task:create", {
+        title: title.trim(),
+        estimateHours,
+      });
+      if (created.isSuccess) imported += 1;
+      else refused.push(line);
+    }
+    return {
+      isSuccess: true as const,
+      data: {
+        imported,
+        rejected: refused.length,
+        downloads:
+          refused.length === 0
+            ? []
+            : [
+                {
+                  label: "Rows that were refused",
+                  fileName: "refused-rows.csv",
+                  mimeType: "text/csv",
+                  content: refused.join("\n"),
+                },
+              ],
+      },
+    };
+  },
+});
 ```
 
 ### src/schema/task-entity.ts
@@ -1657,6 +1786,17 @@ export const taskWorkloadScreen: ScreenDefinition = {
   id: "task-workload",
   type: "projectionList",
   query: "task-board:query:task:workload",
+  // A full-width note above the table. `params` named like a filter of the target list (here the
+  // status facet of task-list) open that list with the filter set; the user can remove it as a chip.
+  notice: {
+    text: "task-board:workload.notice",
+    tone: "warn",
+    link: {
+      label: "task-board:workload.notice-link",
+      screen: "task-list",
+      params: { status: "blocked" },
+    },
+  },
   columns: [
     "title",
     "assignee",
@@ -1816,6 +1956,32 @@ export const taskStatusLinkScreen: ScreenDefinition = {
   successFacts: [
     { field: "count", label: "Tasks changed" },
     { field: "statusKey", label: "New status", valueIsI18nKey: true },
+  ],
+};
+
+// A text field with `fileInput` is filled from a chosen or dropped UTF-8 file (pasting still works).
+// The handler's `downloads` come back as one save button each; here the rows it refused.
+export const taskImportScreen: ScreenDefinition = {
+  id: "task-import",
+  type: "actionForm",
+  dormant: true,
+  handler: "task-board:write:task:import",
+  listScreenId: "task-list",
+  fields: {
+    csv: {
+      ...createTextField({
+        personal: false,
+        reason: "is_business_data",
+        required: true,
+        multiline: true,
+      }),
+      fileInput: { accept: ["csv", "text/csv"] },
+    },
+  },
+  layout: { sections: [{ fields: ["csv"] }] },
+  successFacts: [
+    { field: "imported", label: "Tasks created" },
+    { field: "rejected", label: "Rows refused" },
   ],
 };
 ```

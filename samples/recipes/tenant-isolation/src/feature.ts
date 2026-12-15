@@ -1,5 +1,15 @@
-import { defineUnmanagedTable } from "@cosmicdrift/kumiko-framework/db";
-import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineUnmanagedTable,
+  insertOne,
+  table as pgTable,
+  uuid,
+} from "@cosmicdrift/kumiko-framework/db";
+import {
+  createEntity,
+  createTextField,
+  defineApply,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 
 export const noteEntity = createEntity({
@@ -64,5 +74,33 @@ export const noteFeature = defineFeature("notes", (r) => {
       return { isSuccess: true, data: { value: row?.value, changes: row?.changes } };
     },
     ...adminWrite,
+  });
+});
+
+// Rows of this table are keyed by the tenant that owns them (`tenantId`) and point at another
+// tenant (`dealerTenantId`). The tenant filter does not cover that second column.
+export const importedDealersTable = pgTable("read_sample_imported_dealers", {
+  id: uuid("id").primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  dealerTenantId: uuid("dealer_tenant_id").notNull(),
+});
+
+// `tenantRef` names the column that holds a tenant id: when that tenant is destroyed, the rows
+// pointing at it are deleted too. Boot fails when the table has no such column.
+export const dealerLinkFeature = defineFeature("dealer-links", (r) => {
+  r.projection({
+    name: "imported-dealers",
+    source: "tenant",
+    table: importedDealersTable,
+    tenantRef: "dealerTenantId",
+    apply: {
+      "tenant.created": defineApply(async (event, tx, table) => {
+        await insertOne(tx, table, {
+          id: crypto.randomUUID(),
+          tenantId: event.tenantId,
+          dealerTenantId: event.aggregateId,
+        });
+      }),
+    },
   });
 });

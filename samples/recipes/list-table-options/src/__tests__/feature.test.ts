@@ -375,3 +375,28 @@ describe("list-table-options strict status form", () => {
     );
   });
 });
+
+describe("list notice, link filter and file field", () => {
+  test("the workload notice links to the list with the status filter set", () => {
+    const feature = createTaskBoardFeature();
+    expect(() => validateBoot([feature])).not.toThrow();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-workload");
+    expect(screen?.type === "projectionList" ? screen.notice : undefined).toEqual({
+      text: "task-board:workload.notice",
+      tone: "warn",
+      link: {
+        label: "task-board:workload.notice-link",
+        screen: "task-list",
+        params: { status: "blocked" },
+      },
+    });
+  });
+
+  test("the import form declares the file field and its handler is registered", () => {
+    const feature = createTaskBoardFeature();
+    const screen = createRegistry([feature]).getScreen("task-board:screen:task-import");
+    if (screen?.type !== "actionForm") throw new Error("expected actionForm");
+    expect(screen.fields["csv"]).toMatchObject({ fileInput: { accept: ["csv", "text/csv"] } });
+    expect(screen.handler).toBe("task-board:write:task:import");
+  });
+});

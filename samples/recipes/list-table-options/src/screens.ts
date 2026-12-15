@@ -147,6 +147,17 @@ export const taskWorkloadScreen: ScreenDefinition = {
   id: "task-workload",
   type: "projectionList",
   query: "task-board:query:task:workload",
+  // A full-width note above the table. `params` named like a filter of the target list (here the
+  // status facet of task-list) open that list with the filter set; the user can remove it as a chip.
+  notice: {
+    text: "task-board:workload.notice",
+    tone: "warn",
+    link: {
+      label: "task-board:workload.notice-link",
+      screen: "task-list",
+      params: { status: "blocked" },
+    },
+  },
   columns: [
     "title",
     "assignee",
@@ -306,5 +317,31 @@ export const taskStatusLinkScreen: ScreenDefinition = {
   successFacts: [
     { field: "count", label: "Tasks changed" },
     { field: "statusKey", label: "New status", valueIsI18nKey: true },
+  ],
+};
+
+// A text field with `fileInput` is filled from a chosen or dropped UTF-8 file (pasting still works).
+// The handler's `downloads` come back as one save button each; here the rows it refused.
+export const taskImportScreen: ScreenDefinition = {
+  id: "task-import",
+  type: "actionForm",
+  dormant: true,
+  handler: "task-board:write:task:import",
+  listScreenId: "task-list",
+  fields: {
+    csv: {
+      ...createTextField({
+        personal: false,
+        reason: "is_business_data",
+        required: true,
+        multiline: true,
+      }),
+      fileInput: { accept: ["csv", "text/csv"] },
+    },
+  },
+  layout: { sections: [{ fields: ["csv"] }] },
+  successFacts: [
+    { field: "imported", label: "Tasks created" },
+    { field: "rejected", label: "Rows refused" },
   ],
 };

@@ -66,6 +66,8 @@ the `table` block renders and behaves as before.
   `{ via, values }`; that handler calls `task:set-status` through
   `ctx.dispatch.write` and returns its data unchanged plus `via`, because the
   form reads its redirect and success facts from the response.
+- `notice` on the workload list: a full-width note above the table; its `link.params: { status: "blocked" }` is named like the status filter of `task-list`, so the link opens that list already filtered (the user can remove the chip).
+- `fileInput` on the `csv` text field of the `task-import` form: the user chooses or drops a UTF-8 file (web only; native offers the picker); the handler answers `downloads` with the refused rows, shown as a save button (web only).
 - `table.grouping`: the server groups the list by status; each header shows the
   group's count and estimate sum, "done" starts collapsed and the view menu
   offers grouping by priority or none.

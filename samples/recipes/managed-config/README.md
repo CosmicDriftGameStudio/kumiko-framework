@@ -59,6 +59,11 @@ r.config({
   under the audience hub (Platform / Organisation / Personal) from the key's
   scope and type. No `r.screen`, no `r.nav`. `mask.title` is the i18n label key.
 
+- **`ctx.tenants.config(tenantId)`** — in a job of a feature that declares `r.systemScope()`, reads
+  the effective value of a key for any tenant (the cascade of that tenant, each read audited).
+  Without `r.systemScope()` a job only has `ctx.config` for its own tenant. See the
+  `smtp-host-sweep` job.
+
 ## Boot wiring
 
 ```ts illustration
@@ -122,6 +127,7 @@ Proves:
 - `backing: "secrets"` routes to secrets store, not `config_values`
 - Owning feature reads revealed plaintext; cascade queries stay masked
 - Tenant SMTP override wins locally and never leaks to another tenant
+- A system-scope job reads the effective `smtp-host` of two tenants via `ctx.tenants.config`
 - Boot rejects `integrationsFeature` without the `secrets` feature mounted
 
 ## What's not in this recipe

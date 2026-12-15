@@ -231,3 +231,43 @@ describe("form bulk action handler", () => {
     expect(tooManyBody.error?.code).toBe("validation_error");
   });
 });
+
+describe("csv import with a file field and result downloads", () => {
+  test("usable lines become tasks and the refused lines come back as a download", async () => {
+    const result = await stack.http.writeOk<{
+      imported: number;
+      rejected: number;
+      downloads: { fileName: string; mimeType: string; content: string }[];
+    }>(
+      "task-board:write:task:import",
+      { csv: "Import one;3\n;5\nImport two;abc\nImport three;2\n" },
+      user,
+    );
+    expect(result.imported).toBe(2);
+    expect(result.rejected).toBe(2);
+    expect(result.downloads).toEqual([
+      expect.objectContaining({
+        fileName: "refused-rows.csv",
+        mimeType: "text/csv",
+        content: ";5\nImport two;abc",
+      }),
+    ]);
+    const list = await stack.http.queryOk<{ rows: { title: string }[] }>(
+      "task-board:query:task:list",
+      { sort: "title" },
+      user,
+    );
+    expect(list.rows.map((row) => row.title)).toEqual(
+      expect.arrayContaining(["Import one", "Import three"]),
+    );
+  });
+
+  test("a clean file has nothing to download", async () => {
+    const result = await stack.http.writeOk<{ downloads: unknown[] }>(
+      "task-board:write:task:import",
+      { csv: "Clean row;1" },
+      user,
+    );
+    expect(result.downloads).toEqual([]);
+  });
+});

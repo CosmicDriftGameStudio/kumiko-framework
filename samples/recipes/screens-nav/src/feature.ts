@@ -100,6 +100,8 @@ export function createBookshopFeature(): FeatureDefinition {
         ],
       },
       slots: {
+        // Full width, above the first section (a hint or a status banner for the record).
+        beforeForm: { react: { __component: "BookPublishingHint" } },
         afterForm: { react: { __component: "BookHistorySidebar" } },
       },
       access: { roles: ["Admin", "Editor"] },

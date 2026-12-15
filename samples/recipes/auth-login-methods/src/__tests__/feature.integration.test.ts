@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import {
   AuthErrors,
   AuthHandlers,
+  AuthQueries,
   createAuthEmailPasswordFeature,
   LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
@@ -99,7 +100,10 @@ beforeAll(async () => {
         [AuthErrors.invalidLoginCode]: 422,
         [AuthErrors.invalidLoginLink]: 422,
       },
-      loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+      loginLink: {
+        requestHandler: AuthHandlers.requestLoginLink,
+        infoHandler: AuthQueries.loginLinkInfo,
+      },
       sessionExchangeHandlers: {
         [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
       },
@@ -224,6 +228,19 @@ describe("sign-in link for an account the app created", () => {
     if (!token) throw new Error("issued url carries no token");
     expect(emailTransport.sent).toHaveLength(0);
 
+    // What the login-link page asks before the click: a name to greet and the expiry, no address.
+    // Asking does not use the link up.
+    const peek = async () => {
+      const res = await stack.http.raw("POST", "/api/auth/login-link-info", { token });
+      return (await res.json()) as {
+        data: { state: string; accountName?: string; expiresAt?: string };
+      };
+    };
+    const before = (await peek()).data;
+    expect(before.state).toBe("valid");
+    expect(before.accountName).toBe("link");
+    expect(typeof before.expiresAt).toBe("string");
+
     const exchange = () =>
       stack.http.raw("POST", "/api/auth/session-exchange", {
         method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
@@ -235,6 +252,7 @@ describe("sign-in link for an account the app created", () => {
     expect(((await first.json()) as { user: { id: string } }).user.id).toBe(user.id);
 
     expect((await exchange()).status).toBe(422);
+    expect((await peek()).data.state).toBe("expired");
   });
 });
 
