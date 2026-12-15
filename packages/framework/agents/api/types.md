@@ -69,6 +69,7 @@ type AuthRoutesConfig = {
   passwordReset?: PasswordResetConfig;
   emailVerification?: EmailVerificationConfig;
   accountUnlock?: AccountUnlockConfig;
+  loginLink?: LoginLinkConfig;
   signup?: SignupConfig;
   invite?: InviteConfig;
   cookieSameSite?: "lax" | "strict";
@@ -96,6 +97,9 @@ type InviteConfig = {
 type LoginCodeConfig = {
   requestHandler: string;
   loginHandler: string;
+};
+type LoginLinkConfig = {
+  requestHandler: string;
 };
 type LoginRateLimiter = {
   check(key: string): Promise<boolean>;

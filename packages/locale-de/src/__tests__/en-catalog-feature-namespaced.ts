@@ -64,6 +64,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "auth-email-password:notify.signup-activation.label": "Sign-up activation",
   "auth-email-password:notify.invite.label": "Invitation",
   "auth-email-password:notify.login-code.label": "Sign-in code",
+  "auth-email-password:notify.login-link.label": "Sign-in link",
   "compliance-profiles:entity:__action-form__:field:profileKey": "Compliance profile",
   "compliance-profiles:entity:__action-form__:field:profileKey:option:de-hr-dsgvo-hgb":
     "Germany HR — GDPR + HGB + personnel files",

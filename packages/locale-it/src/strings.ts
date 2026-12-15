@@ -180,6 +180,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth-email-password:notify.signup-activation.label": "Attivazione della registrazione",
   "auth-email-password:notify.invite.label": "Invito",
   "auth-email-password:notify.login-code.label": "Codice di accesso",
+  "auth-email-password:notify.login-link.label": "Link di accesso",
   "auth.login.unlockAccount": "Sbloccare l'account?",
   "auth.mail.activation.button": "Attiva l'account",
   "auth.mail.activation.consentNote":
