@@ -241,7 +241,7 @@ class FileDownloadFailedError extends Error {
   constructor(status: number);
 }
 class FileUploadFailedError extends Error { // Carries the server's own `error` message when the upload endpoint sent one.
-  constructor(message: string, fromServer: boolean, httpStatus?: number, code?: string);
+  constructor(message: string, fromServer: boolean, httpStatus?: number, code?: string, i18nKey?: string);
 }
 ```
 

@@ -31,21 +31,20 @@ const SERVER_CODE_KEYS: Readonly<Record<string, string>> = {
   content_mismatch: "kumiko.widget.upload.invalid-type",
 };
 
-/** i18n key for a failed upload. The server's error string starts with a stable code before
- *  the first ":"; the text after it is English and never shown, an unknown code gets the
- *  generic key. */
+const GENERIC_KEY = "kumiko.widget.upload.error";
+
+function uploadFailedKey(failure: FileUploadFailedError): string {
+  if (failure.i18nKey !== undefined) return failure.i18nKey;
+  const code = failure.fromServer ? (failure.message.split(":")[0]?.trim() ?? "") : "";
+  return SERVER_CODE_KEYS[code] ?? STATUS_KEYS[failure.httpStatus ?? 0] ?? GENERIC_KEY;
+}
+
+/** i18n key for a failed upload. A key the server sent wins. Otherwise its error string starts with
+ *  a stable code before the first ":"; the text after it is English and never shown, an unknown code
+ *  gets the generic key. */
 export function uploadErrorKey(cause: unknown): string {
   if (cause instanceof FileCountLimitError) return "kumiko.widget.upload.max-count";
   if (cause instanceof FileTooLargeError) return TOO_LARGE_KEY;
   if (cause instanceof FileTypeRejectedError) return "kumiko.widget.upload.rejected-type";
-  if (cause instanceof FileUploadFailedError && cause.fromServer) {
-    const code = cause.message.split(":")[0]?.trim() ?? "";
-    return (
-      SERVER_CODE_KEYS[code] ?? STATUS_KEYS[cause.httpStatus ?? 0] ?? "kumiko.widget.upload.error"
-    );
-  }
-  if (cause instanceof FileUploadFailedError) {
-    return STATUS_KEYS[cause.httpStatus ?? 0] ?? "kumiko.widget.upload.error";
-  }
-  return "kumiko.widget.upload.error";
+  return cause instanceof FileUploadFailedError ? uploadFailedKey(cause) : GENERIC_KEY;
 }

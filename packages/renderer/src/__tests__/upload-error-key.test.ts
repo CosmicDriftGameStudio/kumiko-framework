@@ -34,6 +34,17 @@ describe("uploadErrorKey", () => {
     );
   });
 
+  test("a key the server sent along wins over the code", () => {
+    const locked = new FileUploadFailedError(
+      "unprocessable",
+      true,
+      422,
+      undefined,
+      "app:errors.locked",
+    );
+    expect(uploadErrorKey(locked)).toBe("app:errors.locked");
+  });
+
   test("a bare 413 or 415 answer maps to its key, a picked file over limit or of wrong type too", () => {
     expect(uploadErrorKey(new FileUploadFailedError("upload failed (413)", false, 413))).toBe(
       "kumiko.widget.upload.too-large",

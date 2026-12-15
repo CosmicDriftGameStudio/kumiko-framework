@@ -21,7 +21,7 @@
 // reuses the existing row, refreshes the Redis token, and sends the email
 // (analogous to signup resend).
 
-import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
+import { buildEntityTable, type DbRunner, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createMultiSelectField,
@@ -29,9 +29,11 @@ import {
   createSelectField,
   createTextField,
   createTimestampField,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 // kumiko-lint-ignore cross-feature-import global-role options are owned by the user feature
 import { GLOBAL_ROLE_OPTIONS } from "../user/web/constants.ts";
+import { tenantTable } from "./schema/tenant.ts";
 
 export const INVITATION_GLOBAL_ROLE_OPTIONS = GLOBAL_ROLE_OPTIONS;
 
@@ -120,3 +122,9 @@ export const tenantInvitationEntity = createEntity({
 });
 
 export const tenantInvitationsTable = buildEntityTable(tenantInvitationEntity);
+
+/** A missing tenant row counts as disabled. */
+export async function isInvitingTenantEnabled(db: DbRunner, tenantId: TenantId): Promise<boolean> {
+  const tenant = await fetchOne<{ isEnabled: boolean }>(db, tenantTable, { id: tenantId });
+  return tenant?.isEnabled === true;
+}

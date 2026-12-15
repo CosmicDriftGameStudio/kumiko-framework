@@ -1,7 +1,7 @@
 import { defineFeature, type FeatureDefinition } from "../engine/index.ts";
 import { bindReferencedFilesWrite } from "./bind-referenced-files.write.ts";
 import { fileRefEntity } from "./file-ref-entity.ts";
-import type { FileAccessGuard } from "./file-routes.ts";
+import type { FileAccessGuard, FileUploadCheck } from "./file-routes.ts";
 import {
   DEFAULT_UPLOAD_SWEEP_GRACE_HOURS,
   MIN_UPLOAD_SWEEP_GRACE_HOURS,
@@ -22,6 +22,9 @@ export { fileRefEntity } from "./file-ref-entity.ts";
 export type FilesFeatureOptions = {
   // Replaces the default owner-or-privileged guard entirely.
   readonly accessGuard?: FileAccessGuard;
+  // Refuses uploads of signed-in callers before any bytes are read, e.g. while the app locks the
+  // tenant's writes: uploads do not pass a write handler.
+  readonly uploadCheck?: FileUploadCheck;
   // Roles that bypass the default owner-check on entity-attached files.
   readonly privilegedRoles?: readonly string[];
   // Roles that may read uploads without a target field (entityType and entityId null, e.g.
