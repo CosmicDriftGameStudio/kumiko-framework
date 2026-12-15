@@ -21,5 +21,5 @@ feature: auth-email-password
 type: improvement
 title: Login-link page names the app and account, offers a new link in one tap
 detail: The page reads the link without using it and shows the app, the account and the validity. An ended link offers to send a new one to the same address, shown masked, without typing it. Lists gain a `notice` above the table and read link params named like a filter as set filters.
-migration: None for the login page; set `loginLink.reasonKey` to change the reason sentence. `loginLink.tokenTtlMinutes` is capped at 90 days. To keep the end of a list clear of the floating "New" button on web, render it with `FloatingAction` or put `data-floating-action` on the element; `<main>` then keeps room below its content on phones.
+migration: None for the login page; set `loginLink.reasonKey` to change the reason sentence. `loginLink.tokenTtlMinutes` is capped at 90 days. To keep the end of a list clear of the floating "New" button on web, render it with `FloatingAction` or put `data-floating-action` on the element; `<main>` then keeps room below its content on phones. A plain search param named like a filter of the list now sets that filter and leaves the URL: an app that reads such a param itself on a list screen must rename it.
 -->

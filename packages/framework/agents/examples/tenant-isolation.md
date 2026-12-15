@@ -270,6 +270,7 @@ import {
   defineUnmanagedTable,
   insertOne,
   table as pgTable,
+  text,
   uuid,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -350,7 +351,7 @@ export const noteFeature = defineFeature("notes", (r) => {
 export const importedDealersTable = pgTable("read_sample_imported_dealers", {
   id: uuid("id").primaryKey(),
   tenantId: uuid("tenant_id").notNull(),
-  dealerTenantId: uuid("dealer_tenant_id").notNull(),
+  dealerTenantId: text("dealer_tenant_id").notNull(),
 });
 
 // `tenantRef` names the column that holds a tenant id: when that tenant is destroyed, the rows
