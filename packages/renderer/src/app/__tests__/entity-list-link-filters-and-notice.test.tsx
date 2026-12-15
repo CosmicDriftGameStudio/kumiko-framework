@@ -82,14 +82,16 @@ let finalParams: Readonly<Record<string, string>> = {};
 function Harness({
   initialParams,
   schema,
+  routedScreenId = "orgs:org-list",
 }: {
   readonly initialParams: Record<string, string>;
   readonly schema: FeatureSchema;
+  readonly routedScreenId?: string;
 }): ReactNode {
   const [params, setParams] = useState<Record<string, string>>(initialParams);
   finalParams = params;
   const nav: NavApi = {
-    route: { screenId: "orgs:org-list" },
+    route: { screenId: routedScreenId },
     navigate: (target, options) => {
       navigated.push({
         target,
@@ -165,6 +167,20 @@ describe("link params as list filters", () => {
     await waitFor(() => expect(queryPayloads.length).toBeGreaterThan(0));
     expect(JSON.stringify(queryPayloads)).not.toContain("red");
     expect(finalParams).toEqual({ colour: "red" });
+  });
+
+  test("a list embedded in another screen leaves that screen's param in the URL and unfiltered", async () => {
+    queryPayloads.length = 0;
+    render(
+      <Harness
+        initialParams={{ status: "done" }}
+        schema={buildSchema()}
+        routedScreenId="org-detail"
+      />,
+    );
+    await waitFor(() => expect(queryPayloads.length).toBeGreaterThan(0));
+    expect(JSON.stringify(queryPayloads)).not.toContain("done");
+    expect(finalParams).toEqual({ status: "done" });
   });
 });
 
