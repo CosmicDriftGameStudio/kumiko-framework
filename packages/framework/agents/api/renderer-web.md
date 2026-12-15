@@ -741,7 +741,7 @@ type FontTokens = {
 type FooterTone = "bad" | "warn" | "ok";
 type FormProps = { // Submit wrapper.
   onSubmit: (e?: FormEvent) => void;
-  focusFirstErrorKey?: number; // Bumped by the host each time a submit fails on field errors; the form then moves focus to its first invalid control.
+  focusFirstErrorKey?: number; // Bumped by the host each time a submit fails; the form then moves focus to its first invalid control, or scrolls to the error banner when no field is invalid.
   children: ReactNode;
   title?: ReactNode;
   subtitle?: ReactNode; // Optional muted subtitle below the title (e.g. "Add a new item to your catalog"), providing context in the form header rather than only a label.
