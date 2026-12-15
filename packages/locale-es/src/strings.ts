@@ -4213,7 +4213,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.passwordless": "Sin contraseña",
   "auth.loginLink.validUntil": "El enlace sirve una vez, hasta {until}.",
   "auth.loginLink.endedBody":
-    "Este enlace ya no sirve. Por seguridad solo vale una vez y unas horas.",
+    "Este enlace ya no sirve. Por seguridad solo vale una vez y por tiempo limitado.",
   "auth.loginLink.sendNew": "Enviarme un enlace nuevo",
   "auth.loginLink.sentTo": "Te lo hemos enviado a {email}; revisa también el spam.",
 };

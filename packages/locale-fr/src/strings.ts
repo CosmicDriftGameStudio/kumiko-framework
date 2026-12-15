@@ -4266,7 +4266,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.passwordless": "Sans mot de passe",
   "auth.loginLink.validUntil": "Le lien fonctionne une seule fois, jusqu'au {until}.",
   "auth.loginLink.endedBody":
-    "Ce lien ne fonctionne plus. Par sécurité, il ne vaut qu'une fois et quelques heures.",
+    "Ce lien ne fonctionne plus. Par sécurité, il ne vaut qu'une fois et pour une durée limitée.",
   "auth.loginLink.sendNew": "M'envoyer un nouveau lien",
   "auth.loginLink.sentTo": "Nous l'avons envoyé à {email} ; regardez aussi dans vos spams.",
 };
