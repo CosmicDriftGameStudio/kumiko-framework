@@ -25,6 +25,7 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { notificationPreferencesTable } from "../../delivery/tables.ts";
+import { credentialsChangedSince } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
@@ -46,6 +47,7 @@ const emailTransport = createInMemoryTransport();
 let stack: TestStack;
 // The mfaStatusChecker stub challenges only this user, so one stack covers both outcomes.
 let mfaUserId: string | null = null;
+let claimWipesFactorsSinceMs: number | null = null;
 
 beforeAll(async () => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
@@ -64,10 +66,18 @@ beforeAll(async () => {
       }),
       createAuthEmailPasswordFeature({
         loginLink: { appUrl: LINK_PAGE, tokenTtlMinutes: 60, landingPath: LANDING_PATH },
-        mfaStatusChecker: async (_ctx, userId) =>
-          userId === mfaUserId
-            ? { required: true, challengeToken: "challenge-for-test" }
-            : { required: false },
+        mfaStatusChecker: async (_ctx, userId) => {
+          if (userId !== mfaUserId) return { required: false };
+          // A claim removes the factors of an unconfirmed account and bumps the credentials epoch
+          // at once (its row writes are still uncommitted here); the stub models that.
+          if (
+            claimWipesFactorsSinceMs !== null &&
+            (await credentialsChangedSince(stack.redis.redis, userId, claimWipesFactorsSinceMs))
+          ) {
+            return { required: false };
+          }
+          return { required: true, challengeToken: "challenge-for-test" };
+        },
       }),
     ],
     extraContext: (deps) => ({
@@ -105,6 +115,7 @@ beforeEach(async () => {
   await stack.redis.flushNamespace();
   emailTransport.sent.length = 0;
   mfaUserId = null;
+  claimWipesFactorsSinceMs = null;
 });
 
 async function seedUser(email: string, status: string = USER_STATUS.Active): Promise<string> {
@@ -269,17 +280,33 @@ describe("issue-login-link + login-with-link", () => {
     await expectUniformRejection(await redeem(token));
   });
 
-  test("a refused mailed link leaves an unconfirmed account untouched", async () => {
+  test("a refused mailed link leaves a confirmed account untouched", async () => {
     const userId = await seedUser("claim-mfa@example.com");
+    await updateUserViaEventStore(stack.db, userId, { emailVerified: true, passwordHash: "keep" });
     mfaUserId = userId;
     await requestLink("claim-mfa@example.com");
 
     await expectUniformRejection(await redeem(tokenFromSentMail()));
 
+    const [row] = await selectMany<{ passwordHash: string | null }>(stack.db, userTable, {
+      id: userId,
+    });
+    expect(row?.passwordHash).toBe("keep");
+  });
+
+  test("a mailed link claims a pre-registered unconfirmed account even with a factor due", async () => {
+    const userId = await seedUser("owner@example.com");
+    mfaUserId = userId;
+    claimWipesFactorsSinceMs = Date.now();
+    await requestLink("owner@example.com");
+
+    const res = await redeem(tokenFromSentMail());
+
+    expect(res.status).toBe(200);
     const [row] = await selectMany<{ emailVerified: boolean | null }>(stack.db, userTable, {
       id: userId,
     });
-    expect(row?.emailVerified).toBe(false);
+    expect(row?.emailVerified).toBe(true);
   });
 
   test("a mailed link is dead once the account's address changed", async () => {

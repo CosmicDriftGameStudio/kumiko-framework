@@ -404,9 +404,6 @@ export async function completeLoginAfterCredentials(
   found: AuthUserRow,
   // When the proof began: a claim or revoke that lands after this refuses the login.
   loginStartedAtMs: number,
-  // Runs after every gate including MFA passed and right before the session is built, so a step
-  // with side effects (a claim) never happens for a refused login.
-  beforeSession?: () => Promise<WriteFailure | undefined>,
 ): Promise<WriteResult<LoginResult>> {
   const membershipGate = await gateAccountMemberships(ctx, found);
   if (!membershipGate.ok) return membershipGate.result;
@@ -420,9 +417,6 @@ export async function completeLoginAfterCredentials(
   if (mfaGate !== undefined) {
     return { isSuccess: true, data: mfaGate };
   }
-
-  const beforeSessionFailure = await beforeSession?.();
-  if (beforeSessionFailure !== undefined) return beforeSessionFailure;
 
   const session = await gateBuildSession(
     ctx,

@@ -48,5 +48,9 @@ export async function revokeAllUserCredentials(
   // The epoch marker lasts a day, a login link far longer.
   await deleteLoginLinksOfUser(redis, userId);
   await markCredentialsChangedAndSettle(redis, userId, claimId);
-  afterCommit?.(() => markCredentialsChangedAndSettle(redis, userId, claimId));
+  // Repeated after the commit: a link issued between the first delete and the commit must not survive.
+  afterCommit?.(async () => {
+    await deleteLoginLinksOfUser(redis, userId);
+    await markCredentialsChangedAndSettle(redis, userId, claimId);
+  });
 }

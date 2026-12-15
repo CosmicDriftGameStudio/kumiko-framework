@@ -52,22 +52,32 @@ function userKey(userId: string, source: LoginLinkSource): string {
 const DELETE_IF_EQUAL =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
 
+// The full token prefix (client keyPrefix included) is passed in because ioredis prefixes KEYS but
+// not keys built inside a script.
+const STORE_LINK = `
+redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
+local previous = redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[2], 'GET')
+if previous then redis.call('del', ARGV[4] .. previous) end
+return 1`;
+
 export async function storeLoginLink(
   redis: Redis,
   args: { token: string; grant: LoginLinkGrant; ttlSeconds: number },
 ): Promise<void> {
   const tokenHash = hashOpaqueTokenSync(args.token);
-  // One atomic swap of the index: two concurrent stores each get the other's hash back, so no
-  // token stays live behind the index.
-  const previousHash = await redis.set(
+  // One script: token first, then the index swap. A concurrent revoke (which reads the index)
+  // therefore either sees the new link and kills it, or runs before the store, and two concurrent
+  // stores each remove the other's token.
+  await redis.eval(
+    STORE_LINK,
+    2,
+    tokenKey(tokenHash),
     userKey(args.grant.userId, args.grant.source),
+    JSON.stringify(args.grant),
+    String(args.ttlSeconds),
     tokenHash,
-    "EX",
-    args.ttlSeconds,
-    "GET",
+    `${redis.options.keyPrefix ?? ""}${TOKEN_PREFIX}`,
   );
-  if (previousHash !== null) await redis.del(tokenKey(previousHash));
-  await redis.set(tokenKey(tokenHash), JSON.stringify(args.grant), "EX", args.ttlSeconds);
 }
 
 /** Consumes the token: a valid, unexpired link is returned once, every later call gets null. */

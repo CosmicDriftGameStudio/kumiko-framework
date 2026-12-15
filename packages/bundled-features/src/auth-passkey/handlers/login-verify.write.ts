@@ -5,6 +5,7 @@ import {
   defineWriteHandler,
   type SessionUser,
   SYSTEM_TENANT_ID,
+  SYSTEM_USER_ID,
   TENANT_MEMBERSHIPS_QUERY,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -42,8 +43,6 @@ const authenticationResponseSchema = z.object({
     userHandle: z.string().optional(),
   }),
 });
-
-const SYSTEM_USER_ID = "00000000-0000-4000-8000-000000000000";
 
 const membershipListSchema = z.array(
   z.object({ tenantId: z.string(), roles: z.array(z.string()) }),

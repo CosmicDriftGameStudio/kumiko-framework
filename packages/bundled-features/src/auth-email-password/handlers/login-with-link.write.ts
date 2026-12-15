@@ -1,4 +1,8 @@
-import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineWriteHandler,
+  SYSTEM_USER_ID,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { consumeLoginLink, normalizeEmail, recipientDigestOf } from "../../shared/index.ts";
@@ -10,8 +14,6 @@ import {
   type LoginHandlerOptions,
 } from "./login.write.ts";
 import { findAuthUser } from "./token-request-handler.ts";
-
-const SYSTEM_USER_ID = "00000000-0000-4000-8000-000000000000";
 
 export type LoginWithLinkOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">;
 
@@ -65,17 +67,16 @@ export function createLoginWithLinkHandler(opts: LoginWithLinkOptions = {}) {
         return invalidLoginLink();
       }
 
-      // Membership, credentials epoch (a link issued before a revoke is dead), MFA, then the claim
-      // of an unconfirmed account, then the session: a refused link leaves the account untouched.
-      const claimAfterGates = async () =>
-        grant.source === "mailed" ? claimAccountForProvenMailbox(ctx, found) : undefined;
-      const login = await completeLoginAfterCredentials(
-        ctx,
-        opts,
-        found,
-        grant.issuedAtMs,
-        claimAfterGates,
-      );
+      // The click proves the mailbox, so an unconfirmed account is claimed before the gates:
+      // factors a pre-registrant set up must not lock the real owner out (same as login-with-code).
+      let startedAtMs = grant.issuedAtMs;
+      if (grant.source === "mailed" && found.emailVerified !== true) {
+        const claimFailure = await claimAccountForProvenMailbox(ctx, found);
+        if (claimFailure !== undefined) return invalidLoginLink();
+        // The claim revokes credentials itself; only a revoke from someone else may refuse this login.
+        startedAtMs = Date.now();
+      }
+      const login = await completeLoginAfterCredentials(ctx, opts, found, startedAtMs);
       return login.isSuccess && login.data.kind === "auth-session"
         ? { isSuccess: true as const, data: login.data }
         : invalidLoginLink();

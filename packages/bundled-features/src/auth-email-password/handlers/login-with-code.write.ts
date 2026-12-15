@@ -1,6 +1,7 @@
 import {
   createSystemUser,
   defineWriteHandler,
+  SYSTEM_USER_ID,
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
@@ -16,8 +17,6 @@ import {
   type LoginResult,
 } from "./login.write.ts";
 import { findAuthUser } from "./token-request-handler.ts";
-
-const SYSTEM_USER_ID = "00000000-0000-4000-8000-000000000000";
 
 export type LoginWithCodeOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">;
 
