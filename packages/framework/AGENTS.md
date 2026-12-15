@@ -105,9 +105,10 @@ personal fields (`record:<entity>:<id>`), so the old events are unreadable as we
 anonymize) or `personal: { of: "id" }`; `"self"`, tenant and user keys, `encrypted`, file fields and an
 entity `blockDelete` fail at boot, as does a `tenantRef` that is not an unencrypted text or reference
 field. A row the owner's retention (override or preset) may still hold is kept: only a row whose
-retention date is provably older than keepFor is deleted, no date or no reference column keeps it. No
-later run picks a kept row up: the owner who set that retention deletes it. The stage is idempotent
-and resumes by deadline.
+retention date is provably older than keepFor is deleted, no date or no reference column keeps it. A
+kept row stays readable after the destruction and no later run of the stage picks it up; after keepFor
+the owner's retention only runs the `anonymize` functions of its fields. The stage is idempotent and
+resumes by deadline.
 
 Jobs read config with `ctx.config`; a `r.systemScope()` job reads another tenant's with
 `ctx.tenants.config(tenantId)`.

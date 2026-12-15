@@ -310,7 +310,8 @@ export async function forgetRowAndEraseKeys(args: {
       db: sp,
       tenantId: args.tenantId,
       mode: "system",
-      reason: "retention sweep forgets rows of the tenant being swept, outside any request scope",
+      reason:
+        "retention sweep or tenant destruction forgets one row as its owning tenant, outside any request scope",
     });
     const result = await args.executor.forget({ id: args.rowId }, args.systemUser, tdb);
     if (!result.isSuccess) return { isSuccess: false, error: result.error };
