@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "add-note skips the author name lookup for a writer whose id is not a uuid"
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "Prebuilt addNoteHandler constant removed",

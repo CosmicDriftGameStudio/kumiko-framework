@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "composeAuthStack and composeIdentityStack accept sessions options"
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Native apps have a device name"

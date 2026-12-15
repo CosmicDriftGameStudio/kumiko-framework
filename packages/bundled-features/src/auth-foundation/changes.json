@@ -1,5 +1,33 @@
 [
   {
+    "version": "0.429.0",
+    "type": "breaking",
+    "title": "AuthProviderBuildDeps is split, session store and tenant providers take AuthProviderBaseDeps",
+    "detail": "`AuthProviderBaseDeps` (`{ db }`) is the deps type of the `build` function of `sessionStore`, `tenantResolver` and `tenantExistence` providers. `AuthProviderBuildDeps` keeps its name but now adds `redis`, `effectiveFeatures` and `onTokenRefused`, and is only the deps type of `tokenVerifier` providers. A `build` function of a session store or tenant provider that still declares its parameter as `AuthProviderBuildDeps` fails with TS2345, because it asks for more than the framework passes. An alias is not possible, the old name has a new meaning.",
+    "migration": "Declare the parameter of your session store, tenant resolver and tenant existence `build` function as `AuthProviderBaseDeps` (exported from `@cosmicdrift/kumiko-bundled-features/auth-foundation`): `build: (deps: AuthProviderBaseDeps) => ...`. Token verifier providers keep `AuthProviderBuildDeps`.",
+    "affects": ["AuthProviderBuildDeps", "AuthProviderBaseDeps"]
+  },
+  {
+    "version": "0.429.0",
+    "type": "breaking",
+    "title": "resolveTokenVerifier needs redis and effectiveFeatures",
+    "detail": "`resolveTokenVerifier(deps, rawToken)` requires `redis` and `effectiveFeatures` in `deps` next to `db` and `registry`. Both are required: without `effectiveFeatures` a token of a tenant that switched the feature off would be accepted. `redis` is part of `AuthProviderBuildDeps` and goes to every token verifier's `build`; `resolveTokenVerifier` itself does not enforce the MCP row budget.",
+    "migration": "Pass both where you call `resolveTokenVerifier`, for example `resolveTokenVerifier({ db, registry, redis, effectiveFeatures }, rawToken)`. In an app, `redis` is the connection the server already holds and `effectiveFeatures` the same resolver you gave the server. In tests use `stack.redis.redis` and the function you passed as the stack option, or `() => new Set(stack.registry.features.keys())`.",
+    "affects": ["resolveTokenVerifier"]
+  },
+  {
+    "version": "0.429.0",
+    "type": "breaking",
+    "title": "Credential revokers receive the registry",
+    "detail": "`CredentialRevoker.revokeAllForUser` gets `registry` in its options (`{ keepSessionId, registry }`), and `revokeAllUserCredentials` takes a full `Registry` instead of `Pick<Registry, \"getExtensionUsages\">`. The personal-access-tokens revoker needs it to append its revoke event through the event pipeline. `revokeAllPatTokensForUser` and `revokeAllPatTokensForTenant` take the registry as first parameter.",
+    "migration": "A custom `credentialRevoker` implementation reads `registry` from the third argument if it needs it; ignoring it stays valid. Callers of `revokeAllUserCredentials` pass the full registry (`ctx.registry` in a handler, `stack.registry` in tests); tests that fake the registry build it from `createRegistry([])` and override `getExtensionUsages`. Callers of `revokeAllPatTokensForUser` or `revokeAllPatTokensForTenant` pass the registry first.",
+    "affects": [
+      "CredentialRevoker",
+      "revokeAllUserCredentials",
+      "revokeAllPatTokensForUser"
+    ]
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "credentialRevoker extension point replaces the session mass-revoke callbacks",

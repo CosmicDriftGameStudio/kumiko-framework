@@ -1,5 +1,58 @@
 # @cosmicdrift/kumiko-testing
 
+## 0.429.0
+
+### Patch Changes
+
+- b8e9686: Removing a member no longer fails in a tenant whose tier excludes personal-access-tokens. A write handler can declare `runsWhenFeatureOff: true` (boot requires `dispatchOnly: true` with it), and the feature-toggle gate then lets it run for a tenant without the feature. `personal-access-tokens:write:revoke-for-user` sets it, so `remove-member` and the auth-mfa admin reset still revoke the member's tokens, including tokens minted before the feature was switched off. `expectRoleRestrictedHandlersDenyForeignRole` accepts 403 `feature_disabled` as a refusal and returns those handlers in `featureDisabledHandlers`, because their role check did not run.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: fix
+  title: Removing a member works in tenants without the tokens feature
+  detail: `tenant:write:remove-member` failed with `feature_disabled` for tenants whose tier excludes personal-access-tokens. The new handler option `runsWhenFeatureOff` (only together with `dispatchOnly`) lets a revocation handler pass the feature gate; role and access checks stay.
+  migration: None.
+  -->
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: The access contract helper reports handlers whose feature is off
+  detail: `expectRoleRestrictedHandlersDenyForeignRole` accepts 403 `feature_disabled` as a refusal but does not count such a handler as checked, since its role rule never ran. The result has a new field `featureDisabledHandlers`, and `minimumHandlerCount` only counts handlers whose role check actually ran. Affects `expectRoleRestrictedHandlersDenyForeignRole`.
+  migration: Callers that compare the result with an exact `toEqual` add `featureDisabledHandlers`. A run in which handlers of a switched-off feature used to count towards `minimumHandlerCount` now needs the feature on for the probe's tenant (effectiveFeatures) or a lower minimum.
+  -->
+- b3d1644: Jobs and the e2e seed route close two gaps found while building an app on top.
+  
+  A `r.systemScope()` job reads another tenant's config with `ctx.tenants.config(tenantId)`; `ctx.config` keeps reading the job's own tenant. The `addUser` seed route now returns the existing member of the seeded tenant when the email is already seeded, rotates its password so the returned credentials log in, and ensures the requested membership roles. It refuses an email that belongs to an account outside the seeded tenant and never changes the global roles of an existing account.
+  
+  <!-- kumiko-changes
+  feature: jobs
+  type: improvement
+  title: Jobs read another tenant's config and the seed route is idempotent
+  detail: Jobs of a system-scope feature read another tenant's config through `ctx.tenants.config`, and the e2e `addUser` seed route can run twice for the same email.
+  migration: None.
+  -->
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [ab16add]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [97784f1]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+  - @cosmicdrift/kumiko-framework@0.429.0
+  - @cosmicdrift/kumiko-types@0.429.0
+  - @cosmicdrift/kumiko-guards@0.429.0
+
 ## 0.428.0
 
 ### Minor Changes

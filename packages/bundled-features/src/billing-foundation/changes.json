@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Plan checkout supports provider-computed tax and a trial-aware first charge",
+    "migration": "None. Apps that set neither catalog field behave as before."
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "cancelSubscriptionForTenant ends a tenant's provider subscription without the termination flow"

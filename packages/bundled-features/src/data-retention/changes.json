@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "A hardDelete also clears the snapshots of the row",
+    "migration": "None."
+  },
+  {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "retention anonymize destroys the record key of the anonymized row"
+  },
+  {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "retention anonymizes soft-deleted rows"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "Declarative event stream retention for short-lived entities"

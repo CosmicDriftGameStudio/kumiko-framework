@@ -2,13 +2,93 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-13
+verified: 2026-12-15
 ---
 
 # Migration Guide
 
 This document lists breaking changes across all bundled features.
 Use `kumiko upgrade` to check what's new since your current version.
+
+## 0.429.0
+
+### @cosmicdrift/kumiko-renderer
+
+**Required number fields without a default start empty instead of 0**
+
+A number field without a declared `default` starts empty in every form kind (entity forms, actionForm, configEdit, secretMint), also when it is required. The required check runs on submit.
+
+**Migration:** A field that relied on starting at 0 must declare `default: 0`. Tests and e2e specs that expect 0 in an untouched field, or submit without filling it, must fill the field or expect it empty. In a wizard with `saveAndCloseOnCreate`, saving early now leads to the step of an empty required number field instead of storing 0.
+
+### @cosmicdrift/kumiko-server-runtime
+
+**resolveBillingOption is imported from its own path**
+
+The boot options of `runProdApp` import only the narrow constants and env schemas of billing-foundation, subscription-stripe and subscription-paddle, and load the billing wiring only when `billing` is set. `resolveBillingOption` is no longer exported from the package index of `@cosmicdrift/kumiko-server-runtime`, because that export pulled the Stripe SDK and the provider features into every boot. The type `BillingBootOption` stays in the index. New narrow exports in bundled-features: `billing-foundation/web/constants`, `subscription-stripe/constants`, `subscription-stripe/env` and `subscription-paddle/constants`.
+
+**Migration:** Tests that mount the billing wiring import `resolveBillingOption` from `@cosmicdrift/kumiko-server-runtime/boot-options/billing` instead of `@cosmicdrift/kumiko-server-runtime`.
+
+### audit
+
+**Two new admin navs need a place in apps with their own workspaces**
+
+`audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: "tenant"`. An app on the default admin-shell workspaces sees them without doing anything. An app whose own workspaces (`registerWorkspaces: false`) do not set `collectAdminArea: "tenant"`, or that passes an explicit `navAllowlist`, gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.
+
+**Migration:** Give each of these navs your app registers a place in your tenant admin workspace (`personal-access-tokens:nav:pat-admin` exists only when the app mounts `personal-access-tokens`). Either set `collectAdminArea: "tenant"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., "audit:nav:token-access", "personal-access-tokens:nav:pat-admin"]`. An app with an explicit `navAllowlist` adds the two QNs to that list. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.
+
+**Mounting audit twice with different `toggleable` options fails at boot**
+
+`createAuditFeature({ toggleable })` now counts `toggleable` as part of its dedupe identity. Before, a second copy next to the one from `composeSecurityStack` or `composeOpsStack` collapsed into the first one at boot and the gate you asked for never applied. Now boot throws `Duplicate feature: "audit" mounted twice with different options`, and the message of every duplicate-feature error says to remove one copy or drop it from the stack that adds it, with the feature name filled in.
+
+**Migration:** Mount audit once. Replace the audit feature of the stack with your own copy, for example `composeSecurityStack().filter((feature) => feature.name !== "audit")` plus `createAuditFeature({ toggleable: { default: false } })`.
+
+### auth-email-password
+
+**AuthPaths has a loginLink entry**
+
+`AuthPaths` and `DEFAULT_AUTH_PATHS` carry the page of the sign-in link, `loginLink`, default `/login/link`. A hand-written object typed as `AuthPaths` no longer compiles without it, whether the app uses the `loginLink` option or not.
+
+**Migration:** Build the paths with `makeAuthPaths({ ... })`, or add `loginLink` to your own object. An app that lists its public paths itself (an ingress or app-paths file) adds `/login/link`.
+
+**Invitations are limited per tenant and per address**
+
+A tenant sends at most 50 invitations at once, then about two per hour (`tenant+handler`, 50 per 24 hours). One address gets at most 5 invitations from the same tenant at once, then about one every five hours; plus-addressed variants count as the same address. A call over a limit answers 429 `rate_limited` and sends no mail. Calls by members who may not invite do not count. `system-invite-create` (waitlist, bootstrap) is not limited.
+
+**Migration:** An app that mounts the invite flow without Redis and without self-registration or password reset no longer boots, because payload rate limits need the rate-limit resolver. `invite-create` already failed at request time without Redis. End-to-end suites that invite more than 50 addresses per tenant, or one address more than 5 times, within one run need fresh tenants or addresses.
+
+### auth-foundation
+
+**AuthProviderBuildDeps is split, session store and tenant providers take AuthProviderBaseDeps**
+
+`AuthProviderBaseDeps` (`{ db }`) is the deps type of the `build` function of `sessionStore`, `tenantResolver` and `tenantExistence` providers. `AuthProviderBuildDeps` keeps its name but now adds `redis`, `effectiveFeatures` and `onTokenRefused`, and is only the deps type of `tokenVerifier` providers. A `build` function of a session store or tenant provider that still declares its parameter as `AuthProviderBuildDeps` fails with TS2345, because it asks for more than the framework passes. An alias is not possible, the old name has a new meaning.
+
+**Migration:** Declare the parameter of your session store, tenant resolver and tenant existence `build` function as `AuthProviderBaseDeps` (exported from `@cosmicdrift/kumiko-bundled-features/auth-foundation`): `build: (deps: AuthProviderBaseDeps) => ...`. Token verifier providers keep `AuthProviderBuildDeps`.
+
+**resolveTokenVerifier needs redis and effectiveFeatures**
+
+`resolveTokenVerifier(deps, rawToken)` requires `redis` and `effectiveFeatures` in `deps` next to `db` and `registry`. Both are required: without `effectiveFeatures` a token of a tenant that switched the feature off would be accepted. `redis` is part of `AuthProviderBuildDeps` and goes to every token verifier's `build`; `resolveTokenVerifier` itself does not enforce the MCP row budget.
+
+**Migration:** Pass both where you call `resolveTokenVerifier`, for example `resolveTokenVerifier({ db, registry, redis, effectiveFeatures }, rawToken)`. In an app, `redis` is the connection the server already holds and `effectiveFeatures` the same resolver you gave the server. In tests use `stack.redis.redis` and the function you passed as the stack option, or `() => new Set(stack.registry.features.keys())`.
+
+**Credential revokers receive the registry**
+
+`CredentialRevoker.revokeAllForUser` gets `registry` in its options (`{ keepSessionId, registry }`), and `revokeAllUserCredentials` takes a full `Registry` instead of `Pick<Registry, "getExtensionUsages">`. The personal-access-tokens revoker needs it to append its revoke event through the event pipeline. `revokeAllPatTokensForUser` and `revokeAllPatTokensForTenant` take the registry as first parameter.
+
+**Migration:** A custom `credentialRevoker` implementation reads `registry` from the third argument if it needs it; ignoring it stays valid. Callers of `revokeAllUserCredentials` pass the full registry (`ctx.registry` in a handler, `stack.registry` in tests); tests that fake the registry build it from `createRegistry([])` and override `getExtensionUsages`. Callers of `revokeAllPatTokensForUser` or `revokeAllPatTokensForTenant` pass the registry first.
+
+### personal-access-tokens
+
+**Token sessions no longer manage or read tokens**
+
+Every write handler of personal-access-tokens, the token lists (`mine`, `admin-list`) and the token access log refuse a token session (api or mcp) with 403 `token_session_manages_tokens`, whatever the scope. A script or agent that created, listed or revoked tokens with a token now gets this error.
+
+**Migration:** Create, list and revoke tokens with a user session (login), not with a token. Automation that managed tokens with a token needs a user session for these calls; the token's own scopes cannot lift the refusal.
+
+**PAT sessions are bound to their tenant; events record the write channel**
+
+A token session never leaves its tenant. The rule: every handler with an escape hatch grant (`crossTenantReads`, `unsafeRaw`, `globalWrites`), including generated entity handlers with `escapeHatch` and hooks that declare `unsafeRaw`, and every handler of an `r.systemScope()` feature answers 403 for a token, even when it only touches the token's own tenant. `tenantIdOverride` is refused for tokens as well, and so is deleting a row of an entity with `subjectForgetAfterDeleteHook` (the forget it triggers erases keys across tenants); the delete fails with 403 before anything is written. For example `secrets:write:set`, `secrets:write:delete`, `set-custom-field`, `clear-custom-field`, `form-draft` save and discard, `inbound-mail-foundation` disconnect and reactivate, and the handlers of the system-scope features `user`, `tenant`, `config`, `metrics`, `waitlist`, `auth-passkey`, `delivery`, `jobs`, `audit`, `cap-overview` and `helpdesk` are affected; they are dropped from the generated token API docs. Generated entity handlers with `escapeHatch` now also answer 403 for agent tool calls and drop out of the agent catalog. The rate-limit bucket status of a foreign tenant is refused for a SystemAdmin token as well. Every event now carries `metadata.channel` (`ui`, `api`, `mcp`, `agent`) and, for tokens, `metadata.patId`; the framework derives both from the request scope and drops caller-supplied values. Public auth routes record `ui` and signed webhook routes `api`; a missing channel means a system run (job, seed, boot write). `dispatchToolCall` takes an optional `channel` (default `agent`).
+
+**Migration:** Integrations that call such a handler with a token must move that call to a user session or a job. Checked against the token scopes of publicstatus, kumiko-studio, money-horse, solon and offlot-app: none of them reaches one of these handlers.
 
 ## 0.428.0
 

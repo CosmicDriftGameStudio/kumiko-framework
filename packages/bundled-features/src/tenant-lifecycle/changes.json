@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Tenant destruction forgets entity rows that reference the tenant",
+    "migration": "None. Entities that carry self-, tenant- or user-keyed personal fields, file fields or an own blockDelete must change them to `personal: { of: \"id\" }` or `personal: false`, move the files out, or drop the blockDelete before they can declare `tenantRef`."
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "archiveTenantStreamsOfTypes archives tenant streams without an entity row"

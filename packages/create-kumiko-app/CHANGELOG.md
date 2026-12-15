@@ -1,5 +1,31 @@
 # create-kumiko-app
 
+## 0.429.0
+
+### Patch Changes
+
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [f7c390b]
+- Updated dependencies [ab16add]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [97784f1]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+  - @cosmicdrift/kumiko-framework@0.429.0
+  - @cosmicdrift/kumiko-server-runtime@0.429.0
+  - @cosmicdrift/kumiko-dev-server@0.429.0
+  - @cosmicdrift/kumiko-testing@0.429.0
+
 ## 0.428.0
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "composeSecurityStack has its own import path",
+    "migration": "None. Existing apps can switch the import of `composeSecurityStack` to `@cosmicdrift/kumiko-dev-server/compose-security-stack` to get the faster boot."
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "App CI skips integration and e2e for docs-only pull requests"

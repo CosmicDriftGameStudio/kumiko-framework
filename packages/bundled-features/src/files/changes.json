@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Apps can refuse file uploads per tenant",
+    "migration": "None. Apps without `uploadCheck` behave as before."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Upload file name from a plain form field"

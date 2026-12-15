@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "The UI language is saved for a user who has none",
+    "migration": "None. Tests that count the events or the version of a user right after sign-in see one more event when that user had no locale."
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "Native hints for email and password"
