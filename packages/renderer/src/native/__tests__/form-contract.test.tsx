@@ -374,6 +374,19 @@ describe("Form native scroll to the first field with an error", () => {
     }
   });
 
+  test("a field with an error wins over an error banner further up", async () => {
+    const scroll = spyOnScroll();
+    render(<FormWithKey withError banner />);
+    // The banner keeps the mocked top of 0, so it sits above the field and is in view.
+    const restore = placeErrorField(VIEWPORT_HEIGHT + 400);
+    try {
+      fireEvent.click(screen.getByText("bump"));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    } finally {
+      restore();
+    }
+  });
+
   test("raising the key does nothing when no field has an error", async () => {
     const scroll = spyOnScroll();
     render(<FormWithKey withError={false} />);

@@ -119,7 +119,7 @@ export function NativeBanner({
   const look = toneColors(useNativeTheme(), variant);
   const compact = density === "compact";
   const actionsBelow = actionsPlacement === "below" && !compact && actions !== undefined;
-  const errorRef = useErrorRegistration(useId(), variant === "error");
+  const errorRef = useErrorRegistration(useId(), variant === "error", "banner");
   const banner = (
     <View
       ref={errorRef}
