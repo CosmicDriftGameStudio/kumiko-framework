@@ -186,7 +186,7 @@ export function FormSections({
         // Chromeless has no card above to hold a floor, so the sections do.
         fillHeight === true && (chromeless ? "min-h-64" : "min-h-0"),
         // The flex chain pins the footer, so the sections are the scroll surface.
-        isPinnedFooter(stickyActions, fillHeight) && "flex-1 overflow-y-auto",
+        isPinnedFooter(stickyActions, fillHeight) && "relative flex-1 overflow-y-auto",
       )}
     >
       <InsideFormContext.Provider value={true}>{children}</InsideFormContext.Provider>

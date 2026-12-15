@@ -91,7 +91,7 @@ function DrawerFormLayout({
       <div
         data-testid={testId !== undefined ? `${testId}-scroll` : undefined}
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto",
+          "relative flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto",
           flush ? "pt-1 pb-3" : "px-6 py-5",
         )}
       >
@@ -330,7 +330,8 @@ export function DefaultForm({
           {sideRail}
           <div
             data-testid={testId !== undefined ? `${testId}-scroll` : undefined}
-            className={cn("min-h-0 flex-1 overflow-y-auto", screenPaddingClassName)}
+            // relative: the hidden inputs of switches and radios are absolutely positioned; without an anchor here they stretch the document itself.
+            className={cn("relative min-h-0 flex-1 overflow-y-auto", screenPaddingClassName)}
           >
             <div className={cn("flex gap-18", hasSidebar && "flex-col xl:flex-row")}>
               <div
