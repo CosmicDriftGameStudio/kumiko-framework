@@ -918,11 +918,22 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     await expect(upNext).toContainText("Publishes the listing.");
   });
 
-  test("Save and close is offered while creating and creates the listing", async ({ page }) => {
+  test("Save and close while creating leads to a missing required field of a later step, then creates the listing", async ({
+    page,
+  }) => {
     await gotoWizard(page);
     await page.getByTestId("field-title").locator("input").fill("Quick save lamp");
     await selectCombobox(page, "category", "furniture");
 
+    await page.getByTestId("render-edit-wizard-save-close").click();
+
+    await expect(page.getByTestId("render-edit-wizard-step-label")).toHaveText(
+      "Step 2 of 3 · Pricing",
+    );
+    await expect(page.getByTestId("field-price-errors")).toBeVisible();
+    expect(await createdListings(page)).toEqual([]);
+
+    await page.getByTestId("field-price").locator("input").fill("42");
     await page.getByTestId("render-edit-wizard-save-close").click();
 
     await expect
@@ -978,10 +989,8 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
       "Step 2 of 3 · Pricing",
     );
 
-    // price defaults to 0 (a valid value for a required number field) —
-    // must be actively cleared to exercise the empty-required-field path,
-    // not just left untouched.
-    await page.getByTestId("field-price").locator("input").fill("");
+    // A required number field without a default starts empty.
+    await expect(page.getByTestId("field-price").locator("input")).toHaveValue("");
     await selectCombobox(page, "condition", "new");
     await page.getByTestId("render-edit-wizard-next").click();
 
