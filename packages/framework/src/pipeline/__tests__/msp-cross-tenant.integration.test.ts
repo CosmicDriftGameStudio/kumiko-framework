@@ -8,7 +8,7 @@ import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
 import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { selectMany, updateMany, upsertByPk } from "../../db/query.ts";
-import { defineFeature } from "../../engine/index.ts";
+import { defineFeature, typedPayload } from "../../engine/index.ts";
 import { archiveStream } from "../../event-store/archive.ts";
 import { append } from "../../event-store/event-store.ts";
 import {
@@ -46,9 +46,13 @@ let thingTouchedName = "";
 let thingNotedName = "";
 
 const feature = defineFeature("xtmsp", (r) => {
-  const thingRegistered = r.defineEvent("thing-registered", z.object({ label: z.string() }), {
-    piiFields: "none",
-  });
+  const thingRegistered = r.defineEvent(
+    "thing-registered",
+    z.object({ label: z.string(), loadStreamId: z.string().optional() }),
+    {
+      piiFields: "none",
+    },
+  );
   thingRegisteredName = thingRegistered.name;
   const thingTouched = r.defineEvent("thing-touched", z.object({}), { piiFields: "none" });
   const thingNoted = r.defineEvent("thing-noted", z.object({}), { piiFields: "none" });
@@ -74,13 +78,12 @@ const feature = defineFeature("xtmsp", (r) => {
 
   r.multiStreamProjection({
     name: "thing-loaded",
-    errorMode: { rebuild: { skipApplyErrors: true } },
     table: thingLoadedTable,
     crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
     apply: {
       [thingRegistered.name]: async (event, tx, ctx) => {
-        const label = (event.payload as { label: string }).label;
-        const stream = await ctx.loadAggregate(label === "thing" ? event.aggregateId : label);
+        const { loadStreamId } = typedPayload(event, thingRegistered);
+        const stream = await ctx.loadAggregate(loadStreamId ?? event.aggregateId);
         await upsertByPk(tx, thingLoadedTable, {
           thingId: event.aggregateId,
           loadedEvents: stream.length,
@@ -139,7 +142,7 @@ afterEach(async () => {
   await resetEventStore(stack, ["read_xtmsp_thing_owner", "read_xtmsp_thing_loaded"]);
 });
 
-async function register(tenantId: string, label = "thing"): Promise<string> {
+async function register(tenantId: string, loadStreamId?: string): Promise<string> {
   const aggregateId = crypto.randomUUID();
   await append(stack.db, {
     aggregateId,
@@ -147,7 +150,7 @@ async function register(tenantId: string, label = "thing"): Promise<string> {
     tenantId,
     expectedVersion: 0,
     type: thingRegisteredName,
-    payload: { label },
+    payload: { label: "thing", ...(loadStreamId !== undefined && { loadStreamId }) },
     metadata: { userId: "xtmsp-test" },
   });
   return aggregateId;
@@ -262,11 +265,13 @@ describe("r.multiStreamProjection crossTenant", () => {
         .map((row) => `${row.thingId}|${row.loadedEvents}`)
         .sort();
 
-    // an event of a source tenant that asks for a stream stored under the system tenant, and one that asks
-    // for a stream of another tenant
+    // events that ask for the stream of another tenant: a source tenant asks for a system-tenant stream and
+    // for a stream of another source tenant, the system tenant asks for a stream of the target tenant
     const pointsAtSystem = await register(tenantA, fromSystem);
     const fromOther = await register(tenantB);
     const pointsAtOther = await register(tenantA, fromOther);
+    const fromHouse = await register(HOUSE_TENANT);
+    const systemPointsAtHouse = await register(SYSTEM_TENANT_ID, fromHouse);
     await stack.eventDispatcher?.runOnce();
 
     const live = await loadedEvents();
@@ -277,6 +282,8 @@ describe("r.multiStreamProjection crossTenant", () => {
         `${fromOther}|1`,
         `${pointsAtSystem}|0`,
         `${pointsAtOther}|0`,
+        `${fromHouse}|1`,
+        `${systemPointsAtHouse}|0`,
       ].sort(),
     );
 
