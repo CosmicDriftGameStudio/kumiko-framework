@@ -245,6 +245,8 @@ async function eraseHardDeletedRowKeys(args: {
   readonly cause: RowForgetCause;
   readonly searchAdapter: SearchAdapter | undefined;
 }): Promise<void> {
+  // skip: no KMS adapter, so there are no per-subject keys to erase
+  if (!args.kms) return;
   const subjects = collectHardDeleteEraseSubjects(
     args.entity,
     args.entityName,
@@ -253,14 +255,11 @@ async function eraseHardDeletedRowKeys(args: {
   );
   for (const subject of subjects) {
     const subjectKey = subjectIdToKey(subject);
-    // skip: no KMS adapter, so there is no per-subject key to erase
-    if (args.kms) {
-      await args.kms.eraseKey(subject, {
-        requestId: `${args.cause.requestPrefix}:${args.entityName}:${String(args.row["id"])}`,
-        eraseReason: args.cause.eraseReason,
-      });
-      await nullBlindIndexesForSubject(args.tx, args.registry.features, subjectKey);
-    }
+    await args.kms.eraseKey(subject, {
+      requestId: `${args.cause.requestPrefix}:${args.entityName}:${String(args.row["id"])}`,
+      eraseReason: args.cause.eraseReason,
+    });
+    await nullBlindIndexesForSubject(args.tx, args.registry.features, subjectKey);
     // Snapshots may hold decrypted state and search documents the plaintext of the erased subject.
     await deleteSnapshotsReachingSubject(args.tx, subjectKey);
     if (args.searchAdapter) {

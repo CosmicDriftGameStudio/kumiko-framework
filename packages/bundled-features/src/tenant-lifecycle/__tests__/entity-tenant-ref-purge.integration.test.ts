@@ -131,6 +131,7 @@ beforeAll(async () => {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
+    jobs: { consumerLane: "worker" },
   });
   await unsafeCreateEntityTable(stack.db, importedDealerEntity);
   await unsafeCreateEntityTable(stack.db, trashDealerEntity);
@@ -431,5 +432,28 @@ describe("tenant-lifecycle :: entity tenantRef purge", () => {
     expect(secondRun).toBe(true);
     expect(await remaining()).toBe(0);
     for (const id of rowIds) expect(await eventTypesOf(id)).toContain("importedDealer.forgotten");
+  });
+
+  test("the scheduled destruction job reaches the rows of the other tenant", async () => {
+    const operator = await createTenant("operator");
+    const dealerOne = await createTenant("dealer-one");
+    const rowId = await writeDealerRow(
+      importedDealerEntity,
+      importedDealerTable,
+      "importedDealer",
+      operator,
+      dealerOne,
+      EMAIL_ONE,
+    );
+    await seedDestroyingTenant(stack, dealerOne);
+    const statusOfDealer = async () =>
+      (await selectMany<{ status: string }>(stack.db, tenantTable, { id: dealerOne }))[0]?.status;
+    for (let tick = 0; tick < 25 && (await statusOfDealer()) === "destroying"; tick++) {
+      await stack.jobRunner?.dispatch("tenant-lifecycle:job:run-tenant-destruction", {});
+      await stack.drainJobs();
+    }
+    expect(await statusOfDealer()).toBe("destroyed");
+    expect(await selectMany(stack.db, importedDealerTable, { id: rowId })).toHaveLength(0);
+    expect(await eventTypesOf(rowId)).toContain("importedDealer.forgotten");
   });
 });

@@ -18,6 +18,6 @@ migration: None. Entities that carry self-, tenant- or user-keyed personal field
 feature: data-retention
 type: improvement
 title: A hardDelete also clears the snapshots of the row
-detail: When the retention cleanup hard-deletes a row with record-keyed personal fields, it now also deletes the snapshots that reach the erased subject, with and without a KMS. Tenant destruction through `tenantRef` uses the same path and additionally purges the search documents.
+detail: When the retention cleanup hard-deletes a row with record-keyed personal fields, it now also deletes the snapshots that reach the erased subject when a KMS is configured. Tenant destruction through `tenantRef` uses the same path and additionally purges the search documents.
 migration: None.
 -->
