@@ -65,6 +65,7 @@ describe("Routes / PUBLIC_API_PATHS classification completeness", () => {
     const publicPathsWithoutSession = [
       Routes.authMfaPreauthEnableStart,
       Routes.authRequestLoginCode,
+      Routes.authRequestLoginLink,
       Routes.authPasskeyLoginOptions,
       Routes.authRequestPasswordReset,
       Routes.authResetPassword,

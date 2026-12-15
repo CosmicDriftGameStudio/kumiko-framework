@@ -1,0 +1,326 @@
+// Login link over the real stack: an app issues a link for an existing account (no mail), the
+// link signs in exactly once through POST /api/auth/session-exchange, and request-login-link
+// mails a fresh link without revealing whether the address exists.
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  createTestEnvelopeCipher,
+  resetTestTables,
+  seedRowViaEventStore,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafeCreateEntityTable,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
+import { createConfigResolver } from "../../config/resolver.ts";
+import { configValuesTable } from "../../config/table.ts";
+import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
+import { notificationPreferencesTable } from "../../delivery/tables.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { seedTenantMembership } from "../../tenant/testing.ts";
+import { createUserFeature } from "../../user/feature.ts";
+import { USER_STATUS } from "../../user/index.ts";
+import { userEntity, userTable } from "../../user/schema/user.ts";
+import { createAuthEmailPasswordFeature } from "../feature.ts";
+import { AuthErrors, AuthHandlers, LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "../web/constants.ts";
+import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
+
+const TENANT_ID = "00000000-0000-4000-8000-000000000001";
+const LINK_PAGE = "https://app.example.com/login/link";
+const LANDING_PATH = "/dealer/offers";
+const START = "2027-01-10T08:00:00Z";
+
+const emailTransport = createInMemoryTransport();
+let stack: TestStack;
+// The mfaStatusChecker stub challenges only this user, so one stack covers both outcomes.
+let mfaUserId: string | null = null;
+
+beforeAll(async () => {
+  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
+
+  stack = await setupTestStack({
+    now: START,
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      ...authMailRendererFeatures(),
+      createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: emailTransport,
+        resolveEmail: async () => "unused@test.local",
+      }),
+      createAuthEmailPasswordFeature({
+        loginLink: { appUrl: LINK_PAGE, tokenTtlMinutes: 60, landingPath: LANDING_PATH },
+        mfaStatusChecker: async (_ctx, userId) =>
+          userId === mfaUserId
+            ? { required: true, challengeToken: "challenge-for-test" }
+            : { required: false },
+      }),
+    ],
+    extraContext: (deps) => ({
+      ...createDeliveryTestContext(deps),
+      configResolver: createConfigResolver({ cipher: encryption }),
+      configEncryption: encryption,
+    }),
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+      loginErrorStatusMap: { [AuthErrors.invalidLoginLink]: 422 },
+      loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+      sessionExchangeHandlers: {
+        [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+      },
+    },
+  });
+
+  await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafeCreateEntityTable(stack.db, tenantEntity);
+  await unsafePushTables(stack.db, {
+    configValuesTable,
+    tenantMembershipsTable,
+    notificationPreferencesTable,
+  });
+  await seedAuthMailTemplates(stack);
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+beforeEach(async () => {
+  await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
+  await stack.redis.flushNamespace();
+  emailTransport.sent.length = 0;
+  mfaUserId = null;
+});
+
+async function seedUser(email: string, status: string = USER_STATUS.Active): Promise<string> {
+  const id = crypto.randomUUID();
+  await seedRowViaEventStore(stack.db, userTable, {
+    id,
+    email,
+    displayName: email.split("@")[0] ?? "user",
+    emailVerified: false,
+    roles: "[]",
+    status,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId: TENANT_ID, roles: ["User"] });
+  return id;
+}
+
+// Expiry is stored as an instant and compared with the handler's clock, so the manual clock decides it.
+function advanceClock(step: { hours?: number; minutes?: number; seconds?: number }): void {
+  if (!stack.clock) throw new Error("test stack has no manual clock");
+  stack.clock.advance(step);
+}
+
+type Issued = { kind: string; url: string; expiresAt: string };
+
+async function issueFor(userId: string): Promise<{ token: string; issued: Issued }> {
+  const issued = await stack.http.writeOk<Issued>(
+    AuthHandlers.issueLoginLink,
+    { userId },
+    TestUsers.systemAdmin,
+  );
+  const token = new URL(issued.url).searchParams.get("token");
+  if (!token) throw new Error("issued url carries no token");
+  return { token, issued };
+}
+
+async function redeem(token: string): Promise<Response> {
+  return stack.http.raw("POST", "/api/auth/session-exchange", {
+    method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
+    payload: { token },
+  });
+}
+
+async function expectUniformRejection(res: Response): Promise<void> {
+  expect(res.status).toBe(422);
+  expect(res.headers.get("set-cookie")).toBeNull();
+  expect((await res.json()).error?.details?.reason).toBe(AuthErrors.invalidLoginLink);
+}
+
+type WriteBody = { isSuccess: boolean; data?: Record<string, unknown> };
+
+async function requestLink(email: string): Promise<{ status: number; body: WriteBody }> {
+  const res = await stack.http.raw("POST", "/api/auth/request-login-link", { email });
+  return { status: res.status, body: (await res.json()) as WriteBody };
+}
+
+function tokenFromSentMail(): string {
+  const sent = emailTransport.sent.at(-1);
+  if (!sent) throw new Error("no mail sent");
+  const token = /[?&]token=([\w.-]+)/.exec(sent.text ?? "")?.[1];
+  if (!token) throw new Error("no token in mail");
+  return token;
+}
+
+describe("issue-login-link + login-with-link", () => {
+  test("an issued link signs in once with the same cookies and shape as a password login", async () => {
+    const userId = await seedUser("alice@example.com");
+    const { token, issued } = await issueFor(userId);
+
+    expect(issued.url.startsWith(`${LINK_PAGE}?token=`)).toBe(true);
+    expect(new URL(issued.url).searchParams.get("returnTo")).toBe(LANDING_PATH);
+    expect(emailTransport.sent).toHaveLength(0);
+
+    const res = await redeem(token);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      isSuccess: boolean;
+      token: string;
+      user: { id: string; tenantId: string };
+    };
+    expect(body.isSuccess).toBe(true);
+    expect(body.user.id).toBe(userId);
+    expect(body.user.tenantId).toBe(TENANT_ID);
+    expect(typeof body.token).toBe("string");
+    expect(res.headers.get("set-cookie")).toContain("kumiko_auth");
+  });
+
+  test("a second click is rejected", async () => {
+    const { token } = await issueFor(await seedUser("once@example.com"));
+
+    expect((await redeem(token)).status).toBe(200);
+    await expectUniformRejection(await redeem(token));
+  });
+
+  test("an expired link is rejected, one second before expiry it still works", async () => {
+    const userId = await seedUser("late@example.com");
+    const fresh = await issueFor(userId);
+    advanceClock({ minutes: 59, seconds: 59 });
+    expect((await redeem(fresh.token)).status).toBe(200);
+
+    const stale = await issueFor(userId);
+    advanceClock({ hours: 1, seconds: 1 });
+    await expectUniformRejection(await redeem(stale.token));
+  });
+
+  test("a new link for the same user invalidates the older one", async () => {
+    const userId = await seedUser("twice@example.com");
+    const first = await issueFor(userId);
+    const second = await issueFor(userId);
+
+    await expectUniformRejection(await redeem(first.token));
+    expect((await redeem(second.token)).status).toBe(200);
+  });
+
+  test("a restricted user is rejected with the same uniform error", async () => {
+    const { token } = await issueFor(await seedUser("blocked@example.com", USER_STATUS.Restricted));
+
+    await expectUniformRejection(await redeem(token));
+  });
+
+  test("a user with a second factor gets no session from a link", async () => {
+    const userId = await seedUser("totp@example.com");
+    mfaUserId = userId;
+    const { token } = await issueFor(userId);
+
+    await expectUniformRejection(await redeem(token));
+  });
+
+  test("an unknown token is rejected with the same uniform error", async () => {
+    await expectUniformRejection(await redeem("not-a-real-token"));
+  });
+
+  test("issue-login-link refuses a regular user and an unknown account", async () => {
+    const userId = await seedUser("plain@example.com");
+    const denied = await stack.http.write(
+      AuthHandlers.issueLoginLink,
+      { userId },
+      { id: userId, tenantId: TENANT_ID, roles: ["User"] },
+    );
+    expect(denied.status).toBeGreaterThanOrEqual(400);
+    expect(emailTransport.sent).toHaveLength(0);
+
+    const missing = await stack.http.writeErr(
+      AuthHandlers.issueLoginLink,
+      { userId: crypto.randomUUID() },
+      TestUsers.systemAdmin,
+    );
+    expect(missing.httpStatus).toBe(404);
+  });
+});
+
+describe("request-login-link", () => {
+  test("a known and an unknown address get the same answer, only the known one gets a mail", async () => {
+    const userId = await seedUser("known@example.com");
+
+    const known = await requestLink("known@example.com");
+    expect(known.status).toBe(200);
+    expect(known.body.isSuccess).toBe(true);
+    expect(emailTransport.sent).toHaveLength(1);
+    expect(emailTransport.sent[0]?.to).toBe("known@example.com");
+
+    const unknown = await requestLink("ghost@example.com");
+    expect(unknown.status).toBe(known.status);
+    expect(unknown.body).toEqual(known.body);
+    expect(emailTransport.sent).toHaveLength(1);
+
+    const token = tokenFromSentMail();
+    expect(JSON.stringify(known.body)).not.toContain(token);
+    const res = await redeem(token);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { user: { id: string } }).user.id).toBe(userId);
+  });
+
+  test("a restricted account gets the same answer and no mail", async () => {
+    await seedUser("blocked@example.com", USER_STATUS.Restricted);
+
+    const answer = await requestLink("blocked@example.com");
+
+    expect(answer.status).toBe(200);
+    expect(answer.body.isSuccess).toBe(true);
+    expect(emailTransport.sent).toHaveLength(0);
+  });
+
+  test("a mailed link replaces an issued one", async () => {
+    const userId = await seedUser("replace@example.com");
+    const issued = await issueFor(userId);
+
+    await requestLink("replace@example.com");
+
+    await expectUniformRejection(await redeem(issued.token));
+    expect((await redeem(tokenFromSentMail())).status).toBe(200);
+  });
+});
+
+describe("without the loginLink option", () => {
+  let plain: TestStack;
+
+  beforeAll(async () => {
+    plain = await setupTestStack({
+      features: [
+        createConfigFeature(),
+        createUserFeature(),
+        createTenantFeature(),
+        createAuthEmailPasswordFeature({}),
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await plain.cleanup();
+  });
+
+  test("none of the three handlers exists", async () => {
+    for (const type of [
+      AuthHandlers.issueLoginLink,
+      AuthHandlers.loginWithLink,
+      AuthHandlers.requestLoginLink,
+    ]) {
+      const res = await plain.http.write(type, {}, TestUsers.systemAdmin);
+      expect(res.status).toBeGreaterThanOrEqual(400);
+    }
+  });
+});

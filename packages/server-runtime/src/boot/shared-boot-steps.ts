@@ -6,6 +6,7 @@ import {
   AuthErrors,
   AuthHandlers,
   AuthQueries,
+  LOGIN_LINK_SESSION_EXCHANGE_METHOD,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import {
   type SeedAdminOptions,
@@ -256,6 +257,7 @@ export type SharedAuthRoutes = AuthFlowRoutes &
     | "mfaPreauthEnableStartHandler"
     | "mfaPreauthConfirmHandler"
     | "loginCode"
+    | "loginLink"
     | "passkey"
   >;
 
@@ -320,6 +322,34 @@ function buildOptionalRouteSettings(
   };
 }
 
+// The loginLink option on the auth feature is all an app passes: the exchange method, the request
+// route and the 422 for a dead link follow from the registered handlers.
+function buildLoginLinkRoutes(
+  effectiveAuth: SharedAuthRouteSource,
+  features: readonly FeatureDefinition[],
+): Partial<SharedAuthRoutes> {
+  if (
+    !registersWriteHandler(features, AuthHandlers.loginWithLink) ||
+    !registersWriteHandler(features, AuthHandlers.requestLoginLink)
+  ) {
+    return {};
+  }
+  return {
+    loginLink: { requestHandler: AuthHandlers.requestLoginLink },
+    sessionExchangeHandlers: {
+      ...effectiveAuth.sessionExchangeHandlers,
+      [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
+    },
+    loginErrorStatusMap: {
+      ...(effectiveAuth.loginErrorStatusMap ?? {
+        [AuthErrors.invalidCredentials]: 401,
+        [AuthErrors.noMembership]: 403,
+      }),
+      [AuthErrors.invalidLoginLink]: 422,
+    },
+  };
+}
+
 function buildMfaRoutes(
   hasMfa: boolean,
   features: readonly FeatureDefinition[],
@@ -339,8 +369,13 @@ export function buildSharedAuthRoutes(
   features: readonly FeatureDefinition[],
 ): SharedAuthRoutes {
   // The exchange route mints sessions without a second factor, so with auth-mfa
-  // mounted it would be a way around MFA.
-  if (hasMfa && Object.keys(effectiveAuth.sessionExchangeHandlers ?? {}).length > 0) {
+  // mounted it would be a way around MFA. login-with-link is the one exception: it runs the
+  // account's mfaStatusChecker itself and refuses (invalid_login_link) when a second factor is
+  // due, and auth-mfa without mfaStatusChecker fails boot in assertMfaSwitchTenantGate.
+  const unguardedExchangeHandlers = Object.values(
+    effectiveAuth.sessionExchangeHandlers ?? {},
+  ).filter((qualified) => qualified !== AuthHandlers.loginWithLink);
+  if (hasMfa && unguardedExchangeHandlers.length > 0) {
     throw new Error(
       "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
         "unmount auth-mfa or remove sessionExchangeHandlers.",
@@ -354,6 +389,7 @@ export function buildSharedAuthRoutes(
       [AuthErrors.noMembership]: 403,
     },
     ...buildOptionalRouteSettings(effectiveAuth),
+    ...buildLoginLinkRoutes(effectiveAuth, features),
     ...buildMfaRoutes(hasMfa, features),
     ...buildAuthFlowRoutes(effectiveAuth),
   };

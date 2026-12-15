@@ -16,12 +16,16 @@ export const AUTH_MAIL_KINDS = {
   emailVerification: { name: "email-verification", translationKey: "verify" },
   signupActivation: { name: "signup-activation", translationKey: "activation" },
   invite: { name: "invite", translationKey: "invite" },
+  loginLink: { name: "login-link", translationKey: "loginLink" },
 } as const;
 
 export type AuthMailKind = keyof typeof AUTH_MAIL_KINDS;
 
 type MagicLinkFlowOptions = Partial<
-  Record<"passwordReset" | "emailVerification" | "signup" | "invite" | "accountUnlock", unknown>
+  Record<
+    "passwordReset" | "emailVerification" | "signup" | "invite" | "accountUnlock" | "loginLink",
+    unknown
+  >
 >;
 
 export function sendsMagicLinkMail(flows: MagicLinkFlowOptions): boolean {
@@ -30,7 +34,8 @@ export function sendsMagicLinkMail(flows: MagicLinkFlowOptions): boolean {
       flows.emailVerification ||
       flows.signup ||
       flows.invite ||
-      flows.accountUnlock,
+      flows.accountUnlock ||
+      flows.loginLink,
   );
 }
 
@@ -45,6 +50,7 @@ export const AuthMailNotificationTypes: Readonly<Record<AuthMailKind, string>> =
   emailVerification: authMailType("emailVerification"),
   signupActivation: authMailType("signupActivation"),
   invite: authMailType("invite"),
+  loginLink: authMailType("loginLink"),
 };
 
 function subjectKey(kind: AuthMailKind): string {
@@ -65,6 +71,7 @@ const ALL_AUTH_MAIL_KINDS: readonly AuthMailKind[] = [
   "emailVerification",
   "signupActivation",
   "invite",
+  "loginLink",
 ];
 
 const mailLocaleTemplates = createMailLocaleTemplates({

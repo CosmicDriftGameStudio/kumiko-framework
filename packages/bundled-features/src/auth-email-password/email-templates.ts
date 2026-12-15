@@ -83,6 +83,15 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.unlock.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.unlock.ignore":
     "If you didn't trigger this lock, you can ignore this email — the lock expires on its own.",
+  "auth.mail.loginLink.subject": "Your sign-in link",
+  "auth.mail.loginLink.greeting": "Hi,",
+  "auth.mail.loginLink.intro": "here is your link to sign in without a password:",
+  "auth.mail.loginLink.button": "Sign in",
+  "auth.mail.loginLink.expiry":
+    "The link is valid for {duration} (until {when}) and works once. A newer link replaces it.",
+  "auth.mail.loginLink.ignore": "If you did not expect this email, you can ignore it.",
+  "auth.mail.loginLink.footer":
+    "You are getting this e-mail because a sign-in link was issued for this address.",
 };
 
 registerMailTranslations("en", AUTH_MAIL_EN);

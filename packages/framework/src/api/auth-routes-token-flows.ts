@@ -68,6 +68,19 @@ export function registerPasswordResetRoutes(ctx: AuthRouteContext): void {
   }
 }
 
+export function registerLoginLinkRoutes(ctx: AuthRouteContext): void {
+  const { api, dispatcher, config } = ctx;
+  // POST /auth/request-login-link — public, silent-success like the other token requests.
+  if (config.loginLink) {
+    registerTokenRequestRoute({
+      api,
+      dispatcher,
+      path: Routes.authRequestLoginLink,
+      requestHandler: config.loginLink.requestHandler,
+    });
+  }
+}
+
 export function registerEmailVerificationRoutes(ctx: AuthRouteContext): void {
   const { api, dispatcher, config } = ctx;
   // Email-verification mirrors password-reset.

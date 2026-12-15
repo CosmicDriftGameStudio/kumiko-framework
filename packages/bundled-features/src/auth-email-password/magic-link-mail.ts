@@ -44,11 +44,14 @@ export type MagicLinkMailParams = {
   readonly marketingConsent?: boolean;
 };
 
-function resolveAppUrl(appUrl: string | ((locale: string) => string), locale: string): string {
+export function resolveAppUrl(
+  appUrl: string | ((locale: string) => string),
+  locale: string,
+): string {
   return typeof appUrl === "function" ? appUrl(locale) : appUrl;
 }
 
-function appendTokenAndReturnTo(
+export function appendTokenAndReturnTo(
   appUrl: string,
   token: string,
   returnTo: string | undefined,

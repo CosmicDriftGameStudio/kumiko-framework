@@ -4176,4 +4176,26 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "API HTTP (scripts e integraciones)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
     "MCP (agentes de IA, duración más corta, límite diario de filas)",
+  "auth.mail.loginLink.subject": "Tu enlace de acceso",
+  "auth.mail.loginLink.greeting": "Hola,",
+  "auth.mail.loginLink.intro": "este es el enlace para acceder sin contraseña:",
+  "auth.mail.loginLink.button": "Acceder",
+  "auth.mail.loginLink.expiry":
+    "El enlace es válido durante {duration} (hasta {when}) y funciona una sola vez. Un enlace más reciente lo sustituye.",
+  "auth.mail.loginLink.ignore": "Si no esperabas este correo, puedes ignorarlo.",
+  "auth.mail.loginLink.footer":
+    "Recibes este correo porque se emitió un enlace de acceso para esta dirección.",
+  "auth.errors.invalidLoginLink": "Este enlace de acceso ya no es válido.",
+  "auth.loginLink.title": "Iniciando sesión",
+  "auth.loginLink.signingIn": "Iniciando sesión…",
+  "auth.loginLink.expiredTitle": "Este enlace ya no es válido",
+  "auth.loginLink.intro":
+    "El enlace ha caducado o ya se usó. Introduce tu correo electrónico y te enviaremos uno nuevo.",
+  "auth.loginLink.email": "Correo electrónico",
+  "auth.loginLink.submit": "Enviar enlace nuevo",
+  "auth.loginLink.submitting": "Enviando…",
+  "auth.loginLink.successTitle": "Revisa tu bandeja de entrada",
+  "auth.loginLink.successBody":
+    "Si existe una cuenta para esta dirección, un nuevo enlace de acceso está en camino.",
+  "auth.loginLink.backToLogin": "Volver al inicio de sesión",
 };

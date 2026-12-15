@@ -9,6 +9,7 @@
 
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { CSRF_HEADER_NAME, readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
+import { LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "./constants.ts";
 import {
   failureFromErrorField,
   type LoginFailure,
@@ -446,4 +447,18 @@ export async function loginWithCode(req: {
   readonly code: string;
 }): Promise<LoginResult> {
   return postLogin("/api/auth/login-with-code", req);
+}
+
+// POST /api/auth/session-exchange with method "login-link". Same result shapes as login(): the
+// server sets the cookies; any unknown, used or expired link fails as invalid_login_link.
+export async function loginWithLink(token: string): Promise<LoginResult> {
+  return postLogin("/api/auth/session-exchange", {
+    method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
+    payload: { token },
+  });
+}
+
+// POST /api/auth/request-login-link. Silent success for every address; the new link only travels by mail.
+export async function requestLoginLink(email: string): Promise<AuthTokenResult> {
+  return postTokenRequest("/api/auth/request-login-link", { email });
 }

@@ -4190,4 +4190,27 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "HTTP-API (Skripte und Integrationen)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
     "MCP (KI-Agenten, kürzere Laufzeit, Tageslimit an Zeilen)",
+  "auth.mail.loginLink.subject": "Dein Anmeldelink",
+  "auth.mail.loginLink.greeting": "Hallo,",
+  "auth.mail.loginLink.intro": "hier ist der Link zur Anmeldung ohne Passwort:",
+  "auth.mail.loginLink.button": "Anmelden",
+  "auth.mail.loginLink.expiry":
+    "Der Link ist {duration} gültig (bis {when}) und funktioniert einmal. Ein neuerer Link ersetzt ihn.",
+  "auth.mail.loginLink.ignore":
+    "Falls diese E-Mail nicht erwartet wurde, kann sie ignoriert werden.",
+  "auth.mail.loginLink.footer":
+    "Diese E-Mail kommt, weil für diese Adresse ein Anmeldelink ausgestellt wurde.",
+  "auth.errors.invalidLoginLink": "Dieser Anmeldelink ist nicht mehr gültig.",
+  "auth.loginLink.title": "Anmeldung läuft",
+  "auth.loginLink.signingIn": "Anmeldung läuft…",
+  "auth.loginLink.expiredTitle": "Dieser Link ist nicht mehr gültig",
+  "auth.loginLink.intro":
+    "Der Link ist abgelaufen oder wurde schon benutzt. Mit der E-Mail-Adresse kommt ein neuer Link per E-Mail.",
+  "auth.loginLink.email": "E-Mail",
+  "auth.loginLink.submit": "Neuen Link senden",
+  "auth.loginLink.submitting": "Wird gesendet…",
+  "auth.loginLink.successTitle": "Posteingang prüfen",
+  "auth.loginLink.successBody":
+    "Falls es für diese Adresse ein Konto gibt, ist ein neuer Anmeldelink unterwegs.",
+  "auth.loginLink.backToLogin": "Zurück zur Anmeldung",
 };

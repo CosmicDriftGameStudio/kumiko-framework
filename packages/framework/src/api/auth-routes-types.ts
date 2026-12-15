@@ -202,6 +202,9 @@ export type AuthRoutesConfig = {
   // (token-only, like email-verification) — the handler only clears the
   // Redis lockout state, no entity write.
   accountUnlock?: AccountUnlockConfig;
+  // Sign-in link request. When set, POST /auth/request-login-link is mounted; redeeming the link
+  // goes through sessionExchangeHandlers.
+  loginLink?: LoginLinkConfig;
   // Self-signup (magic link). When wired, mounts POST
   // /auth/signup-request + /auth/signup-confirm. Confirm returns the JWT
   // cookie + session body like login.
@@ -339,6 +342,10 @@ export type LoginCodeConfig = {
   loginHandler: string;
 };
 
+export type LoginLinkConfig = {
+  // Anonymous request handler: mails a fresh link, answers the same for every address.
+  requestHandler: string;
+};
 export type AccountUnlockConfig = {
   requestHandler: string;
   // Token-only body (mirrors EmailVerificationConfig) — no entity write, so

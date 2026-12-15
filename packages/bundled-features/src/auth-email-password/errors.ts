@@ -5,6 +5,10 @@ export function invalidCredentials() {
   return unprocessable(AuthErrors.invalidCredentials, "auth.errors.invalidCredentials");
 }
 
+export function invalidLoginLink() {
+  return unprocessable(AuthErrors.invalidLoginLink, "auth.errors.invalidLoginLink");
+}
+
 export function invalidInviteToken() {
   return unprocessable(AuthErrors.invalidInviteToken, "auth.errors.invalidInviteToken");
 }

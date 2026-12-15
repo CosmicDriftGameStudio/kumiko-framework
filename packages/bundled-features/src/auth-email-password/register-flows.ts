@@ -10,15 +10,18 @@ import {
 } from "./handlers/invite-create.write.ts";
 import { inviteInfoQuery } from "./handlers/invite-info.query.ts";
 import { createInviteSignupCompleteHandler } from "./handlers/invite-signup-complete.write.ts";
+import { createIssueLoginLinkHandler } from "./handlers/issue-login-link.write.ts";
 import { createLoginHandler } from "./handlers/login.write.ts";
 import { loginOptionsQuery } from "./handlers/login-options.query.ts";
 import { createLoginWithCodeHandler } from "./handlers/login-with-code.write.ts";
+import { createLoginWithLinkHandler } from "./handlers/login-with-link.write.ts";
 import { logoutWrite } from "./handlers/logout.write.ts";
 import { createRecordSignupConsentHandler } from "./handlers/record-signup-consent.write.ts";
 import { createRequestAccountUnlockHandler } from "./handlers/request-account-unlock.write.ts";
 import { createRequestEmailVerificationHandler } from "./handlers/request-email-verification.write.ts";
 import { createRequestInitialPasswordHandler } from "./handlers/request-initial-password.write.ts";
 import { createRequestLoginCodeHandler } from "./handlers/request-login-code.write.ts";
+import { createRequestLoginLinkHandler } from "./handlers/request-login-link.write.ts";
 import { createRequestPasswordResetHandler } from "./handlers/request-password-reset.write.ts";
 import { createResetPasswordHandler } from "./handlers/reset-password.write.ts";
 import { createSelfRegistrationStatusQuery } from "./handlers/self-registration-status.query.ts";
@@ -63,6 +66,13 @@ export function registerLoginHandlers(
 export function registerCodeLoginHandlers(r: AuthRegistrar, opts: AuthEmailPasswordOptions): void {
   r.writeHandler(createRequestLoginCodeHandler(opts.loginCode));
   r.writeHandler(createLoginWithCodeHandler({ mfaStatusChecker: opts.mfaStatusChecker }));
+}
+
+export function registerLoginLinkHandlers(r: AuthRegistrar, opts: AuthEmailPasswordOptions): void {
+  if (!opts.loginLink) return;
+  r.writeHandler(createIssueLoginLinkHandler(opts.loginLink));
+  r.writeHandler(createLoginWithLinkHandler({ mfaStatusChecker: opts.mfaStatusChecker }));
+  r.writeHandler(createRequestLoginLinkHandler(opts.loginLink));
 }
 
 export function registerTokenFlows(r: AuthRegistrar, opts: AuthEmailPasswordOptions): void {

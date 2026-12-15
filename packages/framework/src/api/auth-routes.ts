@@ -16,6 +16,7 @@ import { registerSignupRoutes } from "./auth-routes-signup.ts";
 import {
   registerAccountUnlockRoutes,
   registerEmailVerificationRoutes,
+  registerLoginLinkRoutes,
   registerPasswordResetRoutes,
 } from "./auth-routes-token-flows.ts";
 import type { AuthRoutesConfig } from "./auth-routes-types.ts";
@@ -33,6 +34,7 @@ export type {
   EmailVerificationConfig,
   InviteConfig,
   LoginCodeConfig,
+  LoginLinkConfig,
   LoginRateLimiter,
   PasskeyLoginConfig,
   PasswordResetConfig,
@@ -85,6 +87,7 @@ export function createAuthRoutes(
   registerPasswordResetRoutes(ctx);
   registerEmailVerificationRoutes(ctx);
   registerAccountUnlockRoutes(ctx);
+  registerLoginLinkRoutes(ctx);
   registerSignupRoutes(ctx);
   registerInviteRoutes(ctx);
   registerSessionRoutes(ctx);
