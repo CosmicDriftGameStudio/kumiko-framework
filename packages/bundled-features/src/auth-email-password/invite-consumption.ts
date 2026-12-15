@@ -91,12 +91,12 @@ export async function consumeInviteToken<TData>(
       id: invitationId,
     });
     if (!row || row.status !== INVITATION_STATUS.pending) return invalidInviteToken();
-    // Same rule as the memberships query: accepting mints a session in the invitation's tenant, so an
-    // invitation sent before the disable would otherwise be a way back in. Enabling revives the link.
+    // Accepting mints a session in the invitation's tenant, so an invitation sent before the disable
+    // would otherwise be a way back in. Enabling revives the link.
     const tenant = await fetchOne<{ isEnabled: boolean }>(dbConn, tenantTable, {
       id: row.tenantId,
     });
-    if (tenant?.isEnabled === false) return invalidInviteToken();
+    if (tenant?.isEnabled !== true) return invalidInviteToken();
 
     const email = await decryptStoredPii(row.email, "email", piiReason);
     const result = await accept({ ...row, id: invitationId, email }, dbConn);
