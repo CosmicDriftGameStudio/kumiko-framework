@@ -4228,7 +4228,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.passwordless": "Ohne Passwort",
   "auth.loginLink.validUntil": "Der Link gilt einmal, bis {until}.",
   "auth.loginLink.endedBody":
-    "Dieser Link gilt nicht mehr. Zur Sicherheit funktioniert er nur einmal und wenige Stunden.",
+    "Dieser Link gilt nicht mehr. Zur Sicherheit funktioniert er nur einmal und nur für begrenzte Zeit.",
   "auth.loginLink.sendNew": "Neuen Link per E-Mail schicken",
   "auth.loginLink.sentTo": "Wir haben ihn an {email} geschickt; schau auch im Spam-Ordner nach.",
 };

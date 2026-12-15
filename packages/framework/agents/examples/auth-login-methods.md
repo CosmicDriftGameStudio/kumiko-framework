@@ -63,9 +63,12 @@ createAuthEmailPasswordFeature({
     appUrl: "https://app.example.eu/login/link", // page that mounts the login-link screen
     landingPath: "/offers", // where the click lands
     tokenTtlMinutes: 7 * 24 * 60, // default: 7 days
+    // reasonKey: "shop:loginLink.reason", // why the visitor is here; its text belongs in a
+    // ClientFeatureDefinition's `translations`, texts from r.translations load only after sign-in
   },
 });
 
+// With runProdApp or runDevApp the same block goes into `auth: { loginLink: { ... } }`.
 // Nothing else to wire: the server mounts POST /api/auth/request-login-link and the
 // session-exchange method "login-link", and maps a dead link to 422 `invalid_login_link`.
 

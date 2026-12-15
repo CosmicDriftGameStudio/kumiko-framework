@@ -31,7 +31,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.loginLink.passwordless": "No password needed",
     "auth.loginLink.validUntil": "The link works once, until {until}.",
     "auth.loginLink.endedBody":
-      "This link no longer works. For your security it works once and for a few hours.",
+      "This link no longer works. For your security it works once and for a limited time.",
     "auth.loginLink.sendNew": "Email me a new link",
     "auth.loginLink.sentTo": "We sent it to {email}; check your spam folder too.",
     "auth.login.title": "Sign in",
