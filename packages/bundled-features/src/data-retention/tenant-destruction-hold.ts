@@ -100,6 +100,20 @@ export async function tenantHasBlockDeleteRows(args: TenantHoldArgs): Promise<bo
   return false;
 }
 
+export type BlockDeleteWindow = { readonly referenceField: string; readonly cutoff: Instant };
+
+/** Per entity the tenant keeps under blockDelete: rows whose referenceField is >= cutoff must not be deleted. */
+export async function blockDeleteWindowsOfTenant(
+  args: TenantHoldArgs,
+): Promise<ReadonlyMap<string, BlockDeleteWindow>> {
+  return new Map(
+    (await collectBlockDeleteEntities(args)).map(
+      (held) =>
+        [held.entityName, { referenceField: held.referenceField, cutoff: held.cutoff }] as const,
+    ),
+  );
+}
+
 export type DestructionHold = {
   readonly entityNames: ReadonlySet<string>;
   /** fileRefs the held rows point at: their rows and bytes must outlive the destruction too. */

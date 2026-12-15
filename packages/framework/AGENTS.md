@@ -94,11 +94,19 @@ Every append states `expectedVersion` (read `ctx.events.streamVersion` before yo
 React to it with `r.projection(...)` (state on the same stream) or
 `r.multiStreamProjection({ name, apply })` (async consumer across streams,
 at least once, ordered).
-A projection table that holds rows ABOUT another tenant (kept under the system or a platform
-tenant) declares `tenantRef: "<column>"`; tenant destruction then deletes every row whose column
-equals the destroyed tenant. The rows go with the destroy, but a rebuild can bring them back unless
-the source streams are archived too. Jobs read config with `ctx.config`; a `r.systemScope()` job
+A read table row about another tenant (kept under an operator tenant) disappears only through an
+event: apply on `tenant.updated` with `changes.status === "destroyed"` (the last destruction stage
+writes it), so live and after a rebuild the row stays gone. Jobs read config with `ctx.config`; a `r.systemScope()` job
 reads another tenant's with `ctx.tenants.config(tenantId)`.
+`createEntity({ tenantRef: "<field>" })` is for an event-sourced entity whose rows sit
+under an operator tenant but are ABOUT another tenant (a dealer's name and mail): destroying that
+tenant forgets each such row (soft-deleted ones too) as the owning tenant and erases the keys of its
+personal fields (`user:<id>`, `record:<entity>:<id>`), so the old events are unreadable as well;
+`forget` alone would leave them readable. Personal fields on such an entity must be `personal: "self"`
+or `{ of: "id" }`; tenant- and user-keyed fields outlive the row and fail at boot, as does a
+`tenantRef` that is not a text or reference field of the entity. A row inside its owner's
+`blockDelete` keepFor is kept untouched: the retention duty wins over the destruction. The stage is
+idempotent and resumes by deadline.
 
 **Tenant scoping.** Every request runs for one tenant. `ctx.db`, executors
 and queries are already filtered to that tenant. You do not pass a

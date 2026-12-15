@@ -160,20 +160,6 @@ function registerEntityWideHook(
   }
 }
 
-function assertTenantRefColumn(
-  featureName: string,
-  kind: string,
-  definition: { readonly name: string; readonly table?: unknown; readonly tenantRef?: string },
-): void {
-  if (definition.tenantRef === undefined) return;
-  if (columnSqlName(definition.table, definition.tenantRef) !== null) return;
-  throw bootRuleError(DEFINITION_UI_EXTENSION_RULES.projectionTenantRefColumnMissing, {
-    message:
-      `[Feature ${featureName}] ${kind} "${definition.name}" declares tenantRef "${definition.tenantRef}" ` +
-      `but its table has no such column.`,
-  });
-}
-
 export function buildUiExtensionsMethods<TName extends string>(
   state: FeatureBuilderState,
   name: TName,
@@ -450,7 +436,6 @@ export function buildUiExtensionsMethods<TName extends string>(
             `Projection names must be unique per feature.`,
         });
       }
-      assertTenantRefColumn(name, "Projection", definition);
       if (typeof definition.table === "object" && definition.table !== null) {
         markExecutorManagedTable(definition.table);
       }
@@ -500,7 +485,6 @@ export function buildUiExtensionsMethods<TName extends string>(
           );
         }
       }
-      assertTenantRefColumn(name, "MultiStreamProjection", definition);
       state.multiStreamProjections[definition.name] = definition;
     },
     extendEntityProjection(entityName: string, extension: EntityProjectionExtension): void {

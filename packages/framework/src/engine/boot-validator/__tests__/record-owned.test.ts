@@ -12,6 +12,7 @@ import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 import type { FeatureDefinition } from "../../types/index.ts";
 import {
+  validateEntityTenantRef,
   validateForgetWithSubject,
   validateRecordKeyHeldByOneOwner,
   validateRecordOwnedSubjects,
@@ -162,5 +163,55 @@ describe("validateRecordKeyHeldByOneOwner", () => {
 
   test("validateBoot runs the rule", () => {
     expect(() => validateBoot([withRecordOwned()])).toThrow(/recordOwned/);
+  });
+});
+
+describe("validateEntityTenantRef", () => {
+  function tenantRefFeature(tenantRef: string, extra: FieldsMap = {}): FeatureDefinition {
+    return defineFeature("refs", (r) => {
+      r.entity(
+        createEntity({
+          name: "imported-dealer",
+          table: "fw_tenant_ref_dealers",
+          tenantRef,
+          fields: {
+            dealerTenantId: plaintextText,
+            email: createTextField({ personal: { of: "id" }, find: "none" }),
+            ...extra,
+          },
+        }),
+      );
+    });
+  }
+
+  test("a text field with record-keyed personal data boots fine", () => {
+    expect(() => validateEntityTenantRef(tenantRefFeature("dealerTenantId"))).not.toThrow();
+  });
+
+  test("a tenantRef naming a missing field fails with the fix text", () => {
+    expect(() => validateEntityTenantRef(tenantRefFeature("noSuchField"))).toThrow(
+      /not a text or reference field/,
+    );
+  });
+
+  test("an encrypted tenantRef field is never found by the purge and fails", () => {
+    const feature = defineFeature("refs-enc", (r) => {
+      r.entity(
+        createEntity({
+          name: "enc-dealer",
+          table: "fw_tenant_ref_enc_dealers",
+          tenantRef: "dealerTenantId",
+          fields: { dealerTenantId: createTextField({ personal: { of: "id" }, find: "none" }) },
+        }),
+      );
+    });
+    expect(() => validateEntityTenantRef(feature)).toThrow(/personal and encrypted/);
+  });
+
+  test("a tenant-keyed personal field would outlive the row and fails", () => {
+    const feature = tenantRefFeature("dealerTenantId", {
+      note: createTextField({ personal: "tenant", find: "none" }),
+    });
+    expect(() => validateEntityTenantRef(feature)).toThrow(/outlives the row/);
   });
 });

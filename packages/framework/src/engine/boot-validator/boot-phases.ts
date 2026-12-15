@@ -55,6 +55,7 @@ import { validateQueryRefs } from "./query-refs.ts";
 import { validateReadGates } from "./read-gate.ts";
 import { validateReadModelFieldReadRules } from "./read-model-field-access.ts";
 import {
+  validateEntityTenantRef,
   validateForgetWithSubject,
   validateRecordKeyHeldByOneOwner,
   validateRecordOwnedSubjects,
@@ -142,6 +143,7 @@ const FEATURE_CHECKS: readonly FeatureCheck[] = [
   { check: "validateRecordOwnedSubjects", run: (f) => validateRecordOwnedSubjects(f) },
   { check: "validateRecordKeyHeldByOneOwner", run: (f) => validateRecordKeyHeldByOneOwner(f) },
   { check: "validateForgetWithSubject", run: (f) => validateForgetWithSubject(f) },
+  { check: "validateEntityTenantRef", run: (f) => validateEntityTenantRef(f) },
   { check: "validateStreamRetention", run: (f, c) => validateStreamRetention(f, c.features) },
   { check: "validateEntitySelectOptionsQuery", run: (f) => validateEntitySelectOptionsQuery(f) },
   {

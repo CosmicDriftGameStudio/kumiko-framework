@@ -54,13 +54,7 @@ export function buildInitialValues(
       }
     }
     out[name] =
-      type === "boolean"
-        ? false
-        : type === "number" || type === "money"
-          ? 0
-          : type === "multiSelect"
-            ? []
-            : "";
+      type === "boolean" ? false : type === "money" ? 0 : type === "multiSelect" ? [] : "";
   }
   return out;
 }

@@ -32,6 +32,8 @@ export {
   runStreamRetention,
 } from "./run-stream-retention.ts";
 export {
+  type BlockDeleteWindow,
+  blockDeleteWindowsOfTenant,
   type DestructionHold,
   holdBlockDeleteRowsForDestruction,
   tenantHasBlockDeleteRows,

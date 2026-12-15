@@ -36,7 +36,7 @@ function createDecimalField<R extends true | false = false>(config: { precision:
 function createDerivedField(spec: DerivedFieldDef): DerivedFieldDef; // Read-time computed field for `EntityDefinition.derivedFields` (NOT `fields`), never persisted.
 function createEmbeddedField(schema: EmbeddedFieldDef["schema"], overrides?: Partial<Omit<EmbeddedFieldDef, "type" | "schema" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): EmbeddedFieldDef;
 function createEmbeddedListField(schema: EmbeddedFieldDef["schema"], overrides?: Partial<Omit<EmbeddedFieldDef, "type" | "schema" | "multiple" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): EmbeddedFieldDef & { multiple: true; };
-function createEntity<const F, const T extends EntityTenancy = "tenant">(def: { name: string; table?: string; fields: F; description?: string; softDelete?: boolean; systemStream?: boolean; systemRowsReadable?: boolean; webhookEvents?: boolean; eventVersion?: number; eventMigrations?: EntityDefinition["eventMigrations"]; searchWeight?: number; defaultCurrency?: string; transitions?: Readonly<Record<string, Readonly<Record<string, string[]>>>>; verbs?: EntityDefinition["verbs"]; lockedWhen?: EntityDefinition["lockedWhen"]; indexes?: EntityIndexDef[]; idType?: "serial" | "uuid"; access?: EntityDefinition["access"]; parentRef?: EntityDefinition["parentRef"]; readGate?: EntityDefinition["readGate"]; retention?: RetentionDef; streamRetention?: EntityDefinition["streamRetention"]; forgetWithSubject?: true; derivedFields?: EntityDefinition["derivedFields"]; namedFilters?: EntityDefinition["namedFilters"]; tenancy?: T; transferable?: boolean; attachedFileAccess?: EntityDefinition["attachedFileAccess"]; crossTenantFileRead?: EntityDefinition["crossTenantFileRead"]; }): F extends FieldsMap ? EntityDefinition<F, T> : never;
+function createEntity<const F, const T extends EntityTenancy = "tenant">(def: { name: string; table?: string; fields: F; description?: string; softDelete?: boolean; systemStream?: boolean; systemRowsReadable?: boolean; webhookEvents?: boolean; eventVersion?: number; eventMigrations?: EntityDefinition["eventMigrations"]; searchWeight?: number; defaultCurrency?: string; transitions?: Readonly<Record<string, Readonly<Record<string, string[]>>>>; verbs?: EntityDefinition["verbs"]; lockedWhen?: EntityDefinition["lockedWhen"]; indexes?: EntityIndexDef[]; idType?: "serial" | "uuid"; access?: EntityDefinition["access"]; parentRef?: EntityDefinition["parentRef"]; readGate?: EntityDefinition["readGate"]; retention?: RetentionDef; streamRetention?: EntityDefinition["streamRetention"]; forgetWithSubject?: true; tenantRef?: string; derivedFields?: EntityDefinition["derivedFields"]; namedFilters?: EntityDefinition["namedFilters"]; tenancy?: T; transferable?: boolean; attachedFileAccess?: EntityDefinition["attachedFileAccess"]; crossTenantFileRead?: EntityDefinition["crossTenantFileRead"]; }): F extends FieldsMap ? EntityDefinition<F, T> : never;
 function createEntityExecutor<E extends EntityDefinition>(entity: E): { table: EntityTable<E>; executor: EntityExecutorOf<E>; };
 function createFileField(overrides?: Partial<Omit<FileFieldDef, "type" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): FileFieldDef;
 function createFilesField(overrides?: Partial<Omit<FilesFieldDef, "type" | keyof ResolvedPiiFlags>> & PersonalAnnotationsNoFind): FilesFieldDef;
@@ -666,7 +666,8 @@ type EntityDefinition<F extends FieldsMap = FieldsMap, T extends EntityTenancy =
   readGate?: ReadGateDef; // Declarative read gate for rows readable only through other rows (a link to a visible host, a file whose owner is readable).
   retention?: RetentionDef; // Default retention policy for this entity.
   streamRetention?: StreamRetentionDef; // Prunes whole event streams of this entity once their newest event is older than keepFor.
-  forgetWithSubject?: true; // crypto-shredding:write:forget-subject forgets this entity's row, through the executor, when the row's own subject is forgotten: `record:<entity>:<id>`, or `user:<id>` when the entity has a `personal: "self"` field.
+  forgetWithSubject?: true; // crypto-shredding:write:forget-subject forgets this entity's row when its own subject is forgotten (`record:<entity>:<id>`, or `user:<id>` with a `personal: "self"` field).
+  tenantRef?: string; // Field holding the id of the tenant a row is ABOUT; destroying it forgets the row and erases its keys.
   derivedFields?: DerivedFieldsMap; // Read-time computed fields, keyed by name.
   namedFilters?: Readonly<Record<string, NamedListFilterDef>>; // Named work-queue rules keyed by id, selected via `namedFilter`; function-valued, never in the client schema.
   description?: string; // Optional free-text semantics for the AI agent manifest — see TextFieldDef.description.
@@ -1312,7 +1313,6 @@ type MultiStreamProjectionDefinition = {
   table?: ProjectionTable;
   apply: Readonly<Record<string, MultiStreamApplyFn>>;
   crossTenant?: MspCrossTenantGrant;
-  tenantRef?: string;
   errorMode?: MspErrorMode;
   runIn?: RunIn;
   delivery?: "shared" | "per-instance";
@@ -1507,7 +1507,6 @@ type ProjectionDefinition = {
   entity?: EntityDefinition;
   apply: Readonly<Record<string, SingleStreamApplyFn>>;
   isImplicit?: boolean;
-  tenantRef?: string;
 };
 type ProjectionDetailScreenDefinition = {
   id: string;

@@ -175,6 +175,18 @@ export const ENTITY_DECLARATION_RULES = {
       'An entity with forgetWithSubject: true does not declare retention.strategy "blockDelete".',
     fix: "Remove forgetWithSubject, or choose a retention strategy that allows deleting the row.",
   },
+  tenantRefFieldInvalid: {
+    id: "pii/tenant-ref-field-invalid",
+    summary:
+      "An entity tenantRef names an unencrypted (personal: false) text or reference field of the entity, which holds the id of the tenant the row is about.",
+    fix: "Point tenantRef at a text or reference field with personal: false that stores a tenant id.",
+  },
+  tenantRefSharedKeyField: {
+    id: "pii/tenant-ref-shared-key-field",
+    summary:
+      'An entity with tenantRef has personal fields only as personal: "self" or { of: "id" }, because only those keys die with the row.',
+    fix: 'Change the field to personal: { of: "id" } (or "self"), or make it personal: false, or drop tenantRef.',
+  },
   recordKeyOneOwner: {
     id: "pii/record-key-one-owner",
     summary:

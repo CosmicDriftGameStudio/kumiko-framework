@@ -132,7 +132,6 @@ function outsideTransactionPoolOptionsFromEnv(env?: Readonly<Record<string, stri
 function patchProjectedEntityRow<E extends EntityDefinition>(tx: ExecutorManagedRunner, target: ProjectedEntityTarget<E>, event: StoredEvent, rowId: string, set: ProjectedEntityValues<E>): Promise<void>;
 function physicalColumnName(table: SchemaTable, field: string): string;
 function primaryKey(opts: { columns: ColumnHandle[]; name?: string; }): PrimaryKeyDescriptor;
-function purgeTenantRefRows(options: { db: DbRunner; registry: Registry; tenantId: TenantId; report: EscapeHatchReporter; }): Promise<number>;
 function queryDatabaseNow(runner: AnyDb): Promise<Date>;
 function readDatabaseNow(db: TenantDb): Promise<Date>; // Postgres clock; inside a transaction `now()` is the transaction start, so repeated reads agree.
 function recordEventsOwnedExclusivelyByTenant(db: DbRunner, aggregateType: string, aggregateId: string, tenantId: string): Promise<boolean>;
@@ -176,7 +175,6 @@ function table<TCols extends ColumnMap>(tableName: string, cols: TCols, optsFn?:
 function table<TCols extends ColumnMap>(tableName: `read_${string}`, cols: TCols, optsFn?: (t: { [K in keyof TCols]: ColumnHandle; }) => Record<string, IndexOrPk> | ReadonlyArray<IndexOrPk>): SchemaTable;
 function table<TCols extends ColumnMap>(tableName: string, cols: TCols, optsFn?: (t: { [K in keyof TCols]: ColumnHandle; }) => Record<string, IndexOrPk> | ReadonlyArray<IndexOrPk>): WritableSchemaTable;
 function tableExists(db: DbConnection | DbTx, fullyQualifiedName: string): Promise<boolean>;
-function tenantRefTargetsOf(registry: Registry): TenantRefTarget[];
 function text(name: string): ColumnBuilder<string>;
 function timestamp(name: string, _opts?: { withTimezone?: boolean; mode?: "string" | "date"; }): ColumnBuilder<Temporal.Instant | string>;
 function toPostgresArrayLiteral(values: PostgresArrayElement[]): string;
@@ -214,7 +212,6 @@ function writeSnapshotJson(path: string, snapshot: Snapshot): void;
 const BUN_SQL_CONNECTION_ERROR_CODES: string[];
 const DEFAULT_OUTSIDE_TRANSACTION_POOL_MAX: 3;
 const ROW_LEVEL_SECURITY_MODES: ["off", "on"];
-const TENANT_REF_PURGE_REASON: "tenant-destroy deletes projection rows that reference the destroyed tenant through tenantRef";
 const WritePurposes: { retention: "retention"; erasure: "erasure"; };
 ```
 
@@ -335,11 +332,6 @@ type TableInfo = {
   hasColumn: (fieldOrColumn: string) => boolean;
 };
 type TenantDb = TenantDbNonWrites & TenantDbWrites<WritableTable>;
-type TenantRefTarget = {
-  projectionName: string;
-  table: EntityTableMeta;
-  column: string;
-};
 type UncheckedSystemDb = {
   [SYSTEM_SCOPE_CHECK_BRAND]: true;
   assertTenantMatch(tenantId: TenantId): TenantDb;

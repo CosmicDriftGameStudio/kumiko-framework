@@ -1184,7 +1184,6 @@ export type EntityDefinition<
    *   - "blockDelete" → the cleanup job skips the row; user forget instead
    *                    triggers anonymization. Accounting records, mandates,
    *                    and patient records.
-   *
    * See docs/plans/features/core-data-retention.md.
    */
   readonly retention?: RetentionDef;
@@ -1192,10 +1191,11 @@ export type EntityDefinition<
    *  See StreamRetentionDef. Excludes `retention`, `systemStream`, `idType: "serial"`, file fields
    *  and foreign table-bearing projections of this entity's events (boot rules retention/stream-retention-*). */
   readonly streamRetention?: StreamRetentionDef;
-  /** crypto-shredding:write:forget-subject forgets this entity's row, through the executor, when the row's own
-   *  subject is forgotten: `record:<entity>:<id>`, or `user:<id>` when the entity has a `personal: "self"` field.
-   *  Needs a `personal: "self"` or record-keyed field; cannot be combined with `retention.strategy: "blockDelete"`. */
+  /** crypto-shredding:write:forget-subject forgets this entity's row when its own subject is forgotten (`record:<entity>:<id>`,
+   *  or `user:<id>` with a `personal: "self"` field). Needs such a field; excludes `retention.strategy: "blockDelete"`. */
   readonly forgetWithSubject?: true;
+  /** Field holding the id of the tenant a row is ABOUT; destroying it forgets the row and erases its keys. */
+  readonly tenantRef?: string;
   /**
    * Read-time computed fields, keyed by name. Not stored, not a DB column,
    * not writable — appended to each row by the list/detail query handler and

@@ -50,6 +50,38 @@ export function validateRecordKeyHeldByOneOwner(feature: FeatureDefinition): voi
   }
 }
 
+function hasSharedKey(field: object): boolean {
+  return (
+    ("tenantOwned" in field && field.tenantOwned === true) ||
+    ("userOwned" in field && field.userOwned !== undefined)
+  );
+}
+
+// Destroying the referenced tenant erases the row and the keys `user:<id>` and `record:<entity>:<id>`.
+// A tenant- or user-keyed field would stay readable in the old events under a key that lives on.
+export function validateEntityTenantRef(feature: FeatureDefinition): void {
+  for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
+    if (entity.tenantRef === undefined) continue;
+    const refField = entity.fields[entity.tenantRef];
+    if (refField === undefined || (refField.type !== "text" && refField.type !== "reference")) {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefFieldInvalid, {
+        message: `[Feature ${feature.name}] entity "${entityName}" declares tenantRef "${entity.tenantRef}" but that is not a text or reference field of the entity. Point tenantRef at a text or reference field that stores a tenant id.`,
+      });
+    }
+    if (isSelfPiiField(refField) || isRecordKeyedField(refField) || hasSharedKey(refField)) {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefFieldInvalid, {
+        message: `[Feature ${feature.name}] entity "${entityName}" declares tenantRef "${entity.tenantRef}" but that field is personal and encrypted, so a lookup would compare ciphertext with the tenant id and the destruction would silently delete nothing. Declare the field with personal: false and a reason such as "technical_reference".`,
+      });
+    }
+    for (const [fieldName, field] of Object.entries(entity.fields)) {
+      if (!hasSharedKey(field)) continue;
+      throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefSharedKeyField, {
+        message: `[Feature ${feature.name}] entity "${entityName}" declares tenantRef and field "${fieldName}" is encrypted under a tenant or user key that outlives the row, so its old events would stay readable after the referenced tenant is destroyed. Use personal: { of: "id" } for the field, make it personal: false, or drop tenantRef.`,
+      });
+    }
+  }
+}
+
 export function validateForgetWithSubject(feature: FeatureDefinition): void {
   for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
     if (entity.forgetWithSubject !== true) continue;
