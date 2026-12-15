@@ -40,13 +40,16 @@ export function LoginLinkScreen({
     if (redeemStartedRef.current) return;
     redeemStartedRef.current = true;
     setRedeemPhase("signing-in");
-    void loginWithLink(token).then((result) => {
-      if (result.kind !== "success") {
-        setRedeemPhase("expired");
-        return;
-      }
-      window.location.assign(readReturnToFromWindow() ?? result.data.landingPath ?? loggedInHref);
-    });
+    void loginWithLink(token).then(
+      (result) => {
+        if (result.kind !== "success") {
+          setRedeemPhase("expired");
+          return;
+        }
+        window.location.assign(readReturnToFromWindow() ?? result.data.landingPath ?? loggedInHref);
+      },
+      () => setRedeemPhase("expired"),
+    );
   };
 
   if (phase !== "expired") {
