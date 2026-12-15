@@ -1,6 +1,6 @@
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useContext, useEffect, useMemo, useRef } from "react";
 import type { HostInstance, ScrollViewInstance } from "react-native";
-import type { ErrorFieldRegistry } from "./field-context.ts";
+import { type ErrorFieldRegistry, ErrorFieldRegistryContext } from "./field-context.ts";
 
 const TOP_MARGIN = 8;
 
@@ -50,7 +50,22 @@ async function scrollToHighestField(
   scroll.scrollTo({ y: Math.max(0, highest.top - TOP_MARGIN), animated: true });
 }
 
-/** Scrolls the form to its first field with an error each time the host bumps `focusKey`, unless that field is already in view. */
+/** Registers a field with an error, or an error banner, as a target of the form's scroll. */
+export function useErrorRegistration(
+  id: string,
+  hasError: boolean,
+): RefObject<HostInstance | null> {
+  const ref = useRef<HostInstance | null>(null);
+  const registry = useContext(ErrorFieldRegistryContext);
+  useEffect(() => {
+    if (!hasError || registry === undefined) return;
+    registry.add(id, ref);
+    return () => registry.remove(id);
+  }, [id, hasError, registry]);
+  return ref;
+}
+
+/** Scrolls the form to its first field with an error or error banner each time the host bumps `focusKey`, unless that one is already in view. */
 export function useScrollToFirstError(focusKey: number | undefined): {
   readonly scrollRef: RefObject<ScrollViewInstance | null>;
   readonly registry: ErrorFieldRegistry;

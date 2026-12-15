@@ -9,6 +9,7 @@ import { defaultPrimitives } from "../../web/primitives/index.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeField } = await import("../field.tsx");
 const { NativeForm, NativeSection } = await import("../form.tsx");
+const { NativeBanner } = await import("../banner.tsx");
 const { NativeButton } = await import("../button.tsx");
 const { NativeText } = await import("../text.tsx");
 
@@ -285,7 +286,13 @@ describe("Field native accessibility", () => {
   });
 });
 
-function FormWithKey({ withError }: { readonly withError: boolean }): ReactNode {
+function FormWithKey({
+  withError,
+  banner = false,
+}: {
+  readonly withError: boolean;
+  readonly banner?: boolean;
+}): ReactNode {
   const [key, setKey] = useState(0);
   return (
     <NativeForm onSubmit={() => {}} focusFirstErrorKey={key}>
@@ -298,6 +305,7 @@ function FormWithKey({ withError }: { readonly withError: boolean }): ReactNode 
       <button type="button" onClick={() => setKey(key + 1)}>
         bump
       </button>
+      {banner && <NativeBanner variant="error">Refused</NativeBanner>}
     </NativeForm>
   );
 }
@@ -314,7 +322,10 @@ describe("Form native scroll to the first field with an error", () => {
 
   // The DOM has no layout: the field with the error sits at `top`, everything else is the viewport.
   function placeErrorField(top: number): () => void {
-    const erroring = screen.getByRole("group", { name: "B" });
+    return placeAtTop(screen.getByRole("group", { name: "B" }), top);
+  }
+
+  function placeAtTop(erroring: Element, top: number): () => void {
     // A spy on Element.prototype restores cleanly; an own property on HTMLElement.prototype would shadow later spies in other files.
     const measure = spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function placed(this: Element): DOMRect {
@@ -346,6 +357,18 @@ describe("Form native scroll to the first field with an error", () => {
       fireEvent.click(screen.getByText("bump"));
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  test("raising the key scrolls to an error banner when no field has an error", async () => {
+    const scroll = spyOnScroll();
+    render(<FormWithKey withError={false} banner />);
+    const restore = placeAtTop(screen.getByRole("alert"), VIEWPORT_HEIGHT + 400);
+    try {
+      fireEvent.click(screen.getByText("bump"));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
     } finally {
       restore();
     }

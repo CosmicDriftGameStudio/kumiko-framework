@@ -65,7 +65,13 @@ export function FormRoot({
   useEffect(() => {
     if (focusFirstErrorKey === undefined || focusFirstErrorKey === 0) return;
     const firstInvalid = rootRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    if (firstInvalid === null || firstInvalid === undefined) return;
+    if (firstInvalid === null || firstInvalid === undefined) {
+      // An error no field can show sits in the banner at the end of the form, below the fold of a long one.
+      rootRef.current
+        ?.querySelector('[role="alert"][data-variant="error"]')
+        ?.scrollIntoView({ block: "center" });
+      return;
+    }
     firstInvalid.focus();
     firstInvalid.scrollIntoView({ block: "center" });
   }, [focusFirstErrorKey]);

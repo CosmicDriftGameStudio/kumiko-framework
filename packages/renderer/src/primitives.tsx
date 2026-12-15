@@ -836,8 +836,8 @@ export type FormSectionNavItem = {
  *  end of the card (normal document flow). */
 export type FormProps = {
   readonly onSubmit: (e?: FormEvent) => void;
-  /** Bumped by the host each time a submit fails on field errors; the form
-   *  then moves focus to its first invalid control. Native forms may ignore it. */
+  /** Bumped by the host each time a submit fails; the form then moves focus to
+   *  its first invalid control, or scrolls to the error banner when no field is invalid. */
   readonly focusFirstErrorKey?: number;
   readonly children: ReactNode;
   readonly title?: ReactNode;

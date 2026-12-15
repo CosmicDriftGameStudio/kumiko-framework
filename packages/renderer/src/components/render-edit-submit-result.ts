@@ -57,7 +57,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   function handleSubmitError(error: DispatcherError): void {
     const fieldIssues = error.details?.fields ?? [];
     const issuePaths = fieldIssues.map((i) => i.path);
-    if (fieldIssues.length > 0) state.setFocusFirstErrorKey((key) => key + 1);
+    state.setFocusFirstErrorKey((key) => key + 1);
     // controller.submit() writes server issues into the controller itself;
     // customSubmit bypasses it, so push them here to reach the fields.
     if (customSubmit !== undefined && fieldIssues.length > 0) {
