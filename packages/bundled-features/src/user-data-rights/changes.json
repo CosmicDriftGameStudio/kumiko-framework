@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "a soft-deleted account with a due deletion request reaches Deleted"
+  },
+  {
     "version": "0.428.0",
     "type": "breaking",
     "title": "Export download tokens record their owner, and my-audit-log hides payloads of former tenants",

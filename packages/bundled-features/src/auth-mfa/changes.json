@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "Copy buttons for the authenticator key and the recovery codes",
+    "migration": "None. An app with its own locale bundle adds `auth.mfa.enable.copyKey` and `auth.mfa.enable.copyRecoveryCodes`."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "clearer texts for second factor, passkeys and the sign-in hint"

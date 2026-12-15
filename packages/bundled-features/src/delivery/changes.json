@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "notification templates render in the recipient's language"
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "A sent inline mail keeps its idempotency key when the attempt log fails"

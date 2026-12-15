@@ -1,5 +1,47 @@
 # @cosmicdrift/kumiko-document-designer
 
+## 0.429.0
+
+### Patch Changes
+
+- Updated dependencies [3dd0ed4]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [f7c390b]
+- Updated dependencies [ab16add]
+- Updated dependencies [6d9505a]
+- Updated dependencies [b3d1644]
+- Updated dependencies [ab16add]
+- Updated dependencies [7eae4ea]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [835bb98]
+- Updated dependencies [f94b4a5]
+- Updated dependencies [dbbc5bc]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [13d294f]
+- Updated dependencies [97784f1]
+- Updated dependencies [ab16add]
+- Updated dependencies [7dcbcb7]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [93fa598]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+- Updated dependencies [ab16add]
+- Updated dependencies [ab16add]
+- Updated dependencies [13d294f]
+- Updated dependencies [b31e7ae]
+  - @cosmicdrift/kumiko-bundled-features@0.429.0
+  - @cosmicdrift/kumiko-framework@0.429.0
+  - @cosmicdrift/kumiko-types@0.429.0
+  - @cosmicdrift/kumiko-renderer@0.429.0
+
 ## 0.428.0
 
 ### Patch Changes

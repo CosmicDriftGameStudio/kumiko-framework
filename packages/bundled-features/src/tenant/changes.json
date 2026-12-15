@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "A disabled tenant loses its sessions and access tokens at once",
+    "migration": "None. Apps that disable tenants from automation should know that tokens are not restored on enable."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Tenant invitations are deleted 12 months after they were created",

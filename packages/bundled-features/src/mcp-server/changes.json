@@ -1,0 +1,7 @@
+[
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Every Kumiko app can be an MCP server at `/api/mcp`"
+  }
+]

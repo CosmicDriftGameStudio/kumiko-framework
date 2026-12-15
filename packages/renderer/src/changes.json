@@ -1,5 +1,51 @@
 [
   {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "A refused save no longer goes unnoticed in a long form",
+    "migration": "None."
+  },
+  {
+    "version": "0.429.0",
+    "type": "breaking",
+    "title": "Required number fields without a default start empty instead of 0",
+    "detail": "A number field without a declared `default` starts empty in every form kind (entity forms, actionForm, configEdit, secretMint), also when it is required. The required check runs on submit.",
+    "migration": "A field that relied on starting at 0 must declare `default: 0`. Tests and e2e specs that expect 0 in an untouched field, or submit without filling it, must fill the field or expect it empty. In a wizard with `saveAndCloseOnCreate`, saving early now leads to the step of an empty required number field instead of storing 0.",
+    "affects": ["createNumberField", "actionForm", "configEdit", "secretMint"]
+  },
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Forms reload fresh, read a text file and offer result downloads",
+    "migration": "A `slots.beforeForm` that was declared before had no effect and now renders. Result downloads and drag and drop work on web only for now."
+  },
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Native lists, detail pages and files cover what the schema declares, in the look of the system"
+  },
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Photos on web detail pages stand in their own shape and open large"
+  },
+  {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "Grouped lists show their rows after a filter or sort change"
+  },
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "notification targets and navigate row actions can open a list filtered"
+  },
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Row and toolbar actions take a translated success message with row fields",
+    "migration": "None; a string stays valid."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "actionForm with a submitThrough handoff is submittable without edits"

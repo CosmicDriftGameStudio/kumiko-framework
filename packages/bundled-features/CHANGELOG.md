@@ -1,5 +1,412 @@
 # @cosmicdrift/kumiko-bundled-features
 
+## 0.429.0
+
+### Minor Changes
+
+- 3dd0ed4: The 0.429 upgrade notes now name the three changes that broke apps on upgrade: the new token admin navs, the split of the auth provider deps type and the new `resolveTokenVerifier` deps.
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: breaking
+  title: Two new admin navs need a place in apps with their own workspaces
+  detail: `audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: "tenant"`. An app on the default admin-shell workspaces sees them without doing anything. An app whose own workspaces (`registerWorkspaces: false`) do not set `collectAdminArea: "tenant"`, or that passes an explicit `navAllowlist`, gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.
+  migration: Give each of these navs your app registers a place in your tenant admin workspace (`personal-access-tokens:nav:pat-admin` exists only when the app mounts `personal-access-tokens`). Either set `collectAdminArea: "tenant"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., "audit:nav:token-access", "personal-access-tokens:nav:pat-admin"]`. An app with an explicit `navAllowlist` adds the two QNs to that list. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.
+  affects: audit, personal-access-tokens, navAllowlistExempt
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-foundation
+  type: breaking
+  title: AuthProviderBuildDeps is split, session store and tenant providers take AuthProviderBaseDeps
+  detail: `AuthProviderBaseDeps` (`{ db }`) is the deps type of the `build` function of `sessionStore`, `tenantResolver` and `tenantExistence` providers. `AuthProviderBuildDeps` keeps its name but now adds `redis`, `effectiveFeatures` and `onTokenRefused`, and is only the deps type of `tokenVerifier` providers. A `build` function of a session store or tenant provider that still declares its parameter as `AuthProviderBuildDeps` fails with TS2345, because it asks for more than the framework passes. An alias is not possible, the old name has a new meaning.
+  migration: Declare the parameter of your session store, tenant resolver and tenant existence `build` function as `AuthProviderBaseDeps` (exported from `@cosmicdrift/kumiko-bundled-features/auth-foundation`): `build: (deps: AuthProviderBaseDeps) => ...`. Token verifier providers keep `AuthProviderBuildDeps`.
+  affects: AuthProviderBuildDeps, AuthProviderBaseDeps
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-foundation
+  type: breaking
+  title: resolveTokenVerifier needs redis and effectiveFeatures
+  detail: `resolveTokenVerifier(deps, rawToken)` requires `redis` and `effectiveFeatures` in `deps` next to `db` and `registry`. Both are required: without `effectiveFeatures` a token of a tenant that switched the feature off would be accepted. `redis` is part of `AuthProviderBuildDeps` and goes to every token verifier's `build`; `resolveTokenVerifier` itself does not enforce the MCP row budget.
+  migration: Pass both where you call `resolveTokenVerifier`, for example `resolveTokenVerifier({ db, registry, redis, effectiveFeatures }, rawToken)`. In an app, `redis` is the connection the server already holds and `effectiveFeatures` the same resolver you gave the server. In tests use `stack.redis.redis` and the function you passed as the stack option, or `() => new Set(stack.registry.features.keys())`.
+  affects: resolveTokenVerifier
+  -->
+- d508d24: `createAuthEmailPasswordFeature({ loginLink })`, or `auth: { loginLink }` in `runProdApp` and `runDevApp`, lets an app issue passwordless sign-in links for accounts it created itself.
+  
+  The system-only `issue-login-link` returns a finished URL and sends no mail, so the app delivers it through its own provider. `login-with-link` (through `POST /api/auth/session-exchange`, method `login-link`) signs in once and until expiry with the same cookies as a password login; unknown, used, expired and blocked cases all fail as `invalid_login_link`. `request-login-link` (`POST /api/auth/request-login-link`) mails a fresh link and answers the same for every address. The server wires the request route, the exchange method and the 422 itself from the option; the app passes nothing else. Next to auth-mfa the link boots and runs the `mfaStatusChecker`: an account with a second factor due gets no session and the same `invalid_login_link`. The default auth pages route `/login/link` to a screen that shows a sign-in button, redeems the link only on that click (mail scanners that open the page cannot burn it) and falls back to a request form.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Passwordless sign-in links for accounts the app created
+  detail: With the `loginLink` option (`auth: { loginLink }` in `runProdApp` and `runDevApp`) an app issues a one-time link per account (`issue-login-link`, system only, no mail) and sends it itself; the recipient is signed in on click and lands on the configured path. An expired link leads to a form that mails a new one without revealing whether the address exists.
+  migration: None.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: breaking
+  title: AuthPaths has a loginLink entry
+  detail: `AuthPaths` and `DEFAULT_AUTH_PATHS` carry the page of the sign-in link, `loginLink`, default `/login/link`. A hand-written object typed as `AuthPaths` no longer compiles without it, whether the app uses the `loginLink` option or not.
+  affects: AuthPaths, DEFAULT_AUTH_PATHS
+  migration: Build the paths with `makeAuthPaths({ ... })`, or add `loginLink` to your own object. An app that lists its public paths itself (an ingress or app-paths file) adds `/login/link`.
+  -->
+- 13d294f: A second copy of a feature with a different `toggleable` gate is now a boot error instead of being dropped silently.
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: breaking
+  title: Mounting audit twice with different `toggleable` options fails at boot
+  detail: `createAuditFeature({ toggleable })` now counts `toggleable` as part of its dedupe identity. Before, a second copy next to the one from `composeSecurityStack` or `composeOpsStack` collapsed into the first one at boot and the gate you asked for never applied. Now boot throws `Duplicate feature: "audit" mounted twice with different options`, and the message of every duplicate-feature error says to remove one copy or drop it from the stack that adds it, with the feature name filled in.
+  migration: Mount audit once. Replace the audit feature of the stack with your own copy, for example `composeSecurityStack().filter((feature) => feature.name !== "audit")` plus `createAuditFeature({ toggleable: { default: false } })`.
+  affects: createAuditFeature, toggleable, composeSecurityStack
+  -->
+- ab16add: `invite-create` is rate limited per tenant and per invited address.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: breaking
+  title: Invitations are limited per tenant and per address
+  detail: A tenant sends at most 50 invitations at once, then about two per hour (`tenant+handler`, 50 per 24 hours). One address gets at most 5 invitations from the same tenant at once, then about one every five hours; plus-addressed variants count as the same address. A call over a limit answers 429 `rate_limited` and sends no mail. Calls by members who may not invite do not count. `system-invite-create` (waitlist, bootstrap) is not limited.
+  migration: An app that mounts the invite flow without Redis and without self-registration or password reset no longer boots, because payload rate limits need the rate-limit resolver. `invite-create` already failed at request time without Redis. End-to-end suites that invite more than 50 addresses per tenant, or one address more than 5 times, within one run need fresh tenants or addresses.
+  affects: auth-email-password
+  -->
+- b31e7ae: Every token call over MCP is in the access log; admins can revoke all tokens of a tenant.
+  
+  Tokens manage and read no tokens: every write handler of personal-access-tokens, the token list and the token access log refuse a token session (api or mcp) with 403 `token_session_manages_tokens`, whatever the scope. MCP results drop every personal-data field of the app (`pii`, `userOwned`, `tenantOwned`, `recordOwned`) at any depth, and the catalog offers no find tool or filter on them. The daily MCP row budget is a Redis reservation per call, so it is never exceeded, not even by parallel calls or several pods. A read result above the reservation and the remaining budget is the tool error `budget_exceeded`; a write that already committed is never turned into an error and returns only `id` and `version`.
+  
+  Admins revoke a single token with the row action "Revoke" (`personal-access-tokens:write:admin-revoke`, own tenant only) and find a token in the access screen by name or prefix, also among hundreds of tokens (the token list pages with `cursor`/`nextCursor` and takes `search` and `ids`). Derived fields computed from personal data are cut from MCP results, and an Idempotency-Key only replays an identical tool call. The token access query pages with `cursor` and `nextCursor`. The access log query refuses token sessions too. Token alerts go to the roles of `access.admin`, one message per token and incident hour. The token resolver checks the feature like the dispatcher does, including the trial gate, and stamps `lastUsedAt` for api tokens as well.
+  
+  A member may hold at most `mcpTokensPerUser` active MCP tokens (system config, default 5, 1 to 50), because it bounds the number of credentials; the daily row budget counts per user over all tokens, so revoking and re-creating a token brings no new budget, and count and insert of a new token run under one lock per user; creating one over the cap is refused with 422 `mcp_token_limit_reached`. The list search of an MCP tool is dropped when a searchable reference label or a searchable child field is personal data, and the manifest locale is limited to the locales the app has translations for.
+  
+  MCP list tools and `/api/query` read incrementally with `changedSince` (an ISO timestamp with offset, otherwise 400), oldest change first, paged by `cursor` until `nextCursor` is null. Own query handlers are MCP tools only when the app lists them in the `queryAllowlist` option of `mcp-server`; a non-integer `limit` is an invalid tool call.
+  
+  The production server (`runProdApp`) and the dev server pass `redis`, the effective-features resolver and the token audit to the token verifier, and the audit feature logs refused `/api/*` token calls.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: improvement
+  title: Token audit, admin revoke, row budget and tenant-lifecycle cleanup
+  detail: Every token call over MCP is in the access log; admins see which token read what, revoke all tokens of a tenant, and tokens get a max lifetime and a daily row budget. Destruction requests revoke tokens; tenant destroy deletes them. MCP tokens are issued with their own kind and prefix (`kmcp_`).
+  -->
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: breaking
+  title: Token sessions no longer manage or read tokens
+  detail: Every write handler of personal-access-tokens, the token lists (`mine`, `admin-list`) and the token access log refuse a token session (api or mcp) with 403 `token_session_manages_tokens`, whatever the scope. A script or agent that created, listed or revoked tokens with a token now gets this error.
+  migration: Create, list and revoke tokens with a user session (login), not with a token. Automation that managed tokens with a token needs a user session for these calls; the token's own scopes cannot lift the refusal.
+  affects: personal-access-tokens, audit
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-foundation
+  type: breaking
+  title: Credential revokers receive the registry
+  detail: `CredentialRevoker.revokeAllForUser` gets `registry` in its options (`{ keepSessionId, registry }`), and `revokeAllUserCredentials` takes a full `Registry` instead of `Pick<Registry, "getExtensionUsages">`. The personal-access-tokens revoker needs it to append its revoke event through the event pipeline. `revokeAllPatTokensForUser` and `revokeAllPatTokensForTenant` take the registry as first parameter.
+  migration: A custom `credentialRevoker` implementation reads `registry` from the third argument if it needs it; ignoring it stays valid. Callers of `revokeAllUserCredentials` pass the full registry (`ctx.registry` in a handler, `stack.registry` in tests); tests that fake the registry build it from `createRegistry([])` and override `getExtensionUsages`. Callers of `revokeAllPatTokensForUser` or `revokeAllPatTokensForTenant` pass the registry first.
+  affects: CredentialRevoker, revokeAllUserCredentials, revokeAllPatTokensForUser
+  -->
+- 97784f1: PAT sessions are bound to their tenant; events record the write channel.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: breaking
+  title: PAT sessions are bound to their tenant; events record the write channel
+  detail: A token session never leaves its tenant. The rule: every handler with an escape hatch grant (`crossTenantReads`, `unsafeRaw`, `globalWrites`), including generated entity handlers with `escapeHatch` and hooks that declare `unsafeRaw`, and every handler of an `r.systemScope()` feature answers 403 for a token, even when it only touches the token's own tenant. `tenantIdOverride` is refused for tokens as well, and so is deleting a row of an entity with `subjectForgetAfterDeleteHook` (the forget it triggers erases keys across tenants); the delete fails with 403 before anything is written. For example `secrets:write:set`, `secrets:write:delete`, `set-custom-field`, `clear-custom-field`, `form-draft` save and discard, `inbound-mail-foundation` disconnect and reactivate, and the handlers of the system-scope features `user`, `tenant`, `config`, `metrics`, `waitlist`, `auth-passkey`, `delivery`, `jobs`, `audit`, `cap-overview` and `helpdesk` are affected; they are dropped from the generated token API docs. Generated entity handlers with `escapeHatch` now also answer 403 for agent tool calls and drop out of the agent catalog. The rate-limit bucket status of a foreign tenant is refused for a SystemAdmin token as well. Every event now carries `metadata.channel` (`ui`, `api`, `mcp`, `agent`) and, for tokens, `metadata.patId`; the framework derives both from the request scope and drops caller-supplied values. Public auth routes record `ui` and signed webhook routes `api`; a missing channel means a system run (job, seed, boot write). `dispatchToolCall` takes an optional `channel` (default `agent`).
+  migration: Integrations that call such a handler with a token must move that call to a user session or a job. Checked against the token scopes of publicstatus, kumiko-studio, money-horse, solon and offlot-app: none of them reaches one of these handlers.
+  affects: tenantIdOverride, crossTenantReads, unsafeRaw
+  -->
+
+### Patch Changes
+
+- b31e7ae: `createAuditFeature` takes the optional `toggleable: { default: boolean }`, like personal-access-tokens. With `{ default: false }` a tenant without the feature sees no audit menu entries or screens, and the audit queries and `mcp-server` refuse it (403 `feature_disabled`).
+  
+  <!-- kumiko-changes
+  feature: audit
+  type: improvement
+  title: The audit feature can be switched per tier
+  detail: `createAuditFeature({ toggleable: { default: false } })` tier-gates the audit log and the token access log; a tenant without it sees no audit menu entries, and `mcp-server` refuses it with 403 `feature_disabled`.
+  migration: None.
+  -->
+- fbfeef3: `createEntity({ tenantRef: "<field>" })` covers event-sourced rows that one tenant keeps about another. Destroying the referenced tenant forgets each such row as its owning tenant, soft-deleted rows included, and erases the record key of the row's personal fields, so the old events stop being readable too. Every field on such an entity is `personal: false` (without anonymize) or `personal: { of: "id" }`; `tenantRef` names an unencrypted text or reference field; file fields and `retention.strategy: "blockDelete"` are refused. Otherwise boot fails with a fix text. A row the owner's retention (tenant override or preset) may still hold stays: only a row whose retention date is provably older than keepFor is deleted, a missing date or reference column keeps it, and such a row stays readable, no later run forgets it. The stage is idempotent and resumes before its deadline.
+  
+  <!-- kumiko-changes
+  feature: tenant-lifecycle
+  type: improvement
+  title: Tenant destruction forgets entity rows that reference the tenant
+  detail: Declare `tenantRef` on an entity whose rows are kept under another tenant but are about the destroyed one; the rows are forgotten and their record keys erased, history included. A row the owner's retention may still hold stays.
+  migration: None. Entities that carry self-, tenant- or user-keyed personal fields, file fields or an own blockDelete must change them to `personal: { of: "id" }` or `personal: false`, move the files out, or drop the blockDelete before they can declare `tenantRef`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: data-retention
+  type: improvement
+  title: A hardDelete also clears the snapshots of the row
+  detail: When the retention cleanup hard-deletes a row with record-keyed personal fields, it now also deletes the snapshots that reach the erased subject when a KMS is configured. Tenant destruction through `tenantRef` uses the same path and additionally purges the search documents.
+  migration: None.
+  -->
+- f7c390b: A new app boots about 20 % faster because the boot path no longer loads the payment provider clients it does not use.
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: breaking
+  title: resolveBillingOption is imported from its own path
+  detail: The boot options of `runProdApp` import only the narrow constants and env schemas of billing-foundation, subscription-stripe and subscription-paddle, and load the billing wiring only when `billing` is set. `resolveBillingOption` is no longer exported from the package index of `@cosmicdrift/kumiko-server-runtime`, because that export pulled the Stripe SDK and the provider features into every boot. The type `BillingBootOption` stays in the index. New narrow exports in bundled-features: `billing-foundation/web/constants`, `subscription-stripe/constants`, `subscription-stripe/env` and `subscription-paddle/constants`.
+  affects: resolveBillingOption
+  migration: Tests that mount the billing wiring import `resolveBillingOption` from `@cosmicdrift/kumiko-server-runtime/boot-options/billing` instead of `@cosmicdrift/kumiko-server-runtime`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: composeSecurityStack has its own import path
+  detail: `composeSecurityStack` and `withBootRequires` live in `@cosmicdrift/kumiko-dev-server/compose-security-stack`, so an app that mounts only the security baseline does not load every other preset (Mollie client, billing, user data rights). `compose-stacks` re-exports `composeSecurityStack` and `SecurityStackOptions`; `withBootRequires` is new public API on the narrow path. Apps created with `bun create kumiko-app` import the new path; a cold dry-run boot of the default scaffold went from about 740 ms to about 600 ms on a developer machine.
+  migration: None. Existing apps can switch the import of `composeSecurityStack` to `@cosmicdrift/kumiko-dev-server/compose-security-stack` to get the faster boot.
+  -->
+- ab16add: `createFilesFeature({ uploadCheck })` lets an app refuse uploads while it locks a tenant's writes.
+  
+  <!-- kumiko-changes
+  feature: files
+  type: improvement
+  title: Apps can refuse file uploads per tenant
+  detail: `POST /api/files` stores a file without passing a write handler, so an app that locks writes by wrapping its handlers (unsigned contract, ended plan) still accepted uploads. `createFilesFeature({ uploadCheck })` runs for signed-in callers before the body is read; a returned write failure answers with its status, code and `i18nKey`, and the upload widgets show that text. Reading and deleting files are unaffected, anonymous uploads of public forms too.
+  migration: None. Apps without `uploadCheck` behave as before.
+  -->
+- 7eae4ea: lifecycle-mails can announce a change to every existing customer.
+  
+  <!-- kumiko-changes
+  feature: lifecycle-mails
+  type: improvement
+  title: announcements reach the owners of every existing tenant once
+  detail: The new option `announcements` sends one mail per owner within a date window (`sendFrom`, `sendUntil`), for contract and service notices such as a new sub-processor. Tenants created after `sendFrom` get nothing. The mail goes out with critical priority, so preferences and unsubscribes do not hold it back; a type with `requiresOptIn` is rejected at boot. `stopWhen` and `startDate` only apply to the series.
+  -->
+- b3d1644: List screens can carry a notice, link params set list filters, a floating "New" button no longer covers the end of a native list, and the login-link page tells the recipient where they are.
+  
+  An `entityList` or `projectionList` takes `notice: { text, tone?, link? }`: a full-width note above the table (info or warn, optional link to a screen), drawn through the Banner primitive on web and native. A link `params` entry that is named like a filter of the target list opens that list with the filter set; it shows as a normal filter and can be removed, and params that name no filter are ignored. Only the list the URL opens does this, not one embedded in another screen. On Android the list content keeps room below its last row for the floating button, also when the list has no card frame. On web, `FloatingAction` (renderer/web) draws a phone-only fixed button, and while it or any element with `data-floating-action` is mounted, `<main>` keeps room below its content on phone widths.
+  
+  For the login-link page the new public route `POST /api/auth/login-link-info` (served by the system-only query `auth-email-password:query:login-link-info`; the shared boot wires it whenever the auth feature has the `loginLink` option, so an app passes nothing; only a hand-built `authConfig` outside the shared boot sets `loginLink.infoHandler: AuthQueries.loginLinkInfo`; it is limited per IP through `loginRateLimit`, and when it fails the page falls back to the plain sign-in button) reads a link without using it: app name, the account's tenant or display name, the validity and a state. Unknown, used, expired, revoked and blocked cases look the same from outside; only an ended link of an active account returns a masked address ("d***@a***.es"), never the clear text. `request-login-link` also accepts `{ token }` and mails a fresh link to the address behind the dead link, with the same answer for every token and its own rate limits. The page shows "Entras como <name>", a reason line (`loginLink.reasonKey`, default `auth.loginLink.reason`), one large sign-in button and the validity, and offers "Email me a new link" for an ended one. A used link leaves a trace for 14 days so the page can tell "used" from "never existed" internally.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Login-link page names the app and account, offers a new link in one tap
+  detail: The page reads the link without using it and shows the app, the account and the validity. An ended link offers to send a new one to the same address, shown masked, without typing it. Lists gain a `notice` above the table and read link params named like a filter as set filters.
+  migration: None for the login page; set `loginLink.reasonKey` to change the reason sentence. `loginLink.tokenTtlMinutes` is capped at 90 days. To keep the end of a list clear of the floating "New" button on web, render it with `FloatingAction` or put `data-floating-action` on the element; `<main>` then keeps room below its content on phones. A plain search param named like a filter of the routed list now sets that filter and leaves the URL; a list embedded in another screen leaves the params alone. Checked against publicstatus, solon, money-horse, show-pony, kumiko-studio and offlot-app: none reads a plain param on a list screen.
+  -->
+- b31e7ae: Every Kumiko app can be an MCP server at `/api/mcp`.
+  
+  <!-- kumiko-changes
+  feature: mcp-server
+  type: improvement
+  title: Every Kumiko app can be an MCP server at `/api/mcp`
+  detail: Mount `createMcpServerFeature()` and external agents (Claude, Claude Code, n8n) call your handlers as MCP tools with a personal access token. Only low-risk queries and allowlisted proposal writes are exposed, filtered by token scopes; tool names are a checked contract. List handlers take a new `changedSince` filter for reading changes.
+  -->
+- 835bb98: The authenticator key and the recovery codes have a copy button.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: Copy buttons for the authenticator key and the recovery codes
+  detail: Someone who sets up the second step on their phone cannot scan the QR code shown on that same phone, and had to select the key by hand. The setup screen now offers a copy button below the key and below the recovery codes; the screen with regenerated codes has one too.
+  migration: None. An app with its own locale bundle adds `auth.mfa.enable.copyKey` and `auth.mfa.enable.copyRecoveryCodes`.
+  -->
+- dbbc5bc: `add-note` skips the author name lookup for a writer whose id is not a uuid.
+  
+  <!-- kumiko-changes
+  feature: notes-history
+  type: fix
+  title: add-note skips the author name lookup for a writer whose id is not a uuid
+  detail: Only tests and custom token verifiers produce such ids. The note is saved without an author name, the same result as in 0.428.0; the lookup changed with the tenant-bound token sessions in this release.
+  -->
+- 171f309: In-app notifications render per recipient language and can open a filtered list.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: notification templates render in the recipient's language
+  detail: A `templates` function may take a second parameter `{ locale, t }`. The locale comes from `user.locale`, then the `locale` of `notify`, the tenant setting, the new delivery option `defaultLocale`, then `en`; `t` translates app keys declared with `r.translations`. Templates with one parameter behave as before.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: notification targets and navigate row actions can open a list filtered
+  detail: `InAppNotificationTarget` and the `navigate` row action take an optional `filter` (`{ field, value, label? }`; a row action may use `valueField` and `labelField`). The target list opens with that filter set, visible and removable; an undeclared field is ignored. A navigate row action may open a screen of another feature by its qualified id. A projectionList facet of the new type `param` is a query parameter without options: it is sent as its own query key and shown as one removable chip with the text the target gave. `inAppTarget(screenId, entityId?, filter?)` builds the target.
+  -->
+- b31e7ae: A navigate row action takes `optional: true`: when the target `screen` belongs to a feature that is not mounted, boot accepts it and the action is not in the schema the client gets. The token list and the token log link to each other this way, so personal-access-tokens boots without audit and the other way round, with no option on either feature.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: A navigate row action can point at an optional feature
+  detail: `optional: true` on a navigate row action lets boot accept a target screen of a feature that is not mounted; the action is then left out of the client schema.
+  migration: None.
+  -->
+- 13d294f: An app can limit which kinds of personal access token it offers.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: improvement
+  title: `kinds` limits the token kinds an app offers
+  detail: `createPersonalAccessTokensFeature({ kinds: ["mcp"] })` removes the kind choice from the create form, makes `create` refuse other kinds with 422 `kind_not_allowed` and rejects already stored tokens of other kinds when they are resolved, so an MCP-only app has no `api` token that reads past the MCP protections. The first kind is preselected; default is all kinds with `api` first, as before.
+  -->
+- ab16add: Plan checkout can compute tax at the provider and defers the first charge to the end of a running app trial.
+  
+  <!-- kumiko-changes
+  feature: billing-foundation
+  type: improvement
+  title: Plan checkout supports provider-computed tax and a trial-aware first charge
+  detail: `BillingPlanCatalog` takes `automaticTax: true` (catalog prices are net; `start-plan-checkout` lets the provider compute tax and collect the buyer's tax id) and `trialEndsAtEpochMs(db, tenantId)` (end of the tenant's running app trial). A buyer who books a plan while the trial runs is first charged when the trial ends; an end in the past or `null` means a normal purchase. Providers declare `supportsTrialEnd`; `subscription-stripe` passes the end as `trial_end` in whole seconds, rounded up and raised to 48 hours plus 5 minutes ahead when it is nearer, because Stripe rejects less. A provider without support answers 422 `trial_end_not_supported` (or `automatic_tax_not_supported`), and `trial_end_needs_subscription_mode` rejects it in mode `payment`. `create-checkout-session` sells a catalog plan on the same terms: it always applies the catalog's tax rule and trial end, and its payload cannot change them.
+  migration: None. Apps that set neither catalog field behave as before.
+  -->
+- 7dcbcb7: Push alerts can be audible, survive a failing push service and go straight to Apple and Google.
+  
+  `createExpoPushTransport`, `createApnsPushTransport` and `createFcmPushTransport` take `presentation`, a function from the message to how it is shown (`sound`, `priority`, `channelId`, `interruptionLevel`), so an alert can play a sound and break through quiet hours; `PushMessage` carries the `notificationType` for it. Without the option the Expo request body is unchanged.
+  
+  When no device received a notification and at least one failure was not permanent, the device channel now throws `send_failed` so the delivery job tries again. When some devices got it and others failed for a passing reason, only those others are tried again (`retryDelaysMs`, by default after 2 and 10 seconds), with the device list read anew, so a device that signed out meanwhile gets nothing. A device the transport rejects with `DeviceNotRegistered` while sending is removed unless it registered a new token meanwhile; Expo receipts arrive later and still need `onDeviceNotRegistered`. `tenantHasPushDevices(db, tenantId)` tells whether a tenant has any push device.
+  
+  `createApnsPushTransport` (HTTP/2, ES256 provider token) and `createFcmPushTransport` (HTTP v1, service-account JWT) send without Expo; `createPlatformPushTransport({ ios, android })` routes by the device platform, which `PushMessage.platform` carries. The platform is only known in the device mode, so it does not work together with `resolveToken`. A token rejected as `BadDeviceToken`, `DeviceTokenNotForTopic` or `INVALID_ARGUMENT` is a permanent failure but the device is kept, so a wrong environment or project never deletes devices. Logs and errors carry fixed codes only, never tokens or provider text.
+  
+  <!-- kumiko-changes
+  feature: channel-push
+  type: improvement
+  title: Audible push alerts, direct APNs and FCM transports, retry on transient failure
+  detail: `createExpoPushTransport`, `createApnsPushTransport` and `createFcmPushTransport` take `presentation` (sound, priority, channelId, interruptionLevel per message), `createPlatformPushTransport` routes by device platform, `PushMessage` carries `notificationType` and `platform`, and the device channel retries a notification no device received when a failure was not permanent, and retries single devices that missed it without sending it twice to the others. Devices rejected with `DeviceNotRegistered` while sending are removed; `tenantHasPushDevices` tells whether a tenant has any device.
+  -->
+- 5bae4b6: Retention anonymize and expired blockDelete now also destroy the key of the anonymized row, and `composeAuthStack` passes sessions options through.
+  
+  <!-- kumiko-changes
+  feature: data-retention
+  type: fix
+  title: retention anonymize destroys the record key of the anonymized row
+  detail: After the anonymize update the cleanup sweeps the row's blind indexes and, as the last step of the same sub-transaction, erases its own `record:<entity>:<id>` key, so old events of the row no longer yield the personal text. Snapshots of the row are deleted too. User keys (also the one of `personal: "self"`) and tenant keys stay. Only fields that still differ from the target are written, and a failing row no longer stops the tenant run. The replacement value sits under the destroyed key and reads back as `[[erased]]` (only `() => null` survives). Known gap: a row without a pending update, for example a field already empty when the period ends, keeps its key. If a record-keyed field of the row has no `anonymize` function the key stays and `skipped` reports `record_key_field_without_anonymize` for the entity.
+  -->
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: improvement
+  title: composeAuthStack and composeIdentityStack accept sessions options
+  detail: `sessions` takes `boolean | SessionsFeatureOptions`, so `composeAuthStack({ sessions: { adminAccess: "systemAdmin" } })` narrows the team session list to SystemAdmin while the own sessions and the account-security screens stay open. `true` and the default behave as before.
+  -->
+- 93fa598: Retention, tenant destruction and user forget now reach soft-deleted rows.
+  
+  <!-- kumiko-changes
+  feature: data-retention
+  type: fix
+  title: retention anonymizes soft-deleted rows
+  detail: The cleanup selected soft-deleted rows but its anonymize update answered not_found for them, so personal data of a deleted row stayed stored past `keepFor` without a report. Destroying a tenant failed outright when a held entity contained a soft-deleted row. Both updates now include deleted rows; the row stays deleted. This also makes `reference: "deletedAt"` usable for entities whose period runs from the deletion.
+  -->
+  
+  <!-- kumiko-changes
+  feature: user-data-rights-defaults
+  type: fix
+  title: user forget reaches trashed files and soft-deleted accounts
+  detail: Forgetting a user left the uploader id on trashed files and the profile of a soft-deleted account in place, because the updates answered not_found. Both updates now include deleted rows. A failed update of a file, a profile or an invitation now fails the forget so the next run retries it; before, the result was discarded.
+  -->
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: fix
+  title: a soft-deleted account with a due deletion request reaches Deleted
+  detail: The forget cleanup picked up soft-deleted accounts but its status update answered not_found, so the run failed on every attempt and the request never completed.
+  -->
+- b8e9686: Removing a member no longer fails in a tenant whose tier excludes personal-access-tokens. A write handler can declare `runsWhenFeatureOff: true` (boot requires `dispatchOnly: true` with it), and the feature-toggle gate then lets it run for a tenant without the feature. `personal-access-tokens:write:revoke-for-user` sets it, so `remove-member` and the auth-mfa admin reset still revoke the member's tokens, including tokens minted before the feature was switched off. `expectRoleRestrictedHandlersDenyForeignRole` accepts 403 `feature_disabled` as a refusal and returns those handlers in `featureDisabledHandlers`, because their role check did not run.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: fix
+  title: Removing a member works in tenants without the tokens feature
+  detail: `tenant:write:remove-member` failed with `feature_disabled` for tenants whose tier excludes personal-access-tokens. The new handler option `runsWhenFeatureOff` (only together with `dispatchOnly`) lets a revocation handler pass the feature gate; role and access checks stay.
+  migration: None.
+  -->
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: improvement
+  title: The access contract helper reports handlers whose feature is off
+  detail: `expectRoleRestrictedHandlersDenyForeignRole` accepts 403 `feature_disabled` as a refusal but does not count such a handler as checked, since its role rule never ran. The result has a new field `featureDisabledHandlers`, and `minimumHandlerCount` only counts handlers whose role check actually ran. Affects `expectRoleRestrictedHandlersDenyForeignRole`.
+  migration: Callers that compare the result with an exact `toEqual` add `featureDisabledHandlers`. A run in which handlers of a switched-off feature used to count towards `minimumHandlerCount` now needs the feature on for the probe's tenant (effectiveFeatures) or a lower minimum.
+  -->
+- b3d1644: Jobs and the e2e seed route close two gaps found while building an app on top.
+  
+  A `r.systemScope()` job reads another tenant's config with `ctx.tenants.config(tenantId)`; `ctx.config` keeps reading the job's own tenant. The `addUser` seed route now returns the existing member of the seeded tenant when the email is already seeded, rotates its password so the returned credentials log in, and ensures the requested membership roles. It refuses an email that belongs to an account outside the seeded tenant and never changes the global roles of an existing account.
+  
+  <!-- kumiko-changes
+  feature: jobs
+  type: improvement
+  title: Jobs read another tenant's config and the seed route is idempotent
+  detail: Jobs of a system-scope feature read another tenant's config through `ctx.tenants.config`, and the e2e `addUser` seed route can run twice for the same email.
+  migration: None.
+  -->
+- ab16add: `signup-request` limits each client IP per hour instead of per minute.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Self-registration mails are limited per client IP and hour
+  detail: One client IP can request ten activation mails at once, then about one every six minutes (10 per hour, was 10 per minute). The response stays 200 for every request, a request over the limit sends no mail. Together with the existing per-address limits this keeps a single script from mailing thousands of strangers through the signup form; no captcha or third-party service is involved.
+  migration: End-to-end suites that request more than ten signups per hour from one client IP must send a distinct client IP per signup (`X-Forwarded-For` with `trustedProxyHops`), as the framework's own signup tests do.
+  -->
+- ab16add: Disabling a tenant signs its members out and revokes its access tokens immediately.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: fix
+  title: A disabled tenant loses its sessions and access tokens at once
+  detail: `tenant:write:disable` used to stop new sign-ins only; sessions and personal access tokens minted before kept working until they expired. Now the handler revokes each member's sessions and tokens of that tenant in the same transaction, which also closes their live connections. Members of other tenants stay signed in there. Invitations sent before can no longer be accepted while the tenant is disabled. If a revoke fails, the tenant stays enabled. Revoking needs the `sessions` and `personal-access-tokens` features; without `sessions` a token stays valid until it expires. After `tenant:write:enable` members sign in again as usual; revoked tokens stay revoked and must be created anew.
+  migration: None. Apps that disable tenants from automation should know that tokens are not restored on enable.
+  -->
+- 13d294f: A tier can be bound to specific tenants.
+  
+  <!-- kumiko-changes
+  feature: tier-engine
+  type: improvement
+  title: `tierTenantRestrictions` binds a tier to specific tenants
+  detail: `createTierEngineFeature({ tierTenantRestrictions: { operator: [houseTenantId] } })` refuses that tier for every other tenant with 422 `tier_not_allowed_for_tenant`, in `set-tenant-tier` and in tier-assignment create and update (the path of the billing sync) alike. Without the option nothing changes. The billing sync treats that refusal like a kept manual grant: no webhook failure, a warning in the log. An assignment stored before the binding resolves to the default tier's features and is logged once per tenant. Restricting a tier outside `tierMap`, the `defaultTier` or the `trial.tier` fails at boot.
+  -->
+- b31e7ae: A signed-in user without a saved language gets the language the UI shows saved once, so notifications and mails reach them in it.
+  
+  <!-- kumiko-changes
+  feature: user-profile
+  type: improvement
+  title: The UI language is saved for a user who has none
+  detail: `userProfileClient()` mounts `UserLocaleSyncGate`. When the signed-in user has no `locale`, it saves the active UI language once per page load through `user:update` (own record, `locale` only). This is one extra `user` event at the first sign-in of such a user. `UserLanguageSwitcher` in `user-profile/web` saves the choice on the user as well. Web code imports user screens and helpers from `@cosmicdrift/kumiko-bundled-features/user/web`.
+  migration: None. Tests that count the events or the version of a user right after sign-in see one more event when that user had no locale.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Row and toolbar actions take a translated success message with row fields
+  detail: `successMessage` of a row or toolbar action is a string or `{ key, params }`; params take row fields like `confirm` does.
+  migration: None; a string stays valid.
+  -->
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [ab16add]
+- Updated dependencies [6d9505a]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [f94b4a5]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [97784f1]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+  - @cosmicdrift/kumiko-framework@0.429.0
+  - @cosmicdrift/kumiko-types@0.429.0
+  - @cosmicdrift/kumiko-renderer@0.429.0
+  - @cosmicdrift/kumiko-testing@0.429.0
+
 ## 0.428.0
 
 ### Minor Changes

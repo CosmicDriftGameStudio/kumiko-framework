@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Audible push alerts, direct APNs and FCM transports, retry on transient failure"
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "createExpoPushTransport sends through the Expo push service"

@@ -1,5 +1,29 @@
 # @cosmicdrift/kumiko-feature-ast
 
+## 0.429.0
+
+### Patch Changes
+
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [ab16add]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [97784f1]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+  - @cosmicdrift/kumiko-framework@0.429.0
+  - @cosmicdrift/kumiko-types@0.429.0
+
 ## 0.428.0
 
 ### Minor Changes

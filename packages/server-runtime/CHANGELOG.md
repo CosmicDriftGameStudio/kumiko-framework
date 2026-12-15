@@ -1,5 +1,137 @@
 # @cosmicdrift/kumiko-server-runtime
 
+## 0.429.0
+
+### Minor Changes
+
+- f7c390b: A new app boots about 20 % faster because the boot path no longer loads the payment provider clients it does not use.
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: breaking
+  title: resolveBillingOption is imported from its own path
+  detail: The boot options of `runProdApp` import only the narrow constants and env schemas of billing-foundation, subscription-stripe and subscription-paddle, and load the billing wiring only when `billing` is set. `resolveBillingOption` is no longer exported from the package index of `@cosmicdrift/kumiko-server-runtime`, because that export pulled the Stripe SDK and the provider features into every boot. The type `BillingBootOption` stays in the index. New narrow exports in bundled-features: `billing-foundation/web/constants`, `subscription-stripe/constants`, `subscription-stripe/env` and `subscription-paddle/constants`.
+  affects: resolveBillingOption
+  migration: Tests that mount the billing wiring import `resolveBillingOption` from `@cosmicdrift/kumiko-server-runtime/boot-options/billing` instead of `@cosmicdrift/kumiko-server-runtime`.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: composeSecurityStack has its own import path
+  detail: `composeSecurityStack` and `withBootRequires` live in `@cosmicdrift/kumiko-dev-server/compose-security-stack`, so an app that mounts only the security baseline does not load every other preset (Mollie client, billing, user data rights). `compose-stacks` re-exports `composeSecurityStack` and `SecurityStackOptions`; `withBootRequires` is new public API on the narrow path. Apps created with `bun create kumiko-app` import the new path; a cold dry-run boot of the default scaffold went from about 740 ms to about 600 ms on a developer machine.
+  migration: None. Existing apps can switch the import of `composeSecurityStack` to `@cosmicdrift/kumiko-dev-server/compose-security-stack` to get the faster boot.
+  -->
+
+### Patch Changes
+
+- d508d24: `createAuthEmailPasswordFeature({ loginLink })`, or `auth: { loginLink }` in `runProdApp` and `runDevApp`, lets an app issue passwordless sign-in links for accounts it created itself.
+  
+  The system-only `issue-login-link` returns a finished URL and sends no mail, so the app delivers it through its own provider. `login-with-link` (through `POST /api/auth/session-exchange`, method `login-link`) signs in once and until expiry with the same cookies as a password login; unknown, used, expired and blocked cases all fail as `invalid_login_link`. `request-login-link` (`POST /api/auth/request-login-link`) mails a fresh link and answers the same for every address. The server wires the request route, the exchange method and the 422 itself from the option; the app passes nothing else. Next to auth-mfa the link boots and runs the `mfaStatusChecker`: an account with a second factor due gets no session and the same `invalid_login_link`. The default auth pages route `/login/link` to a screen that shows a sign-in button, redeems the link only on that click (mail scanners that open the page cannot burn it) and falls back to a request form.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Passwordless sign-in links for accounts the app created
+  detail: With the `loginLink` option (`auth: { loginLink }` in `runProdApp` and `runDevApp`) an app issues a one-time link per account (`issue-login-link`, system only, no mail) and sends it itself; the recipient is signed in on click and lands on the configured path. An expired link leads to a form that mails a new one without revealing whether the address exists.
+  migration: None.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: breaking
+  title: AuthPaths has a loginLink entry
+  detail: `AuthPaths` and `DEFAULT_AUTH_PATHS` carry the page of the sign-in link, `loginLink`, default `/login/link`. A hand-written object typed as `AuthPaths` no longer compiles without it, whether the app uses the `loginLink` option or not.
+  affects: AuthPaths, DEFAULT_AUTH_PATHS
+  migration: Build the paths with `makeAuthPaths({ ... })`, or add `loginLink` to your own object. An app that lists its public paths itself (an ingress or app-paths file) adds `/login/link`.
+  -->
+- b3d1644: List screens can carry a notice, link params set list filters, a floating "New" button no longer covers the end of a native list, and the login-link page tells the recipient where they are.
+  
+  An `entityList` or `projectionList` takes `notice: { text, tone?, link? }`: a full-width note above the table (info or warn, optional link to a screen), drawn through the Banner primitive on web and native. A link `params` entry that is named like a filter of the target list opens that list with the filter set; it shows as a normal filter and can be removed, and params that name no filter are ignored. Only the list the URL opens does this, not one embedded in another screen. On Android the list content keeps room below its last row for the floating button, also when the list has no card frame. On web, `FloatingAction` (renderer/web) draws a phone-only fixed button, and while it or any element with `data-floating-action` is mounted, `<main>` keeps room below its content on phone widths.
+  
+  For the login-link page the new public route `POST /api/auth/login-link-info` (served by the system-only query `auth-email-password:query:login-link-info`; the shared boot wires it whenever the auth feature has the `loginLink` option, so an app passes nothing; only a hand-built `authConfig` outside the shared boot sets `loginLink.infoHandler: AuthQueries.loginLinkInfo`; it is limited per IP through `loginRateLimit`, and when it fails the page falls back to the plain sign-in button) reads a link without using it: app name, the account's tenant or display name, the validity and a state. Unknown, used, expired, revoked and blocked cases look the same from outside; only an ended link of an active account returns a masked address ("d***@a***.es"), never the clear text. `request-login-link` also accepts `{ token }` and mails a fresh link to the address behind the dead link, with the same answer for every token and its own rate limits. The page shows "Entras como <name>", a reason line (`loginLink.reasonKey`, default `auth.loginLink.reason`), one large sign-in button and the validity, and offers "Email me a new link" for an ended one. A used link leaves a trace for 14 days so the page can tell "used" from "never existed" internally.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Login-link page names the app and account, offers a new link in one tap
+  detail: The page reads the link without using it and shows the app, the account and the validity. An ended link offers to send a new one to the same address, shown masked, without typing it. Lists gain a `notice` above the table and read link params named like a filter as set filters.
+  migration: None for the login page; set `loginLink.reasonKey` to change the reason sentence. `loginLink.tokenTtlMinutes` is capped at 90 days. To keep the end of a list clear of the floating "New" button on web, render it with `FloatingAction` or put `data-floating-action` on the element; `<main>` then keeps room below its content on phones. A plain search param named like a filter of the routed list now sets that filter and leaves the URL; a list embedded in another screen leaves the params alone. Checked against publicstatus, solon, money-horse, show-pony, kumiko-studio and offlot-app: none reads a plain param on a list screen.
+  -->
+- b31e7ae: Every token call over MCP is in the access log; admins can revoke all tokens of a tenant.
+  
+  Tokens manage and read no tokens: every write handler of personal-access-tokens, the token list and the token access log refuse a token session (api or mcp) with 403 `token_session_manages_tokens`, whatever the scope. MCP results drop every personal-data field of the app (`pii`, `userOwned`, `tenantOwned`, `recordOwned`) at any depth, and the catalog offers no find tool or filter on them. The daily MCP row budget is a Redis reservation per call, so it is never exceeded, not even by parallel calls or several pods. A read result above the reservation and the remaining budget is the tool error `budget_exceeded`; a write that already committed is never turned into an error and returns only `id` and `version`.
+  
+  Admins revoke a single token with the row action "Revoke" (`personal-access-tokens:write:admin-revoke`, own tenant only) and find a token in the access screen by name or prefix, also among hundreds of tokens (the token list pages with `cursor`/`nextCursor` and takes `search` and `ids`). Derived fields computed from personal data are cut from MCP results, and an Idempotency-Key only replays an identical tool call. The token access query pages with `cursor` and `nextCursor`. The access log query refuses token sessions too. Token alerts go to the roles of `access.admin`, one message per token and incident hour. The token resolver checks the feature like the dispatcher does, including the trial gate, and stamps `lastUsedAt` for api tokens as well.
+  
+  A member may hold at most `mcpTokensPerUser` active MCP tokens (system config, default 5, 1 to 50), because it bounds the number of credentials; the daily row budget counts per user over all tokens, so revoking and re-creating a token brings no new budget, and count and insert of a new token run under one lock per user; creating one over the cap is refused with 422 `mcp_token_limit_reached`. The list search of an MCP tool is dropped when a searchable reference label or a searchable child field is personal data, and the manifest locale is limited to the locales the app has translations for.
+  
+  MCP list tools and `/api/query` read incrementally with `changedSince` (an ISO timestamp with offset, otherwise 400), oldest change first, paged by `cursor` until `nextCursor` is null. Own query handlers are MCP tools only when the app lists them in the `queryAllowlist` option of `mcp-server`; a non-integer `limit` is an invalid tool call.
+  
+  The production server (`runProdApp`) and the dev server pass `redis`, the effective-features resolver and the token audit to the token verifier, and the audit feature logs refused `/api/*` token calls.
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: improvement
+  title: Token audit, admin revoke, row budget and tenant-lifecycle cleanup
+  detail: Every token call over MCP is in the access log; admins see which token read what, revoke all tokens of a tenant, and tokens get a max lifetime and a daily row budget. Destruction requests revoke tokens; tenant destroy deletes them. MCP tokens are issued with their own kind and prefix (`kmcp_`).
+  -->
+  
+  <!-- kumiko-changes
+  feature: personal-access-tokens
+  type: breaking
+  title: Token sessions no longer manage or read tokens
+  detail: Every write handler of personal-access-tokens, the token lists (`mine`, `admin-list`) and the token access log refuse a token session (api or mcp) with 403 `token_session_manages_tokens`, whatever the scope. A script or agent that created, listed or revoked tokens with a token now gets this error.
+  migration: Create, list and revoke tokens with a user session (login), not with a token. Automation that managed tokens with a token needs a user session for these calls; the token's own scopes cannot lift the refusal.
+  affects: personal-access-tokens, audit
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-foundation
+  type: breaking
+  title: Credential revokers receive the registry
+  detail: `CredentialRevoker.revokeAllForUser` gets `registry` in its options (`{ keepSessionId, registry }`), and `revokeAllUserCredentials` takes a full `Registry` instead of `Pick<Registry, "getExtensionUsages">`. The personal-access-tokens revoker needs it to append its revoke event through the event pipeline. `revokeAllPatTokensForUser` and `revokeAllPatTokensForTenant` take the registry as first parameter.
+  migration: A custom `credentialRevoker` implementation reads `registry` from the third argument if it needs it; ignoring it stays valid. Callers of `revokeAllUserCredentials` pass the full registry (`ctx.registry` in a handler, `stack.registry` in tests); tests that fake the registry build it from `createRegistry([])` and override `getExtensionUsages`. Callers of `revokeAllPatTokensForUser` or `revokeAllPatTokensForTenant` pass the registry first.
+  affects: CredentialRevoker, revokeAllUserCredentials, revokeAllPatTokensForUser
+  -->
+- Updated dependencies [3dd0ed4]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [f7c390b]
+- Updated dependencies [ab16add]
+- Updated dependencies [6d9505a]
+- Updated dependencies [b3d1644]
+- Updated dependencies [ab16add]
+- Updated dependencies [7eae4ea]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [835bb98]
+- Updated dependencies [f94b4a5]
+- Updated dependencies [dbbc5bc]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [13d294f]
+- Updated dependencies [97784f1]
+- Updated dependencies [ab16add]
+- Updated dependencies [7dcbcb7]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [93fa598]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+- Updated dependencies [ab16add]
+- Updated dependencies [ab16add]
+- Updated dependencies [13d294f]
+- Updated dependencies [b31e7ae]
+  - @cosmicdrift/kumiko-bundled-features@0.429.0
+  - @cosmicdrift/kumiko-framework@0.429.0
+  - @cosmicdrift/kumiko-types@0.429.0
+  - @cosmicdrift/kumiko-renderer@0.429.0
+
 ## 0.428.0
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Jobs read another tenant's config and the seed route is idempotent",
+    "migration": "None."
+  },
+  {
     "version": "0.427.0",
     "type": "fix",
     "title": "Concurrent cron scheduler re-create no longer loses the cron"

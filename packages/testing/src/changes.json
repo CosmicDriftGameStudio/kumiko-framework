@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "The access contract helper reports handlers whose feature is off",
+    "migration": "Callers that compare the result with an exact `toEqual` add `featureDisabledHandlers`. A run in which handlers of a switched-off feature used to count towards `minimumHandlerCount` now needs the feature on for the probe's tenant (effectiveFeatures) or a lower minimum."
+  },
+  {
     "version": "0.428.0",
     "type": "fix",
     "title": "Env tests ignore a local .env"

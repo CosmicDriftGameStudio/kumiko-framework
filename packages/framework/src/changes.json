@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "Multi-stream projections can span tenants with an explicit grant",
+    "migration": "None."
+  },
+  {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "Live and rebuild parity test for loadAggregate in cross-tenant projections"
+  },
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "A navigate row action can point at an optional feature",
+    "migration": "None."
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "Boot rule action-form-preview/select-column-options"

@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "`tierTenantRestrictions` binds a tier to specific tenants"
+  },
+  {
     "version": "0.425.0",
     "type": "improvement",
     "title": "tierAssignmentTable is exported from tier-engine"

@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.429.0",
+    "type": "fix",
+    "title": "user forget reaches trashed files and soft-deleted accounts"
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "Export download tokens are exported and erased with the user"

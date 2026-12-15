@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.429.0",
+    "type": "breaking",
+    "title": "Two new admin navs need a place in apps with their own workspaces",
+    "detail": "`audit` brings `audit:nav:token-access` and `personal-access-tokens` brings `personal-access-tokens:nav:pat-admin`, both with `adminArea: \"tenant\"`. An app on the default admin-shell workspaces sees them without doing anything. An app whose own workspaces (`registerWorkspaces: false`) do not set `collectAdminArea: \"tenant\"`, or that passes an explicit `navAllowlist`, gets the boot warning `nav/screen-unreachable` for each, and a test that fails on boot warnings turns red.",
+    "migration": "Give each of these navs your app registers a place in your tenant admin workspace (`personal-access-tokens:nav:pat-admin` exists only when the app mounts `personal-access-tokens`). Either set `collectAdminArea: \"tenant\"` on that workspace (it then collects every present and future tenant admin nav), or list the two QNs in its `nav` array, for example `nav: [..., \"audit:nav:token-access\", \"personal-access-tokens:nav:pat-admin\"]`. An app with an explicit `navAllowlist` adds the two QNs to that list. Only if the screens are meant to stay out of the sidebar, add the QNs to `navAllowlistExempt` instead.",
+    "affects": ["audit", "personal-access-tokens", "navAllowlistExempt"]
+  },
+  {
+    "version": "0.429.0",
+    "type": "improvement",
+    "title": "The audit feature can be switched per tier",
+    "migration": "None."
+  },
+  {
+    "version": "0.429.0",
+    "type": "breaking",
+    "title": "Mounting audit twice with different `toggleable` options fails at boot",
+    "detail": "`createAuditFeature({ toggleable })` now counts `toggleable` as part of its dedupe identity. Before, a second copy next to the one from `composeSecurityStack` or `composeOpsStack` collapsed into the first one at boot and the gate you asked for never applied. Now boot throws `Duplicate feature: \"audit\" mounted twice with different options`, and the message of every duplicate-feature error says to remove one copy or drop it from the stack that adds it, with the feature name filled in.",
+    "migration": "Mount audit once. Replace the audit feature of the stack with your own copy, for example `composeSecurityStack().filter((feature) => feature.name !== \"audit\")` plus `createAuditFeature({ toggleable: { default: false } })`.",
+    "affects": ["createAuditFeature", "toggleable", "composeSecurityStack"]
+  },
+  {
     "version": "0.428.0",
     "type": "improvement",
     "title": "CSV export for the audit log and a reusable exportCsv toolbar action"

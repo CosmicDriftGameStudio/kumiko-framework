@@ -1,5 +1,110 @@
 # @cosmicdrift/kumiko-locale-es
 
+## 0.429.0
+
+### Patch Changes
+
+- d508d24: `createAuthEmailPasswordFeature({ loginLink })`, or `auth: { loginLink }` in `runProdApp` and `runDevApp`, lets an app issue passwordless sign-in links for accounts it created itself.
+  
+  The system-only `issue-login-link` returns a finished URL and sends no mail, so the app delivers it through its own provider. `login-with-link` (through `POST /api/auth/session-exchange`, method `login-link`) signs in once and until expiry with the same cookies as a password login; unknown, used, expired and blocked cases all fail as `invalid_login_link`. `request-login-link` (`POST /api/auth/request-login-link`) mails a fresh link and answers the same for every address. The server wires the request route, the exchange method and the 422 itself from the option; the app passes nothing else. Next to auth-mfa the link boots and runs the `mfaStatusChecker`: an account with a second factor due gets no session and the same `invalid_login_link`. The default auth pages route `/login/link` to a screen that shows a sign-in button, redeems the link only on that click (mail scanners that open the page cannot burn it) and falls back to a request form.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Passwordless sign-in links for accounts the app created
+  detail: With the `loginLink` option (`auth: { loginLink }` in `runProdApp` and `runDevApp`) an app issues a one-time link per account (`issue-login-link`, system only, no mail) and sends it itself; the recipient is signed in on click and lands on the configured path. An expired link leads to a form that mails a new one without revealing whether the address exists.
+  migration: None.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: breaking
+  title: AuthPaths has a loginLink entry
+  detail: `AuthPaths` and `DEFAULT_AUTH_PATHS` carry the page of the sign-in link, `loginLink`, default `/login/link`. A hand-written object typed as `AuthPaths` no longer compiles without it, whether the app uses the `loginLink` option or not.
+  affects: AuthPaths, DEFAULT_AUTH_PATHS
+  migration: Build the paths with `makeAuthPaths({ ... })`, or add `loginLink` to your own object. An app that lists its public paths itself (an ingress or app-paths file) adds `/login/link`.
+  -->
+- b3d1644: Forms close four gaps found building an import screen: a `load` form always shows the stored record, a number field starts empty, `slots.beforeForm` renders, and an actionForm reads a text file and offers result downloads.
+  
+  An actionForm with `load` loads again when it opens while another view still holds an older answer, so reopening shows the current record; after a submit it keeps what the user entered unless it declares `resetOnSuccess`. A number field without a declared `default` starts empty even when required, in every form kind (entity forms, actionForm, configEdit, secretMint); the required check runs on submit, and an explicit `default` stays. `slots.beforeForm` renders above the form fields on web and native. A text field can declare `fileInput: { accept }`: the user chooses or drops a file, the client reads it as UTF-8 (a byte order mark is dropped), shows file name and line count, and refuses a file that is not UTF-8 with a message instead of garbled text; pasting still works. A write result may carry `downloads: [{ label, fileName, mimeType, content }]`; the success box shows one save button per entry, validated at the boundary, in the browser only; drag and drop onto the file field is web only too, native offers the file picker only.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: breaking
+  title: Required number fields without a default start empty instead of 0
+  detail: A number field without a declared `default` starts empty in every form kind (entity forms, actionForm, configEdit, secretMint), also when it is required. The required check runs on submit.
+  migration: A field that relied on starting at 0 must declare `default: 0`. Tests and e2e specs that expect 0 in an untouched field, or submit without filling it, must fill the field or expect it empty. In a wizard with `saveAndCloseOnCreate`, saving early now leads to the step of an empty required number field instead of storing 0.
+  affects: createNumberField, actionForm, configEdit, secretMint
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Forms reload fresh, read a text file and offer result downloads
+  detail: A load form shows the stored record on reopen. `slots.beforeForm` renders above the form. A text field with `fileInput: { accept }` is filled from a chosen or dropped UTF-8 file (name and line count shown, other encodings refused), and an actionForm result with `downloads` shows one save button per file. Adds the kumiko.field.file-input.* texts to all locale packages.
+  migration: A `slots.beforeForm` that was declared before had no effect and now renders. Result downloads and drag and drop work on web only for now.
+  -->
+- b3d1644: List screens can carry a notice, link params set list filters, a floating "New" button no longer covers the end of a native list, and the login-link page tells the recipient where they are.
+  
+  An `entityList` or `projectionList` takes `notice: { text, tone?, link? }`: a full-width note above the table (info or warn, optional link to a screen), drawn through the Banner primitive on web and native. A link `params` entry that is named like a filter of the target list opens that list with the filter set; it shows as a normal filter and can be removed, and params that name no filter are ignored. Only the list the URL opens does this, not one embedded in another screen. On Android the list content keeps room below its last row for the floating button, also when the list has no card frame. On web, `FloatingAction` (renderer/web) draws a phone-only fixed button, and while it or any element with `data-floating-action` is mounted, `<main>` keeps room below its content on phone widths.
+  
+  For the login-link page the new public route `POST /api/auth/login-link-info` (served by the system-only query `auth-email-password:query:login-link-info`; the shared boot wires it whenever the auth feature has the `loginLink` option, so an app passes nothing; only a hand-built `authConfig` outside the shared boot sets `loginLink.infoHandler: AuthQueries.loginLinkInfo`; it is limited per IP through `loginRateLimit`, and when it fails the page falls back to the plain sign-in button) reads a link without using it: app name, the account's tenant or display name, the validity and a state. Unknown, used, expired, revoked and blocked cases look the same from outside; only an ended link of an active account returns a masked address ("d***@a***.es"), never the clear text. `request-login-link` also accepts `{ token }` and mails a fresh link to the address behind the dead link, with the same answer for every token and its own rate limits. The page shows "Entras como <name>", a reason line (`loginLink.reasonKey`, default `auth.loginLink.reason`), one large sign-in button and the validity, and offers "Email me a new link" for an ended one. A used link leaves a trace for 14 days so the page can tell "used" from "never existed" internally.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Login-link page names the app and account, offers a new link in one tap
+  detail: The page reads the link without using it and shows the app, the account and the validity. An ended link offers to send a new one to the same address, shown masked, without typing it. Lists gain a `notice` above the table and read link params named like a filter as set filters.
+  migration: None for the login page; set `loginLink.reasonKey` to change the reason sentence. `loginLink.tokenTtlMinutes` is capped at 90 days. To keep the end of a list clear of the floating "New" button on web, render it with `FloatingAction` or put `data-floating-action` on the element; `<main>` then keeps room below its content on phones. A plain search param named like a filter of the routed list now sets that filter and leaves the URL; a list embedded in another screen leaves the params alone. Checked against publicstatus, solon, money-horse, show-pony, kumiko-studio and offlot-app: none reads a plain param on a list screen.
+  -->
+- 835bb98: The authenticator key and the recovery codes have a copy button.
+  
+  <!-- kumiko-changes
+  feature: auth-mfa
+  type: fix
+  title: Copy buttons for the authenticator key and the recovery codes
+  detail: Someone who sets up the second step on their phone cannot scan the QR code shown on that same phone, and had to select the key by hand. The setup screen now offers a copy button below the key and below the recovery codes; the screen with regenerated codes has one too.
+  migration: None. An app with its own locale bundle adds `auth.mfa.enable.copyKey` and `auth.mfa.enable.copyRecoveryCodes`.
+  -->
+- f94b4a5: The native app covers the remaining list and detail elements and follows the system look on iPhone and iPad; photos of a detail page get a gallery on the web.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native lists, detail pages and files cover what the schema declares, in the look of the system
+  detail: Lists - row, section, toolbar and bulk actions with typeToConfirm ask for the word; date and number ranges and server-searched facets open a filter sheet, on the iPad as a popover at the filter button; rowMuted, rowStruck, rowFill and cellEditor are drawn; holding a row on iOS shows a preview card; select mode offers one delete; a list keeps its large title when a page above it closes. Detail pages - sections of kind chart and stepList are drawn; a group title inside a card lines up with its rows; a column or field may carry native { format "file" } or { format "image" } next to its React component; photos open in the system preview with a close button and can be swiped; on Android files open in the app for their kind instead of the share sheet, audio files have a timeline to tap and drag. The preview card, the photo preview and the popover need the packages and patches of samples/native-shell. The timeline appears when the player of createAudioPlayer offers the new optional seekTo.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Photos on web detail pages stand in their own shape and open large
+  detail: A file field that holds pictures shows them side by side with rounded corners instead of file rows with a framed preview. A click opens the large view with arrows, a counter and a download button.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Grouped lists show their rows after a filter or sort change
+  detail: After a filter, search or sort change the groups of a list kept their headings and counts but stayed empty until a heading left the screen and came back, or until "Load more" was pressed. The headings on screen now reload their rows. Affects web and native lists with table.grouping.
+  -->
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [ab16add]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [97784f1]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+  - @cosmicdrift/kumiko-framework@0.429.0
+
 ## 0.428.0
 
 ### Patch Changes

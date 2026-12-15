@@ -1,5 +1,137 @@
 # @cosmicdrift/kumiko-renderer
 
+## 0.429.0
+
+### Minor Changes
+
+- b3d1644: Forms close four gaps found building an import screen: a `load` form always shows the stored record, a number field starts empty, `slots.beforeForm` renders, and an actionForm reads a text file and offers result downloads.
+  
+  An actionForm with `load` loads again when it opens while another view still holds an older answer, so reopening shows the current record; after a submit it keeps what the user entered unless it declares `resetOnSuccess`. A number field without a declared `default` starts empty even when required, in every form kind (entity forms, actionForm, configEdit, secretMint); the required check runs on submit, and an explicit `default` stays. `slots.beforeForm` renders above the form fields on web and native. A text field can declare `fileInput: { accept }`: the user chooses or drops a file, the client reads it as UTF-8 (a byte order mark is dropped), shows file name and line count, and refuses a file that is not UTF-8 with a message instead of garbled text; pasting still works. A write result may carry `downloads: [{ label, fileName, mimeType, content }]`; the success box shows one save button per entry, validated at the boundary, in the browser only; drag and drop onto the file field is web only too, native offers the file picker only.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: breaking
+  title: Required number fields without a default start empty instead of 0
+  detail: A number field without a declared `default` starts empty in every form kind (entity forms, actionForm, configEdit, secretMint), also when it is required. The required check runs on submit.
+  migration: A field that relied on starting at 0 must declare `default: 0`. Tests and e2e specs that expect 0 in an untouched field, or submit without filling it, must fill the field or expect it empty. In a wizard with `saveAndCloseOnCreate`, saving early now leads to the step of an empty required number field instead of storing 0.
+  affects: createNumberField, actionForm, configEdit, secretMint
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Forms reload fresh, read a text file and offer result downloads
+  detail: A load form shows the stored record on reopen. `slots.beforeForm` renders above the form. A text field with `fileInput: { accept }` is filled from a chosen or dropped UTF-8 file (name and line count shown, other encodings refused), and an actionForm result with `downloads` shows one save button per file. Adds the kumiko.field.file-input.* texts to all locale packages.
+  migration: A `slots.beforeForm` that was declared before had no effect and now renders. Result downloads and drag and drop work on web only for now.
+  -->
+
+### Patch Changes
+
+- ab16add: `createFilesFeature({ uploadCheck })` lets an app refuse uploads while it locks a tenant's writes.
+  
+  <!-- kumiko-changes
+  feature: files
+  type: improvement
+  title: Apps can refuse file uploads per tenant
+  detail: `POST /api/files` stores a file without passing a write handler, so an app that locks writes by wrapping its handlers (unsigned contract, ended plan) still accepted uploads. `createFilesFeature({ uploadCheck })` runs for signed-in callers before the body is read; a returned write failure answers with its status, code and `i18nKey`, and the upload widgets show that text. Reading and deleting files are unaffected, anonymous uploads of public forms too.
+  migration: None. Apps without `uploadCheck` behave as before.
+  -->
+- 6d9505a: A refused submit scrolls to the form's error banner when no field can show the error.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A refused save no longer goes unnoticed in a long form
+  detail: When the server refused a submit with an error that belongs to no field (a lock, a missing contract, a conflict), the message appeared in the banner at the end of the form, below the visible part of a long one, so the button seemed to do nothing. The form now scrolls that banner into view, on the web and in native apps. Field errors still focus the first invalid field.
+  migration: None.
+  -->
+- b3d1644: List screens can carry a notice, link params set list filters, a floating "New" button no longer covers the end of a native list, and the login-link page tells the recipient where they are.
+  
+  An `entityList` or `projectionList` takes `notice: { text, tone?, link? }`: a full-width note above the table (info or warn, optional link to a screen), drawn through the Banner primitive on web and native. A link `params` entry that is named like a filter of the target list opens that list with the filter set; it shows as a normal filter and can be removed, and params that name no filter are ignored. Only the list the URL opens does this, not one embedded in another screen. On Android the list content keeps room below its last row for the floating button, also when the list has no card frame. On web, `FloatingAction` (renderer/web) draws a phone-only fixed button, and while it or any element with `data-floating-action` is mounted, `<main>` keeps room below its content on phone widths.
+  
+  For the login-link page the new public route `POST /api/auth/login-link-info` (served by the system-only query `auth-email-password:query:login-link-info`; the shared boot wires it whenever the auth feature has the `loginLink` option, so an app passes nothing; only a hand-built `authConfig` outside the shared boot sets `loginLink.infoHandler: AuthQueries.loginLinkInfo`; it is limited per IP through `loginRateLimit`, and when it fails the page falls back to the plain sign-in button) reads a link without using it: app name, the account's tenant or display name, the validity and a state. Unknown, used, expired, revoked and blocked cases look the same from outside; only an ended link of an active account returns a masked address ("d***@a***.es"), never the clear text. `request-login-link` also accepts `{ token }` and mails a fresh link to the address behind the dead link, with the same answer for every token and its own rate limits. The page shows "Entras como <name>", a reason line (`loginLink.reasonKey`, default `auth.loginLink.reason`), one large sign-in button and the validity, and offers "Email me a new link" for an ended one. A used link leaves a trace for 14 days so the page can tell "used" from "never existed" internally.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Login-link page names the app and account, offers a new link in one tap
+  detail: The page reads the link without using it and shows the app, the account and the validity. An ended link offers to send a new one to the same address, shown masked, without typing it. Lists gain a `notice` above the table and read link params named like a filter as set filters.
+  migration: None for the login page; set `loginLink.reasonKey` to change the reason sentence. `loginLink.tokenTtlMinutes` is capped at 90 days. To keep the end of a list clear of the floating "New" button on web, render it with `FloatingAction` or put `data-floating-action` on the element; `<main>` then keeps room below its content on phones. A plain search param named like a filter of the routed list now sets that filter and leaves the URL; a list embedded in another screen leaves the params alone. Checked against publicstatus, solon, money-horse, show-pony, kumiko-studio and offlot-app: none reads a plain param on a list screen.
+  -->
+- f94b4a5: The native app covers the remaining list and detail elements and follows the system look on iPhone and iPad; photos of a detail page get a gallery on the web.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Native lists, detail pages and files cover what the schema declares, in the look of the system
+  detail: Lists - row, section, toolbar and bulk actions with typeToConfirm ask for the word; date and number ranges and server-searched facets open a filter sheet, on the iPad as a popover at the filter button; rowMuted, rowStruck, rowFill and cellEditor are drawn; holding a row on iOS shows a preview card; select mode offers one delete; a list keeps its large title when a page above it closes. Detail pages - sections of kind chart and stepList are drawn; a group title inside a card lines up with its rows; a column or field may carry native { format "file" } or { format "image" } next to its React component; photos open in the system preview with a close button and can be swiped; on Android files open in the app for their kind instead of the share sheet, audio files have a timeline to tap and drag. The preview card, the photo preview and the popover need the packages and patches of samples/native-shell. The timeline appears when the player of createAudioPlayer offers the new optional seekTo.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Photos on web detail pages stand in their own shape and open large
+  detail: A file field that holds pictures shows them side by side with rounded corners instead of file rows with a framed preview. A click opens the large view with arrows, a counter and a download button.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Grouped lists show their rows after a filter or sort change
+  detail: After a filter, search or sort change the groups of a list kept their headings and counts but stayed empty until a heading left the screen and came back, or until "Load more" was pressed. The headings on screen now reload their rows. Affects web and native lists with table.grouping.
+  -->
+- 171f309: In-app notifications render per recipient language and can open a filtered list.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: notification templates render in the recipient's language
+  detail: A `templates` function may take a second parameter `{ locale, t }`. The locale comes from `user.locale`, then the `locale` of `notify`, the tenant setting, the new delivery option `defaultLocale`, then `en`; `t` translates app keys declared with `r.translations`. Templates with one parameter behave as before.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: notification targets and navigate row actions can open a list filtered
+  detail: `InAppNotificationTarget` and the `navigate` row action take an optional `filter` (`{ field, value, label? }`; a row action may use `valueField` and `labelField`). The target list opens with that filter set, visible and removable; an undeclared field is ignored. A navigate row action may open a screen of another feature by its qualified id. A projectionList facet of the new type `param` is a query parameter without options: it is sent as its own query key and shown as one removable chip with the text the target gave. `inAppTarget(screenId, entityId?, filter?)` builds the target.
+  -->
+- b31e7ae: A signed-in user without a saved language gets the language the UI shows saved once, so notifications and mails reach them in it.
+  
+  <!-- kumiko-changes
+  feature: user-profile
+  type: improvement
+  title: The UI language is saved for a user who has none
+  detail: `userProfileClient()` mounts `UserLocaleSyncGate`. When the signed-in user has no `locale`, it saves the active UI language once per page load through `user:update` (own record, `locale` only). This is one extra `user` event at the first sign-in of such a user. `UserLanguageSwitcher` in `user-profile/web` saves the choice on the user as well. Web code imports user screens and helpers from `@cosmicdrift/kumiko-bundled-features/user/web`.
+  migration: None. Tests that count the events or the version of a user right after sign-in see one more event when that user had no locale.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Row and toolbar actions take a translated success message with row fields
+  detail: `successMessage` of a row or toolbar action is a string or `{ key, params }`; params take row fields like `confirm` does.
+  migration: None; a string stays valid.
+  -->
+- Updated dependencies [d508d24]
+- Updated dependencies [1ef229e]
+- Updated dependencies [fb2a00c]
+- Updated dependencies [13d294f]
+- Updated dependencies [fbfeef3]
+- Updated dependencies [ab16add]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [171f309]
+- Updated dependencies [b31e7ae]
+- Updated dependencies [97784f1]
+- Updated dependencies [5bae4b6]
+- Updated dependencies [b8e9686]
+- Updated dependencies [b3d1644]
+- Updated dependencies [b31e7ae]
+  - @cosmicdrift/kumiko-framework@0.429.0
+  - @cosmicdrift/kumiko-types@0.429.0
+
 ## 0.428.0
 
 ### Patch Changes
