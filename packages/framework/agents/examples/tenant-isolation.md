@@ -441,6 +441,8 @@ export const knownDealerEntity = createEntity({
   },
 });
 
+const tenantUpdatePayload = z.object({ changes: z.object({ status: z.string().optional() }) });
+
 // A row leaves a read table only through an event: the last destruction stage marks the tenant
 // destroyed with a `tenant.updated` event, and this apply deletes the rows about it. A rebuild replays
 // the same event, so the row stays gone after it.
@@ -459,7 +461,7 @@ export const dealerLinkFeature = defineFeature("dealer-links", (r) => {
         });
       }),
       "tenant.updated": defineApply(async (event, tx, table) => {
-        if (event.payload["changes"]?.["status"] !== "destroyed") return;
+        if (tenantUpdatePayload.parse(event.payload).changes.status !== "destroyed") return;
         await deleteMany(tx, table, { dealerTenantId: event.aggregateId });
       }),
     },
