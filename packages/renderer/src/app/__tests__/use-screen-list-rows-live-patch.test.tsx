@@ -96,8 +96,9 @@ function createServer(initial: Row[], pageSize?: number) {
     calls: [] as Call[],
     fail: false,
     ignoresIdFilter: false,
-    // Holds back the answer of page requests (cursor) while set; the answer keeps the rows of the request moment.
+    // Holds back the answers of the requests `holdWhen` picks while `hold` is set; an answer keeps the rows of the request moment.
     hold: undefined as Promise<void> | undefined,
+    holdWhen: (payload: Call): boolean => payload["cursor"] !== undefined,
   };
   const compute = (_type: string, payload: unknown): QueryResult<unknown> => {
     if (!isPlainObject(payload)) throw new Error("expected an object payload");
@@ -116,7 +117,8 @@ function createServer(initial: Row[], pageSize?: number) {
     const cursor = typeof payload["cursor"] === "string" ? Number(payload["cursor"]) : 0;
     // An id-only probe asks for a range, not a page.
     const size = Array.isArray(payload["fields"]) ? limit : (pageSize ?? limit);
-    const page = state.rows.slice(cursor, cursor + size);
+    const offset = typeof payload["offset"] === "number" ? payload["offset"] : 0;
+    const page = state.rows.slice(cursor + offset, cursor + offset + size);
     const next = pageSize !== undefined && cursor + size < state.rows.length ? cursor + size : null;
     const rows = Array.isArray(payload["fields"]) ? page.map((r) => ({ id: r.id })) : page;
     return {
@@ -133,8 +135,8 @@ function createServer(initial: Row[], pageSize?: number) {
     payload: unknown,
   ): QueryResult<unknown> | Promise<QueryResult<unknown>> => {
     const result = compute(type, payload);
-    const isPageRequest = isPlainObject(payload) && payload["cursor"] !== undefined;
-    return state.hold !== undefined && isPageRequest ? state.hold.then(() => result) : result;
+    const held = isPlainObject(payload) && state.holdWhen(payload);
+    return state.hold !== undefined && held ? state.hold.then(() => result) : result;
   };
   return { state, answer };
 }
@@ -204,7 +206,7 @@ describe("useScreenListRows live row patch", () => {
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b changed", "c"]);
     expect(hook.result.current.rows[0]).toBe(before[0]);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
     expect(server.state.calls).toHaveLength(2);
     expect(server.state.calls[1]).toEqual({
       limit: 1,
@@ -222,7 +224,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("n");
     await settle();
 
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
     expect(hook.result.current.rows).toBe(before);
     expect(hook.result.current.page?.total).toBe(2);
     expect(server.state.calls[1]).toEqual({
@@ -235,7 +237,7 @@ describe("useScreenListRows live row patch", () => {
     });
     await advance(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["n", "a", "b"]);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
     expect(hook.result.current.page?.total).toBe(3);
   });
 
@@ -249,13 +251,13 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
     await act(async () => {
       await hook.result.current.showNewData();
     });
     await advance(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["a"]);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("E4 changes to entries that are not shown leave the view alone and raise no notice", async () => {
@@ -268,7 +270,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(hook.result.current.rows).toBe(before);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
     expect(server.state.calls).toHaveLength(2);
     expect(server.state.calls[1]?.["fields"]).toEqual(["id"]);
   });
@@ -288,7 +290,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b");
     feed.emit("n");
     await settle();
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b edited", "n"]);
   });
 
@@ -303,7 +305,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["first"]);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("E7 a resync after a hidden tab or lost connection reloads once", async () => {
@@ -361,7 +363,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
     expect(server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
   });
 
@@ -402,7 +404,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b");
     await advance(LIVE_REFETCH_COALESCE_MS);
     server.state.rows = [row("z")];
-    gated.rerender({ payload: { ...BASE_PAYLOAD, offset: 20 } });
+    gated.rerender({ payload: { ...BASE_PAYLOAD, limit: 19 } });
     await advance(0);
     await act(async () => {
       release();
@@ -410,7 +412,7 @@ describe("useScreenListRows live row patch", () => {
     await advance(0);
 
     expect(namesOf(gated.result.current.rows)).toEqual(["z"]);
-    expect(gated.result.current.hasNewData).toBe(false);
+    expect(gated.result.current.newDataCount).toBe(0);
   });
 
   test("an older replacement loses against a newer loaded row", async () => {
@@ -446,7 +448,7 @@ describe("useScreenListRows live row patch", () => {
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
     expect(server.state.calls).toHaveLength(callsBefore + 1);
     expect(server.state.calls.at(-1)?.["cursor"]).toBeUndefined();
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("page mode: a new entry behind the full page raises the total silently", async () => {
@@ -461,7 +463,7 @@ describe("useScreenListRows live row patch", () => {
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
     expect(hook.result.current.page?.total).toBe(3);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("infinite: a new entry behind the last loaded row raises the notice", async () => {
@@ -478,7 +480,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
   });
 
   test("infinite: a new entry in the middle of page 2 raises the notice", async () => {
@@ -495,7 +497,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
   });
 
   test("a changed sort field that pushes the row off the page raises the notice", async () => {
@@ -508,7 +510,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "zzz"]);
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
   });
 
   test("a changed sort field that only reorders the same page gives no notice", async () => {
@@ -520,7 +522,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b");
     await settle();
 
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("an automatic reload of an infinite list with two pages sends exactly one query", async () => {
@@ -565,7 +567,7 @@ describe("useScreenListRows live row patch", () => {
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
     expect(hook.result.current.newDataCount).toBe(0);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("a deleted visible row counts once and a returning row takes it back", async () => {
@@ -583,7 +585,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b");
     await settle();
     expect(hook.result.current.newDataCount).toBe(0);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("a row that only moved up shows the notice with at least one change", async () => {
@@ -595,7 +597,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("unrelated");
     await settle();
 
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
     expect(hook.result.current.newDataCount).toBe(1);
   });
 
@@ -611,13 +613,13 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("a"), row("b"), row("c"), row("d"), row("e")];
     feed.emit("e", "created");
     await settle();
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
 
     feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
   });
 
   test("an event during a page request is judged after the answer, which may hold the old row", async () => {
@@ -638,7 +640,7 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("a"), row("b"), row("c", 2, "c2"), row("d")];
     feed.emit("c");
     await settle();
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
 
     server.state.hold = undefined;
     await act(async () => {
@@ -647,6 +649,103 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
-    expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.newDataCount).toBe(0);
+  });
+
+  test("an event during the running id query is not lost to a stale read of the notice", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+    let release: () => void = () => {};
+    server.state.holdWhen = (payload) => idsOfInFilter(payload) !== undefined;
+    server.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    server.state.rows = [row("a")];
+    feed.emit("b", "deleted");
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    feed.emit("a");
+    await act(async () => {
+      release();
+    });
+    await settle();
+
+    expect(hook.result.current.newDataCount).toBe(1);
+  });
+
+  test("an event while all loaded pages reload is judged after that answer", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+    let release: () => void = () => {};
+    server.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      void hook.result.current.showNewData();
+    });
+
+    server.state.rows = [row("e"), row("a"), row("b"), row("c"), row("d")];
+    feed.emit("e", "created");
+    await settle();
+    expect(hook.result.current.newDataCount).toBe(0);
+
+    server.state.hold = undefined;
+    await act(async () => {
+      release();
+    });
+    await settle();
+
+    expect(hook.result.current.newDataCount).toBe(1);
+  });
+
+  test("a sort change beyond the probe cap is no false alarm", async () => {
+    const many = Array.from({ length: 300 }, (_, i) => row(`r${String(i).padStart(3, "0")}`));
+    const server = createServer(many, 150);
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+    expect(hook.result.current.rows).toHaveLength(300);
+
+    server.state.rows = many.map((r) => (r.id === "r250" ? row("r250", 2, "zzz") : r));
+    feed.emit("r250");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toContain("zzz");
+    expect(hook.result.current.newDataCount).toBe(0);
+  });
+
+  test("a swapped value does not jump back while the next page is loading", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")]);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b", 2, "b2"), row("c"), row("d")];
+    feed.emit("b");
+    await settle();
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
+
+    let release: () => void = () => {};
+    server.state.holdWhen = (payload) => payload["offset"] === 2;
+    server.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 2, offset: 2 } });
+    await advance(0);
+    expect(namesOf(hook.result.current.rows)).not.toContain("b");
+
+    await act(async () => {
+      release();
+    });
+    await advance(0);
+    expect(namesOf(hook.result.current.rows)).toEqual(["c", "d"]);
   });
 });
