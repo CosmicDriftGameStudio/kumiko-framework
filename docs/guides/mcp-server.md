@@ -23,7 +23,7 @@ import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-f
 features: [
   createPersonalAccessTokensFeature({
     scopes: { ledger: { label: "Ledger", read: ["ledger:query:*"] } },
-    kinds: ["api", "mcp"],
+    kinds: ["mcp", "api"],
   }),
   createAgentToolsFeature(),
   createAuditFeature(),
@@ -31,7 +31,13 @@ features: [
 ]
 ```
 
-If your app has tiers, add `mcp-server` to the tiers that may use it. The recipe `samples/recipes/api-docs` is a complete app with MCP.
+The token screen "My tokens" has no menu entry of its own. Place it from one of your app's features:
+
+```ts illustration
+r.nav({ id: "api-tokens", label: "my-app:nav:api-tokens", screen: "personal-access-tokens:screen:api-tokens" });
+```
+
+If your app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP. The recipe `samples/recipes/api-docs` is a complete app with MCP.
 
 ### 2. Create a token
 
@@ -56,7 +62,7 @@ On Team and Enterprise plans an Owner adds the connector for the whole organizat
 
 ### 4. Ask the first question
 
-Ask about data the scope covers, for example "Which customers have open invoices over 1,000 €?". With the `ledger` scope Claude calls `list_account` and `list_transaction` and answers from the rows.
+Ask about data the scope covers, for example "Which transactions were booked last month, and on which accounts?". With the `ledger` scope Claude calls `list_account` and `list_transaction` and answers from the rows.
 
 If the client shows no tools, ask the server directly:
 
@@ -68,8 +74,8 @@ curl -s https://<your-app>/api/mcp -H "Authorization: Bearer <token>" -H "Conten
 | Answer | Cause |
 | --- | --- |
 | 403 `pat_not_mcp` | The token is not of kind `mcp` |
-| 403 `feature_disabled` | `mcp-server` is missing from the tenant's tier |
-| An empty tool list | The scopes cover no low-risk query |
+| 403 `feature_disabled` | `mcp-server` or `audit` is switched off for the tenant (tier or toggle) |
+| An empty tool list | No low-risk query is covered by both the scopes and the roles of the token's owner, or `generatedTools` is `false` and the allowlists are empty |
 
 ## What a token sees
 
