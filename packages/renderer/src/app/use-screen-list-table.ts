@@ -11,6 +11,7 @@ import { type ListTableProps, useListTable } from "../hooks/use-list-table.ts";
 import { listViewSchemaColumns } from "../hooks/use-list-view-state.ts";
 import { useRememberedListParams } from "../hooks/use-remembered-list-params.ts";
 import type { DataTableTableBlockProps } from "../primitives.tsx";
+import { type ReferenceLink, referenceEntityNames } from "./list-reference-links.ts";
 import { useListSummaryRow } from "./use-list-summary-row.ts";
 
 type ScreenListTableArgs = {
@@ -23,6 +24,8 @@ type ScreenListTableArgs = {
   readonly pageSize: number;
   readonly paging: ListGroupPaging;
   readonly translate: Translate;
+  /** Columns that name records of other entities: a grouped list compares when one of them changes. */
+  readonly referenceLinks?: readonly ReferenceLink[];
 };
 
 export type ScreenListTable = {
@@ -43,6 +46,7 @@ export function useScreenListTable({
   pageSize,
   paging,
   translate,
+  referenceLinks,
 }: ScreenListTableArgs): ScreenListTable {
   const { id: screenId, table, columns } = screen;
   const store = useListStateStore();
@@ -77,6 +81,8 @@ export function useScreenListTable({
     paging,
     translate,
     paused: restoring,
+    calm: true,
+    ...(referenceLinks !== undefined && { linkedEntities: referenceEntityNames(referenceLinks) }),
   });
   const { serverGroups, totals, notice } = aggregates;
   const summaryRow = useListSummaryRow({

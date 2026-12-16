@@ -67,7 +67,7 @@ export function useReferenceInputState(
   const selectedResult = useQuery<{ rows: ReadonlyArray<Record<string, unknown>> }>(
     queryQn,
     storedReferenceRowsPayload(field, selectedIds, REFERENCE_COMBOBOX_LIMIT),
-    { enabled: selectedIds.length > 0 },
+    { enabled: selectedIds.length > 0, live: true, batch: true },
   );
   const handleSearchChange = useCallback((q: string) => setSearchTerm(q), []);
   const createTarget =
@@ -95,13 +95,15 @@ export function useReferenceInputState(
     [isMultiple, field.value, onChange, queryResult.refetch],
   );
   const options = useMemo(() => {
-    const rows = withUnlistedSelectedRows(
-      queryResult.data?.rows ?? [],
-      selectedResult.data?.rows ?? [],
-    );
+    // Only the selected rows are live: the option page stays as loaded so an open dropdown never
+    // reorders, while a renamed selected record still shows its new name.
+    const selectedRows = selectedResult.data?.rows ?? [];
+    const selectedById = new Map(selectedRows.map((row) => [String(row["id"] ?? ""), row]));
+    const rows = withUnlistedSelectedRows(queryResult.data?.rows ?? [], selectedRows);
     return rows.map((row) => {
       const idVal = String(row["id"] ?? "");
-      const label = String(row[labelKey] ?? idVal);
+      const source = selectedById.get(idVal) ?? row;
+      const label = String(source[labelKey] ?? idVal);
       return { value: idVal, label };
     });
   }, [queryResult.data, selectedResult.data, labelKey]);

@@ -273,7 +273,7 @@ describe("createFormController: adoptServerValues", () => {
   test("a field only they changed takes their value and baseline", async () => {
     const form = createFormController({ initial: { title: "a", note: "n" } });
     const result = await form.adoptServerValues({ title: "b", note: "n" });
-    expect(result).toEqual({ adopted: ["title"], conflicts: {}, wasDirty: false });
+    expect(result).toEqual({ adopted: ["title"], conflicts: {}, settled: [], wasDirty: false });
     expect(form.getSnapshot().values.title).toBe("b");
     expect(form.getSnapshot().isDirty).toBe(false);
   });
@@ -297,6 +297,16 @@ describe("createFormController: adoptServerValues", () => {
     expect(form.getSnapshot().isDirty).toBe(false);
   });
 
+  test("a later server value equal to mine reports the field as settled", async () => {
+    const form = createFormController({ initial: { title: "a" } });
+    form.setField("title", "mine");
+    await form.adoptServerValues({ title: "theirs" });
+    const result = await form.adoptServerValues({ title: "mine" });
+    expect(result.settled).toEqual(["title"]);
+    expect(result.conflicts).toEqual({});
+    expect(form.getSnapshot().isDirty).toBe(false);
+  });
+
   test("both changed differently: mine stays, theirs is reported, baseline follows", async () => {
     const form = createFormController({ initial: { title: "a" } });
     form.setField("title", "mine");
@@ -309,7 +319,7 @@ describe("createFormController: adoptServerValues", () => {
   test("objects compare by content: a fresh but equal money value changes nothing", async () => {
     const form = createFormController({ initial: { price: money(5) } });
     const result = await form.adoptServerValues({ price: money(5) });
-    expect(result).toEqual({ adopted: [], conflicts: {}, wasDirty: false });
+    expect(result).toEqual({ adopted: [], settled: [], conflicts: {}, wasDirty: false });
   });
 
   test("a different money value is a real change", async () => {

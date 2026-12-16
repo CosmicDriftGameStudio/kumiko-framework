@@ -25,6 +25,8 @@ export function EntityTags({
   const enabled = entityId !== null;
   const catalog = useQuery<{ rows: readonly TagRow[] }>(TagsQueries.tagList, TAG_CATALOG_QUERY, {
     enabled,
+    live: true,
+    batch: true,
   });
   // entityType server-side, not just entityId: it collapses the parent-ref
   // read gate to this one host entity instead of every registered one.
@@ -36,7 +38,7 @@ export function EntityTags({
         { field: "entityId", op: "eq", value: entityId },
       ],
     },
-    { enabled },
+    { enabled, live: true, batch: true },
   );
 
   if (entityId === null) return null;

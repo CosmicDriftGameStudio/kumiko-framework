@@ -364,6 +364,7 @@ export function createFormController<TValues extends FormValues, TCtx = unknown>
     let nextValues: TValues = values;
     let nextInitial: TValues = initial;
     const adopted: string[] = [];
+    const settled: string[] = [];
     const conflicts: Record<string, unknown> = {};
     const wasDirty = snapshotStore.getSnapshot().isDirty;
     for (const [field, theirs] of Object.entries(next)) {
@@ -376,6 +377,7 @@ export function createFormController<TValues extends FormValues, TCtx = unknown>
         // Same content takes their reference: the diff compares by reference.
         nextValues = { ...nextValues, [field]: theirs };
         if (wasUntouched && !sameAsTheirs) adopted.push(field);
+        if (!wasUntouched && sameAsTheirs) settled.push(field);
       } else {
         conflicts[field] = theirs;
       }
@@ -385,7 +387,7 @@ export function createFormController<TValues extends FormValues, TCtx = unknown>
       initial = nextInitial;
       invalidate();
     }
-    return { adopted, conflicts, wasDirty };
+    return { adopted, conflicts, settled, wasDirty };
   }
 
   return {

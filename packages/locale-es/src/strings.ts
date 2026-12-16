@@ -624,6 +624,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Ajustes",
   "config.settings.user": "Personal",
   "custom-fields.errors.saveFailed": "Error al guardar.",
+  "custom-fields.errors.changedMeanwhile":
+    "Otra persona ha cambiado entretanto un campo personalizado. Revisa los valores y guarda de nuevo para usar el tuyo.",
   "custom-fields.form.createMode":
     "Guarda primero la entrada para poder definir los campos personalizados.",
   "custom-fields.form.save": "Guardar campos personalizados",

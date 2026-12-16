@@ -70,6 +70,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
     form.live.beginConflictMerge(() => void draft.refs.handleSubmitRef.current());
     try {
       await props.onReload?.();
+      form.live.finishConflictMerge();
     } catch {
       // The refetch failed: no merge will come, so no automatic second save may stay armed.
       form.live.cancelConflictMerge();

@@ -17,7 +17,10 @@ import {
   withoutListPaging,
 } from "./list-group-pages.ts";
 import { buildServerGroups, measuresOf, type ServerGroupsBuild } from "./list-server-groups.ts";
+import { payloadHasSearchTerm } from "./live-query-entities.ts";
+import type { WaitingChanges } from "./row-comparison.ts";
 import { useGroupLoadState } from "./use-group-load-state.ts";
+import { useGroupedLiveCompare } from "./use-grouped-live-compare.ts";
 import { useQuery } from "./use-query.ts";
 
 const EMPTY_BUILD: ServerGroupsBuild = { groups: [], rows: [], requests: [] };
@@ -33,6 +36,10 @@ type ListAggregatesArgs = {
   readonly translate: Translate;
   /** Holds the aggregate queries, e.g. while remembered params are restored. */
   readonly paused?: boolean;
+  /** Live signals compare quietly and wait behind a notice instead of reloading the groups. */
+  readonly calm?: boolean;
+  /** Entities the rows name through reference columns: a change there asks for a comparison. */
+  readonly linkedEntities?: readonly string[];
 };
 
 export type ListGroupPagesProps = {
@@ -42,6 +49,8 @@ export type ListGroupPagesProps = {
   readonly refreshNonce: number;
   /** Bridges remount when it changes: useQuery keeps the previous payload's data. */
   readonly resetKey: string;
+  /** False for a calm list: its group pages reload on `refreshNonce` only. Default true. */
+  readonly live?: boolean;
 };
 
 export type ListAggregates = {
@@ -52,6 +61,13 @@ export type ListAggregates = {
   readonly totals?: DataTableTotals;
   readonly notice?: DataTableListNotice;
   readonly groupPages: ListGroupPagesProps;
+  /** Only a calm list: what waits behind the notice and the click that loads it. */
+  readonly calm?: {
+    readonly waiting: WaitingChanges;
+    readonly show: () => Promise<void>;
+    /** The quiet comparison failed; the shown groups stay. */
+    readonly error: DispatcherError | null;
+  };
   /** Reloads groups, totals and the loaded group pages (after a write). */
   readonly refresh: () => void;
   /** True until the first group answer is in. */
@@ -83,8 +99,9 @@ function useAggregateQueries(args: {
   readonly groupField: string | undefined;
   readonly measures: readonly MeasureRequest[];
   readonly paused: boolean;
+  readonly calm: boolean;
 }) {
-  const { queryType, base, groupField, measures, paused } = args;
+  const { queryType, base, groupField, measures, paused, calm } = args;
   const grouped = groupField !== undefined;
   const withTotals = measures.length > 0;
   const groupsPayload = useMemo(
@@ -92,12 +109,14 @@ function useAggregateQueries(args: {
     [base, groupField, measures],
   );
   const totalsPayload = useMemo(() => ({ ...base, aggregate: { measures } }), [base, measures]);
+  // Only a grouped list compares quietly; an ungrouped one still needs its totals to follow live signals.
+  const quiet = calm && grouped;
   const groupsQuery = useQuery<unknown>(queryType, groupsPayload, {
-    live: true,
+    live: !quiet,
     enabled: grouped && !paused,
   });
   const totalsQuery = useQuery<unknown>(queryType, totalsPayload, {
-    live: true,
+    live: !quiet,
     enabled: withTotals && !paused,
   });
 
@@ -116,6 +135,8 @@ function useAggregateQueries(args: {
     groupsAnswer: grouped ? aggregateOf(groupsQuery.data) : undefined,
     totalsAnswer: withTotals ? aggregateOf(totalsQuery.data) : undefined,
     groupsError: grouped ? groupsQuery.error : null,
+    groupsPayload,
+    totalsPayload: withTotals ? totalsPayload : undefined,
     refresh,
     refreshNonce,
   };
@@ -132,6 +153,8 @@ export function useListAggregates({
   paging,
   translate,
   paused = false,
+  calm = false,
+  linkedEntities,
 }: ListAggregatesArgs): ListAggregates {
   const grouping = table?.grouping;
   const totalSpecs = useMemo(() => table?.totals ?? [], [table?.totals]);
@@ -143,19 +166,31 @@ export function useListAggregates({
   );
   const grouped = groupField !== undefined;
 
-  const { groupsAnswer, totalsAnswer, groupsError, refresh, refreshNonce } = useAggregateQueries({
-    queryType,
-    base,
-    groupField,
-    measures,
-    paused,
-  });
+  const {
+    groupsAnswer,
+    totalsAnswer,
+    groupsError,
+    groupsPayload,
+    totalsPayload,
+    refresh,
+    refreshNonce,
+  } = useAggregateQueries({ queryType, base, groupField, measures, paused, calm });
 
   const { state, onToggle, onHeaderVisible, onLoadMore, onResult } = useGroupLoadState(
     `${groupField ?? ""}|${baseKey}`,
   );
   const active = groupField !== undefined && groupsAnswer !== undefined;
-  const { groups, rows, requests } = active
+  const compare = useGroupedLiveCompare({
+    queryType,
+    enabled: calm && active,
+    searchesIndex: payloadHasSearchTerm(payload),
+    groupsPayload,
+    totalsPayload,
+    groupsAnswer,
+    refresh,
+    ...(linkedEntities !== undefined && { linkedEntities }),
+  });
+  const built = active
     ? buildServerGroups({
         answer: groupsAnswer.groups,
         groupField,
@@ -166,8 +201,17 @@ export function useListAggregates({
         paging,
         measures: totalSpecs,
         translate,
+        ...(calm && { live: compare.view }),
       })
     : EMPTY_BUILD;
+  const { groups, rows, requests } = built;
+  const settled = calm ? compare.settle(built) : undefined;
+  const resetCompare = compare.reset;
+  // The reloaded answer may equal the old one: the waiting outcome must go with the click, not with the answer.
+  const show = useCallback(async () => {
+    resetCompare();
+    refresh();
+  }, [resetCompare, refresh]);
   const serverGroups: DataTableServerGroups | undefined = active
     ? {
         field: groupField,
@@ -178,9 +222,10 @@ export function useListAggregates({
         onHeaderVisible,
       }
     : undefined;
+  const shownTotals = settled?.totals ?? totalsAnswer;
   const totals: DataTableTotals | undefined =
-    totalsAnswer !== undefined
-      ? { measures: measuresOf(totalSpecs, totalsAnswer.groups[0]) }
+    shownTotals !== undefined
+      ? { measures: measuresOf(totalSpecs, shownTotals.groups[0]) }
       : undefined;
   const notice = noticeOf(groupsAnswer, totalsAnswer);
 
@@ -190,7 +235,17 @@ export function useListAggregates({
     ...(serverGroups !== undefined && { serverGroups }),
     ...(totals !== undefined && { totals }),
     ...(notice !== undefined && { notice }),
-    groupPages: { queryType, requests, onResult, refreshNonce, resetKey: state.resetKey },
+    groupPages: {
+      queryType,
+      requests,
+      onResult,
+      refreshNonce,
+      resetKey: state.resetKey,
+      live: !calm,
+    },
+    ...(settled !== undefined && {
+      calm: { waiting: settled.waiting, show, error: compare.error },
+    }),
     refresh,
     loading: grouped && groupsAnswer === undefined && groupsError === null,
     error: groupsError,

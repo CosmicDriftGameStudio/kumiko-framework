@@ -32,7 +32,7 @@ export function NativeNotesSection({
       sortDirection: "desc",
       limit: NOTES_PAGE_LIMIT,
     },
-    { enabled: entityId !== null },
+    { enabled: entityId !== null, live: true, batch: true },
   );
 
   if (entityId === null) {

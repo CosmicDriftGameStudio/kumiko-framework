@@ -24,11 +24,19 @@ type AssignmentRow = { readonly tagId: string; readonly entityId: string };
 
 export function TagsCell({ row }: ColumnRendererProps): ReactNode {
   const entityId = String(row["id"] ?? "");
-  const catalog = useQuery<{ rows: readonly TagRow[] }>(TagsQueries.tagList, TAG_CATALOG_QUERY);
-  const assignments = useQuery<{ rows: readonly AssignmentRow[] }>(TagsQueries.assignmentList, {
-    filters: [{ field: "entityId", op: "eq", value: entityId }],
-    limit: TAGS_QUERY_LIMIT,
+  const catalog = useQuery<{ rows: readonly TagRow[] }>(TagsQueries.tagList, TAG_CATALOG_QUERY, {
+    live: true,
+    batch: true,
   });
+  const assignments = useQuery<{ rows: readonly AssignmentRow[] }>(
+    TagsQueries.assignmentList,
+    {
+      filters: [{ field: "entityId", op: "eq", value: entityId }],
+      limit: TAGS_QUERY_LIMIT,
+    },
+    // Not live: every row asks for itself, so one foreign tag would cost a query per visible row.
+    { batch: true },
+  );
   if (entityId === "") return null;
   const byId = new Map((catalog.data?.rows ?? []).map((t) => [t.id, t]));
   const tagIds = (assignments.data?.rows ?? [])

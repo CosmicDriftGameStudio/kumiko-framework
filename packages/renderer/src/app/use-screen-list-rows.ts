@@ -8,11 +8,11 @@ import {
   type RowIdOf,
   rowIdSet,
 } from "../hooks/infinite-rows.ts";
-import { payloadHasSearchTerm } from "../hooks/live-query-entities.ts";
 import type { ListAggregates } from "../hooks/use-list-aggregates.ts";
 import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import type { DataTableProps } from "../primitives.tsx";
+import type { ReferenceLink } from "./list-reference-links.ts";
 import { refetchAfterWrite } from "./row-actions.ts";
 import { type PagedRows, pageSizeOptionsFor } from "./screen-shared.tsx";
 import {
@@ -150,6 +150,8 @@ export function useScreenListRows({
   rowDecoration,
   restoring = false,
   patchEntityName,
+  calmLive = false,
+  referenceLinks,
 }: {
   readonly queryType: string;
   readonly payload: Readonly<Record<string, unknown>>;
@@ -159,6 +161,10 @@ export function useScreenListRows({
   readonly restoring?: boolean;
   /** Entity of an entityList: live signals then swap changed rows instead of reloading the page. */
   readonly patchEntityName?: string | undefined;
+  /** A list without an entity (projection) still holds changes back and compares. */
+  readonly calmLive?: boolean;
+  /** Columns that name records of other entities: renaming one re-asks the rows that show it. */
+  readonly referenceLinks?: readonly ReferenceLink[];
 }): ScreenListRows {
   const { grouped, refresh: refreshAggregates } = aggregates;
   const dispatcher = useDispatcher();
@@ -171,8 +177,7 @@ export function useScreenListRows({
   const loadMoreInFlight = useRef(false);
 
   const readsOwnRows = !grouped && !restoring;
-  const patchesRows =
-    readsOwnRows && patchEntityName !== undefined && !payloadHasSearchTerm(payload);
+  const patchesRows = readsOwnRows && (patchEntityName !== undefined || calmLive);
   const rowsQuery = useQuery<PagedRows>(queryType, payload, {
     live: !patchesRows,
     enabled: readsOwnRows,
@@ -346,6 +351,7 @@ export function useScreenListRows({
     ...answered,
     pageLoading: isAnswerPending(loading, state),
     entityName: patchEntityName,
+    ...(referenceLinks !== undefined && { referenceLinks }),
     enabled: patchesRows,
     infinite,
     allLoaded: state.nextCursor === null,
@@ -366,20 +372,20 @@ export function useScreenListRows({
       rows,
       page: null,
       firstLoad: aggregates.loading,
-      error: aggregates.error,
+      error: aggregates.error ?? aggregates.calm?.error ?? null,
       hasData: aggregates.serverGroups !== undefined,
       retry,
       refreshAfterWrite,
-      waiting: NOTHING_WAITING,
-      liveNotices: false,
-      showNewData: reloadAll,
+      waiting: aggregates.calm?.waiting ?? NOTHING_WAITING,
+      liveNotices: aggregates.calm !== undefined,
+      showNewData: aggregates.calm?.show ?? reloadAll,
     };
   }
   return {
     rows,
     page: pageWithPatchedTotal,
     firstLoad: restoring || (loading && data === null),
-    error: rowsQuery.error ?? (infinite ? state.loadMoreError : null),
+    error: rowsQuery.error ?? (infinite ? state.loadMoreError : null) ?? patch.error,
     hasData: data !== null,
     retry,
     ...(infinite && {

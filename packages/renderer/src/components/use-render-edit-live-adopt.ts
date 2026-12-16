@@ -20,6 +20,8 @@ export type RenderEditLive = {
   /** After a version_conflict: merge the refetched record, then save once more if it changed no field. */
   readonly beginConflictMerge: (retry: () => void) => void;
   readonly cancelConflictMerge: () => void;
+  /** Call once the refetch behind `beginConflictMerge` has settled: an unconsumed merge then saves once, right away, and is disarmed. */
+  readonly finishConflictMerge: () => void;
   /** False after the one automatic second save failed too: the caller shows the normal error. */
   readonly canMergeAgain: () => boolean;
   /** A saved form owes nobody a decision any more. */
@@ -46,6 +48,21 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   const [notSavedYet, setNotSavedYet] = useState(false);
   const mergeRef = useRef<{ readonly retry: () => void } | null>(null);
   const autoRetriedRef = useRef(false);
+  const [mergeSettledTick, setMergeSettledTick] = useState(0);
+
+  // Runs after the [initial] effect below in the same commit, so a refetch that brought a new
+  // record has consumed the merge by now; an identical answer (same reference) leaves it armed.
+  // An armed merge never outlives its own refetch, or a later foreign change would save unasked.
+  useEffect(() => {
+    // skip: no refetch has settled yet
+    if (mergeSettledTick === 0) return;
+    const merge = mergeRef.current;
+    mergeRef.current = null;
+    // skip: the [initial] effect already took it
+    if (merge === null) return;
+    autoRetriedRef.current = true;
+    merge.retry();
+  }, [mergeSettledTick]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -60,27 +77,36 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
     lastInitialRef.current = initial;
     // skip: the host did not opt in, `initial` stays the mount-time snapshot
     if (!enabled) return;
-    void controller.adoptServerValues(initial).then(({ adopted, conflicts: found, wasDirty }) => {
-      // skip: unmounted while a pending save settled
-      if (!aliveRef.current) return;
-      const foundFields = Object.keys(found);
-      const merge = mergeRef.current;
-      mergeRef.current = null;
-      // Only fields outside this form moved: the first save failed for nothing the user can see.
-      if (merge !== null && adopted.length === 0 && foundFields.length === 0) {
-        autoRetriedRef.current = true;
-        merge.retry();
-        return;
-      }
-      if (merge !== null) {
-        autoRetriedRef.current = false;
-        setNotSavedYet(true);
-      }
-      if (foundFields.length > 0) setConflicts((prev) => ({ ...prev, ...found }));
-      // A clean form takes the new values silently: nobody lost or typed anything.
-      const named = wasDirty || merge !== null ? [...adopted, ...foundFields] : foundFields;
-      if (named.length > 0) setNotice((prev) => [...new Set([...prev, ...named])]);
-    });
+    // Taken now, not after the merge: nothing may re-arm or reuse it in between.
+    const merge = mergeRef.current;
+    mergeRef.current = null;
+    void controller
+      .adoptServerValues(initial)
+      .then(({ adopted, conflicts: found, settled, wasDirty }) => {
+        // skip: unmounted while a pending save settled
+        if (!aliveRef.current) return;
+        const foundFields = Object.keys(found);
+        // Only fields outside this form moved: the first save failed for nothing the user can see.
+        if (merge !== null && adopted.length === 0 && foundFields.length === 0) {
+          autoRetriedRef.current = true;
+          merge.retry();
+          return;
+        }
+        if (merge !== null) {
+          autoRetriedRef.current = false;
+          setNotSavedYet(true);
+        }
+        if (foundFields.length > 0 || settled.length > 0) {
+          setConflicts((prev) =>
+            Object.fromEntries(
+              Object.entries({ ...prev, ...found }).filter(([field]) => !settled.includes(field)),
+            ),
+          );
+        }
+        // A clean form takes the new values silently: nobody lost or typed anything.
+        const named = wasDirty || merge !== null ? [...adopted, ...foundFields] : foundFields;
+        if (named.length > 0) setNotice((prev) => [...new Set([...prev, ...named])]);
+      });
   }, [initial, enabled, controller]);
 
   const dropConflict = useCallback((field: string): void => {
@@ -133,6 +159,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
     beginConflictMerge: (retry) => {
       mergeRef.current = { retry };
     },
+    finishConflictMerge: () => setMergeSettledTick((tick) => tick + 1),
     cancelConflictMerge: () => {
       mergeRef.current = null;
     },

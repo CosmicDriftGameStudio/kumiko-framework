@@ -19,15 +19,17 @@ function GroupPageBridge({
   payload,
   onResult,
   refreshNonce,
+  live,
 }: {
   readonly pageKey: string;
   readonly queryType: string;
   readonly payload: Readonly<Record<string, unknown>>;
   readonly onResult: (pageKey: string, result: ListGroupPageResult) => void;
   readonly refreshNonce: number;
+  readonly live: boolean;
 }): ReactNode {
   const result = useQuery<PageRows>(queryType, payload, {
-    live: true,
+    live,
     concurrency: GROUP_PAGE_CONCURRENCY,
   });
   const { data, loading, refetch } = result;
@@ -51,6 +53,7 @@ export function ListGroupPageBridges({
   onResult,
   refreshNonce,
   resetKey,
+  live = true,
 }: ListGroupPagesProps): ReactNode {
   return (
     <>
@@ -62,6 +65,7 @@ export function ListGroupPageBridges({
           payload={request.payload}
           onResult={onResult}
           refreshNonce={refreshNonce}
+          live={live}
         />
       ))}
     </>

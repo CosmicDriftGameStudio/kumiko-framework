@@ -111,8 +111,14 @@ export function TagManager({
   const t = useTranslation();
   const dispatcher = useDispatcher();
 
-  const catalog = useQuery<{ rows: readonly TagRow[] }>(TagsQueries.tagList, TAG_CATALOG_QUERY);
-  const assignments = useQuery<unknown>(TagsQueries.assignmentList, TAG_USAGE_QUERY);
+  const catalog = useQuery<{ rows: readonly TagRow[] }>(TagsQueries.tagList, TAG_CATALOG_QUERY, {
+    live: true,
+    batch: true,
+  });
+  const assignments = useQuery<unknown>(TagsQueries.assignmentList, TAG_USAGE_QUERY, {
+    live: true,
+    batch: true,
+  });
 
   const [newName, setNewName] = useState("");
   const [newColor, setNewColor] = useState("");

@@ -630,6 +630,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Einstellungen",
   "config.settings.user": "Persönlich",
   "custom-fields.errors.saveFailed": "Speichern fehlgeschlagen.",
+  "custom-fields.errors.changedMeanwhile":
+    "Jemand anderes hat ein Custom-Feld inzwischen geändert. Prüfe die Werte und speichere erneut, um deinen zu übernehmen.",
   "custom-fields.form.createMode": "Speichere zuerst den Eintrag, um Custom-Felder zu setzen.",
   "custom-fields.form.save": "Custom-Felder speichern",
   "custom-fields.form.saving": "Speichert…",

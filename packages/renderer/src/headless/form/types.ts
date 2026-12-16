@@ -110,6 +110,8 @@ export type AdoptServerValuesResult = {
   readonly adopted: readonly string[];
   /** Fields both sides changed differently, with the server's value; the form keeps its own. */
   readonly conflicts: Readonly<Record<string, unknown>>;
+  /** Fields where my edit and the server's newest value are now the same: nothing is left to decide. */
+  readonly settled: readonly string[];
   /** The form held unsaved input when the merge ran (after a pending save settled). */
   readonly wasDirty: boolean;
 };

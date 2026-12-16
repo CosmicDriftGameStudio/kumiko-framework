@@ -626,6 +626,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Impostazioni",
   "config.settings.user": "Personale",
   "custom-fields.errors.saveFailed": "Salvataggio non riuscito.",
+  "custom-fields.errors.changedMeanwhile":
+    "Qualcun altro ha nel frattempo modificato un campo personalizzato. Controlla i valori e salva di nuovo per usare il tuo.",
   "custom-fields.form.createMode":
     "Salva prima l'entità per aggiungere valori ai campi personalizzati.",
   "custom-fields.form.save": "Salva i campi personalizzati",

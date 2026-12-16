@@ -640,6 +640,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Paramètres",
   "config.settings.user": "Personnel",
   "custom-fields.errors.saveFailed": "Échec de l'enregistrement.",
+  "custom-fields.errors.changedMeanwhile":
+    "Quelqu'un d'autre a modifié entre-temps un champ personnalisé. Vérifiez les valeurs et enregistrez à nouveau pour appliquer la vôtre.",
   "custom-fields.form.createMode":
     "Enregistrez d'abord l'entité pour ajouter des valeurs de champs personnalisés.",
   "custom-fields.form.save": "Enregistrer les champs personnalisés",

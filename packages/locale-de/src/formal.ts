@@ -291,6 +291,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die Abrechnung ist noch nicht aktiv. Ihr aktueller Tarif bleibt bestehen.",
   "billing-foundation.plans.cancelScheduled": "Ihr Abo endet am {date}.",
   "billing-foundation.plans.subscriptionPending": "Ihr Tarifwechsel wird gerade verarbeitet.",
+  "custom-fields.errors.changedMeanwhile":
+    "Jemand anderes hat ein Custom-Feld inzwischen geändert. Prüfen Sie die Werte und speichern Sie erneut, um Ihren zu übernehmen.",
   "custom-fields.form.createMode": "Speichern Sie zuerst den Eintrag, um Custom-Felder zu setzen.",
   "dispatcher.errors.network":
     "Netzwerkfehler. Bitte überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",

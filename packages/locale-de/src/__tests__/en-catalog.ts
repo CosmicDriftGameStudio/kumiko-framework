@@ -458,6 +458,8 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "config.settings.title": "Settings",
   "config.settings.user": "Personal",
   "custom-fields.errors.saveFailed": "Save failed.",
+  "custom-fields.errors.changedMeanwhile":
+    "Someone else changed a custom field in the meantime. Check the values and save again to use yours.",
   "custom-fields.form.createMode": "Save the entity first to add custom field values.",
   "custom-fields.form.save": "Save custom fields",
   "custom-fields.form.saving": "Saving…",

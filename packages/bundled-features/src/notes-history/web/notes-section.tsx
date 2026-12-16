@@ -72,7 +72,7 @@ export function NotesSection({
       // pagination (the query already supports `cursor`) if that's hit.
       limit: 200,
     },
-    { enabled },
+    { enabled, live: true, batch: true },
   );
   const [draft, setDraftState] = useState("");
   // The leave guard asks right after a save, before React re-renders the cleared draft.
@@ -118,7 +118,8 @@ export function NotesSection({
       </Banner>
     );
   }
-  if (notes.error) {
+  // A failed live refetch must not unmount the textarea (focus, cursor) while data is shown.
+  if (notes.error && notes.data === null) {
     return (
       <Banner variant="error" testId="notes-section-error">
         <Text>{t(notes.error.i18nKey, notes.error.i18nParams)}</Text>

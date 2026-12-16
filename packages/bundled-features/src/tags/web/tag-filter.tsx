@@ -46,11 +46,18 @@ export function TagFilter({
   const t = useTranslation();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<readonly string[]>([]);
-  const catalog = useQuery<{ rows: readonly TagRow[] }>(TagsQueries.tagList, TAG_CATALOG_QUERY);
-  const assignments = useQuery<{ rows: readonly AssignmentRow[] }>(TagsQueries.assignmentList, {
-    filters: [{ field: "entityType", op: "eq", value: entityName }],
-    limit: TAGS_QUERY_LIMIT,
+  const catalog = useQuery<{ rows: readonly TagRow[] }>(TagsQueries.tagList, TAG_CATALOG_QUERY, {
+    live: true,
+    batch: true,
   });
+  const assignments = useQuery<{ rows: readonly AssignmentRow[] }>(
+    TagsQueries.assignmentList,
+    {
+      filters: [{ field: "entityType", op: "eq", value: entityName }],
+      limit: TAGS_QUERY_LIMIT,
+    },
+    { live: true, batch: true },
+  );
   // Unconditional (Rules of Hooks). The renderer always passes a screenId in the
   // header slot; the fallback namespace is inert if it ever runs standalone.
   const urlState = useListUrlState(screenId ?? "__tag-filter__");

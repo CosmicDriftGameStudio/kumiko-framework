@@ -50,7 +50,11 @@ export function TagSection({
   const { Banner, Button, Text } = usePrimitives();
   const t = useTranslation();
   const enabled = entityId !== null;
-  const catalog = useQuery<TagListResponse>(TagsQueries.tagList, TAG_CATALOG_QUERY, { enabled });
+  const catalog = useQuery<TagListResponse>(TagsQueries.tagList, TAG_CATALOG_QUERY, {
+    enabled,
+    live: true,
+    batch: true,
+  });
   // entityType server-side, not just entityId: it collapses the parent-ref
   // read gate to this one host entity instead of every registered one.
   const assignments = useQuery<AssignmentListResponse>(
@@ -61,7 +65,7 @@ export function TagSection({
         { field: "entityId", op: "eq", value: entityId },
       ],
     },
-    { enabled },
+    { enabled, live: true, batch: true },
   );
   const [pickerOpen, setPickerOpen] = useState(false);
   const { busy, setBusy, errorKey, setErrorKey, writeOk } = useDispatchedWrites();

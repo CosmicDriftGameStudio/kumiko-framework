@@ -101,9 +101,11 @@ export function FolderManager({
 }): ReactNode {
   const { Banner, Button, Dialog, Input, Text } = usePrimitives();
   const t = useTranslation();
-  const catalog = useQuery<FolderListResponse>(FoldersQueries.folderList, {
-    limit: FOLDER_LIST_LIMIT,
-  });
+  const catalog = useQuery<FolderListResponse>(
+    FoldersQueries.folderList,
+    { limit: FOLDER_LIST_LIMIT },
+    { live: true, batch: true },
+  );
   const [pending, setPending] = useState<Pending>(null);
   const [draftName, setDraftName] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(loadCollapsed);

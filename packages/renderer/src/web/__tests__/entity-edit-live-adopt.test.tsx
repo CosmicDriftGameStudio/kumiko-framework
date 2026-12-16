@@ -195,6 +195,37 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     expect(screen.getByTestId("render-edit-form-error")).toBeTruthy();
   });
 
+  test("a refused save after a live merge saves once at once; a later foreign change saves nothing", async () => {
+    const editor = mountEditor({ staleWrites: 1 });
+    await editor.flush();
+    fireEvent.change(input("count"), { target: { value: "5" } });
+    editor.setRecord({ ...base, version: 2 });
+    await editor.signal();
+    // The refetch behind the refused save answers with the identical record.
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("render-edit-submit"));
+    });
+    await editor.flush();
+    expect(editor.writes).toHaveLength(2);
+    editor.setRecord({ ...base, version: 3 });
+    await editor.signal();
+    await editor.flush();
+    expect(editor.writes).toHaveLength(2);
+  });
+
+  test("a conflict field whose server value later equals mine is settled and saving is allowed", async () => {
+    const editor = mountEditor();
+    await editor.flush();
+    fireEvent.change(input("title"), { target: { value: "Mine" } });
+    editor.setRecord({ ...base, version: 2, title: "Beta" });
+    await editor.signal();
+    expect(screen.getByTestId("render-edit-live-theirs-title")).toBeTruthy();
+    editor.setRecord({ ...base, version: 3, title: "Mine" });
+    await editor.signal();
+    expect(screen.queryByTestId("render-edit-live-theirs-title")).toBeNull();
+    expect(input("title").value).toBe("Mine");
+  });
+
   test("a stale save that changed a field says nothing was saved yet and does not repeat", async () => {
     const editor = mountEditor({ staleWrites: 1 });
     await editor.flush();

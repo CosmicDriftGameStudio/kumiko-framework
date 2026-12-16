@@ -1,0 +1,318 @@
+import {
+  isListAggregateResult,
+  type ListAggregateGroup,
+  type ListAggregateResult,
+} from "@cosmicdrift/kumiko-types/list-aggregate-types";
+import { relatedListGroupKey } from "@cosmicdrift/kumiko-types/screen";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDispatcher } from "../context/dispatcher-context.tsx";
+import type { Command, Dispatcher, DispatcherError, QueryResult } from "../headless/index.ts";
+import type {
+  GroupCompareTarget,
+  GroupLiveView,
+  RowSwap,
+  ServerGroupsBuild,
+} from "./list-server-groups.ts";
+import { subscribeToEntities, useLiveEntitiesForQuery } from "./live-query-entities.ts";
+import { createLiveRefetchScheduler } from "./live-refetch-scheduler.ts";
+import { compareRows, NOTHING_WAITING, type WaitingChanges } from "./row-comparison.ts";
+import { useRefetchEvents } from "./use-refetch-events.ts";
+
+type Row = Readonly<Record<string, unknown>>;
+type Payload = Readonly<Record<string, unknown>>;
+
+export const EMPTY_GROUP_VIEW: GroupLiveView = {
+  freshGroups: new Map(),
+  heldFirstPages: new Map(),
+  swaps: new Map(),
+};
+
+type CompareOutcome = {
+  /** The groups answer the comparison was made against; a newer one (after the click) voids it. */
+  readonly base: ListAggregateResult;
+  readonly view: GroupLiveView;
+  readonly waiting: WaitingChanges;
+  readonly totals: ListAggregateResult | undefined;
+};
+
+export type GroupedLiveCompare = {
+  readonly view: GroupLiveView;
+  /** The last comparison could not be made: null once one succeeds, the click or a new answer. */
+  readonly error: DispatcherError | null;
+  /** The click: drops the outcome, also one still on its way. */
+  readonly reset: () => void;
+  /** Reads what the current build shows: call it with every render. */
+  readonly settle: (build: ServerGroupsBuild) => {
+    readonly waiting: WaitingChanges;
+    readonly totals: ListAggregateResult | undefined;
+  };
+};
+
+async function askAll(
+  dispatcher: Dispatcher,
+  queryType: string,
+  payloads: readonly Payload[],
+): Promise<readonly QueryResult[]> {
+  const queries: Command[] = payloads.map((payload) => ({ type: queryType, payload }));
+  if (dispatcher.queryBatch !== undefined) return dispatcher.queryBatch(queries);
+  return Promise.all(queries.map((query) => dispatcher.query(query.type, query.payload)));
+}
+
+function aggregateOf(result: QueryResult | undefined): ListAggregateResult | undefined {
+  return result?.isSuccess === true && isListAggregateResult(result.data) ? result.data : undefined;
+}
+
+function rowsOf(result: QueryResult | undefined): readonly Row[] | undefined {
+  if (!result?.isSuccess) return undefined;
+  const { data } = result;
+  if (typeof data !== "object" || data === null || !("rows" in data)) return undefined;
+  const { rows } = data;
+  return Array.isArray(rows) ? rows : undefined;
+}
+
+const keyedGroups = (groups: readonly ListAggregateGroup[]): Map<string, ListAggregateGroup> =>
+  new Map(groups.map((group) => [relatedListGroupKey(group.key), group]));
+
+type GroupsFacts = {
+  readonly base: ListAggregateResult;
+  readonly targets: readonly GroupCompareTarget[];
+  readonly openKeys: ReadonlySet<string>;
+};
+
+type Tally = {
+  added: number;
+  removed: number;
+  readonly removedIds: Set<string>;
+  readonly swaps: Map<unknown, RowSwap>;
+  readonly heldFirstPages: Map<string, readonly Row[]>;
+};
+
+/** False when the rows have no usable ids and cannot be matched. */
+function tallyTarget(
+  target: GroupCompareTarget,
+  freshRows: readonly Row[],
+  counts: { readonly fresh: number; readonly base: number },
+  tally: Tally,
+): boolean {
+  const comparison = compareRows({
+    shown: target.shownRows,
+    fresh: freshRows,
+    freshLimit: target.limit,
+  });
+  if (comparison === null) return false;
+  const loadedById = new Map(target.loadedRows.map((row) => [row["id"], row]));
+  for (const row of comparison.changedRows) {
+    const replaced = loadedById.get(row["id"]);
+    if (replaced !== undefined) tally.swaps.set(row["id"], { replaced, row });
+  }
+  tally.heldFirstPages.set(target.groupKey, target.firstPageRows);
+  tally.added += comparison.addedIds.size;
+  tally.removed += comparison.removedIds.size;
+  for (const id of comparison.removedIds) tally.removedIds.add(id);
+  // Entries beyond the loaded rows only show in the group's count.
+  const countDiff = counts.fresh - counts.base;
+  if (comparison.addedIds.size === 0 && comparison.removedIds.size === 0) {
+    tally.added += Math.max(countDiff, 0);
+    tally.removed += Math.max(-countDiff, 0);
+  }
+  return true;
+}
+
+/** Null when a group's rows have no usable ids: the groups reload then, as they did before. */
+function compareOpenGroups(
+  facts: GroupsFacts,
+  fresh: ReadonlyMap<string, ListAggregateGroup>,
+  base: ReadonlyMap<string, ListAggregateGroup>,
+  results: readonly QueryResult[],
+): Tally | null {
+  const tally: Tally = {
+    added: 0,
+    removed: 0,
+    removedIds: new Set(),
+    swaps: new Map(),
+    heldFirstPages: new Map(),
+  };
+  for (const [index, target] of facts.targets.entries()) {
+    const freshRows = rowsOf(results[index]);
+    // A failed group query keeps that group as shown; the next signal asks again.
+    if (freshRows === undefined) {
+      tally.heldFirstPages.set(target.groupKey, target.firstPageRows);
+      continue;
+    }
+    const counts = {
+      fresh: fresh.get(target.groupKey)?.count ?? 0,
+      base: base.get(target.groupKey)?.count ?? 0,
+    };
+    if (!tallyTarget(target, freshRows, counts, tally)) return null;
+  }
+  return tally;
+}
+
+function compareGroupSets(
+  facts: GroupsFacts,
+  fresh: ReadonlyMap<string, ListAggregateGroup>,
+  base: ReadonlyMap<string, ListAggregateGroup>,
+  tally: Tally,
+): void {
+  for (const [key, group] of fresh) if (!base.has(key)) tally.added += group.count;
+  const compared = new Set(facts.targets.map((target) => target.groupKey));
+  for (const [key, group] of base) {
+    const emptied = !fresh.has(key);
+    if (emptied && !compared.has(key)) tally.removed += group.count;
+  }
+  // An open group that was not compared (rows not loaded yet) only shows a changed count after the click.
+  for (const key of facts.openKeys) {
+    const counts = !compared.has(key) && fresh.has(key) && base.has(key);
+    if (counts) {
+      const diff = (fresh.get(key)?.count ?? 0) - (base.get(key)?.count ?? 0);
+      tally.added += Math.max(diff, 0);
+      tally.removed += Math.max(-diff, 0);
+    }
+  }
+}
+
+/**
+ * Live signals of a grouped list: asks quietly for the groups, the totals and the first rows of every
+ * open group (one batch), shows what cannot jump (closed groups' counts, swapped rows) and keeps the rest
+ * behind the notice. The shown answer is replaced only by `refresh`, the click.
+ */
+export function useGroupedLiveCompare(args: {
+  readonly queryType: string;
+  readonly enabled: boolean;
+  readonly searchesIndex: boolean;
+  readonly groupsPayload: Payload;
+  readonly totalsPayload: Payload | undefined;
+  readonly groupsAnswer: ListAggregateResult | undefined;
+  readonly refresh: () => void;
+  /** Entities whose records the rows name (reference columns): any signal of one asks for a comparison. */
+  readonly linkedEntities?: readonly string[];
+}): GroupedLiveCompare {
+  const { queryType, enabled, searchesIndex } = args;
+  const dispatcher = useDispatcher();
+  const subscribeLive = useRefetchEvents();
+  const queryEntities = useLiveEntitiesForQuery(queryType);
+  const linkedKey = (args.linkedEntities ?? []).join(",");
+  const liveEntities = useMemo(
+    () =>
+      linkedKey === "" ? queryEntities : [...new Set([...queryEntities, ...linkedKey.split(",")])],
+    [queryEntities, linkedKey],
+  );
+  const epochRef = useRef(0);
+  const [failure, setFailure] = useState<{
+    readonly base: ListAggregateResult;
+    readonly error: DispatcherError;
+  } | null>(null);
+  const [outcome, setOutcome] = useState<CompareOutcome | null>(null);
+  const factsRef = useRef<GroupsFacts | null>(null);
+  const latest = { ...args, dispatcher };
+  const latestRef = useRef(latest);
+  latestRef.current = latest;
+
+  useEffect(() => {
+    // skip: nothing to compare against, the groups load themselves
+    if (!enabled || liveEntities.length === 0) return;
+    let disposed = false;
+    const run = async (): Promise<void> => {
+      const ctx = latestRef.current;
+      const facts = factsRef.current;
+      if (facts === null || ctx.groupsAnswer !== facts.base) return;
+      const epoch = epochRef.current;
+      const payloads = [
+        ctx.groupsPayload,
+        ...(ctx.totalsPayload === undefined ? [] : [ctx.totalsPayload]),
+        ...facts.targets.map((target) => target.payload),
+      ];
+      // The group page queries come last so their results line up with `facts.targets`.
+      const results = await askAll(ctx.dispatcher, ctx.queryType, payloads);
+      // skip: the click or a newer answer came in while asking
+      if (disposed || epochRef.current !== epoch || latestRef.current.groupsAnswer !== facts.base) {
+        return;
+      }
+      const freshGroups = aggregateOf(results[0]);
+      // A failed answer keeps what is shown and says so; the next signal asks again.
+      if (freshGroups === undefined) {
+        const failed = results[0];
+        if (failed !== undefined && !failed.isSuccess) {
+          setFailure({ base: facts.base, error: failed.error });
+        }
+        return;
+      }
+      setFailure(null);
+      const totals = ctx.totalsPayload === undefined ? undefined : aggregateOf(results[1]);
+      const pageResults = results.slice(ctx.totalsPayload === undefined ? 1 : 2);
+      const fresh = keyedGroups(freshGroups.groups);
+      const base = keyedGroups(facts.base.groups);
+      const tally = compareOpenGroups(facts, fresh, base, pageResults);
+      // Rows without a unique string id cannot be matched: the old reload stays.
+      if (tally === null) {
+        ctx.refresh();
+        return;
+      }
+      compareGroupSets(facts, fresh, base, tally);
+      const count = tally.added + tally.removed;
+      setOutcome({
+        base: facts.base,
+        view: {
+          freshGroups: fresh,
+          heldFirstPages: tally.heldFirstPages,
+          swaps: tally.swaps,
+        },
+        waiting:
+          count === 0
+            ? NOTHING_WAITING
+            : { added: tally.added, removed: tally.removed, count, removedIds: tally.removedIds },
+        totals: count === 0 ? totals : undefined,
+      });
+    };
+    const scheduler = createLiveRefetchScheduler(run);
+    const unsubscribe = subscribeToEntities(
+      subscribeLive,
+      liveEntities,
+      () => scheduler.trigger(),
+      {
+        includeSearchIndexed: searchesIndex,
+      },
+    );
+    return () => {
+      disposed = true;
+      unsubscribe();
+      scheduler.dispose();
+    };
+  }, [enabled, liveEntities, subscribeLive, searchesIndex]);
+
+  const current = outcome !== null && outcome.base === args.groupsAnswer ? outcome : null;
+  const settle = useCallback(
+    (build: ServerGroupsBuild) => {
+      const base = latestRef.current.groupsAnswer;
+      factsRef.current =
+        base === undefined
+          ? null
+          : {
+              base,
+              targets: build.targets ?? [],
+              openKeys: new Set(
+                build.groups.filter((group) => !group.collapsed).map((group) => group.key),
+              ),
+            };
+      // The waiting entries belong to the first pages they were counted on: a reloaded page voids them.
+      const pagesStand =
+        current !== null &&
+        (build.targets ?? []).every((target) => {
+          const held = current.view.heldFirstPages.get(target.groupKey);
+          return held === undefined || held === target.firstPageRows;
+        });
+      return {
+        waiting: current !== null && pagesStand ? current.waiting : NOTHING_WAITING,
+        totals: current !== null && pagesStand ? current.totals : undefined,
+      };
+    },
+    [current],
+  );
+  const reset = useCallback(() => {
+    epochRef.current += 1;
+    setOutcome(null);
+    setFailure(null);
+  }, []);
+  const error = failure !== null && failure.base === args.groupsAnswer ? failure.error : null;
+  return { view: current?.view ?? EMPTY_GROUP_VIEW, error, settle, reset };
+}
