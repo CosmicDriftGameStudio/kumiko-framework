@@ -6,7 +6,7 @@ export type { PersonalAccessTokensOptions } from "./feature.ts";
 export { createPersonalAccessTokensFeature } from "./feature.ts";
 export type { CreatePatOptions } from "./handlers/create.write.ts";
 export { hashPatToken, mintPatToken } from "./hash.ts";
-export { patScopeOptionKey } from "./i18n.ts";
+export { patScopeDescriptionKey, patScopeOptionKey } from "./i18n.ts";
 export {
   PAT_REVOKED_AGGREGATE_TYPE,
   PAT_REVOKED_EVENT_QN,
