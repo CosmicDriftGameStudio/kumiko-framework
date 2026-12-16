@@ -36,7 +36,7 @@ export type ResolveAuthClaimsArgs = {
 //   claim-returning code must own the *inner* name, not the prefix.
 //
 // Error policy: best-effort. If a hook throws, the error is logged and that
-// feature's claims just don't end up in the record. Login still succeeds.
+// feature's claims just don't end up in the record. The login or token request still succeeds.
 // With `tx` this also holds when a hook catches a failed SQL statement itself and
 // returns fallback claims: the aborted savepoint cannot be released, so that hook's
 // claims are dropped and logged.
@@ -59,7 +59,7 @@ export async function resolveAuthClaims(
     if (result.status === "rejected") {
       // Logged here, not inside the hook runner: a savepoint release failure or a
       // contextFactory throw never reaches the hook body.
-      args.log?.warn("r.authClaims hook threw — dropping this feature's claims for this login", {
+      args.log?.warn("r.authClaims hook threw — dropping this feature's claims for this request", {
         featureName: hook.featureName,
         err: result.reason instanceof Error ? result.reason.message : String(result.reason),
       });

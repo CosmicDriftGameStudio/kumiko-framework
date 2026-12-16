@@ -73,15 +73,16 @@ export function isTokenBoundScope(): boolean {
   return requestContext.get()?.patId !== undefined;
 }
 
-// The framework's own membership lookup dispatches the app's membershipQuery (a system-scope
-// handler) as an auth step. It runs without the token marker, for the session's own tenant only;
-// every other caller keeps the marker, so a token cannot reach that handler through /api/query.
-export function runMembershipResolutionOutsideTokenScope<T>(tenantId: string, fn: () => T): T {
+// The framework's own auth steps (membership lookup, auth-claims hooks) dispatch app handlers
+// (membershipQuery, handlers behind a claim lookup) that may be system-scope. They run without the
+// token marker, for the session's own tenant only, so a token gets the same answer as at login;
+// every other caller keeps the marker, so a token cannot reach those handlers through /api/query.
+export function runAuthStepOutsideTokenScope<T>(tenantId: string, fn: () => T): T {
   const current = requestContext.get();
   if (current?.patId === undefined) return fn();
   if (current.tenantId !== tenantId) {
     throw new AccessDeniedError({
-      message: "a token session never resolves a membership outside its own tenant",
+      message: "a token session never runs an auth step outside its own tenant",
       details: { reason: FrameworkReasons.tokenSessionTenantBound },
     });
   }

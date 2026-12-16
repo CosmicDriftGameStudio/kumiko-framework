@@ -24,6 +24,7 @@ import {
 import { patRouteGuard } from "./pat-route-guard.ts";
 import { piiCiphertextResponseGuard } from "./pii-leak-guard.ts";
 import { setRequestChannel } from "./request-context-internals.ts";
+import { runAuthStepOutsideTokenScope } from "./request-context-scopes.ts";
 import { requestIdMiddleware } from "./request-id-middleware.ts";
 import type { ServerOptions } from "./server.ts";
 import {
@@ -146,7 +147,9 @@ export function installAuthGuardChain(
   },
 ): AuthGuardChain {
   const { options, jwt, baseDb, dispatcher } = wiring;
-  const tokenClaimsGuard = tokenClaimsMiddleware((user) => dispatcher.resolveAuthClaims(user));
+  const tokenClaimsGuard = tokenClaimsMiddleware((user) =>
+    runAuthStepOutsideTokenScope(user.tenantId, () => dispatcher.resolveAuthClaims(user)),
+  );
   const { isPublicApiRequest, globalRateLimitGuard } = scope;
   // Auth middleware skips public paths (login, health) — those routes need
   // to be callable without a valid JWT. Every other /api/* request requires

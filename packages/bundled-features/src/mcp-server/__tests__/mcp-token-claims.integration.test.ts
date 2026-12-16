@@ -19,6 +19,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import * as z from "zod";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
@@ -61,11 +62,26 @@ const parcelEntity = createEntity({
 // Group membership lives outside the token, so changing it must show on the very next token call.
 const groupOfUser = new Map<string, string>();
 
+// The lookup lives in a system-scope feature, like an app that keeps the assignment behind its own
+// handler: a hook running under the token marker could not reach it.
+const groupLookupFeature = defineFeature("group-lookup", (r) => {
+  r.systemScope();
+  r.queryHandler({
+    name: "group-of",
+    schema: z.object({}),
+    agent: { expose: false },
+    access: { roles: ["Admin", "User"] },
+    handler: async (query) => ({ groupId: groupOfUser.get(query.user.id) ?? null }),
+  });
+});
+
 const groupsFeature = defineFeature("groups", (r) => {
   r.claimKey({ name: "groupId", type: "string" });
-  r.authClaims(async (user) => {
-    const groupId = groupOfUser.get(user.id);
-    return groupId === undefined ? {} : { groupId };
+  r.authClaims(async (user, ctx) => {
+    const found = (await ctx.queryAs(user, "group-lookup:query:group-of", {})) as {
+      groupId: string | null;
+    };
+    return found.groupId === null ? {} : { groupId: found.groupId };
   });
   r.crud(parcelEntity, {
     write: { access: { roles: ["Admin"] } },
@@ -84,10 +100,13 @@ const FEATURE_NAMES: ReadonlySet<string> = new Set([
   "agent-tools",
   "audit",
   "groups",
+  "group-lookup",
   "mcp-server",
 ]);
 
-const SCOPES = { parcels: { label: "Parcels", read: ["groups:query:parcel:*"] } };
+const SCOPES = {
+  parcels: { label: "Parcels", read: ["groups:query:parcel:*", "group-lookup:query:group-of"] },
+};
 
 let stack: TestStack;
 let helpers: ReturnType<typeof makeSessionHelpers>;
@@ -166,6 +185,7 @@ beforeAll(async () => {
       createAgentToolsFeature(),
       createAuditFeature(),
       groupsFeature,
+      groupLookupFeature,
       createMcpServerFeature({ originAllowlist: ["https://app.example.com"] }),
     ],
     extraContext: {
@@ -239,5 +259,15 @@ describe("token reads the rows its owner sees", () => {
     expect(viaSession).toEqual([]);
     expect(await titlesViaQuery(person.apiToken)).toEqual(viaSession);
     expect(await titlesViaMcp(person.mcpToken)).toEqual(viaSession);
+  });
+
+  test("a token never reaches a system-scope handler directly, only the claim lookup does", async () => {
+    const person = await newPerson("direct@claims.test", GROUP_NORTH);
+    const res = await helpers.authedPost("/api/query", person.apiToken, {
+      type: "group-lookup:query:group-of",
+      payload: {},
+    });
+    expect(res.status).toBe(403);
+    expect(await titlesViaQuery(person.apiToken)).toEqual(["north-1", "north-2"]);
   });
 });

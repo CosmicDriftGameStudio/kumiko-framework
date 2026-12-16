@@ -57,7 +57,10 @@ async function ping(app: Hono, path = "/api/query"): Promise<Response> {
 
 describe("auth-middleware: claims for verified bearer tokens", () => {
   test("resolved claims are attached to the user", async () => {
-    const app = buildApp({ resolveAuthClaims: async () => RESOLVED_CLAIMS });
+    const app = buildApp({
+      verifiedUser: { ...TestUsers.user, pat: PAT },
+      resolveAuthClaims: async () => RESOLVED_CLAIMS,
+    });
     const res = await ping(app);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ claims: RESOLVED_CLAIMS });
