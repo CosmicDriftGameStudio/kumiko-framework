@@ -42,6 +42,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Eine Zeile enthält Inhalte, die Sie nicht sehen dürfen, und kann daher nicht entfernt werden.",
   "pat.errors.mcpTokenLimitReached":
     "Sie haben bereits {maxTokens} aktive MCP-Tokens. Widerrufen Sie eines, bevor Sie ein neues anlegen.",
+  "pat.errors.mcpNotEnabled": "Für Ihr Konto ist MCP nicht freigeschaltet.",
   "pat.errors.mcpLifetimeTooLong":
     "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wählen Sie eine kürzere Laufzeit.",
   "pat.admin.revoke.done":

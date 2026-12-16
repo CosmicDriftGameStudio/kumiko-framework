@@ -110,6 +110,28 @@ describe("mcp catalog", () => {
     expect(withProposal.tools.some((tool) => tool.name.includes("publish"))).toBe(false);
   });
 
+  test("generatedTools off leaves only the allowlisted handlers, also when they are list or detail", () => {
+    const noteList = full.dispatchTable.get("list_note");
+    expect(noteList?.kind === "server" ? noteList.qn : undefined).toBeDefined();
+    const noteListQn = noteList?.kind === "server" ? noteList.qn : "";
+    const onlyListed = restrictToMcp(
+      registry,
+      full,
+      new Set([SUGGEST_QN, noteListQn]),
+      undefined,
+      false,
+    );
+    expect(onlyListed.tools.map((tool) => tool.name).sort()).toEqual(
+      [...onlyListed.dispatchTable.keys()].sort(),
+    );
+    expect(onlyListed.tools.some((tool) => tool.name === "list_note")).toBe(true);
+    expect(onlyListed.tools.some((tool) => tool.name.includes("suggest"))).toBe(true);
+    expect(onlyListed.tools.length).toBe(2);
+    expect(onlyListed.dispatchTable.has("list_member")).toBe(false);
+    expect(restrictToMcp(registry, full, new Set(), undefined, false).tools).toEqual([]);
+    expect(restrictToMcp(registry, full, new Set()).tools.length).toBeGreaterThan(0);
+  });
+
   test("a list handler marked high risk yields no list, search or find tool", () => {
     const secretEntity = createEntity({
       name: "secret",

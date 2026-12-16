@@ -18,6 +18,8 @@ export const PatErrors = {
   kindNotAllowed: "kind_not_allowed",
   // The row budget is per token: without a cap a member would multiply it with more tokens.
   mcpTokenLimitReached: "mcp_token_limit_reached",
+  // mcp-server is mounted but switched off for this tenant (toggle or tier): the token would only get 403.
+  mcpNotEnabled: "mcp_not_enabled",
 } as const;
 
 export const PAT_KINDS = ["api", "mcp"] as const;

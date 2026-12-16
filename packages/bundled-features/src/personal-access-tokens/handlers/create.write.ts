@@ -8,6 +8,7 @@ import {
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { MCP_SERVER_FEATURE_NAME } from "../../mcp-server/constants.ts";
 import {
   encryptForDirectWrite,
   type ReauthMfaVerifier,
@@ -55,6 +56,10 @@ function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
       details: { kind, allowedKinds },
     }),
   );
+}
+
+function mcpNotEnabled() {
+  return unprocessable(PatErrors.mcpNotEnabled, "pat.errors.mcpNotEnabled");
 }
 
 function reauthCodeUnsupported() {
@@ -128,6 +133,14 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       // Before the password check: an app that does not offer this kind never asks for it.
       const kind = event.payload.kind ?? kinds[0] ?? "api";
       if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
+      // Mounted but off for this tenant: refuse before the password prompt. Not mounted keeps the old behavior.
+      if (
+        kind === "mcp" &&
+        ctx.registry.getFeature(MCP_SERVER_FEATURE_NAME) !== undefined &&
+        !(await ctx.hasFeature(MCP_SERVER_FEATURE_NAME))
+      ) {
+        return mcpNotEnabled();
+      }
       const systemUser = createSystemUser(event.user.tenantId);
       const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
         id: event.user.id,
