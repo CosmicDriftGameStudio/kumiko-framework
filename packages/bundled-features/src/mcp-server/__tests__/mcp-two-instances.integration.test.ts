@@ -73,6 +73,7 @@ function features(origin: string): FeatureDefinition[] {
     createAuthEmailPasswordFeature(),
     createSessionsFeature(),
     createPersonalAccessTokensFeature({
+      kinds: ["api", "mcp"],
       scopes: { tickets: { label: "Tickets", read: ["crm:query:ticket:*"] } },
     }),
     createAuthFoundationFeature(),

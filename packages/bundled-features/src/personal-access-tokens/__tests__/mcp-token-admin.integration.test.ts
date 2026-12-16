@@ -14,7 +14,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { maxRowsOfToolCall } from "../../agent-tools/index.ts";
+import { createAgentToolsFeature, maxRowsOfToolCall } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createTokenAudit, notifyAdminsOfTokenAbuse, type TokenAudit } from "../../audit/index.ts";
@@ -28,6 +28,7 @@ import {
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
+import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
@@ -82,6 +83,8 @@ const ALWAYS_ON = [
   "auth-foundation",
   "auth-email-password",
   "audit",
+  "agent-tools",
+  "mcp-server",
   "compliance-profiles",
   "tenant-lifecycle",
 ];
@@ -106,7 +109,9 @@ beforeAll(async () => {
       createComplianceProfilesFeature(),
       createAuthEmailPasswordFeature(),
       createAuditFeature(),
-      createPersonalAccessTokensFeature({ scopes: SCOPES }),
+      createPersonalAccessTokensFeature({ scopes: SCOPES, kinds: ["api", "mcp"] }),
+      createAgentToolsFeature(),
+      createMcpServerFeature(),
       createAuthFoundationFeature(),
       createTenantLifecycleFeature(),
     ],

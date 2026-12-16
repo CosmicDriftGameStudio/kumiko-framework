@@ -184,6 +184,7 @@ export const APP_FEATURES = [
   // WHICH API × the permission LEVEL (read vs read+write). Each domain declares
   // its read + write QN globs.
   createPersonalAccessTokensFeature({
+    kinds: ["api", "mcp"],
     scopes: {
       pages: {
         label: "Pages",

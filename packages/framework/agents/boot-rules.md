@@ -1059,6 +1059,8 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="personal-access-tokens-mcp-kind-without-server"></a>`personal-access-tokens/mcp-kind-without-server` | An app that offers MCP tokens mounts mcp-server. | Mount createMcpServerFeature() or remove "mcp" from kinds. | `packages/bundled-features/src/personal-access-tokens/boot-rules.ts` |
+| <a id="personal-access-tokens-mcp-server-without-kind"></a>`personal-access-tokens/mcp-server-without-kind` | An app that mounts mcp-server offers MCP tokens. | Pass kinds: ["mcp"] or kinds: ["api", "mcp"] to createPersonalAccessTokensFeature. | `packages/bundled-features/src/personal-access-tokens/boot-rules.ts` |
 | <a id="personal-access-tokens-released-wire-name-collision"></a>`personal-access-tokens/released-wire-name-collision` | Webhook events released through PAT scopes have unique wire names. | Give one of the colliding events another wireName in r.defineWebhookEvent. | `packages/bundled-features/src/personal-access-tokens/boot-rules.ts` |
 | <a id="personal-access-tokens-scope-event-without-contract"></a>`personal-access-tokens/scope-event-without-contract` | Events listed in PAT scopes have a public webhook contract. | Declare the event with r.defineWebhookEvent or opt the entity into webhookEvents. | `packages/bundled-features/src/personal-access-tokens/boot-rules.ts` |
 

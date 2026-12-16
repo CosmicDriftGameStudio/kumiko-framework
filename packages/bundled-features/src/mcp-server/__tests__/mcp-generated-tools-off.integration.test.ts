@@ -112,6 +112,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
+        kinds: ["api", "mcp"],
         scopes: { orders: { label: "Orders", read: ["shop:query:order:*"] } },
       }),
       createAuthFoundationFeature(),

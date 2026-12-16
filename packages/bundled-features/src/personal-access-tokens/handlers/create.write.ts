@@ -29,6 +29,7 @@ import {
   DEFAULT_MCP_TOKENS_PER_USER,
   MCP_PATH,
   MCP_TOKENS_PER_USER_KEY,
+  PAT_DEFAULT_KINDS,
   PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PatErrors,
@@ -36,7 +37,7 @@ import {
 } from "../web/constants.ts";
 
 export type CreatePatOptions = {
-  /** Kinds the app allows; the first is the default. Default all, `api` first. */
+  /** Kinds the app allows; the first is the default. Default only `api`. */
   readonly kinds?: readonly PatKind[];
 };
 
@@ -53,9 +54,8 @@ function mcpNotEnabled() {
   return unprocessable(PatErrors.mcpNotEnabled, "pat.errors.mcpNotEnabled");
 }
 
-// The route also refuses a tenant without audit, so both must be on. Not mounted counts as not off.
-async function isMcpOffForTenant(ctx: Pick<HandlerContext, "registry" | "hasFeature">) {
-  if (ctx.registry.getFeature(MCP_FEATURE_NAME) === undefined) return false;
+// The route also refuses a tenant without audit, so both must be on. Boot guarantees that mcp-server is mounted.
+async function isMcpOffForTenant(ctx: Pick<HandlerContext, "hasFeature">) {
   return !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)));
 }
 
@@ -112,7 +112,7 @@ async function mcpLifetimeDays(
 // A long-lived bearer credential needs a sign-in from the last few minutes, so a
 // stolen or leaked session cookie is not enough; the client signs in again on refusal.
 export function createPatCreateHandler(opts: CreatePatOptions = {}) {
-  const kinds = opts.kinds ?? PAT_KINDS;
+  const kinds = opts.kinds ?? PAT_DEFAULT_KINDS;
   return defineWriteHandler({
     name: "create",
     schema: z.object({

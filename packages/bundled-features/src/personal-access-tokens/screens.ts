@@ -11,8 +11,8 @@ import { PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY, patScopeDescriptionKey } from "./i
 import {
   MCP_TOKEN_MAX_DAYS_CEILING,
   PAT_ADMIN_SCREEN_ID,
+  PAT_DEFAULT_KINDS,
   PAT_FEATURE,
-  PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
@@ -145,7 +145,7 @@ function scopeOptionDescriptions(scopes: PatScopeConfig): Record<string, string>
 
 export function createPatMintScreen(
   scopes: PatScopeConfig,
-  kinds: readonly PatKind[] = PAT_KINDS,
+  kinds: readonly PatKind[] = PAT_DEFAULT_KINDS,
 ): SecretMintScreenDefinition {
   // One allowed kind needs no choice: the handler fills it in.
   const offersKindChoice = kinds.length > 1;

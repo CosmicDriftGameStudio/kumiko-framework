@@ -18,6 +18,8 @@ export const PatErrors = {
 
 export const PAT_KINDS = ["api", "mcp"] as const;
 export type PatKind = (typeof PAT_KINDS)[number];
+// An MCP token works only on the route of `mcp-server`, so an app opts in together with that feature.
+export const PAT_DEFAULT_KINDS: readonly PatKind[] = ["api"];
 
 export const MCP_TOKEN_MAX_DAYS_KEY = "personal-access-tokens:config:mcp-token-max-days" as const;
 export const MCP_TOKEN_MAX_DAYS_CEILING = 90;

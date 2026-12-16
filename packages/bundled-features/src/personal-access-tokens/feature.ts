@@ -23,6 +23,7 @@ import { listPatQuery } from "./handlers/list.query.ts";
 import { revokePatWrite } from "./handlers/revoke.write.ts";
 import { revokePatForUserWrite } from "./handlers/revoke-for-user.write.ts";
 import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "./i18n.ts";
+import { validateMcpKindMatchesServer } from "./kinds-check.ts";
 import { PAT_REVOKED_EVENT_SHORT, patRevokedSchema } from "./pat-revoked-event.ts";
 import { createPatResolver } from "./resolver.ts";
 import { revokeAllPatTokensForUser } from "./revoke-for-user.ts";
@@ -35,9 +36,9 @@ import {
   MCP_TOKEN_MAX_DAYS_CEILING,
   MCP_TOKEN_PREFIX,
   MCP_TOKENS_PER_USER_CEILING,
+  PAT_DEFAULT_KINDS,
   PAT_DEFAULT_RATE_LIMIT,
   PAT_FEATURE,
-  PAT_KINDS,
   type PatKind,
   type PatRateLimit,
 } from "./web/constants.ts";
@@ -63,8 +64,8 @@ export type PersonalAccessTokensOptions = {
   /** Description (i18n key) and slots rendered on the token list screen, e.g. an
    *  explanatory text or a header component above the list. Default: neither. */
   readonly listScreen?: Pick<ProjectionListScreenDefinition, "description" | "slots">;
-  /** Token kinds this app offers, default all (`["api", "mcp"]`). The first is preselected in the
-   *  form; `["mcp"]` hides the choice. Create refuses other kinds and the resolver rejects stored
+  /** Token kinds this app offers, default `["api"]`. Boot requires `"mcp"` here exactly when
+   *  `mcp-server` is mounted. The first is preselected in the form; a single kind hides the choice. Create refuses other kinds and the resolver rejects stored
    *  tokens of other kinds. An `api` token reads over `/api/query` past the MCP protections
    *  (risk filter, PII stripping, token access log, row budget, 90-day limit). */
   readonly kinds?: readonly PatKind[];
@@ -84,7 +85,7 @@ export function createPersonalAccessTokensFeature(
   options: PersonalAccessTokensOptions,
 ): FeatureDefinition {
   const { scopes } = options;
-  const kinds = options.kinds ?? PAT_KINDS;
+  const kinds = options.kinds ?? PAT_DEFAULT_KINDS;
   if (kinds.length === 0 || new Set(kinds).size !== kinds.length) {
     throw new Error("personal-access-tokens: kinds must list each allowed kind once, at least one");
   }
@@ -164,6 +165,7 @@ export function createPersonalAccessTokensFeature(
     // directly off the event-store NOTIFY.
     r.defineEvent(PAT_REVOKED_EVENT_SHORT, patRevokedSchema, { piiFields: "none" });
     r.bootCheck(({ features }) => validateScopeEventContracts(scopes, features));
+    r.bootCheck(({ features }) => validateMcpKindMatchesServer(kinds, features));
 
     const handlers = {
       create: r.writeHandler(createPatCreateHandler({ kinds })),

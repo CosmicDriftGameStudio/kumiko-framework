@@ -156,7 +156,7 @@ describe("PAT mint screen form", () => {
 
   test("the form asks for no password, code or confirmation", () => {
     const screen = createPatMintScreen(scopes);
-    expect(Object.keys(screen.fields).sort()).toEqual(["expiresInDays", "kind", "name", "scopes"]);
+    expect(Object.keys(screen.fields).sort()).toEqual(["expiresInDays", "name", "scopes"]);
     expect(screen.layout.sections).toHaveLength(1);
   });
 

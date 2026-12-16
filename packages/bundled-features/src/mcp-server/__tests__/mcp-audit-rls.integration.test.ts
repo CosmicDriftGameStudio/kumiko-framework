@@ -131,6 +131,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
+        kinds: ["api", "mcp"],
         scopes: { notes: { label: "Notes", read: ["notes:query:note:*"] } },
       }),
       createAuthFoundationFeature(),

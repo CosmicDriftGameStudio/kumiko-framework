@@ -18,8 +18,8 @@ import { apiTokenTable } from "./schema/api-token.ts";
 import { touchTokenLastUsed } from "./touch-last-used.ts";
 import {
   MCP_TOKEN_PREFIX,
+  PAT_DEFAULT_KINDS,
   PAT_FEATURE,
-  PAT_KINDS,
   PAT_LAST_USED_RESOLUTION_MS,
   type PatKind,
 } from "./web/constants.ts";
@@ -41,7 +41,7 @@ export function createPatResolver(opts: {
   /** Kinds the app allows; a stored token of another kind is no token. Default all. */
   readonly kinds?: readonly PatKind[];
 }): TokenVerifier {
-  const { db, scopes, effectiveFeatures, onTokenRefused, kinds = PAT_KINDS } = opts;
+  const { db, scopes, effectiveFeatures, onTokenRefused, kinds = PAT_DEFAULT_KINDS } = opts;
   // A failing report must not change the answer: the caller still gets the uniform 401.
   const reportRefused = async (
     row: { id: string; userId: string; tenantId: string },

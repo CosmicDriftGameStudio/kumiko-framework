@@ -155,7 +155,7 @@ describe("createPersonalAccessTokensFeature — listScreen option", () => {
     });
     expect(listScreenOf(custom).description).toBe("app.pat.description");
     expect(listScreenOf(custom).slots).toEqual(slots);
-    expect(custom.screens[PAT_MINT_SCREEN_ID]?.description).toBe("pat.create.description.both");
+    expect(custom.screens[PAT_MINT_SCREEN_ID]?.description).toBe("pat.create.description.api");
   });
 
   test("a wider listScreen object cannot override agent exposure or access", () => {

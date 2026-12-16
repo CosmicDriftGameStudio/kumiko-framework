@@ -386,7 +386,7 @@ beforeAll(async () => {
       createTenantFeature(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
-      createPersonalAccessTokensFeature({ scopes: SCOPES }),
+      createPersonalAccessTokensFeature({ scopes: SCOPES, kinds: ["api", "mcp"] }),
       createAuthFoundationFeature(),
       createAgentToolsFeature(),
       createAuditFeature(),
