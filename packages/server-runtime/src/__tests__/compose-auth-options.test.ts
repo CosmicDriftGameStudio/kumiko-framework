@@ -20,6 +20,7 @@ describe("buildComposeAuthOptions", () => {
       Pick<AppRuntimeAuthOptions, keyof AuthOptionsCarrier> = {
       passwordReset: { hmacSecret: "secret", appUrl },
       emailVerification: { hmacSecret: "secret", appUrl },
+      emailChange: { appUrl, tokenTtlMinutes: 30 },
       accountUnlock: { hmacSecret: "secret", appUrl },
       accountLockout: { maxFailedAttempts: 5 },
       signup: { appUrl },

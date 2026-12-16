@@ -217,6 +217,25 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "te han invitado a un espacio de trabajo como {role}. Haz clic en el siguiente enlace para aceptar:",
   "auth.mail.invite.subject": "Invitación al espacio de trabajo",
+  "auth.mail.emailChanged.footer":
+    "Recibes este correo porque esta dirección pertenecía hasta ahora a una cuenta.",
+  "auth.mail.emailChanged.greeting": "Hola,",
+  "auth.mail.emailChanged.ignore":
+    "Si no lo has hecho tú, ponte en contacto de inmediato con el responsable de la aplicación.",
+  "auth.mail.emailChanged.intro":
+    "tu cuenta tiene ahora otra dirección de correo. Ya no puedes iniciar sesión con esta.",
+  "auth.mail.emailChanged.subject": "Tu dirección de correo ha cambiado",
+  "auth.mail.emailChange.button": "Usar esta dirección",
+  "auth.mail.emailChange.expiry":
+    "El enlace es válido durante {duration} (hasta {when}). Hasta que lo abras, se sigue usando la dirección anterior.",
+  "auth.mail.emailChange.footer":
+    "Recibes este correo porque esta dirección se ha indicado como nueva dirección de una cuenta.",
+  "auth.mail.emailChange.greeting": "Hola,",
+  "auth.mail.emailChange.ignore":
+    "Si no has pedido este cambio, no abras el enlace. Así no cambiará nada.",
+  "auth.mail.emailChange.intro":
+    "esta dirección se ha indicado como nueva dirección de correo de una cuenta. Haz clic en el enlace para usarla a partir de ahora:",
+  "auth.mail.emailChange.subject": "Confirma tu nueva dirección de correo",
   "auth.mail.reset.button": "Restablecer contraseña",
   "auth.mail.reset.expiry": "El enlace es válido durante {duration} (hasta {when}).",
   "auth.mail.reset.greeting": "Hola,",
@@ -381,6 +400,16 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Desbloqueando cuenta …",
   "auth.user.menu.label": "Cuenta",
   "auth.user.menu.logout": "Cerrar sesión",
+  "auth.confirmEmailChange.continue": "Continuar",
+  "auth.confirmEmailChange.errorBody":
+    "El enlace ya se ha usado, ha caducado o pertenece a otra cuenta. Vuelve a introducir la nueva dirección en tu perfil para recibir otro enlace.",
+  "auth.confirmEmailChange.errorTitle": "No se ha cambiado la dirección de correo",
+  "auth.confirmEmailChange.signIn": "Iniciar sesión",
+  "auth.confirmEmailChange.signInBody":
+    "Inicia sesión en la cuenta cuya dirección de correo quieres cambiar, todavía con la dirección anterior. Después se aplicará la nueva.",
+  "auth.confirmEmailChange.signInTitle": "Un paso más: inicia sesión",
+  "auth.confirmEmailChange.successBody": "A partir de ahora inicias sesión con ella.",
+  "auth.confirmEmailChange.successTitle": "Tu nueva dirección de correo ya es válida",
   "auth.verifyEmail.errorBody":
     "El enlace no es válido o ha caducado. Solicita un nuevo correo de confirmación.",
   "auth.verifyEmail.errorTitle": "Error al confirmar",
@@ -1583,12 +1612,13 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Fecha de eliminación",
   "profile.danger.title": "Eliminar cuenta",
   "profile.email.current": "Correo actual",
-  "profile.email.currentPassword": "Contraseña actual",
   "profile.email.new": "Correo nuevo",
   "profile.email.submit": "Cambiar correo",
-  "profile.email.success": "Correo cambiado. Confirma tu nueva dirección.",
+  "profile.email.success":
+    "Te hemos enviado un correo a la nueva dirección. Haz clic en el enlace y empezará a usarse.",
   "profile.email.nativeHint": "Cambias tu dirección de correo en la web.",
   "profile.email.title": "Dirección de correo",
+  "profile.errors.emailChangeUnavailable": "Aquí no se puede cambiar la dirección de correo.",
   "profile.errors.emailUnchanged": "Ese ya es tu correo actual.",
   "profile.errors.generic": "Algo ha salido mal.",
   "profile.password.confirm": "Confirmar contraseña nueva",

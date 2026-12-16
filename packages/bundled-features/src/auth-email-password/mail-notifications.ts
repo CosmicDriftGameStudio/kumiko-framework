@@ -14,6 +14,8 @@ export const AUTH_MAIL_KINDS = {
   initialPassword: { name: "initial-password", translationKey: "initialPassword" },
   accountUnlock: { name: "account-unlock", translationKey: "unlock" },
   emailVerification: { name: "email-verification", translationKey: "verify" },
+  emailChange: { name: "email-change", translationKey: "emailChange" },
+  emailChanged: { name: "email-changed", translationKey: "emailChanged" },
   signupActivation: { name: "signup-activation", translationKey: "activation" },
   invite: { name: "invite", translationKey: "invite" },
   loginLink: { name: "login-link", translationKey: "loginLink" },
@@ -23,7 +25,13 @@ export type AuthMailKind = keyof typeof AUTH_MAIL_KINDS;
 
 type MagicLinkFlowOptions = Partial<
   Record<
-    "passwordReset" | "emailVerification" | "signup" | "invite" | "accountUnlock" | "loginLink",
+    | "passwordReset"
+    | "emailVerification"
+    | "emailChange"
+    | "signup"
+    | "invite"
+    | "accountUnlock"
+    | "loginLink",
     unknown
   >
 >;
@@ -32,6 +40,7 @@ export function sendsMagicLinkMail(flows: MagicLinkFlowOptions): boolean {
   return Boolean(
     flows.passwordReset ||
       flows.emailVerification ||
+      flows.emailChange ||
       flows.signup ||
       flows.invite ||
       flows.accountUnlock ||
@@ -48,6 +57,8 @@ export const AuthMailNotificationTypes: Readonly<Record<AuthMailKind, string>> =
   initialPassword: authMailType("initialPassword"),
   accountUnlock: authMailType("accountUnlock"),
   emailVerification: authMailType("emailVerification"),
+  emailChange: authMailType("emailChange"),
+  emailChanged: authMailType("emailChanged"),
   signupActivation: authMailType("signupActivation"),
   invite: authMailType("invite"),
   loginLink: authMailType("loginLink"),
@@ -69,6 +80,8 @@ const ALL_AUTH_MAIL_KINDS: readonly AuthMailKind[] = [
   "initialPassword",
   "accountUnlock",
   "emailVerification",
+  "emailChange",
+  "emailChanged",
   "signupActivation",
   "invite",
   "loginLink",
@@ -79,7 +92,10 @@ const mailLocaleTemplates = createMailLocaleTemplates({
   notificationTypes: AuthMailNotificationTypes,
   subjectKey,
   footerNoteKey,
-  bodyFor: (kind, locale) => mailBody(locale, AUTH_MAIL_KINDS[kind].translationKey),
+  bodyFor: (kind, locale) =>
+    kind === "emailChanged"
+      ? noticeMailBody(locale, AUTH_MAIL_KINDS[kind].translationKey)
+      : mailBody(locale, AUTH_MAIL_KINDS[kind].translationKey),
 });
 
 export const authMailTemplateLocale = mailLocaleTemplates.templateLocale;
@@ -102,6 +118,10 @@ export const AUTH_MAIL_VARIABLES: TemplateVariables = {
   actionUrl: templateVariable.link({ required: true }),
   validFor: templateVariable.text({ required: true }),
   validUntil: templateVariable.text(),
+};
+
+export const NOTICE_MAIL_VARIABLES: TemplateVariables = {
+  appName: templateVariable.text(),
 };
 
 export const SIGNUP_ACTIVATION_MAIL_VARIABLES: TemplateVariables = {
@@ -160,6 +180,13 @@ function mailBody(locale: string, translationKey: string, introPart = "intro"): 
       : []),
     `<p>${html("ignore")}</p>`,
   ].join("");
+}
+
+// A mail that only informs: it carries no link, so there is nothing to imitate or to click.
+function noticeMailBody(locale: string, translationKey: string): string {
+  return ["greeting", "intro", "ignore"]
+    .map((part) => `<p>${translatedHtml(locale, `auth.mail.${translationKey}.${part}`)}</p>`)
+    .join("");
 }
 
 export const authMailLocalizedTemplate = mailLocaleTemplates.localizedTemplate;

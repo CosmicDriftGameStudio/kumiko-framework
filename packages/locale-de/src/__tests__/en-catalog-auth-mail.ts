@@ -1,6 +1,25 @@
 // English copy of the auth-email-password mail texts (subject, body parts per mail kind).
 
 export const authMailEnCatalog: Readonly<Record<string, string>> = {
+  "auth.mail.emailChanged.footer":
+    "You are getting this e-mail because this address belonged to an account until now.",
+  "auth.mail.emailChanged.greeting": "Hi,",
+  "auth.mail.emailChanged.ignore":
+    "If you didn't change it, contact the operator of the app right away.",
+  "auth.mail.emailChanged.intro":
+    "your account now uses another email address. You can no longer sign in with this one.",
+  "auth.mail.emailChanged.subject": "Your email address was changed",
+  "auth.mail.emailChange.subject": "Confirm your new email address",
+  "auth.mail.emailChange.greeting": "Hi,",
+  "auth.mail.emailChange.intro":
+    "this address was entered as the new email address of an account. Click the link below to use it from now on:",
+  "auth.mail.emailChange.button": "Use this address",
+  "auth.mail.emailChange.expiry":
+    "The link is valid for {duration} (until {when}). Until you open it, the old address stays in use.",
+  "auth.mail.emailChange.ignore":
+    "If you didn't ask for this change, do not open the link. Nothing changes then.",
+  "auth.mail.emailChange.footer":
+    "You are getting this e-mail because this address was entered as the new address of an account.",
   "auth.mail.activation.button": "Activate account",
   "auth.mail.activation.consentNote":
     "You agreed to receive tips and offers by email. You can unsubscribe in any of these emails.",

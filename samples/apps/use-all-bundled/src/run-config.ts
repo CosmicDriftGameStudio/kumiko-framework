@@ -30,7 +30,7 @@ import { createCapOverviewFeature } from "@cosmicdrift/kumiko-bundled-features/c
 import { createChannelDiscordFeature } from "@cosmicdrift/kumiko-bundled-features/channel-discord";
 import {
   createChannelEmailFeature,
-  type EmailTransport,
+  createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
 import {
@@ -125,11 +125,8 @@ import { patScopeLabelsFeature } from "./app/pat-scope-labels-feature";
 
 // Smoke-only stubs. Boot-mode skipt jede operative Methode — diese werden
 // nie aufgerufen, nur typecheck'd.
-const stubEmailTransport: EmailTransport = {
-  send: async () => {
-    /* smoke-only */
-  },
-};
+// Keeps the mails in memory, so a browser test can open the link in one (e2e/server.ts mailOutbox).
+export const emailOutbox = createInMemoryTransport();
 const stubPushTransport: PushTransport = {
   send: async () => {
     /* smoke-only */
@@ -208,7 +205,7 @@ export const APP_FEATURES = [
   createDeliveryFeature(),
   createChannelInAppFeature(),
   createChannelEmailFeature({
-    transport: stubEmailTransport,
+    transport: emailOutbox,
     resolveEmail: async () => "smoke@use-all-bundled.local",
   }),
   createChannelPushFeature({

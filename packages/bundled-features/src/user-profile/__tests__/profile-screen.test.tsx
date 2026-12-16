@@ -9,7 +9,7 @@
 // EditExtensionSection components (re-auth flows a declarative action can't
 // express); the danger zone is fields + actions.
 
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   createStaticLocaleResolver,
   DispatcherProvider,
@@ -37,19 +37,25 @@ const stubTokens = {
 };
 const stubResolver = createStaticLocaleResolver();
 
-function makeDispatcher(writes: Array<{ type: string; payload: unknown }>): Dispatcher {
+function makeDispatcher(
+  writes: Array<{ type: string; payload: unknown }>,
+  loginOptions: unknown,
+): Dispatcher {
   const write: MockWriteHandler = async (type: string, payload: unknown) => {
     writes.push({ type, payload });
     return { isSuccess: true, data: {} };
   };
   return createMockDispatcher({
     write,
-    query: async () => ({ isSuccess: true, data: null }),
+    query: async () => ({ isSuccess: true, data: loginOptions }),
     batch: async () => ({ isSuccess: true, results: [] }),
   });
 }
 
-function withProviders(writes: Array<{ type: string; payload: unknown }>) {
+function withProviders(
+  writes: Array<{ type: string; payload: unknown }>,
+  loginOptions: unknown = null,
+) {
   return ({ children }: { readonly children: ReactNode }): ReactNode => (
     <TokensProvider value={stubTokens}>
       <LocaleProvider
@@ -58,7 +64,9 @@ function withProviders(writes: Array<{ type: string; payload: unknown }>) {
       >
         <PrimitivesProvider value={defaultPrimitives}>
           <LiveEventsProvider value={stubLiveEvents}>
-            <DispatcherProvider dispatcher={makeDispatcher(writes)}>{children}</DispatcherProvider>
+            <DispatcherProvider dispatcher={makeDispatcher(writes, loginOptions)}>
+              {children}
+            </DispatcherProvider>
           </LiveEventsProvider>
         </PrimitivesProvider>
       </LocaleProvider>
@@ -68,20 +76,16 @@ function withProviders(writes: Array<{ type: string; payload: unknown }>) {
 
 function renderChangeEmailSection(email: string) {
   const writes: Array<{ type: string; payload: unknown }> = [];
-  const patchCalls: Array<Readonly<Record<string, unknown>>> = [];
-  const patch = (partial: Readonly<Record<string, unknown>>): void => {
-    patchCalls.push(partial);
-  };
   // ChangeEmailSection renders no Section/title of its own in production
   // (the renderer's ExtensionSectionMount supplies that) — a plain testId
   // wrapper here is test-only scaffolding to detect "mounted".
   const view = render(
     <div data-testid="change-email-root">
-      <ChangeEmailSection entityName="user" entityId={null} values={{ email }} patch={patch} />
+      <ChangeEmailSection entityName="user" entityId={null} values={{ email }} />
     </div>,
     { wrapper: withProviders(writes) },
   );
-  return { view, writes, patchCalls };
+  return { view };
 }
 
 function renderChangePasswordSection() {
@@ -128,24 +132,21 @@ describe("ChangeEmailSection", () => {
   // Security regression guard: mounted inside the real host <form> (as
   // RenderEdit does in production), a click on the submit button must still
   // reach the write dispatcher — not fall back to the host form's native
-  // GET submission, which would put currentPassword/newEmail in the URL.
+  // GET submission, which would put newEmail in the URL.
   test("mounted inside the host RenderEdit <form>, a click on the submit button dispatches change-email (no nested <form>, no native submit fallback)", async () => {
     const { view, writes } = renderInsideHostForm(
       <ChangeEmailSection
         entityName="user"
         entityId={null}
         values={{ email: "old@example.com" }}
-        patch={() => {}}
       />,
     );
     await waitForMount(view, "profile-email");
     expect(view.container.querySelectorAll("form")).toHaveLength(1);
 
     const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-    const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-    if (!emailInput || !pwInput) throw new Error("email form inputs not found");
+    if (!emailInput) throw new Error("email form inputs not found");
     fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-    fireEvent.change(pwInput, { target: { value: "current-pw" } });
     fireEvent.click(view.getByTestId("profile-email-submit"));
 
     await waitFor(() => {
@@ -153,104 +154,41 @@ describe("ChangeEmailSection", () => {
     });
     expect(writes[0]).toEqual({
       type: "user-profile:write:change-email",
-      payload: { currentPassword: "current-pw", newEmail: "new@example.com" },
+      payload: { newEmail: "new@example.com" },
     });
   });
 
-  test("submits change-email with currentPassword + newEmail, patches the host's email on success", async () => {
-    const { view, writes, patchCalls } = renderChangeEmailSection("old@example.com");
+  test("after a submit the old address stays shown, the typed one stays in the field", async () => {
+    const { view } = renderChangeEmailSection("old@example.com");
     await waitForMount(view, "profile-email");
 
     const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-    const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-    if (!emailInput || !pwInput) throw new Error("email form inputs not found");
+    if (!emailInput) throw new Error("email form inputs not found");
     fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-    fireEvent.change(pwInput, { target: { value: "current-pw" } });
     fireEvent.click(view.getByTestId("profile-email-submit"));
 
-    await waitFor(() => {
-      if (writes.length === 0) throw new Error("no write dispatched yet");
-    });
-    expect(writes[0]).toEqual({
-      type: "user-profile:write:change-email",
-      payload: { currentPassword: "current-pw", newEmail: "new@example.com" },
-    });
-    await waitFor(() => {
-      if (patchCalls.length === 0) throw new Error("patch not called yet");
-    });
-    expect(patchCalls[0]).toEqual({ email: "new@example.com" });
-  });
-
-  // After a successful email change, the section triggers the
-  // verification-mail send. A failure there must not reverse the success —
-  // but it's no longer silently swallowed (otherwise the user waits for a
-  // mail that never arrives) and the success message no longer promises a
-  // send.
-  test("verification-send failure is surfaced (not swallowed), change still succeeds", async () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    const fetchSpy = spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in test"));
-    try {
-      const { view } = renderChangeEmailSection("old@example.com");
-      await waitForMount(view, "profile-email");
-
-      const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-      const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-      if (!emailInput || !pwInput) throw new Error("email form inputs not found");
-      fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-      fireEvent.change(pwInput, { target: { value: "current-pw" } });
-      fireEvent.click(view.getByTestId("profile-email-submit"));
-
-      // De-swallow: the failed verification-mail send is logged.
-      await waitFor(() => {
-        const warned = warnSpy.mock.calls.some((c) => String(c[0]).includes("[user-profile]"));
-        if (!warned) throw new Error("verification-send failure not surfaced");
-      });
-      // The change still succeeds: the input field is cleared.
-      await waitFor(() => {
-        if (emailInput.value !== "") throw new Error("email input not cleared after success");
-      });
-      // The success message no longer promises a link send.
-      expect(view.container.textContent).not.toContain("verification link");
-      expect(view.container.textContent).not.toContain("Bestätigungslink");
-    } finally {
-      warnSpy.mockRestore();
-      fetchSpy.mockRestore();
-    }
-  });
-
-  // The server answers the verification-mail send with ok:false
-  // (e.g. 4xx) WITHOUT throwing. That's a different branch than the catch
-  // above — it must be logged on its own, and the change still succeeds.
-  test("verification-send rejected by server (ok:false) is surfaced", async () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("{}", { status: 400 }),
+    await view.findByText(
+      "We sent an email to the new address. Click the link in it, then the new address applies.",
     );
-    try {
-      const { view } = renderChangeEmailSection("old@example.com");
-      await waitForMount(view, "profile-email");
+    expect(view.getByTestId("profile-email-current").textContent).toContain("old@example.com");
+    expect(emailInput.value).toBe("new@example.com");
+  });
 
-      const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-      const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-      if (!emailInput || !pwInput) throw new Error("email form inputs not found");
-      fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-      fireEvent.change(pwInput, { target: { value: "current-pw" } });
-      fireEvent.click(view.getByTestId("profile-email-submit"));
-
-      // The ok:false branch logs ITS OWN message ("could not be sent"),
-      // not the catch branch's ("send threw").
-      await waitFor(() => {
-        const hit = warnSpy.mock.calls.some((c) => String(c[0]).includes("could not be sent"));
-        if (!hit) throw new Error("ok:false verification failure not surfaced");
-      });
-      expect(warnSpy.mock.calls.some((c) => String(c[0]).includes("send threw"))).toBe(false);
-      await waitFor(() => {
-        if (emailInput.value !== "") throw new Error("email input not cleared after success");
-      });
-    } finally {
-      warnSpy.mockRestore();
-      fetchSpy.mockRestore();
-    }
+  test("an app that mails no confirmation links offers no change", async () => {
+    let reportedEmpty = false;
+    const view = render(
+      <ChangeEmailSection
+        entityName="user"
+        entityId={null}
+        values={{ email: "old@example.com" }}
+        reportEmpty={(empty) => {
+          reportedEmpty = empty;
+        }}
+      />,
+      { wrapper: withProviders([], { emailChange: false }) },
+    );
+    await waitFor(() => expect(reportedEmpty).toBe(true));
+    expect(view.queryByTestId("profile-email")).toBeNull();
   });
 });
 

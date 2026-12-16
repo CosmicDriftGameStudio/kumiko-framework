@@ -34,6 +34,25 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
   "auth.mail.verify.button": "Verify email",
   "auth.mail.verify.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.verify.ignore": "If you didn't create this account, you can ignore this email.",
+  "auth.mail.emailChange.subject": "Confirm your new email address",
+  "auth.mail.emailChange.greeting": "Hi,",
+  "auth.mail.emailChange.intro":
+    "this address was entered as the new email address of an account. Click the link below to use it from now on:",
+  "auth.mail.emailChange.button": "Use this address",
+  "auth.mail.emailChange.expiry":
+    "The link is valid for {duration} (until {when}). Until you open it, the old address stays in use.",
+  "auth.mail.emailChange.ignore":
+    "If you didn't ask for this change, do not open the link. Nothing changes then.",
+  "auth.mail.emailChange.footer":
+    "You are getting this e-mail because this address was entered as the new address of an account.",
+  "auth.mail.emailChanged.subject": "Your email address was changed",
+  "auth.mail.emailChanged.greeting": "Hi,",
+  "auth.mail.emailChanged.intro":
+    "your account now uses another email address. You can no longer sign in with this one.",
+  "auth.mail.emailChanged.ignore":
+    "If you didn't change it, contact the operator of the app right away.",
+  "auth.mail.emailChanged.footer":
+    "You are getting this e-mail because this address belonged to an account until now.",
   "auth.mail.activation.subject": "Activate your account",
   "auth.mail.activation.title": "Welcome!",
   "auth.mail.activation.greeting": "Hi,",

@@ -1,73 +1,73 @@
+import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import {
-  createSystemUser,
-  defineWriteHandler,
-  SYSTEM_TENANT_ID,
-} from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+  NotFoundError,
+  UnprocessableError,
+  writeFailure,
+} from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { AuthErrors } from "../../auth-email-password/index.ts";
-import { decryptStoredPii, unprocessable, verifyPassword } from "../../shared/index.ts";
-import { UserErrors, UserHandlers, UserQueries } from "../../user/index.ts";
+import { AuthHandlers } from "../../auth-email-password/index.ts";
+import { decryptStoredPii, freshSignInFailure, normalizeEmail } from "../../shared/index.ts";
+import { UserErrors, UserQueries } from "../../user/index.ts";
 import { UserProfileErrors } from "../web/constants.ts";
 
-// Same failure shape as auth-email-password (anti-enumeration):
-// its errors.ts is not part of the feature barrel, but the reason code
-// and i18nKey are stable public API.
-function invalidCredentials() {
-  return unprocessable(AuthErrors.invalidCredentials, "auth.errors.invalidCredentials");
-}
-
-// Change-email — authenticated, self-only. The user confirms with their
-// current password (re-authentication as with change-password); the new
-// address is written through the user-update handler via ctx.dispatch.writeAs(system)
-// because `email` is field-level privileged and would otherwise be silently
-// stripped during self-updates. emailVerified is set to false — the app then
-// triggers the verification flow (request-email-verification is public; the
-// ProfileScreen calls it after success).
+// Self-only. The address receives reset links and e-mail codes, so the caller must have signed in
+// within the last minutes, second factor included; a password prompt of its own would skip that
+// factor and lock out users without a password. Nothing is written here: the account moves to the
+// new address once the link mailed there is opened (auth-email-password confirm-email-change).
 export const changeEmailWrite = defineWriteHandler({
   name: "change-email",
   schema: z.object({
-    currentPassword: z.string().min(1),
-    newEmail: z.email(),
+    newEmail: z.email().transform(normalizeEmail),
   }),
-  rateLimit: { per: "user+handler", limit: 5, windowSeconds: 300 },
+  // Every call can mail an address the caller chose, so both the caller and the address are capped.
+  rateLimit: { per: "user+handler", limit: 10, windowSeconds: 3600 },
+  additionalRateLimits: [
+    { per: { payloadField: "newEmail" }, limit: 10, windowSeconds: 3600, normalize: "email" },
+  ],
   access: {
     openToAll: {
       reason:
         "self-service for any signed-in user, including tenant members whose only role is " +
-        "TenantAdmin; the handler only touches event.user.id and re-checks the caller's password",
+        "TenantAdmin; the handler only touches event.user.id and requires a recent sign-in",
     },
   },
   escapeHatch: {
     grants: ["systemIdentity"],
     reason:
-      "Reads the caller's own passwordHash via ctx.dispatch.queryAs(SYSTEM, user:findForAuth), checks " +
-      "email uniqueness the same way, and writes the new email via ctx.dispatch.writeAs(SYSTEM, " +
-      "user:update) — field-access on passwordHash/email is privileged-only.",
+      "Reads the caller's own row via ctx.dispatch.queryAs(SYSTEM, user:findForAuth), checks " +
+      "email uniqueness the same way, and has the confirmation link mailed via " +
+      "ctx.dispatch.writeAs(SYSTEM, request-email-change), which no session may call.",
   },
-  // Payload carries the current password.
+  // Needs a recent interactive sign-in, which an agent cannot provide.
   agent: { expose: false },
   description:
-    "Replaces the signed-in caller's own email address after re-checking their current password, refusing an unchanged or already-taken address and clearing the verified flag so the app can re-run email verification.",
+    "Mails a confirmation link to the new address the signed-in caller entered, if they signed in within the last minutes, refusing an unchanged or already-taken address; the account keeps its current address until that link is opened.",
   handler: async (event, ctx) => {
+    const stale = freshSignInFailure(event.user);
+    if (stale !== null) return stale;
+
+    // Without a confirmation mail the new address would count unproven, so there is no fallback.
+    if (ctx.registry.getWriteHandler(AuthHandlers.requestEmailChange) === undefined) {
+      return writeFailure(
+        new UnprocessableError(UserProfileErrors.emailChangeUnavailable, {
+          i18nKey: "profile.errors.emailChangeUnavailable",
+        }),
+      );
+    }
+
     const systemUser = createSystemUser(event.user.tenantId);
 
     const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
       id: event.user.id,
-    })) as { id: string; email: string; passwordHash: string | null; version: number } | null; // @cast-boundary db-runner
+    })) as { id: string; email: string } | null; // @cast-boundary db-runner
 
-    if (!me?.passwordHash) {
-      return invalidCredentials();
+    if (me === null) {
+      return writeFailure(new NotFoundError("user", event.user.id));
     }
 
-    const passwordOk = await verifyPassword(me.passwordHash, event.payload.currentPassword);
-    if (!passwordOk) {
-      return invalidCredentials();
-    }
-
-    const newEmail = event.payload.newEmail.toLowerCase();
+    const { newEmail } = event.payload;
     const currentEmail = await decryptStoredPii(me.email, "email", "user-profile:change-email");
-    if (newEmail === currentEmail.toLowerCase()) {
+    if (newEmail === normalizeEmail(currentEmail)) {
       return writeFailure(
         new UnprocessableError(UserProfileErrors.emailUnchanged, {
           i18nKey: "profile.errors.emailUnchanged",
@@ -86,16 +86,9 @@ export const changeEmailWrite = defineWriteHandler({
       );
     }
 
-    // user is systemStream: the event stream is deterministically located on SYSTEM_TENANT_ID.
-    const writer = createSystemUser(SYSTEM_TENANT_ID);
-
-    const writeRes = await ctx.dispatch.writeAs(writer, UserHandlers.update, {
-      id: me.id,
-      version: me.version,
-      changes: { email: newEmail, emailVerified: false },
+    return ctx.dispatch.writeAs(systemUser, AuthHandlers.requestEmailChange, {
+      userId: me.id,
+      newEmail,
     });
-    if (!writeRes.isSuccess) return writeRes;
-
-    return { isSuccess: true, data: { kind: "email-changed", email: newEmail } };
   },
 });

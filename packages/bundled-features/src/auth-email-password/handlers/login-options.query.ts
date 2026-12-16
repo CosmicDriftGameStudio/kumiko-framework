@@ -20,10 +20,11 @@ export const loginOptionsQuery = defineQueryHandler({
   tenantlessAnonymous: true,
   rateLimit: { per: "ip+handler", limit: 30, windowSeconds: 60 },
   description:
-    "Reports which optional login-page flows (password reset, account unlock), which login methods (password, code) and whether passkey sign-in are available, readable without signing in, so the login screen links only to flows that exist.",
+    "Reports which optional login-page flows (password reset, account unlock, changing the own email address), which login methods (password, code) and whether passkey sign-in are available, readable without signing in, so the login screen links only to flows that exist.",
   handler: async (_query, ctx) => ({
     passwordReset: ctx.registry.getWriteHandler(AuthHandlers.requestPasswordReset) !== undefined,
     accountUnlock: ctx.registry.getWriteHandler(AuthHandlers.requestAccountUnlock) !== undefined,
+    emailChange: ctx.registry.getWriteHandler(AuthHandlers.requestEmailChange) !== undefined,
     passkey: ctx.registry.getWriteHandler(AUTH_PASSKEY_LOGIN_VERIFY_HANDLER) !== undefined,
     loginMethods: LOGIN_METHODS.filter(
       (method) => ctx.registry.getWriteHandler(LOGIN_METHOD_HANDLERS[method]) !== undefined,

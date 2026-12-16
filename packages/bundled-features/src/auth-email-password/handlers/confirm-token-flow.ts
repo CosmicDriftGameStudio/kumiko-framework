@@ -32,10 +32,21 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import type { Redis } from "ioredis";
-import { burnToken, unburnToken } from "../../shared/index.ts";
+import {
+  burnToken,
+  decryptStoredUserEmail,
+  normalizeEmail,
+  type PendingEmailChange,
+  recipientDigestOf,
+  resolveHandlerMailLocale,
+  unburnToken,
+} from "../../shared/index.ts";
 import { UserHandlers, UserQueries } from "../../user/index.ts";
 import type { AuthUserRow } from "../auth-user-row.ts";
 import { parseAuthUserRow } from "../auth-user-row.ts";
+import { invalidVerificationToken } from "../errors.ts";
+import { AuthMailNotificationTypes, authMailTemplateLocale } from "../mail-notifications.ts";
+import { gateEnforceAccountStatus } from "./login.write.ts";
 
 export type ConfirmTokenFlowSpec<TSuccessData> = {
   // Short purpose-tag used in the burn-store key. Must NOT overlap with
@@ -123,6 +134,62 @@ export async function runConfirmTokenFlow<TSuccessData>(
       await unburnToken(redis, spec.purpose, userId, expiresAtMs);
     }
   }
+}
+
+/** Moves the account to the address whose mailed link was just redeemed, and marks it confirmed. */
+export async function applyConfirmedEmailChange(
+  ctx: HandlerContext,
+  change: PendingEmailChange,
+  mail: { readonly appName?: string; readonly locale?: string },
+): Promise<WriteResult<{ readonly kind: "email-changed" }>> {
+  declareEscapeHatch({
+    reason:
+      "reads and updates the row of the account behind a redeemed address-change link as SYSTEM; the calling handler declares its own escapeHatch",
+    grants: ["systemIdentity"],
+  });
+  const systemUser = createSystemUser(SYSTEM_TENANT_ID);
+  const owner = await loadValidatedUser(ctx, systemUser, change.userId);
+  if (!owner?.email || !gateEnforceAccountStatus(owner).ok) return invalidVerificationToken();
+
+  const currentEmail = await decryptStoredUserEmail(owner.email, "confirm-email-change");
+  const addressStillCurrent =
+    currentEmail !== null &&
+    recipientDigestOf(normalizeEmail(currentEmail)) === change.currentAddressDigest;
+  if (!addressStillCurrent) return invalidVerificationToken();
+
+  // Somebody may have signed up with the address since the request.
+  const addressOwner = await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
+    email: change.newEmail,
+  });
+  if (addressOwner !== null) return invalidVerificationToken();
+
+  const written = await ctx.dispatch.writeAs(systemUser, UserHandlers.update, {
+    id: owner.id,
+    version: owner.version,
+    changes: { email: change.newEmail, emailVerified: true },
+  });
+  if (!written.isSuccess) {
+    return written.error.code === VERSION_CONFLICT_CODE ? invalidVerificationToken() : written;
+  }
+
+  // The old mailbox learns of the change, so an owner whose sign-in was stolen notices it. The new
+  // address stays out of the mail: the old mailbox may belong to somebody else by now.
+  const locale = authMailTemplateLocale(
+    AuthMailNotificationTypes.emailChanged,
+    resolveHandlerMailLocale(ctx, mail.locale) ?? "en",
+  );
+  if (!ctx.notify) {
+    throw new InternalError({
+      message: "confirm-email-change: ctx.notify unavailable, mount the delivery feature",
+    });
+  }
+  await ctx.notify(AuthMailNotificationTypes.emailChanged, {
+    route: { email: currentEmail },
+    data: { ...(mail.appName !== undefined && { appName: mail.appName }) },
+    locale,
+    priority: "critical",
+  });
+  return { isSuccess: true, data: { kind: "email-changed" } };
 }
 
 // Fetches the user row via the privileged findForAuth query and validates

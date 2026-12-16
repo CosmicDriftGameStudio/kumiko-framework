@@ -165,6 +165,22 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Wenn Sie sich nicht anmelden wollten, können Sie diese E-Mail ignorieren.",
   "auth.mail.loginCode.intro": "Mit diesem Code melden Sie sich an:",
   "auth.mail.loginCode.subject": "{code} ist Ihr Anmeldecode",
+  "auth.mail.emailChanged.footer":
+    "Sie bekommen diese E-Mail, weil diese Adresse bisher zu einem Konto gehörte.",
+  "auth.mail.emailChanged.ignore":
+    "Wenn Sie das nicht waren, melden Sie sich sofort beim Betreiber der App.",
+  "auth.mail.emailChanged.intro":
+    "Ihr Konto hat jetzt eine andere E-Mail-Adresse. Mit dieser hier können Sie sich nicht mehr anmelden.",
+  "auth.mail.emailChanged.subject": "Ihre E-Mail-Adresse wurde geändert",
+  "auth.mail.emailChange.expiry":
+    "Der Link ist {duration} gültig (bis {when}). Bis Sie ihn öffnen, gilt weiter die alte Adresse.",
+  "auth.mail.emailChange.footer":
+    "Sie bekommen diese E-Mail, weil diese Adresse als neue Adresse eines Kontos eingetragen wurde.",
+  "auth.mail.emailChange.ignore":
+    "Wenn Sie das nicht waren, öffnen Sie den Link nicht. Dann ändert sich nichts.",
+  "auth.mail.emailChange.intro":
+    "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klicken Sie auf den Link, dann gilt sie ab sofort:",
+  "auth.mail.emailChange.subject": "Bestätigen Sie Ihre neue E-Mail-Adresse",
   "auth.mail.reset.ignore":
     "Falls Sie keinen Reset angefordert haben, können Sie diese E-Mail einfach ignorieren. Ihr Passwort bleibt unverändert.",
   "auth.mail.reset.intro":
@@ -230,6 +246,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen Entsperren-Link an.",
   "auth.unlockAccount.successBody":
     "Ihr Konto ist wieder entsperrt. Sie können sich jetzt anmelden.",
+  "auth.confirmEmailChange.errorBody":
+    "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Tragen Sie die neue Adresse in Ihrem Profil noch einmal ein, dann bekommen Sie einen neuen Link.",
+  "auth.confirmEmailChange.signInBody":
+    "Melden Sie sich in dem Konto an, dessen E-Mail-Adresse Sie ändern wollen, noch mit der alten Adresse. Danach gilt die neue.",
+  "auth.confirmEmailChange.successBody": "Ab jetzt melden Sie sich damit an.",
+  "auth.confirmEmailChange.successTitle": "Ihre neue E-Mail-Adresse gilt",
   "auth.verifyEmail.errorBody":
     "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie eine neue Bestätigungs-Mail an.",
   "auth.verifyEmail.successBody": "Danke! Sie können sich jetzt anmelden.",
@@ -336,7 +358,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Nach Ablauf der Frist werden Ihre Daten endgültig gelöscht. Bis dahin können Sie die Löschung abbrechen.",
   "profile.danger.explainer":
     "Ihr Konto wird nach einer Frist endgültig gelöscht. Bis dahin können Sie die Löschung jederzeit abbrechen.",
-  "profile.email.success": "E-Mail geändert. Bitte bestätigen Sie Ihre neue Adresse.",
+  "profile.email.success":
+    "Wir haben Ihnen eine Mail an die neue Adresse geschickt. Klicken Sie den Link darin, dann gilt sie.",
   "profile.errors.emailUnchanged": "Das ist bereits Ihre E-Mail-Adresse.",
   "tags.section.createMode": "Speichern Sie zuerst den Eintrag, um Tags zu setzen.",
   "userDataRights.deletion.cancel.intro":

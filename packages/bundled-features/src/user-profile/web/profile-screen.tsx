@@ -18,7 +18,6 @@ import { type ReactNode, useState } from "react";
 import {
   AuthHandlers,
   isPasswordlessApp,
-  requestEmailVerification,
   WithLoginOptions,
 } from "../../auth-email-password/web/index.ts";
 import { type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
@@ -150,18 +149,13 @@ function EmptySection({
   return null;
 }
 
-// Mounted by the renderer's ExtensionSectionMount analogous to
-// ChangePasswordSection above. `values.email` is the host projectionDetail's
-// current `me` row (seeded from the `user:query:user:me` query, ../feature.ts)
-// — ExtensionSectionProps carries no refetch hook, so a successful change
-// pushes the new address back into the host form via `patch` instead of
-// relying on a full-screen refetch to un-stale the "current email" line.
-export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): ReactNode {
+// The shown address stays the old one after a submit: it only changes once the link mailed to the
+// new address is opened.
+function ChangeEmailForm({ values }: Pick<ExtensionSectionProps, "values">): ReactNode {
   const t = useTranslation();
   const { Field, Input, Button, Text } = usePrimitives();
   const dispatcher = useDispatcher();
   const [newEmail, setNewEmail] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
   const [status, setStatus] = useState<SectionStatus>({ kind: "idle" });
 
   const currentEmail = typeof values?.["email"] === "string" ? values["email"] : "";
@@ -169,35 +163,12 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
   const onSubmit = (): void => {
     void (async () => {
       setStatus({ kind: "submitting" });
-      const res = await dispatcher.write(UserProfileHandlers.changeEmail, {
-        currentPassword,
-        newEmail,
-      });
+      const res = await dispatcher.write(UserProfileHandlers.changeEmail, { newEmail });
       if (!res.isSuccess) {
         setStatus({ kind: "error", messageKey: failureKey(res.error) });
         return;
       }
-      // Verification mail to the new address. The change is already
-      // persisted → a send failure must not reverse the success, but it is
-      // NOT swallowed (otherwise the user waits for a mail that never
-      // arrives). The success message accordingly promises no send.
-      try {
-        const verification = await requestEmailVerification(newEmail);
-        if (!verification.ok) {
-          // biome-ignore lint/suspicious/noConsole: operator-visibility for verification-send-failure
-          console.warn(
-            "[user-profile] email changed but the verification email could not be sent to the new address.",
-          );
-        }
-      } catch (err) {
-        // biome-ignore lint/suspicious/noConsole: operator-visibility for verification-send-failure
-        console.warn(
-          `[user-profile] email changed but the verification email send threw: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-      patch?.({ email: newEmail });
-      setNewEmail("");
-      setCurrentPassword("");
+      // The typed address stays in the field, so a typo is visible next to the message.
       setStatus({ kind: "success", messageKey: "profile.email.success" });
     })();
   };
@@ -220,18 +191,6 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
           autoComplete="email"
         />
       </Field>
-      <Field id="profile-email-password" label={t("profile.email.currentPassword")} required>
-        <Input
-          kind="password"
-          id="profile-email-password"
-          name="profile-email-password"
-          value={currentPassword}
-          onChange={setCurrentPassword}
-          disabled={submitting}
-          required
-          autoComplete="current-password"
-        />
-      </Field>
       <StatusBanner status={status} />
       <div className="flex items-center justify-end gap-2">
         <Button
@@ -244,5 +203,20 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
         </Button>
       </div>
     </div>
+  );
+}
+
+// An app that mails no confirmation links cannot prove a new address, so it offers no change.
+export function ChangeEmailSection({ values, reportEmpty }: ExtensionSectionProps): ReactNode {
+  return (
+    <WithLoginOptions>
+      {(options) =>
+        options?.emailChange === false ? (
+          <EmptySection reportEmpty={reportEmpty} />
+        ) : (
+          <ChangeEmailForm values={values} />
+        )
+      }
+    </WithLoginOptions>
   );
 }

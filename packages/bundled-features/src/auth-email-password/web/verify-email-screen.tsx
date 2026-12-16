@@ -1,11 +1,14 @@
 // VerifyEmailScreen — reads `?token=...` from the URL and automatically sends it to
 // /api/auth/verify-email on mount, then shows success/error. The server-side
 // operation is idempotent (repeating it sets emailVerified=true again), so
-// retries are safe.
+// retries are safe. The link that moves an account to a new address opens the same page, but is
+// redeemed by the signed-in account only.
 
 import { useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
-import { verifyEmail } from "./auth-client.ts";
+import { confirmEmailChange, verifyEmail } from "./auth-client.ts";
+import { useUrlToken } from "./auth-form-primitives.tsx";
+import { EMAIL_CHANGE_TOKEN_PREFIX } from "./constants.ts";
 import { TokenConfirmScreen } from "./token-confirm-screen.tsx";
 
 export type VerifyEmailScreenProps = {
@@ -19,10 +22,35 @@ export type VerifyEmailScreenProps = {
 // guard:dup-ok TokenConfirmScreen holds the logic; each screen only supplies its own literal label keys
 export function VerifyEmailScreen({
   title,
-  token,
+  token: tokenProp,
   loginHref = "/login",
 }: VerifyEmailScreenProps): ReactNode {
   const t = useTranslation();
+  const token = useUrlToken(tokenProp);
+  if (token.startsWith(EMAIL_CHANGE_TOKEN_PREFIX)) {
+    return (
+      <TokenConfirmScreen
+        title={title}
+        token={token}
+        loginHref={loginHref}
+        confirm={confirmEmailChange}
+        labels={{
+          errorTitle: t("auth.confirmEmailChange.errorTitle"),
+          missingToken: t("auth.verifyEmail.missingToken"),
+          goToLogin: t("auth.confirmEmailChange.continue"),
+          verifying: t("auth.verifyEmail.verifying"),
+          successTitle: t("auth.confirmEmailChange.successTitle"),
+          successBody: t("auth.confirmEmailChange.successBody"),
+          errorBody: t("auth.confirmEmailChange.errorBody"),
+          signIn: {
+            title: t("auth.confirmEmailChange.signInTitle"),
+            body: t("auth.confirmEmailChange.signInBody"),
+            action: t("auth.confirmEmailChange.signIn"),
+          },
+        }}
+      />
+    );
+  }
   return (
     <TokenConfirmScreen
       title={title}

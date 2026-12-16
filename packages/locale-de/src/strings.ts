@@ -220,6 +220,25 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "du wurdest zu einem Workspace als {role} eingeladen. Klicke auf den folgenden Link, um die Einladung anzunehmen:",
   "auth.mail.invite.subject": "Einladung zum Workspace",
+  "auth.mail.emailChanged.footer":
+    "Du bekommst diese E-Mail, weil diese Adresse bisher zu einem Konto gehörte.",
+  "auth.mail.emailChanged.greeting": "Hallo,",
+  "auth.mail.emailChanged.ignore":
+    "Wenn du das nicht warst, melde dich sofort beim Betreiber der App.",
+  "auth.mail.emailChanged.intro":
+    "dein Konto hat jetzt eine andere E-Mail-Adresse. Mit dieser hier kannst du dich nicht mehr anmelden.",
+  "auth.mail.emailChanged.subject": "Deine E-Mail-Adresse wurde geändert",
+  "auth.mail.emailChange.button": "Diese Adresse verwenden",
+  "auth.mail.emailChange.expiry":
+    "Der Link ist {duration} gültig (bis {when}). Bis du ihn öffnest, gilt weiter die alte Adresse.",
+  "auth.mail.emailChange.footer":
+    "Du bekommst diese E-Mail, weil diese Adresse als neue Adresse eines Kontos eingetragen wurde.",
+  "auth.mail.emailChange.greeting": "Hallo,",
+  "auth.mail.emailChange.ignore":
+    "Wenn du das nicht warst, öffne den Link nicht. Dann ändert sich nichts.",
+  "auth.mail.emailChange.intro":
+    "diese Adresse wurde als neue E-Mail-Adresse eines Kontos eingetragen. Klick auf den Link, dann gilt sie ab sofort:",
+  "auth.mail.emailChange.subject": "Bestätige deine neue E-Mail-Adresse",
   "auth.mail.reset.button": "Passwort zurücksetzen",
   "auth.mail.reset.expiry": "Der Link ist {duration} gültig (bis {when}).",
   "auth.mail.reset.greeting": "Hallo,",
@@ -385,6 +404,16 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Konto wird entsperrt …",
   "auth.user.menu.label": "Konto",
   "auth.user.menu.logout": "Abmelden",
+  "auth.confirmEmailChange.continue": "Weiter",
+  "auth.confirmEmailChange.errorBody":
+    "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Trag die neue Adresse in deinem Profil noch einmal ein, dann bekommst du einen neuen Link.",
+  "auth.confirmEmailChange.errorTitle": "E-Mail-Adresse nicht geändert",
+  "auth.confirmEmailChange.signIn": "Anmelden",
+  "auth.confirmEmailChange.signInBody":
+    "Melde dich in dem Konto an, dessen E-Mail-Adresse du ändern willst, noch mit der alten Adresse. Danach gilt die neue.",
+  "auth.confirmEmailChange.signInTitle": "Noch ein Schritt: anmelden",
+  "auth.confirmEmailChange.successBody": "Ab jetzt meldest du dich damit an.",
+  "auth.confirmEmailChange.successTitle": "Deine neue E-Mail-Adresse gilt",
   "auth.verifyEmail.errorBody":
     "Der Link ist ungültig oder abgelaufen. Bitte fordere eine neue Bestätigungs-Mail an.",
   "auth.verifyEmail.errorTitle": "Bestätigung fehlgeschlagen",
@@ -1592,12 +1621,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Löschdatum",
   "profile.danger.title": "Konto löschen",
   "profile.email.current": "Aktuelle E-Mail",
-  "profile.email.currentPassword": "Aktuelles Passwort",
   "profile.email.new": "Neue E-Mail",
   "profile.email.submit": "E-Mail ändern",
-  "profile.email.success": "E-Mail geändert. Bitte bestätige deine neue Adresse.",
+  "profile.email.success":
+    "Wir haben dir eine Mail an die neue Adresse geschickt. Klick den Link darin, dann gilt sie.",
   "profile.email.nativeHint": "Deine E-Mail-Adresse änderst du im Web.",
   "profile.email.title": "E-Mail-Adresse",
+  "profile.errors.emailChangeUnavailable": "Die E-Mail-Adresse lässt sich hier nicht ändern.",
   "profile.errors.emailUnchanged": "Das ist bereits deine E-Mail-Adresse.",
   "profile.errors.generic": "Etwas ist schiefgegangen.",
   "profile.password.confirm": "Neues Passwort bestätigen",

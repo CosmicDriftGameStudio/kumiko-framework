@@ -18,6 +18,9 @@ export const AuthHandlers = {
   resetPassword: "auth-email-password:write:reset-password",
   requestEmailVerification: "auth-email-password:write:request-email-verification",
   verifyEmail: "auth-email-password:write:verify-email",
+  // System-only: mails the link that moves an account to a new address.
+  requestEmailChange: "auth-email-password:write:request-email-change",
+  confirmEmailChange: "auth-email-password:write:confirm-email-change",
   // Account-Unlock Magic-Link (fixes the lockout-DoS where the monotonic
   // failure-counter re-locks immediately after expiry). Mirrors
   // reset: request mints an HMAC token + mails it, confirm clears the
@@ -156,6 +159,9 @@ export const AUTH_INITIAL_PASSWORD_DEFAULT_TTL_MINUTES = 72 * 60;
 // because flipping emailVerified=true is an idempotent state change:
 // replaying the same token re-sets the same flag.
 export const AUTH_VERIFY_DEFAULT_TTL_MINUTES = 24 * 60;
+
+// Both links open /verify-email; the prefix tells the page that this one needs a session.
+export const EMAIL_CHANGE_TOKEN_PREFIX = "email-change.";
 
 // Self-signup: 24h default. Long enough that the user doesn't have to
 // think "activate quickly" — a mail link that still works tomorrow morning

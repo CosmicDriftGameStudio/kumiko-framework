@@ -253,6 +253,16 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Unlocking account …",
   "auth.user.menu.label": "Account",
   "auth.user.menu.logout": "Sign out",
+  "auth.confirmEmailChange.continue": "Continue",
+  "auth.confirmEmailChange.errorBody":
+    "The link was already used, has expired or belongs to another account. Enter the new address in your profile again to get a new link.",
+  "auth.confirmEmailChange.errorTitle": "Email address not changed",
+  "auth.confirmEmailChange.signIn": "Sign in",
+  "auth.confirmEmailChange.signInBody":
+    "Sign in to the account whose email address you want to change, still with the old address. After that the new one applies.",
+  "auth.confirmEmailChange.signInTitle": "One more step: sign in",
+  "auth.confirmEmailChange.successBody": "From now on you sign in with it.",
+  "auth.confirmEmailChange.successTitle": "Your new email address applies",
   "auth.verifyEmail.errorBody":
     "Link is invalid or expired. Please request a new verification email.",
   "auth.verifyEmail.errorTitle": "Verification failed",
@@ -689,12 +699,13 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Deletion date",
   "profile.danger.title": "Delete account",
   "profile.email.current": "Current email",
-  "profile.email.currentPassword": "Current password",
   "profile.email.new": "New email",
   "profile.email.submit": "Change email",
-  "profile.email.success": "Email changed. Please confirm your new address.",
+  "profile.email.success":
+    "We sent an email to the new address. Click the link in it, then the new address applies.",
   "profile.email.nativeHint": "You change your email address on the web.",
   "profile.email.title": "Email address",
+  "profile.errors.emailChangeUnavailable": "The email address cannot be changed here.",
   "profile.errors.emailUnchanged": "That is already your email address.",
   "profile.errors.generic": "Something went wrong.",
   "profile.password.confirm": "Confirm new password",

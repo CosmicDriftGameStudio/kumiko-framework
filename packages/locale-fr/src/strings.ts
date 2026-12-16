@@ -220,6 +220,25 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "vous avez été invité à un espace de travail en tant que {role}. Cliquez sur le lien ci-dessous pour accepter :",
   "auth.mail.invite.subject": "Invitation à l'espace de travail",
+  "auth.mail.emailChanged.footer":
+    "Vous recevez cet e-mail parce que cette adresse appartenait jusqu'ici à un compte.",
+  "auth.mail.emailChanged.greeting": "Bonjour,",
+  "auth.mail.emailChanged.ignore":
+    "Si vous n'êtes pas à l'origine de cette modification, contactez immédiatement l'exploitant de l'application.",
+  "auth.mail.emailChanged.intro":
+    "votre compte utilise désormais une autre adresse e-mail. Vous ne pouvez plus vous connecter avec celle-ci.",
+  "auth.mail.emailChanged.subject": "Votre adresse e-mail a été modifiée",
+  "auth.mail.emailChange.button": "Utiliser cette adresse",
+  "auth.mail.emailChange.expiry":
+    "Le lien est valable {duration} (jusqu'au {when}). Tant que vous ne l'ouvrez pas, l'ancienne adresse reste utilisée.",
+  "auth.mail.emailChange.footer":
+    "Vous recevez cet e-mail parce que cette adresse a été indiquée comme nouvelle adresse d'un compte.",
+  "auth.mail.emailChange.greeting": "Bonjour,",
+  "auth.mail.emailChange.ignore":
+    "Si vous n'avez pas demandé cette modification, n'ouvrez pas le lien. Rien ne changera.",
+  "auth.mail.emailChange.intro":
+    "cette adresse a été indiquée comme nouvelle adresse e-mail d'un compte. Cliquez sur le lien pour l'utiliser dès maintenant :",
+  "auth.mail.emailChange.subject": "Confirmez votre nouvelle adresse e-mail",
   "auth.mail.reset.button": "Réinitialiser le mot de passe",
   "auth.mail.reset.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.reset.greeting": "Bonjour,",
@@ -388,6 +407,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Déverrouillage du compte …",
   "auth.user.menu.label": "Compte",
   "auth.user.menu.logout": "Se déconnecter",
+  "auth.confirmEmailChange.continue": "Continuer",
+  "auth.confirmEmailChange.errorBody":
+    "Le lien a déjà été utilisé, a expiré ou appartient à un autre compte. Saisissez à nouveau la nouvelle adresse dans votre profil pour recevoir un nouveau lien.",
+  "auth.confirmEmailChange.errorTitle": "Adresse e-mail non modifiée",
+  "auth.confirmEmailChange.signIn": "Se connecter",
+  "auth.confirmEmailChange.signInBody":
+    "Connectez-vous au compte dont vous voulez modifier l'adresse e-mail, encore avec l'ancienne adresse. La nouvelle s'appliquera ensuite.",
+  "auth.confirmEmailChange.signInTitle": "Encore une étape : connectez-vous",
+  "auth.confirmEmailChange.successBody": "Vous vous connectez désormais avec elle.",
+  "auth.confirmEmailChange.successTitle": "Votre nouvelle adresse e-mail est active",
   "auth.verifyEmail.errorBody":
     "Le lien n'est pas valide ou a expiré. Demandez un nouvel e-mail de confirmation.",
   "auth.verifyEmail.errorTitle": "Échec de la vérification",
@@ -1605,12 +1634,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Date de suppression",
   "profile.danger.title": "Supprimer le compte",
   "profile.email.current": "E-mail actuel",
-  "profile.email.currentPassword": "Mot de passe actuel",
   "profile.email.new": "Nouvel e-mail",
   "profile.email.submit": "Modifier l'e-mail",
-  "profile.email.success": "E-mail modifié. Veuillez confirmer votre nouvelle adresse.",
+  "profile.email.success":
+    "Nous avons envoyé un e-mail à la nouvelle adresse. Cliquez sur le lien qu'il contient pour l'activer.",
   "profile.email.nativeHint": "Vous modifiez votre adresse e-mail sur le web.",
   "profile.email.title": "Adresse e-mail",
+  "profile.errors.emailChangeUnavailable": "L'adresse e-mail ne peut pas être modifiée ici.",
   "profile.errors.emailUnchanged": "Il s'agit déjà de votre adresse e-mail.",
   "profile.errors.generic": "Une erreur s'est produite.",
   "profile.password.confirm": "Confirmer le nouveau mot de passe",

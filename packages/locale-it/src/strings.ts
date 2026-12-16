@@ -216,6 +216,25 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "hai ricevuto un invito a uno spazio di lavoro con il ruolo {role}. Fai clic sul link qui sotto per accettare:",
   "auth.mail.invite.subject": "Invito allo spazio di lavoro",
+  "auth.mail.emailChanged.footer":
+    "Ricevi questa e-mail perché questo indirizzo apparteneva finora a un account.",
+  "auth.mail.emailChanged.greeting": "Ciao,",
+  "auth.mail.emailChanged.ignore":
+    "Se la modifica non è opera tua, contatta subito il gestore dell'app.",
+  "auth.mail.emailChanged.intro":
+    "il tuo account ora usa un altro indirizzo e-mail. Con questo non puoi più accedere.",
+  "auth.mail.emailChanged.subject": "Il tuo indirizzo e-mail è stato modificato",
+  "auth.mail.emailChange.button": "Usa questo indirizzo",
+  "auth.mail.emailChange.expiry":
+    "Il link è valido per {duration} (fino a {when}). Finché non lo apri, resta valido il vecchio indirizzo.",
+  "auth.mail.emailChange.footer":
+    "Ricevi questa e-mail perché questo indirizzo è stato indicato come nuovo indirizzo di un account.",
+  "auth.mail.emailChange.greeting": "Ciao,",
+  "auth.mail.emailChange.ignore":
+    "Se non hai richiesto questa modifica, non aprire il link. Così non cambia nulla.",
+  "auth.mail.emailChange.intro":
+    "questo indirizzo è stato indicato come nuovo indirizzo e-mail di un account. Fai clic sul link per usarlo da subito:",
+  "auth.mail.emailChange.subject": "Conferma il tuo nuovo indirizzo e-mail",
   "auth.mail.reset.button": "Reimposta la password",
   "auth.mail.reset.expiry": "Il link è valido per {duration} (fino a {when}).",
   "auth.mail.reset.greeting": "Ciao,",
@@ -379,6 +398,16 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Sblocco dell'account in corso …",
   "auth.user.menu.label": "Account",
   "auth.user.menu.logout": "Esci",
+  "auth.confirmEmailChange.continue": "Continua",
+  "auth.confirmEmailChange.errorBody":
+    "Il link è già stato usato, è scaduto o appartiene a un altro account. Inserisci di nuovo il nuovo indirizzo nel tuo profilo per ricevere un altro link.",
+  "auth.confirmEmailChange.errorTitle": "Indirizzo e-mail non modificato",
+  "auth.confirmEmailChange.signIn": "Accedi",
+  "auth.confirmEmailChange.signInBody":
+    "Accedi all'account di cui vuoi cambiare l'indirizzo e-mail, ancora con il vecchio indirizzo. Poi varrà quello nuovo.",
+  "auth.confirmEmailChange.signInTitle": "Ancora un passaggio: accedi",
+  "auth.confirmEmailChange.successBody": "Da ora accedi con questo indirizzo.",
+  "auth.confirmEmailChange.successTitle": "Il tuo nuovo indirizzo e-mail è attivo",
   "auth.verifyEmail.errorBody":
     "Il link non è valido o è scaduto. Richiedi una nuova e-mail di verifica.",
   "auth.verifyEmail.errorTitle": "Verifica non riuscita",
@@ -1584,12 +1613,13 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Data di eliminazione",
   "profile.danger.title": "Elimina l'account",
   "profile.email.current": "E-mail attuale",
-  "profile.email.currentPassword": "Password attuale",
   "profile.email.new": "Nuova e-mail",
   "profile.email.submit": "Cambia e-mail",
-  "profile.email.success": "E-mail modificata. Conferma il tuo nuovo indirizzo.",
+  "profile.email.success":
+    "Ti abbiamo inviato un'e-mail al nuovo indirizzo. Fai clic sul link che contiene per attivarlo.",
   "profile.email.nativeHint": "Modifichi il tuo indirizzo e-mail sul web.",
   "profile.email.title": "Indirizzo e-mail",
+  "profile.errors.emailChangeUnavailable": "Qui non è possibile modificare l'indirizzo e-mail.",
   "profile.errors.emailUnchanged": "Questo è già il tuo indirizzo e-mail.",
   "profile.errors.generic": "Qualcosa è andato storto.",
   "profile.password.confirm": "Conferma la nuova password",

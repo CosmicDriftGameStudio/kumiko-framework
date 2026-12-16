@@ -17,9 +17,9 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.email.nativeHint": "You change your email address on the web.",
     "profile.email.current": "Current email",
     "profile.email.new": "New email",
-    "profile.email.currentPassword": "Current password",
     "profile.email.submit": "Change email",
-    "profile.email.success": "Email changed. Please confirm your new address.",
+    "profile.email.success":
+      "We sent an email to the new address. Click the link in it, then the new address applies.",
 
     "profile.password.title": "Password",
     "profile.password.nativeHint": "You change your password under Account or on the web.",
@@ -43,6 +43,7 @@ export const defaultTranslations: TranslationsByLocale = {
 
     "profile.errors.generic": "Something went wrong.",
     "profile.errors.emailUnchanged": "That is already your email address.",
+    "profile.errors.emailChangeUnavailable": "The email address cannot be changed here.",
     "user.errors.emailAlreadyExists": "This email address is already in use.",
     "auth.errors.invalidCredentials": "Invalid email or password.",
   },
