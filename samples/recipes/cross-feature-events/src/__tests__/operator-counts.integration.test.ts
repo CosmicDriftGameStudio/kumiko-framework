@@ -3,8 +3,13 @@
 // measured and audited like a crossTenantReads use.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-framework/engine";
-import { append } from "@cosmicdrift/kumiko-framework/event-store";
+import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  eventConsumerStateTable,
+  SHARED_INSTANCE_SENTINEL,
+} from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { OPERATOR_TENANT_ID, pubsubOrderFeature } from "../feature";
@@ -140,6 +145,46 @@ describe("r.multiStreamProjection with crossTenant", () => {
       {},
       customerA,
     );
-    expect(rejected.code).toBe("internal_error");
+    expect(rejected.code).toBe("access_denied");
+  });
+
+  test("ids inside an open gap are not reported as processed, and the projection is not caught up", async () => {
+    for (const customer of ["Alice", "Anna", "Bob"]) {
+      await stack.http.writeOk(
+        "pubsub-orders:write:order:place",
+        { customer, product: "Widget" },
+        customerA,
+      );
+    }
+    await stack.eventDispatcher?.runOnce();
+
+    const events = await selectMany<{ id: bigint; createdAt: Temporal.Instant }>(
+      stack.db,
+      eventsTable,
+      {},
+      { orderBy: { col: "id", direction: "asc" } },
+    );
+    // Each order writes two events in one transaction, so the third event is the first of the second order.
+    const [, lastBeforeGap, gapStart] = events;
+    if (!lastBeforeGap || !gapStart) throw new Error("expected at least three events");
+    expect(Temporal.Instant.compare(lastBeforeGap.createdAt, gapStart.createdAt)).toBeLessThan(0);
+
+    // An id below the cursor that never became visible: the processed prefix ends right before it.
+    await updateMany(
+      stack.db,
+      eventConsumerStateTable,
+      { pendingGaps: [{ from: gapStart.id.toString(), to: gapStart.id.toString(), xmax: "0" }] },
+      { name: OPERATOR_PROJECTION, instanceId: SHARED_INSTANCE_SENTINEL },
+    );
+
+    const { progress } = await stack.http.queryOk<ProgressResult>(
+      "pubsub-orders:query:operator:progress",
+      {},
+      operator,
+    );
+    expect(progress?.caughtUp).toBe(false);
+    expect(
+      Temporal.Instant.from(progress?.processedUpTo ?? "").equals(lastBeforeGap.createdAt),
+    ).toBe(true);
   });
 });

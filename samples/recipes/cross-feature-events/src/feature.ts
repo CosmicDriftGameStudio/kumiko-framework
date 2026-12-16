@@ -165,8 +165,10 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     }),
   });
 
-  // How far the projection has processed the event log. A dashboard shows a day once this timestamp is
-  // past the end of the day, or once caughtUp is true (a quiet night brings no later event); ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
+  // How far the projection has processed the event log. created_at is set when the writing transaction
+  // starts, so an older event can still commit behind a newer one: a dashboard shows a day only once this
+  // timestamp, or a caughtUp reading, is past the end of the day plus a margin longer than the longest
+  // transaction. ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
   // and needs neither systemDb nor unsafeRaw. Allowed only for the target tenant of a crossTenant projection
   // (or an r.systemScope() handler); the cursor is global, so any other tenant would see foreign activity.
   r.queryHandler({

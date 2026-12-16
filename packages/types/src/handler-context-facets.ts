@@ -133,6 +133,8 @@ export type HandlerEvents<TMap extends object = KumikoEventTypeMap> = {
 };
 
 // Timestamp of the newest event the projection has fully processed, with no unresolved id gap before it.
+// created_at is taken at transaction start, before the event id is allocated, so this is only a lower bound:
+// treat a period as complete once it is past by a margin longer than the longest transaction.
 export type ProjectionProgress = {
   readonly lastEventCreatedAt: Temporal.Instant;
   // True when the cursor is on the newest event of the store and no id gap is open.
