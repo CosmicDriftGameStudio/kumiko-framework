@@ -40,7 +40,7 @@ const stubResolver = createStaticLocaleResolver();
 function makeDispatcher(writes: Array<{ type: string; payload: unknown }>): Dispatcher {
   const write: MockWriteHandler = async (type: string, payload: unknown) => {
     writes.push({ type, payload });
-    return { isSuccess: true, data: {} };
+    return { isSuccess: true, data: { email: "new@example.com" } };
   };
   return createMockDispatcher({
     write,
@@ -155,13 +155,13 @@ describe("ChangeEmailSection", () => {
     });
   });
 
-  test("submits change-email with the new address only, patches the host's email on success", async () => {
+  test("submits change-email with the new address only, patches the host with the stored spelling", async () => {
     const { view, writes, patchCalls } = renderChangeEmailSection("old@example.com");
     await waitForMount(view, "profile-email");
 
     const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
     if (!emailInput) throw new Error("email form inputs not found");
-    fireEvent.change(emailInput, { target: { value: "new@example.com" } });
+    fireEvent.change(emailInput, { target: { value: "New@Example.com" } });
     fireEvent.click(view.getByTestId("profile-email-submit"));
 
     await waitFor(() => {
@@ -169,7 +169,7 @@ describe("ChangeEmailSection", () => {
     });
     expect(writes[0]).toEqual({
       type: "user-profile:write:change-email",
-      payload: { newEmail: "new@example.com" },
+      payload: { newEmail: "New@Example.com" },
     });
     await waitFor(() => {
       if (patchCalls.length === 0) throw new Error("patch not called yet");

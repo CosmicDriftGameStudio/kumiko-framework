@@ -170,18 +170,23 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
   const onSubmit = (): void => {
     void (async () => {
       setStatus({ kind: "submitting" });
-      const res = await dispatcher.write(UserProfileHandlers.changeEmail, { newEmail });
+      const res = await dispatcher.write<{ readonly email: string }>(
+        UserProfileHandlers.changeEmail,
+        { newEmail },
+      );
       if (!res.isSuccess) {
         setStatus({ kind: "error", messageKey: failureKey(res.error) });
         return;
       }
-      session?.ownEmailChanged?.(newEmail);
+      // The stored spelling: the server lowercases the address.
+      const storedEmail = res.data.email;
+      session?.ownEmailChanged?.(storedEmail);
       // Verification mail to the new address. The change is already
       // persisted → a send failure must not reverse the success, but it is
       // NOT swallowed (otherwise the user waits for a mail that never
       // arrives). The success message accordingly promises no send.
       try {
-        const verification = await requestEmailVerification(newEmail);
+        const verification = await requestEmailVerification(storedEmail);
         if (!verification.ok) {
           // biome-ignore lint/suspicious/noConsole: operator-visibility for verification-send-failure
           console.warn(
@@ -194,7 +199,7 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
           `[user-profile] email changed but the verification email send threw: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-      patch?.({ email: newEmail });
+      patch?.({ email: storedEmail });
       setNewEmail("");
       setStatus({ kind: "success", messageKey: "profile.email.success" });
     })();
