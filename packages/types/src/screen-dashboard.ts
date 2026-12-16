@@ -99,8 +99,8 @@ export type DashboardPanelGate = {
 
 /** Phone layout switch shared by every panel kind. */
 export type DashboardPanelNarrow = {
-  /** Leaves the panel out below the `sm` breakpoint (phone). On a stat-group child it drops that stat from the group on a phone; not every child may hide. */
-  readonly hideOnNarrow?: true;
+  /** Leaves the panel out below the `sm` breakpoint (phone). `"web"` does so on a narrow web window only; the native start page still shows the panel. On a stat-group child it drops that stat from the group on a phone; not every child may hide. */
+  readonly hideOnNarrow?: true | "web";
   /** Position below `sm`, like CSS `order`: panels are laid out by ascending value, a panel without one counts as 0, equal values keep the declared order. Integer ≥ 0. Desktop keeps the declared order. */
   readonly narrowOrder?: number;
   /** "side" puts the panel in the narrow right column of a `layout: "main-side"` dashboard, "top" in a full-width block above both columns; panels without it fill the main column. Not valid on a stat-group child or without that layout. */

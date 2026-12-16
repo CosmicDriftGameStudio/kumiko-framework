@@ -10,6 +10,7 @@ import {
 import { fileOriginalPath, fileVariantPath } from "../file-urls.ts";
 import { isSameOriginFileUrl } from "../headless/format/escape.ts";
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
+import { isSameSession, type RenewOutcome } from "./device-session.ts";
 import type { DeviceFile } from "./system-controls.ts";
 
 export type NativeFileMeta = {
@@ -85,6 +86,8 @@ export function createNativeFileServer(options: {
   readonly getLocale?: () => string | undefined;
   /** Called when the upload is answered with 401; the upload still throws. */
   readonly onSessionEnded?: () => void;
+  /** Renews a refused token once and sends the upload again; without a network the upload fails as not sent, so a queue retries it. */
+  readonly renewSession?: () => Promise<RenewOutcome>;
   /** Defaults to the global XMLHttpRequest. */
   readonly createXhr?: () => UploadXhr;
 }): NativeFileServer {
@@ -115,17 +118,36 @@ export function createNativeFileServer(options: {
   return {
     // Not fetch: an Expo runtime replaces the global fetch, and its FormData converter has no `{ uri, name, type }` part.
     upload: async (file, target) => {
-      const locale = options.getLocale?.();
-      const reply = await postForm(
-        createXhr(),
-        `${serverUrl}/api/files`,
-        { ...authorizationHeader(), ...(locale !== undefined && { [LOCALE_HEADER_NAME]: locale }) },
-        buildFileUploadFormData({
-          file: { uri: file.uri, name: file.name, type: file.mimeType ?? FALLBACK_MIME_TYPE },
-          fileName: file.name,
-          ...target,
-        }),
-      );
+      const send = (): Promise<{ readonly status: number; readonly text: string }> => {
+        const locale = options.getLocale?.();
+        return postForm(
+          createXhr(),
+          `${serverUrl}/api/files`,
+          {
+            ...authorizationHeader(),
+            ...(locale !== undefined && { [LOCALE_HEADER_NAME]: locale }),
+          },
+          buildFileUploadFormData({
+            file: { uri: file.uri, name: file.name, type: file.mimeType ?? FALLBACK_MIME_TYPE },
+            fileName: file.name,
+            ...target,
+          }),
+        );
+      };
+      const sentWith = getToken();
+      // Left over from a session that ended: stays with its owner instead of going out without one.
+      if (sentWith === undefined) {
+        throw new FileUploadFailedError("upload failed (the session has ended)", false);
+      }
+      let reply = await send();
+      if (reply.status === 401 && options.renewSession !== undefined) {
+        // Another request renewed meanwhile: the new token only needs the second attempt.
+        const outcome = getToken() !== sentWith ? "renewed" : await options.renewSession();
+        if (outcome === "unreachable") {
+          throw new FileUploadFailedError("upload failed (session renewal unreachable)", false);
+        }
+        if (outcome === "renewed" && isSameSession(sentWith, getToken())) reply = await send();
+      }
       if (reply.status === 401) options.onSessionEnded?.();
       return fileRefIdFromUploadReply(reply.status, jsonOrEmpty(reply.text));
     },

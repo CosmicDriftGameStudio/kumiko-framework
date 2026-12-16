@@ -12,8 +12,10 @@
 // provider's shape in turn and calls the first match's verifier.
 
 import type {
+  DeviceSecretIssuer,
   SessionChecker,
   SessionCreator,
+  SessionRenewer,
   SessionRevoker,
 } from "@cosmicdrift/kumiko-framework/api";
 import type { DbConnection, DbRunner } from "@cosmicdrift/kumiko-framework/db";
@@ -108,6 +110,9 @@ export type SessionStore = {
   readonly creator: SessionCreator;
   readonly revoker: SessionRevoker;
   readonly checker: SessionChecker;
+  // Optional: a store without them leaves device-secret renewal unmounted.
+  readonly deviceSecretIssuer?: DeviceSecretIssuer;
+  readonly sessionRenewer?: SessionRenewer;
 };
 
 export type SessionStoreProvider = {

@@ -157,6 +157,13 @@ function RecorderBody({
   );
 }
 
+export type AudioRecorderSheetProps = {
+  readonly visible: boolean;
+  readonly startRecording: () => Promise<NativeAudioRecording | undefined>;
+  readonly onDone: (recording: NativeAudioRecording) => void;
+  readonly onClose: () => void;
+};
+
 /**
  * The recorder sheet: the round record button starts, the same button as a square stops and hands the
  * recording to `onDone` (which stops and uploads it); closing the sheet cancels.
@@ -166,12 +173,7 @@ export function AudioRecorderSheet({
   startRecording,
   onDone,
   onClose,
-}: {
-  readonly visible: boolean;
-  readonly startRecording: () => Promise<NativeAudioRecording | undefined>;
-  readonly onDone: (recording: NativeAudioRecording) => void;
-  readonly onClose: () => void;
-}): ReactNode {
+}: AudioRecorderSheetProps): ReactNode {
   const t = useTranslation();
   const [phase, setPhase] = useState<Phase>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);

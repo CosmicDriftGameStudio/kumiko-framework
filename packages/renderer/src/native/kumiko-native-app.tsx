@@ -17,7 +17,7 @@ import {
   type ExtensionSectionsMap,
   ExtensionSectionsProvider,
 } from "../app/extension-sections.tsx";
-import type { FeatureSchema } from "../app/feature-schema.ts";
+import type { AppSchema, FeatureSchema } from "../app/feature-schema.ts";
 import { TimelineBodyProvider } from "../app/timeline-body.tsx";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
@@ -43,20 +43,24 @@ import { createCustomScreenPlaceholder } from "./custom-screen-placeholder.tsx";
 import { WebOnlyScreensContext, webOnlyScreenIdsOf } from "./custom-screen-web.ts";
 import { NativeDashboardBody } from "./dashboard-body.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
+import { createRenewingFetch, type RenewOutcome } from "./device-session.ts";
 import { createNativeFileServer, NativeFileServerContext } from "./file-server.ts";
 import { createGapBoard, formatGapLine, type GapBoard, isDevelopmentBuild } from "./gaps.ts";
 import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
 import type { NativeAppUser } from "./native-session.ts";
 import { NativeShell } from "./native-shell.tsx";
+import { OutboxProvider } from "./outbox/outbox-context.tsx";
+import type { OutboxSender } from "./outbox/outbox-runner.ts";
 import { WebOnlySection } from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
 import { NativePushRegistration } from "./push.tsx";
-import { createBearerFetch, fetchNativeAppSchema } from "./server-access.ts";
+import { createBearerFetch, loadNativeAppSchema, removeCachedAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
 import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { revokeServerSession } from "./sign-out.ts";
+import { type NativeFileStore, type NativeNetwork, useSystemControls } from "./system-controls.ts";
 import { nativeTextBundles } from "./text-bundles.ts";
 import { NativeTimelineBody } from "./timeline-body.tsx";
 import { NativeToastHost } from "./toast.tsx";
@@ -98,6 +102,8 @@ export type KumikoNativeAppProps = {
   readonly appVersion?: string;
   /** Qualified screen names (`feature:screen:id`) left out of the start page menu, the search and the plus menu; groups left empty go too. Display only, not an access rule: the screens stay reachable by link. */
   readonly hiddenScreens?: readonly string[];
+  /** Allow list of qualified screen names: when set, only these stay in the start page menu, the search and the plus menu; `hiddenScreens` still removes on top. Display only, not an access rule. */
+  readonly visibleScreens?: readonly string[];
   /** With `resetPassword` the account page offers "Change password": the mailed reset link, opened on the web. */
   readonly accountActions?: SignInAccountActions;
   /** Native implementations of extension sections by `__component` name. */
@@ -112,12 +118,79 @@ export type KumikoNativeAppProps = {
   readonly showGaps?: boolean;
   /** Receives the machine-readable `KUMIKO_NATIVE_GAPS {...}` line whenever a screen reports gaps. */
   readonly onGapLine?: (line: string) => void;
+  /** Senders of `useOutbox().enqueue` items by `kind`; the outbox needs `fileStore` in the system controls. */
+  readonly outboxSenders?: Readonly<Record<string, OutboxSender>>;
+  /**
+   * Pages only the phone app has, by short screen id; opened with `nav.navigate({ screenId, entityId? })`.
+   * They stay out of the menu, the search and the plus menu; the title is the translation key `screen:<id>.title`.
+   * A server screen with the same id wins.
+   */
+  readonly appScreens?: Readonly<Record<string, ComponentType>>;
+  /** Renews a refused token (single flight); every request, upload and the live stream then try once more with the new token. The root passes its device-session renewal. */
+  readonly renewSession?: () => Promise<RenewOutcome>;
+  /** Revokes the session on the server at a sign-out; default: a logout with the current token. */
+  readonly revokeSession?: () => Promise<void>;
 };
 
 const GAP_LOG_DELAY_MS = 400;
 const EMPTY_FEATURES: readonly FeatureSchema[] = [];
 const NO_TRANSLATIONS: readonly TranslationsByLocale[] = [];
 const NO_EXTENSION_SECTIONS: ExtensionSectionsMap = {};
+const NO_SCREENS: Readonly<Record<string, ComponentType>> = {};
+// Kept out of the schema cache: it is added after every load, cached or not.
+const APP_SCREENS_FEATURE = "native-app-screens";
+// Without a renewal a refused request is final, as before device sessions.
+const NO_RENEWAL = async (): Promise<RenewOutcome> => "no-device-session";
+
+function serverScreenIds(app: AppSchema): ReadonlySet<string> {
+  return new Set(app.features.flatMap((feature) => feature.screens.map((screen) => screen.id)));
+}
+
+function withAppScreens(app: AppSchema, appScreenIds: readonly string[]): AppSchema {
+  if (appScreenIds.length === 0) return app;
+  const appFeature: FeatureSchema = {
+    featureName: APP_SCREENS_FEATURE,
+    entities: {},
+    // dormant: no nav entry by design, so no menu, search or plus-menu entry and no web-only warning.
+    screens: appScreenIds.map((id) => ({
+      id,
+      type: "custom" as const,
+      renderer: {},
+      native: "implemented" as const,
+      dormant: true,
+    })),
+  };
+  return { ...app, features: [...app.features, appFeature] };
+}
+
+function useAppScreens(
+  app: AppSchema | undefined,
+  appScreens: Readonly<Record<string, ComponentType>>,
+): { readonly shownApp: AppSchema | undefined; readonly ownScreens: typeof appScreens } {
+  const serverIds = useMemo(() => (app === undefined ? undefined : serverScreenIds(app)), [app]);
+  const clashing = useMemo(
+    () => Object.keys(appScreens).filter((id) => serverIds?.has(id) === true),
+    [appScreens, serverIds],
+  );
+  const ownScreens = useMemo(
+    () =>
+      Object.fromEntries(Object.entries(appScreens).filter(([id]) => serverIds?.has(id) !== true)),
+    [appScreens, serverIds],
+  );
+  const shownApp = useMemo(
+    () => (app === undefined ? undefined : withAppScreens(app, Object.keys(ownScreens))),
+    [app, ownScreens],
+  );
+  const warned = useRef(false);
+  useEffect(() => {
+    if (warned.current || clashing.length === 0) return;
+    warned.current = true;
+    rendererWarn(
+      `[kumiko] appScreens ${clashing.join(", ")} share their id with a server screen; the server screen is shown.`,
+    );
+  }, [clashing]);
+  return { shownApp, ownScreens };
+}
 
 function customScreenMap(
   features: readonly FeatureSchema[],
@@ -171,33 +244,86 @@ function useWarnWebOnlyScreens(
   }, [features, provided]);
 }
 
+type SchemaCacheScope = {
+  readonly fileStore: NativeFileStore | undefined;
+  readonly network: NativeNetwork | undefined;
+  readonly userId: string;
+  readonly tenantId: string | undefined;
+};
+
+// A failed request keeps a schema already shown: a refresh after the network came back must not take the screens away.
+function keepLoaded(current: SchemaState, next: SchemaState): SchemaState {
+  return current.kind === "loaded" ? current : next;
+}
+
 function useSchemaState(
   serverUrl: string,
   fetchWithToken: FetchLike,
   onSessionEnded: (reason: SessionEndReason) => void,
+  { fileStore, network, userId, tenantId }: SchemaCacheScope,
 ): { readonly schema: SchemaState; readonly reload: () => void } {
   const [schema, setSchema] = useState<SchemaState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const onSessionEndedRef = useRef(onSessionEnded);
   onSessionEndedRef.current = onSessionEnded;
+  const servedFromCache = useRef(false);
+  const shownScope = useRef(`${userId}|${tenantId ?? ""}`);
 
   // attempt is the retry trigger: bumping it re-runs the fetch.
   useEffect(() => {
     void attempt;
     const controller = new AbortController();
-    setSchema({ kind: "loading" });
-    void fetchNativeAppSchema({ serverUrl, fetchWithToken, signal: controller.signal }).then(
-      (result) => {
+    const scope = `${userId}|${tenantId ?? ""}`;
+    // Another tenant's screens must not stay up while this tenant's schema loads or fails.
+    const scopeChanged = shownScope.current !== scope;
+    shownScope.current = scope;
+    setSchema((current) =>
+      scopeChanged ? { kind: "loading" } : keepLoaded(current, { kind: "loading" }),
+    );
+    void loadNativeAppSchema({
+      serverUrl,
+      fetchWithToken,
+      signal: controller.signal,
+      fileStore,
+      userId,
+      tenantId,
+      // A slow network shows the stored schema meanwhile; the answer still replaces it.
+      showCached: (app) => {
         if (controller.signal.aborted) return;
-        if (result.kind === "session-ended") {
+        servedFromCache.current = true;
+        setSchema((current) => keepLoaded(current, { kind: "loaded", app }));
+      },
+    }).then((result) => {
+      if (controller.signal.aborted) return;
+      servedFromCache.current = result.kind === "cached" || result.kind === "unreachable";
+      switch (result.kind) {
+        case "session-ended":
           onSessionEndedRef.current("expired");
           return;
-        }
-        setSchema(result.kind === "loaded" ? result : { kind: result.kind });
-      },
-    );
+        case "loaded":
+          setSchema(result);
+          return;
+        case "cached":
+          setSchema((current) => keepLoaded(current, { kind: "loaded", app: result.app }));
+          return;
+        case "unauthorized":
+          setSchema({ kind: "unauthorized" });
+          return;
+        case "unreachable":
+        case "failed":
+          setSchema((current) => keepLoaded(current, { kind: "failed" }));
+          return;
+      }
+    });
     return () => controller.abort();
-  }, [serverUrl, fetchWithToken, attempt]);
+  }, [serverUrl, fetchWithToken, attempt, fileStore, userId, tenantId]);
+
+  useEffect(() => {
+    if (network === undefined) return;
+    return network.subscribe((online) => {
+      if (online && servedFromCache.current) setAttempt((n) => n + 1);
+    });
+  }, [network]);
 
   return { schema, reload: () => setAttempt((n) => n + 1) };
 }
@@ -247,11 +373,29 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   getTokenRef.current = getToken;
   const readToken = useCallback(() => getTokenRef.current(), []);
 
+  const renewRef = useRef(props.renewSession ?? NO_RENEWAL);
+  renewRef.current = props.renewSession ?? NO_RENEWAL;
+  const renew = useCallback(() => renewRef.current(), []);
   const fetchWithToken = useMemo(
-    () => createBearerFetch(readToken, undefined, () => localeRef.current),
-    [readToken],
+    () =>
+      createRenewingFetch({
+        send: createBearerFetch(readToken, undefined, () => localeRef.current),
+        getToken: readToken,
+        renew,
+      }),
+    [readToken, renew],
   );
-  const { schema, reload } = useSchemaState(serverUrl, fetchWithToken, props.onSessionEnded);
+  const { fileStore, network } = useSystemControls();
+  const { schema, reload } = useSchemaState(serverUrl, fetchWithToken, props.onSessionEnded, {
+    fileStore,
+    network,
+    userId: user.id,
+    tenantId: user.tenantId,
+  });
+  const { shownApp, ownScreens } = useAppScreens(
+    schema.kind === "loaded" ? schema.app : undefined,
+    props.appScreens ?? NO_SCREENS,
+  );
   const dispatcher = useMemo(
     () =>
       withSessionEndedDetection(
@@ -266,8 +410,12 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
         serverUrl,
         getToken: readToken,
         onSessionEnded: () => onSessionEndedRef.current("expired"),
+        renewSession: async () => {
+          const outcome = await renew();
+          return outcome === "renewed" || outcome === "unreachable" ? outcome : "ended";
+        },
       }),
-    [serverUrl, readToken],
+    [serverUrl, readToken, renew],
   );
   const fileServer = useMemo(
     () =>
@@ -277,8 +425,9 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
         getToken: readToken,
         getLocale: () => localeRef.current,
         onSessionEnded: () => sessionSignal.notify(),
+        renewSession: renew,
       }),
-    [serverUrl, fetchWithToken, readToken, sessionSignal],
+    [serverUrl, fetchWithToken, readToken, sessionSignal, renew],
   );
   const primitives = useMemo(createNativePrimitives, []);
 
@@ -288,7 +437,11 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   );
   useGapLineLogging(board, props.onGapLine);
 
-  const features = schema.kind === "loaded" ? schema.app.features : EMPTY_FEATURES;
+  const features = shownApp?.features ?? EMPTY_FEATURES;
+  const screenComponents = useMemo(
+    () => ({ ...customScreens, ...ownScreens }),
+    [customScreens, ownScreens],
+  );
   const translations = props.translations ?? NO_TRANSLATIONS;
   const fallbackBundles = useMemo(
     () => nativeTextBundles(features, translations),
@@ -315,18 +468,22 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
     [locale],
   );
   const customScreenComponents = useMemo(
-    () => customScreenMap(features, customScreens, props.webUrl ?? serverUrl),
-    [features, customScreens, props.webUrl, serverUrl],
+    () => customScreenMap(features, screenComponents, props.webUrl ?? serverUrl),
+    [features, screenComponents, props.webUrl, serverUrl],
   );
   const webOnlyScreenIds = useMemo(
-    () => webOnlyScreenIdsOf(features, customScreens),
-    [features, customScreens],
+    () => webOnlyScreenIdsOf(features, screenComponents),
+    [features, screenComponents],
   );
-  useWarnWebOnlyScreens(features, customScreens);
+  useWarnWebOnlyScreens(features, screenComponents);
   const account = useAccountProfile(dispatcher, user);
   const signOut = (): void => {
     // The token is read synchronously inside the call, so ending the session right after cannot drop it.
-    void revokeServerSession({ serverUrl, fetchWithToken });
+    if (props.revokeSession !== undefined) void props.revokeSession();
+    else void revokeServerSession({ serverUrl, fetchWithToken });
+    if (fileStore !== undefined) {
+      void removeCachedAppSchema(fileStore, serverUrl, user.id, user.tenantId);
+    }
     props.onSessionEnded("signed-out");
   };
   const endAfterPasswordChange = (): void => props.onSessionEnded("password-changed");
@@ -350,44 +507,36 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                                 <CustomScreensProvider value={customScreenComponents}>
                                   <WebOnlyScreensContext value={webOnlyScreenIds}>
                                     <CurrentUserProvider user={account.currentUser}>
-                                      <NativeActionNotifier>
-                                        <ListCreateInToolbarProvider value>
-                                          {schema.kind === "loaded" ? (
-                                            <NativeShell
-                                              app={schema.app}
-                                              user={account.user}
-                                              showGaps={showGaps}
-                                              {...(props.appName !== undefined && {
-                                                appName: props.appName,
-                                              })}
-                                              {...(props.accountEntries !== undefined && {
-                                                accountEntries: props.accountEntries,
-                                              })}
-                                              {...(props.links !== undefined && {
-                                                links: props.links,
-                                              })}
-                                              serverUrl={props.serverUrl}
-                                              {...(props.accountActions !== undefined && {
-                                                accountActions: props.accountActions,
-                                              })}
-                                              {...(props.hiddenScreens !== undefined && {
-                                                hiddenScreens: props.hiddenScreens,
-                                              })}
-                                              {...(props.appVersion !== undefined && {
-                                                appVersion: props.appVersion,
-                                              })}
-                                              onSignOut={signOut}
-                                              onPasswordChanged={endAfterPasswordChange}
-                                            />
-                                          ) : (
-                                            <SchemaStatus
-                                              state={schema}
-                                              onRetry={reload}
-                                              onSignOut={signOut}
-                                            />
-                                          )}
-                                        </ListCreateInToolbarProvider>
-                                      </NativeActionNotifier>
+                                      <OutboxProvider
+                                        userId={user.id}
+                                        tenantId={user.tenantId}
+                                        senders={props.outboxSenders}
+                                        dispatcher={dispatcher}
+                                        fileServer={fileServer}
+                                        fileStore={fileStore}
+                                        network={network}
+                                      >
+                                        <NativeActionNotifier>
+                                          <ListCreateInToolbarProvider value>
+                                            {schema.kind === "loaded" ? (
+                                              <NativeShell
+                                                {...props}
+                                                app={shownApp ?? schema.app}
+                                                user={account.user}
+                                                showGaps={showGaps}
+                                                onSignOut={signOut}
+                                                onPasswordChanged={endAfterPasswordChange}
+                                              />
+                                            ) : (
+                                              <SchemaStatus
+                                                state={schema}
+                                                onRetry={reload}
+                                                onSignOut={signOut}
+                                              />
+                                            )}
+                                          </ListCreateInToolbarProvider>
+                                        </NativeActionNotifier>
+                                      </OutboxProvider>
                                     </CurrentUserProvider>
                                   </WebOnlyScreensContext>
                                 </CustomScreensProvider>

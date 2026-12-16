@@ -77,6 +77,44 @@ export const userSessionEntity = createEntity({
       personal: { of: "userId" },
       find: "none",
     }),
+    // SHA-256 (hex) of the device secret a native client renews this session
+    // with. Not `sensitive`: the store has no events or audit echo, and an
+    // encrypted value would break the compare-and-swap rotation in
+    // session-callbacks.ts. A hash of 32 random bytes is not reversible.
+    deviceSecretHash: createTextField({
+      maxLength: 64,
+      access: { write: access.privileged },
+      personal: false,
+      reason: "credential_hash_used_as_exact_lookup_key",
+    }),
+    // SHA-256 of the part of the secret that never rotates. It tells a retired secret, which ends
+    // the session, from a guess, which must not.
+    deviceSecretFamilyHash: createTextField({
+      maxLength: 64,
+      access: { write: access.privileged },
+      personal: false,
+      reason: "credential_hash_used_as_exact_lookup_key",
+    }),
+    // Previous hash stays valid until the current one is used once, so a
+    // client that lost a renew response can still retry with its old secret.
+    deviceSecretPreviousHash: createTextField({
+      maxLength: 64,
+      access: { write: access.privileged },
+      personal: false,
+      reason: "credential_hash_used_as_exact_lookup_key",
+    }),
+    // Original sign-in time and method, pinned when the device secret is
+    // issued: a renewed JWT carries these, so a renewal never counts as a
+    // fresh sign-in.
+    signedInAt: createTimestampField({
+      access: { write: access.privileged },
+    }),
+    signInMethod: createTextField({
+      maxLength: 16,
+      access: { write: access.privileged },
+      personal: false,
+      reason: "system_metadata",
+    }),
   },
   // userId: device list, logout-everywhere and the cross-tenant mass revokes filter by user.
   indexes: [{ columns: ["tenantId", "lastSeenAt"] }, { columns: ["userId"] }],

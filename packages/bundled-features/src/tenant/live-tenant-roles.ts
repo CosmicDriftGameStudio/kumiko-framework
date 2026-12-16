@@ -7,7 +7,12 @@ import { tenantMembershipsTable } from "./membership-table.ts";
 
 // unknown_principal is a principal without a user row (bootstrap/system actor); the caller decides what that means.
 export type LiveTenantRoles =
-  | { readonly kind: "active"; readonly roles: readonly string[] }
+  | {
+      readonly kind: "active";
+      readonly roles: readonly string[];
+      readonly timezone: string | null;
+      readonly locale: string | null;
+    }
   | { readonly kind: "unknown_principal" }
   | { readonly kind: "blocked" }
   | { readonly kind: "not_a_member" };
@@ -19,9 +24,13 @@ export async function resolveLiveTenantRoles(
   tenantId: string,
 ): Promise<LiveTenantRoles> {
   const [user, membership] = await Promise.all([
-    fetchOne<{ status: UserStatus; isDeleted: boolean; roles: string | null }>(db, userTable, {
-      id: userId,
-    }),
+    fetchOne<{
+      status: UserStatus;
+      isDeleted: boolean;
+      roles: string | null;
+      timezone: string | null;
+      locale: string | null;
+    }>(db, userTable, { id: userId }),
     fetchOne<{ roles: string | null }>(db, tenantMembershipsTable, { userId, tenantId }),
   ]);
   if (!user) return { kind: "unknown_principal" };
@@ -30,6 +39,8 @@ export async function resolveLiveTenantRoles(
   return {
     kind: "active",
     roles: buildSessionRoles(parseRoles(user.roles), parseRoles(membership.roles)),
+    timezone: user.timezone,
+    locale: user.locale,
   };
 }
 

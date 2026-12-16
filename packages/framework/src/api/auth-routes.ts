@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { createAuthRouteContext } from "./auth-routes-context.ts";
+import { registerDeviceSessionRoutes } from "./auth-routes-device-session.ts";
 import { registerInviteRoutes } from "./auth-routes-invite.ts";
 import { registerLoginRoute } from "./auth-routes-login.ts";
 import { registerLoginCodeRoutes } from "./auth-routes-login-code.ts";
@@ -31,6 +32,8 @@ export {
 export type {
   AccountUnlockConfig,
   AuthRoutesConfig,
+  DeviceSecretIssueResult,
+  DeviceSecretIssuer,
   EmailVerificationConfig,
   InviteConfig,
   LoginCodeConfig,
@@ -42,6 +45,8 @@ export type {
   SessionChecker,
   SessionCreator,
   SessionMetadata,
+  SessionRenewer,
+  SessionRenewResult,
   SessionRevoker,
   SignupConfig,
 } from "./auth-routes-types.ts";
@@ -91,5 +96,6 @@ export function createAuthRoutes(
   registerSignupRoutes(ctx);
   registerInviteRoutes(ctx);
   registerSessionRoutes(ctx);
+  registerDeviceSessionRoutes(ctx);
   return ctx.api;
 }

@@ -44,6 +44,10 @@ const server = buildServer({
 });
 ```
 
+## Staying signed in on a phone
+
+A token lives eight hours, the session 30 days. A native app bridges the gap without the password: right after the sign-in it calls `POST /api/auth/session/device` with its bearer token and gets a device secret once. Later `POST /api/auth/session/renew` with `{ sessionId, deviceSecret }` answers a new token of the same session and the next secret. Pass `deviceSecretIssuer` and `sessionRenewer` from the same callbacks to `auth`; without them the routes do not exist. A logout or any revocation ends the renewal too.
+
 ## Design rules
 
 1. **Sessions are a feature, not built-in.** Without `createSessionsFeature()` and wired callbacks, the app issues plain stateless JWTs — valid until expiry, no revocation path.
@@ -53,6 +57,7 @@ const server = buildServer({
 ## Tests
 
 - **End-to-end:** login → authenticated query → logout → same token rejected with 401
+- **Device session:** login → device secret → renew → logout → the secret is refused
 - **Wiring contract:** copies the `buildServer({ auth: ... })` block from the sample comment verbatim
 
 ## Source files
@@ -130,30 +135,35 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
+async function signIn(email: string): Promise<{ token: string; sessionId: string }> {
+  const hash = await hashPassword("super-long-password");
+  const actor = await withMintedSession(
+    (user, meta) => callbacks.get().sessionCreator(user, meta),
+    TestUsers.systemAdmin,
+  );
+  const created = await stack.http.writeOk<{ id: string }>(
+    UserHandlers.create,
+    { email, passwordHash: hash, displayName: "Demo" },
+    actor,
+  );
+  await seedTenantMembership(stack.db, {
+    userId: created.id,
+    tenantId: TENANT,
+    roles: ["User"],
+  });
+
+  const loginRes = await stack.http.raw("POST", "/api/auth/login", {
+    email,
+    password: "super-long-password",
+  });
+  expect(loginRes.status).toBe(200);
+  const { token } = (await loginRes.json()) as { token: string };
+  return { token, sessionId: String(jose.decodeJwt(token).jti) };
+}
+
 describe("session-revocation sample wiring", () => {
   test("end-to-end: login, use, logout, reject", async () => {
-    const hash = await hashPassword("super-long-password");
-    const actor = await withMintedSession(
-      (user, meta) => callbacks.get().sessionCreator(user, meta),
-      TestUsers.systemAdmin,
-    );
-    const created = await stack.http.writeOk<{ id: string }>(
-      UserHandlers.create,
-      { email: "demo@example.com", passwordHash: hash, displayName: "Demo" },
-      actor,
-    );
-    await seedTenantMembership(stack.db, {
-      userId: created.id,
-      tenantId: TENANT,
-      roles: ["User"],
-    });
-
-    const loginRes = await stack.http.raw("POST", "/api/auth/login", {
-      email: "demo@example.com",
-      password: "super-long-password",
-    });
-    expect(loginRes.status).toBe(200);
-    const { token } = (await loginRes.json()) as { token: string };
+    const { token } = await signIn("demo@example.com");
     expect(jose.decodeJwt(token).jti).toBeTypeOf("string");
 
     const beforeLogout = await stack.http.raw(
@@ -175,6 +185,36 @@ describe("session-revocation sample wiring", () => {
       { type: "user:query:user:me", payload: {} },
       { Authorization: `Bearer ${token}` },
     );
+    expect(afterLogout.status).toBe(401);
+  });
+
+  test("a native app renews its token with a device secret until the session is signed out", async () => {
+    const { token, sessionId } = await signIn("phone@example.com");
+    const device = await stack.http.raw(
+      "POST",
+      "/api/auth/session/device",
+      {},
+      { Authorization: `Bearer ${token}` },
+    );
+    expect(device.status).toBe(200);
+    const { deviceSecret } = (await device.json()) as { deviceSecret: string };
+
+    const renewed = await stack.http.raw("POST", "/api/auth/session/renew", {
+      sessionId,
+      deviceSecret,
+    });
+    expect(renewed.status).toBe(200);
+    const next = (await renewed.json()) as { token: string; deviceSecret: string };
+    expect(jose.decodeJwt(next.token).jti).toBe(sessionId);
+    expect(next.deviceSecret).not.toBe(deviceSecret);
+
+    await stack.http.raw("POST", "/api/auth/logout", undefined, {
+      Authorization: `Bearer ${next.token}`,
+    });
+    const afterLogout = await stack.http.raw("POST", "/api/auth/session/renew", {
+      sessionId,
+      deviceSecret: next.deviceSecret,
+    });
     expect(afterLogout.status).toBe(401);
   });
 });

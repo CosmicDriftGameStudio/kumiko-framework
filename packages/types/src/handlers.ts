@@ -183,6 +183,9 @@ export type SessionUserOrigin = "member-resolution";
 export const SIGN_IN_METHODS = ["password", "passkey", "code"] as const;
 export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 
+export const MFA_GATE_PURPOSES = ["sign-in", "session-renewal"] as const;
+export type MfaGatePurpose = (typeof MFA_GATE_PURPOSES)[number];
+
 export type SessionUser = {
   // UUID-string so user.id threads through the event-store (aggregate-id) and
   // the projection tables (uuid PK) without casts. Auth middleware reads the

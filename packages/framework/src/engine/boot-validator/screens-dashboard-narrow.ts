@@ -165,7 +165,7 @@ function isTitledStrip(panel: DashboardStatGroupPanel): boolean {
 }
 
 function validateStatGroupChildren(context: string, panel: DashboardStatGroupPanel): void {
-  if (panel.stats.length > 0 && panel.stats.every((stat) => stat.hideOnNarrow === true)) {
+  if (panel.stats.length > 0 && panel.stats.every((stat) => stat.hideOnNarrow !== undefined)) {
     throw bootRuleError(DASHBOARD_RULES.statGroupChildHideOnNarrow, {
       message: `${context} hides every child on narrow — set hideOnNarrow on the whole group instead.`,
     });

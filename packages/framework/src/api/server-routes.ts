@@ -20,6 +20,7 @@ import { createExportRoutes } from "./export/export-route.ts";
 import { registerHealthRoutes, registerMetricsRoute } from "./route-registrars.ts";
 import { createApiRoutes } from "./routes.ts";
 import { assertSinglePrincipalStatusProvider } from "./server-boot-checks.ts";
+import { deriveTenantLifecycleResolver } from "./server-middleware.ts";
 import type { ServerWiring } from "./server-wiring.ts";
 import type { ResolvedSessionCookies } from "./session-cookies.ts";
 import { createSseRoute } from "./sse-route.ts";
@@ -51,16 +52,23 @@ export function mountOperationalRoutes(
 
 export function mountAuthRoutes(
   app: Hono,
-  wiring: Pick<ServerWiring, "options" | "dispatcher" | "jwt" | "clientIpResolver">,
+  wiring: Pick<ServerWiring, "options" | "dispatcher" | "jwt" | "clientIpResolver" | "baseDb">,
   sessionCookies: ResolvedSessionCookies,
 ): void {
-  const { options, dispatcher, jwt, clientIpResolver } = wiring;
+  const { options, dispatcher, jwt, clientIpResolver, baseDb } = wiring;
   if (options.auth) {
     assertSinglePrincipalStatusProvider(options.registry, options.auth);
+    // The public session-renew route runs outside the auth middleware, so it
+    // needs the same tenant-teardown resolver the middleware derives.
+    const resolveTenantLifecycleStatus = options.auth.sessionRenewer
+      ? (options.auth.resolveTenantLifecycleStatus ??
+        deriveTenantLifecycleResolver(options.registry, baseDb))
+      : options.auth.resolveTenantLifecycleStatus;
     app.route(
       "/api",
       createAuthRoutes(dispatcher, jwt, {
         ...options.auth,
+        ...(resolveTenantLifecycleStatus && { resolveTenantLifecycleStatus }),
         secureCookies: sessionCookies.secure,
         resolver: clientIpResolver,
       }),

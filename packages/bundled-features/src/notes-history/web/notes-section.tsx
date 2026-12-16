@@ -24,7 +24,7 @@ import {
 import { type ReactNode, useRef, useState } from "react";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "./constants.ts";
 
-type NoteRow = {
+export type NoteRow = {
   readonly id: string;
   readonly entityType: string;
   readonly entityId: string;
@@ -39,10 +39,10 @@ type NoteRow = {
 // import that module from client code (runtime-isolation).
 const PII_ERASED_SENTINEL = "[[erased]]";
 
-function displayAuthorName(authorName: string | null, unknownLabel: string): string {
+export function displayAuthorName(authorName: string | null, unknownLabel: string): string {
   return authorName && authorName !== PII_ERASED_SENTINEL ? authorName : unknownLabel;
 }
-type NoteListResponse = { readonly rows: readonly NoteRow[] };
+export type NoteListResponse = { readonly rows: readonly NoteRow[] };
 
 export function NotesSection({
   entityName,

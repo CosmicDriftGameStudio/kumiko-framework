@@ -137,6 +137,24 @@ describe("dashboard panels on a phone", () => {
     expect(screen.queryByTestId("dashboard-panel-tips")).toBeNull();
   });
 
+  test('hideOnNarrow "web" leaves the panel out on a phone like true', async () => {
+    setViewportWidth(PHONE_WIDTH);
+    renderDashboard(
+      dashboardOf(
+        {
+          kind: "text",
+          id: "tips",
+          blocks: [{ kind: "paragraph", text: "Tip" }],
+          hideOnNarrow: "web",
+        },
+        { kind: "text", id: "kept", blocks: [{ kind: "paragraph", text: "Kept" }] },
+      ),
+      {},
+    );
+    await waitFor(() => screen.getByTestId("dashboard-panel-kept"));
+    expect(screen.queryByTestId("dashboard-panel-tips")).toBeNull();
+  });
+
   test("narrow cards show the first rows with a count in subtitle and footer", async () => {
     setViewportWidth(PHONE_WIDTH);
     renderDashboard(dashboardOf(listPanel({ layout: "cards", limit: 3 })), {

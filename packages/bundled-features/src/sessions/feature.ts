@@ -127,6 +127,8 @@ export function createSessionsFeature(options?: SessionsFeatureOptions): Feature
               creator: callbacks.sessionCreator,
               revoker: callbacks.sessionRevoker,
               checker: callbacks.sessionChecker,
+              deviceSecretIssuer: callbacks.deviceSecretIssuer,
+              sessionRenewer: callbacks.sessionRenewer,
             };
           },
         } satisfies SessionStoreProvider),

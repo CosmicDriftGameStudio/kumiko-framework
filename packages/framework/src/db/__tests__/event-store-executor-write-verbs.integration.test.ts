@@ -504,6 +504,8 @@ describe("event-store-executor write-verbs — version_conflict edge cases", () 
     expect(collision.isSuccess).toBe(false);
     if (collision.isSuccess) return;
     expect(collision.error.code).toBe("version_conflict");
+    // The native outbox reads these details to tell a lost answer from a real conflict.
+    expect(collision.error.details).toMatchObject({ entityId: first.data.id, expectedVersion: 0 });
   });
 
   test("update without a version field (and no skipOptimisticLock) → version_conflict", async () => {

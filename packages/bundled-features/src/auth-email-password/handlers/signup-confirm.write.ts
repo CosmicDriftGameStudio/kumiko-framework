@@ -323,6 +323,8 @@ export function createSignupConfirmHandler(opts: SignupConfirmOptions = {}) {
           provisioned.userId,
           provisioned.tenantId,
           session.roles,
+          undefined,
+          "sign-in",
         );
 
         // Drop both token lookup keys; the burn key stays for its remaining

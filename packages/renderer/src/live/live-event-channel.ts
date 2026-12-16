@@ -44,10 +44,15 @@ export type LiveStream = {
 /** Returns undefined when this environment has no transport. */
 export type LiveStreamTransport = (handlers: LiveStreamHandlers) => LiveStream | undefined;
 
+/** "ended": the server refused the renewal or there is nothing to renew with. */
+export type LiveSessionRenewal = "renewed" | "unreachable" | "ended";
+
 export type LiveEventChannelOptions = {
   readonly transport: LiveStreamTransport;
   /** Fires once per connection when the session ended: refused handshake or `session-ended` frame. */
   readonly onSessionEnded?: () => void;
+  /** Asked before `onSessionEnded`: "renewed" reconnects at once with the new token, "unreachable" waits for the next reconnect. A second refusal before the stream opened ends the session. */
+  readonly renewSession?: () => Promise<LiveSessionRenewal>;
   /** Reconnect-timer seam; defaults to the global setTimeout/clearTimeout. */
   readonly timers?: LiveEventTimers;
   /** Stall-watchdog timer seam; defaults to the global setTimeout/clearTimeout. */
@@ -105,6 +110,8 @@ export function createLiveEventChannel(options: LiveEventChannelOptions): LiveEv
   let cancelReconnect: (() => void) | undefined;
   let reconnectAttempt = 0;
   let cancelStallWatchdog: (() => void) | undefined;
+  // One renewal per refused connection chain; an open stream proves the token and resets it.
+  let renewedSinceOpen = false;
 
   const disarmStallWatchdog = (): void => {
     cancelStallWatchdog?.();
@@ -177,7 +184,29 @@ export function createLiveEventChannel(options: LiveEventChannelOptions): LiveEv
       // skip: the frame and the closed signal can both report the same session end
       if (sessionEndedSignalled) return;
       sessionEndedSignalled = true;
-      onSessionEnded?.();
+      const { renewSession } = options;
+      if (renewSession === undefined || renewedSinceOpen) {
+        onSessionEnded?.();
+        return;
+      }
+      renewedSinceOpen = true;
+      void renewSession().then((outcome) => {
+        // skip: closed or replaced while the renewal ran
+        if (active !== connection) return;
+        if (outcome === "ended") {
+          onSessionEnded?.();
+          return;
+        }
+        connection.stream?.close();
+        if (outcome === "renewed") {
+          active = undefined;
+          connect();
+          return;
+        }
+        // The token is still the refused one, so the reconnect after the network returns may renew again.
+        renewedSinceOpen = false;
+        scheduleReconnect();
+      });
     };
     const handlers: LiveStreamHandlers = {
       // Armed on open, not before: a scale-from-zero cold start can hold the handshake longer
@@ -187,6 +216,7 @@ export function createLiveEventChannel(options: LiveEventChannelOptions): LiveEv
         if (active !== connection) return;
         armStallWatchdog(connection);
         reconnectAttempt = 0;
+        renewedSinceOpen = false;
         emitResync();
       },
       onFrame: (name, data) => {

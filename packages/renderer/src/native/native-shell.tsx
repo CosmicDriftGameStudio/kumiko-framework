@@ -31,6 +31,7 @@ import type { NativeAppUser } from "./native-session.ts";
 import { collectScreenIcons } from "./nav-icons.ts";
 import { NativeNavigation } from "./navigation.tsx";
 import type { StackRoute } from "./navigation-stack.ts";
+import { OutboxStatusFrame } from "./outbox/outbox-status.tsx";
 import { NativePushOpener } from "./push.tsx";
 import { createRowDetailStore } from "./row-detail-store.ts";
 import { ScreenIconContext } from "./screen-icon-context.ts";
@@ -104,6 +105,7 @@ export function NativeShell({
   links,
   appVersion,
   hiddenScreens,
+  visibleScreens,
   accountActions,
   serverUrl,
   onSignOut,
@@ -122,6 +124,8 @@ export function NativeShell({
   readonly appVersion?: string | undefined;
   /** Qualified screen names left out of the menu, search and plus menu. */
   readonly hiddenScreens?: readonly string[];
+  /** Allow list of qualified screen names; when set, only these stay in menu, search and plus menu. */
+  readonly visibleScreens?: readonly string[];
   readonly accountActions?: SignInAccountActions;
   readonly serverUrl?: string;
   readonly onSignOut: () => void;
@@ -131,8 +135,8 @@ export function NativeShell({
   const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
   // Titles and icons come from all nodes: a hidden screen opened by link keeps its menu name.
   const menuNodes = useMemo(
-    () => withoutHiddenScreens(nodes, hiddenScreens),
-    [nodes, hiddenScreens],
+    () => withoutHiddenScreens(nodes, hiddenScreens, visibleScreens),
+    [nodes, hiddenScreens, visibleScreens],
   );
   const account = useMemo(
     () => ({
@@ -255,24 +259,26 @@ export function NativeShell({
             <SheetStackHost>
               {/* Home and account pages run outside NativeScreenEntry, which has its own host. */}
               {Platform.OS === "android" ? <AndroidDialogHost /> : null}
-              {selection !== undefined && splitActive ? (
-                <SplitShell
-                  features={app.features}
-                  nodes={menuNodes}
-                  homeDashboard={homeDashboard}
-                  title={title}
-                  selection={selection}
-                  markedScreenId={
-                    topScreenId !== undefined && labels.has(topScreenId)
-                      ? topScreenId
-                      : selection.route.screenId
-                  }
-                  onSelect={select}
-                  renderDetail={(route) => navigationOf(route, detailStackOf(selection))}
-                />
-              ) : (
-                navigationOf({ screenId: HOME_SCREEN_ID }, narrowStack)
-              )}
+              <OutboxStatusFrame>
+                {selection !== undefined && splitActive ? (
+                  <SplitShell
+                    features={app.features}
+                    nodes={menuNodes}
+                    homeDashboard={homeDashboard}
+                    title={title}
+                    selection={selection}
+                    markedScreenId={
+                      topScreenId !== undefined && labels.has(topScreenId)
+                        ? topScreenId
+                        : selection.route.screenId
+                    }
+                    onSelect={select}
+                    renderDetail={(route) => navigationOf(route, detailStackOf(selection))}
+                  />
+                ) : (
+                  navigationOf({ screenId: HOME_SCREEN_ID }, narrowStack)
+                )}
+              </OutboxStatusFrame>
             </SheetStackHost>
           </HomeDashboardContext>
         </ActiveWorkspaceContext>

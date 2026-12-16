@@ -9,6 +9,7 @@ import type { AppSchema, FeatureSchema } from "../../app/feature-schema.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
   AppFeaturesProvider,
+  CustomScreensProvider,
   DashboardBodyProvider,
   DispatcherProvider,
   PrimitivesProvider,
@@ -22,6 +23,7 @@ import {
   screen,
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
+import type { NativeFileServer } from "../file-server.ts";
 import type { NativeSystemControls } from "../system-controls.ts";
 import {
   activateNativeStack,
@@ -91,7 +93,8 @@ const { NativeShell } = await import("../native-shell.tsx");
 const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
-const { SystemControlsContext } = await import("../system-controls.ts");
+const { SystemControlsContext, useSystemControls } = await import("../system-controls.ts");
+const { NativeFileServerContext, useNativeFileServer } = await import("../file-server.ts");
 const { NativeDashboardBody } = await import("../dashboard-body.tsx");
 
 const NARROW = 400;
@@ -178,6 +181,9 @@ function shell(
   appOf: AppSchema = { features: [feature] },
   roles: readonly string[] = ["admin"],
   hiddenScreens?: readonly string[],
+  visibleScreens?: readonly string[],
+  customScreens: Readonly<Record<string, () => ReactNode>> = {},
+  fileServer?: NativeFileServer,
 ): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
@@ -187,21 +193,26 @@ function shell(
             <UserRolesProvider roles={["admin"]}>
               <GapBoardContext value={createGapBoard()}>
                 <SystemControlsContext value={controls}>
-                  <DashboardBodyProvider value={NativeDashboardBody}>
-                    <NativeShell
-                      app={appOf}
-                      user={{
-                        id: "u-1",
-                        roles,
-                        displayName: "Ada Lovelace",
-                        email: "ada@example.test",
-                      }}
-                      showGaps={false}
-                      appName="Ops"
-                      {...(hiddenScreens !== undefined && { hiddenScreens })}
-                      onSignOut={onSignOut}
-                    />
-                  </DashboardBodyProvider>
+                  <NativeFileServerContext value={fileServer}>
+                    <CustomScreensProvider value={customScreens}>
+                      <DashboardBodyProvider value={NativeDashboardBody}>
+                        <NativeShell
+                          app={appOf}
+                          user={{
+                            id: "u-1",
+                            roles,
+                            displayName: "Ada Lovelace",
+                            email: "ada@example.test",
+                          }}
+                          showGaps={false}
+                          appName="Ops"
+                          {...(hiddenScreens !== undefined && { hiddenScreens })}
+                          {...(visibleScreens !== undefined && { visibleScreens })}
+                          onSignOut={onSignOut}
+                        />
+                      </DashboardBodyProvider>
+                    </CustomScreensProvider>
+                  </NativeFileServerContext>
                 </SystemControlsContext>
               </GapBoardContext>
             </UserRolesProvider>
@@ -214,6 +225,25 @@ function shell(
 
 const isSelected = (testId: string): boolean =>
   screen.getByTestId(testId).getAttribute("aria-selected") === "true";
+
+const probeControls: NativeSystemControls = { haptic: () => {} };
+const probeFileServer: NativeFileServer = {
+  upload: async () => "file-1",
+  fileUrl: () => undefined,
+  serverUrl: () => undefined,
+  headers: () => ({ Authorization: "Bearer token" }),
+  fileMeta: async () => null,
+};
+
+function ShellProbe(): ReactNode {
+  return (
+    <div
+      data-testid="probe"
+      data-file-server={String(useNativeFileServer() === probeFileServer)}
+      data-controls={String(useSystemControls() === probeControls)}
+    />
+  );
+}
 
 describe("wide window", () => {
   test("the sidebar lists the home dashboard first, selected, and the detail shows it", async () => {
@@ -232,6 +262,56 @@ describe("wide window", () => {
     render(shell({}, () => {}, { features: [feature] }, ["admin"], ["ops:screen:notes"]));
     const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
     expect(order).toEqual(["nav-ops:nav:overview", "nav-ops:nav:tickets"]);
+  });
+
+  test("an allow list keeps only the listed screens, hiddenScreens still removes on top", () => {
+    setWindowWidth(WIDE);
+    render(
+      shell(
+        {},
+        () => {},
+        { features: [feature] },
+        ["admin"],
+        ["ops:screen:notes"],
+        ["ops:screen:overview", "ops:screen:tickets", "ops:screen:notes"],
+      ),
+    );
+    const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
+    expect(order).toEqual(["nav-ops:nav:overview", "nav-ops:nav:tickets"]);
+  });
+
+  test("an allow list leaves out every screen it does not name", () => {
+    setWindowWidth(WIDE);
+    render(
+      shell({}, () => {}, { features: [feature] }, ["admin"], undefined, ["ops:screen:notes"]),
+    );
+    const order = screen.getAllByTestId(/^nav-ops:/).map((row) => row.getAttribute("data-testid"));
+    expect(order).toEqual(["nav-ops:nav:notes"]);
+  });
+
+  test("a custom screen inside the shell reaches the file server and the system controls", async () => {
+    setWindowWidth(WIDE);
+    const probeFeature: FeatureSchema = {
+      ...feature,
+      screens: [...feature.screens, { id: "probe", type: "custom", renderer: { react: "probe" } }],
+      navs: [...(feature.navs ?? []), { id: "probe", label: "Probe", screen: "probe", order: 4 }],
+    };
+    render(
+      shell(
+        probeControls,
+        () => {},
+        { features: [probeFeature] },
+        ["admin"],
+        undefined,
+        undefined,
+        { probe: ShellProbe },
+        probeFileServer,
+      ),
+    );
+    fireEvent.click(screen.getByTestId("nav-ops:nav:probe"));
+    const probe = await waitFor(() => screen.getByTestId("probe"));
+    expect(probe.getAttribute("data-file-server")).toBe("true");
+    expect(probe.getAttribute("data-controls")).toBe("true");
   });
 
   test("picking an entry replaces the detail; the sidebar stays and marks the pick", async () => {
