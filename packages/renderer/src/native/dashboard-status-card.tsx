@@ -1,13 +1,15 @@
-import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  DashboardStatGroupLink,
+  DashboardStatPanel,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { homeStatusOf } from "../app/dashboard-home-status.ts";
-import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
 import { useNav } from "../app/nav.tsx";
 import { useTranslation } from "../index.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useStatBoard } from "./dashboard-stat-board.tsx";
-import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
+import { openStatTarget, SYMBOL_ON_FILL, useStatTargetOf } from "./dashboard-stat-tiles.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -48,8 +50,10 @@ const statusStyles = createThemedStyles((colors) => {
 /** The start page's one-glance summary: the worst tone of the stats and what is behind it. */
 export function HomeStatusCard({
   stats,
+  groupLink,
 }: {
   readonly stats: readonly DashboardStatPanel[];
+  readonly groupLink?: DashboardStatGroupLink | undefined;
 }): ReactNode {
   const styles = useThemedStyles(statusStyles);
   const t = useTranslation();
@@ -57,6 +61,7 @@ export function HomeStatusCard({
   const formats = useNativeDashboardFormats();
   const { reports, mounted } = useStatBoard();
   const AppStatus = useContext(HomeStatusContext);
+  const targetOf = useStatTargetOf(groupLink);
   const answered = stats.flatMap((stat) => {
     const report = reports.get(stat.id);
     return report === undefined ? [] : [{ stat, report }];
@@ -73,14 +78,12 @@ export function HomeStatusCard({
       report.tone === status.tone,
   )?.stat;
   const lastAnswerMs = Math.max(...answered.map(({ report }) => report.answeredAtMs));
-  const target = contributing?.navigate;
+  const target = targetOf(contributing);
   const headline =
     status.tone === "ok" ? t("kumiko.native.home.allClear") : status.parts.join(" · ");
   const asOf = t("kumiko.native.home.statusAsOf", { time: formats.formatClock(lastAnswerMs) });
   const open = (): void => {
-    if (target === undefined) return;
-    const { target: screenTarget, options } = dashboardNavigationParts(target);
-    nav.navigate(screenTarget, options);
+    if (target !== undefined) openStatTarget(nav, target);
   };
   if (AppStatus !== undefined) {
     return (
@@ -110,7 +113,7 @@ export function HomeStatusCard({
   );
   if (target === undefined) return card;
   return (
-    <Pressable role="button" onPress={open}>
+    <Pressable role="button" accessibilityLabel={`${headline}. ${asOf}`} onPress={open}>
       {card}
     </Pressable>
   );

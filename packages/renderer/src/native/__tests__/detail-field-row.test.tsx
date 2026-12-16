@@ -188,3 +188,27 @@ describe("a text field whose web cell is a React component", () => {
     expect(entry.textContent).toContain("Unterschrieben");
   });
 });
+
+describe("a yes/no field on a projection detail page", () => {
+  test("a boolean in a field typed text reads Ja or Nein, never false", () => {
+    const words: Record<string, string> = {
+      "kumiko.boolean.yes": "Ja",
+      "kumiko.boolean.no": "Nein",
+    };
+    for (const [value, text] of [
+      [false, "Nein"],
+      [true, "Ja"],
+    ] as const) {
+      render(
+        <FieldGroup
+          title={undefined}
+          fields={[fieldOf({ field: "excluded", label: "Excluded", value })]}
+          locale="de-DE"
+          translate={(key) => words[key] ?? key}
+        />,
+      );
+      expect(screen.getByTestId("projection-detail-field-excluded").textContent).toContain(text);
+      cleanup();
+    }
+  });
+});

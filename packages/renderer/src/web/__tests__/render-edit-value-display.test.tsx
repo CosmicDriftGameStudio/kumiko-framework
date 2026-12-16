@@ -76,7 +76,7 @@ describe("RenderEdit valueDisplay", () => {
     );
 
     expect(screen.getByTestId("field-active").querySelector("input")).toBeNull();
-    expect(screen.getByTestId("field-value-active").textContent).toBe("✓");
+    expect(screen.getByTestId("field-value-active").textContent).toBe("Yes");
 
     expect(screen.getByTestId("field-balance").querySelector("input")).toBeNull();
     expect(screen.getByTestId("field-value-balance").textContent).toContain("12.50");

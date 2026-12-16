@@ -3,7 +3,13 @@ import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui
 import { type ReactElement, useEffect, useState } from "react";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
+import {
+  AppFeaturesProvider,
+  DispatcherProvider,
+  type FeatureSchema,
+  type NavApi,
+  NavProvider,
+} from "../../index.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -78,6 +84,28 @@ const dashboard: DashboardScreenDefinition = {
       visibleWhen: { query: "ops:query:gate", field: "show", eq: true },
     },
     { kind: "chart", id: "trend", label: "Trend", query: "ops:query:trend", chart: "timeseries" },
+  ],
+};
+
+const linked: DashboardScreenDefinition = {
+  id: "ops-linked",
+  type: "dashboard",
+  panels: [
+    {
+      kind: "stat-group",
+      id: "inbox",
+      link: { label: "ops.inbox", screen: "ops:screen:inbox" },
+      stats: [
+        {
+          kind: "stat",
+          id: "waiting",
+          label: "Waiting",
+          query: "ops:query:failed",
+          valueField: "count",
+          tone: "negative",
+        },
+      ],
+    },
   ],
 };
 
@@ -371,6 +399,44 @@ describe("NativeDashboardBody", () => {
     expect(navigations).toEqual([
       [{ screenId: "jobs" }, { searchParams: { "jobs.filter": "failed" } }],
     ]);
+  });
+  test("tiles and the status card without a target of their own open the group's link", async () => {
+    const navigations: unknown[][] = [];
+    render(inNativeDashboard(navigations, createGapCollector(), true, dispatcher, linked));
+
+    const tile = await waitFor(() => screen.getByTestId("dashboard-stat-waiting"));
+    await waitFor(() => expect(tile.textContent).toContain("2"));
+    fireEvent.click(tile);
+    const status = await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    fireEvent.click(status);
+
+    expect(navigations).toEqual([
+      [{ screenId: "inbox" }, undefined],
+      [{ screenId: "inbox" }, undefined],
+    ]);
+  });
+
+  test("the group's link is no target for a viewer who may not open its screen", async () => {
+    const navigations: unknown[][] = [];
+    const features: readonly FeatureSchema[] = [
+      {
+        featureName: "ops",
+        entities: {},
+        screens: [{ ...linked, id: "inbox", access: { roles: ["Admin"] } }],
+      },
+    ];
+    render(
+      <AppFeaturesProvider features={features}>
+        {inNativeDashboard(navigations, createGapCollector(), true, dispatcher, linked)}
+      </AppFeaturesProvider>,
+    );
+
+    const tile = await waitFor(() => screen.getByTestId("dashboard-stat-waiting"));
+    await waitFor(() => expect(tile.textContent).toContain("2"));
+    fireEvent.click(tile);
+    fireEvent.click(await waitFor(() => screen.getByTestId("dashboard-home-status")));
+
+    expect(navigations).toEqual([]);
   });
 });
 

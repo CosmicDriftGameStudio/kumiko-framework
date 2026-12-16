@@ -287,6 +287,27 @@ describe("longer chip facets on iOS", () => {
     expect(onFilterChange).toHaveBeenLastCalledWith("phase", []);
   });
 
+  test("long labels stay above the rows as scrolling chips, with or without counts", () => {
+    const LONG_FACET: DataTableFacet = {
+      field: "cert",
+      label: "Certificate",
+      options: [],
+      chips: [
+        { id: "missing", label: "Energy certificate missing", values: ["missing"], count: 2 },
+        { id: "partial", label: "Shares not yet complete", values: ["partial"], count: 5 },
+      ],
+    };
+    const { latest } = renderAsScreen({ filterFacets: [LONG_FACET], filterValues: {} });
+    screen.getByTestId("list-filter-chip-cert-missing");
+    screen.getByTestId("list-filter-chip-cert-partial");
+    expect(menuOf(latest(), "filter").some((entry) => entry.key.startsWith("filter:cert"))).toBe(
+      false,
+    );
+    cleanup();
+    renderAsScreen({ filterFacets: [{ ...LONG_FACET, showCounts: true }], filterValues: {} });
+    screen.getByTestId("list-filter-chip-cert-missing");
+  });
+
   test("a range beside them puts them into the filter sheet", async () => {
     const onFilterChange = mock(() => {});
     const { latest } = renderAsScreen({
@@ -553,6 +574,32 @@ describe("list-controls-model", () => {
     expect(model.chipLookOf({ ...base, android: true, visible: four })).toBe("chips");
   });
 
+  test("chips with labels too long for a segment scroll as chips instead of being cut", () => {
+    if (!model.isChipFacet(chipFacet)) return;
+    const long = [
+      { id: "a", label: "Energy certificate missing", values: ["a"] },
+      { id: "b", label: "Shares not yet complete", values: ["b"] },
+    ];
+    expect(model.chipLookOf({ facet: chipFacet, android: false, visible: long })).toBe("chips");
+  });
+
+  test("the fewer the segments, the longer a label may be; counts take room up front", () => {
+    if (!model.isChipFacet(chipFacet)) return;
+    const lookOf = (count: number, length: number, showCounts: boolean) =>
+      model.chipLookOf({
+        facet: { ...chipFacet, showCounts },
+        android: false,
+        visible: Array.from({ length: count }, (_, i) => ({
+          id: `c${i}`,
+          label: "x".repeat(length),
+          values: [`c${i}`],
+        })),
+      });
+    expect([lookOf(3, 16, false), lookOf(3, 17, false)]).toEqual(["segment", "chips"]);
+    expect([lookOf(3, 11, true), lookOf(3, 12, true)]).toEqual(["segment", "chips"]);
+    expect([lookOf(2, 24, false), lookOf(2, 25, false)]).toEqual(["segment", "chips"]);
+  });
+
   test("menu entries group by consecutive section", () => {
     const groups = model.menuGroupsOf([
       { id: "a", title: "A", section: "Type" },
@@ -615,7 +662,7 @@ describe("Material chips on Android", () => {
   });
 
   test("a long chip label is drawn whole as a Material chip", () => {
-    const longLabel = "WEG-Anteile unvollständig";
+    const longLabel = "Shares not yet complete";
     const facet: DataTableFacet = {
       ...STATUS_FACET,
       chips: [

@@ -1,5 +1,6 @@
 import type {
   DashboardPanelDefinition,
+  DashboardStatGroupLink,
   DashboardStatPanel,
   NavIconKey,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -13,6 +14,8 @@ export type DashboardBlock =
       readonly iconKey: NavIconKey | undefined;
       readonly columns: number | undefined;
       readonly stats: readonly DashboardStatPanel[];
+      /** Where a tile without a target of its own opens: the group's link. */
+      readonly link: DashboardStatGroupLink | undefined;
       readonly gate: DashboardPanelDefinition | undefined;
     }
   | { readonly kind: "panel"; readonly panel: DashboardPanelDefinition };
@@ -30,6 +33,7 @@ export function dashboardBlocksOf(
         iconKey: panel.iconKey,
         columns: panel.columns,
         stats: panel.stats,
+        link: panel.link,
         gate: panel,
       });
       continue;
@@ -50,6 +54,7 @@ export function dashboardBlocksOf(
       iconKey: undefined,
       columns: undefined,
       stats: [panel],
+      link: undefined,
       gate: undefined,
     });
   }

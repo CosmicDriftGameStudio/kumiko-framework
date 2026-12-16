@@ -15,8 +15,6 @@ import {
 
 export type DisplayText = (field: EditFieldViewModel, value: unknown, appLocale: string) => string;
 
-const booleanText: DisplayText = (_field, value) => applyFormatSpec({ format: "boolean" }, value);
-
 const dateText: DisplayText = (field, value, appLocale) =>
   applyFormatSpec({ format: "date", locale: field.dateLocale ?? appLocale }, value);
 
@@ -54,7 +52,6 @@ const selectText: DisplayText = (field, value) => {
 
 // A Map (not an object) so prototype keys like "constructor" never match.
 export const DISPLAY_TEXT_BY_TYPE: ReadonlyMap<string, DisplayText> = new Map([
-  ["boolean", booleanText],
   ["date", dateText],
   ["timestamp", timestampText],
   ["locatedTimestamp", locatedTimestampText],

@@ -160,9 +160,16 @@ function RowLabel({
   readonly destructive: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
+  const sidebar = useContext(SidebarLookContext);
+  // A sidebar row is one line like Apple's: wrapping breaks a long compound word mid-word.
+  const lines = singleLine
+    ? { numberOfLines: 1, ellipsizeMode: "middle" as const }
+    : sidebar
+      ? { numberOfLines: 1, ellipsizeMode: "tail" as const }
+      : undefined;
   return (
     <Text
-      {...(singleLine && { numberOfLines: 1, ellipsizeMode: "middle" as const })}
+      {...lines}
       style={[
         styles.label,
         selected && styles.labelSelected,
