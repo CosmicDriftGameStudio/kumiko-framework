@@ -4,6 +4,7 @@ import {
   createSystemUser,
   defineWriteHandler,
   type HandlerContext,
+  type SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   UnprocessableError,
@@ -71,6 +72,31 @@ function mcpNotEnabled() {
 async function isMcpOffForTenant(ctx: Pick<HandlerContext, "registry" | "hasFeature">) {
   if (ctx.registry.getFeature(MCP_FEATURE_NAME) === undefined) return false;
   return !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)));
+}
+
+// Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
+async function mcpTokenCapFailure(
+  ctx: Pick<HandlerContext, "db" | "config">,
+  user: SessionUser,
+): Promise<WriteFailure | null> {
+  await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, user.id);
+  const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
+  const maxTokens =
+    typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
+  const own = await selectMany<{ expiresAt: { epochMilliseconds: number } | null }>(
+    ctx.db,
+    apiTokenTable,
+    { userId: user.id, tenantId: user.tenantId, kind: "mcp", revokedAt: null },
+  );
+  const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
+  if (active < maxTokens) return null;
+  return writeFailure(
+    new UnprocessableError(PatErrors.mcpTokenLimitReached, {
+      i18nKey: "pat.errors.mcpTokenLimitReached",
+      i18nParams: { maxTokens },
+      details: { maxTokens },
+    }),
+  );
 }
 
 function reauthCodeUnsupported() {
@@ -170,26 +196,8 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       const expiresInDays = lifetime;
 
       if (kind === "mcp") {
-        // Count and insert run under one lock per user, so parallel creates cannot both pass the cap.
-        await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, event.user.id);
-        const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
-        const maxTokens =
-          typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
-        const own = await selectMany<{ expiresAt: { epochMilliseconds: number } | null }>(
-          ctx.db,
-          apiTokenTable,
-          { userId: event.user.id, tenantId: event.user.tenantId, kind: "mcp", revokedAt: null },
-        );
-        const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
-        if (active >= maxTokens) {
-          return writeFailure(
-            new UnprocessableError(PatErrors.mcpTokenLimitReached, {
-              i18nKey: "pat.errors.mcpTokenLimitReached",
-              i18nParams: { maxTokens },
-              details: { maxTokens },
-            }),
-          );
-        }
+        const capFailure = await mcpTokenCapFailure(ctx, event.user);
+        if (capFailure !== null) return capFailure;
       }
 
       const { raw, hash, prefix } = mintPatToken(kind);
