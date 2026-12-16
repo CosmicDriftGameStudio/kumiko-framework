@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { fakeDisk, fakeFileStore } from "../outbox/__tests__/fake-file-store.ts";
 import { mockNativeStack } from "../test-setup/native-stack-fake.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -8,6 +9,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 mockNativeStack();
 await import("../test-setup/react-native-web-alias.ts");
 const { KumikoNativeRoot } = await import("../kumiko-native-root.tsx");
+const { outboxOutcomeOfError } = await import("../outbox/outbox-runner.ts");
 type Controls = import("../system-controls.ts").NativeSystemControls;
 type BiometricResult = import("../system-controls.ts").BiometricResult;
 
@@ -73,10 +75,15 @@ function storedSession(): ReturnType<typeof memoryStorage> {
 
 type Answers = {
   readonly session?: number | "network-error";
+  /** Later answers of the session check; the first one is `session`. */
+  readonly sessionLater?: number;
   /** "old-token": refused for the signed-in token, answered for the renewed one. */
   readonly schema?: number | "old-token";
   readonly device?: number;
   readonly renew?: number;
+  /** Holds the renewal answer back until it resolves. */
+  readonly renewAfter?: Promise<void>;
+  readonly loginUser?: { readonly id: string; readonly roles: readonly string[] };
   /** "old-token": refused for the signed-in token, answered for the renewed one. */
   readonly logout?: "old-token";
 };
@@ -92,7 +99,8 @@ function serverAnswering(answers: Answers): {
     const path = String(input).replace(SERVER, "");
     calls.push(path);
     if (path === "/api/auth/session") {
-      const status = answers.session ?? 200;
+      const asked = calls.filter((call) => call === path).length;
+      const status = (asked > 1 ? answers.sessionLater : undefined) ?? answers.session ?? 200;
       if (status === "network-error") throw new TypeError("Network request failed");
       return new Response(JSON.stringify({ isSuccess: true, user: SESSION_USER }), { status });
     }
@@ -108,6 +116,7 @@ function serverAnswering(answers: Answers): {
       );
     }
     if (path === "/api/auth/session/renew") {
+      await answers.renewAfter;
       const status = answers.renew ?? 200;
       return new Response(
         JSON.stringify(
@@ -141,7 +150,11 @@ function serverAnswering(answers: Answers): {
     }
     if (path === "/api/auth/login") {
       return new Response(
-        JSON.stringify({ isSuccess: true, token: SIGNED_IN_TOKEN, user: SESSION_USER }),
+        JSON.stringify({
+          isSuccess: true,
+          token: SIGNED_IN_TOKEN,
+          user: answers.loginUser ?? SESSION_USER,
+        }),
         { status: 200 },
       );
     }
@@ -268,6 +281,92 @@ describe("device session", () => {
     expect(screen.queryByTestId("login-email")).toBeNull();
     expect(storage.entries.size).toBe(2);
     expect(storage.entries.get(TOKEN_KEY)).toBe(SIGNED_IN_TOKEN);
+  });
+
+  test("a user refresh during a renewal is not taken for a sign-out", async () => {
+    let finishRenewal: () => void = () => {};
+    const renewAfter = new Promise<void>((resolve) => {
+      finishRenewal = resolve;
+    });
+    const { calls } = serverAnswering({
+      session: "network-error",
+      sessionLater: 200,
+      schema: "old-token",
+      renewAfter,
+    });
+    const storage = storedSession();
+    let networkReturns: (online: boolean) => void = () => {};
+    const controls: Controls = {
+      ...storage.controls,
+      network: {
+        isOnline: async () => true,
+        subscribe: (listener) => {
+          networkReturns = listener;
+          return () => {};
+        },
+      },
+    };
+    render(<KumikoNativeRoot serverUrl={SERVER} systemControls={controls} />);
+    await waitFor(() => expect(calls).toContain("/api/auth/session/renew"));
+    networkReturns(true);
+    await waitFor(() =>
+      expect(calls.filter((path) => path === "/api/auth/session")).toHaveLength(2),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finishRenewal();
+    await waitFor(() => expect(storage.entries.get(TOKEN_KEY)).toBe(RENEWED_TOKEN));
+    await screen.findByTestId("shell-status");
+    expect(JSON.parse(storage.entries.get(DEVICE_KEY) ?? "{}").deviceSecret).toBe("secret-2");
+    expect(screen.queryByTestId("login-email")).toBeNull();
+  });
+
+  test("a capture still being sent at the sign-out never goes out under the next person", async () => {
+    const { calls } = serverAnswering({ loginUser: { id: "u-2", roles: ["Admin"] } });
+    const storage = storedSession();
+    const disk = fakeDisk();
+    const item = {
+      id: "item-1",
+      kind: "report",
+      userId: SESSION_USER.id,
+      createdAt: "2026-12-16T08:00:00.000Z",
+      label: "Broken window",
+      payload: {},
+      files: [],
+      state: "waiting",
+      attempts: 0,
+    };
+    disk.files.set("outbox-item-item-1.json", JSON.stringify(item));
+    let finishUpload: () => void = () => {};
+    const upload = new Promise<void>((resolve) => {
+      finishUpload = resolve;
+    });
+    const outcomes: unknown[] = [];
+    render(
+      <KumikoNativeRoot
+        serverUrl={SERVER}
+        systemControls={{ ...storage.controls, fileStore: fakeFileStore(disk) }}
+        outboxSenders={{
+          report: async (sending, { dispatcher }) => {
+            outcomes.push("started");
+            await upload;
+            const result = await dispatcher.write("app:write:report:create", { id: sending.id });
+            const outcome = result.isSuccess ? "sent" : outboxOutcomeOfError(result.error);
+            outcomes.push(outcome);
+            return outcome;
+          },
+        }}
+      />,
+    );
+    await waitFor(() => expect(outcomes).toEqual(["started"]));
+    await userEvent.setup().click(await screen.findByTestId("status-sign-out"));
+    await signInThroughThePage();
+    await screen.findByTestId("shell-status");
+    finishUpload();
+    await waitFor(() => expect(outcomes).toEqual(["started", { retry: true, noNetwork: true }]));
+    expect(calls).not.toContain("/api/write");
+    await waitFor(() =>
+      expect(JSON.parse(disk.files.get("outbox-item-item-1.json") ?? "{}").state).toBe("waiting"),
+    );
   });
 
   test("signing out deletes token and secret and tells the app", async () => {

@@ -150,8 +150,8 @@ describe("stored device session", () => {
     expect(urls).toEqual([`${SERVER}/api/auth/session/renew`]);
     expect(restored).toEqual({
       kind: "restored",
-      session: { token: "token-2", user: { id: "u-1", roles: ["Member"] } },
-      device: { ...DEVICE, deviceSecret: "secret-2", user: { id: "u-1", roles: ["Member"] } },
+      session: { token: "token-2", user: { ...STORED_USER, roles: ["Member"] } },
+      device: { ...DEVICE, deviceSecret: "secret-2", user: { ...STORED_USER, roles: ["Member"] } },
       offline: false,
     });
     expect(stored.writes).toEqual([DEVICE_KEY, TOKEN_KEY]);

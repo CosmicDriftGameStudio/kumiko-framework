@@ -147,7 +147,16 @@ export async function renewDeviceSession(options: {
   if (typeof deviceSecret !== "string" || deviceSecret === "" || user === undefined) {
     return UNREACHABLE;
   }
-  return { kind: "renewed", token, device: { ...options.device, deviceSecret, user } };
+  return {
+    kind: "renewed",
+    token,
+    device: {
+      ...options.device,
+      deviceSecret,
+      // The answer has no name or address; the account row keeps the stored ones, also offline.
+      user: { ...options.device.user, ...user },
+    },
+  };
 }
 
 export type RenewOutcome = "renewed" | "refused" | "unreachable" | "no-device-session";
@@ -177,6 +186,8 @@ export function createRenewingFetch(options: {
   const { send, getToken, renew } = options;
   return async (input, init) => {
     const sentWith = getToken();
+    // Work left over from a session that ended: never sent without a person either.
+    if (sentWith === undefined) throw new TypeError("The session of this request has ended");
     const response = await send(input, init);
     if (response.status !== 401) return response;
     const outcome = getToken() === sentWith ? await renew() : "renewed";

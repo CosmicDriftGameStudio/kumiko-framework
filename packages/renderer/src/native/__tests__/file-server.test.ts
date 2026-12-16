@@ -107,12 +107,12 @@ describe("native file server upload", () => {
     expect(body.has("actionForm")).toBe(false);
   });
 
-  test("sends no Authorization without a token", async () => {
+  test("after the session ended nothing is uploaded, and the failure counts as not sent", async () => {
     const { xhr, server } = setup({ token: null });
-    const upload = server.upload(FILE, {});
-    xhr.answer(201, JSON.stringify({ id: "ref-1" }));
-    await upload;
-    expect(xhr.headers.has("Authorization")).toBe(false);
+    const failure = await server.upload(FILE, {}).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(FileUploadFailedError);
+    expect(failure).toMatchObject({ fromServer: false });
+    expect(xhr.method).toBe("");
   });
 
   test("an anonymous upload returns the claim handle the save must submit", async () => {

@@ -29,7 +29,6 @@ import { HomeStatusContext, type HomeStatusProps } from "./dashboard-status-card
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import {
   createRenewingFetch,
-  isSameSession,
   type RenewOutcome,
   registerDeviceSession,
   renewDeviceSession,
@@ -247,6 +246,15 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const tokenRef = useRef<string | undefined>(undefined);
   tokenRef.current = session?.token;
   const getToken = useCallback(() => tokenRef.current, []);
+  // Changes with every start and end of a session, so async work can tell that its session is over.
+  // Also the remount key: the token itself never shows up in React's tooling.
+  const sessionEpoch = useRef(0);
+  const epoch = sessionEpoch.current;
+  // For the app below: work it still has running after the sign-out must not go on with the next person's token.
+  const getTokenOfThisSession = useCallback(
+    () => (sessionEpoch.current === epoch ? tokenRef.current : undefined),
+    [epoch],
+  );
   const deviceRef = useRef<DeviceSession | undefined>(undefined);
   // Opened from the stored user without the server; the first answer brings the current roles.
   const userRefreshPending = useRef(false);
@@ -261,6 +269,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   onSignedOutRef.current = props.onSignedOut;
   const endSession = useCallback(
     (reason: SessionEndReason) => {
+      sessionEpoch.current += 1;
       deviceRef.current = undefined;
       userRefreshPending.current = false;
       tokenRef.current = undefined;
@@ -276,14 +285,20 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
     },
     [secureStorage, serverUrl],
   );
+  // Signed out during a write: the entries just written must go as well, but never those of a person signed in since.
+  const clearWhenSignedOut = useCallback(async (): Promise<void> => {
+    if (secureStorage === undefined || tokenRef.current !== undefined) return;
+    await clearStoredSession(secureStorage, serverUrl);
+  }, [secureStorage, serverUrl]);
   const renewSession = useMemo(
     () =>
       singleFlight(async (): Promise<RenewOutcome> => {
         const device = deviceRef.current;
         if (device === undefined) return "no-device-session";
+        const startedIn = sessionEpoch.current;
         const result = await renewDeviceSession({ serverUrl, device });
         // skip: the session ended while the renewal ran
-        if (deviceRef.current !== device) return "no-device-session";
+        if (sessionEpoch.current !== startedIn) return "no-device-session";
         if (result.kind === "refused") {
           endSession("expired");
           return "refused";
@@ -293,9 +308,8 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
           secureStorage === undefined
             ? result.device
             : await saveRenewedSession(secureStorage, serverUrl, result, device);
-        if (deviceRef.current !== device) {
-          // Signed out during the write: the entries just written must go as well.
-          if (secureStorage !== undefined) void clearStoredSession(secureStorage, serverUrl);
+        if (sessionEpoch.current !== startedIn) {
+          await clearWhenSignedOut();
           return "no-device-session";
         }
         deviceRef.current = kept;
@@ -303,18 +317,17 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
         setSession({ token: result.token, user: kept.user });
         return "renewed";
       }),
-    [serverUrl, secureStorage, endSession],
+    [serverUrl, secureStorage, endSession, clearWhenSignedOut],
   );
   const bearerFetch = useMemo(() => createBearerFetch(getToken), [getToken]);
   const renewingFetch = useMemo(
     () => createRenewingFetch({ send: bearerFetch, getToken, renew: renewSession }),
     [bearerFetch, getToken, renewSession],
   );
-  // Counts sign-ins for the remount key, so the token itself never shows up in React's tooling.
-  const signInCount = useRef(0);
   const startSession = useCallback(
     (next: NativeSession) => {
-      signInCount.current += 1;
+      sessionEpoch.current += 1;
+      const startedIn = sessionEpoch.current;
       tokenRef.current = next.token;
       deviceRef.current = undefined;
       userRefreshPending.current = false;
@@ -327,24 +340,21 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
         // First, so the secret of the previous sign-in never lies beside the new token.
         await removeStoredDeviceSession(secureStorage, serverUrl);
         // skip: the session already ended
-        if (tokenRef.current !== next.token) return;
+        if (sessionEpoch.current !== startedIn) return;
         await saveStoredToken(secureStorage, serverUrl, next.token);
         const device = await registerDeviceSession({
           serverUrl,
           token: next.token,
           user: next.user,
         });
-        // skip: no device sessions on this server, or the session already ended
-        if (device === undefined || tokenRef.current !== next.token) return;
-        deviceRef.current = device;
-        await saveStoredDeviceSession(secureStorage, serverUrl, device);
-        // Signed out during the write: the entry just written must go as well.
-        if (!isSameSession(tokenRef.current, next.token)) {
-          await removeStoredDeviceSession(secureStorage, serverUrl);
+        if (device !== undefined && sessionEpoch.current === startedIn) {
+          deviceRef.current = device;
+          await saveStoredDeviceSession(secureStorage, serverUrl, device);
         }
+        if (sessionEpoch.current !== startedIn) await clearWhenSignedOut();
       })();
     },
-    [secureStorage, serverUrl],
+    [secureStorage, serverUrl, clearWhenSignedOut],
   );
   // Token and secret are taken at the call, so ending the session right after cannot drop them.
   const revokeSession = useCallback((): Promise<void> => {
@@ -388,7 +398,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
     void restoreStoredSession(secureStorage, serverUrl).then((restored) => {
       if (cancelled) return;
       if (restored.kind === "restored") {
-        signInCount.current += 1;
+        sessionEpoch.current += 1;
         deviceRef.current = restored.device;
         userRefreshPending.current = restored.offline;
         setLockedAtStart(true);
@@ -406,10 +416,13 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
     if (!userRefreshPending.current) return;
     const token = tokenRef.current;
     if (token === undefined) return;
+    const startedIn = sessionEpoch.current;
     // The fetch sets the token itself, so a renewal on the way is picked up.
     const answer = await askServerForUser(serverUrl, token, renewingFetch);
-    if (answer.kind === "refused" && tokenRef.current !== undefined) endSession("expired");
-    if (answer.kind !== "user" || tokenRef.current === undefined) return;
+    // skip: the answer belongs to a session that is over
+    if (sessionEpoch.current !== startedIn) return;
+    if (answer.kind === "refused") endSession("expired");
+    if (answer.kind !== "user") return;
     const { user } = answer;
     userRefreshPending.current = false;
     setSession((current) => (current === undefined ? current : { ...current, user }));
@@ -475,7 +488,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
             ) : (
               <LockedWhenEnabled
                 // A new sign-in means a new user: remount so nothing of the previous session lingers.
-                key={signInCount.current}
+                key={epoch}
                 biometrics={lockAvailable ? controls.biometrics : undefined}
                 appLock={props.appLock}
                 lockedAtStart={lockedAtStart}
@@ -489,7 +502,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                   <KumikoNativeApp
                     {...props}
                     serverUrl={serverUrl}
-                    getToken={getToken}
+                    getToken={getTokenOfThisSession}
                     user={session.user}
                     onSessionEnded={endSession}
                     renewSession={renewSession}

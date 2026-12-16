@@ -135,6 +135,10 @@ export function createNativeFileServer(options: {
         );
       };
       const sentWith = getToken();
+      // Left over from a session that ended: stays with its owner instead of going out without one.
+      if (sentWith === undefined) {
+        throw new FileUploadFailedError("upload failed (the session has ended)", false);
+      }
       let reply = await send();
       if (reply.status === 401 && options.renewSession !== undefined) {
         // Another request renewed meanwhile: the new token only needs the second attempt.

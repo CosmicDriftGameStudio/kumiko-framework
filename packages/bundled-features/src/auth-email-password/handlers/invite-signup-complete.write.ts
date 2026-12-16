@@ -176,6 +176,8 @@ async function acceptInvitationAndCreateUser(
     userId,
     invitationTenantId,
     mergedRoles,
+    undefined,
+    "sign-in",
   );
   if (mfaGate !== undefined) {
     return { isSuccess: true, data: mfaGate };

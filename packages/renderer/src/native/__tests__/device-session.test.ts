@@ -89,12 +89,18 @@ describe("renewDeviceSession", () => {
         user: { id: "u-1", roles: ["Member"] },
       });
     };
-    const result = await renewDeviceSession({ serverUrl: "http://srv", device: DEVICE, send });
+    // The answer carries no name, so the stored one has to survive for a start without network.
+    const named = { ...DEVICE, user: { ...USER, displayName: "Ada" } };
+    const result = await renewDeviceSession({ serverUrl: "http://srv", device: named, send });
     expect(body).toEqual({ sessionId: "sid-1", deviceSecret: "secret-1" });
     expect(result).toEqual({
       kind: "renewed",
       token: "token-2",
-      device: { ...DEVICE, deviceSecret: "secret-2", user: { id: "u-1", roles: ["Member"] } },
+      device: {
+        ...DEVICE,
+        deviceSecret: "secret-2",
+        user: { id: "u-1", roles: ["Member"], displayName: "Ada" },
+      },
     });
   });
 
@@ -136,6 +142,20 @@ describe("createRenewingFetch", () => {
     });
     expect((await fetchWithRenewal("http://srv/a")).status).toBe(401);
     expect(sent).toBe(1);
+  });
+
+  test("without a session nothing is sent", async () => {
+    let sent = 0;
+    const fetchWithRenewal = createRenewingFetch({
+      send: async () => {
+        sent += 1;
+        return json(200, {});
+      },
+      getToken: () => undefined,
+      renew: async () => "no-device-session",
+    });
+    await expect(fetchWithRenewal("http://srv/a")).rejects.toThrow(TypeError);
+    expect(sent).toBe(0);
   });
 
   function serverAcceptingOnly(validToken: () => string): {

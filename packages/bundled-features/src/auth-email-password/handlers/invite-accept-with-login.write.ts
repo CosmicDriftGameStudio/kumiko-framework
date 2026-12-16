@@ -263,6 +263,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
             invitation.tenantId,
             mergedRoles,
             signInMethod,
+            "sign-in",
           );
           if (mfaGate !== undefined) {
             return { isSuccess: true, data: mfaGate };

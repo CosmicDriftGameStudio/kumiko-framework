@@ -49,9 +49,9 @@ export type MfaStatusChecker = (
   // missed if the caller passed tenant-membership roles alone.
   roles: readonly string[],
   // Set only by a caller that just verified this way of signing in (see UserTenantPayload).
-  signInMethod?: SignInMethod,
+  signInMethod: SignInMethod | undefined,
   // A renewal of a session that already passed its sign-in: an enrolled user is not challenged again.
-  purpose?: MfaGatePurpose,
+  purpose: MfaGatePurpose,
 ) => Promise<MfaStatusCheckResult>;
 
 function claimField(ctx: HandlerContext): { readonly claimId?: string } {

@@ -15,7 +15,7 @@ import { gateEnforceMfa, type LoginHandlerOptions } from "./login.write.ts";
 const SwitchTenantMfaGateSchema = z.object({
   userId: z.string().min(1),
   tenantId: z.string().min(1),
-  purpose: z.enum(MFA_GATE_PURPOSES).optional(),
+  purpose: z.enum(MFA_GATE_PURPOSES).default("sign-in"),
 });
 
 export type SwitchTenantMfaGateData =
