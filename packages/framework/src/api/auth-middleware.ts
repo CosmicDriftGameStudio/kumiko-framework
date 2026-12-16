@@ -3,6 +3,10 @@ import type { Context, MiddlewareHandler, Next } from "hono";
 import { getCookie } from "hono/cookie";
 import { TENANT_TEARDOWN_STATUSES } from "../engine/active-membership.ts";
 import { createAnonymousUser } from "../engine/system-user.ts";
+import type {
+  IsTenantlessAnonymousHandler,
+  TenantlessEntryKind,
+} from "../engine/tenantless-anonymous.ts";
 import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
@@ -129,12 +133,6 @@ export type AuthMiddlewareOptions = {
   // SYSTEM_TENANT_ID.
   readonly isTenantlessAnonymousHandler?: IsTenantlessAnonymousHandler;
 };
-
-export type TenantlessEntryKind = "write" | "query";
-export type IsTenantlessAnonymousHandler = (
-  kind: TenantlessEntryKind,
-  handlerQn: string,
-) => boolean;
 
 const TENANTLESS_ENTRY_KIND_BY_PATH: ReadonlyMap<string, TenantlessEntryKind> = new Map([
   [`/api${Routes.write}`, "write"],
