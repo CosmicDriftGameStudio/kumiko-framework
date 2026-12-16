@@ -9,8 +9,8 @@ import {
   selectQueryData,
 } from "../context/query-hub.ts";
 import type { DispatcherError } from "../headless/index.ts";
-import { useLiveEvents } from "../sse/live-events.tsx";
 import { useLiveEntitiesForQuery } from "./live-query-entities.ts";
+import { useRefetchEvents } from "./use-refetch-events.ts";
 
 export { entityFromQueryType } from "./live-query-entities.ts";
 
@@ -143,7 +143,7 @@ export function useQuery<TData>(
   }, [enabled, refetchIntervalMs, hub, key, pageVisibility]);
 
   // Live mode: the hub opens one SSE subscription per key and refetches on events.
-  const subscribeLive = useLiveEvents();
+  const subscribeLive = useRefetchEvents();
   const liveEntities = useLiveEntitiesForQuery(type);
   useEffect(() => {
     // skip: live mode or query disabled, no SSE subscription needed

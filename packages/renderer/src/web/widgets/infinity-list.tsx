@@ -3,7 +3,8 @@ import type { DispatcherError } from "../../headless/index.ts";
 import { appendUnseenRows, mergeFreshFirstPage, rowIdSet } from "../../hooks/infinite-rows.ts";
 import { subscribeToEntities, useLiveEntitiesForQuery } from "../../hooks/live-query-entities.ts";
 import { createLiveRefetchScheduler } from "../../hooks/live-refetch-scheduler.ts";
-import { useDispatcher, useLiveEvents, useTranslation } from "../../index.ts";
+import { useRefetchEvents } from "../../hooks/use-refetch-events.ts";
+import { useDispatcher, useTranslation } from "../../index.ts";
 import { EmptyState, ErrorState, LoadingState } from "./states.tsx";
 
 /** Position of the selected row among the rows loaded so far. `total`
@@ -77,7 +78,7 @@ export function InfinityList<TData = unknown, TRow = Readonly<Record<string, unk
 }: InfinityListProps<TData, TRow>): ReactNode {
   const dispatcher = useDispatcher();
   const t = useTranslation();
-  const subscribeLive = useLiveEvents();
+  const subscribeLive = useRefetchEvents();
   const liveEntities = useLiveEntitiesForQuery(query);
   const [state, setState] = useState<State<TRow>>({ kind: "loading" });
   const sentinelRef = useRef<HTMLDivElement | null>(null);

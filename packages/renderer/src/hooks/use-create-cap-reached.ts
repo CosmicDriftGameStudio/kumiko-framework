@@ -2,8 +2,8 @@ import { useCallback, useEffect } from "react";
 import { toKebab } from "../app/qn.ts";
 import { useQueryHub } from "../context/dispatcher-context.tsx";
 import { queryHubKey } from "../context/query-hub.ts";
-import { useLiveEvents } from "../sse/live-events.tsx";
 import { useQuery } from "./use-query.ts";
+import { useRefetchEvents } from "./use-refetch-events.ts";
 import { useReloadQueries } from "./use-reload-queries.ts";
 
 // bundled-features depends on the renderer, so importing CapOverviewQueries.capsUsage
@@ -45,7 +45,7 @@ export function useCapUsage(
   entities: readonly string[] = [],
 ): readonly CapUsageRow[] {
   const usage = useQuery<CapsUsageData>(CAPS_USAGE_QUERY, {}, { enabled });
-  const subscribe = useLiveEvents();
+  const subscribe = useRefetchEvents();
   const entitiesKey = [...new Set(entities.flatMap((entity) => [entity, toKebab(entity)]))]
     .sort((left, right) => left.localeCompare(right))
     .join("\n");
