@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { hashOpaqueTokenSync } from "@cosmicdrift/kumiko-framework/crypto";
 import { fetchOne, insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  type SessionUser,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
@@ -25,9 +29,10 @@ import {
   createComplianceProfilesFeature,
   tenantComplianceProfileEntity,
 } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { createConfigAccessorFactory, createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
+import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
@@ -48,7 +53,7 @@ import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { PAT_REVOKED_EVENT_QN } from "../pat-revoked-event.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import { touchTokenLastUsed } from "../touch-last-used.ts";
-import { PatHandlers, PatQueries } from "../web/constants.ts";
+import { MCP_TOKEN_MAX_DAYS_KEY, PatHandlers, PatQueries } from "../web/constants.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
 
 const T1 = testTenantId(51);
@@ -115,9 +120,14 @@ beforeAll(async () => {
       createAuthFoundationFeature(),
       createTenantLifecycleFeature(),
     ],
-    extraContext: {
-      configResolver: createConfigResolver({ cipher: encryption }),
-      configEncryption: encryption,
+    extraContext: ({ registry }) => {
+      const configResolver = createConfigResolver({ cipher: encryption });
+      return {
+        configResolver,
+        configEncryption: encryption,
+        // Without the accessor ctx.config is undefined and every config-driven default is ignored.
+        configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
+      };
     },
     jobs: { consumerLane: "worker" },
     effectiveFeatures: (tenantId) =>
@@ -642,6 +652,30 @@ describe("MCP tokens", () => {
     expect(await res.text()).toContain("mcp_lifetime_too_long");
     const ok = await mint(actor, { kind: "mcp" });
     expect(ok.token.startsWith("kmcp_")).toBe(true);
+  });
+
+  test("the create form's start lifetime fits an mcp token when mcpTokenMaxDays is below the api default", async () => {
+    // The key is machine-only, so the system user sets it, as an operator job would.
+    const system = createSystemUser(T1);
+    const set = await stack.dispatcher.write(
+      ConfigHandlers.set,
+      { key: MCP_TOKEN_MAX_DAYS_KEY, value: 30 },
+      system,
+    );
+    expect(set.isSuccess).toBe(true);
+    try {
+      const actor = await userIn(T1);
+      const form = await stack.http.queryOk<{ expiresInDays: number }>(
+        PatQueries.createForm,
+        {},
+        actor,
+      );
+      expect(form.expiresInDays).toBeLessThanOrEqual(30);
+      const minted = await mint(actor, { kind: "mcp", expiresInDays: form.expiresInDays });
+      expect(minted.token.startsWith("kmcp_")).toBe(true);
+    } finally {
+      await stack.dispatcher.write(ConfigHandlers.reset, { key: MCP_TOKEN_MAX_DAYS_KEY }, system);
+    }
   });
 
   test("the resolver delivers the kind, and the old hash path finds nothing", async () => {
