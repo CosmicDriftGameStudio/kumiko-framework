@@ -10,6 +10,7 @@ import {
 
 const DEFAULT_LIMIT = 50;
 const MAX_SCAN_BATCHES = 20;
+const MAX_SEARCH_TOKEN_PAGES = 20;
 // Same cap as the `ids` parameter of the token list; a page holds at most `limit` (100) rows.
 const MAX_LABEL_IDS = 100;
 const OUTCOMES = ["ok", "error", "rejected"] as const;
@@ -45,20 +46,27 @@ const patListSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
-type TokenReader = (payload: Record<string, unknown>) => Promise<z.infer<typeof patListSchema>>;
+export type TokenReader = (
+  payload: Record<string, unknown>,
+) => Promise<z.infer<typeof patListSchema>>;
 
 // The name is stored encrypted, so the token list does the name search; only a search walks it.
-async function findSearchHits(readTokens: TokenReader, needle: string): Promise<Set<string>> {
+// Every page decrypts up to a page of names, so the walk stops after a few pages instead of reading the whole tenant.
+export async function findSearchHits(
+  readTokens: TokenReader,
+  needle: string,
+): Promise<Set<string>> {
   const hits = new Set<string>();
   let tokenCursor: string | null = null;
-  do {
+  for (let pageNumber = 0; pageNumber < MAX_SEARCH_TOKEN_PAGES; pageNumber++) {
     const page: z.infer<typeof patListSchema> = await readTokens({
       search: needle,
       ...(tokenCursor !== null && { cursor: tokenCursor }),
     });
     for (const t of page.rows) hits.add(t.id);
     tokenCursor = page.nextCursor;
-  } while (tokenCursor !== null);
+    if (tokenCursor === null) break;
+  }
   return hits;
 }
 

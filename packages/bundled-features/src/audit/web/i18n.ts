@@ -42,6 +42,8 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.token.reason.origin": { en: "Call from a website that is not approved" },
   "audit.token.reason.revoked": { en: "Token was revoked" },
   "audit.token.reason.expired": { en: "Token has expired" },
+  "audit.token.reason.wrong_route": { en: "Token used on a route it is not meant for" },
+  "audit.token.reason.wrong_kind": { en: "Token is not an MCP token" },
   "audit.token.rows.none": { en: "nothing read" },
   "audit.token.alert.title": {
     en: "{name}: {count} calls refused",

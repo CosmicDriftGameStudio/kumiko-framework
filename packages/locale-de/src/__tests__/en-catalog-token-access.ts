@@ -22,6 +22,8 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Call from a website that is not approved",
   "audit.token.reason.revoked": "Token was revoked",
   "audit.token.reason.expired": "Token has expired",
+  "audit.token.reason.wrong_route": "Token used on a route it is not meant for",
+  "audit.token.reason.wrong_kind": "Token is not an MCP token",
   "audit.token.rows.none": "nothing read",
   "audit.token.alert.title": "{name}: {count} calls refused",
   "audit.token.alert.unknown": "Unknown token {prefix}",

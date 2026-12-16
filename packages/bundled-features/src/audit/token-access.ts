@@ -1,4 +1,10 @@
-import { type DbRunner, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import type { PatRejectReason } from "@cosmicdrift/kumiko-framework/api";
+import {
+  type DbRunner,
+  executeRawQuery,
+  selectMany,
+  type TenantDb,
+} from "@cosmicdrift/kumiko-framework/db";
 import {
   type ConfigResolver,
   type Registry,
@@ -18,7 +24,7 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import type { Redis } from "ioredis";
 import { configValuesTable } from "../config/index.ts";
-import { type AccessLogDetails, accessLogTable, appendAccessLogRow } from "./access-log.ts";
+import { appendAccessLogRow } from "./access-log.ts";
 import { createTokenThrottle } from "./token-throttle.ts";
 import {
   DEFAULT_MCP_ROW_BUDGET_PER_DAY,
@@ -63,6 +69,21 @@ export type TokenAuditDeps = {
 };
 
 const log = createFallbackLogger("token-audit");
+
+// Seeds a missing counter and reserves in one step: with separate SET NX and INCRBY, a parallel call
+// could create the key at 0 first and the seed from the access log would be lost.
+const RESERVE_ROWS = `
+if redis.call('exists', KEYS[1]) == 0 then redis.call('set', KEYS[1], ARGV[1]) end
+local used = redis.call('incrby', KEYS[1], ARGV[2])
+redis.call('expireat', KEYS[1], ARGV[3])
+return used`;
+
+const PAT_REJECTION_REASONS: Readonly<Record<PatRejectReason, TokenRejectionReason>> = {
+  rate_limit: "rate_limit",
+  pat_mcp_only: "wrong_route",
+  pat_dispatcher_routes_only: "wrong_route",
+  pat_not_mcp: "wrong_kind",
+};
 
 // The callers (token resolver, MCP route, PAT middleware) run before dispatch, on the pool with
 // row-level security enforced and no tenant set. Every statement of the audit therefore runs in the
@@ -280,13 +301,13 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
       readonly tenantId: TenantId;
       readonly pat?: { readonly tokenId: string };
     };
-    readonly reason: string;
+    readonly reason: PatRejectReason;
   }): Promise<void> {
     await recordTokenRejection({
       tenantId: info.user.tenantId,
       userId: info.user.id,
       ...(info.user.pat && { tokenId: info.user.pat.tokenId }),
-      reason: info.reason === "rate_limit" ? "rate_limit" : "scope",
+      reason: PAT_REJECTION_REASONS[info.reason],
     });
   }
 
@@ -307,19 +328,16 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
     start: Temporal.Instant,
   ): Promise<number> {
     const rows = await inTenant(tenantId, () =>
-      selectMany<{ details: AccessLogDetails }>(db, accessLogTable, {
-        tenantId,
-        subjectType: TOKEN_SUBJECT_TYPE,
-        actorId: clip(userId, SUBJECT_MAX),
-        occurredAt: { gte: start },
-      }),
+      executeRawQuery<{ used: string }>(
+        db,
+        `SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(details->'rowCount') = 'number'
+                                  THEN (details->>'rowCount')::numeric ELSE 0 END), 0)::text AS used
+           FROM store_access_log
+          WHERE tenant_id = $1 AND subject_type = $2 AND actor_id = $3 AND occurred_at >= $4::timestamptz`,
+        [tenantId, TOKEN_SUBJECT_TYPE, clip(userId, SUBJECT_MAX), start.toString()],
+      ),
     );
-    let used = 0;
-    for (const row of rows) {
-      const count = row.details["rowCount"];
-      if (typeof count === "number") used += count;
-    }
-    return used;
+    return Number(rows[0]?.used ?? 0);
   }
 
   // Budget semantics: before the call, `reserveRows` (the most one call can return) is added to the
@@ -346,12 +364,14 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
     const expiresAtSeconds =
       Math.ceil(resetsAt.epochMilliseconds / 1000) + BUDGET_KEY_GRACE_SECONDS;
 
-    if ((await redis.exists(key)) === 0) {
-      const seeded = await usedFromAccessLog(args.tenantId, args.userId, start);
-      await redis.set(key, String(seeded), "NX");
-    }
-    const used = await redis.incrby(key, args.reserveRows);
-    await redis.expireat(key, expiresAtSeconds);
+    // The access log is only read when the counter is missing; the script still decides atomically.
+    const seed =
+      (await redis.exists(key)) === 0
+        ? await usedFromAccessLog(args.tenantId, args.userId, start)
+        : 0;
+    const used = Number(
+      await redis.eval(RESERVE_ROWS, 1, key, seed, args.reserveRows, expiresAtSeconds),
+    );
     if (used > budget) {
       await redis.decrby(key, args.reserveRows);
       return { ok: false, resetsAt };
