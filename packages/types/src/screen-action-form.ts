@@ -451,17 +451,6 @@ export type SecretRevealField = {
   readonly copyable?: boolean;
 };
 
-/** A fixed value shown before the minted fields, e.g. the address the secret
- *  has to be entered at. Not read from the handler's payload. */
-export type SecretRevealText = {
-  /** i18n key of the shown value. */
-  readonly text: string;
-  /** i18n key for this value's label. */
-  readonly label: string;
-  /** Default true — offer a copy-to-clipboard control next to the value. */
-  readonly copyable?: boolean;
-};
-
 /** Post-reveal proof-of-receipt step. A mint whose effect is only armed once
  *  the user proves they received the secret (TOTP enrollment: scan the code,
  *  then enter one) declares it here — the reveal card renders this form in
@@ -483,9 +472,6 @@ export type SecretMintConfirmStep = {
 
 export type SecretReveal = {
   readonly fields: readonly SecretRevealField[];
-  /** Fixed values shown before `fields`. They are no part of the handler's
-   *  payload, so a missing secret still shows the error instead of the reveal. */
-  readonly texts?: readonly SecretRevealText[];
   /** i18n key. Default "kumiko.secretMint.title". */
   readonly title?: string;
   /** i18n key for the "this is the only time you see it" warning.

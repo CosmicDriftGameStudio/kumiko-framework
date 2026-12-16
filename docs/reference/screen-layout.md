@@ -361,7 +361,6 @@ namedFilters: [{ id: "overdue", label: "tasks.filter.overdue" }],
 }
 ```
 
-- `reveal.texts` of a secretMint lists fixed values such as the address the secret has to be entered at, each `{ text, label, copyable? }` with i18n keys. They are shown before `reveal.fields`, copyable by default, and are no part of the handler payload, so a missing secret still shows the error. Boot requires a non-empty `text` and `label`.
 - An actionForm in a drawer shows `title` and `subtitle` of the opening drawer action instead of the action label.
 
 Related: `docs/reference/theming.md` for tokens and fonts, `docs/reference/select-field.md` for the select presentation.

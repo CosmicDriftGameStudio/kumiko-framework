@@ -1366,7 +1366,6 @@
 | <a id="secret-mint-reveal-field-label-empty"></a>`secret-mint/reveal-field-label-empty` | Every reveal.fields entry has a non-empty string label. | Set label to a non-empty string. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="secret-mint-reveal-field-name-empty"></a>`secret-mint/reveal-field-name-empty` | Every reveal.fields entry has a non-empty string field. | Set field to a non-empty string. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="secret-mint-reveal-fields-empty"></a>`secret-mint/reveal-fields-empty` | A secretMint screen reveals at least one field. | Declare at least one reveal field. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
-| <a id="secret-mint-reveal-text-invalid"></a>`secret-mint/reveal-text-invalid` | Every reveal.texts entry has a non-empty text and label. | Set text and label to non-empty i18n keys. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 
 ## select
 

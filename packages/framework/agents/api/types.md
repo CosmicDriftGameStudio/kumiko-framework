@@ -1536,7 +1536,7 @@ type Dispatcher = {
   stream(type: HandlerType, payload: unknown, user: SessionUser, options?: StreamOptions): AsyncGenerator<unknown>;
   command(type: HandlerType, payload: unknown, user: SessionUser): Promise<void>;
   batch(commands: BatchCommand[], user: SessionUser, requestId?: string): Promise<BatchResult>;
-  resolveAuthClaims(user: SessionUser): Promise<Record<string, unknown>>;
+  resolveAuthClaims(user: SessionUser, options?: { strict?: boolean; }): Promise<Record<string, unknown>>;
   resolveActiveMembership(userId: string, tenantId: TenantId): Promise<ActiveMembershipResult>;
   createMemberReader(tenantId: TenantId): MemberReader;
 };
@@ -5546,7 +5546,6 @@ type FormFieldDerivation = // A form field computed from other fields of the sam
 type FormFieldDerivationWithoutList = Extract<FormFieldDerivation, { from: unknown; }>;
 type SecretReveal = {
   fields: SecretRevealField[];
-  texts?: SecretRevealText[]; // Fixed values shown before `fields`.
   title?: string; // i18n key.
   warning?: string; // i18n key for the "this is the only time you see it" warning.
   hint?: string; // i18n key for a neutral note shown as an info banner instead of the warning, for reveals that are not a one-time secret (e.g. "we sent a code to your inbox").
@@ -5557,11 +5556,6 @@ type SecretRevealField = { // Author-declared field shown once after a mint-form
   field: string; // Flat field name in the handler's success payload.
   label: string; // i18n key for this value's label.
   display?: "code" | "list" | "qr"; // "code" (default) renders one monospaced value; "list" renders a string-array payload one value per line (recovery codes); "qr" renders the value as a scannable QR code (otpauth://-style enrollment URI) — platforms without a QR-capable SecretReveal primitive fall back to the monospaced text display.
-  copyable?: boolean; // Default true — offer a copy-to-clipboard control next to the value.
-};
-type SecretRevealText = { // A fixed value shown before the minted fields, e.g. the address the secret has to be entered at.
-  text: string; // i18n key of the shown value.
-  label: string; // i18n key for this value's label.
   copyable?: boolean; // Default true — offer a copy-to-clipboard control next to the value.
 };
 ```

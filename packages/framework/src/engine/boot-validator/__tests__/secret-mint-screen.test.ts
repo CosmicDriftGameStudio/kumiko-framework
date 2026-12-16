@@ -24,7 +24,6 @@ describe("secretMint screen", () => {
         readonly label: string;
         readonly display?: "code" | "list";
       }>;
-      readonly texts?: ReadonlyArray<{ readonly text: string; readonly label: string }>;
     };
     readonly redirect?: string;
     readonly extraScreens?: readonly string[];
@@ -162,45 +161,6 @@ describe("secretMint screen", () => {
         }),
       ]),
     ).toThrow(/reveal\.fields has a duplicate field "token"/);
-  });
-
-  test("reveal.texts with text and label → no throw", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          reveal: {
-            texts: [{ text: "shop:reveal.address", label: "shop:reveal.addressLabel" }],
-            fields: [{ field: "token", label: "shop:reveal:token" }],
-          },
-        }),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("reveal.texts entry with an empty text → throws", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          reveal: {
-            texts: [{ text: " ", label: "shop:reveal.addressLabel" }],
-            fields: [{ field: "token", label: "shop:reveal:token" }],
-          },
-        }),
-      ]),
-    ).toThrow(/reveal\.texts entry with an empty or non-string "text" or "label"/);
-  });
-
-  test("reveal.texts entry with an empty label → throws", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          reveal: {
-            texts: [{ text: "shop:reveal.address", label: "" }],
-            fields: [{ field: "token", label: "shop:reveal:token" }],
-          },
-        }),
-      ]),
-    ).toThrow(/reveal\.texts entry with an empty or non-string "text" or "label"/);
   });
 
   test("reveal.fields entry with an empty label → throws", () => {

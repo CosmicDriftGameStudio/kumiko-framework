@@ -150,11 +150,6 @@ export const SCREEN_KIND_RULES = {
     summary: "Every reveal.fields entry has a non-empty string field.",
     fix: "Set field to a non-empty string.",
   },
-  secretMintRevealTextInvalid: {
-    id: "secret-mint/reveal-text-invalid",
-    summary: "Every reveal.texts entry has a non-empty text and label.",
-    fix: "Set text and label to non-empty i18n keys.",
-  },
   secretMintRevealFieldDuplicate: {
     id: "secret-mint/reveal-field-duplicate",
     summary: "Each reveal field appears once.",

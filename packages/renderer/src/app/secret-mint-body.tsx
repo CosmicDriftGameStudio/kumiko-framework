@@ -238,13 +238,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
   }
 
   if (revealed !== null) {
-    const textValues = (screen.reveal.texts ?? []).map((revealText) => ({
-      label: effectiveTranslate(revealText.label),
-      value: effectiveTranslate(revealText.text),
-      copyable: revealText.copyable ?? true,
-      multiline: false,
-    }));
-    const fieldValues = screen.reveal.fields.flatMap((revealField) => {
+    const values = screen.reveal.fields.flatMap((revealField) => {
       const raw = revealed[revealField.field];
       if (isBlank(raw)) return [];
       const display = revealField.display ?? "code";
@@ -262,7 +256,6 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         },
       ];
     });
-    const values = [...textValues, ...fieldValues];
     const acknowledgeKey = screen.reveal.acknowledge;
     const acknowledgeBlocked = acknowledgeKey !== undefined && !acknowledged;
     const revealContent = (

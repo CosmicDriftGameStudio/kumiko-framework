@@ -253,26 +253,6 @@ describe("SecretMintBody", () => {
     expect(rtlScreen.queryByText("x")).toBeNull();
   });
 
-  test("reveal.texts show translated and in front of the secret", async () => {
-    const { dispatcher } = stubDispatcher({ token: "kpat_secret" });
-    renderMintScreen(dispatcher, {
-      ...mintScreen,
-      reveal: {
-        texts: [{ text: "Enter it at https://example.test/mcp", label: "Address" }],
-        fields: [{ field: "token", label: "Token" }],
-      },
-    });
-    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
-    const shown = rtlScreen.getAllByTestId(/^secret-value-/);
-    expect(shown.map((node) => node.textContent)).toEqual([
-      "Enter it at https://example.test/mcp",
-      "kpat_secret",
-    ]);
-  });
-
   test("confirming the reveal clears the secret from the DOM", async () => {
     const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
     renderMintScreen(dispatcher);
@@ -461,33 +441,6 @@ describe("SecretMintBody missing reveal fields", () => {
     expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-card")).toBeNull();
     expect(rtlScreen.queryByTestId("render-edit-submit")).toBeNull();
     expect(String(loggedErrors[0]?.[0])).toContain("token");
-  });
-});
-
-describe("SecretMintBody reveal.texts without a secret", () => {
-  test("a write result without the secret shows the error, not the texts", async () => {
-    const { dispatcher } = stubDispatcher({ id: "x" });
-    // biome-ignore lint/suspicious/noConsole: silencing the expected diagnostic
-    const originalConsoleError = console.error;
-    console.error = () => {};
-    try {
-      renderMintScreen(dispatcher, {
-        ...mintScreen,
-        reveal: {
-          texts: [{ text: "Enter it at https://example.test/mcp", label: "Address" }],
-          fields: [{ field: "token", label: "Token" }],
-        },
-      });
-      fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
-      fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-      await waitFor(() =>
-        expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-missing")).not.toBeNull(),
-      );
-    } finally {
-      console.error = originalConsoleError;
-    }
-    expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-reveal")).toBeNull();
-    expect(rtlScreen.queryByText("Enter it at https://example.test/mcp")).toBeNull();
   });
 });
 

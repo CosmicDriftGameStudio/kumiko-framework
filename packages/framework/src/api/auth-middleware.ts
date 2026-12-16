@@ -5,9 +5,11 @@ import { TENANT_TEARDOWN_STATUSES } from "../engine/active-membership.ts";
 import { createAnonymousUser } from "../engine/system-user.ts";
 import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
+import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
 import type { JwtHelper } from "./jwt.ts";
 import { isForeignCookieOrigin } from "./origin-middleware.ts";
+import { requestContext } from "./request-context.ts";
 import { setRequestChannel, setRequestIdentity } from "./request-context-internals.ts";
 
 import {
@@ -517,9 +519,16 @@ export function tokenClaimsMiddleware(resolveAuthClaims: AuthClaimsResolver): Mi
       let claims: Record<string, unknown>;
       try {
         claims = await resolveAuthClaims(user);
-      } catch {
+      } catch (error) {
         // Never answer from a smaller claim set: rows an ownership rule hides without the claim
-        // would read as "nothing there". The cause is logged by the resolver, not returned.
+        // would read as "nothing there". Logged here because the resolver only sees hook failures
+        // and its logger is optional.
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+        createFallbackLogger("api").error("token claims unavailable", {
+          requestId: requestContext.get()?.requestId,
+          message: scrubLogText(String(error)),
+          cause: scrubLogText(String(cause)),
+        });
         return middlewareReject(c, {
           code: "claims_unavailable",
           status: 503,

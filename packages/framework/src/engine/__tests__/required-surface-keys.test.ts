@@ -396,23 +396,6 @@ describe("requiredKeysFromScreen reads section.groups", () => {
     expect(keys).toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "ack"));
   });
 
-  test("secretMint: reveal.texts text and label are required keys", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "token-mint",
-      type: "secretMint",
-      handler: "publicstatus:write:token:mint",
-      fields: {},
-      layout: { sections: [] },
-      reveal: {
-        texts: [{ text: "publicstatus:reveal.address", label: "publicstatus:reveal.addressLabel" }],
-        fields: [{ field: "token", label: "publicstatus:reveal.token" }],
-      },
-    });
-    expect(keys).toContain("publicstatus:reveal.address");
-    expect(keys).toContain("publicstatus:reveal.addressLabel");
-    expect(keys).toContain("publicstatus:reveal.token");
-  });
-
   test("configEdit: group fields and group titles, override honored", () => {
     const screen: ConfigEditScreenDefinition = {
       id: "settings-retention",

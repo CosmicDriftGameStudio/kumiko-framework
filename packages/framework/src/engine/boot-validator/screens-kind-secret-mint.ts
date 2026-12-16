@@ -16,16 +16,6 @@ function validateSecretMintRevealFields(
         `list — declare at least one field to reveal.`,
     });
   }
-  for (const revealText of screen.reveal.texts ?? []) {
-    const blank = (value: unknown): boolean => typeof value !== "string" || value.trim() === "";
-    if (blank(revealText.text) || blank(revealText.label)) {
-      throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealTextInvalid, {
-        message:
-          `[Feature ${featureName}] Screen "${screenId}" (secretMint) has a reveal.texts entry ` +
-          `with an empty or non-string "text" or "label". Set both to non-empty i18n keys.`,
-      });
-    }
-  }
   const revealFieldNames = new Set<string>();
   for (const revealField of screen.reveal.fields) {
     if (typeof revealField.field !== "string" || revealField.field.trim() === "") {

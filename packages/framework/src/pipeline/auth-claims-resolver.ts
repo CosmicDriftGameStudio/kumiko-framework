@@ -39,12 +39,13 @@ export type ResolveAuthClaimsArgs = {
 //   contains `":"` and log a warning. The separator is the framework's —
 //   claim-returning code must own the *inner* name, not the prefix.
 //
-// Error policy: best-effort. If a hook throws, the error is logged and that
-// feature's claims just don't end up in the record. The login or token request still succeeds.
+// Error policy: login and tenant switch are best effort. If a hook throws, the error is
+// logged, that feature's claims don't end up in the record and the login still succeeds.
+// With `strict` (token requests) the error is logged and the whole resolution fails.
 // With `tx` this also holds when a hook catches a failed SQL statement itself and
 // returns fallback claims: the aborted savepoint cannot be released, so that hook's
 // claims are dropped and logged.
-// A missing claim narrows what ownership rules over claims return (fail-closed
+// A claim dropped that way narrows what ownership rules over claims return (fail-closed
 // on reads); roles and field-access rules are unaffected.
 export async function resolveAuthClaims(
   args: ResolveAuthClaimsArgs,
