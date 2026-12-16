@@ -194,7 +194,7 @@ export function renderDetailSummary(model: DetailGuidanceModel): ReactNode {
   );
 }
 
-function renderBanner(model: DetailGuidanceModel): ReactNode {
+function renderBanner(model: DetailGuidanceModel, className: string): ReactNode {
   const spec = model.screen.banner;
   if (spec === undefined) return undefined;
   const notice = readNotice(model.record[spec.field]);
@@ -204,7 +204,7 @@ function renderBanner(model: DetailGuidanceModel): ReactNode {
   const actions = renderItemActions(model, spec.actions, notice);
   return wrapInset(
     model.primitives,
-    "",
+    className,
     <Banner
       variant={BANNER_VARIANT[notice.tone ?? "neutral"]}
       {...(spec.iconless !== true && {
@@ -387,7 +387,7 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
 const PROGRESS_INSET = "flex min-w-0 flex-col gap-4 py-2";
 
 /** Summary, banner, progress and steps in reading order; blocks whose record field holds nothing drop out. */
-export function renderDetailGuidance(model: DetailGuidanceModel): ReactNode {
+export function renderDetailGuidance(model: DetailGuidanceModel, bannerClassName = ""): ReactNode {
   const { progress, steps } = model.screen;
   const beside = progress?.placement === "beside-steps" && steps !== undefined;
   const progressNode = renderProgress(model, beside);
@@ -423,7 +423,7 @@ export function renderDetailGuidance(model: DetailGuidanceModel): ReactNode {
   );
   return (
     <>
-      {renderBanner(model)}
+      {renderBanner(model, bannerClassName)}
       {model.screen.metricsPlacement?.narrow === "before-steps"
         ? wrapLayout(model.primitives, "max-md:order-2", lower)
         : lower}
