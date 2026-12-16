@@ -20,6 +20,8 @@ export const PatErrors = {
   mcpTokenLimitReached: "mcp_token_limit_reached",
   // The mailed code of an e-mail second factor is missing, wrong, expired or already used.
   codeInvalid: "code_invalid",
+  // A code is mailed to a confirmed address only.
+  emailNotVerified: "email_not_verified",
 } as const;
 
 export const PAT_KINDS = ["api", "mcp"] as const;

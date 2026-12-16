@@ -692,6 +692,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "pat.create.emailCode.send": "Send code",
   "pat.create.emailCode.sent": "We sent you a code by e-mail.",
   "pat.errors.codeInvalid": "The code is wrong or has expired. Request a new one.",
+  "pat.errors.emailNotVerified": "Confirm your e-mail address first, then we can send you a code.",
   "pat.created.hint.mcp":
     "Copy the token now, it is shown only this once. Paste it into your AI tool where it asks for a token or key. The server address is the address of this app followed by /api/mcp. Treat the token like a password.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code from the e-mail",

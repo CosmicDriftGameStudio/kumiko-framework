@@ -41,6 +41,7 @@ import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
+import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { apiTokenEntity } from "../schema/api-token.ts";
 import { PatErrors, PatHandlers, PatQueries } from "../web/constants.ts";
@@ -109,6 +110,7 @@ afterAll(async () => {
 
 async function emailFactorActor(email: string): Promise<SessionUser> {
   const { userId } = await sessions.seedUser(email, "pw");
+  await updateUserViaEventStore(stack.db, userId, { emailVerified: true });
   await seedRowViaEventStore(stack.db, userMfaEmailTable, {
     userId,
     tenantId: TENANT,
@@ -168,6 +170,19 @@ describe("PAT create with a code mailed to the account", () => {
       const err = await stack.http.writeErr(PatHandlers.create, attempt, actor);
       expectErrorIncludes(err, PatErrors.codeInvalid);
     }
+  });
+
+  test("a changed, not yet confirmed address gets no code", async () => {
+    const actor = await emailFactorActor("pat-mail-old@example.com");
+    // What change-email leaves behind after a password check alone.
+    await updateUserViaEventStore(stack.db, actor.id, {
+      email: "pat-mail-attacker@example.com",
+      emailVerified: false,
+    });
+    emailTransport.sent.length = 0;
+    const err = await stack.http.writeErr(PatHandlers.createCodeRequest, {}, actor);
+    expect(err.details).toMatchObject({ reason: PatErrors.emailNotVerified });
+    expect(emailTransport.sent).toHaveLength(0);
   });
 
   test("an account without an e-mail factor gets no code", async () => {

@@ -10,6 +10,7 @@ import { UserQueries } from "../user/index.ts";
 const MAIL_TARGET_DECRYPT_REASON = "pat-create-code-recipient";
 
 export type PatAccountRow = {
+  readonly emailVerified: boolean;
   readonly storedEmail: string | null;
   readonly locale: string | null;
 };
@@ -29,6 +30,7 @@ export async function loadPatAccountRow(
   if (!isPlainObject(raw) || raw["isDeleted"] === true) return null;
   const { email, locale } = raw;
   return {
+    emailVerified: raw["emailVerified"] === true,
     storedEmail: typeof email === "string" ? email : null,
     locale: typeof locale === "string" ? locale : null,
   };

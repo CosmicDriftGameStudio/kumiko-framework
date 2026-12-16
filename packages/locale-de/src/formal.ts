@@ -408,6 +408,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ein Token funktioniert ohne Anmeldung, deshalb prüfen wir noch einmal, ob Sie es wirklich sind.",
   "pat.create.emailCode.sent": "Wir haben Ihnen einen Code per E-Mail geschickt.",
   "pat.errors.codeInvalid": "Der Code ist falsch oder abgelaufen. Fordern Sie einen neuen an.",
+  "pat.errors.emailNotVerified":
+    "Bestätigen Sie zuerst Ihre E-Mail-Adresse, dann können wir Ihnen einen Code schicken.",
   "pat.created.hint.mcp":
     "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Fügen Sie ihn in Ihrem KI-Werkzeug dort ein, wo es nach einem Token oder Schlüssel fragt. Die Serveradresse ist die Adresse dieser App, gefolgt von /api/mcp. Behandeln Sie den Token wie ein Passwort.",
   "personal-access-tokens:entity:__action-form__:field:currentPassword": "Ihr Passwort",

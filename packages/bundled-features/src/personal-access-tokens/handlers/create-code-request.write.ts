@@ -25,13 +25,13 @@ export function createPatCreateCodeRequestHandler(mfaVerifier: ReauthMfaVerifier
     access: {
       openToAll: {
         reason:
-          "each signed-in user asks for a code to the own address only, to confirm creating " +
+          "each signed-in user asks for a code to the own confirmed address only, to confirm creating " +
           "an access token for the own account",
         personalData: "tenant-members",
       },
     },
     description:
-      "Mails a 6-digit code to the signed-in user's address so that an account whose second factor is a code by e-mail can confirm creating an access token; refused for every other account.",
+      "Mails a 6-digit code to the signed-in user's confirmed address so that an account whose second factor is a code by e-mail can confirm creating an access token; refused for every other account.",
     agent: { expose: false },
     handler: async (event, ctx) => {
       refuseTokenSession(event.user);
@@ -40,8 +40,12 @@ export function createPatCreateCodeRequestHandler(mfaVerifier: ReauthMfaVerifier
       }
       if ((await secondFactorOf(mfaVerifier, ctx, event.user)) !== "email") return reauthFailed();
       const me = await loadPatAccountRow(ctx, event.user);
-      // No emailVerified check: enrolling the e-mail factor already proved the mailbox, and login mails there too.
       if (!me) return reauthFailed();
+      // change-email needs only the password and leaves the new address unverified: mailing the code
+      // there would hand the second factor to whoever holds the session and the password.
+      if (!me.emailVerified) {
+        return unprocessable(PatErrors.emailNotVerified, "pat.errors.emailNotVerified");
+      }
       const email = await patCodeRecipient(me);
       if (email === null) return reauthFailed();
 

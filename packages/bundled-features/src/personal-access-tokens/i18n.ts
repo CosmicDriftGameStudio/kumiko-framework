@@ -108,6 +108,9 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
   },
   "pat.errors.codeInvalid": { en: "The code is wrong or has expired. Request a new one." },
+  "pat.errors.emailNotVerified": {
+    en: "Confirm your e-mail address first, then we can send you a code.",
+  },
 
   "pat.created.title": { en: "Token created" },
   "pat.created.token": { en: "Your new token" },

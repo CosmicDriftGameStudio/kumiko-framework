@@ -1563,6 +1563,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.create.emailCode.send": "Envoyer le code",
   "pat.create.emailCode.sent": "Nous vous avons envoyé un code par e-mail.",
   "pat.errors.codeInvalid": "Le code est incorrect ou a expiré. Demandez-en un nouveau.",
+  "pat.errors.emailNotVerified":
+    "Confirmez d’abord votre adresse e-mail, nous pourrons ensuite vous envoyer un code.",
   "pat.created.hint.mcp":
     "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Collez-le dans votre outil d'IA là où il demande un jeton ou une clé. L'adresse du serveur est l'adresse de cette application suivie de /api/mcp. Traitez le jeton comme un mot de passe.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code reçu par e-mail",

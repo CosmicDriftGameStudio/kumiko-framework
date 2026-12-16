@@ -1551,6 +1551,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.create.emailCode.send": "Code senden",
   "pat.create.emailCode.sent": "Wir haben dir einen Code per E-Mail geschickt.",
   "pat.errors.codeInvalid": "Der Code ist falsch oder abgelaufen. Fordere einen neuen an.",
+  "pat.errors.emailNotVerified":
+    "Bestätige zuerst deine E-Mail-Adresse, dann können wir dir einen Code schicken.",
   "pat.created.hint.mcp":
     "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Füge ihn in deinem KI-Werkzeug dort ein, wo es nach einem Token oder Schlüssel fragt. Die Serveradresse ist die Adresse dieser App, gefolgt von /api/mcp. Behandle den Token wie ein Passwort.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code aus der E-Mail",

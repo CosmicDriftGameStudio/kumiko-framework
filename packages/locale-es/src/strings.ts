@@ -1542,6 +1542,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "pat.create.emailCode.send": "Enviar código",
   "pat.create.emailCode.sent": "Te hemos enviado un código por correo.",
   "pat.errors.codeInvalid": "El código es incorrecto o ha caducado. Solicita uno nuevo.",
+  "pat.errors.emailNotVerified":
+    "Confirma primero tu dirección de correo electrónico; después podremos enviarte un código.",
   "pat.created.hint.mcp":
     "Copia el token ahora, solo se muestra esta vez. Pégalo en tu herramienta de IA donde pida un token o una clave. La dirección del servidor es la dirección de esta app seguida de /api/mcp. Trata el token como una contraseña.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Código del correo",
