@@ -5,9 +5,10 @@ import {
 } from "@cosmicdrift/kumiko-types/handlers";
 import { requestContext } from "../api/request-context.ts";
 import type { RequestContextData } from "../api/request-context-internals.ts";
-import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
+import { isAgentToolCallScope } from "../api/request-context-scopes.ts";
 
 import type { DbConnection, DbTx } from "../db/connection.ts";
+import { isTokenSession } from "../engine/cross-tenant.ts";
 import type {
   AppContext,
   HandlerContext,
@@ -73,7 +74,7 @@ export function resolveHandlerContextScope(input: {
       details: { reason: AgentReasons.toolNotAllowed, handler: type },
     });
   }
-  if (isSystem && isTokenBoundScope()) {
+  if (isSystem && isTokenSession(user)) {
     throw new AccessDeniedError({
       message: `"${type}" is a system-scope handler and cannot run inside a token session`,
       details: { reason: FrameworkReasons.tokenSessionTenantBound, handler: type },
