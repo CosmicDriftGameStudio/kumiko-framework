@@ -1,35 +1,19 @@
-import {
-  type DbRunner,
-  deleteMany,
-  runnerCanBeginTransaction,
-  transaction,
-  updateMany,
-} from "@cosmicdrift/kumiko-framework/db";
-import {
-  type HandlerContext,
-  type Registry,
-  SYSTEM_TENANT_ID,
-  type TenantDataHookCtx,
-  type TenantId,
+import { type DbRunner, updateMany } from "@cosmicdrift/kumiko-framework/db";
+import type {
+  HandlerContext,
+  Registry,
+  TenantDataHookCtx,
+  TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { appendDomainEventCore } from "@cosmicdrift/kumiko-framework/pipeline";
-import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { deleteTenantRowsIfFeatureMounted, runInTransactionIfPool } from "../shared/index.ts";
 import {
-  PAT_REVOKED_AGGREGATE_TYPE,
-  PAT_REVOKED_EVENT_QN,
-  patRevokedSchema,
-} from "./pat-revoked-event.ts";
+  appendRevokedEventsInHandler,
+  type RevokedRow,
+  revokeLiveTokensAsSystem,
+} from "./revoked-token-events.ts";
 import { apiTokenTable } from "./schema/api-token.ts";
 import { PAT_FEATURE } from "./web/constants.ts";
-
-type RevokedRow = { readonly id: string; readonly userId: string };
-
-function tokenIdsByUser(rows: readonly RevokedRow[]): Map<string, string[]> {
-  const byUser = new Map<string, string[]>();
-  for (const row of rows) byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row.id]);
-  return byUser;
-}
 
 // Cross-user revoke for a tenant (destruction request). Update and pat-revoked events commit
 // together like revokeAllPatTokensForUser, so an open SSE stream on a token ends with the revoke.
@@ -38,42 +22,14 @@ export async function revokeAllPatTokensForTenant(
   db: DbRunner,
   tenantId: TenantId,
 ): Promise<number> {
-  return runnerCanBeginTransaction(db)
-    ? transaction(db, (tx) => revokeAndAppend(registry, tx, tenantId))
-    : revokeAndAppend(registry, db, tenantId);
-}
-
-async function revokeAndAppend(
-  registry: Registry,
-  db: DbRunner,
-  tenantId: TenantId,
-): Promise<number> {
-  const updated = await updateMany<RevokedRow>(
-    db,
-    apiTokenTable,
-    { revokedAt: Temporal.Now.instant() },
-    { tenantId, revokedAt: null },
+  return runInTransactionIfPool(db, (target) =>
+    revokeLiveTokensAsSystem(
+      registry,
+      target,
+      { tenantId },
+      "personal-access-tokens revoke-for-tenant",
+    ),
   );
-  for (const [userId, tokenIds] of tokenIdsByUser(updated)) {
-    await appendDomainEventCore(
-      {
-        registry,
-        db,
-        tenantId: SYSTEM_TENANT_ID,
-        userId,
-        callSiteLabel: "personal-access-tokens revoke-for-tenant",
-        callerFeature: PAT_FEATURE,
-      },
-      {
-        aggregateId: generateId(),
-        aggregateType: PAT_REVOKED_AGGREGATE_TYPE,
-        type: PAT_REVOKED_EVENT_QN,
-        payload: { userId, tokenIds },
-        expectedVersion: 0,
-      },
-    );
-  }
-  return updated.length;
 }
 
 // Handler-side variant for the tenant admin: update and events share the handler's transaction.
@@ -88,15 +44,7 @@ export async function revokeAllPatTokensOfTenantInHandler(
     { revokedAt: Temporal.Now.instant(), revokedBy },
     { tenantId, revokedAt: null },
   );
-  for (const [userId, tokenIds] of tokenIdsByUser(updated)) {
-    await ctx.events.unsafeAppend({
-      aggregateId: generateId(),
-      aggregateType: PAT_REVOKED_AGGREGATE_TYPE,
-      type: PAT_REVOKED_EVENT_QN,
-      payload: patRevokedSchema.parse({ userId, tokenIds }),
-      expectedVersion: 0,
-    });
-  }
+  await appendRevokedEventsInHandler(ctx.events, updated);
   return updated.length;
 }
 
@@ -114,20 +62,10 @@ export async function revokePatTokenOfTenantInHandler(
     { revokedAt: Temporal.Now.instant(), revokedBy },
     { id: tokenId, tenantId, revokedAt: null },
   );
-  for (const [userId, tokenIds] of tokenIdsByUser(updated)) {
-    await ctx.events.unsafeAppend({
-      aggregateId: generateId(),
-      aggregateType: PAT_REVOKED_AGGREGATE_TYPE,
-      type: PAT_REVOKED_EVENT_QN,
-      payload: patRevokedSchema.parse({ userId, tokenIds }),
-      expectedVersion: 0,
-    });
-  }
+  await appendRevokedEventsInHandler(ctx.events, updated);
   return updated.length > 0;
 }
 
 export async function apiTokenTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
-  // skip: personal-access-tokens is optional for tenant-lifecycle, without it the table does not exist
-  if (!ctx.registry.getFeature(PAT_FEATURE)) return;
-  await deleteMany(ctx.db, apiTokenTable, { tenantId: ctx.tenantId });
+  await deleteTenantRowsIfFeatureMounted(ctx, PAT_FEATURE, apiTokenTable);
 }

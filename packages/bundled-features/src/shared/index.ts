@@ -47,7 +47,7 @@ export {
   classifyStoredEnvelope,
   type StoredEnvelopeClassification,
 } from "./classify-stored-envelope.ts";
-export { collectExtensionOptions } from "./collect-extension-options.ts";
+export { collectExtensionOptions, validatedExtensionOptions } from "./collect-extension-options.ts";
 export {
   beginClaim,
   claimIdOfRequest,
@@ -62,6 +62,7 @@ export {
   decryptStoredUserEmail,
   KMS_POOL_CONCURRENCY,
 } from "./decrypt-stored-pii.ts";
+export { deleteTenantRowsIfFeatureMounted } from "./delete-tenant-rows-if-feature-mounted.ts";
 export { PDF_MIME_TYPE, sha256Hex } from "./document-bytes.ts";
 export {
   createEmailLoginCodeStore,
@@ -124,6 +125,7 @@ export {
   parentRowIsVisible,
   visibleParentRowIds,
 } from "./parent-visibility.ts";
+export { parseStoredJson } from "./parse-stored-json.ts";
 export { hashPassword, verifyDummyPassword, verifyPassword } from "./password-hashing.ts";
 export {
   loadPdfWithinDecodeBudget,
@@ -190,6 +192,7 @@ export {
   verifyRowBoundGrant,
 } from "./row-bound-grant.ts";
 export { runInSubTransaction } from "./run-in-sub-transaction.ts";
+export { runInTransactionIfPool } from "./run-in-transaction-if-pool.ts";
 export { runBestEffort, sendBestEffort } from "./send-best-effort.ts";
 export { registrationLocaleFromRequest, sessionLocaleField } from "./session-locale-field.ts";
 export { sessionTimezoneField } from "./session-timezone-field.ts";

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Redis } from "ioredis";
 import * as z from "zod";
+import { parseStoredJson } from "../shared/index.ts";
 import { HELPDESK_CHALLENGE_REDIS_PREFIX } from "./web/constants.ts";
 
 const CHALLENGE_BYTES = 16;
@@ -28,14 +29,5 @@ export async function consumeChallenge(
   redis: Redis,
   challenge: string,
 ): Promise<StoredChallenge | null> {
-  const raw = await redis.getdel(challengeKey(challenge));
-  if (raw === null) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const parsed = StoredChallengeSchema.safeParse(json);
-  return parsed.success ? parsed.data : null;
+  return parseStoredJson(await redis.getdel(challengeKey(challenge)), StoredChallengeSchema);
 }

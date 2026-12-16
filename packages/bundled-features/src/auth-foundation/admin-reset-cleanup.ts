@@ -1,6 +1,7 @@
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { createSystemUser, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, type WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { validatedExtensionOptions } from "../shared/index.ts";
 
 // Credentials that belong to the person across all tenants (passkeys) survive a tenant admin's
 // second-factor reset unless the provider removes them: a passkey on the lost device would still
@@ -34,14 +35,7 @@ export function isAdminResetCleanup(o: unknown): o is AdminResetCleanup {
 }
 
 function adminResetCleanups(registry: Pick<Registry, "getExtensionUsages">): AdminResetCleanup[] {
-  return registry.getExtensionUsages(EXT_ADMIN_RESET_CLEANUP).map((usage) => {
-    if (!isAdminResetCleanup(usage.options)) {
-      throw new Error(
-        `adminResetCleanup usage "${usage.entityName}" of feature "${usage.featureName ?? "unknown"}" has no countQn/removeQn`,
-      );
-    }
-    return usage.options;
-  });
+  return validatedExtensionOptions(registry, EXT_ADMIN_RESET_CLEANUP, isAdminResetCleanup);
 }
 
 function countResultOf(result: unknown, qn: string): { count: number; removable: boolean } {
