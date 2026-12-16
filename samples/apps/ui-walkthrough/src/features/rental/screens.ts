@@ -66,6 +66,20 @@ export const leaseListScreen: EntityListScreenDefinition = {
   access: OPEN_ACCESS,
 };
 
+// Server-grouped by status: the terminated group starts closed and shows only its count.
+export const leaseListGroupedScreen: EntityListScreenDefinition = {
+  id: "lease-list-grouped",
+  type: "entityList",
+  entity: "lease",
+  columns: [...OPEN_FILL_COLUMNS],
+  defaultSort: { field: "beginn", dir: "desc" },
+  table: { grouping: { field: "status", collapsedWhen: "terminated" } },
+  pageSize: 25,
+  dormant: true,
+  rowActions: [openLeaseDetail],
+  access: OPEN_ACCESS,
+};
+
 export const leaseListShortScreen: EntityListScreenDefinition = {
   id: "lease-list-short",
   type: "entityList",
@@ -301,6 +315,13 @@ export const leaseDetailScreen: ProjectionDetailScreenDefinition = {
         kind: "fields",
         title: "rental.tab.notes",
         fields: ["notizen"],
+      },
+      {
+        id: "note-history",
+        kind: "extension",
+        title: "rental.tab.noteHistory",
+        component: { react: { __component: "NotesSection" } },
+        entityName: "lease",
       },
     ],
   },

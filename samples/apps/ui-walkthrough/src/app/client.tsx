@@ -3,6 +3,7 @@
 
 import { emailPasswordClient } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web";
 import { billingFoundationClient } from "@cosmicdrift/kumiko-bundled-features/billing-foundation/web";
+import { notesHistoryClient } from "@cosmicdrift/kumiko-bundled-features/notes-history/web";
 import { textBlocksClient } from "@cosmicdrift/kumiko-bundled-features/template-resolver/web";
 import { documentDesignerClient } from "@cosmicdrift/kumiko-document-designer/web";
 import { localeDeClient } from "@cosmicdrift/kumiko-locale-de/web";
@@ -23,6 +24,7 @@ createKumikoApp({
     vehiclesClient,
     billingClient,
     billingFoundationClient(),
+    notesHistoryClient(),
     textBlocksClient(),
     documentDesignerClient(),
   ],

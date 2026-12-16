@@ -82,3 +82,20 @@ export const PRINT_EDITOR_TENANTS = {
 // Signs the unsubscribe links of the sample's mails; the e2e signs its own links with it.
 // A real app reads it from its secret store.
 export const UNSUBSCRIBE_SECRET = "ui-walkthrough-unsubscribe-secret-sample-only";
+
+// Lindner Hausverwaltung: the tenant of the live-changes e2e. Two people work in it at the same
+// time; no other spec reads or writes here, so the lists show only what that spec put there.
+export const LIVE_TENANT = {
+  tenantId: "00000000-0000-4000-8000-000000000031",
+  tenantKey: "lindner",
+  tenantName: "Lindner Hausverwaltung GmbH",
+} as const;
+export const LIVE_PASSWORD = "lindner-live-changes";
+export const LIVE_MANAGER = {
+  email: "m.schreiber@lindner-hausverwaltung.de",
+  name: "Marion Schreiber",
+} as const;
+export const LIVE_CLERK = {
+  email: "j.brandt@lindner-hausverwaltung.de",
+  name: "Jens Brandt",
+} as const;
