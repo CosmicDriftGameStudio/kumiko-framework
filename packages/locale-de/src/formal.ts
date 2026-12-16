@@ -399,7 +399,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für Ihre eigenen Programme. Er kann nur tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
   "kumiko.field.codeRequest.failed":
     "Der Code konnte nicht gesendet werden. Bitte versuchen Sie es noch einmal.",
-  "pat.create.help.name": "Daran erkennen Sie ihn später wieder, z. B. „n8n Wochenbericht“.",
+  "pat.create.help.name": "Daran erkennen Sie ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
   "pat.create.help.currentPassword": "Das Passwort, mit dem Sie sich hier anmelden.",
