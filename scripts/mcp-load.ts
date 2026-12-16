@@ -75,7 +75,7 @@ const stack = await setupTestStack({
     createTenantFeature(),
     createAuthEmailPasswordFeature(),
     createSessionsFeature(),
-    createPersonalAccessTokensFeature({ scopes: { items: { label: "Items", read: ["load:query:item:*"] } } }),
+    createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: { items: { label: "Items", read: ["load:query:item:*"] } } }),
     createAuthFoundationFeature(),
     createAgentToolsFeature(),
     createAuditFeature(),
