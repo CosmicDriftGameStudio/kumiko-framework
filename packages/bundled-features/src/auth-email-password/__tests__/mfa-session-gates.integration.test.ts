@@ -384,6 +384,7 @@ describe("invite-signup-complete runs the login's MFA gate", () => {
     });
     const accepted = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
       token: await inviteToken(email, "Admin"),
+      email,
       password: PASSWORD,
     });
 

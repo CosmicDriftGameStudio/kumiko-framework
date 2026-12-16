@@ -150,6 +150,7 @@ async function proveInviteeIdentity(
 
 export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOptions = {}) {
   const strictVerification = opts.strictEmailVerification === true;
+  const signInMethod = opts.passwordless === true ? "code" : "password";
 
   return defineWriteHandler<
     "invite-accept-with-login",
@@ -261,7 +262,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
             userId,
             invitation.tenantId,
             mergedRoles,
-            opts.passwordless === true ? "code" : "password",
+            signInMethod,
           );
           if (mfaGate !== undefined) {
             return { isSuccess: true, data: mfaGate };
