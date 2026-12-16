@@ -67,6 +67,18 @@ export type Snapshot = {
   readonly eventSchemas?: EventSchemaFingerprints;
 };
 
+function isEventSchemaFingerprints(value: unknown): value is EventSchemaFingerprints {
+  return (
+    isPlainObject(value) &&
+    Object.values(value).every(
+      (entry) =>
+        isPlainObject(entry) &&
+        Number.isInteger(entry["version"]) &&
+        typeof entry["fingerprint"] === "string",
+    )
+  );
+}
+
 function isSnapshot(value: unknown): value is Snapshot {
   return (
     isPlainObject(value) &&
@@ -75,7 +87,7 @@ function isSnapshot(value: unknown): value is Snapshot {
     Array.isArray(value["tables"]) &&
     (value["rowLevelSecurity"] === undefined ||
       isTableRowLevelSecurityRecord(value["rowLevelSecurity"])) &&
-    (value["eventSchemas"] === undefined || isPlainObject(value["eventSchemas"]))
+    (value["eventSchemas"] === undefined || isEventSchemaFingerprints(value["eventSchemas"]))
   );
 }
 

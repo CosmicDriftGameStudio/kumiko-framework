@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  describeUnfingerprintableEvents,
   describeUnversionedEventSchemaChanges,
   eventSchemaFingerprintsOf,
   hasEventSchemaChanges,
@@ -161,8 +162,14 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
   const snapshotPath = join(migrationsDir, SNAPSHOT_FILENAME);
   const prevSnapshot = loadPreviousSnapshot(snapshotPath);
   const features = featureDefinitionsOf(schemaMod.features);
+  const fingerprinted = features === undefined ? undefined : eventSchemaFingerprintsOf(features);
+  if (fingerprinted !== undefined) {
+    for (const line of describeUnfingerprintableEvents(fingerprinted.unfingerprintable)) {
+      out.err(line);
+    }
+  }
   const result = generateMigration({
-    ...(features !== undefined && { eventSchemas: eventSchemaFingerprintsOf(features) }),
+    ...(fingerprinted !== undefined && { eventSchemas: fingerprinted.fingerprints }),
     metas: schemaMod.entityMetas,
     rowLevelSecurity: schemaMod.rowLevelSecurity,
     prevSnapshot,

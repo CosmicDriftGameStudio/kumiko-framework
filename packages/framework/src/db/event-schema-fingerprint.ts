@@ -11,6 +11,12 @@ export type EventSchemaFingerprint = {
 
 export type EventSchemaFingerprints = Readonly<Record<string, EventSchemaFingerprint>>;
 
+export type EventSchemaFingerprintResult = {
+  readonly fingerprints: EventSchemaFingerprints;
+  // Events whose schema has no JSON Schema form: the gate cannot protect them.
+  readonly unfingerprintable: readonly string[];
+};
+
 export type UnversionedEventSchemaChange = {
   readonly eventName: string;
   readonly version: number;
@@ -35,24 +41,31 @@ function fingerprintOf(schema: z.ZodType): string | undefined {
       .update(canonicalJson(withoutLabels(jsonSchema)))
       .digest("hex");
   } catch {
-    // skip: a schema without a JSON Schema form cannot be fingerprinted
+    // reported via unfingerprintable, so the gap is visible instead of silent
     return undefined;
   }
 }
 
 export function eventSchemaFingerprintsOf(
   features: readonly FeatureDefinition[],
-): EventSchemaFingerprints {
+): EventSchemaFingerprintResult {
   const entries: [string, EventSchemaFingerprint][] = [];
+  const unfingerprintable: string[] = [];
   for (const feature of features) {
     for (const eventDef of Object.values(feature.events)) {
       const fingerprint = fingerprintOf(eventDef.schema);
-      if (fingerprint !== undefined) {
-        entries.push([eventDef.name, { version: eventDef.version, fingerprint }]);
-      }
+      if (fingerprint === undefined) unfingerprintable.push(eventDef.name);
+      else entries.push([eventDef.name, { version: eventDef.version, fingerprint }]);
     }
   }
-  return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return {
+    fingerprints: Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    unfingerprintable,
+  };
+}
+
+export function describeUnfingerprintableEvents(names: readonly string[]): readonly string[] {
+  return names.map((name) => `! event schema not fingerprintable, drift is not checked: ${name}`);
 }
 
 // A snapshot without fingerprints (apps that predate them) or an event it does not know yet passes:

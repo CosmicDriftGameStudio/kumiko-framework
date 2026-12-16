@@ -42,16 +42,23 @@ export async function withEsMaintenance<T>(
     });
   }
   if (!isDbRunner(db)) throw new Error("withEsMaintenance: expected a Bun.SQL runner or tx handle");
-  // Restore only after success: on error the transaction is aborted anyway.
   const [before] = await asRawClient(db).unsafe<{ value: string | null }>(
     `SELECT current_setting('kumiko.es_maintenance', true) AS value`,
   );
   await enableEsMaintenance(db);
-  const result = await fn(db);
-  await asRawClient(db).unsafe(`SELECT set_config('kumiko.es_maintenance', $1, true)`, [
-    before?.value ?? "",
-  ]);
-  return result;
+  try {
+    return await fn(db);
+  } finally {
+    // A caught JS error leaves the transaction usable, so the guard must come back; after a SQL
+    // error the aborted transaction refuses the restore and nothing more can run in it anyway.
+    try {
+      await asRawClient(db).unsafe(`SELECT set_config('kumiko.es_maintenance', $1, true)`, [
+        before?.value ?? "",
+      ]);
+    } catch {
+      // skip: the transaction is aborted
+    }
+  }
 }
 
 function guardTriggersSql(table: EventStoreTableName): string {

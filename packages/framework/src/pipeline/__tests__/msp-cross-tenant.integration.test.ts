@@ -33,8 +33,8 @@ const thingOwnerTable = pgTable("read_xtmsp_thing_owner", {
   tenantId: pgUuid("tenant_id").notNull(),
 });
 
-// The apply loads the stream of the event it handles: a stream of the event's own tenant, which for a
-// system-tenant event is not the target tenant.
+// The apply loads `loadStreamId ?? event.aggregateId`, including streams of other tenants. loadAggregate
+// stays bound to the tenant of the event, so a stream of another tenant loads as empty, live and in a rebuild.
 const thingLoadedTable = pgTable("read_xtmsp_thing_loaded", {
   thingId: pgUuid("thing_id").primaryKey(),
   loadedEvents: pgInteger("loaded_events").notNull(),
@@ -72,6 +72,16 @@ const feature = defineFeature("xtmsp", (r) => {
           payload: {},
           blindAppendReason: "test follow-up on a stream the apply does not read",
         });
+      },
+    },
+  });
+
+  r.multiStreamProjection({
+    name: "thing-poison",
+    crossTenant: { targetTenant: () => HOUSE_TENANT, reason: REASON },
+    apply: {
+      [thingTouched.name]: async () => {
+        throw new Error("poison apply");
       },
     },
   });
@@ -304,6 +314,18 @@ describe("r.multiStreamProjection crossTenant", () => {
     expect(await eventTypesOf(aggregateId)).not.toContain(thingNotedName);
     const state = await getConsumerState(stack.db, "xtmsp:projection:thing-noter");
     expect(state?.lastError).toContain("is archived");
+  });
+
+  test("a foreign event whose apply throws is not reported as a cross-tenant read", async () => {
+    await touchThing(false);
+    const state = await getConsumerState(stack.db, "xtmsp:projection:thing-poison");
+    expect(state?.lastError).toContain("poison apply");
+    expect(
+      auditEvents.filter(
+        (event) =>
+          event.kind === "cross-tenant-read" && event.handler === "xtmsp:projection:thing-poison",
+      ),
+    ).toHaveLength(0);
   });
 
   test("a rebuild reports foreign events like live delivery", async () => {
