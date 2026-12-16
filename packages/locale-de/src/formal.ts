@@ -348,6 +348,14 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ein offener Entwurf für dieses Formular gefunden. Möchten Sie ihn fortsetzen?",
   "kumiko.form.unsavedChangesActionConfirm":
     "Ungespeicherte Änderungen in diesem Formular gehen verloren, wenn Sie fortfahren.",
+  "kumiko.form.live.changed": "Inzwischen geändert: {fields}. Ihre Eingaben sind noch da.",
+  "kumiko.form.live.changedNotSaved":
+    "Noch nicht gespeichert. Inzwischen geändert: {fields}. Ihre Eingaben sind noch da.",
+  "kumiko.form.live.chooseFirst": "Bitte wählen Sie erst, welcher Wert gilt: {fields}.",
+  "kumiko.form.live.deleted":
+    "Dieser Eintrag wurde inzwischen gelöscht. Speichern geht nicht mehr, Ihre Eingaben stehen noch hier.",
+  "kumiko.form.live.locked":
+    "Dieser Eintrag wurde inzwischen gesperrt. Speichern geht nicht mehr, Ihre Eingaben stehen noch hier.",
   "notesHistory.section.createMode": "Speichern Sie zuerst den Eintrag, um Notizen anzulegen.",
   "rateLimiting.errors.bucketOutsideTenant":
     "Sie können nur Rate-Limit-Buckets Ihres eigenen Mandanten oder Benutzers einsehen.",

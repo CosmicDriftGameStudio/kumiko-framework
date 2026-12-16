@@ -6,6 +6,7 @@ import { changedDerivedValues } from "./form-derivation-patch.ts";
 import { deriveFormFields } from "./render-edit-helpers.tsx";
 import { issuesAfterEdit } from "./render-edit-logic.ts";
 import type { ResolvedRenderEditProps } from "./render-edit-render-model.ts";
+import { type RenderEditLive, useRenderEditLiveAdopt } from "./use-render-edit-live-adopt.ts";
 import type { RenderEditState } from "./use-render-edit-state.ts";
 
 export type RenderEditForm<TValues extends FormValues> = UseFormResult<TValues> & {
@@ -15,6 +16,7 @@ export type RenderEditForm<TValues extends FormValues> = UseFormResult<TValues> 
   /** Live validation (`validateOnChange`) starts for a field once the user has left it after editing it. */
   readonly markFieldLeft: (fieldName: string) => void;
   readonly hasLeftField: (fieldName: string) => boolean;
+  readonly live: RenderEditLive;
 };
 
 // Must be computed before submitConfig/useForm bakes it in (the controller
@@ -130,6 +132,8 @@ export function useRenderEditForm<TValues extends FormValues, TCtx>(
     controller.rebase();
   }, [refreshToken, controller, initial]);
 
+  const live = useRenderEditLiveAdopt(controller, initial, props.adoptServerChanges === true);
+
   const leftFieldsRef = useRef(new Set<string>());
   const isDirty = snapshot.isDirty;
   useEffect(() => {
@@ -151,5 +155,6 @@ export function useRenderEditForm<TValues extends FormValues, TCtx>(
     clearErrorsOnInput,
     markFieldLeft,
     hasLeftField,
+    live,
   };
 }

@@ -1109,6 +1109,18 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "El registro se modificó mientras tanto. Recarga e inténtalo de nuevo.",
   "kumiko.form.extension.save-failed": "No se pudo guardar un campo adicional.",
+  "kumiko.form.live.changed": "Cambiado entretanto: {fields}. Tus datos siguen aquí.",
+  "kumiko.form.live.changedNotSaved":
+    "Aún no guardado. Cambiado entretanto: {fields}. Tus datos siguen aquí.",
+  "kumiko.form.live.chooseFirst": "Elige primero qué valor vale: {fields}.",
+  "kumiko.form.live.deleted":
+    "Esta entrada se eliminó entretanto. Ya no se puede guardar, tus datos siguen aquí.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Mantener el mío",
+  "kumiko.form.live.locked":
+    "Esta entrada se bloqueó entretanto. Ya no se puede guardar, tus datos siguen aquí.",
+  "kumiko.form.live.takeTheirs": "Usar este valor",
+  "kumiko.form.live.theirValue": "Ahora pone: {value}",
   "kumiko.form.noUnsavedChanges": "Sin cambios sin guardar",
   "kumiko.form.saved": "Guardado",
   "kumiko.form.on-this-page": "En esta página",

@@ -105,6 +105,15 @@ export type FormSnapshot<TValues extends FormValues> = {
   readonly fields: Readonly<Record<string, FieldState>>;
 };
 
+export type AdoptServerValuesResult = {
+  /** Fields whose value changed on screen because only the server side changed them. */
+  readonly adopted: readonly string[];
+  /** Fields both sides changed differently, with the server's value; the form keeps its own. */
+  readonly conflicts: Readonly<Record<string, unknown>>;
+  /** The form held unsaved input when the merge ran (after a pending save settled). */
+  readonly wasDirty: boolean;
+};
+
 export type FormController<TValues extends FormValues> = {
   // --- Subscribe surface (for useSyncExternalStore) ---
 
@@ -170,6 +179,12 @@ export type FormController<TValues extends FormValues> = {
   // fields keep their unsaved changes. For a writer that persisted just a
   // subset of the form.
   rebaseFields(fields: readonly string[]): void;
+
+  // Merges a newer server version of the record into the form, field by field against the
+  // baseline: only they changed -> value and baseline follow; both changed to the same value ->
+  // baseline follows; both changed differently -> my value stays, the baseline follows, and the
+  // field is reported with their value. Waits for a submit in flight to settle first.
+  adoptServerValues(next: Partial<TValues>): Promise<AdoptServerValuesResult>;
 
   // Sets baseline and value of one untouched field together, like a prefill:
   // no change, not dirty. No-op once the field differs from its baseline.

@@ -252,6 +252,18 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.row.collapse": "Collapse {title}",
     "kumiko.list.row.expand": "Expand {title}",
     "kumiko.list.bulk.selected": "{count} selected",
+    "kumiko.form.live.changed": "Changed in the meantime: {fields}. Your input is still here.",
+    "kumiko.form.live.changedNotSaved":
+      "Not saved yet. Changed in the meantime: {fields}. Your input is still here.",
+    "kumiko.form.live.chooseFirst": "Please choose first which value applies: {fields}.",
+    "kumiko.form.live.deleted":
+      "This entry was deleted in the meantime. Saving is no longer possible, your input is still here.",
+    "kumiko.form.live.dismiss": "OK",
+    "kumiko.form.live.keepMine": "Keep mine",
+    "kumiko.form.live.locked":
+      "This entry was locked in the meantime. Saving is no longer possible, your input is still here.",
+    "kumiko.form.live.takeTheirs": "Use this value",
+    "kumiko.form.live.theirValue": "It now reads: {value}",
     "kumiko.form.selection-count": "{count} selected",
     "kumiko.list.bulk.clear": "Clear selection",
     "kumiko.list.bulk.limit": "At most {max} rows per selection",

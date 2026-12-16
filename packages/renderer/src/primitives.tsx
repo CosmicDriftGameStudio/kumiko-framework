@@ -198,6 +198,8 @@ export type BannerProps = {
    *  web implementation adds p-6 as margin around the banner. */
   readonly padded?: boolean;
   readonly testId?: string;
+  /** Announces the banner to screen readers without interrupting them (a status, not an alert). */
+  readonly live?: "polite";
   /** Set when a `<Field>` wraps this Banner as its control (no actual
    *  input exists for the label to target — see render-field.tsx's
    *  unsupported-field-type fallback). The web implementation uses
@@ -839,6 +841,8 @@ export type FormProps = {
   readonly summary?: { readonly title: string; readonly subtitle?: string };
   /** Rendered above everything else in the form body (above `summary`), e.g. the submit error. */
   readonly topBanner?: ReactNode;
+  /** Notice that must stay in view while the form scrolls: web renders it directly above the action bar, native at the top (above the bar on Android with a pinned bottom bar). */
+  readonly liveNotice?: ReactNode;
   /** Titled sections for the "on this page" navigation next to a
    *  `screenForm`. The web impl shows it only with three or more entries. */
   readonly sectionNav?: readonly FormSectionNavItem[];

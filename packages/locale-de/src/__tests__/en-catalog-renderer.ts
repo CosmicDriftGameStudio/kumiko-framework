@@ -267,6 +267,18 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.form.discard.confirm": "Discard Changes",
   "kumiko.form.discard.unsaved": "Changes not saved",
   "kumiko.form.discard.unsavedBody": "Your changes will be lost.",
+  "kumiko.form.live.changed": "Changed in the meantime: {fields}. Your input is still here.",
+  "kumiko.form.live.changedNotSaved":
+    "Not saved yet. Changed in the meantime: {fields}. Your input is still here.",
+  "kumiko.form.live.chooseFirst": "Please choose first which value applies: {fields}.",
+  "kumiko.form.live.deleted":
+    "This entry was deleted in the meantime. Saving is no longer possible, your input is still here.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Keep mine",
+  "kumiko.form.live.locked":
+    "This entry was locked in the meantime. Saving is no longer possible, your input is still here.",
+  "kumiko.form.live.takeTheirs": "Use this value",
+  "kumiko.form.live.theirValue": "It now reads: {value}",
   "kumiko.form.noUnsavedChanges": "No unsaved changes",
   "kumiko.form.saved": "Saved",
   "kumiko.form.on-this-page": "On this page",

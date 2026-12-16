@@ -1130,6 +1130,18 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "L'enregistrement a été modifié entre-temps. Rechargez et réessayez.",
   "kumiko.form.extension.save-failed": "Un champ personnalisé n'a pas pu être enregistré.",
+  "kumiko.form.live.changed": "Modifié entre-temps : {fields}. Vos saisies sont toujours là.",
+  "kumiko.form.live.changedNotSaved":
+    "Pas encore enregistré. Modifié entre-temps : {fields}. Vos saisies sont toujours là.",
+  "kumiko.form.live.chooseFirst": "Choisissez d'abord quelle valeur compte : {fields}.",
+  "kumiko.form.live.deleted":
+    "Cette entrée a été supprimée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Garder la mienne",
+  "kumiko.form.live.locked":
+    "Cette entrée a été verrouillée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
+  "kumiko.form.live.takeTheirs": "Prendre cette valeur",
+  "kumiko.form.live.theirValue": "Il y a maintenant : {value}",
   "kumiko.form.noUnsavedChanges": "Aucune modification non enregistrée",
   "kumiko.form.saved": "Enregistré",
   "kumiko.form.on-this-page": "Sur cette page",

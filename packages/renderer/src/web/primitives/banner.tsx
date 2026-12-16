@@ -225,6 +225,7 @@ export function DefaultBanner({
   busy = false,
   testId,
   id,
+  live,
 }: BannerProps): ReactNode {
   const isError = variant === "error";
   const compact = density === "compact";
@@ -236,7 +237,8 @@ export function DefaultBanner({
   // at it is inert for screen readers — role="group" + aria-labelledby is
   // the actual mechanism, pointed at the label id Field emits (fieldLabelId).
   const formColumnWidthClass = useFormColumnWidthClass();
-  const bannerRole = id !== undefined ? "group" : isError ? "alert" : undefined;
+  const bannerRole =
+    id !== undefined ? "group" : isError ? "alert" : live === "polite" ? "status" : undefined;
   const banner = (
     <div
       role={bannerRole}

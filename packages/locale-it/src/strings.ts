@@ -1113,6 +1113,19 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "Il record è stato modificato nel frattempo. Ricarica e riprova.",
   "kumiko.form.extension.save-failed": "Non è stato possibile salvare un campo personalizzato.",
+  "kumiko.form.live.changed":
+    "Modificato nel frattempo: {fields}. Quello che hai inserito c'è ancora.",
+  "kumiko.form.live.changedNotSaved":
+    "Non ancora salvato. Modificato nel frattempo: {fields}. Quello che hai inserito c'è ancora.",
+  "kumiko.form.live.chooseFirst": "Scegli prima quale valore vale: {fields}.",
+  "kumiko.form.live.deleted":
+    "Questa voce è stata eliminata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Tieni il mio",
+  "kumiko.form.live.locked":
+    "Questa voce è stata bloccata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
+  "kumiko.form.live.takeTheirs": "Usa questo valore",
+  "kumiko.form.live.theirValue": "Ora c'è scritto: {value}",
   "kumiko.form.noUnsavedChanges": "Nessuna modifica non salvata",
   "kumiko.form.saved": "Salvato",
   "kumiko.form.on-this-page": "In questa pagina",

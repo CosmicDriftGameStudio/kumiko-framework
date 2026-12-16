@@ -30,6 +30,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   ): Promise<boolean> {
     state.setFormError(null);
     state.setExtraDeleteIssues([]);
+    form.live.clearAfterSave();
     if (!isNoOp) {
       submittedRef.current = true;
       await draftActions.discardDraft();
@@ -54,7 +55,33 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
     jumpToFirstErroringStep(Object.keys(controller.getSnapshot().errors));
   }
 
+  // Someone saved first: fetch their version and merge it, so the next save carries the new
+  // version and the user keeps their input instead of being offered a discarding reload.
+  function mergesInsteadOfReloading(error: DispatcherError): boolean {
+    return (
+      props.adoptServerChanges === true &&
+      props.onReload !== undefined &&
+      error.code === "version_conflict" &&
+      form.live.canMergeAgain()
+    );
+  }
+
+  async function mergeAfterConflict(): Promise<void> {
+    form.live.beginConflictMerge(() => void draft.refs.handleSubmitRef.current());
+    try {
+      await props.onReload?.();
+    } catch {
+      // The refetch failed: no merge will come, so no automatic second save may stay armed.
+      form.live.cancelConflictMerge();
+    }
+  }
+
   function handleSubmitError(error: DispatcherError): void {
+    if (mergesInsteadOfReloading(error)) {
+      state.setFormError(null);
+      void mergeAfterConflict();
+      return;
+    }
     const fieldIssues = error.details?.fields ?? [];
     const issuePaths = fieldIssues.map((i) => i.path);
     state.setFocusFirstErrorKey((key) => key + 1);

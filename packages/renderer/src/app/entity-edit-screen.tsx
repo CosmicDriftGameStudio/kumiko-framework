@@ -6,7 +6,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition, isRecordLocked } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { extractCreatedId } from "../components/reference-create-dialog.tsx";
 import {
   RenderEdit,
@@ -17,7 +17,10 @@ import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import { useOptionalCurrentUser } from "../current-user.tsx";
 import type { FormValues, SubmitResult, Translate } from "../headless/index.ts";
+import { subscribeToEntities, useLiveEntitiesForQuery } from "../hooks/live-query-entities.ts";
+import { createLiveRefetchScheduler } from "../hooks/live-refetch-scheduler.ts";
 import { useQuery } from "../hooks/use-query.ts";
+import { useRefetchEvents } from "../hooks/use-refetch-events.ts";
 import { useOptionalTimeZone, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
@@ -305,6 +308,33 @@ function EntityEditUpdateBody({
   const navigateToList = useNavigateToListAfter(schema, screen.entity);
   const returnTargetParam = useReturnTarget(screen.id);
   const returnTarget = screen.singleton === true ? undefined : returnTargetParam;
+  // The key no longer follows the version: a newer version is merged into the open form, only an
+  // explicit discard (a confirmed header action) remounts it.
+  const [formEpoch, setFormEpoch] = useState(0);
+  const [formDirty, setFormDirty] = useState(false);
+  const lastRecordRef = useRef<Readonly<Record<string, unknown>> | null>(null);
+  if (detailQuery.data) lastRecordRef.current = detailQuery.data;
+  const refetchRef = useRef(detailQuery.refetch);
+  refetchRef.current = detailQuery.refetch;
+  const subscribeLive = useRefetchEvents();
+  const liveEntities = useLiveEntitiesForQuery(detailQn);
+  useEffect(() => {
+    // skip: the detail query projects no live entity
+    if (liveEntities.length === 0) return;
+    const scheduler = createLiveRefetchScheduler(() => refetchRef.current());
+    // A resync after a reconnect carries no id and refetches, like any live query.
+    const unsubscribe = subscribeToEntities(subscribeLive, liveEntities, (event) => {
+      if (event.data.id === undefined || event.data.id === entityId) scheduler.trigger();
+    });
+    return () => {
+      unsubscribe();
+      scheduler.dispose();
+    };
+  }, [liveEntities, subscribeLive, entityId]);
+  const reloadDiscardingInput = useCallback(async (): Promise<void> => {
+    await refetchRef.current();
+    setFormEpoch((epoch) => epoch + 1);
+  }, []);
 
   if (detailQuery.loading && detailQuery.data === null) {
     return <QueryLoadingBanner />;
@@ -326,7 +356,9 @@ function EntityEditUpdateBody({
       onRetry={detailQuery.refetch}
     />
   ) : null;
-  const record = detailQuery.data;
+  // Gone while the user holds input: the form and its values stay, saving is off.
+  const recordGone = !detailQuery.data && formDirty && lastRecordRef.current !== null;
+  const record = detailQuery.data ?? (recordGone ? lastRecordRef.current : null);
   if (!record) {
     const onBack =
       returnTarget !== undefined || findEntityListScreen(schema, screen.entity) !== undefined
@@ -339,23 +371,20 @@ function EntityEditUpdateBody({
       />
     );
   }
-  // Record version as React key: on "Reload" the detail query refetches,
-  // returns a new version and the form remounts completely. Without the
-  // key change the useForm controller (lifetime-scoped) would stay on the
-  // original version, buildPayload would keep stamping the stale version
-  // and the conflict recovery would be broken.
-  const recordKey = versionOf(record);
   return (
     <>
       {refetchErrorBanner}
       <EntityEditUpdateForm
-        key={`${entityId}:${recordKey}`}
+        key={`${entityId}:${formEpoch}`}
         schema={schema}
         screen={screen}
         entity={entity}
         entityId={entityId}
         record={record}
-        onReload={detailQuery.refetch}
+        onReload={reloadDiscardingInput}
+        onRefetch={detailQuery.refetch}
+        onDirtyChange={setFormDirty}
+        recordGone={recordGone}
         {...(translate !== undefined && { translate })}
         {...(onCopyLink !== undefined && { onCopyLink })}
         {...(autoReloadOnSave === true && { onSaved: () => void detailQuery.refetch() })}
@@ -372,6 +401,9 @@ function EntityEditUpdateForm({
   entityId,
   record,
   onReload,
+  onRefetch,
+  onDirtyChange,
+  recordGone,
   translate,
   onCopyLink,
   onSaved,
@@ -382,7 +414,12 @@ function EntityEditUpdateForm({
   readonly entity: EntityDefinition;
   readonly entityId: string;
   readonly record: Readonly<Record<string, unknown>>;
+  /** Refetches and remounts the form: for a header action the user confirmed to discard input for. */
   readonly onReload: () => Promise<void> | void;
+  /** Refetches only; the form merges the newer record into what the user typed. */
+  readonly onRefetch: () => Promise<void> | void;
+  readonly onDirtyChange: (dirty: boolean) => void;
+  readonly recordGone: boolean;
   readonly translate?: Translate;
   readonly onCopyLink?: () => Promise<void> | void;
   // See EntityEditUpdateBody's autoReloadOnSave/onDeleted docs — both are
@@ -397,6 +434,9 @@ function EntityEditUpdateForm({
   // concurrent writer bumps it, the server returns a version-conflict
   // error and the user reloads.
   const recordVersion = versionOf(record);
+  // The controller freezes `buildPayload` at mount, so the version it stamps must come from a ref.
+  const versionRef = useRef(recordVersion);
+  versionRef.current = Math.max(versionRef.current, recordVersion);
   const entityDefaultCurrency = entity.defaultCurrency ?? "EUR";
   // A money field declaring `currency: { kind: "tenant" }` resolves
   // its empty-value currency from the tenant-settings config key instead of
@@ -446,13 +486,21 @@ function EntityEditUpdateForm({
     () =>
       (snap: { readonly changes: Readonly<Record<string, unknown>> }): unknown => ({
         id: entityId,
-        version: recordVersion,
+        version: versionRef.current,
         [UPDATE_CHANGES_KEY]: snap.changes,
       }),
-    [entityId, recordVersion],
+    [entityId],
   );
 
   const [formDirty, setFormDirty] = useState(false);
+  const reportDirty = useCallback(
+    (dirty: boolean) => {
+      setFormDirty(dirty);
+      onDirtyChange(dirty);
+    },
+    [onDirtyChange],
+  );
+  const wasEditableRef = useRef(false);
   const nav = useNav();
   const appFeatures = useAppFeatures();
   const dispatcher = useDispatcher();
@@ -461,6 +509,7 @@ function EntityEditUpdateForm({
   const effectiveTranslate = translate ?? t;
   const navigateToList = useNavigateToListAfter(schema, screen.entity);
   const userRoles = useUserRoles();
+  const { Banner } = usePrimitives();
   const host = useReturnHost();
   const returnTargetParam = useReturnTarget(screen.id);
   // A singleton stays on its own screen after saving (onSaved/refetch) —
@@ -575,6 +624,11 @@ function EntityEditUpdateForm({
   const handleSubmitted = useCallback(
     (result: SubmitResult<unknown>) => {
       if (!result.isSuccess) return;
+      // A second save before the refetch lands must carry the version this one produced.
+      versionRef.current = Math.max(
+        versionRef.current,
+        versionOf(overlayUpdatedProjection(record, result.data)),
+      );
       const redirect = screen.redirect;
       if (redirect !== undefined) {
         // The update handler's success payload usually reports only this
@@ -627,14 +681,29 @@ function EntityEditUpdateForm({
     (screen.readOnly !== undefined && evalFieldCondition(screen.readOnly, record)) ||
     isRecordLocked(entity.lockedWhen, record);
 
+  if (!viewMode) wasEditableRef.current = true;
+  const lockedMeanwhile = viewMode && formDirty && wasEditableRef.current;
+
   return (
     <>
+      {recordGone && (
+        <Banner variant="warning" live="polite" testId="entity-edit-record-deleted">
+          {effectiveTranslate("kumiko.form.live.deleted")}
+        </Banner>
+      )}
+      {lockedMeanwhile && !recordGone && (
+        <Banner variant="warning" live="polite" testId="entity-edit-record-locked">
+          {effectiveTranslate("kumiko.form.live.locked")}
+        </Banner>
+      )}
       <RenderEdit
         screen={screen}
         entity={entity}
         featureName={schema.featureName}
         initial={initial}
         {...(viewMode && { viewMode: true })}
+        adoptServerChanges
+        {...(recordGone && { submitBlocked: true })}
         // Real route id for the extension section (set-value UI): the update
         // form deliberately keeps `id` out of the form values, so the section
         // needs it explicitly — otherwise it renders in create mode.
@@ -647,13 +716,13 @@ function EntityEditUpdateForm({
         buildPayload={buildPayload}
         serverFieldPathPrefix={`${UPDATE_CHANGES_KEY}.`}
         onSubmit={handleSubmitted}
-        onDirtyChange={setFormDirty}
+        onDirtyChange={reportDirty}
         // allowDelete:false marks an entity without a CRUD delete (history is
         // kept) — without this gate the button dispatched against an
         // unregistered `<entity>:delete` handler.
         {...(screen.allowDelete !== false && !viewMode && { onDelete: handleDelete })}
         onCancel={handleCancel}
-        onReload={() => void onReload()}
+        onReload={onRefetch}
         {...(screenFillsHeight(screen) && { fillScreenHeight: true })}
         {...(screen.submitLabel !== undefined && { submitLabel: screen.submitLabel })}
         {...(translate !== undefined && { translate })}

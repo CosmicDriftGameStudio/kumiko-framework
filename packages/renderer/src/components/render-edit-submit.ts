@@ -1,4 +1,5 @@
 import { type FormValues, type SubmitResult, snapshotWithPayloadPatch } from "../headless/index.ts";
+import { refuseSaveWhileUndecided } from "./render-edit-live.tsx";
 import {
   createdEntityIdOf,
   isSubmitBlockedByLayoutCondition,
@@ -126,6 +127,8 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     }
     // skip: locked, blocked or a submit is already in flight
     if (isSubmitBlocked()) return;
+    // skip: a field both sides changed still awaits its decision; the banner leads to it
+    if (refuseSaveWhileUndecided(engine)) return;
     isSubmittingRef.current = true;
     state.setIsSubmitting(true);
     state.setExtensionErrorKey(null);

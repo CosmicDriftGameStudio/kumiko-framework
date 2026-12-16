@@ -40,6 +40,7 @@ export type {
 } from "./dispatcher/index.ts";
 export { generateRequestId, StreamFrame, type StreamFrameEvent } from "./dispatcher/index.ts";
 export type {
+  AdoptServerValuesResult,
   FieldConditionPredicate,
   FieldConditions,
   FieldConditionValue,

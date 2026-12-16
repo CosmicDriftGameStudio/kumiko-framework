@@ -1119,6 +1119,18 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.form.discard.confirm": "Änderungen verwerfen",
   "kumiko.form.discard.unsaved": "Änderungen nicht gespeichert",
   "kumiko.form.discard.unsavedBody": "Deine Änderungen gehen verloren.",
+  "kumiko.form.live.changed": "Inzwischen geändert: {fields}. Deine Eingaben sind noch da.",
+  "kumiko.form.live.changedNotSaved":
+    "Noch nicht gespeichert. Inzwischen geändert: {fields}. Deine Eingaben sind noch da.",
+  "kumiko.form.live.chooseFirst": "Bitte wähle erst, welcher Wert gilt: {fields}.",
+  "kumiko.form.live.deleted":
+    "Dieser Eintrag wurde inzwischen gelöscht. Speichern geht nicht mehr, deine Eingaben stehen noch hier.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Meinen behalten",
+  "kumiko.form.live.locked":
+    "Dieser Eintrag wurde inzwischen gesperrt. Speichern geht nicht mehr, deine Eingaben stehen noch hier.",
+  "kumiko.form.live.takeTheirs": "Diesen Wert nehmen",
+  "kumiko.form.live.theirValue": "Dort steht jetzt: {value}",
   "kumiko.form.noUnsavedChanges": "Keine ungespeicherten Änderungen",
   "kumiko.form.saved": "Gespeichert",
   "kumiko.form.on-this-page": "Auf dieser Seite",
