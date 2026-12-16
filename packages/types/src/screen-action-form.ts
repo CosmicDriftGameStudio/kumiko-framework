@@ -445,8 +445,10 @@ export type SecretRevealField = {
    *  string-array payload one value per line (recovery codes); "qr" renders
    *  the value as a scannable QR code (otpauth://-style enrollment URI) —
    *  platforms without a QR-capable SecretReveal primitive fall back to the
-   *  monospaced text display. */
-  readonly display?: "code" | "list" | "qr";
+   *  monospaced text display; "appUrl" renders a path of this app ("/api/…")
+   *  as the full address the user is on; "date" renders an instant as a date.
+   *  The last two are not secret, so no platform masks them. */
+  readonly display?: "code" | "list" | "qr" | "appUrl" | "date";
   /** Default true — offer a copy-to-clipboard control next to the value. */
   readonly copyable?: boolean;
 };
@@ -510,6 +512,12 @@ export type SecretMintScreenDefinition = {
   readonly fallback?: ScreenFallback;
   /** Derived by buildAppSchema — see EntityEditScreenDefinition.urlPrefillFields. */
   readonly urlPrefillFields?: readonly string[];
+  /** Help text under a field (field name -> i18n key), same as `ActionFormScreenDefinition.fieldDescriptions`. */
+  readonly fieldDescriptions?: Readonly<Record<string, FieldTextRef>>;
+  /** Query run without parameters when the form opens, like an actionForm `load` with `singleton: true`.
+   *  Its result, cut down to the declared `fields`, replaces their defaults; the form only shows once
+   *  the answer is in. Needs a query whose input is optional. */
+  readonly load?: { readonly query: string };
   /** Submit is enabled without edits: values seeded from navigate `params` count as the
    *  user's intent. Every required field the layout hides with `visible: false` must hold a
    *  value, otherwise submit stays disabled (boot-checked against navigate `params`). */

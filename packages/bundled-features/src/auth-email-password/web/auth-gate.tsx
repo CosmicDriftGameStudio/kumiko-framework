@@ -8,7 +8,13 @@
 // prop). This lets the sample configure a custom login screen without
 // replacing the gate.
 
-import { stripBasePath, useBasePath, useLocale } from "@cosmicdrift/kumiko-renderer";
+import {
+  type FreshSignInHandler,
+  stripBasePath,
+  useBasePath,
+  useFreshSignInHandler,
+  useLocale,
+} from "@cosmicdrift/kumiko-renderer";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { DEFAULT_LOGIN_PATH } from "./auth-paths.ts";
 import { assertNavigableUrl, buildLoginRedirectUrl, followAfterLogin } from "./auth-redirect.ts";
@@ -17,8 +23,9 @@ import type { LoginUrlBuilder } from "./login-url.ts";
 
 export type { LoginUrlBuilder };
 
-import { SessionProvider, useSession } from "./session.tsx";
+import { keepsAppMountedAfterLogin, SessionProvider, useSession } from "./session.tsx";
 import { SessionBootstrapErrorScreen } from "./session-bootstrap-error.tsx";
+import { SignInConfirmation } from "./sign-in-confirmation.tsx";
 
 // Generic — NOT auth-mfa's MfaVerifyScreenProps directly, so this feature
 // stays unaware of auth-mfa's concrete shape (same coupling direction as
@@ -43,6 +50,8 @@ export type MfaSetupComponentProps = {
 export type LoginRouteProps = {
   /** The gate shows the login on a deep link: after login (and MFA) only `next` is followed, not the postAuthLanding. */
   readonly keepCurrentPageAfterLogin?: boolean;
+  /** Confirmation mode (see LoginScreenProps.confirmFor). */
+  readonly confirmFor?: LoginScreenProps["confirmFor"];
 };
 
 export type LoginRouteOptions = {
@@ -74,8 +83,13 @@ export function createLoginRoute(opts: LoginRouteOptions = {}): ComponentType<Lo
   const MfaSetupComponent = opts.mfaSetupScreen;
 
   // biome-ignore lint/correctness/noComponentHookFactories: setup-time factory (module scope or makeAuthGate); the route takes no props, so opts are bound here
-  function LoginRoute({ keepCurrentPageAfterLogin = false }: LoginRouteProps): ReactNode {
-    const { status, refresh, bootstrapFailure, logout, inputKeptOnSessionEnd } = useSession();
+  function LoginRoute({
+    keepCurrentPageAfterLogin = false,
+    confirmFor,
+  }: LoginRouteProps): ReactNode {
+    const session = useSession();
+    const { status, refresh, bootstrapFailure, logout } = session;
+    const keepsApp = keepsAppMountedAfterLogin(session);
     const { onAuthenticated } = opts;
     // Pending challenge-token from LoginScreen's onMfaChallenge. Lives here
     // (not in SessionState) because it's a UI-only transition — the server
@@ -119,8 +133,7 @@ export function createLoginRoute(opts: LoginRouteOptions = {}): ComponentType<Lo
           onSuccess={(landingPath) => {
             setChallengeToken(null);
             // A kept app stays where it is; navigating would drop the unsaved input.
-            if (inputKeptOnSessionEnd !== true)
-              followAfterLogin(landingPath, keepCurrentPageAfterLogin);
+            if (!keepsApp) followAfterLogin(landingPath, keepCurrentPageAfterLogin);
           }}
           onCancel={() => setChallengeToken(null)}
         />
@@ -141,8 +154,7 @@ export function createLoginRoute(opts: LoginRouteOptions = {}): ComponentType<Lo
             // success path needs to clear setupRequest.
             void refresh().then(() => {
               setSetupRequest(null);
-              if (inputKeptOnSessionEnd !== true)
-                followAfterLogin(landingPath, keepCurrentPageAfterLogin);
+              if (!keepsApp) followAfterLogin(landingPath, keepCurrentPageAfterLogin);
             });
           }}
           onCancel={() => setSetupRequest(null)}
@@ -153,6 +165,7 @@ export function createLoginRoute(opts: LoginRouteOptions = {}): ComponentType<Lo
       <LoginComponent
         keepCurrentPageAfterLogin={keepCurrentPageAfterLogin}
         {...opts.loginScreenProps}
+        {...(confirmFor !== undefined && { confirmFor })}
         onMfaChallenge={
           MfaVerifyComponent ? setChallengeToken : opts.loginScreenProps?.onMfaChallenge
         }
@@ -207,6 +220,8 @@ export function resolveLoginRedirect(
   };
 }
 
+const declineFreshSignIn: FreshSignInHandler = () => Promise.resolve(false);
+
 // A throwing loginUrl builder must not take the whole app tree down in render;
 // null falls through to the built-in login screen.
 function resolveLoginRedirectOrNull(
@@ -237,9 +252,33 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
   const { loginUrl } = opts;
   if (typeof loginUrl === "string") assertNavigableUrl(loginUrl, "loginUrl");
   const LoginRoute = createLoginRoute(opts);
+  // Always the built-in screen: an app's own loginScreen does not know the confirm mode, and a
+  // confirmation must never show registration or legal links.
+  const ConfirmLoginRoute = createLoginRoute({
+    ...(opts.mfaVerifyScreen !== undefined && { mfaVerifyScreen: opts.mfaVerifyScreen }),
+    ...(opts.mfaSetupScreen !== undefined && { mfaSetupScreen: opts.mfaSetupScreen }),
+    loginScreenProps: {
+      ...(opts.loginScreenProps?.loginMethods !== undefined && {
+        loginMethods: opts.loginScreenProps.loginMethods,
+      }),
+      ...(opts.loginScreenProps?.passkey !== undefined && {
+        passkey: opts.loginScreenProps.passkey,
+      }),
+    },
+  });
   // biome-ignore lint/correctness/noComponentHookFactories: setup-time factory (makeSessionAuthGate or an app's mount function); gates only receive children, so opts are bound here
   function AuthGate({ children }: { readonly children: ReactNode }): ReactNode {
-    const { status, inputKeptOnSessionEnd } = useSession();
+    const {
+      status,
+      inputKeptOnSessionEnd,
+      confirmingSignIn,
+      confirmSignInMethod,
+      confirmSignInFailed,
+      user,
+      cancelSignInConfirmation,
+      confirmSignIn,
+    } = useSession();
+    useFreshSignInHandler(confirmSignIn ?? declineFreshSignIn);
     const loginOverApp = status === "unauthenticated" && inputKeptOnSessionEnd === true;
     const locale = useLocale().locale();
     const { origin, pathname, search, hash } = window.location;
@@ -273,6 +312,15 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
             >
               <LoginRoute />
             </div>
+          ) : null}
+          {confirmingSignIn === true && user?.email !== undefined ? (
+            <SignInConfirmation
+              email={user.email}
+              method={confirmSignInMethod}
+              failed={confirmSignInFailed === true}
+              onCancel={() => cancelSignInConfirmation?.()}
+              LoginRoute={ConfirmLoginRoute}
+            />
           ) : null}
         </>
       );

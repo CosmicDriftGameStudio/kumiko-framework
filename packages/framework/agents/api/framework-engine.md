@@ -559,6 +559,7 @@ type EditFieldSpec =
     prefix?: FieldAffix; // Static text shown before the input (i18n key, falls back to the literal), or `{ field }` for the current form value of another field (a hidden field carrying e.g. a base domain).
     suffix?: FieldAffix; // Same as `prefix`, shown after the input.
     fillAction?: FieldFillAction; // Button beside the input that runs a query and writes one scalar of its result into this field.
+    optionDescriptions?: Readonly<Record<string, string>>; // `multiSelect` with `display: "checkboxes"` only: option value to i18n key of the text shown under that option.
     aiAssist?: FieldAiAssist; // Helper under a `text` or `longText` input: stackable chips and an optional free instruction call a query and write its `resultField` into the field.
     editor?: "document"; // `longText` fields only: edits the value with the rich-text editor registered for "document" (the value is an HTML string) instead of a textarea.
     valueChips?: FieldValueChips; // Quick-pick chips under a `number`, `decimal`, `bigInt` or `money` input; a chip sets the field to its value.
@@ -1835,6 +1836,10 @@ type SecretMintScreenDefinition = { // Mint form → one-time reveal → explici
   visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
   fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
   urlPrefillFields?: string[]; // Derived by buildAppSchema — see EntityEditScreenDefinition.urlPrefillFields.
+  fieldDescriptions?: Readonly<Record<string, FieldTextRef>>; // Help text under a field (field name -> i18n key), same as `ActionFormScreenDefinition.fieldDescriptions`.
+  load?: {
+    query: string;
+  }; // Query run without parameters when the form opens, like an actionForm `load` with `singleton: true`.
   submitPrefilled?: boolean; // Submit is enabled without edits: values seeded from navigate `params` count as the user's intent.
   handler: string; // Write-handler QN dispatched on submit.
   fields: Readonly<Record<string, FormFieldDefinition>>;
@@ -1882,6 +1887,8 @@ type SessionUser = {
     kind?: "api" | "mcp";
   };
   origin?: SessionUserOrigin;
+  signedInAt?: number;
+  signInMethod?: SignInMethod;
 };
 type StepInstance = { // An instance of a step in a pipeline — what users build via the step-builder (`r.step.compute(...)`).
   kind: StepKind;

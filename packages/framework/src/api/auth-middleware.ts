@@ -462,6 +462,8 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
       ...(payload.locale ? { locale: payload.locale } : {}),
       ...(payload.claims ? { claims: payload.claims } : {}),
       ...(payload.jti ? { sid: payload.jti } : {}),
+      ...(payload.auth_time !== undefined ? { signedInAt: payload.auth_time } : {}),
+      ...(payload.sign_in_method !== undefined ? { signInMethod: payload.sign_in_method } : {}),
     };
     const lifecycleReject = await rejectIfTenantTeardown(
       c,

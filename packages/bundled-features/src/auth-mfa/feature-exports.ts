@@ -17,9 +17,8 @@ export function mfaStatusCheckerFromFeature(
 }
 
 // Reads the eagerly-built `verifyMfaCode` off a mounted auth-mfa feature's
-// exports — personal-access-tokens wires this in as its optional
-// mfaVerifier (re-auth gate for minting a token). Same no-bind-setter
-// reasoning as checkMfaStatus above.
+// exports — auth-passkey wires this in to confirm a passkey registration.
+// Same no-bind-setter reasoning as checkMfaStatus above.
 export function mfaVerifierFromFeature(feature: FeatureDefinition): MfaCodeVerifier | undefined {
   return readFeatureExportFn<MfaCodeVerifier>(feature, "verifyMfaCode");
 }

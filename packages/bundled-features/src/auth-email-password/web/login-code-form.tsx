@@ -29,7 +29,7 @@ import {
   rememberLoginCodeRequest,
 } from "./login-code-request-memory.ts";
 import { reasonToKey } from "./login-reason-key.ts";
-import { useSession } from "./session.tsx";
+import { keepsAppMountedAfterLogin, useSession } from "./session.tsx";
 import { useIncompleteCodeFeedback } from "./use-incomplete-code-feedback.ts";
 
 export type LoginCodeFormProps = {
@@ -45,6 +45,8 @@ export type LoginCodeFormProps = {
   readonly keepCurrentPageAfterLogin?: boolean;
   /** Requests the code for `initialEmail` as soon as the form mounts (the address was already typed). */
   readonly sendOnMount?: boolean;
+  /** The address comes from the signed-in session: it is never asked for and cannot be swapped. */
+  readonly addressFixed?: boolean;
 };
 
 type CodeHint = "auth.login.codeSent" | "auth.login.codeFromLink" | "auth.login.codeEnter";
@@ -95,6 +97,7 @@ export function LoginCodeForm({
   onMfaSetupRequired,
   keepCurrentPageAfterLogin = false,
   sendOnMount = false,
+  addressFixed = false,
 }: LoginCodeFormProps): ReactNode {
   const t = useTranslation();
   const { Form, Field, Input, Button } = usePrimitives();
@@ -145,7 +148,7 @@ export function LoginCodeForm({
   const signIn = async (requestId: string, enteredCode: string): Promise<void> => {
     setSubmitting(true);
     setError(null);
-    const keepCurrentPage = session.inputKeptOnSessionEnd === true;
+    const keepCurrentPage = keepsAppMountedAfterLogin(session);
     const res = await loginWithCode({ requestId, code: enteredCode });
     setSubmitting(false);
     if (res.kind === "success") {
@@ -206,6 +209,7 @@ export function LoginCodeForm({
         }
         errorBanner={errorBanner}
         emailStageExtra={emailStageExtra}
+        showAddressField={!addressFixed}
         onUsePassword={onUsePassword}
         onSubmit={onSubmit}
       />
@@ -256,15 +260,17 @@ export function LoginCodeForm({
           onResend={() => void sendCode()}
         />
       )}
-      <AuthTextAction
-        onClick={() => {
-          setError(null);
-          setStage({ kind: "email" });
-        }}
-        disabled={submitting}
-      >
-        {t("auth.login.codeOtherEmail")}
-      </AuthTextAction>
+      {!addressFixed && (
+        <AuthTextAction
+          onClick={() => {
+            setError(null);
+            setStage({ kind: "email" });
+          }}
+          disabled={submitting}
+        >
+          {t("auth.login.codeOtherEmail")}
+        </AuthTextAction>
+      )}
     </Form>
   );
 }
@@ -288,6 +294,7 @@ function EmailStage({
   sendBlockedSeconds,
   errorBanner,
   emailStageExtra,
+  showAddressField,
   onUsePassword,
   onSubmit,
 }: {
@@ -298,6 +305,7 @@ function EmailStage({
   readonly sendBlockedSeconds: number;
   readonly errorBanner: ReactNode;
   readonly emailStageExtra: ReactNode;
+  readonly showAddressField: boolean;
   readonly onUsePassword: (() => void) | undefined;
   readonly onSubmit: (e?: FormEvent) => void;
 }): ReactNode {
@@ -305,18 +313,20 @@ function EmailStage({
   const { Form, Field, Input, Button } = usePrimitives();
   return (
     <Form onSubmit={onSubmit}>
-      <Field id="login-code-email" label={t("auth.login.email")} required>
-        <Input
-          kind="email"
-          id="login-code-email"
-          name="login-code-email"
-          value={email}
-          onChange={onEmail}
-          disabled={submitting}
-          required
-          autoComplete={emailAutoComplete}
-        />
-      </Field>
+      {showAddressField && (
+        <Field id="login-code-email" label={t("auth.login.email")} required>
+          <Input
+            kind="email"
+            id="login-code-email"
+            name="login-code-email"
+            value={email}
+            onChange={onEmail}
+            disabled={submitting}
+            required
+            autoComplete={emailAutoComplete}
+          />
+        </Field>
+      )}
       {errorBanner}
       <Button type="submit" loading={submitting} disabled={submitting || sendBlockedSeconds > 0}>
         {sendButtonLabel(t, submitting, sendBlockedSeconds)}

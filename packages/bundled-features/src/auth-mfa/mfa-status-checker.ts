@@ -8,6 +8,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { claimIdOfRequest } from "../shared/index.ts";
 import {
   effectivePolicy,
@@ -47,6 +48,8 @@ export type MfaStatusChecker = (
   // SystemAdmin whose admin-ness lives only in global roles would be
   // missed if the caller passed tenant-membership roles alone.
   roles: readonly string[],
+  // Set only by a caller that just verified this way of signing in (see UserTenantPayload).
+  signInMethod?: SignInMethod,
 ) => Promise<MfaStatusCheckResult>;
 
 function claimField(ctx: HandlerContext): { readonly claimId?: string } {
@@ -62,7 +65,8 @@ export function createMfaStatusChecker(opts: {
   // later wins; without it only operators write tenant rows and may deliberately relax.
   readonly tenantMayTighten?: boolean;
 }): MfaStatusChecker {
-  return async (ctx, userId, tenantId, roles) => {
+  return async (ctx, userId, tenantId, roles, signInMethod) => {
+    const signIn = signInMethod === undefined ? {} : { signInMethod };
     declareEscapeHatch({
       reason:
         "reads the MFA enrollment of the tenant named in the signed login/setup token, not the guest dispatch tenant, on the caller's handler context; the calling handler declares its own escapeHatch",
@@ -83,7 +87,7 @@ export function createMfaStatusChecker(opts: {
       // themselves; policy only governs whether enrollment is MANDATORY
       // for those who haven't.
       const { token } = signMfaChallengeToken(
-        { userId, tenantId },
+        { userId, tenantId, ...signIn },
         MFA_CHALLENGE_TOKEN_TTL_MINUTES,
         opts.challengeTokenSecret,
       );
@@ -116,6 +120,7 @@ export function createMfaStatusChecker(opts: {
           method: "email",
           requestId: issued.requestId,
           maskedEmail: maskEmailAddress(target.email),
+          ...signIn,
         },
         MFA_CHALLENGE_TOKEN_TTL_MINUTES,
         opts.challengeTokenSecret,
@@ -145,7 +150,7 @@ export function createMfaStatusChecker(opts: {
     if (policy === "optional") return { required: false };
     const buildSetupToken = (): string =>
       signMfaPreauthSetupToken(
-        { userId, tenantId, ...claimField(ctx) },
+        { userId, tenantId, ...claimField(ctx), ...signIn },
         MFA_PREAUTH_SETUP_TOKEN_TTL_MINUTES,
         opts.challengeTokenSecret,
       ).token;

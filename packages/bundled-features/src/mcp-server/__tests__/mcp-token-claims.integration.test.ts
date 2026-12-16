@@ -130,8 +130,8 @@ async function newPerson(email: string, groupId: string | undefined): Promise<Pe
     (
       await stack.http.writeOk<{ token: string }>(
         PatHandlers.create,
-        { name: kind, scopes: ["parcels:read"], currentPassword: "pw", kind },
-        actor,
+        { name: kind, scopes: ["parcels:read"], kind },
+        { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
       )
     ).token;
   return { actor, apiToken: await mintToken("api"), mcpToken: await mintToken("mcp") };
@@ -193,7 +193,7 @@ beforeAll(async () => {
       createTenantFeature(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
-      createPersonalAccessTokensFeature({ scopes: SCOPES }),
+      createPersonalAccessTokensFeature({ kinds: ["api", "mcp"], scopes: SCOPES }),
       createAuthFoundationFeature(),
       createAgentToolsFeature(),
       createAuditFeature(),

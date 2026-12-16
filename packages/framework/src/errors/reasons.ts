@@ -58,6 +58,10 @@ export const FrameworkReasons = {
   // crossTenantReads, unsafeRaw/global writes, system scope).
   tokenSessionTenantBound: "token_session_tenant_bound",
 
+  // UnprocessableError: the write needs a sign-in from the last few minutes (user.signedInAt) and the
+  // caller has none. The client re-runs the app's login and repeats the write.
+  freshSignInRequired: "fresh_sign_in_required",
+
   // AccessDeniedError: a token session (api or mcp) called a handler that manages personal access
   // tokens; tokens never mint, revoke or list-revoke tokens.
   tokenSessionManagesTokens: "token_session_manages_tokens",

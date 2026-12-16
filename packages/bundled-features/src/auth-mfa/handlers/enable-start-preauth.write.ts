@@ -68,7 +68,7 @@ export function createEnableStartPreauthHandler(opts: EnableStartPreauthOptions)
       ) {
         return invalidChallengeToken();
       }
-      const { userId, tenantId, claimId } = verified.payload;
+      const { userId, tenantId, claimId, signInMethod } = verified.payload;
 
       // "system" mode: the guest dispatch identity's own tenantId is
       // meaningless here — the preauthSetupToken is the source of truth
@@ -97,6 +97,7 @@ export function createEnableStartPreauthHandler(opts: EnableStartPreauthOptions)
           recoveryCodeHashes,
           tenantId,
           ...(claimId !== undefined && { claimId }),
+          ...(signInMethod !== undefined && { signInMethod }),
         },
         MFA_SETUP_TOKEN_TTL_MINUTES,
         opts.setupTokenSecret,

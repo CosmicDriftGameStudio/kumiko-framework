@@ -1,16 +1,12 @@
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   createHmacTokenCodec,
   type HmacTokenVerifyResult,
   isUserTenantPayload,
+  type UserTenantPayload,
 } from "./hmac-token-codec.ts";
 
-export type MfaPreauthSetupPayload = {
-  readonly userId: string;
-  readonly tenantId: TenantId;
-  readonly claimId?: string;
-};
+export type MfaPreauthSetupPayload = UserTenantPayload;
 
 // Domain "mfa-preauth-setup" must never equal the challenge domain: a setup
 // token has to fail verification as a challenge token and vice versa. The

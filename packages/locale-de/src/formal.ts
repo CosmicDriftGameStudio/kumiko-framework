@@ -388,10 +388,19 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die Person bekommt eine Mail mit einem Download-Link zu allen Daten, die die App über sie gespeichert hat. Sie selbst sehen die Daten nicht.",
   "userDataRights.members.restrict.confirm":
     "Die Person wird abgemeldet und kann sich nicht mehr anmelden; ihre Daten werden nicht mehr verarbeitet oder geändert, bis Sie die Einschränkung aufheben.",
-  "pat.errors.reauthCodeUnsupported":
-    "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwenden Sie stattdessen eine Authenticator-App.",
   "pat.created.hint":
-    "Kopieren Sie diesen Token jetzt. Aus Sicherheitsgründen wird er nur dieses eine Mal angezeigt.",
+    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandeln Sie ihn wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
+  "pat.create.description.mcp":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug nur das tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
+  "pat.create.description.api":
+    "Ein Token ist ein geheimer Schlüssel für Ihre eigenen Programme und Skripte. Er kann in Ihrem Namen tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
+  "pat.create.description.both":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für Ihre eigenen Programme. Er kann nur tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
+  "pat.create.help.name": "Daran erkennen Sie ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
+  "pat.create.help.expiresInDays":
+    "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
+  "pat.created.hint.mcp":
+    "Kopieren Sie den Token jetzt, später sehen Sie ihn nicht mehr. Tragen Sie Adresse und Token in Ihrem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wählen Sie „Bearer“. Behandeln Sie den Token wie ein Passwort: Geben Sie ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",
   "kumiko.list.no-results.hint":
     "Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Begriff.",
@@ -566,6 +575,11 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "profile.password.nativeHint": "Ihr Passwort ändern Sie unter „Konto“ oder im Web.",
   "userDataRights.privacyCenter.export.nativeHint":
     "Den Datenexport beantragen und laden Sie im Web herunter.",
+  "errors.freshSignInRequired": "Bitte melden Sie sich zur Sicherheit noch einmal an.",
+  "auth.confirm.title": "Kurz bestätigen, dass Sie es sind",
+  "auth.confirm.subtitle":
+    "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
+  "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

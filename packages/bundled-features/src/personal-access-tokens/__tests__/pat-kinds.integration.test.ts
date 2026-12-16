@@ -11,11 +11,14 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { createAgentToolsFeature } from "../../agent-tools/index.ts";
+import { createAuditFeature } from "../../audit/index.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
+import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionEntity } from "../../sessions/schema/user-session.ts";
@@ -46,6 +49,9 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] }),
+      createAgentToolsFeature(),
+      createAuditFeature(),
+      createMcpServerFeature(),
       createAuthFoundationFeature(),
     ],
     extraContext: {
@@ -75,8 +81,8 @@ describe("personal-access-tokens kinds", () => {
     const actor = await actorFor("kinds-create@example.com");
     const error = await stack.http.writeErr(
       PatHandlers.create,
-      { name: "x", scopes: ["tokens:read"], currentPassword: "pw", kind: "api" },
-      actor,
+      { name: "x", scopes: ["tokens:read"], kind: "api" },
+      { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
     );
     expect(error.httpStatus).toBe(422);
     expect(error.details).toMatchObject({ reason: PatErrors.kindNotAllowed, kind: "api" });
@@ -86,8 +92,8 @@ describe("personal-access-tokens kinds", () => {
     const actor = await actorFor("kinds-default@example.com");
     const created = await stack.http.writeOk<{ token: string }>(
       PatHandlers.create,
-      { name: "x", scopes: ["tokens:read"], currentPassword: "pw" },
-      actor,
+      { name: "x", scopes: ["tokens:read"] },
+      { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
     );
     expect(created.token.startsWith(MCP_TOKEN_PREFIX)).toBe(true);
   });

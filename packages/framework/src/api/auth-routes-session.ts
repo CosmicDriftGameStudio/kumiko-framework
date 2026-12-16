@@ -45,8 +45,13 @@ async function readJsonObjectOrEmpty(req: {
   return raw !== null && typeof raw === "object" ? raw : {};
 }
 
-function tenantIndependentPrefs(user: SessionUser): Pick<SessionUser, "timezone" | "locale"> {
+// signedInAt travels unchanged: a tenant switch must never make an old sign-in look fresh.
+function tenantIndependentPrefs(
+  user: SessionUser,
+): Pick<SessionUser, "timezone" | "locale" | "signedInAt" | "signInMethod"> {
   return {
+    ...(user.signedInAt !== undefined ? { signedInAt: user.signedInAt } : {}),
+    ...(user.signInMethod !== undefined ? { signInMethod: user.signInMethod } : {}),
     ...(user.timezone ? { timezone: user.timezone } : {}),
     ...(user.locale ? { locale: user.locale } : {}),
   };

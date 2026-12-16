@@ -89,13 +89,17 @@ describe("createPersonalAccessTokensFeature — declarative screens", () => {
     expect(revoke).toMatchObject({ handler: PatHandlers.revoke, kind: "writeHandler" });
   });
 
-  test('mint screen is a secretMint on PatHandlers.create whose reveal.fields is exactly ["token"]', () => {
+  test("mint screen is a secretMint on PatHandlers.create that reveals the token, the MCP address and the end date, nothing else", () => {
     const feature = createPersonalAccessTokensFeature({ scopes: {} });
     const mint = feature.screens[PAT_MINT_SCREEN_ID];
     expect(mint?.type).toBe("secretMint");
     if (mint?.type !== "secretMint") throw new Error("expected a secretMint screen");
     expect(mint.handler).toBe(PatHandlers.create);
-    expect(mint.reveal.fields.map((field) => field.field)).toEqual(["token"]);
+    expect(mint.reveal.fields.map((field) => field.field)).toEqual([
+      "token",
+      "mcpPath",
+      "expiresAt",
+    ]);
   });
 });
 
@@ -151,7 +155,7 @@ describe("createPersonalAccessTokensFeature — listScreen option", () => {
     });
     expect(listScreenOf(custom).description).toBe("app.pat.description");
     expect(listScreenOf(custom).slots).toEqual(slots);
-    expect(custom.screens[PAT_MINT_SCREEN_ID]?.description).toBeUndefined();
+    expect(custom.screens[PAT_MINT_SCREEN_ID]?.description).toBe("pat.create.description.api");
   });
 
   test("a wider listScreen object cannot override agent exposure or access", () => {
@@ -226,7 +230,7 @@ describe("patScopeOptionTranslations", () => {
       "billing:write",
     );
     expect(translations[readKey]?.en).toBe("Billing (read)");
-    expect(translations[writeKey]?.en).toBe("Billing (read & write)");
+    expect(translations[writeKey]?.en).toBe("Billing (read and change)");
   });
 });
 

@@ -17,13 +17,12 @@ import { withDerivedValues } from "../components/form-derivation-patch.ts";
 import { RenderEdit } from "../components/render-edit.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
-import {
-  type Dispatcher,
-  type FormSnapshot,
-  type FormValues,
-  resolveFieldText,
-  type SubmitResult,
-  type Translate,
+import type {
+  Dispatcher,
+  FormSnapshot,
+  FormValues,
+  SubmitResult,
+  Translate,
 } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import {
@@ -56,6 +55,7 @@ import {
   ActionFormSuccessBanner,
   type ActionFormSuccessState,
   DEFAULT_LOAD_ID_PARAM,
+  fieldDescriptionResolver,
   isSecretFormField,
   resolveActionFormRecordId,
   resolveSuccessFacts,
@@ -1004,16 +1004,11 @@ export function ActionFormBody({
         {...(screen.footerActions !== undefined && { footerActions: screen.footerActions })}
         formErrorOnTop
         {...(screen.fieldDescriptions !== undefined && {
-          fieldDescription: (fieldName: string, values: FormValues) => {
-            const ref = screen.fieldDescriptions?.[fieldName];
-            if (ref === undefined) return undefined;
-            const { text, complete } = resolveFieldText(
-              ref,
-              confirmAndLabels.labelledValues(values),
-              effectiveTranslate,
-            );
-            return complete ? text : undefined;
-          },
+          fieldDescription: fieldDescriptionResolver(
+            screen.fieldDescriptions,
+            effectiveTranslate,
+            confirmAndLabels.labelledValues,
+          ),
         })}
         {...(summary !== undefined && { summary })}
         {...((previewGate !== undefined || confirmAndLabels.confirmBlocked) && {

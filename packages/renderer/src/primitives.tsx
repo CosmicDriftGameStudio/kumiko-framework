@@ -376,8 +376,7 @@ export type InputProps =
       readonly fill?: InputFillAction;
       readonly endAction?: InputEndAction;
       readonly dataAttributes?: DataAttributes;
-      /** Raw keydown access (e.g. Enter-to-submit at the field instead of
-       *  the surrounding Form). Forwarded to the element. */
+      /** Raw keydown access, e.g. Enter-to-submit at the field instead of the surrounding Form. */
       readonly onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
     }
   | {
@@ -432,6 +431,7 @@ export type InputProps =
       readonly name: string;
       readonly value: string;
       readonly onChange: (v: string) => void;
+      readonly autoFocus?: boolean;
       readonly disabled?: boolean;
       readonly required?: boolean;
       readonly hasError?: boolean;

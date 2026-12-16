@@ -12,12 +12,11 @@ import { validateRedirectTarget } from "./screens-actions.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
 import {
   validateEditFieldExtras,
-  validateFieldFormRefs,
   validateFieldsXorGroups,
-  validateFillActionTarget,
   validateNoWidgetRequiredField,
   validateWizardLayout,
 } from "./screens-forms.ts";
+import { validateFieldFormRefs, validateFillActionTarget } from "./screens-forms-field-extras.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
   assertExtensionSectionHasComponent,

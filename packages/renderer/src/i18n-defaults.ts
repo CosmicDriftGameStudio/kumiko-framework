@@ -10,6 +10,7 @@ import type { TranslationsByLocale } from "./i18n.tsx";
 
 export const kumikoDefaultTranslations: TranslationsByLocale = {
   en: {
+    "errors.freshSignInRequired": "For your security, please sign in again.",
     "kumiko.actions.save": "Save",
     "kumiko.actions.cancel": "Cancel",
     "kumiko.actions.delete": "Delete",

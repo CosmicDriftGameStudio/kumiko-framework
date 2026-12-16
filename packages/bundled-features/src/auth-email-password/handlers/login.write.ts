@@ -14,6 +14,7 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
+import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import {
   removeFactorsOfClaimedAccount,
@@ -78,6 +79,8 @@ export type LoginHandlerOptions = {
     // Merged global+tenant roles, computed by this handler BEFORE the
     // gate runs — needed for policy values like "admins" that key off role.
     roles: readonly string[],
+    // Set only after this way of signing in was verified; a tenant switch leaves it out.
+    signInMethod?: SignInMethod,
   ) => Promise<
     | { readonly required: false }
     | { readonly required: true; readonly challengeToken: string }
@@ -280,9 +283,10 @@ export async function gateEnforceMfa(
   userId: string,
   tenantId: TenantId,
   mergedRoles: readonly string[],
+  signInMethod?: SignInMethod,
 ): Promise<Exclude<LoginResult, { readonly kind: "auth-session" }> | undefined> {
   if (!opts.mfaStatusChecker) return undefined;
-  const mfaStatus = await opts.mfaStatusChecker(ctx, userId, tenantId, mergedRoles);
+  const mfaStatus = await opts.mfaStatusChecker(ctx, userId, tenantId, mergedRoles, signInMethod);
   if ("challengeToken" in mfaStatus) {
     return { kind: "mfa-challenge", challengeToken: mfaStatus.challengeToken };
   }
@@ -404,6 +408,8 @@ export async function completeLoginAfterCredentials(
   found: AuthUserRow,
   // When the proof began: a claim or revoke that lands after this refuses the login.
   loginStartedAtMs: number,
+  // Undefined for a mail link, which does not count as a fresh sign-in.
+  signInMethod: SignInMethod | undefined,
 ): Promise<WriteResult<LoginResult>> {
   const membershipGate = await gateAccountMemberships(ctx, found);
   if (!membershipGate.ok) return membershipGate.result;
@@ -413,7 +419,14 @@ export async function completeLoginAfterCredentials(
     return invalidCredentials();
   }
 
-  const mfaGate = await gateEnforceMfa(ctx, opts, found.id, chosen.tenantId, mergedRoles);
+  const mfaGate = await gateEnforceMfa(
+    ctx,
+    opts,
+    found.id,
+    chosen.tenantId,
+    mergedRoles,
+    signInMethod,
+  );
   if (mfaGate !== undefined) {
     return { isSuccess: true, data: mfaGate };
   }
@@ -498,7 +511,7 @@ export function createLoginHandler(opts: LoginHandlerOptions = {}) {
       const emailGate = gateEnforceEmailVerified(found, strictVerification);
       if (!emailGate.ok) return emailGate.result;
 
-      return completeLoginAfterCredentials(ctx, opts, found, loginStartedAtMs);
+      return completeLoginAfterCredentials(ctx, opts, found, loginStartedAtMs, "password");
     },
   });
 }

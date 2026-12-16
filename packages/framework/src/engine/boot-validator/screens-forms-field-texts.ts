@@ -7,6 +7,7 @@ function assertActionFormKnownFields(
   featureName: string,
   screenId: string,
   fieldNames: ReadonlySet<string>,
+  kind: FieldTextScreenKind,
   owner: string,
   named: readonly string[],
   rule: (typeof FORM_FIELD_RULES)[keyof typeof FORM_FIELD_RULES],
@@ -14,7 +15,7 @@ function assertActionFormKnownFields(
   for (const name of named) {
     if (fieldNames.has(name)) continue;
     throw bootRuleError(rule, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner} names unknown field "${name}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner} names unknown field "${name}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
     });
   }
 }
@@ -46,17 +47,26 @@ function validateByFieldTextRef(
   }
 }
 
+type FieldTextScreenKind = "actionForm" | "secretMint";
+
+// Structural so a secretMint (fieldDescriptions only) passes the same checks as an actionForm.
+type FieldTextScreen = Pick<
+  ActionFormScreenDefinition,
+  "fields" | "fieldLabels" | "fieldDescriptions" | "fieldBadges" | "linkPrefillFields"
+>;
+
 export function validateActionFormFieldTexts(
   featureName: string,
   screenId: string,
-  screen: ActionFormScreenDefinition,
+  screen: FieldTextScreen,
   fieldNames: ReadonlySet<string>,
+  kind: FieldTextScreenKind = "actionForm",
 ): void {
   const assertKnown = (
     owner: string,
     named: readonly string[],
     rule: (typeof FORM_FIELD_RULES)[keyof typeof FORM_FIELD_RULES],
-  ) => assertActionFormKnownFields(featureName, screenId, fieldNames, owner, named, rule);
+  ) => assertActionFormKnownFields(featureName, screenId, fieldNames, kind, owner, named, rule);
   assertKnown(
     "fieldDescriptions",
     Object.keys(screen.fieldDescriptions ?? {}),
@@ -71,11 +81,11 @@ export function validateActionFormFieldTexts(
       if ("byField" in ref) {
         if (!fieldNames.has(ref.byField)) {
           throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-            message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+            message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
           });
         }
         validateByFieldTextRef(
-          `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner}.${fieldName}`,
+          `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName}`,
           ref,
           screen.fields[ref.byField],
         );
@@ -84,7 +94,7 @@ export function validateActionFormFieldTexts(
       for (const param of Object.values(ref.params)) {
         if (fieldNames.has(param)) continue;
         throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-          message: `[Feature ${featureName}] Screen "${screenId}" (actionForm) ${owner}.${fieldName} param names unknown field "${param}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+          message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} param names unknown field "${param}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
         });
       }
     }

@@ -11,7 +11,7 @@
 // former authButtonClass/authMutedLinkClass moved there.
 
 import { useNow, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import { BareFormProvider, cn } from "@cosmicdrift/kumiko-renderer/web";
+import { BareFormProvider, cn, Stack } from "@cosmicdrift/kumiko-renderer/web";
 import {
   type ComponentType,
   createContext,
@@ -54,6 +54,17 @@ export function useAuthShell(): AuthShellRenderer | null {
   return useContext(AuthShellContext);
 }
 
+// Inside a window the window is the frame: auth cards render without their own card and page heading.
+const AuthCardInWindowContext = createContext(false);
+
+export function AuthCardInWindowProvider({
+  children,
+}: {
+  readonly children: ReactNode;
+}): ReactNode {
+  return <AuthCardInWindowContext value={true}>{children}</AuthCardInWindowContext>;
+}
+
 export type AuthCardProps = {
   readonly title?: string;
   readonly subtitle?: ReactNode;
@@ -78,6 +89,18 @@ export function AuthCard({
 }: AuthCardProps): ReactNode {
   const { Card } = usePrimitives();
   const shell = useAuthShell() ?? defaultAuthShell;
+  const inWindow = useContext(AuthCardInWindowContext);
+  if (inWindow) {
+    return (
+      <Stack gap="md">
+        {title !== undefined && <h3 className="text-sm font-medium">{title}</h3>}
+        {subtitle !== undefined && (
+          <p className="text-sm text-muted-foreground break-words">{subtitle}</p>
+        )}
+        {children}
+      </Stack>
+    );
+  }
   // Keep an h1 (page heading) through the header slot; the Card's default
   // header would be h3. padded:false keeps the form edge-to-edge as before
   // (bare form).

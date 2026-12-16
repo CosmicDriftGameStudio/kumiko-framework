@@ -661,6 +661,28 @@ describe("actionForm screen", () => {
     );
   });
 
+  test("optionDescriptions on a field that is not a checkbox multiSelect, or with a foreign key → Throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({ sections: fillSections({ optionDescriptions: { a: "shop.opt.a" } }) }),
+      ]),
+    ).toThrow(/optionDescriptions needs a multiSelect field with display: "checkboxes"/);
+    const multi = (optionDescriptions: Record<string, string>) =>
+      validateBoot([
+        makeFeature({
+          fields: {
+            note: { type: "multiSelect", options: ["a", "b"], display: "checkboxes" },
+            priority: { type: "number" },
+          },
+          sections: fillSections({ optionDescriptions }),
+        }),
+      ]);
+    expect(() => multi({ a: "shop.opt.a" })).not.toThrow();
+    expect(() => multi({ ghost: "shop.opt.ghost" })).toThrow(
+      /optionDescriptions has key "ghost", which is not an option/,
+    );
+  });
+
   test("suffix { field } naming a field outside the form → Throw", () => {
     expect(() =>
       validateBoot([makeFeature({ sections: fillSections({ suffix: { field: "ghost" } }) })]),

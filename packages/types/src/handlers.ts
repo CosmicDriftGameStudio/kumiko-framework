@@ -180,6 +180,9 @@ export {
 // background read (ctx.dispatch.queryAsMember) — such a principal never carries `sid`.
 export type SessionUserOrigin = "member-resolution";
 
+export const SIGN_IN_METHODS = ["password", "passkey", "code"] as const;
+export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
+
 export type SessionUser = {
   // UUID-string so user.id threads through the event-store (aggregate-id) and
   // the projection tables (uuid PK) without casts. Auth middleware reads the
@@ -223,6 +226,13 @@ export type SessionUser = {
     readonly kind?: "api" | "mcp";
   };
   readonly origin?: SessionUserOrigin;
+  // Epoch seconds of the last interactive sign-in (JWT `auth_time`). Absent = unknown = not fresh,
+  // so sessions minted before this field existed fail closed.
+  readonly signedInAt?: number;
+  // How that sign-in happened, so a re-confirmation can ask for the same way. A hint for the client,
+  // never a permission. Absent on older sessions, after signup or invite, and when a tenant
+  // switch asked for a second factor without a sign-in before it.
+  readonly signInMethod?: SignInMethod;
 };
 
 // --- Claim Keys (r.claimKey declarations) ---

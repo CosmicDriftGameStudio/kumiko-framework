@@ -11,11 +11,14 @@
 import {
   type CurrentUser,
   CurrentUserProvider,
+  type FreshSignInHandler,
   hasUnsavedInput,
   useSessionEndedSignal,
 } from "@cosmicdrift/kumiko-renderer";
 import { readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
 import { clearNavCollapseState, clearRememberedListState } from "@cosmicdrift/kumiko-renderer/web";
+import { SIGN_IN_METHODS, type SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   createContext,
   type ReactNode,
@@ -69,6 +72,13 @@ export type SessionState = {
    *  unsaved input; the gate then shows the login over the app. Optional so
    *  SessionApi values apps build themselves stay valid. */
   readonly inputKeptOnSessionEnd?: boolean;
+  /** True while a refused write waits for the person to sign in again. The session
+   *  stays authenticated with unchanged user, tenant and roles, so forms keep their input. */
+  readonly confirmingSignIn?: boolean;
+  /** The way the person last signed in with, as the server reported it with the refusal. */
+  readonly confirmSignInMethod?: SignInMethod | undefined;
+  /** The person signed in again, but the new session could not be read; the window says so. */
+  readonly confirmSignInFailed?: boolean;
 };
 
 export type SessionApi = SessionState & {
@@ -79,6 +89,11 @@ export type SessionApi = SessionState & {
    *  reload. Used by auth-mfa's verify screen after a challenge completes
    *  and mints cookies via a route session.tsx never calls directly. */
   readonly refresh: () => Promise<void>;
+  /** Closes the sign-in confirmation without signing in; the refused write then fails as before. */
+  readonly cancelSignInConfirmation?: () => void;
+  /** Asks the person to sign in again over the kept app. Whoever renders the window registers it
+   *  with useFreshSignInHandler; without a window nobody could answer. */
+  readonly confirmSignIn?: FreshSignInHandler;
 };
 
 // Exported so screens that render on BOTH authenticated and anonymous public
@@ -174,6 +189,43 @@ function toBootstrapFailure(err: unknown): SessionBootstrapFailure {
   return { httpStatus: null, retryAfterSeconds: null, failedAtEpochMs: Date.now() };
 }
 
+// After a login that answers a kept session or a sign-in confirmation the app stays where it is:
+// navigating would drop the input the person was typing.
+export function keepsAppMountedAfterLogin(
+  session: Pick<SessionState, "inputKeptOnSessionEnd" | "confirmingSignIn">,
+): boolean {
+  return session.inputKeptOnSessionEnd === true || session.confirmingSignIn === true;
+}
+
+type SessionIdentity = {
+  readonly userId: string | null;
+  readonly activeTenantId: string | null;
+};
+
+function identityOf(state: SessionState): SessionIdentity {
+  return { userId: state.user?.id ?? null, activeTenantId: state.activeTenantId };
+}
+
+function isSameIdentity(state: SessionState, identity: SessionIdentity): boolean {
+  return state.user?.id === identity.userId && state.activeTenantId === identity.activeTenantId;
+}
+
+// A login picks the tenant itself, so the same person can come back in another one, e.g. the
+// tenant last used on a second device. The open page belongs to the tenant it was opened in.
+async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionState> {
+  const next = await refresh();
+  if (
+    next.status !== "authenticated" ||
+    identity.activeTenantId === null ||
+    next.user?.id !== identity.userId ||
+    next.activeTenantId === identity.activeTenantId
+  ) {
+    return next;
+  }
+  await switchTenantApi(identity.activeTenantId);
+  return refresh();
+}
+
 export function SessionProvider({
   children,
   postLogoutUrl,
@@ -184,22 +236,61 @@ export function SessionProvider({
 }): ReactNode {
   const [state, setState] = useState<SessionState>(INITIAL);
   // Identity whose session ended while its app stayed mounted behind the login.
-  const keptIdentityRef = useRef<{
-    readonly userId: string | null;
-    readonly activeTenantId: string | null;
-  } | null>(null);
+  const keptIdentityRef = useRef<SessionIdentity | null>(null);
+  // Answers the refused write that waits for the confirmation window.
+  const settleConfirmationRef = useRef<((confirmed: boolean) => void) | null>(null);
+  // Identity the mounted page belongs to once a confirmation was opened. Outlives the window: a
+  // sign-in started in it can still replace the cookie after the person closed it.
+  const confirmedPageIdentityRef = useRef<SessionIdentity | null>(null);
+  // A sign-in in the window replaced the cookie, but the new session could not be read. Kept apart
+  // from the error text, which the next attempt clears.
+  const unreadSessionRef = useRef(false);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+
+  const endSignInConfirmation = useCallback((confirmed: boolean) => {
+    const settle = settleConfirmationRef.current;
+    if (settle === null) return;
+    settleConfirmationRef.current = null;
+    setState((prev) => ({ ...prev, confirmingSignIn: false }));
+    settle(confirmed);
+  }, []);
+
+  const refreshOpenPage = useCallback(
+    async (identity: SessionIdentity) => {
+      const next = await refreshInTenantOf(identity).catch(() => null);
+      const signedIn = next?.status === "authenticated";
+      const windowOpen = settleConfirmationRef.current !== null;
+      if (signedIn && isSameIdentity(next, identity)) {
+        confirmedPageIdentityRef.current = null;
+        unreadSessionRef.current = false;
+        // With the window open the state stays as it is, so the form below keeps its input.
+        if (windowOpen) endSignInConfirmation(true);
+        else setState(next);
+        return;
+      }
+      if (windowOpen && !signedIn) {
+        unreadSessionRef.current = true;
+        setState((prev) => ({ ...prev, confirmSignInFailed: true }));
+        return;
+      }
+      // The cookie belongs to another identity than the page, or nobody can tell any more.
+      if (typeof window !== "undefined") window.location.reload();
+    },
+    [endSignInConfirmation],
+  );
 
   // Never rejects, so bootstrap can't strand the UI on "loading" forever.
   const doRefresh = useCallback(async () => {
+    const openPageIdentity = confirmedPageIdentityRef.current;
+    if (openPageIdentity !== null) return refreshOpenPage(openPageIdentity);
     try {
       const next = await refresh();
       const kept = keptIdentityRef.current;
       if (kept !== null && next.status === "authenticated") {
         keptIdentityRef.current = null;
-        const sameIdentity =
-          next.user?.id === kept.userId && next.activeTenantId === kept.activeTenantId;
         // The kept tree's caches and input belong to the old identity.
-        if (!sameIdentity && typeof window !== "undefined") {
+        if (!isSameIdentity(next, kept) && typeof window !== "undefined") {
           window.location.reload();
           return;
         }
@@ -208,12 +299,39 @@ export function SessionProvider({
     } catch (err) {
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });
     }
-  }, []);
+  }, [refreshOpenPage]);
 
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
     void doRefresh();
   }, [doRefresh]);
+
+  const confirmSignIn = useCallback((signInMethod: string | undefined): Promise<boolean> => {
+    const current = latestStateRef.current;
+    // Without an address the confirmation could not tell which account to ask for.
+    if (current.status !== "authenticated" || current.user?.email === undefined) {
+      return Promise.resolve(false);
+    }
+    confirmedPageIdentityRef.current = identityOf(current);
+    unreadSessionRef.current = false;
+    setState((prev) => ({
+      ...prev,
+      confirmingSignIn: true,
+      confirmSignInFailed: false,
+      confirmSignInMethod: isOneOf(SIGN_IN_METHODS, signInMethod) ? signInMethod : undefined,
+    }));
+    return new Promise<boolean>((resolve) => {
+      settleConfirmationRef.current = resolve;
+    });
+  }, []);
+
+  const cancelSignInConfirmation = useCallback(() => {
+    endSignInConfirmation(false);
+    // The cookie may belong to another tenant than the one on screen.
+    if (unreadSessionRef.current && typeof window !== "undefined") {
+      window.location.reload();
+    }
+  }, [endSignInConfirmation]);
 
   const sessionEndedSignal = useSessionEndedSignal();
   // Only an authenticated session can "end": an anonymous 401 on a public
@@ -221,13 +339,13 @@ export function SessionProvider({
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
     return sessionEndedSignal?.subscribe(() => {
+      endSignInConfirmation(false);
+      // From here on keptIdentityRef guards the page.
+      confirmedPageIdentityRef.current = null;
       setState((prev) => {
         if (prev.status !== "authenticated") return prev;
         if (!hasUnsavedInput()) return { ...UNAUTHENTICATED, signedOutReason: "session-ended" };
-        keptIdentityRef.current = {
-          userId: prev.user?.id ?? null,
-          activeTenantId: prev.activeTenantId,
-        };
+        keptIdentityRef.current = identityOf(prev);
         // Keep user, tenant and roles: a new CurrentUser would re-seed forms and drop the input.
         return {
           ...prev,
@@ -237,10 +355,13 @@ export function SessionProvider({
         };
       });
     });
-  }, [sessionEndedSignal]);
+  }, [sessionEndedSignal, endSignInConfirmation]);
 
   const login = useCallback<SessionApi["login"]>(
     async (req) => {
+      if (settleConfirmationRef.current !== null) {
+        setState((prev) => ({ ...prev, confirmSignInFailed: false }));
+      }
       const res = await loginApi(req);
       if (res.kind === "success") {
         await doRefresh();
@@ -279,7 +400,15 @@ export function SessionProvider({
     }
   }, []);
 
-  const api: SessionApi = { ...state, login, logout, switchTenant, refresh: doRefresh };
+  const api: SessionApi = {
+    ...state,
+    login,
+    logout,
+    switchTenant,
+    refresh: doRefresh,
+    cancelSignInConfirmation,
+    confirmSignIn,
+  };
   // Keyed on the primitives, not the profile object: every refresh (tenant
   // switch, session bootstrap retry) builds a new profile object, and a new
   // CurrentUser reference would re-seed a create form and drop typed input.

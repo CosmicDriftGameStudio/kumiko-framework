@@ -82,7 +82,7 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
       ) {
         return invalidChallengeToken();
       }
-      const { userId, tenantId } = verified.payload;
+      const { userId, tenantId, signInMethod } = verified.payload;
 
       // Fail closed, matching enable-confirm-preauth.write.ts:
       // this route sits behind a challenge token from a successful login,
@@ -209,7 +209,14 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
       if (seed === null) return invalidChallengeToken();
       const session = await mintAuthSession(ctx, seed);
 
-      return { isSuccess: true, data: { kind: "mfa-verify-success", session } };
+      return {
+        isSuccess: true,
+        data: {
+          kind: "mfa-verify-success",
+          session,
+          ...(signInMethod !== undefined && { signInMethod }),
+        },
+      };
     },
   });
 }

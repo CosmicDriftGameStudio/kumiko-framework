@@ -6,7 +6,7 @@ export type AuthPasskeyFeatureOptions = {
   readonly rpId: string;
   readonly rpName: string;
   readonly origins: readonly string[];
-  // Re-auth gate for adding a passkey, same shape as personal-access-tokens' mfaVerifier; wire auth-mfa's mfaVerifierFromFeature.
+  // Re-auth gate for adding a passkey, wire auth-mfa's mfaVerifierFromFeature.
   readonly mfaVerifier?: PasskeyMfaVerifier;
 };
 

@@ -102,7 +102,7 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
       // carries tenantId (see mfa-setup-token.ts) — reject it here rather
       // than falling back to a guest tenant, that token was never meant to
       // reach this pre-auth endpoint.
-      const { userId, tenantId } = verify.payload;
+      const { userId, tenantId, signInMethod } = verify.payload;
       if (tenantId === undefined) return invalidSetupToken();
       if (
         await credentialsChangedSince(
@@ -251,7 +251,14 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
         afterCommit: ctx.lifecycle.afterCommit,
       });
 
-      return { isSuccess: true, data: { kind: "mfa-preauth-confirm-success", session } };
+      return {
+        isSuccess: true,
+        data: {
+          kind: "mfa-preauth-confirm-success",
+          session,
+          ...(signInMethod !== undefined && { signInMethod }),
+        },
+      };
     },
   });
 }

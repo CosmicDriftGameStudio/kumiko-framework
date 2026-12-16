@@ -146,7 +146,6 @@ async function mintPat(cookieToken: string): Promise<{ id: string; token: string
     payload: {
       name: "probe-token",
       scopes: ["probe:read"],
-      currentPassword: "pw-long-enough",
     },
   });
   expect(res.status).toBe(200);

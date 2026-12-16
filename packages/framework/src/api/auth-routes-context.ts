@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { buildSessionRoles } from "../engine/membership-roles.ts";
 import { createSystemUser } from "../engine/system-user.ts";
-import type { SessionUser, TenantId } from "../engine/types/index.ts";
+import type { SessionUser, SignInMethod, TenantId } from "../engine/types/index.ts";
 import { toClientWriteErrorInfo } from "../errors/write-error-info.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { parseRoles } from "../utils/serialization.ts";
@@ -132,6 +132,19 @@ function requestMeta(c: Context, resolver: ClientIpResolver): SessionMetadata {
   return { ip, userAgent };
 }
 
+export type MintSessionOptions = {
+  // Only routes where the person just proved who they are may set this; it stamps signedInAt.
+  readonly signedInNow?: boolean;
+  readonly signInMethod?: SignInMethod;
+};
+
+// A session an app handler or resolver hands back never proved a sign-in to the framework, so
+// whatever signedInAt it carries must not reach the JWT.
+export function withoutSignedInAt(session: SessionUser): SessionUser {
+  const { signedInAt: _appSuppliedTime, signInMethod: _appSuppliedMethod, ...rest } = session;
+  return rest;
+}
+
 export type AuthRouteContext = {
   readonly api: Hono;
   readonly dispatcher: Dispatcher;
@@ -154,7 +167,11 @@ export type AuthRouteContext = {
     user: SessionUser,
     membership: { readonly roles: readonly string[] },
   ) => Promise<readonly string[]>;
-  readonly mintSessionAndRespond: (c: Context, session: SessionUser) => Promise<string>;
+  readonly mintSessionAndRespond: (
+    c: Context,
+    session: SessionUser,
+    options?: MintSessionOptions,
+  ) => Promise<string>;
   readonly landingPathFragment: (args: PostAuthLandingArgs) => { readonly landingPath?: string };
 };
 
@@ -266,11 +283,21 @@ export function createAuthRouteContext(
   // duplicated 5x (login/signup-confirm/invite-accept-with-login/invite-
   // signup-complete/switch-tenant) — extracted so a 6th caller (mfa-verify)
   // doesn't grow it to 6.
-  async function mintSessionAndRespond(c: Context, session: SessionUser): Promise<string> {
-    let sessionForJwt = session;
+  async function mintSessionAndRespond(
+    c: Context,
+    session: SessionUser,
+    options?: MintSessionOptions,
+  ): Promise<string> {
+    let sessionForJwt: SessionUser = options?.signedInNow
+      ? {
+          ...withoutSignedInAt(session),
+          signedInAt: Math.floor(Date.now() / 1000),
+          ...(options.signInMethod !== undefined && { signInMethod: options.signInMethod }),
+        }
+      : session;
     if (config.sessionCreator) {
-      const sid = await config.sessionCreator(session, requestMeta(c, clientIpResolver));
-      sessionForJwt = { ...session, sid };
+      const sid = await config.sessionCreator(sessionForJwt, requestMeta(c, clientIpResolver));
+      sessionForJwt = { ...sessionForJwt, sid };
     }
     const token = await jwt.sign(sessionForJwt);
     const csrfToken = generateToken();

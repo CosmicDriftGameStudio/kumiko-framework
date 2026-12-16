@@ -6,12 +6,6 @@ export const API_TOKEN_ENTITY_NAME = "api-token" as const;
 // Snake_case reason strings (Error-Reasons guard: no colons/dashes).
 export const PatErrors = {
   ownershipDenied: "ownership_denied",
-  // Uniform for wrong-password AND missing/wrong MFA code — a distinct
-  // reason per case would leak whether the account has MFA enrolled.
-  reauthRequired: "reauth_required",
-  // Only after the password was right, so it tells nobody without the password anything. The
-  // account confirms by a mailed code and minting a token has no mail-code path.
-  reauthCodeUnsupported: "reauth_code_unsupported",
   // An mcp token may not outlive the system-wide mcpTokenMaxDays.
   mcpLifetimeTooLong: "mcp_lifetime_too_long",
   // The app mounts the feature with `kinds` that leave this kind out.
@@ -24,6 +18,8 @@ export const PatErrors = {
 
 export const PAT_KINDS = ["api", "mcp"] as const;
 export type PatKind = (typeof PAT_KINDS)[number];
+// An MCP token works only on the route of `mcp-server`, so an app opts in together with that feature.
+export const PAT_DEFAULT_KINDS: readonly PatKind[] = ["api"];
 
 export const MCP_TOKEN_MAX_DAYS_KEY = "personal-access-tokens:config:mcp-token-max-days" as const;
 export const MCP_TOKEN_MAX_DAYS_CEILING = 90;
@@ -33,6 +29,9 @@ export const DEFAULT_MCP_TOKENS_PER_USER = 5;
 export const MCP_TOKENS_PER_USER_CEILING = 50;
 // A token is marked used at most this often, so the hot auth path does not write per request.
 export const PAT_LAST_USED_RESOLUTION_MS = 5 * 60 * 1000;
+
+// Where an MCP client connects; the framework mounts the route here.
+export const MCP_PATH = "/api/mcp";
 
 // expiresInDays default when omitted at mint time. A silent "never expires"
 // default is a standing-credential risk; the existing 3650-day cap still
@@ -59,6 +58,7 @@ export const PatHandlers = {
 
 export const PatQueries = {
   mine: "personal-access-tokens:query:mine",
+  createForm: "personal-access-tokens:query:create-form",
   adminList: "personal-access-tokens:query:admin-list",
   availableScopes: "personal-access-tokens:query:available-scopes",
   availability: "personal-access-tokens:query:availability",

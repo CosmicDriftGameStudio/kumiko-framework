@@ -23,4 +23,9 @@ describe("fieldCellWidth", () => {
     expect(fieldCellWidth(field("number"))).toBe("number");
     expect(fieldCellWidth(field("select"))).toBe("select");
   });
+
+  test("a multiSelect shown as checkboxes takes its own row, the dropdown stays an input", () => {
+    expect(fieldCellWidth({ ...field("multiSelect"), display: "checkboxes" })).toBe("full");
+    expect(fieldCellWidth(field("multiSelect"))).toBe("select");
+  });
 });

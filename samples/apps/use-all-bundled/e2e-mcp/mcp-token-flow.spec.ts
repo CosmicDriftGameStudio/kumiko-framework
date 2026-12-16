@@ -24,7 +24,6 @@ import {
   request as playwrightRequest,
 } from "@playwright/test";
 import { loginAsAdmin } from "../e2e/_helpers/login";
-import { ADMIN_PASSWORD } from "../src/app/auth-constants";
 import { MCP_OWNER, RUN_TOKEN_ALERTS_ROUTE, TENANT_ADMIN_NAME } from "./mcp-constants";
 
 const TOKEN_NAME = "n8n Wachstumsteam";
@@ -75,18 +74,12 @@ async function unreadCount(ctx: APIRequestContext): Promise<number> {
   return body.data?.count ?? 0;
 }
 
-async function mintToken(
-  ctx: APIRequestContext,
-  name: string,
-  scopes: string[],
-  password: string,
-): Promise<string> {
+async function mintToken(ctx: APIRequestContext, name: string, scopes: string[]): Promise<string> {
   const data = await write(ctx, "personal-access-tokens:write:create", {
     name,
     kind: "mcp",
     scopes,
     expiresInDays: 30,
-    currentPassword: password,
   });
   return String(data["token"]);
 }
@@ -178,7 +171,7 @@ test("MCP tokens: refusals warn in the bell, the log opens filtered, a revoked t
   // Sabine never touches the language switcher: her browser is German, and the app stores
   // that language on her user at first sign-in, so the job writes her warning in German.
   await page.goto("/tenant-admin");
-  await expect(page.getByRole("link", { name: "Zugriffstokens" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Alle Tokens" })).toBeVisible();
 
   const owner = await playwrightRequest.newContext({ baseURL });
   const login = await owner.post("/api/auth/login", {
@@ -187,10 +180,10 @@ test("MCP tokens: refusals warn in the bell, the log opens filtered, a revoked t
   });
   expect(login.ok()).toBe(true);
 
-  await mintToken(admin, "Buchhaltungs-Export", ["ledger:read"], ADMIN_PASSWORD);
-  const adminToken = await mintToken(admin, "Claude Desktop Sabine", ["tags:read"], ADMIN_PASSWORD);
-  const phoneToken = await mintToken(admin, PHONE_TOKEN_NAME, ["tags:read"], ADMIN_PASSWORD);
-  const ownerToken = await mintToken(owner, TOKEN_NAME, ["tags:read"], MCP_OWNER.password);
+  await mintToken(admin, "Buchhaltungs-Export", ["ledger:read"]);
+  const adminToken = await mintToken(admin, "Claude Desktop Sabine", ["tags:read"]);
+  const phoneToken = await mintToken(admin, PHONE_TOKEN_NAME, ["tags:read"]);
+  const ownerToken = await mintToken(owner, TOKEN_NAME, ["tags:read"]);
 
   const mcp = await playwrightRequest.newContext({ baseURL });
   let nextId = 1;

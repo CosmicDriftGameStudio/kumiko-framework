@@ -112,6 +112,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
+        kinds: ["api", "mcp"],
         scopes: { orders: { label: "Orders", read: ["shop:query:order:*"] } },
       }),
       createAuthFoundationFeature(),
@@ -149,10 +150,15 @@ beforeAll(async () => {
   }
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
   const { userId } = await makeSessionHelpers(stack, TENANT).seedUser("gto@a.test", "pw");
-  const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
+  const actor: SessionUser = {
+    id: userId,
+    tenantId: TENANT,
+    roles: ["User"],
+    signedInAt: Math.floor(Date.now() / 1000),
+  };
   const created = await stack.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "t", scopes: ["orders:read"], currentPassword: "pw", kind: "mcp" },
+    { name: "t", scopes: ["orders:read"], kind: "mcp" },
     actor,
   );
   token = created.token;

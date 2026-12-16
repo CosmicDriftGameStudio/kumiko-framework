@@ -5,7 +5,7 @@ import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
-import type { AuthRouteContext } from "./auth-routes-context.ts";
+import { type AuthRouteContext, withoutSignedInAt } from "./auth-routes-context.ts";
 import { handlerFailureResponse } from "./auth-routes-shared.ts";
 
 const log = createFallbackLogger("session-exchange");
@@ -85,7 +85,7 @@ export function registerSessionExchangeRoute(ctx: AuthRouteContext): void {
     if (!exchanged.success) {
       return c.json({ isSuccess: false, error: "invalid_exchange_result" }, 500);
     }
-    const session: SessionUser = exchanged.data.session;
+    const session: SessionUser = withoutSignedInAt(exchanged.data.session);
 
     const token = await mintSessionAndRespond(c, session);
     const landingPath = landingPathFragment({

@@ -12,13 +12,18 @@ const scopeOptionKey = (grant: string): string =>
 export const patScopeOptionKey = (domain: string, level: "read" | "write"): string =>
   scopeOptionKey(`${domain}:${level}`);
 
+// Option description next to the option label. One key per domain: its read and write option share the text.
+export const patScopeDescriptionKey = (domain: string): string =>
+  `${scopeOptionKey(domain)}:description`;
+export const PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY = "pat.create.scope.readOnly";
+
 // The revoke handler has no entity and no action form, so its title and field label only exist here.
 const patRevokeKey = (suffix: string): string => `${PatHandlers.revoke}:${suffix}`;
 
 type LocalizedString = { readonly en: string };
 
 export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
-  "screen:api-tokens.title": { en: "Personal Access Tokens" },
+  "screen:api-tokens.title": { en: "My tokens" },
   "screen:api-token-create.title": { en: "Create a new token" },
 
   "pat.list.col.name": { en: "Name" },
@@ -35,8 +40,8 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   [patRevokeKey("title")]: { en: "Revoke token" },
   [patRevokeKey("field:id")]: { en: "Token" },
 
-  "screen:api-tokens-admin.title": { en: "All access tokens" },
-  "personal-access-tokens:nav.admin": { en: "Access tokens" },
+  "screen:api-tokens-admin.title": { en: "All tokens" },
+  "personal-access-tokens:nav.admin": { en: "All tokens" },
   "pat.admin.description": {
     en: "Every access token of this organization, with its owner and when it was last used. Revoke all if a token may have leaked.",
   },
@@ -76,14 +81,34 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
 
   "pat.create.title": { en: "Create a new token" },
   "pat.create.submit": { en: "Create token" },
-  "pat.create.reauth": { en: "Confirm your identity" },
-  "pat.errors.reauthCodeUnsupported": {
-    en: "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
+  "pat.create.description.mcp": {
+    en: "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can only do what you tick below. You can revoke it at any time.",
   },
+  "pat.create.description.api": {
+    en: "A token is a secret key for your own programs and scripts. It can do what you tick below, in your name. You can revoke it at any time.",
+  },
+  "pat.create.description.both": {
+    en: "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
+  },
+  "pat.create.help.name": { en: "So you recognise it later, e.g. \u201Cn8n weekly report\u201D." },
+  "pat.create.help.kind": {
+    en: "AI tools only get approved data, without personal data.",
+  },
+  "pat.create.help.expiresInDays": {
+    en: "After that the token stops working and you create a new one.",
+  },
+  "pat.create.scope.readOnly": { en: "Read only, nothing can be changed." },
 
   "pat.created.title": { en: "Token created" },
   "pat.created.token": { en: "Your new token" },
-  "pat.created.hint": { en: "Copy this token now — for security it is shown only this once." },
+  "pat.created.hint": {
+    en: "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  },
+  "pat.created.hint.mcp": {
+    en: "Copy the token now, you cannot see it again later. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  },
+  "pat.created.address": { en: "Address for the AI tool" },
+  "pat.created.validUntil": { en: "Valid until" },
   "pat.created.dismiss": { en: "Done" },
 
   // Field labels for the secretMint's synthesized pseudo-entity
@@ -91,31 +116,32 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   // boot-validator (requiredKeysFromScreen); the declarative renderer
   // resolves these through the schema payload, not a client component's t().
   [mintFieldKey("name")]: { en: "Name" },
-  [mintFieldKey("kind")]: { en: "Used for" },
+  [mintFieldKey("kind")]: { en: "What is it for?" },
   [fieldOptionLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, "kind", "api")]: {
-    en: "HTTP API (scripts and integrations)",
+    en: "Own programs and scripts (HTTP API)",
   },
   [fieldOptionLabelKey(PAT_FEATURE, ACTION_FORM_ENTITY, "kind", "mcp")]: {
-    en: "MCP (AI agents, shorter lifetime, daily row limit)",
+    en: "AI tools such as Claude or n8n (MCP)",
   },
-  [mintFieldKey("scopes")]: { en: "Per-API access" },
-  [mintFieldKey("expiresInDays")]: { en: "Expires in (days)" },
-  [mintFieldKey("currentPassword")]: { en: "Password (to confirm)" },
-  [mintFieldKey("mfaCode")]: { en: "Two-step verification code (if enabled)" },
+  [mintFieldKey("scopes")]: { en: "What may it access?" },
+  [mintFieldKey("expiresInDays")]: { en: "Valid for (days)" },
 };
 
-// Per-grant-option labels for the mint form's `scopes` multiSelect —
-// "<domain> (read)" / "<domain> (read & write)", matching the wording the
-// former custom screen showed. `def.label` is an app-authored raw display
-// string (not itself an i18n key).
+// Per-grant-option labels for the mint form's `scopes` multiSelect. Without a write set the
+// label stands alone, otherwise it says what each level allows. `def.label` and `def.description`
+// are app-authored raw display strings (not i18n keys themselves).
 export function patScopeOptionTranslations(
   scopes: PatScopeConfig,
 ): Readonly<Record<string, LocalizedString>> {
   const out: Record<string, LocalizedString> = {};
   for (const [domain, def] of Object.entries(scopes)) {
-    out[scopeOptionKey(`${domain}:read`)] = { en: `${def.label} (read)` };
-    if (def.write && def.write.length > 0) {
-      out[scopeOptionKey(`${domain}:write`)] = { en: `${def.label} (read & write)` };
+    const hasWrite = def.write !== undefined && def.write.length > 0;
+    out[scopeOptionKey(`${domain}:read`)] = { en: hasWrite ? `${def.label} (read)` : def.label };
+    if (hasWrite) {
+      out[scopeOptionKey(`${domain}:write`)] = { en: `${def.label} (read and change)` };
+    }
+    if (def.description !== undefined) {
+      out[patScopeDescriptionKey(domain)] = { en: def.description };
     }
   }
   return out;

@@ -289,22 +289,22 @@ function checkEditFormScreenQueryRefs(
   screen: EditFormScreenDefinition,
 ): void {
   checkEditLayoutQueryRefs(queryHandlers, featureName, screenId, screen.type, screen.layout);
-  if (screen.type === "actionForm" && screen.load !== undefined) {
+  if ((screen.type === "actionForm" || screen.type === "secretMint") && screen.load !== undefined) {
     checkQueryRef(
       queryHandlers,
       screen.load.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (actionForm) load`,
+      () => `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) load`,
     );
     // A singleton load sends no id, so a query that requires input would fail on every open.
     const loadHandler = queryHandlers.get(screen.load.query);
     if (
-      screen.load.singleton === true &&
+      (screen.type === "secretMint" || screen.load.singleton === true) &&
       loadHandler !== undefined &&
       !loadHandler.schema.safeParse({}).success
     ) {
       throw bootRuleError(QUERY_RULES.singletonLoadRequiresInput, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (actionForm) load.singleton query "${screen.load.query}" ` +
+          `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) ${screen.type === "secretMint" ? "load" : "load.singleton"} query "${screen.load.query}" ` +
           "requires input; a singleton load runs with an empty payload. Make the query's input fields optional.",
       });
     }

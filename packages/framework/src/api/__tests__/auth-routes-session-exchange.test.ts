@@ -101,6 +101,23 @@ describe("POST /auth/session-exchange", () => {
     expect(calls).toEqual([{ qn: APPLE_QN, payload }]);
   });
 
+  test("a signedInAt the handler put on the session never reaches the token", async () => {
+    const respond = (): WriteResult => {
+      const ok: WriteResult = {
+        isSuccess: true,
+        data: {
+          kind: "auth-session",
+          session: { ...TestUsers.user, signedInAt: Math.floor(Date.now() / 1000) },
+        },
+      };
+      return ok;
+    };
+    const res = await exchange(buildApp(respond, []), { method: "apple", payload: {} });
+    const { token } = (await res.json()) as { token: string };
+    const payload = await createJwtHelper(JWT_SECRET).verify(token);
+    expect(payload.auth_time).toBeUndefined();
+  });
+
   test("unknown method is 400 unknown_method and never reaches the dispatcher", async () => {
     const calls: WriteCall[] = [];
     const res = await exchange(buildApp(sessionResult, calls), { method: "google", payload: {} });

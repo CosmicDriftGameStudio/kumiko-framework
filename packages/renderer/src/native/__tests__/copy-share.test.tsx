@@ -7,6 +7,7 @@ const { Linking, Share } = await import("react-native");
 const { NativeCopyButton, NativeShareButton } = await import("../copy-share.tsx");
 const { NativeKeyValueList } = await import("../key-value-list.tsx");
 const { NativeSecretReveal } = await import("../share-panels.tsx");
+const { AccountContext } = await import("../account-context.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
 type Controls = import("../system-controls.ts").NativeSystemControls;
 
@@ -132,6 +133,48 @@ describe("copy controls inside the display primitives", () => {
     screen.getByRole("button", { name: "Copied: Token" });
     await advance(2000);
     screen.getByRole("button", { name: "Copy: Token" });
+  });
+
+  test("an address and a date are no secrets: shown without a mask, the address copied in full", async () => {
+    const copyText = mock(async (_text: string) => {});
+    const account = {
+      user: { id: "u1", roles: [], displayName: "Kim" },
+      workspaceChoice: undefined,
+      entries: [],
+      serverUrl: "https://app.example.com",
+      onSignOut: () => {},
+    };
+    render(
+      withControls(
+        { copyText },
+        <AccountContext value={account}>
+          <NativeSecretReveal
+            values={[
+              {
+                label: "Address",
+                value: "/api/mcp",
+                copyable: true,
+                multiline: false,
+                open: "appUrl",
+              },
+              {
+                label: "Until",
+                value: "March 16",
+                copyable: false,
+                multiline: false,
+                open: "text",
+              },
+            ]}
+            copyLabel="Copy"
+            copiedLabel="Copied"
+          />
+        </AccountContext>,
+      ),
+    );
+    screen.getByText("https://app.example.com/api/mcp");
+    screen.getByText("March 16");
+    await press("Copy: Address");
+    expect(copyText).toHaveBeenCalledWith("https://app.example.com/api/mcp");
   });
 
   test("a copyable key-value row copies its value", async () => {

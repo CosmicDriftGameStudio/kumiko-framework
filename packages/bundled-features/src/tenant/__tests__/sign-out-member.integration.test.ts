@@ -139,8 +139,8 @@ describe("signOutMember", () => {
     for (const tenantId of [TENANT_A, TENANT_B]) {
       await stack.http.writeOk(
         PatHandlers.create,
-        { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
-        { id: memberId, tenantId, roles: ["User"] },
+        { name: "ci", scopes: ["tokens:read"] },
+        { id: memberId, tenantId, roles: ["User"], signedInAt: Math.floor(Date.now() / 1000) },
       );
     }
 

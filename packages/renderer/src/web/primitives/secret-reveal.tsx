@@ -56,11 +56,16 @@ function QrSecretValue({ value }: { readonly value: string }): ReactNode {
 // success. Silent-catch on clipboard error mirrors the copy-link pattern in
 // create-app.tsx.
 export function DefaultSecretReveal({
-  values,
+  values: declaredValues,
   copyLabel,
   copiedLabel,
   testId,
 }: SecretRevealProps): ReactNode {
+  const values = declaredValues.map((entry) =>
+    entry.open === "appUrl"
+      ? { ...entry, value: new URL(entry.value, window.location.origin).href }
+      : entry,
+  );
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   // Labels are not unique per reveal; suffix repeats so React keys stay distinct.
   const seenLabels = new Map<string, number>();
@@ -77,6 +82,8 @@ export function DefaultSecretReveal({
           <div className="flex items-start gap-2">
             {v.qr === true ? (
               <QrSecretValue value={v.value} />
+            ) : v.open === "text" ? (
+              <span className="text-sm">{v.value}</span>
             ) : v.multiline ? (
               <pre className="flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
                 {v.value}

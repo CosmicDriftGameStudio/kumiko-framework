@@ -257,6 +257,8 @@ type JwtPayload = {
   claims?: Record<string, unknown>;
   jti?: string;
   exp?: number;
+  auth_time?: number;
+  sign_in_method?: SignInMethod;
 };
 ```
 
@@ -2860,6 +2862,7 @@ type SecretRevealValue = { // One revealed value on a `secretMint` screen's conf
   copyable: boolean;
   multiline: boolean;
   qr?: boolean; // Render `value` as a scannable QR code instead of monospaced text — for an otpauth://-style enrollment URI.
+  open?: "appUrl" | "text"; // Not secret: "appUrl" holds a path of this app that the platform shows as a full address, "text" is shown as it is.
 };
 type ShareButtonProps = ({ target: "whatsapp"; phone?: string; } | { target: "system"; title?: string; url?: string; }) & { // Hands `text` to another app.
   text: string;
@@ -4925,6 +4928,7 @@ type ReservationHandle = { // A reservation that also settles inside the handler
   confirmInTransaction: (confirm: ReservationConfirmContext) => Promise<void>;
 };
 type ReservationRelease = () => Promise<void>; // Undoes a reservation made before the handler transaction.
+const SIGN_IN_METHODS: ["password", "passkey", "code"];
 type SessionUserOrigin = "member-resolution";
 type SharedContextFields = {
   redis?: Redis;
@@ -4963,6 +4967,7 @@ type SharedContextFields = {
   scheduleAfterCommit?: (hook: () => Promise<void>) => void; // Becomes `ctx.lifecycle.afterCommit`.
   scheduleAfterRollback?: (hook: () => Promise<void>) => void; // Becomes `ctx.lifecycle.afterRollback`.
 };
+type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 type StreamHandlerFn<TPayload = unknown, TChunk = unknown> = (query: QueryEvent<TPayload>, context: HandlerContext) => AsyncGenerator<TChunk>;
 type WriteHandlerTransactionMode = "perCommand"; // `perCommand`: the handler runs without a transaction of its own.
 ```
@@ -5555,7 +5560,7 @@ type SecretReveal = {
 type SecretRevealField = { // Author-declared field shown once after a mint-form submit — API token, recovery codes, similar one-time secrets.
   field: string; // Flat field name in the handler's success payload.
   label: string; // i18n key for this value's label.
-  display?: "code" | "list" | "qr"; // "code" (default) renders one monospaced value; "list" renders a string-array payload one value per line (recovery codes); "qr" renders the value as a scannable QR code (otpauth://-style enrollment URI) — platforms without a QR-capable SecretReveal primitive fall back to the monospaced text display.
+  display?: "code" | "list" | "qr" | "appUrl" | "date"; // "code" (default) renders one monospaced value; "list" renders a string-array payload one value per line (recovery codes); "qr" renders the value as a scannable QR code (otpauth://-style enrollment URI) — platforms without a QR-capable SecretReveal primitive fall back to the monospaced text display; "appUrl" renders a path of this app ("/api/…") as the full address the user is on; "date" renders an instant as a date.
   copyable?: boolean; // Default true — offer a copy-to-clipboard control next to the value.
 };
 ```

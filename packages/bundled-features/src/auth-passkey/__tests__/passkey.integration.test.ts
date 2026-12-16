@@ -36,6 +36,9 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { notificationPreferencesTable } from "../../delivery/tables.ts";
+import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
+import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
+import { PatHandlers, PatQueries } from "../../personal-access-tokens/web/constants.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionEntity } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
@@ -87,6 +90,9 @@ beforeAll(async () => {
       createAuthFoundationFeature(),
       createSessionsFeature(),
       authMfaFeature,
+      createPersonalAccessTokensFeature({
+        scopes: { tokens: { label: "Tokens", read: [PatQueries.mine], write: [] } },
+      }),
       createAuthPasskeyFeature({
         rpId: RP_ID,
         rpName: "Kumiko Test",
@@ -115,6 +121,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafeCreateEntityTable(stack.db, userPasskeyEntity);
   await unsafeCreateEntityTable(stack.db, userSessionEntity);
+  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
     tenantMembershipsTable,
@@ -593,6 +600,44 @@ describe("an account without a password confirms by a code from its mailbox", ()
       user,
     );
     expectErrorIncludes(replay, "passkey_code_invalid");
+  });
+
+  test("signing in with the passkey is enough to create an access token", async () => {
+    const user = await seedLoginableUser(799, { passwordless: true });
+    const authenticator = createSoftAuthenticator(RP_ID);
+    const { requestId, code } = await mailedConfirmCode(user);
+    await stack.http.writeOk(
+      AuthPasskeyHandlers.registerVerify,
+      {
+        response: await ceremonyFor(user, authenticator),
+        name: "Phone",
+        emailRequestId: requestId,
+        emailCode: code,
+      },
+      user,
+    );
+    const create = { name: "n8n", scopes: ["tokens:read"], kind: "api" };
+    const refused = await stack.http.writeErr(PatHandlers.create, create, {
+      ...user,
+      signInMethod: "passkey",
+    });
+    expect(refused.details).toMatchObject({
+      reason: "fresh_sign_in_required",
+      signInMethod: "passkey",
+    });
+
+    const { challengeId, options } = await loginOptions();
+    const { token } = await verifyLoginOk({
+      challengeId,
+      response: authenticator.assert(options, { origin: ORIGIN }),
+    });
+    const res = await stack.http.raw(
+      "POST",
+      "/api/write",
+      { type: PatHandlers.create, payload: create },
+      { Authorization: `Bearer ${token}` },
+    );
+    expect(res.status).toBe(200);
   });
 
   test("no code, a wrong code, or somebody else's code is refused", async () => {

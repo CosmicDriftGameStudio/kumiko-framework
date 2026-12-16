@@ -140,6 +140,15 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.toggleExisting": "J'ai déjà un compte",
   "auth.inviteAccept.toggleNew": "Je n'ai pas encore de compte",
   "auth.inviteAccept.useOtherAccount": "Se connecter avec un autre compte",
+  "auth.confirm.title": "Confirmez que c’est bien vous",
+  "auth.confirm.subtitle":
+    "Votre dernière connexion remonte à un moment. Connecté en tant que {email}, l’enregistrement se poursuit ensuite automatiquement.",
+  "auth.confirm.passkeyHint":
+    "Votre appareil demande votre empreinte, votre visage ou votre code PIN.",
+  "auth.confirm.submit": "Confirmer",
+  "auth.confirm.passkey": "Confirmer avec une clé d’accès",
+  "auth.confirm.otherWay": "Se connecter autrement",
+  "auth.confirm.failed": "Cela n’a pas fonctionné. Veuillez réessayer.",
   "auth.login.email": "E-mail",
   "auth.login.forgotPassword": "Mot de passe oublié ?",
   "auth.login.password": "Mot de passe",
@@ -659,6 +668,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "errors.cap.exceeded":
     "Limite atteinte. Passez à une offre supérieure ou attendez la prochaine période.",
   "errors.conflict": "Conflit — l'opération n'a pas pu être menée à bien.",
+  "errors.freshSignInRequired": "Pour votre sécurité, veuillez vous reconnecter.",
   "errors.demoReadOnly": "Cette démo en direct est en lecture seule.",
   "errors.download.urlMissing": "Téléchargement indisponible — veuillez réessayer.",
   "errors.feature.disabled": "Cette fonctionnalité est actuellement indisponible.",
@@ -1539,14 +1549,27 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.newNoteTitle": "Nouvelle note",
   "notesHistory.section.shortcutHint": "Ctrl+Entrée pour enregistrer",
   "notesHistory.section.working": "Enregistrement…",
-  "pat.create.reauth": "Confirmez votre identité",
-  "pat.errors.reauthCodeUnsupported":
-    "Il est impossible de créer des jetons pour un compte dont le second facteur est un code par e-mail. Utilisez plutôt une application d'authentification.",
   "pat.create.submit": "Créer le jeton",
   "pat.create.title": "Créer un nouveau jeton",
+  "pat.create.description.mcp":
+    "Un jeton est une clé secrète pour un outil d'IA comme Claude ou n8n. Avec lui, l'outil ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
+  "pat.create.description.api":
+    "Un jeton est une clé secrète pour vos propres programmes et scripts. Il peut faire ce que vous cochez ci-dessous, en votre nom. Vous pouvez le révoquer à tout moment.",
+  "pat.create.description.both":
+    "Un jeton est une clé secrète pour un outil d'IA ou pour vos propres programmes. Il ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
+  "pat.create.help.name": "Pour le reconnaître plus tard, par ex. « Rapport hebdo n8n ».",
+  "pat.create.help.kind":
+    "Les outils d'IA reçoivent uniquement des données autorisées, sans données personnelles.",
+  "pat.create.help.expiresInDays":
+    "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
+  "pat.create.scope.readOnly": "Lecture seule, rien ne peut être modifié.",
+  "pat.created.hint.mcp":
+    "Copiez le jeton maintenant, vous ne pourrez plus le voir ensuite. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe : transmettez-le en personne ou via un gestionnaire de mots de passe, pas par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
   "pat.created.dismiss": "Terminé",
   "pat.created.hint":
-    "Copiez ce jeton maintenant — pour des raisons de sécurité, il n'est affiché qu'une seule fois.",
+    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
+  "pat.created.validUntil": "Valable jusqu'au",
+  "pat.created.address": "Adresse pour l'outil d'IA",
   "pat.created.title": "Jeton créé",
   "pat.created.token": "Votre nouveau jeton",
   "pat.list.col.created": "Créé",
@@ -1559,13 +1582,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.list.revoke.confirm": "Révoquer ce jeton ? Tout ce qui l'utilise cessera de fonctionner.",
   "personal-access-tokens:write:revoke:field:id": "Jeton",
   "personal-access-tokens:write:revoke:title": "Révoquer un jeton",
-  "personal-access-tokens:entity:__action-form__:field:currentPassword":
-    "Mot de passe (pour confirmer)",
-  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Expire dans (jours)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode":
-    "Code de vérification en deux étapes (si activé)",
+  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Valable pendant (jours)",
   "personal-access-tokens:entity:__action-form__:field:name": "Nom",
-  "personal-access-tokens:entity:__action-form__:field:scopes": "Accès par API",
+  "personal-access-tokens:entity:__action-form__:field:scopes": "À quoi peut-il accéder ?",
   "profile.danger.cancelDeletion": "Annuler la suppression",
   "profile.mfa.open": "Gérer la vérification en deux étapes",
   "profile.danger.delete": "Supprimer le compte",
@@ -1601,7 +1620,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "secrets.errors.writeDenied": "Vous n'êtes pas autorisé à modifier ce secret.",
   "secrets.errors.invalidValue": "Cette valeur n'est pas valide pour ce secret.",
   "screen:api-token-create.title": "Créer un nouveau jeton",
-  "screen:api-tokens.title": "Jetons d'accès personnels",
+  "screen:api-tokens.title": "Mes jetons",
   "screen:audit-log-all-tenants-detail.title": "Événement",
   "screen:audit-log-all-tenants.title": "Journal d'audit (tous les locataires)",
   "screen:audit-log-detail.title": "Événement",
@@ -4172,7 +4191,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vos clés d'accès sont conservées car vous appartenez à d'autres organisations. Si vous avez perdu un appareil, supprimez vous-même sa clé d'accès sous Compte et sécurité.",
   "auth-mfa.mail.adminReset.notYou":
     "Si vous ne vous y attendiez pas, contactez immédiatement les administrateurs de votre organisation.",
-  "audit:nav.tokenAccess": "Accès des jetons",
+  "audit:nav.tokenAccess": "Journal des jetons",
   "screen:token-access.title": "Quel jeton a lu quoi",
   "audit.token.description":
     "Chaque appel d'un jeton d'accès, avec l'outil utilisé, le nombre de lignes lues et son éventuel refus. Les valeurs des arguments ne sont jamais enregistrées. L'origine d'un appel (IP) n'est pas enregistrée. Nombre : ce refus et ceux depuis la ligne précédente.",
@@ -4203,8 +4222,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.token.empty.hint":
     "Les appels effectués avec un jeton d'accès via MCP apparaissent ici dès qu'ils ont lieu.",
   "audit.token.search": "Rechercher le nom ou le préfixe du jeton",
-  "screen:api-tokens-admin.title": "Tous les jetons d'accès",
-  "personal-access-tokens:nav.admin": "Jetons d'accès",
+  "screen:api-tokens-admin.title": "Tous les jetons",
+  "personal-access-tokens:nav.admin": "Tous les jetons",
   "pat.admin.description":
     "Tous les jetons d'accès de cette organisation, avec leur titulaire et leur dernière utilisation. Révoquez-les tous si un jeton a pu fuiter.",
   "pat.admin.col.owner": "Titulaire",
@@ -4234,11 +4253,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.errors.kindNotAllowed": "Cette application ne propose pas de jetons de ce type.",
   "pat.errors.mcpLifetimeTooLong":
     "Un jeton MCP est valable {maxDays} jours au maximum. Choisissez une durée plus courte.",
-  "personal-access-tokens:entity:__action-form__:field:kind": "Usage",
+  "personal-access-tokens:entity:__action-form__:field:kind": "À quoi sert-il ?",
   "personal-access-tokens:entity:__action-form__:field:kind:option:api":
-    "API HTTP (scripts et intégrations)",
+    "Vos propres programmes et scripts (API HTTP)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
-    "MCP (agents IA, durée plus courte, limite quotidienne de lignes)",
+    "Outils d'IA comme Claude ou n8n (MCP)",
   "auth.mail.loginLink.subject": "Votre lien de connexion",
   "auth.mail.loginLink.greeting": "Bonjour,",
   "auth.mail.loginLink.intro": "voici le lien pour vous connecter sans mot de passe :",

@@ -46,6 +46,16 @@ export const FORM_FIELD_RULES = {
     summary: "fillAction does not target a sensitive, writeOnly or password field.",
     fix: "Remove fillAction.",
   },
+  optionDescriptionsFieldType: {
+    id: "form/option-descriptions-field-type",
+    summary: 'optionDescriptions sits on a multiSelect field with display: "checkboxes".',
+    fix: 'Remove optionDescriptions, or use a multiSelect field with display: "checkboxes".',
+  },
+  optionDescriptionsUnknownOption: {
+    id: "form/option-descriptions-unknown-option",
+    summary: "Every optionDescriptions key is one of the field's options.",
+    fix: "Use an option value of the field as the key.",
+  },
   fieldDescriptionUnknownField: {
     id: "form/field-description-unknown-field",
     summary: "actionForm fieldDescriptions keys name fields of the form.",

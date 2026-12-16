@@ -120,7 +120,12 @@ const testPageHeader: ComponentType<PageHeaderProps> = ({ title }) => (
 const testPrimitives = createStubPrimitives({
   Button: testButton,
   Banner: testBanner,
-  Field: passChildren,
+  Field: ({ children, description }: { children?: ReactNode; description?: ReactNode }) => (
+    <div>
+      {description}
+      {children}
+    </div>
+  ),
   Input: testInput,
   DataTable: noop,
   Form: testForm,
@@ -251,6 +256,53 @@ describe("SecretMintBody", () => {
 
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
     expect(rtlScreen.queryByText("x")).toBeNull();
+  });
+
+  test("an app path reaches the reveal, an instant is shown as a date; a missing one leaves no row", async () => {
+    const { dispatcher } = stubDispatcher({
+      token: "kpat_secret",
+      path: "/api/mcp",
+      until: "2027-03-16T09:00:00Z",
+    });
+    renderMintScreen(dispatcher, {
+      ...mintScreen,
+      reveal: {
+        fields: [
+          { field: "token", label: "Token" },
+          { field: "path", label: "Address", display: "appUrl" },
+          { field: "until", label: "Valid until", display: "date", copyable: false },
+          { field: "absent", label: "Absent", display: "appUrl" },
+        ],
+      },
+    });
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+
+    const reveal = await rtlScreen.findByTestId("kumiko-screen-secret-mint-reveal");
+    expect(reveal.textContent).toContain("/api/mcp");
+    expect(reveal.textContent).toContain("March 16, 2027");
+    expect(reveal.textContent).not.toContain("Absent");
+  });
+
+  test("an unreadable date is shown as it came and never hides the secret", async () => {
+    const { dispatcher } = stubDispatcher({ token: "kpat_secret", until: "soon" });
+    renderMintScreen(dispatcher, {
+      ...mintScreen,
+      reveal: {
+        fields: [
+          { field: "token", label: "Token" },
+          { field: "until", label: "Valid until", display: "date" },
+        ],
+      },
+    });
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+
+    const reveal = await rtlScreen.findByTestId("kumiko-screen-secret-mint-reveal");
+    expect(reveal.textContent).toContain("kpat_secret");
+    expect(reveal.textContent).toContain("soon");
   });
 
   test("confirming the reveal clears the secret from the DOM", async () => {
@@ -700,5 +752,114 @@ describe("SecretMintBody reveal.acknowledge gate", () => {
     await mintUntilReveal(gatedConfirmScreen, { token: "kpat_secret", setupToken: "stok_123" });
 
     expect(rtlScreen.getByLabelText(/code/i).getAttribute("autocomplete")).toBe("one-time-code");
+  });
+});
+
+describe("SecretMintBody help text, load and conditional fields", () => {
+  const tokenFields = {
+    label: { type: "text" } as TextFieldDef,
+    runtime: { type: "text" } as TextFieldDef,
+    notify: { type: "boolean" },
+    code: { type: "text", required: true } as TextFieldDef,
+  } as SecretMintScreenDefinition["fields"];
+  const richScreen: SecretMintScreenDefinition = {
+    id: "mint-rich",
+    type: "secretMint",
+    handler: "shop:write:token:mint",
+    fields: tokenFields,
+    layout: {
+      sections: [
+        {
+          title: "Mint",
+          fields: [
+            "label",
+            "runtime",
+            "notify",
+            { field: "code", visible: { field: "notify", eq: true } },
+          ],
+        },
+      ],
+    },
+    fieldDescriptions: { label: "shop.help.label" },
+    load: { query: "shop:query:token-defaults" },
+    reveal: { fields: [{ field: "token", label: "Token" }] },
+  };
+
+  function renderRich(screen: SecretMintScreenDefinition = richScreen, defaults: unknown = {}) {
+    const writeCalls: unknown[] = [];
+    const dispatcher: Dispatcher = createMockDispatcher({
+      write: async (_command: string, payload: unknown) => {
+        writeCalls.push(payload);
+        return { isSuccess: true, data: { token: "kpat_secret" } };
+      },
+      query: async () => ({ isSuccess: true, data: defaults }),
+      batch: async () => ({ isSuccess: true, results: [] }),
+    });
+    renderMintScreen(dispatcher, screen, undefined, {
+      translations: { "en-US": { "shop.help.label": "Name of the token" } },
+    });
+    return writeCalls;
+  }
+
+  test("the help text appears under the field", async () => {
+    renderRich();
+    await waitFor(() => expect(rtlScreen.queryByText("Name of the token")).not.toBeNull());
+  });
+
+  test("load fills the start values and wins over the field default", async () => {
+    renderRich(
+      {
+        ...richScreen,
+        fields: { ...tokenFields, runtime: { type: "text", default: "10" } as TextFieldDef },
+      },
+      { runtime: "30", notAField: "x" },
+    );
+    await waitFor(() =>
+      expect((rtlScreen.getByLabelText(/runtime/i) as HTMLInputElement).value).toBe("30"),
+    );
+  });
+
+  test("the form does not appear before the load answered", () => {
+    const dispatcher: Dispatcher = createMockDispatcher({
+      query: () => new Promise(() => {}),
+    });
+    renderMintScreen(dispatcher, richScreen);
+    expect(rtlScreen.queryByLabelText(/label/i)).toBeNull();
+  });
+
+  test("a conditional field shows only while its condition holds, and a hidden required field does not block submit", async () => {
+    const writeCalls = renderRich();
+    await waitFor(() => expect(rtlScreen.queryByLabelText(/label/i)).not.toBeNull());
+    expect(rtlScreen.queryByTestId("input-code")).toBeNull();
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "n" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+    await waitFor(() => expect(writeCalls).toHaveLength(1));
+
+    expect(writeCalls[0]).not.toHaveProperty("code");
+  });
+
+  test("a loaded flag shows the conditional field", async () => {
+    renderRich(richScreen, { notify: true });
+    await waitFor(() => expect(rtlScreen.queryByTestId("input-code")).not.toBeNull());
+  });
+
+  test("a field with submit: false is not in the payload", async () => {
+    const writeCalls = renderRich({
+      ...richScreen,
+      layout: {
+        sections: [
+          { title: "Mint", fields: ["label", { field: "runtime", submit: false }, "notify"] },
+        ],
+      },
+    });
+    await waitFor(() => expect(rtlScreen.queryByLabelText(/runtime/i)).not.toBeNull());
+    fireEvent.change(rtlScreen.getByLabelText(/runtime/i), { target: { value: "5" } });
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "n" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+    await waitFor(() => expect(writeCalls).toHaveLength(1));
+
+    expect(writeCalls[0]).toMatchObject({ label: "n" });
+    expect(writeCalls[0]).not.toHaveProperty("runtime");
   });
 });

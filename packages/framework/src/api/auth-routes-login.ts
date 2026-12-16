@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import * as z from "zod";
 import { createAnonymousUser } from "../engine/system-user.ts";
-import type { SessionUser } from "../engine/types/index.ts";
+import type { SessionUser, SignInMethod } from "../engine/types/index.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
@@ -28,6 +28,7 @@ export async function loginOutcomeResponse(
   ctx: AuthRouteContext,
   c: Context,
   outcome: LoginOutcome,
+  signInMethod: SignInMethod,
   onSessionMinted?: () => Promise<void>,
 ): Promise<Response> {
   if (outcome.kind === "mfa-setup-required") {
@@ -55,7 +56,10 @@ export async function loginOutcomeResponse(
   // is load-bearing: the sid must exist on the server before the token
   // that references it can be handed out, otherwise a fast client could
   // arrive at an auth-middleware check before the insert commits.
-  const token = await ctx.mintSessionAndRespond(c, outcome.session);
+  const token = await ctx.mintSessionAndRespond(c, outcome.session, {
+    signedInNow: true,
+    signInMethod,
+  });
   const landingPath = ctx.landingPathFragment({
     flow: "login",
     roles: outcome.session.roles,
@@ -128,7 +132,7 @@ export function registerLoginRoute(ctx: AuthRouteContext): void {
       // recovery yet).
       const data = result.data as LoginOutcome;
 
-      return loginOutcomeResponse(ctx, c, data, async () => {
+      return loginOutcomeResponse(ctx, c, data, "password", async () => {
         if (rateLimiter) await rateLimiter.reset(rateLimitKey);
       });
     });

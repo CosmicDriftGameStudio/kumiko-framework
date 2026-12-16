@@ -134,6 +134,17 @@ token_session_tenant_bound:
     Use a session login for this action, or call a handler without a tenant
     switch.
 
+fresh_sign_in_required:
+  endUser: |
+    For your security, please sign in again.
+    Then repeat what you were doing.
+  developer: |
+    `UnprocessableError`: the handler calls `freshSignInFailure` and the session
+    is older than `FRESH_SIGN_IN_MAX_AGE_SECONDS` or does not know when the person
+    last signed in (`SessionUser.signedInAt`). The web client opens the login over
+    the page and repeats the write by itself. A tenant switch or a session
+    exchange does not count as a sign-in.
+
 token_session_manages_tokens:
   endUser: |
     An access token cannot create or revoke access tokens.

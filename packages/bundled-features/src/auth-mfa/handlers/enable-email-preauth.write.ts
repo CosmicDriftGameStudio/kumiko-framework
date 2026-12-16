@@ -10,6 +10,7 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
@@ -87,7 +88,7 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
       ) {
         return invalidChallengeToken();
       }
-      const { userId, tenantId, claimId } = verified.payload;
+      const { userId, tenantId, claimId, signInMethod } = verified.payload;
       if (!ctx.services.redis) {
         return writeFailure(
           new InternalError({ message: "enable-email-start-preauth requires ctx.services.redis" }),
@@ -120,6 +121,7 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
           tenantId,
           requestId: issued.requestId,
           ...(claimId !== undefined && { claimId }),
+          ...(signInMethod !== undefined && { signInMethod }),
         },
         MFA_SETUP_TOKEN_TTL_MINUTES,
         opts.setupTokenSecret,
@@ -139,6 +141,7 @@ export type EmailPreauthConfirmResult =
       readonly data: {
         readonly kind: "mfa-preauth-confirm-success";
         readonly session: SessionUser;
+        readonly signInMethod?: SignInMethod;
       };
     };
 
@@ -151,7 +154,7 @@ export async function confirmEmailEnrollmentPreauth(
   setup: MfaEmailSetupPayload,
   code: string,
 ): Promise<EmailPreauthConfirmResult> {
-  const { userId, tenantId, requestId } = setup;
+  const { userId, tenantId, requestId, signInMethod } = setup;
   if (!ctx.services.redis) {
     return writeFailure(
       new InternalError({
@@ -209,5 +212,12 @@ export async function confirmEmailEnrollmentPreauth(
     afterCommit: ctx.lifecycle.afterCommit,
   });
 
-  return { isSuccess: true, data: { kind: "mfa-preauth-confirm-success", session } };
+  return {
+    isSuccess: true,
+    data: {
+      kind: "mfa-preauth-confirm-success",
+      session,
+      ...(signInMethod !== undefined && { signInMethod }),
+    },
+  };
 }

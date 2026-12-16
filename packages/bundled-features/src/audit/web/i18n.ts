@@ -20,7 +20,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:audit-log-all-tenants.title": { en: "Audit log (all tenants)" },
   "screen:audit-log-all-tenants-detail.title": { en: "Event" },
   "audit:nav.auditLog": { en: "Audit" },
-  "audit:nav.tokenAccess": { en: "Token access" },
+  "audit:nav.tokenAccess": { en: "Token log" },
   "screen:token-access.title": { en: "Which token read what" },
   "audit.token.description": {
     en: "Every call an access token made, with the tool it used, how many rows it read and whether it was refused. Argument values are never stored. Where a call came from (IP address) is not stored. Count: this refusal and the ones since the previous row.",

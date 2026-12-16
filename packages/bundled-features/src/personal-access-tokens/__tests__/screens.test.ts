@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_LIST_LIMIT } from "@cosmicdrift/kumiko-framework/engine";
-import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "../i18n.ts";
+import { isFieldsEditSection, sectionFieldSpecs } from "@cosmicdrift/kumiko-framework/ui-types";
+import {
+  PAT_FEATURE_I18N,
+  PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY,
+  patScopeDescriptionKey,
+  patScopeOptionTranslations,
+} from "../i18n.ts";
 import { createPatMintScreen, patListScreen } from "../screens.ts";
+import { MCP_TOKEN_MAX_DAYS_CEILING, PatQueries } from "../web/constants.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
 
 const PAT_STATUSES = ["active", "revoked", "expired"] as const;
@@ -58,7 +65,7 @@ describe("PAT list scopes column and sorting", () => {
     ) {
       throw new Error("scopes column must use the enumOption format");
     }
-    expect(translations[`${renderer.keyPrefix}ledger:write`]?.en).toBe("Billing (read & write)");
+    expect(translations[`${renderer.keyPrefix}ledger:write`]?.en).toBe("Billing (read and change)");
   });
 
   test("only columns the `mine` query can order by stay sortable", () => {
@@ -79,19 +86,82 @@ describe("PAT list create entry and empty state", () => {
   });
 });
 
-describe("PAT mint screen lifetime default", () => {
-  const lifetimeField = (kinds: readonly ("api" | "mcp")[]) =>
-    createPatMintScreen({}, kinds).fields["expiresInDays"];
+describe("PAT mint screen form", () => {
+  const scopes: PatScopeConfig = {
+    ledger: {
+      label: "Billing",
+      description: "Invoices and payments",
+      read: ["ledger:read"],
+      write: ["ledger:write"],
+    },
+    reports: { label: "Reports", read: ["reports:read"] },
+  };
+  const fieldSections = (screen: ReturnType<typeof createPatMintScreen>) =>
+    screen.layout.sections.filter(isFieldsEditSection).map(sectionFieldSpecs);
+  const layoutField = (screen: ReturnType<typeof createPatMintScreen>, name: string) =>
+    fieldSections(screen)
+      .flat()
+      .find((entry) => (typeof entry === "string" ? entry === name : entry.field === name));
 
-  test("an MCP-only form sends no default, so create applies the configured MCP maximum", () => {
-    expect(lifetimeField(["mcp"])).not.toHaveProperty("default");
+  test("the lifetime is required and has no default: the form takes the start value from create-form", () => {
+    const screen = createPatMintScreen(scopes, ["api", "mcp"]);
+    expect(screen.fields["expiresInDays"]).toMatchObject({ required: true, min: 1 });
+    expect(screen.fields["expiresInDays"]).not.toHaveProperty("default");
+    expect(screen.load).toEqual({ query: PatQueries.createForm });
   });
 
-  test("mcp preselected next to api also sends no default", () => {
-    expect(lifetimeField(["mcp", "api"])).not.toHaveProperty("default");
+  test("an MCP-only form caps the lifetime at the MCP ceiling", () => {
+    const screen = createPatMintScreen(scopes, ["mcp"]);
+    expect(screen.fields["expiresInDays"]).toMatchObject({ max: MCP_TOKEN_MAX_DAYS_CEILING });
   });
 
-  test("a form that preselects api keeps the 90 day default", () => {
-    expect(lifetimeField(["api"])).toMatchObject({ default: 90 });
+  test("the top text depends on the kinds the app offers", () => {
+    expect(createPatMintScreen(scopes, ["mcp"]).description).toBe("pat.create.description.mcp");
+    expect(createPatMintScreen(scopes, ["api"]).description).toBe("pat.create.description.api");
+    expect(createPatMintScreen(scopes, ["api", "mcp"]).description).toBe(
+      "pat.create.description.both",
+    );
+  });
+
+  test("the first section asks name, kind, lifetime, scopes in that order; kind only with a choice", () => {
+    const names = (kinds: readonly ("api" | "mcp")[]) =>
+      (fieldSections(createPatMintScreen(scopes, kinds))[0] ?? []).map((entry) =>
+        typeof entry === "string" ? entry : entry.field,
+      );
+    expect(names(["api", "mcp"])).toEqual(["name", "kind", "expiresInDays", "scopes"]);
+    expect(names(["mcp"])).toEqual(["name", "expiresInDays", "scopes"]);
+  });
+
+  test("a read-only scope gets no (read) suffix and says that it cannot change anything", () => {
+    const translations = patScopeOptionTranslations(scopes);
+    const prefix = Object.keys(translations).find((key) => key.endsWith("reports:read"));
+    if (prefix === undefined) throw new Error("reports option missing");
+    expect(translations[prefix]?.en).toBe("Reports");
+    const scopesField = layoutField(createPatMintScreen(scopes), "scopes");
+    if (typeof scopesField === "string" || scopesField === undefined) {
+      throw new Error("scopes needs the object form");
+    }
+    expect(scopesField.optionDescriptions?.["reports:read"]).toBe(
+      PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY,
+    );
+    expect(scopesField.optionDescriptions?.["ledger:read"]).toBe(patScopeDescriptionKey("ledger"));
+    expect(scopesField.optionDescriptions?.["ledger:write"]).toBe(patScopeDescriptionKey("ledger"));
+  });
+
+  test("a single scope option is preselected, several are not", () => {
+    const single = createPatMintScreen({ reports: scopes["reports"] as never });
+    expect(single.fields["scopes"]).toMatchObject({ default: ["reports:read"] });
+    expect(createPatMintScreen(scopes).fields["scopes"]).not.toHaveProperty("default");
+  });
+
+  test("the form asks for no password, code or confirmation", () => {
+    const screen = createPatMintScreen(scopes);
+    expect(Object.keys(screen.fields).sort()).toEqual(["expiresInDays", "name", "scopes"]);
+    expect(screen.layout.sections).toHaveLength(1);
+  });
+
+  test("the hint after creation names where the token goes: MCP variant only for MCP-only apps", () => {
+    expect(createPatMintScreen(scopes, ["mcp"]).reveal?.warning).toBe("pat.created.hint.mcp");
+    expect(createPatMintScreen(scopes, ["api", "mcp"]).reveal?.warning).toBe("pat.created.hint");
   });
 });

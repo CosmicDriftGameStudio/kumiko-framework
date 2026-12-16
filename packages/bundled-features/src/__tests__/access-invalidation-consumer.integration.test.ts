@@ -353,7 +353,6 @@ describe("access-invalidation event consumer", () => {
       payload: {
         name: "probe",
         scopes: ["probe:read"],
-        currentPassword: "pw-long-enough",
       },
     });
     expect(mint.status).toBe(200);
@@ -385,7 +384,6 @@ describe("access-invalidation event consumer", () => {
       payload: {
         name: "probe",
         scopes: ["probe:read"],
-        currentPassword: "old-pw-long-enough",
       },
     });
     expect(mint.status).toBe(200);

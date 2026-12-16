@@ -1,7 +1,7 @@
 // English copy of the token access screen and the token admin screen.
 
 export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
-  "audit:nav.tokenAccess": "Token access",
+  "audit:nav.tokenAccess": "Token log",
   "screen:token-access.title": "Which token read what",
   "audit.token.description":
     "Every call an access token made, with the tool it used, how many rows it read and whether it was refused. Argument values are never stored. Where a call came from (IP address) is not stored. Count: this refusal and the ones since the previous row.",
@@ -32,8 +32,8 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "audit.token.empty.hint":
     "Calls made with an access token over MCP show up here as soon as they happen.",
   "audit.token.search": "Search token name or prefix",
-  "screen:api-tokens-admin.title": "All access tokens",
-  "personal-access-tokens:nav.admin": "Access tokens",
+  "screen:api-tokens-admin.title": "All tokens",
+  "personal-access-tokens:nav.admin": "All tokens",
   "pat.admin.description":
     "Every access token of this organization, with its owner and when it was last used. Revoke all if a token may have leaked.",
   "pat.admin.col.owner": "Owner",
@@ -62,9 +62,41 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "pat.errors.kindNotAllowed": "This app does not offer tokens of this kind.",
   "pat.errors.mcpLifetimeTooLong":
     "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",
-  "personal-access-tokens:entity:__action-form__:field:kind": "Used for",
+  "personal-access-tokens:entity:__action-form__:field:kind": "What is it for?",
   "personal-access-tokens:entity:__action-form__:field:kind:option:api":
-    "HTTP API (scripts and integrations)",
+    "Own programs and scripts (HTTP API)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
-    "MCP (AI agents, shorter lifetime, daily row limit)",
+    "AI tools such as Claude or n8n (MCP)",
+  "pat.create.submit": "Create token",
+  "pat.create.title": "Create a new token",
+  "pat.create.description.mcp":
+    "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can only do what you tick below. You can revoke it at any time.",
+  "pat.create.description.api":
+    "A token is a secret key for your own programs and scripts. It can do what you tick below, in your name. You can revoke it at any time.",
+  "pat.create.description.both":
+    "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
+  "pat.create.help.name": "So you recognise it later, e.g. “n8n weekly report”.",
+  "pat.create.help.kind": "AI tools only get approved data, without personal data.",
+  "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
+  "pat.create.scope.readOnly": "Read only, nothing can be changed.",
+  "pat.created.hint.mcp":
+    "Copy the token now, you cannot see it again later. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.created.dismiss": "Done",
+  "pat.created.hint":
+    "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.created.validUntil": "Valid until",
+  "pat.created.address": "Address for the AI tool",
+  "pat.created.title": "Token created",
+  "pat.created.token": "Your new token",
+  "pat.list.col.created": "Created",
+  "pat.list.col.expires": "Expires",
+  "pat.list.col.name": "Name",
+  "pat.list.col.prefix": "Token",
+  "pat.list.col.scopes": "Scopes",
+  "pat.list.col.status": "Status",
+  "pat.list.revoke": "Revoke",
+  "pat.list.revoke.confirm": "Revoke this token? Anything using it will stop working.",
+  "pat.list.status.active": "Active",
+  "pat.list.status.expired": "Expired",
+  "pat.list.status.revoked": "Revoked",
 };

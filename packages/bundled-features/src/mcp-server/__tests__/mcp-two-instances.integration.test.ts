@@ -73,6 +73,7 @@ function features(origin: string): FeatureDefinition[] {
     createAuthEmailPasswordFeature(),
     createSessionsFeature(),
     createPersonalAccessTokensFeature({
+      kinds: ["api", "mcp"],
       scopes: { tickets: { label: "Tickets", read: ["crm:query:ticket:*"] } },
     }),
     createAuthFoundationFeature(),
@@ -138,10 +139,15 @@ async function ping(stack: TestStack, token: string, id: number): Promise<Respon
 
 test("calls spread over two instances share one limit: the 121st is 429", async () => {
   const { userId } = await makeSessionHelpers(first, TENANT).seedUser("two@a.test", "pw");
-  const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
+  const actor: SessionUser = {
+    id: userId,
+    tenantId: TENANT,
+    roles: ["User"],
+    signedInAt: Math.floor(Date.now() / 1000),
+  };
   const { token } = await first.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "t", scopes: ["tickets:read"], currentPassword: "pw", kind: "mcp" },
+    { name: "t", scopes: ["tickets:read"], kind: "mcp" },
     actor,
   );
 
@@ -156,10 +162,15 @@ test("calls spread over two instances share one limit: the 121st is 429", async 
 
 test("each instance answers with its own handler, not the other app's", async () => {
   const { userId } = await makeSessionHelpers(first, TENANT).seedUser("own@a.test", "pw");
-  const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
+  const actor: SessionUser = {
+    id: userId,
+    tenantId: TENANT,
+    roles: ["User"],
+    signedInAt: Math.floor(Date.now() / 1000),
+  };
   const { token } = await first.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "t", scopes: ["tickets:read"], currentPassword: "pw", kind: "mcp" },
+    { name: "t", scopes: ["tickets:read"], kind: "mcp" },
     actor,
   );
   const withOrigin = (stack: TestStack, origin: string) =>

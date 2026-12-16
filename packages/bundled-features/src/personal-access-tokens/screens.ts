@@ -7,11 +7,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ACTION_FORM_ENTITY } from "@cosmicdrift/kumiko-framework/ui-types";
 import { fieldOptionLabelKeyPrefix } from "@cosmicdrift/kumiko-renderer/headless";
+import { PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY, patScopeDescriptionKey } from "./i18n.ts";
 import {
+  MCP_TOKEN_MAX_DAYS_CEILING,
   PAT_ADMIN_SCREEN_ID,
-  PAT_DEFAULT_EXPIRES_IN_DAYS,
+  PAT_DEFAULT_KINDS,
   PAT_FEATURE,
-  PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PAT_MINT_SCREEN_ID,
   PAT_SCREEN_ID,
@@ -127,18 +128,51 @@ export function patGrantOptions(scopes: PatScopeConfig): string[] {
   return out;
 }
 
+function scopeOptionDescriptions(scopes: PatScopeConfig): Record<string, string> {
+  const optionDescriptions: Record<string, string> = {};
+  for (const [domain, def] of Object.entries(scopes)) {
+    const hasWrite = def.write !== undefined && def.write.length > 0;
+    if (def.description !== undefined) {
+      const key = patScopeDescriptionKey(domain);
+      optionDescriptions[`${domain}:read`] = key;
+      if (hasWrite) optionDescriptions[`${domain}:write`] = key;
+    } else if (!hasWrite) {
+      optionDescriptions[`${domain}:read`] = PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY;
+    }
+  }
+  return optionDescriptions;
+}
+
 export function createPatMintScreen(
   scopes: PatScopeConfig,
-  kinds: readonly PatKind[] = PAT_KINDS,
+  kinds: readonly PatKind[] = PAT_DEFAULT_KINDS,
 ): SecretMintScreenDefinition {
   // One allowed kind needs no choice: the handler fills it in.
   const offersKindChoice = kinds.length > 1;
+  const mcpOnly = kinds.length === 1 && kinds[0] === "mcp";
+  const grantOptions = patGrantOptions(scopes);
+  const onlyGrant = grantOptions.length === 1 ? grantOptions[0] : undefined;
+  const optionDescriptions = scopeOptionDescriptions(scopes);
   return {
     id: PAT_MINT_SCREEN_ID,
     type: "secretMint",
     agent: { expose: false },
     visibleWhen: PAT_SCREEN_VISIBLE_WHEN,
+    description: i18nKey(
+      kinds.length > 1
+        ? "pat.create.description.both"
+        : mcpOnly
+          ? "pat.create.description.mcp"
+          : "pat.create.description.api",
+    ),
     handler: PatHandlers.create,
+    // The default lifetime depends on the kind and the deployment's config.
+    load: { query: PatQueries.createForm },
+    fieldDescriptions: {
+      name: "pat.create.help.name",
+      ...(offersKindChoice && { kind: "pat.create.help.kind" }),
+      expiresInDays: "pat.create.help.expiresInDays",
+    },
     fields: {
       name: { type: "text", required: true, maxLength: 120 },
       ...(offersKindChoice && {
@@ -148,42 +182,43 @@ export function createPatMintScreen(
         type: "multiSelect",
         required: true,
         display: "checkboxes",
-        options: patGrantOptions(scopes),
+        options: grantOptions,
+        ...(onlyGrant !== undefined && { default: [onlyGrant] }),
       },
       expiresInDays: {
         type: "number",
         integer: true,
+        required: true,
         min: 1,
-        max: PAT_MAX_EXPIRES_IN_DAYS,
-        // A preselected mcp kind gets no default: the form sends none and create applies the configured MCP maximum;
-        // a sent 90 would be refused where `mcpTokenMaxDays` is lower.
-        ...(kinds[0] === "api" && { default: PAT_DEFAULT_EXPIRES_IN_DAYS }),
+        max: mcpOnly ? MCP_TOKEN_MAX_DAYS_CEILING : PAT_MAX_EXPIRES_IN_DAYS,
       },
-      currentPassword: { type: "text", required: true, format: "password", sensitive: true },
-      mfaCode: { type: "text" },
     },
     layout: {
       sections: [
         {
-          fields: offersKindChoice
-            ? ["name", "kind", "scopes", "expiresInDays"]
-            : ["name", "scopes", "expiresInDays"],
-        },
-        // Separate section: create.write requires password (+ MFA code, if
-        // enrolled) even though the request is already session-authed.
-        {
-          title: i18nKey("pat.create.reauth"),
-          fields: ["currentPassword", "mfaCode"],
+          fields: [
+            "name",
+            ...(offersKindChoice ? ["kind"] : []),
+            "expiresInDays",
+            { field: "scopes", optionDescriptions },
+          ],
         },
       ],
     },
     submitLabel: i18nKey("pat.create.submit"),
     reveal: {
       title: i18nKey("pat.created.title"),
-      warning: i18nKey("pat.created.hint"),
+      warning: i18nKey(mcpOnly ? "pat.created.hint.mcp" : "pat.created.hint"),
       confirmLabel: i18nKey("pat.created.dismiss"),
       fields: [
         { field: "token", label: i18nKey("pat.created.token"), display: "code", copyable: true },
+        { field: "mcpPath", label: i18nKey("pat.created.address"), display: "appUrl" },
+        {
+          field: "expiresAt",
+          label: i18nKey("pat.created.validUntil"),
+          display: "date",
+          copyable: false,
+        },
       ],
     },
     redirect: PAT_SCREEN_ID,

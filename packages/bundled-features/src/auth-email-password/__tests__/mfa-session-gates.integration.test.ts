@@ -80,12 +80,12 @@ beforeAll(async () => {
           tokenTtlMinutes: 15,
           appUrl: "https://app.example.com/reset",
         },
-        mfaStatusChecker: async (ctx, userId, tenantId, roles) => {
+        mfaStatusChecker: async (ctx, userId, tenantId, roles, signInMethod) => {
           if (failNextMfaCheck) {
             failNextMfaCheck = false;
             throw new Error("mfa status backend unavailable");
           }
-          return realMfaStatusChecker(ctx, userId, tenantId, roles);
+          return realMfaStatusChecker(ctx, userId, tenantId, roles, signInMethod);
         },
       }),
     ],
@@ -100,6 +100,8 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
       mfaVerifyHandler: AuthMfaHandlers.verify,
+      mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
+      mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
       switchTenantMfaGateHandler: AuthHandlers.switchTenantMfaGate,
       invite: {
         acceptHandler: AuthHandlers.inviteAccept,
@@ -224,8 +226,10 @@ describe("switch-tenant runs the login's MFA gate", () => {
       code: currentTotpCode(base32Decode(secret)),
     });
     expect(verify.status).toBe(200);
-    const verified = await verify.json();
-    expect((await stack.jwt.verify(verified.token)).tenantId).toBe(tenantB);
+    const claims = await stack.jwt.verify((await verify.json()).token);
+    expect(claims.tenantId).toBe(tenantB);
+    // No sign-in came before this factor: an old session must not renew itself through a switch.
+    expect(claims.auth_time).toBeUndefined();
   });
 
   test("switching into a tenant where the user is only a member still mints the session directly", async () => {
@@ -239,6 +243,57 @@ describe("switch-tenant runs the login's MFA gate", () => {
 
     expect(res.status).toBe(200);
     expect(typeof (await res.json()).token).toBe("string");
+  });
+});
+
+async function enroll(preauthSetupToken: string): Promise<Record<string, unknown>> {
+  const started = await stack.http.raw("POST", "/api/auth/mfa/preauth-enable-start", {
+    preauthSetupToken,
+    accountLabel: "me",
+  });
+  expect(started.status).toBe(200);
+  const { setupToken, otpauthUri } = await started.json();
+  const secret = new URL(otpauthUri).searchParams.get("secret") ?? "";
+  const confirmed = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+    setupToken,
+    code: currentTotpCode(base32Decode(secret)),
+  });
+  expect(confirmed.status).toBe(200);
+  return { ...(await stack.jwt.verify((await confirmed.json()).token)) };
+}
+
+describe("enrolling a factor on the way in", () => {
+  test("after a tenant switch the new session does not count as freshly signed in", async () => {
+    const id = await seedMemberInAAdminInB("switch-enroll@example.com");
+    const switched = await authedRaw(
+      { id, tenantId: tenantA, roles: ["User"] },
+      "/api/auth/switch-tenant",
+      { tenantId: tenantB },
+    );
+
+    const claims = await enroll((await switched.json()).preauthSetupToken);
+
+    expect(claims["tenantId"]).toBe(tenantB);
+    expect(claims["auth_time"]).toBeUndefined();
+  });
+
+  test("after the password the new session is fresh and knows the way", async () => {
+    const { id } = await seedUser(stack.db, {
+      email: "login-enroll@example.com",
+      displayName: "Admin",
+      passwordHash: await hashPassword(PASSWORD),
+      emailVerified: true,
+    });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantA, roles: ["Admin"] });
+    const login = await stack.http.raw("POST", "/api/auth/login", {
+      email: "login-enroll@example.com",
+      password: PASSWORD,
+    });
+
+    const claims = await enroll((await login.json()).preauthSetupToken);
+
+    expect(Number(claims["auth_time"])).toBeGreaterThan(Date.now() / 1000 - 60);
+    expect(claims["sign_in_method"]).toBe("password");
   });
 });
 
@@ -317,6 +372,26 @@ describe("invite-signup-complete runs the login's MFA gate", () => {
     expect(await selectMany(stack.db, userTable, { email: "new-admin@example.com" })).toHaveLength(
       1,
     );
+  });
+
+  test("accepting with the password and enrolling a factor counts as a fresh sign-in", async () => {
+    const email = "existing-invitee@example.com";
+    await seedUser(stack.db, {
+      email,
+      displayName: "Invitee",
+      passwordHash: await hashPassword(PASSWORD),
+      emailVerified: true,
+    });
+    const accepted = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
+      token: await inviteToken(email, "Admin"),
+      email,
+      password: PASSWORD,
+    });
+
+    const claims = await enroll((await accepted.json()).preauthSetupToken);
+
+    expect(Number(claims["auth_time"])).toBeGreaterThan(Date.now() / 1000 - 60);
+    expect(claims["sign_in_method"]).toBe("password");
   });
 
   test("a throwing MFA check leaves the invite link retryable", async () => {

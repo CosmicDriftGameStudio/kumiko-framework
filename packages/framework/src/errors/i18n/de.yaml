@@ -139,6 +139,17 @@ token_session_tenant_bound:
     Nutze für diese Aktion eine Session-Anmeldung oder einen Handler ohne
     Tenant-Wechsel.
 
+fresh_sign_in_required:
+  endUser: |
+    Bitte melde dich zur Sicherheit noch einmal an.
+    Wiederhole danach, was du gerade getan hast.
+  developer: |
+    `UnprocessableError`: der Handler ruft `freshSignInFailure` auf, und die Session
+    ist älter als `FRESH_SIGN_IN_MAX_AGE_SECONDS` oder weiß nicht, wann sich die
+    Person zuletzt angemeldet hat (`SessionUser.signedInAt`). Der Web-Client öffnet
+    den Login über der Seite und wiederholt den Write von selbst. Ein
+    Mandantenwechsel oder ein Session-Exchange zählt nicht als Anmeldung.
+
 token_session_manages_tokens:
   endUser: |
     Ein Zugriffstoken kann keine Zugriffstokens erstellen oder widerrufen.

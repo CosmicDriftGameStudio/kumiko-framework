@@ -141,6 +141,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.toggleExisting": "Ich habe schon ein Konto",
   "auth.inviteAccept.toggleNew": "Ich habe noch kein Konto",
   "auth.inviteAccept.useOtherAccount": "Mit anderem Konto anmelden",
+  "auth.confirm.title": "Kurz bestätigen, dass du es bist",
+  "auth.confirm.subtitle":
+    "Deine letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
+  "auth.confirm.passkeyHint": "Dein Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
+  "auth.confirm.submit": "Bestätigen",
+  "auth.confirm.passkey": "Mit Passkey bestätigen",
+  "auth.confirm.otherWay": "Andere Anmeldung wählen",
+  "auth.confirm.failed": "Das hat nicht geklappt. Bitte noch einmal versuchen.",
   "auth.login.email": "E-Mail",
   "auth.login.forgotPassword": "Passwort vergessen?",
   "auth.login.password": "Passwort",
@@ -650,6 +658,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "errors.cap.exceeded":
     "Limit erreicht. Bitte Tarif upgraden oder auf die nächste Periode warten.",
   "errors.conflict": "Der Vorgang konnte wegen eines Konflikts nicht abgeschlossen werden.",
+  "errors.freshSignInRequired": "Bitte melde dich zur Sicherheit noch einmal an.",
   "errors.demoReadOnly": "Diese Live-Demo ist schreibgeschützt.",
   "errors.download.urlMissing": "Download nicht verfügbar. Bitte versuche es erneut.",
   "errors.feature.disabled": "Diese Funktion ist derzeit nicht verfügbar.",
@@ -1526,14 +1535,27 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.newNoteTitle": "Neue Notiz",
   "notesHistory.section.shortcutHint": "Strg+Enter speichert",
   "notesHistory.section.working": "Speichert…",
-  "pat.create.reauth": "Identität bestätigen",
-  "pat.errors.reauthCodeUnsupported":
-    "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwende stattdessen eine Authenticator-App.",
   "pat.create.submit": "Token erstellen",
   "pat.create.title": "Neuen Token erstellen",
+  "pat.create.description.mcp":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug nur das tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
+  "pat.create.description.api":
+    "Ein Token ist ein geheimer Schlüssel für deine eigenen Programme und Skripte. Er kann in deinem Namen tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
+  "pat.create.description.both":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für deine eigenen Programme. Er kann nur tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
+  "pat.create.help.name": "Daran erkennst du ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
+  "pat.create.help.kind":
+    "KI-Werkzeuge bekommen nur freigegebene Daten, ohne personenbezogene Daten.",
+  "pat.create.help.expiresInDays":
+    "Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
+  "pat.create.scope.readOnly": "Nur lesen, es kann nichts geändert werden.",
+  "pat.created.hint.mcp":
+    "Kopiere den Token jetzt, später siehst du ihn nicht mehr. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort: Gib ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
   "pat.created.dismiss": "Fertig",
   "pat.created.hint":
-    "Kopiere diesen Token jetzt. Aus Sicherheitsgründen wird er nur dieses eine Mal angezeigt.",
+    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
+  "pat.created.validUntil": "Gültig bis",
+  "pat.created.address": "Adresse für das KI-Werkzeug",
   "pat.created.title": "Token erstellt",
   "pat.created.token": "Neuer Token",
   "pat.list.col.created": "Erstellt",
@@ -1547,13 +1569,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Diesen Token widerrufen? Alles, was ihn verwendet, funktioniert danach nicht mehr.",
   "personal-access-tokens:write:revoke:field:id": "Token",
   "personal-access-tokens:write:revoke:title": "Token widerrufen",
-  "personal-access-tokens:entity:__action-form__:field:currentPassword":
-    "Passwort (zur Bestätigung)",
-  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Läuft ab in (Tagen)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode":
-    "Code für die Bestätigung in zwei Schritten (falls aktiviert)",
+  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Gültig für (Tage)",
   "personal-access-tokens:entity:__action-form__:field:name": "Name",
-  "personal-access-tokens:entity:__action-form__:field:scopes": "Zugriff pro API",
+  "personal-access-tokens:entity:__action-form__:field:scopes": "Worauf darf er zugreifen?",
   "profile.danger.cancelDeletion": "Löschung abbrechen",
   "profile.mfa.open": "Bestätigung in zwei Schritten verwalten",
   "profile.danger.delete": "Konto löschen",
@@ -1588,7 +1606,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "secrets.errors.writeDenied": "Dieses Geheimnis darf nicht geändert werden.",
   "secrets.errors.invalidValue": "Dieser Wert ist für dieses Geheimnis nicht gültig.",
   "screen:api-token-create.title": "Neuen Token erstellen",
-  "screen:api-tokens.title": "API-Tokens",
+  "screen:api-tokens.title": "Meine Tokens",
   "screen:audit-log-all-tenants-detail.title": "Ereignis",
   "screen:audit-log-all-tenants.title": "Ereignisprotokoll (alle Mandanten)",
   "screen:audit-log-detail.title": "Ereignis",
@@ -4133,7 +4151,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa:entity:__action-form__:field:currentPassword": "Dein Passwort",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Dein Code aus der Authenticator-App",
   "auth-mfa:entity:__action-form__:field:userId": "Person",
-  "audit:nav.tokenAccess": "Token-Zugriffe",
+  "audit:nav.tokenAccess": "Token-Protokoll",
   "screen:token-access.title": "Welcher Token hat was gelesen",
   "audit.token.description":
     "Jeder Aufruf eines Zugriffstokens, mit dem genutzten Werkzeug, der Zahl gelesener Zeilen und ob er abgelehnt wurde. Werte der Argumente werden nie gespeichert. Woher ein Aufruf kam (IP), wird nicht gespeichert. Anzahl: diese Ablehnung und die seit der letzten Zeile.",
@@ -4164,8 +4182,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.token.empty.hint":
     "Aufrufe mit einem Zugriffstoken über MCP erscheinen hier, sobald sie stattfinden.",
   "audit.token.search": "Tokenname oder Präfix suchen",
-  "screen:api-tokens-admin.title": "Alle Zugriffstokens",
-  "personal-access-tokens:nav.admin": "Zugriffstokens",
+  "screen:api-tokens-admin.title": "Alle Tokens",
+  "personal-access-tokens:nav.admin": "Alle Tokens",
   "pat.admin.description":
     "Alle Zugriffstokens dieses Mandanten, mit Inhaber und letzter Nutzung. Widerrufe alle, falls ein Token abgeflossen sein könnte.",
   "pat.admin.col.owner": "Inhaber",
@@ -4195,11 +4213,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.errors.kindNotAllowed": "Dieser Token-Typ wird in dieser App nicht angeboten.",
   "pat.errors.mcpLifetimeTooLong":
     "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wähle eine kürzere Laufzeit.",
-  "personal-access-tokens:entity:__action-form__:field:kind": "Verwendung",
+  "personal-access-tokens:entity:__action-form__:field:kind": "Wofür ist er gedacht?",
   "personal-access-tokens:entity:__action-form__:field:kind:option:api":
-    "HTTP-API (Skripte und Integrationen)",
+    "Eigene Programme und Skripte (HTTP-API)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
-    "MCP (KI-Agenten, kürzere Laufzeit, Tageslimit an Zeilen)",
+    "KI-Werkzeuge wie Claude oder n8n (MCP)",
   "auth.mail.loginLink.subject": "Dein Anmeldelink",
   "auth.mail.loginLink.greeting": "Hallo,",
   "auth.mail.loginLink.intro": "hier ist der Link zur Anmeldung ohne Passwort:",

@@ -186,8 +186,8 @@ describe("removeMember revokes before it deletes", () => {
     for (const tenantId of [TENANT_A, TENANT_B]) {
       await stack.http.writeOk(
         PatHandlers.create,
-        { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
-        { ...member, tenantId },
+        { name: "ci", scopes: ["tokens:read"] },
+        { ...member, tenantId, signedInAt: Math.floor(Date.now() / 1000) },
       );
     }
 
@@ -257,8 +257,8 @@ describe("removeMember when the tier excludes personal access tokens", () => {
     const member = await seedMemberInBothTenants();
     await stack.http.writeOk(
       PatHandlers.create,
-      { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
-      member,
+      { name: "ci", scopes: ["tokens:read"] },
+      { ...member, signedInAt: Math.floor(Date.now() / 1000) },
     );
     tokensTierEnabled = false;
 
@@ -322,8 +322,8 @@ describe("disable revokes the tenant's access", () => {
     for (const actor of [first, second, { ...first, tenantId: TENANT_B }]) {
       await stack.http.writeOk(
         PatHandlers.create,
-        { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
-        actor,
+        { name: "ci", scopes: ["tokens:read"] },
+        { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
       );
     }
 
@@ -349,8 +349,8 @@ describe("disable revokes the tenant's access", () => {
     const member = await seedMemberInBothTenants();
     await stack.http.writeOk(
       PatHandlers.create,
-      { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
-      member,
+      { name: "ci", scopes: ["tokens:read"] },
+      { ...member, signedInAt: Math.floor(Date.now() / 1000) },
     );
     sessionsRevokeFails = true;
 

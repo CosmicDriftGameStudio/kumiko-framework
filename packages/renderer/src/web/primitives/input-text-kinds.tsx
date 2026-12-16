@@ -85,12 +85,13 @@ export const renderMonthKind: KindRenderer<"month"> = (props, { common }) => (
   />
 );
 
-export const renderPasswordKind: KindRenderer<"password"> = (props, { common }) =>
+export const renderPasswordKind: KindRenderer<"password"> = (props, { common, textInputRef }) =>
   withTrailingAction(
     props.trailingAction,
     withFieldIcon(
       props.icon,
       <UiInput
+        ref={textInputRef}
         type="password"
         {...common}
         data-testid={props.testId}

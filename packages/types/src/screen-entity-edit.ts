@@ -66,6 +66,9 @@ export type EditFieldSpec =
        *  the value can only come from the suggestion. Only for single-line
        *  text and number inputs; other kinds ignore it. */
       readonly fillAction?: FieldFillAction;
+      /** `multiSelect` with `display: "checkboxes"` only: option value to i18n key of the text shown
+       *  under that option. Every key must be an option of the field. */
+      readonly optionDescriptions?: Readonly<Record<string, string>>;
       /** Helper under a `text` or `longText` input: stackable chips and an optional free
        *  instruction call a query and write its `resultField` into the field. */
       readonly aiAssist?: FieldAiAssist;

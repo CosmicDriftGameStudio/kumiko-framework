@@ -3,14 +3,21 @@ import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { RenderEdit } from "../components/render-edit.tsx";
 import { rendererError } from "../dev-console.ts";
+import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { SubmitResult, Translate } from "../headless/index.ts";
-import { useTranslation } from "../i18n.tsx";
+import { useLocale, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import {
   synthesizeActionFormEntity,
   synthesizeActionFormScreen,
   synthesizeSecretMintConfirmScreen,
 } from "./action-form-shim.ts";
+import {
+  ActionFormLoadStatus,
+  fieldDescriptionResolver,
+  isSecretFormField,
+  useActionFormLoad,
+} from "./action-form-support.tsx";
 import {
   buildInitialValues,
   mergeSearchParamsIntoInitial,
@@ -58,6 +65,14 @@ function isBlank(value: unknown): boolean {
   return Array.isArray(value) && value.length === 0;
 }
 
+// The secret is shown only once, so a malformed side value must never throw here.
+function formatRevealDate(raw: string, locale: string): string {
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime())
+    ? raw
+    : cachedDateTimeFormat(locale, { dateStyle: "long" }).format(date);
+}
+
 // Mint form → one-time reveal → optional confirm → done. The revealed values
 // live ONLY in this component's `revealed` state — never in the URL, a query
 // cache, or nav — the write-handler's success payload is the only place the
@@ -73,6 +88,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
   const returnTarget = useReturnTarget(screen.id);
   const { Card, Heading, Banner, Button, Section, SecretReveal, Field, Input } = usePrimitives();
   const t = useTranslation();
+  const locale = useLocale().locale();
   const effectiveTranslate = translate ?? t;
   const synthEntity = useMemo(() => synthesizeActionFormEntity(screen.fields), [screen.fields]);
   const synthScreen = useMemo(() => synthesizeActionFormScreen(screen), [screen]);
@@ -87,9 +103,22 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
       mintTenantCurrencyFields,
       SECRET_MINT_CURRENCY_FALLBACK,
     );
-  const initial = useMemo(
+  const loadableFieldNames = useMemo(
     () =>
-      mergeSearchParamsIntoInitial(screen.fields, {
+      Object.entries(screen.fields)
+        .filter(([, field]) => !isSecretFormField(field))
+        .map(([name]) => name),
+    [screen.fields],
+  );
+  const actionLoad = useMemo(
+    () => (screen.load === undefined ? undefined : { query: screen.load.query, singleton: true }),
+    [screen.load],
+  );
+  const loadState = useActionFormLoad(actionLoad, undefined, loadableFieldNames);
+  const loadedValues = loadState?.status === "ready" ? loadState.values : undefined;
+  const initial = useMemo(
+    () => ({
+      ...mergeSearchParamsIntoInitial(screen.fields, {
         searchParams: nav.searchParams,
         urlPrefillFields: screen.urlPrefillFields,
         renderableFields: layoutFieldNames(synthScreen),
@@ -100,7 +129,11 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         }),
         ...(handoffValues !== undefined && { handoffValues }),
       }),
+      // The loaded answer wins over field defaults and URL prefill.
+      ...loadedValues,
+    }),
     [
+      loadedValues,
       screen.fields,
       screen.urlPrefillFields,
       nav.searchParams,
@@ -245,7 +278,9 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
       const value =
         display === "list" && Array.isArray(raw)
           ? raw.map((v) => String(v)).join("\n")
-          : String(raw);
+          : display === "date"
+            ? formatRevealDate(String(raw), locale)
+            : String(raw);
       return [
         {
           label: effectiveTranslate(revealField.label),
@@ -253,6 +288,8 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           copyable: revealField.copyable ?? true,
           multiline: display === "list",
           ...(display === "qr" && { qr: true }),
+          ...(display === "appUrl" && { open: "appUrl" as const }),
+          ...(display === "date" && { open: "text" as const }),
         },
       ];
     });
@@ -343,6 +380,13 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
     );
   }
 
+  // Only the mint phase waits for the load; the reveal above stays put if a reload ever fires.
+  if (loadState !== undefined && loadState.status !== "ready") {
+    return (
+      <ActionFormLoadStatus state={loadState} screenId={screen.id} translate={effectiveTranslate} />
+    );
+  }
+
   if (mintCurrencyLoading) {
     return <QueryLoadingBanner />;
   }
@@ -366,6 +410,9 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
       {...(translate !== undefined && { translate })}
       {...(screen.submitLabel !== undefined && { submitLabel: screen.submitLabel })}
       {...(screen.submitStyle !== undefined && { submitVariant: screen.submitStyle })}
+      {...(screen.fieldDescriptions !== undefined && {
+        fieldDescription: fieldDescriptionResolver(screen.fieldDescriptions, effectiveTranslate),
+      })}
     />
   );
 }

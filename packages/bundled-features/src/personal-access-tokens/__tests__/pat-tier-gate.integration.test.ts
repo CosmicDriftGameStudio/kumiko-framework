@@ -66,7 +66,7 @@ describe("personal-access-tokens under a tier that excludes the feature", () => 
   test("minting and revoking are rejected server-side", async () => {
     const mint = await stack.http.write(
       PatHandlers.create,
-      { name: "x", scopes: [], currentPassword: "pw" },
+      { name: "x", scopes: [] },
       adminWithoutTier,
     );
     expect(mint.status).not.toBe(200);

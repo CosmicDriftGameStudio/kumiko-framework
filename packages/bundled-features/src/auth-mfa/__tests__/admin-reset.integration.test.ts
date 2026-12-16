@@ -367,8 +367,8 @@ describe("auth-mfa:write:admin-reset", () => {
     const mint = (tenantId: TenantId) =>
       stack.http.writeOk(
         PatHandlers.create,
-        { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD },
-        { ...member, tenantId },
+        { name: "ci", scopes: ["tokens:read"] },
+        { ...member, tenantId, signedInAt: Math.floor(Date.now() / 1000) },
       );
     await mint(TENANT_A);
     await mint(TENANT_B);

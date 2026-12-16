@@ -1,4 +1,6 @@
+import { SIGN_IN_METHODS, type SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { parseTenantId } from "@cosmicdrift/kumiko-types/identifiers";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as jose from "jose";
 import type { DbRow } from "../db/connection.ts";
 import { stripReservedTokenRoles } from "../engine/membership-roles.ts";
@@ -29,6 +31,10 @@ export type JwtPayload = {
   jti?: string;
   // Expiry as epoch seconds, so long-lived consumers (WebSocket) can enforce it after the upgrade.
   exp?: number;
+  // OIDC `auth_time`: epoch seconds of the last interactive sign-in. Absent = unknown.
+  auth_time?: number;
+  // How the last interactive sign-in happened, see SessionUser.signInMethod.
+  sign_in_method?: SignInMethod;
 };
 
 export type JwtHelper = {
@@ -74,6 +80,17 @@ function normalizeKeyring(secretOrKeyring: string | JwtKeyring): NormalizedKeyri
 
 const JWT_ALGORITHMS = ["HS256"];
 
+function readSignInClaims(
+  payload: jose.JWTPayload,
+): Pick<JwtPayload, "auth_time" | "sign_in_method"> {
+  const authTime = payload["auth_time"];
+  const signInMethod = payload["sign_in_method"];
+  return {
+    ...(typeof authTime === "number" && Number.isFinite(authTime) && { auth_time: authTime }),
+    ...(isOneOf(SIGN_IN_METHODS, signInMethod) && { sign_in_method: signInMethod }),
+  };
+}
+
 // Keyring tokens always carry the kid they were signed with; a kid-less token can only come from the single-secret form, so a keyring rejects it.
 async function verifyWithKeyring(token: string, keyring: NormalizedKeyring, issuer: string) {
   const verifyOptions = { issuer, algorithms: JWT_ALGORITHMS };
@@ -110,6 +127,8 @@ export function createJwtHelper(
       if (user.timezone) body.timezone = user.timezone;
       if (user.locale) body.locale = user.locale;
       if (user.claims) body.claims = { ...user.claims };
+      if (user.signedInAt !== undefined) body.auth_time = user.signedInAt;
+      if (user.signInMethod !== undefined) body.sign_in_method = user.signInMethod;
 
       const header: jose.JWTHeaderParameters = keyring.signKid
         ? { alg: "HS256", kid: keyring.signKid }
@@ -174,7 +193,7 @@ export function createJwtHelper(
       if (typeof payload.exp === "number") {
         result.exp = payload.exp;
       }
-      return result;
+      return { ...result, ...readSignInClaims(payload) };
     },
     ttlSeconds,
   };

@@ -75,7 +75,7 @@ const stack = await setupTestStack({
     createTenantFeature(),
     createAuthEmailPasswordFeature(),
     createSessionsFeature(),
-    createPersonalAccessTokensFeature({ scopes: { items: { label: "Items", read: ["load:query:item:*"] } } }),
+    createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: { items: { label: "Items", read: ["load:query:item:*"] } } }),
     createAuthFoundationFeature(),
     createAgentToolsFeature(),
     createAuditFeature(),
@@ -121,8 +121,8 @@ try {
   const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
   const { token } = await stack.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "load", scopes: ["items:read"], currentPassword: "pw", kind: "mcp" },
-    actor,
+    { name: "load", scopes: ["items:read"], kind: "mcp" },
+    { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
   );
 
   console.log(`seeding ${ROWS} rows`);

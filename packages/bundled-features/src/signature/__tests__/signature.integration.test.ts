@@ -213,7 +213,12 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
-    jobs: { consumerLane: "worker", getActiveTenantIds: async () => [TENANT] },
+    jobs: {
+      // The sweep runs every five minutes; a scheduled run would race the one the test dispatches.
+      scheduleCronJobs: false,
+      consumerLane: "worker",
+      getActiveTenantIds: async () => [TENANT],
+    },
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
     trustedProxyHops: 1,
     observability: recorder,

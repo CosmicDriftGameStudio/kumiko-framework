@@ -10,6 +10,9 @@ export type SecretRevealValue = {
    *  an otpauth://-style enrollment URI. Platforms without a QR-capable
    *  SecretReveal primitive fall back to the monospaced display. */
   readonly qr?: boolean;
+  /** Not secret: "appUrl" holds a path of this app that the platform shows as a
+   *  full address, "text" is shown as it is. Absent means a secret. */
+  readonly open?: "appUrl" | "text";
 };
 
 /** One-time secret reveal — mint-form confirm phase. Renders each value

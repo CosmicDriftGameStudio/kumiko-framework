@@ -279,7 +279,10 @@ describe("a multi-select shown as checkboxes", () => {
                 required: false,
               }}
               id="events"
-              options={[{ value: "a", label: "Eröffnet" }]}
+              options={[
+                { value: "a", label: "Eröffnet" },
+                { value: "b", label: "Geschlossen" },
+              ]}
               value={["a"]}
               onChange={noop}
             />
@@ -290,7 +293,7 @@ describe("a multi-select shown as checkboxes", () => {
     expect(screen.getAllByText("Ereignisse")).toHaveLength(1);
     screen.getByText("Eröffnet");
     const toggle = screen.getByTestId("events-select-all");
-    const last = screen.getByText("Eröffnet");
+    const last = screen.getByText("Geschlossen");
     expect(screen.getByTestId("events-checkboxes").contains(toggle)).toBe(true);
     expect(last.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
