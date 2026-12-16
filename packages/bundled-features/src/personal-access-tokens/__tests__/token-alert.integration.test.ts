@@ -137,8 +137,8 @@ async function adminWith(name: string, locale: string): Promise<SessionUser> {
 async function mintToken(owner: SessionUser, name: string) {
   return stack.http.writeOk<{ id: string; token: string }>(
     PatHandlers.create,
-    { name, scopes: ["tokens:read"], currentPassword: "pw" },
-    owner,
+    { name, scopes: ["tokens:read"] },
+    { ...owner, signedInAt: Math.floor(Date.now() / 1000) },
   );
 }
 

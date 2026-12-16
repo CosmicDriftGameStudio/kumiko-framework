@@ -78,7 +78,7 @@ export function registerSignupRoutes(ctx: AuthRouteContext): void {
       }
 
       // Session creation + JWT sign + cookies — see mintSessionAndRespond.
-      const token = await mintSessionAndRespond(c, data.session);
+      const token = await mintSessionAndRespond(c, data.session, { signedInNow: true });
       const signupOutcome: SignupOutcome = {
         roles: data.session.roles,
         tenantId: data.session.tenantId,

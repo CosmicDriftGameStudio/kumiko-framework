@@ -116,6 +116,30 @@ describe("createJwtHelper.verify — payload validation (KF-2)", () => {
     expect(payload.locale).toBeUndefined();
   });
 
+  it("round-trips signedInAt as the auth_time claim", async () => {
+    const payload = await jwt.verify(await jwt.sign({ ...user, signedInAt: 1_700_000_000 }));
+    expect(payload.auth_time).toBe(1_700_000_000);
+  });
+
+  it("omits auth_time when signedInAt is unset", async () => {
+    const payload = await jwt.verify(await jwt.sign(user));
+    expect(payload.auth_time).toBeUndefined();
+  });
+
+  it("ignores an auth_time claim that is not a finite number", async () => {
+    for (const authTime of ["1700000000", null, true, { at: 1 }, [1]]) {
+      const token = await forge({ tenantId: TENANT, roles: ["TenantAdmin"], auth_time: authTime });
+      expect((await jwt.verify(token)).auth_time).toBeUndefined();
+    }
+  });
+
+  it("round-trips signInMethod and drops a value it does not know", async () => {
+    const known = await jwt.verify(await jwt.sign({ ...user, signInMethod: "passkey" }));
+    expect(known.sign_in_method).toBe("passkey");
+    const forged = await forge({ tenantId: TENANT, roles: ["TenantAdmin"], sign_in_method: "x" });
+    expect((await jwt.verify(forged)).sign_in_method).toBeUndefined();
+  });
+
   // A ctx.dispatch.queryAsMember-resolved SessionUser must never be minted into a
   // session — it carries no `sid` and is read-only by construction.
   it("refuses to sign a SessionUser with origin set", async () => {

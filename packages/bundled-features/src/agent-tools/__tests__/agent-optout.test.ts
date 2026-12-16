@@ -11,12 +11,7 @@ import {
 import * as z from "zod";
 import { AuthHandlers, createAuthEmailPasswordFeature } from "../../auth-email-password/index.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import {
-  AuthMfaHandlers,
-  AuthMfaQueries,
-  createAuthMfaFeature,
-  mfaVerifierFromFeature,
-} from "../../auth-mfa/index.ts";
+import { AuthMfaHandlers, AuthMfaQueries, createAuthMfaFeature } from "../../auth-mfa/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createCryptoShreddingFeature } from "../../crypto-shredding/index.ts";
 import {
@@ -62,7 +57,7 @@ function buildSecretHandlingFeatures() {
     createTenantFeature(),
     createAuthFoundationFeature(),
     authMfa,
-    createPersonalAccessTokensFeature({ scopes: {}, mfaVerifier: mfaVerifierFromFeature(authMfa) }),
+    createPersonalAccessTokensFeature({ scopes: {} }),
     createCryptoShreddingFeature(),
     createSecretsFeature(),
   ];

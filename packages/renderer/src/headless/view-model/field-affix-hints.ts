@@ -14,7 +14,6 @@ type FieldAffixHints = Pick<
   | "prefix"
   | "suffix"
   | "fillAction"
-  | "codeRequest"
   | "optionDescriptions"
   | "aiAssist"
   | "editor"
@@ -86,13 +85,6 @@ function deriveTranslatedAffixHints(
     }),
     ...(normalized.fillAction !== undefined && {
       fillAction: { ...normalized.fillAction, label: translate(normalized.fillAction.label) },
-    }),
-    ...(normalized.codeRequest !== undefined && {
-      codeRequest: {
-        ...normalized.codeRequest,
-        label: translate(normalized.codeRequest.label),
-        sentText: translate(normalized.codeRequest.sentText),
-      },
     }),
     ...(normalized.optionDescriptions !== undefined && {
       optionDescriptions: Object.fromEntries(

@@ -11,9 +11,4 @@ export const PERSONAL_ACCESS_TOKENS_BOOT_RULES = {
     summary: "Webhook events released through PAT scopes have unique wire names.",
     fix: "Give one of the colliding events another wireName in r.defineWebhookEvent.",
   },
-  mfaVerifierMissing: {
-    id: "personal-access-tokens/mfa-verifier-missing",
-    summary: "personal-access-tokens next to auth-mfa gets an mfaVerifier.",
-    fix: "Pass mfaVerifier: mfaVerifierFromFeature(authMfaFeature) to createPersonalAccessTokensFeature.",
-  },
 } as const satisfies BootRuleTable;

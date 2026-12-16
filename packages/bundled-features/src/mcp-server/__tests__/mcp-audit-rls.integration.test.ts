@@ -82,10 +82,15 @@ const tokens = new Map<TenantId, { token: string; actor: SessionUser }>();
 async function mint(tenantId: TenantId, email: string) {
   const helpers = makeSessionHelpers(stack, tenantId);
   const { userId } = await helpers.seedUser(email, "pw");
-  const actor: SessionUser = { id: userId, tenantId, roles: ["User"] };
+  const actor: SessionUser = {
+    id: userId,
+    tenantId,
+    roles: ["User"],
+    signedInAt: Math.floor(Date.now() / 1000),
+  };
   const res = await stack.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "t", scopes: ["notes:read"], currentPassword: "pw", kind: "mcp" },
+    { name: "t", scopes: ["notes:read"], kind: "mcp" },
     actor,
   );
   tokens.set(tenantId, { token: res.token, actor });

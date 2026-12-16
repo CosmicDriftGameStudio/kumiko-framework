@@ -183,10 +183,6 @@ export function validateFillActionTarget(
   }
 }
 
-function isSingleLineTextField(fieldDef: { readonly type: string } | undefined): boolean {
-  return fieldDef !== undefined && fieldDef.type === "text" && !propertyOf(fieldDef, "multiline");
-}
-
 function validateOptionDescriptions(
   where: string,
   fieldSpec: Exclude<EditFieldSpec, string>,
@@ -216,52 +212,12 @@ function validateOptionDescriptions(
   }
 }
 
-function validateCodeRequest(
-  where: string,
-  fieldSpec: Exclude<EditFieldSpec, string>,
-  fieldDef: { readonly type: string } | undefined,
-  fieldDefs: Readonly<Record<string, { readonly type: string }>>,
-  allWriteHandlerQns: ReadonlySet<string>,
-): void {
-  const codeRequest = fieldSpec.codeRequest;
-  // skip: no code request, or the field is unknown (reported elsewhere)
-  if (codeRequest === undefined || fieldDef === undefined) return;
-  if (!isSingleLineTextField(fieldDef)) {
-    throw bootRuleError(FORM_FIELD_RULES.codeRequestFieldType, {
-      message:
-        `${where} codeRequest needs a single-line text field, not "${fieldDef.type}"` +
-        `${fieldDef.type === "text" ? " with multiline" : ""}. Remove codeRequest or use a fitting field.`,
-    });
-  }
-  if (!allWriteHandlerQns.has(codeRequest.handler)) {
-    throw bootRuleError(FORM_FIELD_RULES.codeRequestHandlerUnregistered, {
-      message:
-        `${where} codeRequest.handler "${codeRequest.handler}" is not a registered write-handler. ` +
-        `Check the QN spelling (expected "<feature>:write:<short>").`,
-    });
-  }
-  if (codeRequest.resultField.trim() === "") {
-    throw bootRuleError(FORM_FIELD_RULES.codeRequestResultField, {
-      message: `${where} codeRequest.resultField is empty. Name the key of the handler result that holds the code.`,
-    });
-  }
-  if (!isSingleLineTextField(fieldDefs[codeRequest.targetField])) {
-    throw bootRuleError(FORM_FIELD_RULES.codeRequestTargetField, {
-      message:
-        `${where} codeRequest.targetField "${codeRequest.targetField}" is not a single-line text ` +
-        `field of this form. Known fields: ${Object.keys(fieldDefs).sort().join(", ")}`,
-    });
-  }
-}
-
-/** optionDescriptions and codeRequest of one field; called next to validateFillActionTarget. */
+/** optionDescriptions of one field; called next to validateFillActionTarget. */
 export function validateFieldExtrasByType(
   where: string,
   fieldSpec: Exclude<EditFieldSpec, string>,
   fieldDefs: Readonly<Record<string, { readonly type: string }>>,
-  allWriteHandlerQns: ReadonlySet<string>,
 ): void {
   const fieldDef = fieldDefs[fieldSpec.field];
   validateOptionDescriptions(where, fieldSpec, fieldDef);
-  validateCodeRequest(where, fieldSpec, fieldDef, fieldDefs, allWriteHandlerQns);
 }

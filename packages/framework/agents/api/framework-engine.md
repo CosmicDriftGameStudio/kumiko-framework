@@ -559,7 +559,6 @@ type EditFieldSpec =
     prefix?: FieldAffix; // Static text shown before the input (i18n key, falls back to the literal), or `{ field }` for the current form value of another field (a hidden field carrying e.g. a base domain).
     suffix?: FieldAffix; // Same as `prefix`, shown after the input.
     fillAction?: FieldFillAction; // Button beside the input that runs a query and writes one scalar of its result into this field.
-    codeRequest?: FieldCodeRequest; // Button beside a single-line `text` input that calls a write handler with an empty payload, writes a string of its result into `targetField` and shows `sentText` under the field (e.g. "Send code" for a code that arrives by e-mail).
     optionDescriptions?: Readonly<Record<string, string>>; // `multiSelect` with `display: "checkboxes"` only: option value to i18n key of the text shown under that option.
     aiAssist?: FieldAiAssist; // Helper under a `text` or `longText` input: stackable chips and an optional free instruction call a query and write its `resultField` into the field.
     editor?: "document"; // `longText` fields only: edits the value with the rich-text editor registered for "document" (the value is an HTML string) instead of a textarea.
@@ -1888,6 +1887,8 @@ type SessionUser = {
     kind?: "api" | "mcp";
   };
   origin?: SessionUserOrigin;
+  signedInAt?: number;
+  signInMethod?: SignInMethod;
 };
 type StepInstance = { // An instance of a step in a pipeline — what users build via the step-builder (`r.step.compute(...)`).
   kind: StepKind;

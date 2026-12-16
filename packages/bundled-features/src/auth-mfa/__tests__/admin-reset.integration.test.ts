@@ -58,7 +58,7 @@ import { userEntity, userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { mfaRequiredConfigHandle } from "../config.ts";
 import { createAuthMfaFeature } from "../feature.ts";
-import { mfaStatusCheckerFromFeature, mfaVerifierFromFeature } from "../feature-exports.ts";
+import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { userMfaEntity } from "../schema/user-mfa.ts";
 import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
 import { currentTotpCode, STEP_SECONDS } from "../totp.ts";
@@ -100,7 +100,6 @@ beforeAll(async () => {
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
         scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
-        mfaVerifier: mfaVerifierFromFeature(authMfaFeature),
       }),
       authMfaFeature,
       createAuthEmailPasswordFeature({
@@ -364,14 +363,12 @@ describe("auth-mfa:write:admin-reset", () => {
   test("revokes the member's access tokens of this tenant and leaves those of another tenant", async () => {
     const actor = await seedEnrolledActor(["TenantAdmin"]);
     const member = await seedMember("Max Member", TENANT_A, ["User"]);
-    const secret = await enrollTotp(member);
-    // Enrolling used up the current code, so the tenant with the factor takes the next one.
-    const mfaCode = currentTotpCode(secret, Date.now() + NEXT_TOTP_STEP_MS);
+    await enrollTotp(member);
     const mint = (tenantId: TenantId) =>
       stack.http.writeOk(
         PatHandlers.create,
-        { name: "ci", scopes: ["tokens:read"], currentPassword: PASSWORD, mfaCode },
-        { ...member, tenantId },
+        { name: "ci", scopes: ["tokens:read"] },
+        { ...member, tenantId, signedInAt: Math.floor(Date.now() / 1000) },
       );
     await mint(TENANT_A);
     await mint(TENANT_B);

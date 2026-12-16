@@ -62,6 +62,6 @@ export function registerLoginCodeRoutes(ctx: AuthRouteContext): void {
 
     const outcome = await runAnonymousWrite(c, dispatcher, loginContract, parsed.data, statusMap);
     if (!outcome.ok) return outcome.response;
-    return loginOutcomeResponse(ctx, c, outcome.data);
+    return loginOutcomeResponse(ctx, c, outcome.data, "code");
   }
 }

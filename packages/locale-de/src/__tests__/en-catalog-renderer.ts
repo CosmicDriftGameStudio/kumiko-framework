@@ -218,7 +218,6 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
     "Microphone access is off. Allow it in the device settings.",
   "kumiko.field.audio-recorder.start-failed": "The recording could not be started.",
   "kumiko.field.fillAction.failed": "Could not fetch a suggestion.",
-  "kumiko.field.codeRequest.failed": "The code could not be sent. Please try again.",
   "kumiko.field.aiAssist.prompt": "Tell the AI what to change",
   "kumiko.field.aiAssist.failed": "The AI could not rewrite the text.",
   "kumiko.field.locatedTzHint": "Time local to the given location",

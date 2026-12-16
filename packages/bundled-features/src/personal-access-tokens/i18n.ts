@@ -99,21 +99,7 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.create.help.expiresInDays.mcp": {
     en: "At most 90 days. After that the token stops working and you create a new one.",
   },
-  "pat.create.help.currentPassword": { en: "The password you sign in with here." },
   "pat.create.scope.readOnly": { en: "Read only, nothing can be changed." },
-  "pat.create.reauth": { en: "Confirm it is you" },
-  "pat.create.reauth.description": {
-    en: "A token works without signing in, so we check once more that it is really you.",
-  },
-  "pat.create.emailCode.send": { en: "Send code" },
-  "pat.create.emailCode.sent": { en: "We sent you a code by e-mail." },
-  "pat.errors.reauthCodeUnsupported": {
-    en: "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
-  },
-  "pat.errors.codeInvalid": { en: "The code is wrong or has expired. Request a new one." },
-  "pat.errors.emailNotVerified": {
-    en: "Confirm your e-mail address first, then we can send you a code.",
-  },
 
   "pat.created.title": { en: "Token created" },
   "pat.created.token": { en: "Your new token" },
@@ -141,13 +127,6 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   [mintFieldKey("scopes")]: { en: "What may it access?" },
   [mintFieldKey("expiresInDays")]: { en: "Valid for (days)" },
-  [mintFieldKey("currentPassword")]: { en: "Your password" },
-  [mintFieldKey("mfaCode")]: { en: "Code from your authenticator app" },
-  [mintFieldKey("emailCode")]: { en: "Code from the e-mail" },
-  // Hidden helper fields; the boot validator still wants a label for each form field.
-  [mintFieldKey("emailRequestId")]: { en: "E-mail code request" },
-  [mintFieldKey("asksMfaCode")]: { en: "Asks for an authenticator code" },
-  [mintFieldKey("asksMailCode")]: { en: "Asks for an e-mail code" },
 };
 
 // Per-grant-option labels for the mint form's `scopes` multiSelect. Without a write set the

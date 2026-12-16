@@ -10,7 +10,7 @@ import {
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
-import { createAuthMfaFeature, mfaVerifierFromFeature } from "../auth-mfa/index.ts";
+import { createAuthMfaFeature } from "../auth-mfa/index.ts";
 import { createConfigFeature } from "../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/feature.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
@@ -99,10 +99,7 @@ beforeAll(async () => {
       createAuthFoundationFeature(),
       createSessionsFeature(),
       authMfa,
-      createPersonalAccessTokensFeature({
-        scopes: {},
-        mfaVerifier: mfaVerifierFromFeature(authMfa),
-      }),
+      createPersonalAccessTokensFeature({ scopes: {} }),
     ],
   });
   for (const tableName of [...CREDENTIAL_TABLES, ...SYSTEM_READABLE_TABLES]) {

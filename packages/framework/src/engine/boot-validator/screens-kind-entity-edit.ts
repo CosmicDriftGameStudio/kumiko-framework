@@ -41,7 +41,6 @@ function validateEntityEditField(
   entityDef: EntityDefinition,
   fieldNames: ReadonlySet<string>,
   fieldSpec: Parameters<typeof normalizeEditField>[0],
-  allWriteHandlerQns: ReadonlySet<string>,
 ): void {
   const normalized = normalizeEditField(fieldSpec);
   if (!fieldNames.has(normalized.field)) {
@@ -61,7 +60,7 @@ function validateEntityEditField(
   const fieldWhere = `[Feature ${featureName}] Screen "${screenId}" (entityEdit) field "${normalized.field}"`;
   validateFieldFormRefs(fieldWhere, normalized, fieldNames);
   validateFillActionTarget(fieldWhere, normalized, entityDef.fields[normalized.field]);
-  validateFieldExtrasByType(fieldWhere, normalized, entityDef.fields, allWriteHandlerQns);
+  validateFieldExtrasByType(fieldWhere, normalized, entityDef.fields);
 }
 
 function validateEntityEditSection(
@@ -87,7 +86,6 @@ function validateEntityEditSection(
         entityDef,
         fieldNames,
         fieldSpec,
-        ctx.allWriteHandlerQns,
       );
     }
   }

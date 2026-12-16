@@ -138,6 +138,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.toggleExisting": "Ho già un account",
   "auth.inviteAccept.toggleNew": "Non ho ancora un account",
   "auth.inviteAccept.useOtherAccount": "Accedi con un altro account",
+  "auth.confirm.title": "Conferma che sei tu",
+  "auth.confirm.subtitle": "Accesso come {email}. Poi il salvataggio prosegue automaticamente.",
+  "auth.confirm.submit": "Conferma",
+  "auth.confirm.passkey": "Conferma con passkey",
+  "auth.confirm.otherWay": "Accedi in un altro modo",
   "auth.login.email": "E-mail",
   "auth.login.forgotPassword": "Hai dimenticato la password?",
   "auth.login.password": "Password",
@@ -646,6 +651,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "errors.cap.exceeded":
     "Limite raggiunto. Passa a un piano superiore o attendi il prossimo periodo.",
   "errors.conflict": "Conflitto: l'operazione non ha potuto essere completata.",
+  "errors.freshSignInRequired": "Per la tua sicurezza, accedi di nuovo.",
   "errors.demoReadOnly": "Questa demo live è in sola lettura.",
   "errors.download.urlMissing": "Download non disponibile: riprova.",
   "errors.feature.disabled": "Questa funzione al momento non è disponibile.",
@@ -1016,7 +1022,6 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.field.audio-recorder.microphone-denied":
     "L'accesso al microfono è disattivato. Consentilo nelle impostazioni del dispositivo.",
   "kumiko.field.fillAction.failed": "Impossibile recuperare un suggerimento.",
-  "kumiko.field.codeRequest.failed": "Impossibile inviare il codice. Riprova.",
   "kumiko.field.aiAssist.prompt": "Dì all'IA cosa cambiare",
   "kumiko.field.aiAssist.failed": "L'IA non è riuscita a riscrivere il testo.",
   "kumiko.field.locatedTzHint": "Ora locale del luogo indicato",
@@ -1520,9 +1525,6 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.newNoteTitle": "Nuova nota",
   "notesHistory.section.shortcutHint": "Ctrl+Invio per salvare",
   "notesHistory.section.working": "Salvataggio…",
-  "pat.create.reauth": "Conferma che sei tu",
-  "pat.errors.reauthCodeUnsupported":
-    "Non è possibile creare token per un account il cui secondo fattore è un codice via e-mail. Usa invece un'app di autenticazione.",
   "pat.create.submit": "Crea token",
   "pat.create.title": "Crea un nuovo token",
   "pat.create.description.mcp":
@@ -1538,32 +1540,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Dopo questo periodo il token smette di funzionare e ne crei uno nuovo.",
   "pat.create.help.expiresInDays.mcp":
     "Al massimo 90 giorni. Dopo questo periodo il token smette di funzionare e ne crei uno nuovo.",
-  "pat.create.help.currentPassword": "La password con cui accedi qui.",
   "pat.create.scope.readOnly": "Solo lettura, nulla può essere modificato.",
-  "pat.create.reauth.description":
-    "Un token funziona senza accedere, perciò controlliamo ancora una volta che sei davvero tu.",
-  "pat.create.emailCode.send": "Invia codice",
-  "pat.create.emailCode.sent": "Ti abbiamo inviato un codice via e-mail.",
-  "pat.errors.codeInvalid": "Il codice è errato o scaduto. Richiedine uno nuovo.",
-  "pat.errors.emailNotVerified":
-    "Conferma prima il tuo indirizzo e-mail, poi potremo inviarti un codice.",
   "pat.created.hint.mcp":
     "Copia ora il token, viene mostrato una sola volta. Inserisci l'indirizzo e il token nel tuo strumento di IA; se chiede il tipo di autenticazione, scegli «Bearer». Tratta il token come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
-  "personal-access-tokens:entity:__action-form__:field:emailCode": "Codice dell'e-mail",
-  "personal-access-tokens:entity:__action-form__:field:emailRequestId":
-    "Richiesta del codice via e-mail",
-  "personal-access-tokens:entity:__action-form__:field:asksMfaCode":
-    "Richiede un codice dell'app di autenticazione",
-  "personal-access-tokens:entity:__action-form__:field:asksMailCode":
-    "Richiede un codice via e-mail",
-  "pat.mail.code.subject": "{code} è il tuo codice per il token di accesso",
-  "pat.mail.code.title": "Conferma la creazione di un token di accesso",
-  "pat.mail.code.intro": "Usa questo codice per creare un token di accesso:",
-  "pat.mail.code.expiry": "Il codice è valido per {validFor} e può essere usato una sola volta.",
-  "pat.mail.code.ignore":
-    "Non sei stato tu? Accedi e controlla i tuoi token di accesso in Account e sicurezza. Cambia anche la password.",
-  "pat.mail.code.footer":
-    "Ricevi questa e-mail perché è stato richiesto un codice per creare un token di accesso per questo indirizzo.",
   "pat.created.dismiss": "Fatto",
   "pat.created.hint":
     "Copia ora il token, viene mostrato una sola volta. Trattalo come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
@@ -1581,10 +1560,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.list.revoke.confirm": "Revocare questo token? Tutto ciò che lo usa smetterà di funzionare.",
   "personal-access-tokens:write:revoke:field:id": "Token",
   "personal-access-tokens:write:revoke:title": "Revoca token",
-  "personal-access-tokens:entity:__action-form__:field:currentPassword": "La tua password",
   "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Valido per (giorni)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode":
-    "Codice della tua app di autenticazione",
   "personal-access-tokens:entity:__action-form__:field:name": "Nome",
   "personal-access-tokens:entity:__action-form__:field:scopes": "A cosa può accedere?",
   "profile.danger.cancelDeletion": "Annulla l'eliminazione",

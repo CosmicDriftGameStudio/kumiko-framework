@@ -65,7 +65,9 @@ export function DefaultInput(props: InputProps): ReactNode {
   // themselves, no manual border-destructive needed anymore.
   const booleanLayout = useContext(FieldLayoutContext);
   const describedBy = useContext(FieldDescriptionContext);
-  const textInputRef = useFocusOnMount(props.kind === "text" ? props.autoFocus : undefined);
+  const textInputRef = useFocusOnMount(
+    props.kind === "text" || props.kind === "password" ? props.autoFocus : undefined,
+  );
   const common = commonInputAttrs(props, describedBy);
   if (!Object.hasOwn(KIND_RENDERERS, props.kind)) return undefined;
   return renderKind(props.kind, props, { common, textInputRef, booleanLayout });

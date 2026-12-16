@@ -169,8 +169,8 @@ async function mint(
 ): Promise<{ id: string; token: string }> {
   return stack.http.writeOk<{ id: string; token: string }>(
     PatHandlers.create,
-    { name: "t", scopes: ["tokens:read"], currentPassword: "pw", ...extra },
-    actor,
+    { name: "t", scopes: ["tokens:read"], ...extra },
+    { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
   );
 }
 
@@ -270,8 +270,8 @@ describe("active MCP tokens per user", () => {
     const minted = [first];
     const refused = await stack.http.write(
       PatHandlers.create,
-      { name: "t", scopes: ["tokens:read"], currentPassword: "pw", kind: "mcp" },
-      owner,
+      { name: "t", scopes: ["tokens:read"], kind: "mcp" },
+      { ...owner, signedInAt: Math.floor(Date.now() / 1000) },
     );
     expect(refused.status).toBe(422);
     expect(await refused.text()).toContain("mcp_token_limit_reached");
@@ -297,10 +297,16 @@ describe("parallel creates at the cap", () => {
         tokenHash: `race-${seq}-${i}`,
       });
     }
-    const body = { name: "t", scopes: ["tokens:read"], currentPassword: "pw", kind: "mcp" };
+    const body = { name: "t", scopes: ["tokens:read"], kind: "mcp" };
     const results = await Promise.all([
-      stack.http.write(PatHandlers.create, body, owner),
-      stack.http.write(PatHandlers.create, body, owner),
+      stack.http.write(PatHandlers.create, body, {
+        ...owner,
+        signedInAt: Math.floor(Date.now() / 1000),
+      }),
+      stack.http.write(PatHandlers.create, body, {
+        ...owner,
+        signedInAt: Math.floor(Date.now() / 1000),
+      }),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 422]);
   });
@@ -351,7 +357,7 @@ describe("tokens do not manage tokens", () => {
       [PatHandlers.revoke, { id: spare.id }],
       [PatHandlers.adminRevokeAll, {}],
       [PatHandlers.adminRevoke, { id: spare.id }],
-      [PatHandlers.create, { name: "successor", scopes: ["tokens:read"], currentPassword: "pw" }],
+      [PatHandlers.create, { name: "successor", scopes: ["tokens:read"] }],
     ] as const) {
       const res = await h.authedPost("/api/write", minted.token, { type, payload });
       expect(res.status).toBe(403);
@@ -590,8 +596,8 @@ describe("token access log screen query", () => {
     const actor = await userIn(T1);
     const { id } = await stack.http.writeOk<{ id: string }>(
       PatHandlers.create,
-      { name: "findable-marker", scopes: ["tokens:read"], currentPassword: "pw" },
-      actor,
+      { name: "findable-marker", scopes: ["tokens:read"] },
+      { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
     );
     await audit.recordTokenAccess({
       tenantId: T1,
@@ -624,8 +630,8 @@ describe("MCP tokens", () => {
     const actor = await userIn(T1);
     const res = await stack.http.write(
       PatHandlers.create,
-      { name: "t", scopes: ["tokens:read"], currentPassword: "pw", kind: "mcp", expiresInDays: 91 },
-      actor,
+      { name: "t", scopes: ["tokens:read"], kind: "mcp", expiresInDays: 91 },
+      { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
     );
     expect(res.status).toBe(422);
     expect(await res.text()).toContain("mcp_lifetime_too_long");

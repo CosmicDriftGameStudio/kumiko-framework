@@ -8,7 +8,7 @@ import {
   patScopeOptionTranslations,
 } from "../i18n.ts";
 import { createPatMintScreen, patListScreen } from "../screens.ts";
-import { MCP_TOKEN_MAX_DAYS_CEILING, PatHandlers, PatQueries } from "../web/constants.ts";
+import { MCP_TOKEN_MAX_DAYS_CEILING, PatQueries } from "../web/constants.ts";
 import type { PatScopeConfig } from "../web/scopes.ts";
 
 const PAT_STATUSES = ["active", "revoked", "expired"] as const;
@@ -154,26 +154,10 @@ describe("PAT mint screen form", () => {
     expect(createPatMintScreen(scopes).fields["scopes"]).not.toHaveProperty("default");
   });
 
-  test("the code fields appear only when the account needs that code", () => {
+  test("the form asks for no password, code or confirmation", () => {
     const screen = createPatMintScreen(scopes);
-    const mfa = layoutField(screen, "mfaCode");
-    const mail = layoutField(screen, "emailCode");
-    const appCondition = { field: "asksMfaCode", eq: true };
-    const mailCondition = { field: "asksMailCode", eq: true };
-    expect(mfa).toMatchObject({ visible: appCondition, required: appCondition });
-    expect(mail).toMatchObject({
-      visible: mailCondition,
-      required: mailCondition,
-      codeRequest: { handler: PatHandlers.createCodeRequest, targetField: "emailRequestId" },
-    });
-  });
-
-  test("helper fields stay hidden; the two flags are not submitted", () => {
-    const screen = createPatMintScreen(scopes);
-    expect(layoutField(screen, "emailRequestId")).toMatchObject({ visible: false });
-    for (const flag of ["asksMfaCode", "asksMailCode"]) {
-      expect(layoutField(screen, flag)).toMatchObject({ visible: false, submit: false });
-    }
+    expect(Object.keys(screen.fields).sort()).toEqual(["expiresInDays", "kind", "name", "scopes"]);
+    expect(screen.layout.sections).toHaveLength(1);
   });
 
   test("the hint after creation names where the token goes: MCP variant only for MCP-only apps", () => {

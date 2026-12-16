@@ -702,7 +702,6 @@ function validateFormLayoutSections(
   fieldNames: ReadonlySet<string>,
   fieldDefs: Readonly<Record<string, { readonly type: string }>>,
   allowEmptySections: boolean,
-  allWriteHandlerQns: ReadonlySet<string>,
 ): void {
   if (layout.sections.length === 0) {
     // skip: an input-less secretMint declares fields: {} and sections: [] together — no sections to validate.
@@ -767,7 +766,7 @@ function validateFormLayoutSections(
       const fieldWhere = `[Feature ${featureName}] Screen "${screenId}" (${context}) field "${normalized.field}"`;
       validateFieldFormRefs(fieldWhere, normalized, fieldNames);
       validateFillActionTarget(fieldWhere, normalized, fieldDefs[normalized.field]);
-      validateFieldExtrasByType(fieldWhere, normalized, fieldDefs, allWriteHandlerQns);
+      validateFieldExtrasByType(fieldWhere, normalized, fieldDefs);
     }
   }
 }
@@ -923,7 +922,6 @@ export function validateInlineFormScreen(
     fieldNames,
     screen.fields,
     allowEmptyMintForm && fieldNames.size === 0,
-    allWriteHandlerQns,
   );
   validateWizardLayout(feature.name, screenId, kind, screen.layout, featureMap, fieldNames);
   if (screen.type === "secretMint") {
@@ -985,7 +983,6 @@ export function validateSecretMintConfirm(
     fieldNames,
     confirm.fields,
     false,
-    allWriteHandlerQns,
   );
   if (confirm.layout.mode !== undefined && confirm.layout.mode !== "single") {
     throw bootRuleError(FORM_LAYOUT_RULES.confirmLayoutMode, {

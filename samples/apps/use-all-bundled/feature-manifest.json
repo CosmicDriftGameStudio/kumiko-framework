@@ -2771,7 +2771,6 @@
         "personal-access-tokens:write:admin-revoke",
         "personal-access-tokens:write:admin-revoke-all",
         "personal-access-tokens:write:create",
-        "personal-access-tokens:write:create-code-request",
         "personal-access-tokens:write:revoke",
         "personal-access-tokens:write:revoke-for-user"
       ],

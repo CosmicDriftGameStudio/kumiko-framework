@@ -396,6 +396,19 @@ export {
   usePrimitives,
 } from "./primitives.tsx";
 export type {
+  FreshSignInChannel,
+  FreshSignInHandler,
+} from "./session/fresh-sign-in.tsx";
+export {
+  createFreshSignInChannel,
+  FRESH_SIGN_IN_REQUIRED_REASON,
+  FreshSignInChannelProvider,
+  isFreshSignInRequiredError,
+  useFreshSignInChannel,
+  useFreshSignInHandler,
+  withFreshSignInRetry,
+} from "./session/fresh-sign-in.tsx";
+export type {
   SessionEndedSignal,
   SessionEndedSignalProviderProps,
 } from "./session/session-ended.tsx";

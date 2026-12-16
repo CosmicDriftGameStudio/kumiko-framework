@@ -634,13 +634,6 @@ type FieldBadge = // Pill next to a field label: a fixed i18n `label`, or the te
     tone: SelectOptionTone;
   }
 ;
-type FieldCodeRequest = {
-  handler: string; // Qualified write-handler name, called with an empty payload.
-  label: string; // i18n key of the button label.
-  sentText: string; // i18n key of the note shown under the field once the call succeeded.
-  resultField: string; // Key of the handler's result data whose string value is written into `targetField`.
-  targetField: string; // Text field of the same form that receives the value.
-};
 type FieldFillAction = {
   label: string; // i18n key (falls back to the literal) of the button label.
   query: string; // Qualified query name, run with the current form values picked by `params`.

@@ -7,22 +7,17 @@ import {
 import { PAT_TOKEN_PREFIX } from "@cosmicdrift/kumiko-framework/api";
 import { deriveEntityTableMeta } from "@cosmicdrift/kumiko-framework/db";
 import {
-  bootRuleError,
   createSystemConfig,
   defineFeature,
   type FeatureDefinition,
   type ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
-import { PERSONAL_ACCESS_TOKENS_BOOT_RULES } from "./boot-rules.ts";
-import { patCodeLocalizedTemplate } from "./create-code-mail.ts";
 import { adminListPatQuery } from "./handlers/admin-list.query.ts";
 import { adminRevokePatWrite } from "./handlers/admin-revoke.write.ts";
 import { adminRevokeAllPatWrite } from "./handlers/admin-revoke-all.write.ts";
 import { availabilityQuery } from "./handlers/availability.query.ts";
 import { buildAvailableScopesQuery } from "./handlers/available-scopes.query.ts";
-import { type CreatePatOptions, createPatCreateHandler } from "./handlers/create.write.ts";
-import { createPatCreateCodeRequestHandler } from "./handlers/create-code-request.write.ts";
+import { createPatCreateHandler } from "./handlers/create.write.ts";
 import { createPatCreateFormQuery } from "./handlers/create-form.query.ts";
 import { listPatQuery } from "./handlers/list.query.ts";
 import { revokePatWrite } from "./handlers/revoke.write.ts";
@@ -68,10 +63,6 @@ export type PersonalAccessTokensOptions = {
   /** Description (i18n key) and slots rendered on the token list screen, e.g. an
    *  explanatory text or a header component above the list. Default: neither. */
   readonly listScreen?: Pick<ProjectionListScreenDefinition, "description" | "slots">;
-  // Opt-in MFA re-auth gate for minting a token — wired via
-  // mfaVerifierFromFeature (auth-mfa/feature-exports.ts) at app-composition time. No
-  // hard dependency on the optional auth-mfa feature.
-  readonly mfaVerifier?: CreatePatOptions["mfaVerifier"];
   /** Token kinds this app offers, default all (`["api", "mcp"]`). The first is preselected in the
    *  form; `["mcp"]` hides the choice. Create refuses other kinds and the resolver rejects stored
    *  tokens of other kinds. An `api` token reads over `/api/query` past the MCP protections
@@ -173,19 +164,9 @@ export function createPersonalAccessTokensFeature(
     // directly off the event-store NOTIFY.
     r.defineEvent(PAT_REVOKED_EVENT_SHORT, patRevokedSchema, { piiFields: "none" });
     r.bootCheck(({ features }) => validateScopeEventContracts(scopes, features));
-    // Without the verifier a token is minted with the password only: a silent MFA downgrade.
-    r.bootCheck(({ features }) => {
-      if (options.mfaVerifier === undefined && features.some((f) => f.name === "auth-mfa")) {
-        throw bootRuleError(PERSONAL_ACCESS_TOKENS_BOOT_RULES.mfaVerifierMissing, {
-          message:
-            "personal-access-tokens is mounted next to auth-mfa without an mfaVerifier, so creating a token would skip the second factor.",
-        });
-      }
-    });
 
     const handlers = {
-      create: r.writeHandler(createPatCreateHandler({ mfaVerifier: options.mfaVerifier, kinds })),
-      createCodeRequest: r.writeHandler(createPatCreateCodeRequestHandler(options.mfaVerifier)),
+      create: r.writeHandler(createPatCreateHandler({ kinds })),
       revoke: r.writeHandler(revokePatWrite),
       revokeForUser: r.writeHandler(revokePatForUserWrite),
       adminRevokeAll: r.writeHandler(adminRevokeAllPatWrite),
@@ -193,7 +174,7 @@ export function createPersonalAccessTokensFeature(
     };
     const queries = {
       mine: r.queryHandler(listPatQuery),
-      createForm: r.queryHandler(createPatCreateFormQuery(options.mfaVerifier, kinds)),
+      createForm: r.queryHandler(createPatCreateFormQuery(kinds)),
       adminList: r.queryHandler(adminListPatQuery),
       availability: r.queryHandler(availabilityQuery),
       availableScopes: r.queryHandler(buildAvailableScopesQuery(scopes)),
@@ -224,11 +205,6 @@ export function createPersonalAccessTokensFeature(
       screen: "personal-access-tokens:screen:api-tokens-admin",
       order: 40,
       adminArea: "tenant",
-    });
-    r.notification({
-      name: "create-code",
-      variables: LOGIN_CODE_MAIL_VARIABLES,
-      localizedTemplate: patCodeLocalizedTemplate,
     });
     r.translations({ keys: { ...PAT_FEATURE_I18N, ...patScopeOptionTranslations(scopes) } });
 

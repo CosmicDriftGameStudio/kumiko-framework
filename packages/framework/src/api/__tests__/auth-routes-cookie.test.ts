@@ -256,6 +256,83 @@ describe("auth-routes cookie behaviour on /auth/switch-tenant", () => {
   });
 });
 
+describe("auth-routes signedInAt (JWT auth_time)", () => {
+  const verifier = createJwtHelper(JWT_SECRET);
+  const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+  function switchDispatcher(): Dispatcher {
+    return createStubDispatcher({
+      async query(type: HandlerType): Promise<unknown> {
+        if (resolveType(type) === "tenant:query:memberships") {
+          return [
+            {
+              userId: TestUsers.user.id,
+              tenantId: TestUsers.otherTenant.tenantId,
+              roles: TestUsers.otherTenant.roles,
+            },
+          ];
+        }
+        return [];
+      },
+    });
+  }
+
+  async function switchTenantToken(callerSignedInAt: number | undefined): Promise<string> {
+    const { app } = await buildApp({}, switchDispatcher());
+    const callerToken = await verifier.sign(
+      callerSignedInAt === undefined
+        ? TestUsers.user
+        : { ...TestUsers.user, signedInAt: callerSignedInAt, signInMethod: "passkey" },
+    );
+    const res = await app.request("/api/auth/switch-tenant", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${callerToken}`,
+      },
+      body: JSON.stringify({ tenantId: TestUsers.otherTenant.tenantId }),
+    });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { token: string }).token;
+  }
+
+  test("login stamps signedInAt with now, ignoring one the handler put on the session", async () => {
+    const dispatcher = createStubDispatcher({
+      async write(): Promise<WriteResult> {
+        const ok: WriteResult = {
+          isSuccess: true,
+          data: { kind: "auth-session", session: { ...TestUsers.user, signedInAt: 1000 } },
+        };
+        return ok;
+      },
+    });
+    const { app } = await buildApp({}, dispatcher);
+    const before = nowSeconds();
+    const res = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
+    });
+    const { token } = (await res.json()) as { token: string };
+    const payload = await verifier.verify(token);
+    expect(payload.auth_time).toBeGreaterThanOrEqual(before);
+    expect(payload.auth_time).toBeLessThanOrEqual(nowSeconds());
+    expect(payload.sign_in_method).toBe("password");
+  });
+
+  test("switch-tenant carries the caller's old signedInAt over unchanged", async () => {
+    const oldSignIn = nowSeconds() - 3600;
+    const payload = await verifier.verify(await switchTenantToken(oldSignIn));
+    expect(payload.auth_time).toBe(oldSignIn);
+    expect(payload.sign_in_method).toBe("passkey");
+  });
+
+  test("switch-tenant of a session without signedInAt stays without one", async () => {
+    const payload = await verifier.verify(await switchTenantToken(undefined));
+    expect(payload.auth_time).toBeUndefined();
+  });
+});
+
 // cookieDomain: Login on the apex must set a session readable by admin.<domain>.
 // Without this option, the cookie remains host-only (no Domain attribute).
 describe("auth-routes cookieDomain", () => {

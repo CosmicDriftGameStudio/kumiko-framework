@@ -13,7 +13,6 @@ import {
   createSelectField,
   createTextField,
   defineFeature,
-  isFieldsEditSection,
   sectionFieldSpecs,
   validateBoot as validateBootRaw,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -77,18 +76,6 @@ describe("writeform-section sample — registration", () => {
     const editFields = sectionFieldSpecs(editSection).map(fieldName);
     const writeFormFields = detailSection.fields.map(fieldName);
     expect(writeFormFields).toEqual(editFields);
-  });
-
-  test("the code button of note-share fills a field the form has", () => {
-    const screen = registry.getScreen("note-share:screen:note-share");
-    if (screen?.type !== "secretMint") throw new Error("expected secretMint");
-    const specs = screen.layout.sections.flatMap((section) =>
-      isFieldsEditSection(section) ? sectionFieldSpecs(section) : [],
-    );
-    const code = specs.find((spec) => typeof spec !== "string" && spec.codeRequest !== undefined);
-    if (code === undefined || typeof code === "string") throw new Error("expected a code button");
-    expect(Object.keys(screen.fields)).toContain(code.codeRequest?.targetField ?? "");
-    expect(registry.getWriteHandler(code.codeRequest?.handler ?? "")).toBeDefined();
   });
 
   test("the writeForm section's fieldDefs cover every field it renders", () => {

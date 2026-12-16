@@ -75,6 +75,7 @@ export {
 export { encryptForDirectWrite } from "./encrypt-for-direct-write.ts";
 export { entitiesOf } from "./entities-of.ts";
 export { eraseSubjectData } from "./erase-subject-data.ts";
+export { FRESH_SIGN_IN_MAX_AGE_SECONDS, freshSignInFailure } from "./fresh-sign-in.ts";
 export { isWithinGracePeriod } from "./grace-period.ts";
 export {
   createGuardedCodeVerifier,

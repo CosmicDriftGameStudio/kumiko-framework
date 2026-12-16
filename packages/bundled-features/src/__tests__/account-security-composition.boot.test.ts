@@ -14,7 +14,6 @@ import {
   MFA_DISABLE_SCREEN_ID,
   MFA_ENABLE_SCREEN_ID,
   MFA_REGENERATE_RECOVERY_SCREEN_ID,
-  mfaVerifierFromFeature,
 } from "../auth-mfa/index.ts";
 import { createConfigFeature } from "../config/feature.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/index.ts";
@@ -34,10 +33,7 @@ function bootFeatures() {
     createUserFeature(),
     createTenantFeature(),
     createAuthFoundationFeature(),
-    createPersonalAccessTokensFeature({
-      scopes: {},
-      mfaVerifier: mfaVerifierFromFeature(authMfa),
-    }),
+    createPersonalAccessTokensFeature({ scopes: {} }),
     createSessionsFeature(),
     authMfa,
   ];
@@ -50,17 +46,6 @@ describe("account-security composed from bundled screens", () => {
 
   test("boot-validates as a dashboard of screen panels", () => {
     expect(() => validateBoot([...bootFeatures(), createAccountSecurityFeature()])).not.toThrow();
-  });
-
-  test("personal-access-tokens next to auth-mfa without an mfaVerifier does not boot", () => {
-    const withoutVerifier = bootFeatures().map((feature) =>
-      feature.name === "personal-access-tokens"
-        ? createPersonalAccessTokensFeature({ scopes: {} })
-        : feature,
-    );
-    expect(() => validateBoot(withoutVerifier)).toThrow(
-      /personal-access-tokens\/mfa-verifier-missing/,
-    );
   });
 
   test("defaults to a dormant screen open to every signed-in user, without nav", () => {

@@ -6,7 +6,7 @@ import { createAgentToolsFeature } from "../agent-tools/feature.ts";
 import { createAuditFeature } from "../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
-import { createAuthMfaFeature, mfaVerifierFromFeature } from "../auth-mfa/index.ts";
+import { createAuthMfaFeature } from "../auth-mfa/index.ts";
 import { createCapCounterFeature } from "../cap-counter/feature.ts";
 import { createComplianceProfilesFeature } from "../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../config/index.ts";
@@ -54,10 +54,7 @@ beforeAll(async () => {
       createFoldersFeature({ parents: ["user"] }),
       createCapCounterFeature(),
       createDataRetentionFeature(),
-      createPersonalAccessTokensFeature({
-        scopes: {},
-        mfaVerifier: mfaVerifierFromFeature(authMfa),
-      }),
+      createPersonalAccessTokensFeature({ scopes: {} }),
       createTenantSettingsFeature(),
       createRateLimitingFeature(),
       createFormDraftFeature(),

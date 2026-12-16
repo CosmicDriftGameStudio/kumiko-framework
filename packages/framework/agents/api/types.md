@@ -257,6 +257,8 @@ type JwtPayload = {
   claims?: Record<string, unknown>;
   jti?: string;
   exp?: number;
+  auth_time?: number;
+  sign_in_method?: SignInMethod;
 };
 ```
 
@@ -2537,7 +2539,6 @@ type EditFieldViewModel = {
   prefix?: FieldAffix; // From EditFieldSpec.prefix / suffix.
   suffix?: FieldAffix;
   fillAction?: FieldFillAction; // From EditFieldSpec.fillAction, `label` already translated.
-  codeRequest?: FieldCodeRequest; // From EditFieldSpec.codeRequest, `label` and `sentText` already translated.
   aiAssist?: FieldAiAssist; // From EditFieldSpec.aiAssist, chip labels and the prompt placeholder already translated.
   editor?: "document"; // From EditFieldSpec.editor.
   contextDocumentFields?: string[]; // aiAssist.contextFields that name a document-editor field of the same form (their HTML is sent as text).
@@ -4965,6 +4966,7 @@ type SharedContextFields = {
   scheduleAfterCommit?: (hook: () => Promise<void>) => void; // Becomes `ctx.lifecycle.afterCommit`.
   scheduleAfterRollback?: (hook: () => Promise<void>) => void; // Becomes `ctx.lifecycle.afterRollback`.
 };
+type SignInMethod = "password" | "passkey" | "code";
 type StreamHandlerFn<TPayload = unknown, TChunk = unknown> = (query: QueryEvent<TPayload>, context: HandlerContext) => AsyncGenerator<TChunk>;
 type WriteHandlerTransactionMode = "perCommand"; // `perCommand`: the handler runs without a transaction of its own.
 ```

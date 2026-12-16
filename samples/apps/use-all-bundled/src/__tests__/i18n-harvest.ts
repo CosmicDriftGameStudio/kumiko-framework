@@ -8,7 +8,6 @@ import { MFA_EMAIL_CODE_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/aut
 import { ADMIN_RESET_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/admin-reset-mail-en";
 import { PASSKEY_ADDED_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { UNSUBSCRIBE_PAGE_EN } from "@cosmicdrift/kumiko-bundled-features/delivery";
-import { PAT_CODE_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 import { MAIL_CHROME_EN } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { INACTIVITY_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/tenant-inactivity/email-templates";
 import { GDPR_MAIL_EN } from "@cosmicdrift/kumiko-bundled-features/user-data-rights/email-templates";
@@ -117,7 +116,6 @@ export async function harvestEnglish(): Promise<EnHarvest> {
   sources.push({ origin: "mail:auth-mfa", entries: Object.entries(MFA_EMAIL_CODE_MAIL_EN) });
   sources.push({ origin: "mail:auth-passkey", entries: Object.entries(PASSKEY_ADDED_MAIL_EN) });
   sources.push({ origin: "mail:auth-mfa", entries: Object.entries(ADMIN_RESET_MAIL_EN) });
-  sources.push({ origin: "mail:pat", entries: Object.entries(PAT_CODE_MAIL_EN) });
   sources.push({ origin: "mail:gdpr", entries: Object.entries(GDPR_MAIL_EN) });
   sources.push({ origin: "mail:inactivity", entries: Object.entries(INACTIVITY_MAIL_EN) });
   sources.push({ origin: "mail:chrome", entries: Object.entries(MAIL_CHROME_EN) });

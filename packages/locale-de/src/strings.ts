@@ -141,6 +141,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.toggleExisting": "Ich habe schon ein Konto",
   "auth.inviteAccept.toggleNew": "Ich habe noch kein Konto",
   "auth.inviteAccept.useOtherAccount": "Mit anderem Konto anmelden",
+  "auth.confirm.title": "Kurz bestätigen, dass du es bist",
+  "auth.confirm.subtitle": "Angemeldet als {email}. Danach wird automatisch gespeichert.",
+  "auth.confirm.submit": "Bestätigen",
+  "auth.confirm.passkey": "Mit Passkey bestätigen",
+  "auth.confirm.otherWay": "Andere Anmeldung wählen",
   "auth.login.email": "E-Mail",
   "auth.login.forgotPassword": "Passwort vergessen?",
   "auth.login.password": "Passwort",
@@ -650,6 +655,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "errors.cap.exceeded":
     "Limit erreicht. Bitte Tarif upgraden oder auf die nächste Periode warten.",
   "errors.conflict": "Der Vorgang konnte wegen eines Konflikts nicht abgeschlossen werden.",
+  "errors.freshSignInRequired": "Bitte melde dich zur Sicherheit noch einmal an.",
   "errors.demoReadOnly": "Diese Live-Demo ist schreibgeschützt.",
   "errors.download.urlMissing": "Download nicht verfügbar. Bitte versuche es erneut.",
   "errors.feature.disabled": "Diese Funktion ist derzeit nicht verfügbar.",
@@ -1024,8 +1030,6 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Der Mikrofonzugriff ist ausgeschaltet. Erlaube ihn in den Geräteeinstellungen.",
   "kumiko.field.audio-recorder.start-failed": "Die Aufnahme konnte nicht gestartet werden.",
   "kumiko.field.fillAction.failed": "Vorschlag konnte nicht geladen werden.",
-  "kumiko.field.codeRequest.failed":
-    "Der Code konnte nicht gesendet werden. Bitte versuch es noch einmal.",
   "kumiko.field.aiAssist.prompt": "Sag der KI, was sie ändern soll",
   "kumiko.field.aiAssist.failed": "Die KI konnte den Text nicht umschreiben.",
   "kumiko.field.locatedTzHint": "Zeit lokal am angegebenen Ort",
@@ -1528,9 +1532,6 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.newNoteTitle": "Neue Notiz",
   "notesHistory.section.shortcutHint": "Strg+Enter speichert",
   "notesHistory.section.working": "Speichert…",
-  "pat.create.reauth": "Bestätige, dass du es bist",
-  "pat.errors.reauthCodeUnsupported":
-    "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwende stattdessen eine Authenticator-App.",
   "pat.create.submit": "Token erstellen",
   "pat.create.title": "Neuen Token erstellen",
   "pat.create.description.mcp":
@@ -1546,32 +1547,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
   "pat.create.help.expiresInDays.mcp":
     "Höchstens 90 Tage. Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
-  "pat.create.help.currentPassword": "Das Passwort, mit dem du dich hier anmeldest.",
   "pat.create.scope.readOnly": "Nur lesen, es kann nichts geändert werden.",
-  "pat.create.reauth.description":
-    "Ein Token funktioniert ohne Anmeldung, deshalb prüfen wir noch einmal, ob du es wirklich bist.",
-  "pat.create.emailCode.send": "Code senden",
-  "pat.create.emailCode.sent": "Wir haben dir einen Code per E-Mail geschickt.",
-  "pat.errors.codeInvalid": "Der Code ist falsch oder abgelaufen. Fordere einen neuen an.",
-  "pat.errors.emailNotVerified":
-    "Bestätige zuerst deine E-Mail-Adresse, dann können wir dir einen Code schicken.",
   "pat.created.hint.mcp":
     "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
-  "personal-access-tokens:entity:__action-form__:field:emailCode": "Code aus der E-Mail",
-  "personal-access-tokens:entity:__action-form__:field:emailRequestId":
-    "Anforderung des E-Mail-Codes",
-  "personal-access-tokens:entity:__action-form__:field:asksMfaCode":
-    "Fragt nach einem Authenticator-Code",
-  "personal-access-tokens:entity:__action-form__:field:asksMailCode":
-    "Fragt nach einem E-Mail-Code",
-  "pat.mail.code.subject": "{code} ist dein Code für den Zugriffstoken",
-  "pat.mail.code.title": "Erstellen eines Zugriffstokens bestätigen",
-  "pat.mail.code.intro": "Mit diesem Code bestätigst du das Erstellen eines Zugriffstokens:",
-  "pat.mail.code.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
-  "pat.mail.code.ignore":
-    "Du warst das nicht? Melde dich an und prüfe unter Konto & Sicherheit deine Zugriffstokens. Ändere außerdem dein Passwort.",
-  "pat.mail.code.footer":
-    "Du bekommst diese E-Mail, weil für diese Adresse ein Code zum Erstellen eines Zugriffstokens angefordert wurde.",
   "pat.created.dismiss": "Fertig",
   "pat.created.hint":
     "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
@@ -1590,10 +1568,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Diesen Token widerrufen? Alles, was ihn verwendet, funktioniert danach nicht mehr.",
   "personal-access-tokens:write:revoke:field:id": "Token",
   "personal-access-tokens:write:revoke:title": "Token widerrufen",
-  "personal-access-tokens:entity:__action-form__:field:currentPassword": "Dein Passwort",
   "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Gültig für (Tage)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode":
-    "Code aus deiner Authenticator-App",
   "personal-access-tokens:entity:__action-form__:field:name": "Name",
   "personal-access-tokens:entity:__action-form__:field:scopes": "Worauf darf er zugreifen?",
   "profile.danger.cancelDeletion": "Löschung abbrechen",

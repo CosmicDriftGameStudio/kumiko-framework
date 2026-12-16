@@ -56,26 +56,6 @@ export const FORM_FIELD_RULES = {
     summary: "Every optionDescriptions key is one of the field's options.",
     fix: "Use an option value of the field as the key.",
   },
-  codeRequestFieldType: {
-    id: "form/code-request-field-type",
-    summary: "codeRequest sits on a single-line text field.",
-    fix: "Remove codeRequest, or use a text field without multiline.",
-  },
-  codeRequestHandlerUnregistered: {
-    id: "form/code-request-handler-unregistered",
-    summary: "codeRequest.handler is a registered write handler.",
-    fix: "Name a write handler declared via r.writeHandler(...), as <feature>:write:<short>.",
-  },
-  codeRequestTargetField: {
-    id: "form/code-request-target-field",
-    summary: "codeRequest.targetField is a single-line text field of the same form.",
-    fix: "Name a text field without multiline that the form declares.",
-  },
-  codeRequestResultField: {
-    id: "form/code-request-result-field",
-    summary: "codeRequest.resultField names the result key that carries the code.",
-    fix: "Set resultField to the key of the handler result holding the code.",
-  },
   fieldDescriptionUnknownField: {
     id: "form/field-description-unknown-field",
     summary: "actionForm fieldDescriptions keys name fields of the form.",

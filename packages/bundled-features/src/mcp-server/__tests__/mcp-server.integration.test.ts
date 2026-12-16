@@ -242,10 +242,15 @@ async function mint(
   kind: "api" | "mcp" = "mcp",
 ): Promise<{ token: string; actor: SessionUser }> {
   const { userId } = await helpers.seedUser(email, "pw");
-  const actor: SessionUser = { id: userId, tenantId, roles: ["User"] };
+  const actor: SessionUser = {
+    id: userId,
+    tenantId,
+    roles: ["User"],
+    signedInAt: Math.floor(Date.now() / 1000),
+  };
   const res = await stack.http.writeOk<{ token: string }>(
     PatHandlers.create,
-    { name: "t", scopes, currentPassword: "pw", kind },
+    { name: "t", scopes, kind },
     actor,
   );
   return { token: res.token, actor };
@@ -255,10 +260,15 @@ async function mintWithId(
   email: string,
 ): Promise<{ token: string; id: string; actor: SessionUser }> {
   const { userId } = await helpersA.seedUser(email, "pw");
-  const actor: SessionUser = { id: userId, tenantId: TENANT_A, roles: ["User"] };
+  const actor: SessionUser = {
+    id: userId,
+    tenantId: TENANT_A,
+    roles: ["User"],
+    signedInAt: Math.floor(Date.now() / 1000),
+  };
   const res = await stack.http.writeOk<{ token: string; id: string }>(
     PatHandlers.create,
-    { name: "t", scopes: ["tickets:read"], currentPassword: "pw", kind: "mcp" },
+    { name: "t", scopes: ["tickets:read"], kind: "mcp" },
     actor,
   );
   return { ...res, actor };
@@ -723,10 +733,15 @@ describe("row count of own queries", () => {
 
   test("a write that committed is never turned into an error by the budget, and answers only id and version", async () => {
     const { userId } = await helpersA.seedUser("write-budget@a.test", "pw");
-    const actor: SessionUser = { id: userId, tenantId: TENANT_A, roles: ["User"] };
+    const actor: SessionUser = {
+      id: userId,
+      tenantId: TENANT_A,
+      roles: ["User"],
+      signedInAt: Math.floor(Date.now() / 1000),
+    };
     const minted = await stack.http.writeOk<{ token: string; id: string }>(
       PatHandlers.create,
-      { name: "t", scopes: ["suggest:write", "tickets:read"], currentPassword: "pw", kind: "mcp" },
+      { name: "t", scopes: ["suggest:write", "tickets:read"], kind: "mcp" },
       actor,
     );
     const audit = createTokenAudit({
@@ -867,7 +882,7 @@ describe("token kinds", () => {
 
   test("an MCP token can neither mint nor revoke tokens, over HTTP or as a tool", async () => {
     for (const [type, payload] of [
-      ["personal-access-tokens:write:create", { name: "x", currentPassword: "x" }],
+      ["personal-access-tokens:write:create", { name: "x" }],
       ["personal-access-tokens:write:revoke", { id: "00000000-0000-4000-8000-000000000000" }],
       ["personal-access-tokens:write:admin-revoke-all", {}],
     ] as const) {

@@ -8,7 +8,6 @@ import { documentHtmlToText } from "./document-text.ts";
 import { EmbeddedListField } from "./embedded-list-field.tsx";
 import { QueryOptionsSelect } from "./query-options-select.tsx";
 import { AiAssistControl } from "./render-field-ai-assist.tsx";
-import { CodeRequestControl } from "./render-field-code-request.tsx";
 import { FillActionControl } from "./render-field-fill-action.tsx";
 import { renderInput } from "./render-field-input.tsx";
 import type { RenderInputArgs } from "./render-field-input-shared.ts";
@@ -27,7 +26,6 @@ export type ControlContext = RenderInputArgs & {
   readonly changed: boolean | undefined;
   readonly fillDisabled: boolean | undefined;
   readonly onSuggest?: (value: string) => void;
-  readonly onSetField?: (fieldName: string, value: unknown) => void;
 };
 
 // A rule returns undefined to pass; the first rule that returns a control wins.
@@ -215,23 +213,6 @@ const fillActionRule: ControlRule = (ctx) => {
   );
 };
 
-const codeRequestRule: ControlRule = (ctx) => {
-  const { field, onSetField, fillDisabled, Banner, Text } = ctx;
-  const codeRequest = field.codeRequest;
-  if (codeRequest === undefined || onSetField === undefined || field.readOnly) return undefined;
-  return (
-    <CodeRequestControl
-      field={field}
-      codeRequest={codeRequest}
-      onSetField={onSetField}
-      disabled={fillDisabled === true}
-      Banner={Banner}
-      Text={Text}
-      renderControl={(fill) => renderInput({ ...ctx, fill })}
-    />
-  );
-};
-
 // Without a registered "document" editor useContentEditor falls back to a textarea.
 function documentEditorInput({ field, id, onChange }: ControlContext): ReactNode {
   if (field.editor !== "document" || field.type !== "longText") return undefined;
@@ -289,7 +270,6 @@ const CONTROL_RULES: readonly ControlRule[] = [
   writeOnlyRule,
   documentEditorRule,
   fillActionRule,
-  codeRequestRule,
   aiAssistRule,
   valueChipsRule,
 ];

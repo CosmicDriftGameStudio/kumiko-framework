@@ -25,6 +25,8 @@ features: [createAgentToolsFeature(), createAuditFeature(), createMcpServerFeatu
 
 Mint a token of kind `mcp` (screen "My tokens", or `personal-access-tokens:write:create` with `kind: "mcp"`). An MCP token works only on `/api/mcp`; every other token is refused there with 403 `pat_not_mcp`, and an MCP token on `/api/query` or `/api/write` gets 403 `pat_mcp_only`. Cookie sessions never reach the route.
 
+Creating a token needs a sign-in from the last five minutes. The form asks for no password or code: an older sign-in makes the server answer 422 `fresh_sign_in_required` and the browser opens the normal sign-in, then repeats the creation. A caller of `personal-access-tokens:write:create` outside the browser signs in again first; a token cannot create a token.
+
 An `api` token reads over `/api/query` past every MCP protection (risk filter, PII stripping, the entry in the token access log, the row budget, the 90-day limit). An app that only offers MCP mounts `createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] })`: the form then has no kind choice, `create` refuses other kinds with 422 `kind_not_allowed`, and existing tokens of another kind stop resolving. With both kinds the first one in `kinds` is preselected, so `kinds: ["mcp", "api"]` preselects `mcp`.
 
 An MCP token lives at most 90 days. The system config key `personal-access-tokens:config:mcp-token-max-days` (`mcpTokenMaxDays`) sets the limit system-wide (one value for all tenants), from 1 to 90 days, default 90; a token created with a longer `expiresInDays` is refused with 422 `mcp_lifetime_too_long`. The limit cannot be raised above 90.

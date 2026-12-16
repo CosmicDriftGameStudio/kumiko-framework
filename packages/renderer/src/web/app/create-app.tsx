@@ -45,6 +45,7 @@ import {
   type ContentPreviewsMap,
   ContentPreviewsProvider,
   CustomScreensProvider,
+  createFreshSignInChannel,
   createSessionEndedSignal,
   DashboardBodyProvider,
   DispatcherProvider,
@@ -55,6 +56,8 @@ import {
   ExtensionSectionsProvider,
   type FeatureSchema,
   type FormWidth,
+  type FreshSignInChannel,
+  FreshSignInChannelProvider,
   HomeScreenProvider,
   hasDetailScreen,
   KumikoScreen,
@@ -84,6 +87,7 @@ import {
   useNav,
   usePrimitives,
   useTranslation,
+  withFreshSignInRetry,
   withSessionEndedDetection,
 } from "../../index.ts";
 import { createLiveDispatcher } from "../../live/index.ts";
@@ -260,6 +264,7 @@ type KumikoAppRootProps = {
   readonly resolvers: ReadonlyMap<string, ResolverComponent>;
   readonly dispatcher: Dispatcher;
   readonly sessionEndedSignal: SessionEndedSignal;
+  readonly freshSignInChannel: FreshSignInChannel;
   readonly draftStorage: DraftStorage;
   readonly primitives: PrimitivesRegistry;
   readonly liveEvents: LiveEventSubscriber;
@@ -373,17 +378,21 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
                                             <SessionEndedSignalProvider
                                               signal={props.sessionEndedSignal}
                                             >
-                                              {stackWrappers(
-                                                props.providers,
-                                                stackWrappers(
-                                                  props.gates,
-                                                  <TimelineBodyProvider value={WebTimelineBody}>
-                                                    <ListStateStoreBoot>
-                                                      {screenNode}
-                                                    </ListStateStoreBoot>
-                                                  </TimelineBodyProvider>,
-                                                ),
-                                              )}
+                                              <FreshSignInChannelProvider
+                                                channel={props.freshSignInChannel}
+                                              >
+                                                {stackWrappers(
+                                                  props.providers,
+                                                  stackWrappers(
+                                                    props.gates,
+                                                    <TimelineBodyProvider value={WebTimelineBody}>
+                                                      <ListStateStoreBoot>
+                                                        {screenNode}
+                                                      </ListStateStoreBoot>
+                                                    </TimelineBodyProvider>,
+                                                  ),
+                                                )}
+                                              </FreshSignInChannelProvider>
                                             </SessionEndedSignalProvider>
                                           </ToastActionNotifier>
                                         </ToastProvider>
@@ -527,8 +536,9 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
   }
 
   const sessionEndedSignal = createSessionEndedSignal();
+  const freshSignInChannel = createFreshSignInChannel();
   const dispatcher = withSessionEndedDetection(
-    options.dispatcher ?? createLiveDispatcher(),
+    withFreshSignInRetry(options.dispatcher ?? createLiveDispatcher(), freshSignInChannel),
     sessionEndedSignal,
   );
   const draftStorage = options.draftStorage ?? createBrowserDraftStorage();
@@ -630,6 +640,7 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
               resolvers={resolvers}
               dispatcher={dispatcher}
               sessionEndedSignal={sessionEndedSignal}
+              freshSignInChannel={freshSignInChannel}
               draftStorage={draftStorage}
               primitives={primitives}
               liveEvents={liveEvents}

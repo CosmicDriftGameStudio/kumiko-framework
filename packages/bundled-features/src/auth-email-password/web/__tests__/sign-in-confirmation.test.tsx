@@ -1,0 +1,295 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  createFreshSignInChannel,
+  createStaticLocaleResolver,
+  FreshSignInChannelProvider,
+  LocaleProvider,
+  PrimitivesProvider,
+  useFreshSignInChannel,
+  useUnsavedInputSource,
+} from "@cosmicdrift/kumiko-renderer";
+import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type ReactNode, useState } from "react";
+import { type AuthGateOptions, type MfaVerifyComponentProps, makeAuthGate } from "../auth-gate.tsx";
+import { defaultTranslations } from "../i18n.ts";
+import {
+  type PasskeyLoginCapability,
+  PasskeyLoginCapabilityProvider,
+  type PasskeyLoginResult,
+} from "../passkey-login-capability.tsx";
+import { SessionProvider, useSession } from "../session.tsx";
+import { clearCsrfCookie, setCsrfCookie } from "./test-utils.tsx";
+
+// What the server reports with the refusal.
+let lastSignInMethod: string | undefined;
+const originalReplace = window.location.replace;
+const originalReload = window.location.reload;
+const originalFetch = globalThis.fetch;
+const replaceMock = mock((_url: string | URL): void => {});
+const reloadMock = mock((): void => {});
+
+const passkeySignInMock = mock<() => Promise<PasskeyLoginResult>>(async () => ({
+  kind: "cancelled",
+}));
+const passkeyCapability: PasskeyLoginCapability = {
+  isSupported: () => true,
+  signIn: passkeySignInMock,
+};
+
+let requestedUrls: string[] = [];
+let loginBody: Record<string, unknown> = {};
+
+function DraftField(): ReactNode {
+  const [value, setValue] = useState("");
+  useUnsavedInputSource(() => value !== "");
+  return <input aria-label="draft" value={value} onChange={(e) => setValue(e.target.value)} />;
+}
+
+// Stands in for a refused write: asks the channel the dispatcher would ask and shows the answer.
+function WriteButton({ onAnswer }: { readonly onAnswer: (confirmed: boolean) => void }): ReactNode {
+  const channel = useFreshSignInChannel();
+  return (
+    <button type="button" onClick={() => void channel?.request(lastSignInMethod).then(onAnswer)}>
+      save
+    </button>
+  );
+}
+
+function SecondFactor({ onSuccess }: MfaVerifyComponentProps): ReactNode {
+  const { refresh } = useSession();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void refresh().then(() => onSuccess?.());
+      }}
+    >
+      second factor ok
+    </button>
+  );
+}
+
+function mockBackend(userIdAfterLogin = "u1"): void {
+  let currentUserId = "u1";
+  globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input.toString();
+    requestedUrls.push(url);
+    if (url === "/api/auth/tenants") {
+      return new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), { status: 200 });
+    }
+    if (url === "/api/query") {
+      return new Response(
+        JSON.stringify({
+          data: { id: currentUserId, email: "u@example.com", displayName: "U", roles: "[]" },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === "/api/auth/login") {
+      loginBody = JSON.parse(String(init?.body ?? "{}"));
+      currentUserId = userIdAfterLogin;
+      setCsrfCookie("confirmed-token");
+      return new Response(JSON.stringify({ isSuccess: true, token: "t", ...loginResult }), {
+        status: 200,
+      });
+    }
+    if (url === "/api/auth/request-login-code") {
+      return new Response(JSON.stringify({ isSuccess: true, requestId: "req-1" }), {
+        status: 200,
+      });
+    }
+    return new Response(null, { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+let loginResult: Record<string, unknown> = {};
+
+function renderApp(gateOptions: AuthGateOptions = {}, answers: boolean[] = []) {
+  const channel = createFreshSignInChannel();
+  const Gate = makeAuthGate(gateOptions);
+  return render(
+    <PrimitivesProvider value={defaultPrimitives}>
+      <LocaleProvider
+        resolver={createStaticLocaleResolver({ locale: "en" })}
+        fallbackBundles={[defaultTranslations]}
+      >
+        <FreshSignInChannelProvider channel={channel}>
+          <PasskeyLoginCapabilityProvider capability={passkeyCapability}>
+            <SessionProvider>
+              <Gate>
+                <DraftField />
+                <WriteButton onAnswer={(confirmed) => answers.push(confirmed)} />
+              </Gate>
+            </SessionProvider>
+          </PasskeyLoginCapabilityProvider>
+        </FreshSignInChannelProvider>
+      </LocaleProvider>
+    </PrimitivesProvider>,
+  );
+}
+
+async function openConfirmation(): Promise<void> {
+  await waitFor(() => screen.getByLabelText("draft"));
+  fireEvent.change(screen.getByLabelText("draft"), { target: { value: "half typed" } });
+  fireEvent.click(screen.getByRole("button", { name: "save" }));
+  await waitFor(() => screen.getByRole("dialog"));
+}
+
+function draftValue(): string {
+  const field = screen.getByLabelText("draft");
+  return field instanceof HTMLInputElement ? field.value : "";
+}
+
+beforeEach(() => {
+  setCsrfCookie("initial-token");
+  requestedUrls = [];
+  loginBody = {};
+  loginResult = { user: { id: "u1", tenantId: "t1", roles: [] } };
+  lastSignInMethod = undefined;
+  replaceMock.mockClear();
+  reloadMock.mockClear();
+  passkeySignInMock.mockReset();
+  passkeySignInMock.mockImplementation(async () => ({ kind: "cancelled" }));
+  window.location.replace = replaceMock as typeof window.location.replace;
+  window.location.reload = reloadMock as typeof window.location.reload;
+});
+
+afterEach(() => {
+  clearCsrfCookie();
+  globalThis.fetch = originalFetch;
+  window.location.replace = originalReplace;
+  window.location.reload = originalReload;
+});
+
+describe("sign-in confirmation window", () => {
+  test("password: only the password is asked, the app and its input stay, success answers true", async () => {
+    lastSignInMethod = "password";
+    mockBackend();
+    const answers: boolean[] = [];
+    renderApp({}, answers);
+
+    await openConfirmation();
+
+    expect(screen.getAllByText("Confirm it is you").length).toBeGreaterThan(0);
+    screen.getByText(/Signed in as u@example\.com/);
+    expect(screen.queryByLabelText(/^Email/)).toBeNull();
+    expect(screen.queryByText(/sign up|forgot/i)).toBeNull();
+    expect(draftValue()).toBe("half typed");
+    expect(answers).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(answers).toEqual([true]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(loginBody["email"]).toBe("u@example.com");
+    expect(draftValue()).toBe("half typed");
+    expect(reloadMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  test("closing the window answers false and keeps the input", async () => {
+    lastSignInMethod = "password";
+    mockBackend();
+    const answers: boolean[] = [];
+    renderApp({}, answers);
+    await openConfirmation();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    await waitFor(() => expect(answers).toEqual([false]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(draftValue()).toBe("half typed");
+  });
+
+  test("password with a second factor: the second step follows, then true", async () => {
+    lastSignInMethod = "password";
+    mockBackend();
+    loginResult = { mfaRequired: true, challengeToken: "challenge-1" };
+    const answers: boolean[] = [];
+    renderApp({ mfaVerifyScreen: SecondFactor }, answers);
+    await openConfirmation();
+
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => screen.getByRole("button", { name: "second factor ok" }));
+    expect(answers).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "second factor ok" }));
+
+    await waitFor(() => expect(answers).toEqual([true]));
+    expect(draftValue()).toBe("half typed");
+  });
+
+  test("passkey: the prompt starts by itself, after cancel only the retry button remains", async () => {
+    lastSignInMethod = "passkey";
+    mockBackend();
+    const answers: boolean[] = [];
+    renderApp({ loginScreenProps: { passkey: true } }, answers);
+
+    await openConfirmation();
+
+    await waitFor(() => expect(passkeySignInMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
+    expect(screen.queryByLabelText(/^Email/)).toBeNull();
+    passkeySignInMock.mockImplementation(async () => ({
+      kind: "success",
+      data: { token: "t", user: { id: "u1", tenantId: "t1", roles: [] } },
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm with passkey" }));
+
+    await waitFor(() => expect(answers).toEqual([true]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(draftValue()).toBe("half typed");
+  });
+
+  test("code: the code goes to the known address and only the code field is shown", async () => {
+    lastSignInMethod = "code";
+    mockBackend();
+    renderApp({ loginScreenProps: { loginMethods: ["password", "code"] } });
+
+    await openConfirmation();
+
+    await screen.findByLabelText(/^Code/);
+    expect(requestedUrls).toContain("/api/auth/request-login-code");
+    expect(screen.queryByLabelText(/^Email/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use a different address" })).toBeNull();
+  });
+
+  test("unknown way falls back to the password; another way is one quiet link away", async () => {
+    mockBackend();
+    renderApp({ loginScreenProps: { loginMethods: ["password", "code"] } });
+
+    await openConfirmation();
+
+    screen.getByLabelText(/^Password/);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in another way" }));
+    expect(screen.queryByLabelText(/^Password/)).not.toBeNull();
+  });
+
+  test("a different user after the confirmation reloads the page", async () => {
+    lastSignInMethod = "password";
+    mockBackend("u2");
+    renderApp();
+    await openConfirmation();
+
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+  });
+
+  test("with an external loginUrl the built-in window still opens and nothing redirects", async () => {
+    lastSignInMethod = "password";
+    mockBackend();
+    renderApp({ loginUrl: "https://example.com/login" });
+
+    await openConfirmation();
+
+    screen.getByLabelText(/^Password/);
+    expect(replaceMock).not.toHaveBeenCalled();
+    act(() => {});
+  });
+});

@@ -29,15 +29,13 @@ function fillValueFor(fieldType: string, result: unknown): string | number | und
 
 // A business failure carries its own i18n key (or an unprocessable reason slug); anything the
 // bundle cannot translate keeps the generic text.
-export function failureText(
-  error: DispatcherError,
-  t: Translate,
-  fallbackKey = "kumiko.field.fillAction.failed",
-): string {
+function failureText(error: DispatcherError, t: Translate): string {
   const reasonText = unprocessableReasonText(error, t);
   if (reasonText !== undefined) return reasonText;
   const translated = typeof error.i18nKey === "string" ? t(error.i18nKey, error.i18nParams) : "";
-  return translated !== "" && translated !== error.i18nKey ? translated : t(fallbackKey);
+  return translated !== "" && translated !== error.i18nKey
+    ? translated
+    : t("kumiko.field.fillAction.failed");
 }
 
 // Owns the query state of a fill button. A separate component because RenderField

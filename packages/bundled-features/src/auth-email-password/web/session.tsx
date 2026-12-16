@@ -12,10 +12,12 @@ import {
   type CurrentUser,
   CurrentUserProvider,
   hasUnsavedInput,
+  useFreshSignInHandler,
   useSessionEndedSignal,
 } from "@cosmicdrift/kumiko-renderer";
 import { readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
 import { clearNavCollapseState, clearRememberedListState } from "@cosmicdrift/kumiko-renderer/web";
+import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import {
   createContext,
   type ReactNode,
@@ -69,6 +71,11 @@ export type SessionState = {
    *  unsaved input; the gate then shows the login over the app. Optional so
    *  SessionApi values apps build themselves stay valid. */
   readonly inputKeptOnSessionEnd?: boolean;
+  /** True while a refused write waits for the person to sign in again. The session
+   *  stays authenticated with unchanged user, tenant and roles, so forms keep their input. */
+  readonly confirmingSignIn?: boolean;
+  /** The way the person last signed in with, as the server reported it with the refusal. */
+  readonly confirmSignInMethod?: SignInMethod | undefined;
 };
 
 export type SessionApi = SessionState & {
@@ -79,6 +86,8 @@ export type SessionApi = SessionState & {
    *  reload. Used by auth-mfa's verify screen after a challenge completes
    *  and mints cookies via a route session.tsx never calls directly. */
   readonly refresh: () => Promise<void>;
+  /** Closes the sign-in confirmation without signing in; the refused write then fails as before. */
+  readonly cancelSignInConfirmation?: () => void;
 };
 
 // Exported so screens that render on BOTH authenticated and anonymous public
@@ -174,6 +183,31 @@ function toBootstrapFailure(err: unknown): SessionBootstrapFailure {
   return { httpStatus: null, retryAfterSeconds: null, failedAtEpochMs: Date.now() };
 }
 
+// After a login that answers a kept session or a sign-in confirmation the app stays where it is:
+// navigating would drop the input the person was typing.
+export function keepsAppMountedAfterLogin(
+  session: Pick<SessionState, "inputKeptOnSessionEnd" | "confirmingSignIn">,
+): boolean {
+  return session.inputKeptOnSessionEnd === true || session.confirmingSignIn === true;
+}
+
+function isSignInMethod(value: string | undefined): value is SignInMethod {
+  return value === "password" || value === "passkey" || value === "code";
+}
+
+type SessionIdentity = {
+  readonly userId: string | null;
+  readonly activeTenantId: string | null;
+};
+
+function identityOf(state: SessionState): SessionIdentity {
+  return { userId: state.user?.id ?? null, activeTenantId: state.activeTenantId };
+}
+
+function isSameIdentity(state: SessionState, identity: SessionIdentity): boolean {
+  return state.user?.id === identity.userId && state.activeTenantId === identity.activeTenantId;
+}
+
 export function SessionProvider({
   children,
   postLogoutUrl,
@@ -184,28 +218,44 @@ export function SessionProvider({
 }): ReactNode {
   const [state, setState] = useState<SessionState>(INITIAL);
   // Identity whose session ended while its app stayed mounted behind the login.
-  const keptIdentityRef = useRef<{
-    readonly userId: string | null;
-    readonly activeTenantId: string | null;
+  const keptIdentityRef = useRef<SessionIdentity | null>(null);
+  const confirmationRef = useRef<{
+    readonly identity: SessionIdentity;
+    readonly settle: (confirmed: boolean) => void;
   } | null>(null);
+  const confirmationPromiseRef = useRef<Promise<boolean> | null>(null);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
 
   // Never rejects, so bootstrap can't strand the UI on "loading" forever.
   const doRefresh = useCallback(async () => {
     try {
       const next = await refresh();
+      const confirmation = confirmationRef.current;
+      if (confirmation !== null) {
+        // Anything but a signed-in session leaves the window open: replacing the state would unmount the form.
+        if (next.status !== "authenticated") return;
+        if (!isSameIdentity(next, confirmation.identity) && typeof window !== "undefined") {
+          window.location.reload();
+          return;
+        }
+        confirmationRef.current = null;
+        setState((prev) => ({ ...prev, confirmingSignIn: false }));
+        confirmation.settle(true);
+        return;
+      }
       const kept = keptIdentityRef.current;
       if (kept !== null && next.status === "authenticated") {
         keptIdentityRef.current = null;
-        const sameIdentity =
-          next.user?.id === kept.userId && next.activeTenantId === kept.activeTenantId;
         // The kept tree's caches and input belong to the old identity.
-        if (!sameIdentity && typeof window !== "undefined") {
+        if (!isSameIdentity(next, kept) && typeof window !== "undefined") {
           window.location.reload();
           return;
         }
       }
       setState(next);
     } catch (err) {
+      if (confirmationRef.current !== null) return;
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });
     }
   }, []);
@@ -215,19 +265,56 @@ export function SessionProvider({
     void doRefresh();
   }, [doRefresh]);
 
+  const endSignInConfirmation = useCallback((confirmed: boolean) => {
+    const confirmation = confirmationRef.current;
+    if (confirmation === null) return;
+    confirmationRef.current = null;
+    setState((prev) => ({ ...prev, confirmingSignIn: false }));
+    confirmation.settle(confirmed);
+  }, []);
+
+  const confirmSignIn = useCallback((signInMethod: string | undefined): Promise<boolean> => {
+    if (confirmationPromiseRef.current !== null) return confirmationPromiseRef.current;
+    const current = latestStateRef.current;
+    // Without an address the confirmation could not tell which account to ask for.
+    if (current.status !== "authenticated" || current.user?.email === undefined) {
+      return Promise.resolve(false);
+    }
+    const pending = new Promise<boolean>((resolve) => {
+      confirmationRef.current = {
+        identity: identityOf(current),
+        settle: (confirmed) => {
+          confirmationPromiseRef.current = null;
+          resolve(confirmed);
+        },
+      };
+    });
+    confirmationPromiseRef.current = pending;
+    setState((prev) => ({
+      ...prev,
+      confirmingSignIn: true,
+      confirmSignInMethod: isSignInMethod(signInMethod) ? signInMethod : undefined,
+    }));
+    return pending;
+  }, []);
+  useFreshSignInHandler(confirmSignIn);
+
+  const cancelSignInConfirmation = useCallback(
+    () => endSignInConfirmation(false),
+    [endSignInConfirmation],
+  );
+
   const sessionEndedSignal = useSessionEndedSignal();
   // Only an authenticated session can "end": an anonymous 401 on a public
   // surface must not show the hint.
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
     return sessionEndedSignal?.subscribe(() => {
+      endSignInConfirmation(false);
       setState((prev) => {
         if (prev.status !== "authenticated") return prev;
         if (!hasUnsavedInput()) return { ...UNAUTHENTICATED, signedOutReason: "session-ended" };
-        keptIdentityRef.current = {
-          userId: prev.user?.id ?? null,
-          activeTenantId: prev.activeTenantId,
-        };
+        keptIdentityRef.current = identityOf(prev);
         // Keep user, tenant and roles: a new CurrentUser would re-seed forms and drop the input.
         return {
           ...prev,
@@ -237,7 +324,7 @@ export function SessionProvider({
         };
       });
     });
-  }, [sessionEndedSignal]);
+  }, [sessionEndedSignal, endSignInConfirmation]);
 
   const login = useCallback<SessionApi["login"]>(
     async (req) => {
@@ -279,7 +366,14 @@ export function SessionProvider({
     }
   }, []);
 
-  const api: SessionApi = { ...state, login, logout, switchTenant, refresh: doRefresh };
+  const api: SessionApi = {
+    ...state,
+    login,
+    logout,
+    switchTenant,
+    refresh: doRefresh,
+    cancelSignInConfirmation,
+  };
   // Keyed on the primitives, not the profile object: every refresh (tenant
   // switch, session bootstrap retry) builds a new profile object, and a new
   // CurrentUser reference would re-seed a create form and drop typed input.

@@ -110,8 +110,6 @@ async function mintToken(
   opts?: {
     scopes?: string[];
     expiresInDays?: number;
-    currentPassword?: string;
-    mfaCode?: string;
   },
 ): Promise<string> {
   const res = await stack.http.writeOk<{ id: string; token: string }>(
@@ -119,11 +117,9 @@ async function mintToken(
     {
       name: "test",
       scopes: opts?.scopes ?? ["tokens:read"],
-      currentPassword: opts?.currentPassword ?? "pw",
       ...(opts?.expiresInDays ? { expiresInDays: opts.expiresInDays } : {}),
-      ...(opts?.mfaCode ? { mfaCode: opts.mfaCode } : {}),
     },
-    actor,
+    { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
   );
   return res.token;
 }
@@ -384,39 +380,7 @@ describe("PAT with active KMS: token name is userOwned PII", () => {
   });
 });
 
-describe("PAT create: re-auth (#security)", () => {
-  test("missing currentPassword → rejected, no token minted", async () => {
-    const actor = await actorFor("reauth-missing@example.com");
-    const err = await stack.http.writeErr(
-      PatHandlers.create,
-      { name: "test", scopes: ["tokens:read"] },
-      actor,
-    );
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    const { rows } = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(rows).toHaveLength(0);
-  });
-
-  test("wrong currentPassword → rejected, no token minted", async () => {
-    const actor = await actorFor("reauth-wrong@example.com");
-    const err = await stack.http.writeErr(
-      PatHandlers.create,
-      { name: "test", scopes: ["tokens:read"], currentPassword: "not-the-password" },
-      actor,
-    );
-    expect(err.details).toMatchObject({ reason: PatErrors.reauthRequired });
-    const { rows } = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(rows).toHaveLength(0);
-  });
-
+describe("PAT create: lifetime", () => {
   test("expiresInDays omitted → defaults to ~90 days, not never-expiring", async () => {
     const actor = await actorFor("reauth-expiry@example.com");
     await mintToken(actor);
@@ -428,122 +392,6 @@ describe("PAT create: re-auth (#security)", () => {
     const expected = Temporal.Now.instant().add({ hours: 24 * PAT_DEFAULT_EXPIRES_IN_DAYS });
     const driftHours = Math.abs(expiresAt.since(expected).total({ unit: "hours" }));
     expect(driftHours).toBeLessThan(1);
-  });
-});
-
-describe("PAT create: MFA re-auth gate", () => {
-  let mfaStack: TestStack;
-  let mfaH: ReturnType<typeof makeSessionHelpers>;
-  let stubbedMfaMethod: "totp" | "email" | undefined;
-
-  beforeAll(async () => {
-    const encryption = createTestEnvelopeCipher(encryptionKey);
-    const resolver = createConfigResolver({ cipher: encryption });
-    mfaStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature(),
-        createSessionsFeature(),
-        createPersonalAccessTokensFeature({
-          scopes: SCOPES,
-          // Stub verifier: always enrolled, code never accepted — exercises
-          // the real gate over HTTP without depending on auth-mfa's TOTP
-          // machinery (same shape as sessions' massRevokeSpy tests).
-          mfaVerifier: async () => ({ enrolled: true, ok: false, method: stubbedMfaMethod }),
-        }),
-        createAuthFoundationFeature(),
-      ],
-      extraContext: { configResolver: resolver, configEncryption: encryption },
-      authConfig: {
-        membershipQuery: "tenant:query:memberships",
-        loginHandler: AuthHandlers.login,
-        tokenVerifier: (raw: string) =>
-          resolveTokenVerifier(
-            {
-              db: mfaStack.db,
-              redis: mfaStack.redis.redis,
-              effectiveFeatures: () => ALL_FEATURES_ON,
-              registry: mfaStack.registry,
-            },
-            raw,
-          ),
-        patRateLimiter: createInMemoryLoginRateLimiter(10, 60_000),
-      },
-    });
-    mfaH = makeSessionHelpers(mfaStack, TENANT);
-    await unsafeCreateEntityTable(mfaStack.db, userEntity);
-    await unsafeCreateEntityTable(mfaStack.db, tenantEntity);
-    await unsafeCreateEntityTable(mfaStack.db, userSessionEntity);
-    await unsafeCreateEntityTable(mfaStack.db, apiTokenEntity);
-    await unsafePushTables(mfaStack.db, { configValuesTable, tenantMembershipsTable });
-  });
-
-  afterAll(async () => {
-    await mfaStack.cleanup();
-  });
-
-  test("a mail-code second factor with the right password gets its own refusal, no token minted", async () => {
-    stubbedMfaMethod = "email";
-    try {
-      const { userId } = await mfaH.seedUser("mfa-mail-factor@example.com", "pw");
-      const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
-      const err = await mfaStack.http.writeErr(
-        PatHandlers.create,
-        { name: "test", scopes: ["tokens:read"], currentPassword: "pw" },
-        actor,
-      );
-      expect(err.details).toMatchObject({ reason: PatErrors.reauthCodeUnsupported });
-      const wrongPassword = await mfaStack.http.writeErr(
-        PatHandlers.create,
-        { name: "test", scopes: ["tokens:read"], currentPassword: "nope" },
-        actor,
-      );
-      expect(wrongPassword.details).toMatchObject({ reason: PatErrors.reauthRequired });
-      const { rows } = await mfaStack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-        PatQueries.mine,
-        {},
-        actor,
-      );
-      expect(rows).toHaveLength(0);
-    } finally {
-      stubbedMfaMethod = undefined;
-    }
-  });
-
-  test("MFA-enrolled user without mfaCode → rejected, no token minted", async () => {
-    const { userId } = await mfaH.seedUser("mfa-missing-code@example.com", "pw");
-    const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
-    const err = await mfaStack.http.writeErr(
-      PatHandlers.create,
-      { name: "test", scopes: ["tokens:read"], currentPassword: "pw" },
-      actor,
-    );
-    expect(err.details).toMatchObject({ reason: PatErrors.reauthRequired });
-    const { rows } = await mfaStack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(rows).toHaveLength(0);
-  });
-
-  test("MFA-enrolled user with wrong mfaCode → rejected, no token minted", async () => {
-    const { userId } = await mfaH.seedUser("mfa-wrong-code@example.com", "pw");
-    const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
-    const err = await mfaStack.http.writeErr(
-      PatHandlers.create,
-      { name: "test", scopes: ["tokens:read"], currentPassword: "pw", mfaCode: "000000" },
-      actor,
-    );
-    expect(err.details).toMatchObject({ reason: PatErrors.reauthRequired });
-    const { rows } = await mfaStack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(rows).toHaveLength(0);
   });
 });
 

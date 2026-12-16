@@ -153,8 +153,6 @@ export function createPatMintScreen(
   const grantOptions = patGrantOptions(scopes);
   const onlyGrant = grantOptions.length === 1 ? grantOptions[0] : undefined;
   const optionDescriptions = scopeOptionDescriptions(scopes);
-  const asksMfaCode = { field: "asksMfaCode", eq: true } as const;
-  const asksMailCode = { field: "asksMailCode", eq: true } as const;
   return {
     id: PAT_MINT_SCREEN_ID,
     type: "secretMint",
@@ -168,7 +166,7 @@ export function createPatMintScreen(
           : "pat.create.description.api",
     ),
     handler: PatHandlers.create,
-    // The start value (and which code the account needs) depends on the signed-in user.
+    // The default lifetime depends on the kind and the deployment's config.
     load: { query: PatQueries.createForm },
     fieldDescriptions: {
       name: "pat.create.help.name",
@@ -176,7 +174,6 @@ export function createPatMintScreen(
       expiresInDays: mcpOnly
         ? "pat.create.help.expiresInDays.mcp"
         : "pat.create.help.expiresInDays",
-      currentPassword: "pat.create.help.currentPassword",
     },
     fields: {
       name: { type: "text", required: true, maxLength: 120 },
@@ -197,12 +194,6 @@ export function createPatMintScreen(
         min: 1,
         max: mcpOnly ? MCP_TOKEN_MAX_DAYS_CEILING : PAT_MAX_EXPIRES_IN_DAYS,
       },
-      currentPassword: { type: "text", required: true, format: "password", sensitive: true },
-      mfaCode: { type: "text" },
-      emailCode: { type: "text" },
-      emailRequestId: { type: "text" },
-      asksMfaCode: { type: "boolean" },
-      asksMailCode: { type: "boolean" },
     },
     layout: {
       sections: [
@@ -212,31 +203,6 @@ export function createPatMintScreen(
             ...(offersKindChoice ? ["kind"] : []),
             "expiresInDays",
             { field: "scopes", optionDescriptions },
-          ],
-        },
-        // Separate section: create.write requires the password (+ the second factor, if the
-        // account has one) even though the request is already session-authed.
-        {
-          title: i18nKey("pat.create.reauth"),
-          description: i18nKey("pat.create.reauth.description"),
-          fields: [
-            "currentPassword",
-            { field: "mfaCode", visible: asksMfaCode, required: asksMfaCode },
-            {
-              field: "emailCode",
-              visible: asksMailCode,
-              required: asksMailCode,
-              codeRequest: {
-                handler: PatHandlers.createCodeRequest,
-                label: "pat.create.emailCode.send",
-                sentText: "pat.create.emailCode.sent",
-                resultField: "requestId",
-                targetField: "emailRequestId",
-              },
-            },
-            { field: "emailRequestId", visible: false },
-            { field: "asksMfaCode", visible: false, submit: false },
-            { field: "asksMailCode", visible: false, submit: false },
           ],
         },
       ],

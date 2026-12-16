@@ -6,22 +6,12 @@ export const API_TOKEN_ENTITY_NAME = "api-token" as const;
 // Snake_case reason strings (Error-Reasons guard: no colons/dashes).
 export const PatErrors = {
   ownershipDenied: "ownership_denied",
-  // Uniform for wrong-password AND missing/wrong MFA code — a distinct
-  // reason per case would leak whether the account has MFA enrolled.
-  reauthRequired: "reauth_required",
-  // Only after the password was right, so it tells nobody without the password anything. The
-  // account confirms by a mailed code, but this app has no mail delivery or no Redis.
-  reauthCodeUnsupported: "reauth_code_unsupported",
   // An mcp token may not outlive the system-wide mcpTokenMaxDays.
   mcpLifetimeTooLong: "mcp_lifetime_too_long",
   // The app mounts the feature with `kinds` that leave this kind out.
   kindNotAllowed: "kind_not_allowed",
   // The row budget is per token: without a cap a member would multiply it with more tokens.
   mcpTokenLimitReached: "mcp_token_limit_reached",
-  // The mailed code of an e-mail second factor is missing, wrong, expired or already used.
-  codeInvalid: "code_invalid",
-  // A code is mailed to a confirmed address only.
-  emailNotVerified: "email_not_verified",
 } as const;
 
 export const PAT_KINDS = ["api", "mcp"] as const;
@@ -57,7 +47,6 @@ export const PAT_ADMIN_SCREEN_ID = "api-tokens-admin";
 
 export const PatHandlers = {
   create: "personal-access-tokens:write:create",
-  createCodeRequest: "personal-access-tokens:write:create-code-request",
   revoke: "personal-access-tokens:write:revoke",
   adminRevokeAll: "personal-access-tokens:write:admin-revoke-all",
   adminRevoke: "personal-access-tokens:write:admin-revoke",

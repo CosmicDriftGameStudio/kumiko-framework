@@ -104,7 +104,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
-      const token = await mintSessionAndRespond(c, data.session);
+      const token = await mintSessionAndRespond(c, data.session, { signedInNow: true });
       const landingPath = landingPathFragment({
         flow: "login",
         roles: data.session.roles,
@@ -242,7 +242,7 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
-      const token = await mintSessionAndRespond(c, data.session);
+      const token = await mintSessionAndRespond(c, data.session, { signedInNow: true });
       const landingPath = landingPathFragment({
         flow: "login",
         roles: data.session.roles,

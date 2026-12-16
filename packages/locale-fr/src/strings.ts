@@ -140,6 +140,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.toggleExisting": "J'ai déjà un compte",
   "auth.inviteAccept.toggleNew": "Je n'ai pas encore de compte",
   "auth.inviteAccept.useOtherAccount": "Se connecter avec un autre compte",
+  "auth.confirm.title": "Confirmez que c’est bien vous",
+  "auth.confirm.subtitle":
+    "Connecté en tant que {email}. L’enregistrement se poursuit ensuite automatiquement.",
+  "auth.confirm.submit": "Confirmer",
+  "auth.confirm.passkey": "Confirmer avec une clé d’accès",
+  "auth.confirm.otherWay": "Se connecter autrement",
   "auth.login.email": "E-mail",
   "auth.login.forgotPassword": "Mot de passe oublié ?",
   "auth.login.password": "Mot de passe",
@@ -659,6 +665,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "errors.cap.exceeded":
     "Limite atteinte. Passez à une offre supérieure ou attendez la prochaine période.",
   "errors.conflict": "Conflit — l'opération n'a pas pu être menée à bien.",
+  "errors.freshSignInRequired": "Pour votre sécurité, veuillez vous reconnecter.",
   "errors.demoReadOnly": "Cette démo en direct est en lecture seule.",
   "errors.download.urlMissing": "Téléchargement indisponible — veuillez réessayer.",
   "errors.feature.disabled": "Cette fonctionnalité est actuellement indisponible.",
@@ -1033,7 +1040,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.field.audio-recorder.microphone-denied":
     "L'accès au microphone est désactivé. Autorisez-le dans les réglages de l'appareil.",
   "kumiko.field.fillAction.failed": "Impossible de récupérer une suggestion.",
-  "kumiko.field.codeRequest.failed": "Le code n’a pas pu être envoyé. Veuillez réessayer.",
   "kumiko.field.aiAssist.prompt": "Dites à l'IA quoi modifier",
   "kumiko.field.aiAssist.failed": "L'IA n'a pas pu réécrire le texte.",
   "kumiko.field.locatedTzHint": "Heure locale du lieu indiqué",
@@ -1540,9 +1546,6 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.newNoteTitle": "Nouvelle note",
   "notesHistory.section.shortcutHint": "Ctrl+Entrée pour enregistrer",
   "notesHistory.section.working": "Enregistrement…",
-  "pat.create.reauth": "Confirmez que c'est bien vous",
-  "pat.errors.reauthCodeUnsupported":
-    "Il est impossible de créer des jetons pour un compte dont le second facteur est un code par e-mail. Utilisez plutôt une application d'authentification.",
   "pat.create.submit": "Créer le jeton",
   "pat.create.title": "Créer un nouveau jeton",
   "pat.create.description.mcp":
@@ -1558,31 +1561,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
   "pat.create.help.expiresInDays.mcp":
     "90 jours au maximum. Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
-  "pat.create.help.currentPassword": "Le mot de passe avec lequel vous vous connectez ici.",
   "pat.create.scope.readOnly": "Lecture seule, rien ne peut être modifié.",
-  "pat.create.reauth.description":
-    "Un jeton fonctionne sans connexion ; nous vérifions donc encore une fois que c'est bien vous.",
-  "pat.create.emailCode.send": "Envoyer le code",
-  "pat.create.emailCode.sent": "Nous vous avons envoyé un code par e-mail.",
-  "pat.errors.codeInvalid": "Le code est incorrect ou a expiré. Demandez-en un nouveau.",
-  "pat.errors.emailNotVerified":
-    "Confirmez d’abord votre adresse e-mail, nous pourrons ensuite vous envoyer un code.",
   "pat.created.hint.mcp":
     "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
-  "personal-access-tokens:entity:__action-form__:field:emailCode": "Code reçu par e-mail",
-  "personal-access-tokens:entity:__action-form__:field:emailRequestId":
-    "Demande du code par e-mail",
-  "personal-access-tokens:entity:__action-form__:field:asksMfaCode":
-    "Demande un code de l'application d'authentification",
-  "personal-access-tokens:entity:__action-form__:field:asksMailCode": "Demande un code par e-mail",
-  "pat.mail.code.subject": "{code} est votre code pour le jeton d'accès",
-  "pat.mail.code.title": "Confirmer la création d'un jeton d'accès",
-  "pat.mail.code.intro": "Utilisez ce code pour créer un jeton d'accès :",
-  "pat.mail.code.expiry": "Le code est valable {validFor} et ne peut être utilisé qu'une fois.",
-  "pat.mail.code.ignore":
-    "Ce n'était pas vous ? Connectez-vous et vérifiez vos jetons d'accès sous Compte et sécurité. Changez aussi votre mot de passe.",
-  "pat.mail.code.footer":
-    "Vous recevez cet e-mail parce qu'un code pour créer un jeton d'accès a été demandé pour cette adresse.",
   "pat.created.dismiss": "Terminé",
   "pat.created.hint":
     "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
@@ -1600,10 +1581,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.list.revoke.confirm": "Révoquer ce jeton ? Tout ce qui l'utilise cessera de fonctionner.",
   "personal-access-tokens:write:revoke:field:id": "Jeton",
   "personal-access-tokens:write:revoke:title": "Révoquer un jeton",
-  "personal-access-tokens:entity:__action-form__:field:currentPassword": "Votre mot de passe",
   "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Valable pendant (jours)",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode":
-    "Code de votre application d'authentification",
   "personal-access-tokens:entity:__action-form__:field:name": "Nom",
   "personal-access-tokens:entity:__action-form__:field:scopes": "À quoi peut-il accéder ?",
   "profile.danger.cancelDeletion": "Annuler la suppression",

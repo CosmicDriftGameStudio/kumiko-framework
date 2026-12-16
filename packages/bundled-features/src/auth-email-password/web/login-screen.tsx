@@ -26,6 +26,7 @@ import type { LoginOptions } from "./login-options.tsx";
 import { reasonToKey } from "./login-reason-key.ts";
 import { usePasskeyLoginCapability } from "./passkey-login-capability.tsx";
 import { useSession } from "./session.tsx";
+import { SignInConfirmForm, type SignInConfirmTarget } from "./sign-in-confirm-form.tsx";
 import { passkeySignInAvailable, usePasskeyLogin } from "./use-passkey-login.ts";
 
 const EMAIL_AUTOCOMPLETE_WITH_PASSKEY = "username webauthn";
@@ -89,6 +90,9 @@ export type LoginScreenProps = {
   readonly loginMethods?: readonly LoginMethod[];
   /** Offer "Sign in with a passkey" and the browser's passkey autofill. Unset: what the server offers (login-options). */
   readonly passkey?: boolean;
+  /** Set by the auth gate when a signed-in person has to prove it is them again: only the way they
+   *  last signed in with is asked, for the address of the session. */
+  readonly confirmFor?: SignInConfirmTarget;
 };
 
 function LoginErrorBanner({
@@ -402,8 +406,18 @@ function LoginScreenBody({
   );
 }
 
+function LoginScreenContent(
+  props: LoginScreenProps & { readonly loginOptions: LoginOptions | null },
+): ReactNode {
+  return props.confirmFor === undefined ? (
+    <LoginScreenBody {...props} />
+  ) : (
+    <SignInConfirmForm {...props} target={props.confirmFor} />
+  );
+}
+
 function LoginScreenWithQueriedOptions(props: LoginScreenProps): ReactNode {
-  const { data } = useQuery<LoginOptions>(
+  const { data, loading } = useQuery<LoginOptions>(
     AuthQueries.loginOptions,
     {},
     {
@@ -414,7 +428,9 @@ function LoginScreenWithQueriedOptions(props: LoginScreenProps): ReactNode {
         props.passkey === undefined,
     },
   );
-  return <LoginScreenBody {...props} loginOptions={data} />;
+  // Which ways exist is only known with the answer; asking early would flash the password first.
+  if (props.confirmFor !== undefined && loading) return null;
+  return <LoginScreenContent {...props} loginOptions={data} />;
 }
 
 // Without a mounted dispatcher (standalone mounts, tests) the query is skipped
@@ -422,7 +438,7 @@ function LoginScreenWithQueriedOptions(props: LoginScreenProps): ReactNode {
 export function LoginScreen(props: LoginScreenProps): ReactNode {
   const dispatcher = useOptionalDispatcher();
   return dispatcher === undefined ? (
-    <LoginScreenBody {...props} loginOptions={null} />
+    <LoginScreenContent {...props} loginOptions={null} />
   ) : (
     <LoginScreenWithQueriedOptions {...props} />
   );

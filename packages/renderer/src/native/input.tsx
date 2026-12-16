@@ -544,6 +544,7 @@ function PasswordKindInput(props: Extract<InputProps, { kind: "password" }>): Re
         placeholder={props.placeholder}
         testId={props.testId}
         autoComplete={props.autoComplete ?? "current-password"}
+        autoFocus={props.autoFocus}
         icon={props.icon}
         secure
         autoCapitalize="none"

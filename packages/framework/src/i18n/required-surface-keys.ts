@@ -182,8 +182,6 @@ function pushEditFieldTextKeys(out: Set<string>, spec: EditFieldSpec, treatAsKey
   for (const fact of spec.fillAction?.facts ?? []) pushKey(out, fact.label, treatAsKey);
   for (const chip of spec.aiAssist?.chips ?? []) pushKey(out, chip.label, treatAsKey);
   pushKey(out, spec.aiAssist?.prompt?.placeholder, treatAsKey);
-  pushKey(out, spec.codeRequest?.label, treatAsKey);
-  pushKey(out, spec.codeRequest?.sentText, treatAsKey);
   pushOptionDescriptionKeys(out, spec.optionDescriptions);
 }
 

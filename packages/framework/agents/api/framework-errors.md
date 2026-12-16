@@ -24,7 +24,7 @@ function writeFailure(err: KumikoError): WriteFailure;
 ## Constants
 
 ```ts
-const FrameworkReasons: { staleState; invalidTransition; fieldAccessDenied; fieldApprovalRequired; deleteRestricted; featureDisabled; systemIdentitySwitchDenied; identitySwitchDenied; tenantOverrideRequiresSystemAdmin; tokenSessionTenantBound; tokenSessionManagesTokens; notifyForeignTenantBroadcast; unsafeAllTenantsDenied; memberResolutionDenied; memberResolutionReadOnly; publicIntakeRequired; irreversibleOperationRequiresHighRisk; instructionFieldWriteRequiresHighRisk; irreversibleOperationWithoutEntryHandler; subjectErased; fileRejected; fileViolatesBindTarget };
+const FrameworkReasons: { staleState; invalidTransition; fieldAccessDenied; fieldApprovalRequired; deleteRestricted; featureDisabled; systemIdentitySwitchDenied; identitySwitchDenied; tenantOverrideRequiresSystemAdmin; tokenSessionTenantBound; freshSignInRequired; tokenSessionManagesTokens; notifyForeignTenantBroadcast; unsafeAllTenantsDenied; memberResolutionDenied; memberResolutionReadOnly; publicIntakeRequired; irreversibleOperationRequiresHighRisk; instructionFieldWriteRequiresHighRisk; irreversibleOperationWithoutEntryHandler; subjectErased; fileRejected; fileViolatesBindTarget };
 const VERSION_CONFLICT_CODE: "version_conflict";
 const frameworkErrorHttpStatus: { validation_error; feature_disabled; access_denied; unauthenticated; not_found; conflict; version_conflict; precondition_failed; record_locked; idempotent_replay; unique_violation; unprocessable; unconfigured; internal_error; member_read_timeout; rate_limited; rate_limit_unavailable };
 ```

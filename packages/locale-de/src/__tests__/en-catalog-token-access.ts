@@ -66,9 +66,6 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
     "Own programs and scripts (HTTP API)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
     "AI tools such as Claude or n8n (MCP)",
-  "pat.create.reauth": "Confirm it is you",
-  "pat.errors.reauthCodeUnsupported":
-    "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
   "pat.create.submit": "Create token",
   "pat.create.title": "Create a new token",
   "pat.create.description.mcp":
@@ -83,24 +80,9 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
   "pat.create.help.expiresInDays.mcp":
     "At most 90 days. After that the token stops working and you create a new one.",
-  "pat.create.help.currentPassword": "The password you sign in with here.",
   "pat.create.scope.readOnly": "Read only, nothing can be changed.",
-  "pat.create.reauth.description":
-    "A token works without signing in, so we check once more that it is really you.",
-  "pat.create.emailCode.send": "Send code",
-  "pat.create.emailCode.sent": "We sent you a code by e-mail.",
-  "pat.errors.codeInvalid": "The code is wrong or has expired. Request a new one.",
-  "pat.errors.emailNotVerified": "Confirm your e-mail address first, then we can send you a code.",
   "pat.created.hint.mcp":
     "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
-  "pat.mail.code.subject": "{code} is your code for the access token",
-  "pat.mail.code.title": "Confirm creating an access token",
-  "pat.mail.code.intro": "Use this code to create an access token:",
-  "pat.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
-  "pat.mail.code.ignore":
-    "Not you? Sign in and check your access tokens under Account & Security. Also change your password.",
-  "pat.mail.code.footer":
-    "You are getting this e-mail because a code for creating an access token was requested for this address.",
   "pat.created.dismiss": "Done",
   "pat.created.hint":
     "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",

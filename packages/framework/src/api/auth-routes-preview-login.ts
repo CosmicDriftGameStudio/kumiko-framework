@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import { createFallbackLogger } from "../logging/utils.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
-import { createAuthRouteContext } from "./auth-routes-context.ts";
+import { createAuthRouteContext, withoutSignedInAt } from "./auth-routes-context.ts";
 import type { AuthRoutesConfig } from "./auth-routes-types.ts";
 import type { JwtHelper } from "./jwt.ts";
 import { resolvePostAuthLandingPath } from "./post-auth-landing.ts";
@@ -92,7 +92,7 @@ export function createPreviewLoginRoutes(
     const claims = await dispatcher.resolveAuthClaims(owner);
     await ctx.mintSessionAndRespond(
       c,
-      Object.keys(claims).length > 0 ? { ...owner, claims } : owner,
+      withoutSignedInAt(Object.keys(claims).length > 0 ? { ...owner, claims } : owner),
     );
     const landingPath = resolvePostAuthLandingPath(config.postAuthLanding, {
       flow: "login",

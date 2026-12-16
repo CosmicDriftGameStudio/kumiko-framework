@@ -156,7 +156,8 @@ const MFA_VERIFIER = mfaVerifierFromFeature(AUTH_MFA);
 const AUTH_PASSKEY = createAuthPasskeyFeature({
   rpId: "localhost",
   rpName: "Kumiko Sample",
-  origins: ["http://localhost:3000"],
+  // The port the dev and e2e server listens on, see dev-app-options.ts.
+  origins: [`http://localhost:${process.env["PORT"] ?? "4186"}`],
   ...(MFA_VERIFIER !== undefined && { mfaVerifier: MFA_VERIFIER }),
 });
 
@@ -183,7 +184,6 @@ export const APP_FEATURES = [
   // WHICH API × the permission LEVEL (read vs read+write). Each domain declares
   // its read + write QN globs.
   createPersonalAccessTokensFeature({
-    ...(MFA_VERIFIER !== undefined && { mfaVerifier: MFA_VERIFIER }),
     scopes: {
       pages: {
         label: "Pages",

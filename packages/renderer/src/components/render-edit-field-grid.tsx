@@ -169,10 +169,6 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
           model.setFieldUntyped(field.field, v);
           clearErrorsAndValidate(field.field);
         }}
-        onSetField={(fieldName, v) => {
-          model.setFieldUntyped(fieldName, v);
-          clearErrorsAndValidate(fieldName);
-        }}
         {...(props.seedQueryOptionDefaults === true && {
           onSuggest: (value: string) => {
             form.controller.seedField(field.field, value);

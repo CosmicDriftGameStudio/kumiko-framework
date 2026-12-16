@@ -114,7 +114,7 @@ export function registerInviteRoutes(ctx: AuthRouteContext): void {
         return c.json({ isSuccess: true, mfaRequired: true, challengeToken: data.challengeToken });
       }
 
-      const token = await mintSessionAndRespond(c, data.session);
+      const token = await mintSessionAndRespond(c, data.session, { signedInNow: true });
       const landingPath = landingPathFragment({
         flow: "invite",
         roles: data.session.roles,
@@ -159,7 +159,7 @@ export function registerInviteRoutes(ctx: AuthRouteContext): void {
 
       if (data.kind !== "auth-session") return pendingMfaStepResponse(c, data);
 
-      const token = await mintSessionAndRespond(c, data.session);
+      const token = await mintSessionAndRespond(c, data.session, { signedInNow: true });
       const landingPath = landingPathFragment({
         flow: "invite",
         roles: data.session.roles,

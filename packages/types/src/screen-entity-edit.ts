@@ -66,10 +66,6 @@ export type EditFieldSpec =
        *  the value can only come from the suggestion. Only for single-line
        *  text and number inputs; other kinds ignore it. */
       readonly fillAction?: FieldFillAction;
-      /** Button beside a single-line `text` input that calls a write handler with an empty payload,
-       *  writes a string of its result into `targetField` and shows `sentText` under the field
-       *  (e.g. "Send code" for a code that arrives by e-mail). */
-      readonly codeRequest?: FieldCodeRequest;
       /** `multiSelect` with `display: "checkboxes"` only: option value to i18n key of the text shown
        *  under that option. Every key must be an option of the field. */
       readonly optionDescriptions?: Readonly<Record<string, string>>;
@@ -192,19 +188,6 @@ export type FieldFillAction = {
   readonly params?: RowFieldExtractor;
   /** Result fields of the query shown as "label: value" rows under the field after a fill, until the user changes the value by hand. Same shape as `successFacts` of an actionForm. */
   readonly facts?: readonly ActionFormSuccessFact[];
-};
-
-export type FieldCodeRequest = {
-  /** Qualified write-handler name, called with an empty payload. */
-  readonly handler: string;
-  /** i18n key of the button label. */
-  readonly label: string;
-  /** i18n key of the note shown under the field once the call succeeded. */
-  readonly sentText: string;
-  /** Key of the handler's result data whose string value is written into `targetField`. */
-  readonly resultField: string;
-  /** Text field of the same form that receives the value. */
-  readonly targetField: string;
 };
 
 export type EmbeddedListEditSpec = {

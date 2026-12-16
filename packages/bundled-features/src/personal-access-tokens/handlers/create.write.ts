@@ -1,6 +1,5 @@
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createSystemUser,
   defineWriteHandler,
   type HandlerContext,
   type SessionUser,
@@ -15,13 +14,9 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
   encryptForDirectWrite,
-  type ReauthMfaVerifier,
-  reauthFailure,
+  freshSignInFailure,
   refuseTokenSession,
-  unprocessable,
 } from "../../shared/index.ts";
-import { UserQueries } from "../../user/index.ts";
-import { verifyPatCreateCode } from "../create-code.ts";
 import { isExpiredAt } from "../expiry.ts";
 import { mintPatToken } from "../hash.ts";
 import { defaultLifetimeDays, mcpMaxDays, type PatConfigReader } from "../lifetime.ts";
@@ -37,21 +32,10 @@ import {
   type PatKind,
 } from "../web/constants.ts";
 
-export type PatMfaVerifyResult = Awaited<ReturnType<ReauthMfaVerifier>>;
-
 export type CreatePatOptions = {
-  // Opt-in MFA re-auth gate — auth-mfa (if mounted) wires this in at
-  // app-composition time via mfaVerifierFromFeature. Deliberately generic
-  // here, same decoupling as login.write.ts's mfaStatusChecker: this
-  // feature must not import auth-mfa's types, only this shape.
-  readonly mfaVerifier?: ReauthMfaVerifier;
   /** Kinds the app allows; the first is the default. Default all, `api` first. */
   readonly kinds?: readonly PatKind[];
 };
-
-function reauthFailed() {
-  return unprocessable(PatErrors.reauthRequired, "errors.reauthRequired");
-}
 
 function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
   return writeFailure(
@@ -87,26 +71,9 @@ async function mcpTokenCapFailure(
   );
 }
 
-function reauthCodeUnsupported() {
-  return unprocessable(PatErrors.reauthCodeUnsupported, "pat.errors.reauthCodeUnsupported");
-}
-
-function codeInvalid() {
-  return unprocessable(PatErrors.codeInvalid, "pat.errors.codeInvalid");
-}
-
 // pg_advisory_xact_lock namespace (int4): 'pmcp' as ASCII, disjoint from the other fixed advisory-lock keys.
 const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
 
-// Mint a PAT for the calling user in their active tenant. The plaintext token
-// is returned ONCE (data.token) and never again — only the hash is stored.
-// `scopes` are granted scope names; unknown names simply grant nothing at
-// resolve time (fail-closed), so no cross-check against the app config here.
-//
-// Minting a long-lived bearer credential re-verifies the caller's password
-// (and MFA code, if enrolled) even though the request is already
-// session-authed — a stolen/leaked session cookie must not be enough to
-// stand up a durable API credential.
 // A sent lifetime above the configured MCP maximum is refused; an absent one is capped to it.
 async function mcpLifetimeDays(
   config: PatConfigReader,
@@ -124,33 +91,13 @@ async function mcpLifetimeDays(
   );
 }
 
-async function confirmIdentity(
-  ctx: HandlerContext,
-  user: SessionUser,
-  input: Parameters<typeof reauthFailure>[0]["input"],
-  mfaVerifier: ReauthMfaVerifier | undefined,
-): Promise<WriteFailure | null> {
-  const systemUser = createSystemUser(user.tenantId);
-  const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
-    id: user.id,
-  })) as { passwordHash: string | null } | null; // @cast-boundary db-runner
-  // A token needs a password to re-verify: a passwordless account has none and stays refused.
-  if (!me?.passwordHash) return reauthFailed();
-  // Without mail sending or Redis a mailed code can be neither sent nor checked.
-  const canMailCodes = ctx.notify !== undefined && ctx.services.redis !== undefined;
-  const failure = await reauthFailure({
-    ctx,
-    user,
-    account: me,
-    input,
-    mfaVerifier,
-    codes: canMailCodes ? verifyPatCreateCode : undefined,
-  });
-  if (failure === "code") return canMailCodes ? codeInvalid() : reauthCodeUnsupported();
-  if (failure !== null) return reauthFailed();
-  return null;
-}
-
+// Mint a PAT for the calling user in their active tenant. The plaintext token
+// is returned ONCE (data.token) and never again, only the hash is stored.
+// `scopes` are granted scope names; unknown names simply grant nothing at
+// resolve time (fail-closed), so no cross-check against the app config here.
+//
+// A long-lived bearer credential needs a sign-in from the last few minutes, so a
+// stolen or leaked session cookie is not enough; the client signs in again on refusal.
 export function createPatCreateHandler(opts: CreatePatOptions = {}) {
   const kinds = opts.kinds ?? PAT_KINDS;
   return defineWriteHandler({
@@ -160,37 +107,25 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       scopes: z.array(z.string().min(1)).min(1),
       kind: z.enum(PAT_KINDS).optional(),
       expiresInDays: z.number().int().positive().max(PAT_MAX_EXPIRES_IN_DAYS).optional(),
-      currentPassword: z.string().min(1),
-      mfaCode: z.string().optional(),
-      emailRequestId: z.string().optional(),
-      emailCode: z.string().optional(),
     }),
     rateLimit: { per: "user+handler", limit: 5, windowSeconds: 300 },
     access: {
       openToAll: {
         reason:
-          "each signed-in user may mint a personal access token for their own account " +
-          "only, after re-verifying their own password (and MFA code, if enrolled)",
+          "each user who signed in within the last five minutes may mint a personal access token " +
+          "for their own account only",
       },
     },
-    escapeHatch: {
-      grants: ["systemIdentity", "unsafeRaw"],
-      reason:
-        "Reads the caller's own passwordHash (privileged-only field) via ctx.dispatch.queryAs(SYSTEM, " +
-        "user:findForAuth) to re-verify the current password before minting the token. Also " +
-        "reads the MFA enrollment of the user being re-authenticated via the mfaVerifier callback.",
-    },
     description:
-      "Mints a personal access token for the calling user after re-verifying their password (and MFA code when enrolled) and returns the plaintext token exactly once; use it when a user needs a long-lived API credential.",
+      "Mints a personal access token for the calling user when they signed in within the last five minutes (otherwise it asks them to sign in again) and returns the plaintext token exactly once; use it when a user needs a long-lived API credential.",
     // Returns the plaintext token once; an agent turn would archive it in the
     // LLM transcript, where it stays valid until revoked.
     agent: { expose: false },
     handler: async (event, ctx) => {
       refuseTokenSession(event.user);
-      // Before the password check: an app that does not offer this kind never asks for it.
+      // Every refusal that no new sign-in can fix comes before the freshness check.
       const kind = event.payload.kind ?? kinds[0] ?? "api";
       if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
-      // Both refusals come before the re-auth check, which uses up a one-time code.
       const lifetime =
         kind === "mcp"
           ? await mcpLifetimeDays(ctx.config, event.payload.expiresInDays)
@@ -203,13 +138,8 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
         if (capFailure !== null) return capFailure;
       }
 
-      const identityFailure = await confirmIdentity(
-        ctx,
-        event.user,
-        event.payload,
-        opts.mfaVerifier,
-      );
-      if (identityFailure !== null) return identityFailure;
+      const stale = freshSignInFailure(event.user);
+      if (stale !== null) return stale;
 
       const { raw, hash, prefix } = mintPatToken(kind);
       const now = Temporal.Now.instant();

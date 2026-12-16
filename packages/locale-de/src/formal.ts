@@ -387,8 +387,6 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die Person bekommt eine Mail mit einem Download-Link zu allen Daten, die die App über sie gespeichert hat. Sie selbst sehen die Daten nicht.",
   "userDataRights.members.restrict.confirm":
     "Die Person wird abgemeldet und kann sich nicht mehr anmelden; ihre Daten werden nicht mehr verarbeitet oder geändert, bis Sie die Einschränkung aufheben.",
-  "pat.errors.reauthCodeUnsupported":
-    "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwenden Sie stattdessen eine Authenticator-App.",
   "pat.created.hint":
     "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandeln Sie ihn wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
   "pat.create.description.mcp":
@@ -397,31 +395,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ein Token ist ein geheimer Schlüssel für Ihre eigenen Programme und Skripte. Er kann in Ihrem Namen tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
   "pat.create.description.both":
     "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für Ihre eigenen Programme. Er kann nur tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
-  "kumiko.field.codeRequest.failed":
-    "Der Code konnte nicht gesendet werden. Bitte versuchen Sie es noch einmal.",
   "pat.create.help.name": "Daran erkennen Sie ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
   "pat.create.help.expiresInDays.mcp":
     "Höchstens 90 Tage. Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
-  "pat.create.help.currentPassword": "Das Passwort, mit dem Sie sich hier anmelden.",
-  "pat.create.reauth": "Bestätigen Sie, dass Sie es sind",
-  "pat.create.reauth.description":
-    "Ein Token funktioniert ohne Anmeldung, deshalb prüfen wir noch einmal, ob Sie es wirklich sind.",
-  "pat.create.emailCode.sent": "Wir haben Ihnen einen Code per E-Mail geschickt.",
-  "pat.errors.codeInvalid": "Der Code ist falsch oder abgelaufen. Fordern Sie einen neuen an.",
-  "pat.errors.emailNotVerified":
-    "Bestätigen Sie zuerst Ihre E-Mail-Adresse, dann können wir Ihnen einen Code schicken.",
   "pat.created.hint.mcp":
     "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Tragen Sie Adresse und Token in Ihrem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wählen Sie „Bearer“. Behandeln Sie den Token wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
-  "personal-access-tokens:entity:__action-form__:field:currentPassword": "Ihr Passwort",
-  "personal-access-tokens:entity:__action-form__:field:mfaCode": "Code aus Ihrer Authenticator-App",
-  "pat.mail.code.subject": "{code} ist Ihr Code für den Zugriffstoken",
-  "pat.mail.code.intro": "Mit diesem Code bestätigen Sie das Erstellen eines Zugriffstokens:",
-  "pat.mail.code.ignore":
-    "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Zugriffstokens. Ändern Sie außerdem Ihr Passwort.",
-  "pat.mail.code.footer":
-    "Sie bekommen diese E-Mail, weil für diese Adresse ein Code zum Erstellen eines Zugriffstokens angefordert wurde.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",
   "kumiko.list.no-results.hint":
     "Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Begriff.",
@@ -596,6 +576,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "profile.password.nativeHint": "Ihr Passwort ändern Sie unter „Konto“ oder im Web.",
   "userDataRights.privacyCenter.export.nativeHint":
     "Den Datenexport beantragen und laden Sie im Web herunter.",
+  "errors.freshSignInRequired": "Bitte melden Sie sich zur Sicherheit noch einmal an.",
+  "auth.confirm.title": "Kurz bestätigen, dass Sie es sind",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {
