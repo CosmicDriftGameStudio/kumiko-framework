@@ -1,3 +1,4 @@
+import { MCP_FEATURE_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -8,7 +9,7 @@ import {
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { MCP_SERVER_FEATURE_NAME } from "../../mcp-server/constants.ts";
+import { AUDIT_FEATURE } from "../../audit/index.ts";
 import {
   encryptForDirectWrite,
   type ReauthMfaVerifier,
@@ -133,11 +134,11 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       // Before the password check: an app that does not offer this kind never asks for it.
       const kind = event.payload.kind ?? kinds[0] ?? "api";
       if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
-      // Mounted but off for this tenant: refuse before the password prompt. Not mounted keeps the old behavior.
+      // The route also refuses a tenant without audit, so both must be on. Not mounted keeps the old behavior.
       if (
         kind === "mcp" &&
-        ctx.registry.getFeature(MCP_SERVER_FEATURE_NAME) !== undefined &&
-        !(await ctx.hasFeature(MCP_SERVER_FEATURE_NAME))
+        ctx.registry.getFeature(MCP_FEATURE_NAME) !== undefined &&
+        !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)))
       ) {
         return mcpNotEnabled();
       }

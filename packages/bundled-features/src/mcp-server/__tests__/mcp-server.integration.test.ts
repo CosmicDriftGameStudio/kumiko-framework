@@ -446,8 +446,9 @@ beforeAll(async () => {
   emptyToken = (await mint(helpersA, TENANT_A, "empty@a.test", ["nothing:read"])).token;
   tokenB = (await mint(helpersB, TENANT_B, "read@b.test", ["tickets:read"])).token;
   offToken = await seedMcpTokenDirect(helpersOff, TENANT_OFF, "off@off.test", ["tickets:read"]);
-  noAuditToken = (await mint(helpersNoAudit, TENANT_NO_AUDIT, "noaudit@off.test", ["tickets:read"]))
-    .token;
+  noAuditToken = await seedMcpTokenDirect(helpersNoAudit, TENANT_NO_AUDIT, "noaudit@off.test", [
+    "tickets:read",
+  ]);
   apiToken = (await mint(helpersA, TENANT_A, "api@a.test", ["tickets:read"], "api")).token;
 });
 
@@ -488,6 +489,17 @@ describe("creating a token where MCP is switched off", () => {
       actor,
     );
     expect(api.token.length).toBeGreaterThan(0);
+  });
+
+  test("an mcp token is refused as well where only audit is switched off", async () => {
+    const { userId } = await helpersNoAudit.seedUser("create-noaudit@off.test", "pw");
+    const refused = await stack.http.writeErr(
+      PatHandlers.create,
+      { name: "t", scopes: ["tickets:read"], currentPassword: "pw", kind: "mcp" },
+      { id: userId, tenantId: TENANT_NO_AUDIT, roles: ["User"] },
+    );
+    expect(refused.httpStatus).toBe(422);
+    expect(refused.details).toMatchObject({ reason: "mcp_not_enabled" });
   });
 });
 

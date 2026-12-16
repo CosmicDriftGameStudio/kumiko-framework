@@ -314,6 +314,14 @@ describe("tool-name snapshot", () => {
     expect(current.tools.length).toBeGreaterThan(0);
   });
 
+  test("generatedTools off leaves only the allowlisted handler in the snapshot", () => {
+    const onlyListed = buildMcpToolSnapshot(registry, {
+      writeAllowlist: new Set([SUGGEST_QN]),
+      generatedTools: false,
+    });
+    expect(onlyListed.tools.map((tool) => tool.qn)).toEqual([SUGGEST_QN]);
+  });
+
   test("identical snapshots are green, new tools are green", () => {
     expect(compareMcpToolSnapshot(current, current)).toEqual([]);
     const older: McpToolSnapshot = { version: 1, tools: current.tools.slice(1) };

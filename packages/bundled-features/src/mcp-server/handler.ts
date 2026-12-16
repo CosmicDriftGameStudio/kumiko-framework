@@ -211,7 +211,10 @@ export function createMcpRouteHandler(
   );
   if (unionRestricted.tools.length === 0) {
     log.warn("no handler is exposed over MCP: tokens will see an empty tool list", {
-      hint: "give a query a description and keep its risk low, or allowlist a proposal write",
+      hint:
+        options.generatedTools === false
+          ? "generatedTools is off: name a low-risk query in queryAllowlist or a proposal write in writeAllowlist"
+          : "give a query a description and keep its risk low, or allowlist a proposal write",
     });
   }
   const fullByRoles = new Map<string, ToolCatalog>();
