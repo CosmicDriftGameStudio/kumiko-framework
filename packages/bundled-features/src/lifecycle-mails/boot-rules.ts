@@ -12,4 +12,9 @@ export const LIFECYCLE_MAILS_BOOT_RULES = {
     summary: "An announcement's notificationType does not carry requiresOptIn.",
     fix: "Announcements are contract and service notices for every customer: drop requiresOptIn, or send marketing as a step of the series.",
   },
+  announcementUnsubscribable: {
+    id: "lifecycle-mails/announcement-unsubscribable",
+    summary: "An announcement's notificationType does not carry unsubscribe.",
+    fix: "Announcements are contract and service notices that an unsubscribe must not hold back: drop unsubscribe from the type, or send marketing as a step of the series.",
+  },
 } as const satisfies BootRuleTable;
