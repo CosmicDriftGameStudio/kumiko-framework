@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
-import { useLiveEvents } from "../sse/live-events.tsx";
 import { subscribeToEntities, useLiveEntitiesForQuery } from "./live-query-entities.ts";
 import { createLiveRefetchScheduler } from "./live-refetch-scheduler.ts";
+import { useRefetchEvents } from "./use-refetch-events.ts";
 
 export type UseLiveRefetchOptions = {
   readonly enabled?: boolean;
@@ -18,7 +18,7 @@ export function useLiveRefetch(
   options: UseLiveRefetchOptions = {},
 ): void {
   const { enabled = true, refetchOnSearchIndexed = true } = options;
-  const subscribeLive = useLiveEvents();
+  const subscribeLive = useRefetchEvents();
   const liveEntities = useLiveEntitiesForQuery(type);
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;

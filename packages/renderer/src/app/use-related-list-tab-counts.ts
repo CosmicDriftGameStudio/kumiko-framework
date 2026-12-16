@@ -4,7 +4,7 @@ import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
 import { liveEntitiesForQuery, subscribeToEntities } from "../hooks/live-query-entities.ts";
 import { createLiveRefetchScheduler } from "../hooks/live-refetch-scheduler.ts";
 import { buildRelatedListParentPayload } from "../hooks/related-list-parent-payload.ts";
-import { useLiveEvents } from "../sse/live-events.tsx";
+import { useRefetchEvents } from "../hooks/use-refetch-events.ts";
 import { useAppFeatures } from "./app-features-context.tsx";
 
 type CountRequest = {
@@ -22,7 +22,7 @@ export function useRelatedListTabCounts(args: {
   const { sections, parentId } = args;
   const dispatcher = useOptionalDispatcher();
   const features = useAppFeatures();
-  const subscribeLive = useLiveEvents();
+  const subscribeLive = useRefetchEvents();
   const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
 
   const requests = useMemo((): readonly CountRequest[] => {

@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
+import {
+  PageVisibilityProvider,
+  type PageVisibilityState,
+} from "../../context/page-visibility-context.tsx";
 import type { Dispatcher, QueryResult } from "../../headless/index.ts";
 import {
   LIVE_RESYNC_EVENT_TYPE,
@@ -50,6 +54,27 @@ function wrapperFor(dispatcher: Dispatcher, subscribe: LiveEventSubscriber) {
   );
 }
 
+function createFakePageVisibility() {
+  let visibility: PageVisibilityState = "visible";
+  const listeners = new Set<() => void>();
+  return {
+    listeners,
+    store: {
+      getSnapshot: () => visibility,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+    show: async (next: PageVisibilityState): Promise<void> => {
+      visibility = next;
+      await act(async () => {
+        for (const listener of listeners) listener();
+      });
+    },
+  };
+}
+
 async function advance(ms: number): Promise<void> {
   await act(async () => {
     jest.advanceTimersByTime(ms);
@@ -89,6 +114,87 @@ describe("useQuery live refetch", () => {
 
     expect(calls).toBe(2);
     expect(result.current.data).toEqual({ n: 2 });
+  });
+
+  test("a hidden page does not refetch and catches up with one refetch when it is shown", async () => {
+    let calls = 0;
+    const dispatcher = createMockDispatcher({
+      query: async () => {
+        calls += 1;
+        return success(calls);
+      },
+    });
+    const feed = createLiveFeed();
+    const { show, store, listeners } = createFakePageVisibility();
+    const Wrapper = wrapperFor(dispatcher, feed.subscribe);
+    const { unmount } = renderHook(() => useQuery(QUERY_TYPE, {}, { live: true }), {
+      wrapper: ({ children }: { readonly children: ReactNode }) => (
+        <PageVisibilityProvider value={store}>
+          <Wrapper>{children}</Wrapper>
+        </PageVisibilityProvider>
+      ),
+    });
+    await advance(0);
+    expect(calls).toBe(1);
+
+    await show("hidden");
+    for (let i = 0; i < 20; i++) {
+      feed.emit("invoice", "invoice.updated");
+      await advance(LIVE_REFETCH_COALESCE_MS);
+    }
+    expect(calls).toBe(1);
+
+    await show("visible");
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    expect(calls).toBe(2);
+
+    // Nothing changed while hidden: showing the page again costs no request.
+    await show("hidden");
+    await show("visible");
+    await advance(LIVE_REFETCH_COALESCE_MS * 4);
+    expect(calls).toBe(2);
+
+    feed.emit("invoice", "invoice.updated");
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    expect(calls).toBe(3);
+
+    unmount();
+    expect(listeners.size).toBe(0);
+  });
+
+  test.each([
+    ["without a search term stays idle", {}, [SEARCH_INDEXED_EVENT_TYPE], 1],
+    ["with a search term refetches once", { search: "acme" }, [SEARCH_INDEXED_EVENT_TYPE], 2],
+    [
+      "refetches once after a write and its index signal",
+      {},
+      ["invoice.updated", SEARCH_INDEXED_EVENT_TYPE],
+      2,
+    ],
+  ])("after a hidden phase a query %s", async (_name, payload, missedEventTypes, expectedCalls) => {
+    let calls = 0;
+    const dispatcher = createMockDispatcher({
+      query: async () => {
+        calls += 1;
+        return success(calls);
+      },
+    });
+    const feed = createLiveFeed();
+    const { show, store } = createFakePageVisibility();
+    const Wrapper = wrapperFor(dispatcher, feed.subscribe);
+    renderHook(() => useQuery(QUERY_TYPE, payload, { live: true }), {
+      wrapper: ({ children }: { readonly children: ReactNode }) => (
+        <PageVisibilityProvider value={store}>
+          <Wrapper>{children}</Wrapper>
+        </PageVisibilityProvider>
+      ),
+    });
+    await advance(0);
+    await show("hidden");
+    for (const eventType of missedEventTypes) feed.emit("invoice", eventType);
+    await show("visible");
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    expect(calls).toBe(expectedCalls);
   });
 
   test("the index-commit signal refetches a query with a search term", async () => {
