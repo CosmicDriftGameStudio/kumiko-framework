@@ -242,6 +242,9 @@ export function SessionProvider({
   // Identity the mounted page belongs to once a confirmation was opened. Outlives the window: a
   // sign-in started in it can still replace the cookie after the person closed it.
   const confirmedPageIdentityRef = useRef<SessionIdentity | null>(null);
+  // A sign-in in the window replaced the cookie, but the new session could not be read. Kept apart
+  // from the error text, which the next attempt clears.
+  const unreadSessionRef = useRef(false);
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
 
@@ -260,12 +263,14 @@ export function SessionProvider({
       const windowOpen = settleConfirmationRef.current !== null;
       if (signedIn && isSameIdentity(next, identity)) {
         confirmedPageIdentityRef.current = null;
+        unreadSessionRef.current = false;
         // With the window open the state stays as it is, so the form below keeps its input.
         if (windowOpen) endSignInConfirmation(true);
         else setState(next);
         return;
       }
       if (windowOpen && !signedIn) {
+        unreadSessionRef.current = true;
         setState((prev) => ({ ...prev, confirmSignInFailed: true }));
         return;
       }
@@ -308,6 +313,7 @@ export function SessionProvider({
       return Promise.resolve(false);
     }
     confirmedPageIdentityRef.current = identityOf(current);
+    unreadSessionRef.current = false;
     setState((prev) => ({
       ...prev,
       confirmingSignIn: true,
@@ -321,9 +327,8 @@ export function SessionProvider({
 
   const cancelSignInConfirmation = useCallback(() => {
     endSignInConfirmation(false);
-    // The cookie was already replaced by a session this page could not read, so it may belong to
-    // another tenant than the one on screen.
-    if (latestStateRef.current.confirmSignInFailed === true && typeof window !== "undefined") {
+    // The cookie may belong to another tenant than the one on screen.
+    if (unreadSessionRef.current && typeof window !== "undefined") {
       window.location.reload();
     }
   }, [endSignInConfirmation]);

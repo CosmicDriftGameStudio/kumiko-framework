@@ -38,7 +38,7 @@ export function createPatResolver(opts: {
   // Per-tenant feature state (tier engine, feature toggles). Without it every tenant counts as enabled.
   readonly effectiveFeatures: EffectiveFeaturesResolver;
   readonly onTokenRefused?: AuthProviderBuildDeps["onTokenRefused"];
-  /** Kinds the app allows; a stored token of another kind is no token. Default all. */
+  /** Kinds the app allows; a stored token of another kind is no token. Default only `api`. */
   readonly kinds?: readonly PatKind[];
 }): TokenVerifier {
   const { db, scopes, effectiveFeatures, onTokenRefused, kinds = PAT_DEFAULT_KINDS } = opts;

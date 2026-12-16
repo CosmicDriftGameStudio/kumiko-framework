@@ -346,6 +346,35 @@ describe("sign-in confirmation window", () => {
     expect(draftValue()).toBe("half typed");
   });
 
+  test("an unreadable new session still reloads on closing after a wrong password", async () => {
+    lastSignInMethod = "password";
+    mockBackend("u1", { tenantIdAfterLogin: "t2", failReadsAfterLogin: 1 });
+    const answers: boolean[] = [];
+    renderApp({}, answers);
+    await openConfirmation();
+    await confirmWithPassword();
+    await screen.findByText("That did not work. Please try again.");
+
+    const backend = globalThis.fetch;
+    globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/auth/login"
+        ? new Response(
+            JSON.stringify({ isSuccess: false, error: { code: "invalid_credentials" } }),
+            { status: 401 },
+          )
+        : backend(input, init),
+    ) as unknown as typeof fetch;
+    await confirmWithPassword();
+    await waitFor(() =>
+      expect(screen.queryByText("That did not work. Please try again.")).toBeNull(),
+    );
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    await waitFor(() => expect(answers).toEqual([false]));
+    expect(reloadMock).toHaveBeenCalledTimes(1);
+  });
+
   test("closing while somebody else's new session is being read still reloads the page", async () => {
     lastSignInMethod = "password";
     const reads = Promise.withResolvers<void>();
