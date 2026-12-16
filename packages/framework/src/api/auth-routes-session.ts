@@ -193,7 +193,9 @@ export function registerSessionRoutes(ctx: AuthRouteContext): void {
     // Session creation + JWT sign + cookies — see mintSessionAndRespond. A
     // fresh csrfToken is minted (inside the helper) so a compromised csrf-
     // value can't cross a tenant boundary.
-    const newToken = await mintSessionAndRespond(c, sessionForJwt);
+    const newToken = await mintSessionAndRespond(c, sessionForJwt, {
+      carrySignInFrom: user,
+    });
 
     return c.json({ token: newToken, tenantId: targetTenantId, roles: sessionRoles });
   });

@@ -136,13 +136,39 @@ export type MintSessionOptions = {
   // Only routes where the person just proved who they are may set this; it stamps signedInAt.
   readonly signedInNow?: boolean;
   readonly signInMethod?: SignInMethod;
+  // switch-tenant re-issues the caller's own session, so their proven sign-in time carries over.
+  readonly carrySignInFrom?: SessionUser;
 };
 
 // A session an app handler or resolver hands back never proved a sign-in to the framework, so
 // whatever signedInAt it carries must not reach the JWT.
-export function withoutSignedInAt(session: SessionUser): SessionUser {
+function withoutSignedInAt(session: SessionUser): SessionUser {
   const { signedInAt: _appSuppliedTime, signInMethod: _appSuppliedMethod, ...rest } = session;
   return rest;
+}
+
+// Default-deny: a signedInAt on the incoming session never survives unless an option vouches for it.
+function applySignInProof(
+  session: SessionUser,
+  options: MintSessionOptions | undefined,
+): SessionUser {
+  const base = withoutSignedInAt(session);
+  if (options?.signedInNow) {
+    return {
+      ...base,
+      signedInAt: Math.floor(Date.now() / 1000),
+      ...(options.signInMethod !== undefined && { signInMethod: options.signInMethod }),
+    };
+  }
+  const carried = options?.carrySignInFrom;
+  if (carried?.signedInAt !== undefined) {
+    return {
+      ...base,
+      signedInAt: carried.signedInAt,
+      ...(carried.signInMethod !== undefined && { signInMethod: carried.signInMethod }),
+    };
+  }
+  return base;
 }
 
 export type AuthRouteContext = {
@@ -288,13 +314,7 @@ export function createAuthRouteContext(
     session: SessionUser,
     options?: MintSessionOptions,
   ): Promise<string> {
-    let sessionForJwt: SessionUser = options?.signedInNow
-      ? {
-          ...withoutSignedInAt(session),
-          signedInAt: Math.floor(Date.now() / 1000),
-          ...(options.signInMethod !== undefined && { signInMethod: options.signInMethod }),
-        }
-      : session;
+    let sessionForJwt = applySignInProof(session, options);
     if (config.sessionCreator) {
       const sid = await config.sessionCreator(sessionForJwt, requestMeta(c, clientIpResolver));
       sessionForJwt = { ...sessionForJwt, sid };
