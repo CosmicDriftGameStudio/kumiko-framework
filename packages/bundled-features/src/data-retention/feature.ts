@@ -111,6 +111,7 @@ export function createDataRetentionFeature(): FeatureDefinition {
           now,
           purgeExpiredBlockDelete: parked,
           files: ctx.services.files,
+          searchAdapter: ctx.services.searchAdapter,
         });
         if (destructionHold && parked) {
           await destructionHold.releaseIfFree({
