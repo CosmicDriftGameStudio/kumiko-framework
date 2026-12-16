@@ -14,7 +14,6 @@ import type { AppTheme } from "../app/app-theme.ts";
 import type { ExtensionSectionsMap } from "../app/extension-sections.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { LocaleResolver } from "../headless/index.ts";
-import { isRecord } from "../headless/is-record.ts";
 import {
   createStaticLocaleResolver,
   kumikoDefaultTranslations,
@@ -37,13 +36,14 @@ import {
   tokenNeedsRenewal,
 } from "./device-session.ts";
 import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
-import { appUserOf, type DeviceSession, type NativeSession } from "./native-session.ts";
+import type { DeviceSession, NativeSession } from "./native-session.ts";
 import type { OutboxSender } from "./outbox/outbox-runner.ts";
-import { createBearerFetch } from "./server-access.ts";
+import { createBearerFetch, removeCachedAppSchema } from "./server-access.ts";
 import { type SignInAccountActions, SignInPage } from "./sign-in-page.tsx";
 import { SignInBrandProvider } from "./sign-in-parts.tsx";
 import { revokeServerSession } from "./sign-out.ts";
 import {
+  askServerForUser,
   clearStoredSession,
   restoreStoredSession,
   saveRenewedSession,
@@ -112,8 +112,6 @@ export type KumikoNativeRootProps = {
 
 const NO_TRANSLATIONS: readonly TranslationsByLocale[] = [];
 const NO_SYSTEM_CONTROLS: NativeSystemControls = {};
-// A token refused again this soon after its renewal will not get better by renewing once more.
-const RENEWED_JUST_NOW_MS = 30_000;
 
 // Same colour as the sign-in and the app, so the check at start shows no flash of either.
 function BlankSurface(): ReactNode {
@@ -170,10 +168,6 @@ function SignedOut({
       />
     </SignInBrandProvider>
   );
-}
-
-function isRecordWithSuccess(body: unknown): body is Readonly<Record<string, unknown>> {
-  return isRecord(body) && body["isSuccess"] === true;
 }
 
 function LockedWhenEnabled({
@@ -254,7 +248,8 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const deviceRef = useRef<DeviceSession | undefined>(undefined);
   // Opened from the stored user without the server; the first answer brings the current roles.
   const userRefreshPending = useRef(false);
-  const { secureStorage, network } = controls;
+  const { secureStorage, network, fileStore } = controls;
+  const user = session?.user;
   const [restoring, setRestoring] = useState(secureStorage !== undefined);
   const [endReason, setEndReason] = useState<SessionEndReason | undefined>(undefined);
   const [passwordNeeded, setPasswordNeeded] = useState(false);
@@ -262,13 +257,11 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const lockAvailable = useLockAvailability(props, controls);
   const onSignedOutRef = useRef(props.onSignedOut);
   onSignedOutRef.current = props.onSignedOut;
-  const lastRenewalAt = useRef<number | undefined>(undefined);
   const endSession = useCallback(
     (reason: SessionEndReason) => {
       deviceRef.current = undefined;
       userRefreshPending.current = false;
       tokenRef.current = undefined;
-      lastRenewalAt.current = undefined;
       setEndReason((known) => settledEndReason(known, reason));
       setSession(undefined);
       if (secureStorage !== undefined) void clearStoredSession(secureStorage, serverUrl);
@@ -302,7 +295,6 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
         }
         deviceRef.current = result.device;
         tokenRef.current = result.token;
-        lastRenewalAt.current = Date.now();
         setSession({ token: result.token, user: result.device.user });
         return "renewed";
       }),
@@ -312,20 +304,6 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const renewingFetch = useMemo(
     () => createRenewingFetch({ send: bearerFetch, getToken, renew: renewSession }),
     [bearerFetch, getToken, renewSession],
-  );
-  // The app renews on a refused request itself; this catches anything that reports the end without trying.
-  const onAppSessionEnded = useCallback(
-    (reason: SessionEndReason) => {
-      const renewedAt = lastRenewalAt.current;
-      const renewedJustNow =
-        renewedAt !== undefined && Date.now() - renewedAt < RENEWED_JUST_NOW_MS;
-      if (reason !== "expired" || deviceRef.current === undefined || renewedJustNow) {
-        endSession(reason);
-        return;
-      }
-      void renewSession();
-    },
-    [endSession, renewSession],
   );
   // Counts sign-ins for the remount key, so the token itself never shows up in React's tooling.
   const signInCount = useRef(0);
@@ -358,9 +336,13 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
     (needsPassword: boolean) => {
       void revokeServerSession({ serverUrl, fetchWithToken: bearerFetch });
       setPasswordNeeded(needsPassword);
+      // Unsent outbox entries stay: whoever holds the locked phone must not delete them.
+      if (fileStore !== undefined && user !== undefined) {
+        void removeCachedAppSchema(fileStore, serverUrl, user.id, user.tenantId);
+      }
       endSession("signed-out");
     },
-    [serverUrl, bearerFetch, endSession],
+    [serverUrl, bearerFetch, endSession, fileStore, user],
   );
   useEffect(() => {
     if (secureStorage === undefined) return;
@@ -384,22 +366,13 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   }, [secureStorage, serverUrl]);
   const refreshUserIfPending = useCallback(async () => {
     if (!userRefreshPending.current) return;
-    let response: Response;
-    try {
-      response = await renewingFetch(`${serverUrl}/api/auth/session`, {
-        headers: { Accept: "application/json" },
-      });
-    } catch {
-      return;
-    }
-    if (response.status === 401) {
-      if (tokenRef.current !== undefined) endSession("expired");
-      return;
-    }
-    if (!response.ok) return;
-    const body: unknown = await response.json().catch(() => null);
-    const user = isRecordWithSuccess(body) ? appUserOf(body["user"]) : undefined;
-    if (user === undefined || tokenRef.current === undefined) return;
+    const token = tokenRef.current;
+    if (token === undefined) return;
+    // The fetch sets the token itself, so a renewal on the way is picked up.
+    const answer = await askServerForUser(serverUrl, token, renewingFetch);
+    if (answer.kind === "refused" && tokenRef.current !== undefined) endSession("expired");
+    if (answer.kind !== "user" || tokenRef.current === undefined) return;
+    const { user } = answer;
     userRefreshPending.current = false;
     setSession((current) => (current === undefined ? current : { ...current, user }));
     const device = deviceRef.current;
@@ -480,7 +453,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                     serverUrl={serverUrl}
                     getToken={getToken}
                     user={session.user}
-                    onSessionEnded={onAppSessionEnded}
+                    onSessionEnded={endSession}
                     renewSession={renewSession}
                     translations={translations}
                   />

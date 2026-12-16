@@ -119,6 +119,25 @@ describe("renewDeviceSession", () => {
 });
 
 describe("createRenewingFetch", () => {
+  const TOKEN_1 = jwt({ jti: "sid-1", exp: 1 });
+  const TOKEN_2 = jwt({ jti: "sid-1", exp: 2 });
+
+  test("a request is not repeated under the next person's sign-in", async () => {
+    let token = TOKEN_1;
+    let sent = 0;
+    const fetchWithRenewal = createRenewingFetch({
+      send: async () => {
+        sent += 1;
+        token = jwt({ jti: "sid-2", exp: 2 });
+        return json(401, {});
+      },
+      getToken: () => token,
+      renew: async () => "renewed",
+    });
+    expect((await fetchWithRenewal("http://srv/a")).status).toBe(401);
+    expect(sent).toBe(1);
+  });
+
   function serverAcceptingOnly(validToken: () => string): {
     readonly send: FetchLike;
     readonly sentTokens: string[];
@@ -133,7 +152,7 @@ describe("createRenewingFetch", () => {
   }
 
   test("parallel refusals share one renewal and every request is repeated with the new token", async () => {
-    let token = "token-1";
+    let token = TOKEN_1;
     let renewals = 0;
     let finishRenewal: () => void = () => {};
     const renew = singleFlight(async (): Promise<RenewOutcome> => {
@@ -141,10 +160,10 @@ describe("createRenewingFetch", () => {
       await new Promise<void>((resolve) => {
         finishRenewal = resolve;
       });
-      token = "token-2";
+      token = TOKEN_2;
       return "renewed";
     });
-    const server = serverAcceptingOnly(() => "token-2");
+    const server = serverAcceptingOnly(() => TOKEN_2);
     const withToken: FetchLike = (url, init) =>
       server.send(url, { ...init, headers: { authorization: `Bearer ${token}` } });
     const fetchWithRenewal = createRenewingFetch({ send: withToken, getToken: () => token, renew });
@@ -161,23 +180,16 @@ describe("createRenewingFetch", () => {
 
     expect(renewals).toBe(1);
     expect(statuses).toEqual([200, 200, 200]);
-    expect(server.sentTokens).toEqual([
-      "token-1",
-      "token-1",
-      "token-1",
-      "token-2",
-      "token-2",
-      "token-2",
-    ]);
+    expect(server.sentTokens).toEqual([TOKEN_1, TOKEN_1, TOKEN_1, TOKEN_2, TOKEN_2, TOKEN_2]);
   });
 
   test("a request sent before a finished renewal is only repeated", async () => {
-    let token = "token-1";
+    let token = TOKEN_1;
     let renewals = 0;
     const send: FetchLike = async () => {
       // The renewal of another caller finishes while this request is under way.
-      const status = token === "token-1" ? 401 : 200;
-      token = "token-2";
+      const status = token === TOKEN_1 ? 401 : 200;
+      token = TOKEN_2;
       return json(status, {});
     };
     const fetchWithRenewal = createRenewingFetch({
@@ -195,7 +207,7 @@ describe("createRenewingFetch", () => {
   test("a refused renewal hands the 401 on, so the caller ends the session", async () => {
     const fetchWithRenewal = createRenewingFetch({
       send: async () => json(401, {}),
-      getToken: () => "token-1",
+      getToken: () => TOKEN_1,
       renew: async () => "refused",
     });
     expect((await fetchWithRenewal("http://srv/a")).status).toBe(401);
@@ -204,7 +216,7 @@ describe("createRenewingFetch", () => {
   test("a renewal without network fails like a network error and keeps the session", async () => {
     const fetchWithRenewal = createRenewingFetch({
       send: async () => json(401, {}),
-      getToken: () => "token-1",
+      getToken: () => TOKEN_1,
       renew: async () => "unreachable",
     });
     await expect(fetchWithRenewal("http://srv/a")).rejects.toBeInstanceOf(TypeError);

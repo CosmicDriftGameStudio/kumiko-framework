@@ -44,16 +44,25 @@ type DeviceSessionRow = {
   readonly tenantId: TenantId;
   readonly revokedAt: unknown;
   readonly expiresAt: EpochInstant;
+  readonly deviceSecretFamilyHash: string | null;
   readonly deviceSecretHash: string | null;
   readonly deviceSecretPreviousHash: string | null;
   readonly signedInAt: EpochInstant | null;
   readonly signInMethod: string | null;
 };
 
-function newDeviceSecret(): { readonly secret: string; readonly hash: string } {
-  const secret = randomBytes(DEVICE_SECRET_BYTES).toString("base64url");
+const SECRET_SEPARATOR = ".";
+
+const randomSecretPart = (): string => randomBytes(DEVICE_SECRET_BYTES).toString("base64url");
+
+// "<family>.<turn>": the family stays for the whole session, the turn changes with every renewal.
+// A known family with a turn that is neither current nor previous is a retired secret, not a guess.
+function deviceSecretOfFamily(family: string): { readonly secret: string; readonly hash: string } {
+  const secret = `${family}${SECRET_SEPARATOR}${randomSecretPart()}`;
   return { secret, hash: hashDeviceSecret(secret) };
 }
+
+const familyOf = (secret: string): string => secret.split(SECRET_SEPARATOR, 1)[0] ?? "";
 
 function hashDeviceSecret(secret: string): string {
   return createHash("sha256").update(secret).digest("hex");
@@ -100,6 +109,18 @@ export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCa
     row.revokedAt === null &&
     row.expiresAt.epochMilliseconds > clock.now().epochMilliseconds;
 
+  // Logout, tenant switch and a replayed device secret end one session, hence streamScope "revoked-sessions":
+  // without the event a live SSE stream on this sid would outlive its own logout.
+  const revokeSession = async (sid: string): Promise<void> => {
+    await transaction(db, (tx) =>
+      revokeSessionsAndAnnounce(tx, {
+        where: { id: sid },
+        revokedAt: clock.now(),
+        streamScope: "revoked-sessions",
+      }),
+    );
+  };
+
   return {
     async sessionCreator(user: SessionUser, meta: SessionMetadata): Promise<string> {
       const sid = generateId();
@@ -127,17 +148,7 @@ export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCa
       return sid;
     },
 
-    async sessionRevoker(sid: string): Promise<void> {
-      // Only caller is logout/tenant-switch, hence the only source of streamScope "revoked-sessions":
-      // without the event a live SSE stream on this sid would outlive its own logout.
-      await transaction(db, (tx) =>
-        revokeSessionsAndAnnounce(tx, {
-          where: { id: sid },
-          revokedAt: clock.now(),
-          streamScope: "revoked-sessions",
-        }),
-      );
-    },
+    sessionRevoker: revokeSession,
 
     async sessionChecker(sid: string, expectedUserId: string): Promise<AuthSessionCheckResult> {
       const row = await fetchOne<{
@@ -205,13 +216,15 @@ export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCa
       }
       if (row.deviceSecretHash !== null) return { kind: "exists" };
 
-      const { secret, hash } = newDeviceSecret();
+      const family = randomSecretPart();
+      const { secret, hash } = deviceSecretOfFamily(family);
       // Conditional on "no secret yet": two concurrent issues cannot both
       // hand out a secret for the same session.
       const updated = await updateMany(
         db,
         userSessionTable,
         {
+          deviceSecretFamilyHash: hashDeviceSecret(family),
           deviceSecretHash: hash,
           signedInAt: Temporal.Instant.fromEpochMilliseconds(user.signedInAt * 1000),
           signInMethod: user.signInMethod ?? null,
@@ -250,7 +263,14 @@ export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCa
       const matchesCurrent = deviceSecretHashMatches(presentedHash, row.deviceSecretHash);
       const matchesPrevious =
         !matchesCurrent && deviceSecretHashMatches(presentedHash, row.deviceSecretPreviousHash);
-      if (!matchesCurrent && !matchesPrevious) return invalid;
+      if (!matchesCurrent && !matchesPrevious) {
+        const family = hashDeviceSecret(familyOf(input.deviceSecret));
+        if (deviceSecretHashMatches(family, row.deviceSecretFamilyHash)) {
+          // A retired secret means two holders, and one of them copied it: the session ends for both.
+          await revokeSession(input.sessionId);
+        }
+        return invalid;
+      }
 
       // Same checks the session checker runs on every request, so a renewal
       // cannot resurrect a blocked user or a removed membership.
@@ -262,7 +282,7 @@ export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCa
       // Using the current secret retires the previous one; using the previous
       // one (the client lost the last response) keeps it valid until the new
       // current secret has been used once.
-      const next = newDeviceSecret();
+      const next = deviceSecretOfFamily(familyOf(input.deviceSecret));
       const updated = matchesCurrent
         ? await updateMany(
             db,

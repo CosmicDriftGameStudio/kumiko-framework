@@ -55,6 +55,18 @@ export function tokenNeedsRenewal(token: string, nowMs: number): boolean {
   return expiresAtMs !== undefined && expiresAtMs - nowMs < RENEW_AHEAD_MS;
 }
 
+/** Whether both tokens belong to the same sign-in; tokens without a session id never do. */
+export function isSameSession(first: string | undefined, second: string | undefined): boolean {
+  if (first === undefined || second === undefined) return false;
+  const { sessionId } = tokenClaimsOf(first);
+  return sessionId !== undefined && sessionId === tokenClaimsOf(second).sessionId;
+}
+
+/** The session's absolute end has passed (or cannot be read): also without network nobody gets in on it. */
+export function isDeviceSessionOver(device: DeviceSession, nowMs: number): boolean {
+  return !(Date.parse(device.expiresAt) > nowMs);
+}
+
 function jsonPost(body: unknown): RequestInit {
   return {
     method: "POST",
@@ -97,7 +109,7 @@ export async function registerDeviceSession(options: {
 
 export type RenewResult =
   | { readonly kind: "renewed"; readonly token: string; readonly device: DeviceSession }
-  /** The server answered 401: the session is over. */
+  /** The server answered 401, or the session passed its absolute end. */
   | { readonly kind: "refused" }
   /** No network, a server error or an answer that cannot be read: the session stays. */
   | { readonly kind: "unreachable" };
@@ -108,7 +120,9 @@ export async function renewDeviceSession(options: {
   readonly serverUrl: string;
   readonly device: DeviceSession;
   readonly send?: FetchLike;
+  readonly nowMs?: number;
 }): Promise<RenewResult> {
+  if (isDeviceSessionOver(options.device, options.nowMs ?? Date.now())) return { kind: "refused" };
   const send = options.send ?? globalThis.fetch;
   let response: Response;
   try {
@@ -153,6 +167,7 @@ export function singleFlight<T>(run: () => Promise<T>): () => Promise<T> {
  * A fetch that answers a 401 by renewing the session once and repeating the request with the new
  * token. A request sent before a renewal that finished meanwhile is only repeated. When the renewal
  * cannot reach the server the request fails like a network error, so no caller ends the session.
+ * It is never repeated under another sign-in: what one person sent must not be written as the next.
  */
 export function createRenewingFetch(options: {
   readonly send: FetchLike;
@@ -164,9 +179,8 @@ export function createRenewingFetch(options: {
     const sentWith = getToken();
     const response = await send(input, init);
     if (response.status !== 401) return response;
-    if (getToken() !== sentWith) return send(input, init);
-    const outcome = await renew();
-    if (outcome === "renewed") return send(input, init);
+    const outcome = getToken() === sentWith ? await renew() : "renewed";
+    if (outcome === "renewed" && isSameSession(sentWith, getToken())) return send(input, init);
     if (outcome === "unreachable")
       throw new TypeError("Session renewal could not reach the server");
     return response;

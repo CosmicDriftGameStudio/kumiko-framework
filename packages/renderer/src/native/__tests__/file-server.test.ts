@@ -273,9 +273,15 @@ describe("native file server reads", () => {
 describe("upload with a renewed token", () => {
   type RenewAnswer = "renewed" | "refused" | "unreachable";
 
+  // Same session id (jti) in both: only such a token may repeat the upload.
+  const tokenOfSession = (expiry: number): string =>
+    `h.${btoa(JSON.stringify({ jti: "sid-1", exp: expiry }))}.s`;
+  const OLD_TOKEN = tokenOfSession(1);
+  const NEW_TOKEN = tokenOfSession(2);
+
   function renewingSetup(renewAnswer: RenewAnswer) {
     const xhrs: FakeXhr[] = [];
-    let token = "old";
+    let token = OLD_TOKEN;
     let renewals = 0;
     let sessionEndedCount = 0;
     const server = createNativeFileServer({
@@ -295,7 +301,7 @@ describe("upload with a renewed token", () => {
       },
       renewSession: async () => {
         renewals += 1;
-        if (renewAnswer === "renewed") token = "new";
+        if (renewAnswer === "renewed") token = NEW_TOKEN;
         return renewAnswer;
       },
     });
@@ -311,7 +317,7 @@ describe("upload with a renewed token", () => {
     xhrs[0]?.answer(401, refused);
     await settle();
     expect(xhrs).toHaveLength(2);
-    expect(xhrs[1]?.headers.get("Authorization")).toBe("Bearer new");
+    expect(xhrs[1]?.headers.get("Authorization")).toBe(`Bearer ${NEW_TOKEN}`);
     xhrs[1]?.answer(201, JSON.stringify({ id: F1 }));
     expect(await upload).toBe(F1);
     expect(renewals()).toBe(1);

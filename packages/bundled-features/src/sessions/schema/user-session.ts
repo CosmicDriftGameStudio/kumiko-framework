@@ -87,6 +87,14 @@ export const userSessionEntity = createEntity({
       personal: false,
       reason: "credential_hash_used_as_exact_lookup_key",
     }),
+    // SHA-256 of the part of the secret that never rotates. It tells a retired secret, which ends
+    // the session, from a guess, which must not.
+    deviceSecretFamilyHash: createTextField({
+      maxLength: 64,
+      access: { write: access.privileged },
+      personal: false,
+      reason: "credential_hash_used_as_exact_lookup_key",
+    }),
     // Previous hash stays valid until the current one is used once, so a
     // client that lost a renew response can still retry with its old secret.
     deviceSecretPreviousHash: createTextField({

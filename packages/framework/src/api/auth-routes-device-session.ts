@@ -14,7 +14,7 @@ export const DEVICE_SESSION_INVALID = "device_session_invalid";
 export const DEVICE_SECRET_EXISTS = "device_secret_exists";
 
 // The sid reaches a uuid column: anything else has to end as 401 here, not as a
-// database error. A device secret is 43 base64url chars.
+// database error. A device secret is two parts of 43 base64url chars.
 const RenewBody = z.object({
   sessionId: z.guid(),
   deviceSecret: z.string().min(1).max(128),

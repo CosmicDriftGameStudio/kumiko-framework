@@ -127,6 +127,16 @@ describe("stored device session", () => {
     expect(stored.writes).toEqual([DEVICE_KEY, TOKEN_KEY]);
   });
 
+  test("after the session's absolute end the app stays shut, also without network", async () => {
+    const afterEnd = Date.parse(DEVICE.expiresAt) + 1;
+    for (const token of [EXPIRED_TOKEN, jwtExpiringAt(afterEnd + 60_000)]) {
+      const stored = storedWithDevice(token);
+      const restored = await restoreStoredSession(stored.storage, SERVER, offline, () => afterEnd);
+      expect(restored).toEqual({ kind: "expired" });
+      expect(stored.entries.size).toBe(0);
+    }
+  });
+
   test("an expired token without network still opens the app from the stored user", async () => {
     const stored = storedWithDevice(EXPIRED_TOKEN);
     const restored = await restoreStoredSession(stored.storage, SERVER, offline, () => NOW_MS);

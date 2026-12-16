@@ -10,7 +10,7 @@ import {
 import { fileOriginalPath, fileVariantPath } from "../file-urls.ts";
 import { isSameOriginFileUrl } from "../headless/format/escape.ts";
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
-import type { RenewOutcome } from "./device-session.ts";
+import { isSameSession, type RenewOutcome } from "./device-session.ts";
 import type { DeviceFile } from "./system-controls.ts";
 
 export type NativeFileMeta = {
@@ -142,7 +142,7 @@ export function createNativeFileServer(options: {
         if (outcome === "unreachable") {
           throw new FileUploadFailedError("upload failed (session renewal unreachable)", false);
         }
-        if (outcome === "renewed") reply = await send();
+        if (outcome === "renewed" && isSameSession(sentWith, getToken())) reply = await send();
       }
       if (reply.status === 401) options.onSessionEnded?.();
       return fileRefIdFromUploadReply(reply.status, jsonOrEmpty(reply.text));

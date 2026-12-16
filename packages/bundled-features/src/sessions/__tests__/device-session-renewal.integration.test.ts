@@ -81,7 +81,7 @@ describe("issue device secret", () => {
   test("returns a secret, stores only its SHA-256 and reports the session end", async () => {
     const { sid, deviceSecret, issued } = await signInWithDevice("issue@example.com");
 
-    expect(deviceSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(deviceSecret).toMatch(/^[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
     const row = await fetchOne<{
       deviceSecretHash: string | null;
       expiresAt: { epochMilliseconds: number };
@@ -162,15 +162,32 @@ describe("renew session", () => {
     await expectRejected(sid, first);
   });
 
+  test("a replayed retired secret ends the session for both holders", async () => {
+    const { sid, deviceSecret: first } = await signInWithDevice("replay@example.com");
+    const second = await renewOk(sid, first);
+    const third = await renewOk(sid, second.deviceSecret);
+
+    await expectRejected(sid, first);
+    await expectRejected(sid, third.deviceSecret);
+    const res = await stack.http.raw("GET", "/api/auth/session", undefined, {
+      Authorization: `Bearer ${third.token}`,
+    });
+    expect(res.status).toBe(401);
+  });
+
+  test("a guessed secret does not end the session", async () => {
+    const { sid, deviceSecret } = await signInWithDevice("guess@example.com");
+    await expectRejected(sid, `${"A".repeat(43)}.${"B".repeat(43)}`);
+    await renewOk(sid, deviceSecret);
+  });
+
   test("a lost renew response: the previous secret works until the new one is used", async () => {
     const { sid, deviceSecret: first } = await signInWithDevice("lost@example.com");
     const lost = await renewOk(sid, first);
 
     const retried = await renewOk(sid, first);
-    await expectRejected(sid, lost.deviceSecret);
-
     await renewOk(sid, retried.deviceSecret);
-    await expectRejected(sid, first);
+    await expectRejected(sid, lost.deviceSecret);
   });
 
   test("keeps the original sign-in time and method", async () => {
@@ -196,13 +213,17 @@ describe("renew session", () => {
     const { sid, deviceSecret } = await signInWithDevice("race@example.com");
 
     const results = await Promise.all([renew(sid, deviceSecret), renew(sid, deviceSecret)]);
-    const winners = results.filter((r) => r.status === 200);
-    expect(winners).toHaveLength(1);
-    expect(results.filter((r) => r.status === 401)).toHaveLength(1);
-
-    const winnerSecret = winners[0]?.body.deviceSecret;
-    if (winnerSecret === undefined) throw new Error("winner without secret");
-    await renewOk(sid, winnerSecret);
+    // A renewal that reads after the other one committed still counts as a retry with the previous secret.
+    const answered = results.flatMap((r) => r.body.deviceSecret ?? []);
+    expect(answered.length).toBeGreaterThanOrEqual(1);
+    const row = await fetchOne<{ deviceSecretHash: string | null }>(stack.db, userSessionTable, {
+      id: sid,
+    });
+    const valid = answered.filter(
+      (secret) => createHash("sha256").update(secret).digest("hex") === row?.deviceSecretHash,
+    );
+    expect(valid).toHaveLength(1);
+    await renewOk(sid, valid[0] ?? "");
     await expectRejected(sid, deviceSecret);
   });
 

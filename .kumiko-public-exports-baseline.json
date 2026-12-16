@@ -888,6 +888,8 @@
         "ClientIpResolver",
         "DEFAULT_GLOBAL_RATE_LIMIT",
         "DEFAULT_MAX_REQUEST_BYTES",
+        "DeviceSecretIssueResult",
+        "DeviceSecretIssuer",
         "EXT_MCP_HANDLER",
         "ExtraRouteDefinition",
         "ExtraRouteRejection",
@@ -918,6 +920,8 @@
         "SessionChecker",
         "SessionCreator",
         "SessionMetadata",
+        "SessionRenewResult",
+        "SessionRenewer",
         "SessionRevoker",
         "SignatureExtraRouteDeps",
         "SignatureExtraRouteVerifyRequest",
@@ -2302,6 +2306,11 @@
         "NotesSection",
         "notesHistoryClient"
       ],
+      "./notes-history/native": [
+        "NOTES_SECTION_EXTENSION_NAME",
+        "NativeNotesSection",
+        "defaultTranslations"
+      ],
       "./form-draft": [
         "DiscardDraftPayload",
         "FORM_DRAFT_ACCESS",
@@ -3237,11 +3246,6 @@
         "makePublicDeletionGate",
         "userDataRightsClient"
       ],
-      "./notes-history/native": [
-        "NOTES_SECTION_EXTENSION_NAME",
-        "NativeNotesSection",
-        "defaultTranslations"
-      ],
       "./user-data-rights/native": [
         "EXPORT_SECTION_EXTENSION_NAME",
         "NativeExportSection",
@@ -3525,6 +3529,7 @@
         "DEFAULT_AUTH_PATHS",
         "DEFAULT_FORGOT_PASSWORD_PATH",
         "DEFAULT_LOGIN_METHODS",
+        "EmailChangeOptions",
         "EmailVerificationOptions",
         "InviteOptions",
         "IssueSignupActivationArgs",
@@ -3574,6 +3579,7 @@
         "AuthHandlers",
         "AuthQueries",
         "DEFAULT_LOGIN_METHODS",
+        "EMAIL_CHANGE_TOKEN_PREFIX",
         "LOGIN_LINK_SESSION_EXCHANGE_METHOD",
         "LOGIN_METHODS",
         "LoginMethod",

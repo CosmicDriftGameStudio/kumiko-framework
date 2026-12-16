@@ -1,6 +1,6 @@
 import { isRecord } from "../headless/is-record.ts";
 import type { FetchLike } from "../live/index.ts";
-import { isTokenExpired, renewDeviceSession } from "./device-session.ts";
+import { isDeviceSessionOver, isTokenExpired, renewDeviceSession } from "./device-session.ts";
 import { appUserOf, type DeviceSession, type NativeSession } from "./native-session.ts";
 import { createBearerFetch } from "./server-access.ts";
 import type { NativeSecureStorage } from "./system-controls.ts";
@@ -126,10 +126,12 @@ async function restoreByRenewal(
   token: string,
   device: DeviceSession,
   send: FetchLike | undefined,
+  nowMs: number,
 ): Promise<RestoredSession> {
   const renewed = await renewDeviceSession({
     serverUrl,
     device,
+    nowMs,
     ...(send !== undefined && { send }),
   });
   if (renewed.kind === "refused") {
@@ -151,7 +153,7 @@ type ServerAnswer =
   | { readonly kind: "refused" }
   | { readonly kind: "unavailable" };
 
-async function askServerForUser(
+export async function askServerForUser(
   serverUrl: string,
   token: string,
   send: FetchLike | undefined,
@@ -190,12 +192,18 @@ export async function restoreStoredSession(
   }
   if (token === undefined || token === "") return NO_SESSION;
   const device = await readStoredDeviceSession(storage, serverUrl);
+  if (device !== undefined && isDeviceSessionOver(device, nowMs())) {
+    await clearStoredSession(storage, serverUrl);
+    return { kind: "expired" };
+  }
   if (device !== undefined && isTokenExpired(token, nowMs())) {
-    return restoreByRenewal(storage, serverUrl, token, device, send);
+    return restoreByRenewal(storage, serverUrl, token, device, send, nowMs());
   }
   const answer = await askServerForUser(serverUrl, token, send);
   if (answer.kind === "refused") {
-    if (device !== undefined) return restoreByRenewal(storage, serverUrl, token, device, send);
+    if (device !== undefined) {
+      return restoreByRenewal(storage, serverUrl, token, device, send, nowMs());
+    }
     await clearStoredSession(storage, serverUrl);
     return { kind: "expired" };
   }
