@@ -264,6 +264,19 @@ test("the brand sign-in button pressed too early says what is missing", () => {
   );
 });
 
+test("the too-early hint goes away once the form is valid and does not return when a field is emptied again", () => {
+  render(<KumikoNativeRoot serverUrl={SERVER} signInBrand={<Brand />} />);
+  fireEvent.click(screen.getByTestId("login-submit"));
+  screen.getByTestId("login-submit-incomplete");
+  fireEvent.change(screen.getByTestId("login-email"), { target: { value: "a@example.test" } });
+  fireEvent.change(screen.getByTestId("login-password"), { target: { value: "secret-pass-1" } });
+  expect(screen.queryByTestId("login-submit-incomplete")).toBeNull();
+  fireEvent.change(screen.getByTestId("login-password"), { target: { value: "" } });
+  expect(screen.queryByTestId("login-submit-incomplete")).toBeNull();
+  fireEvent.click(screen.getByTestId("login-submit"));
+  screen.getByTestId("login-submit-incomplete");
+});
+
 test("with signInBrand the forgot-password link leads to the reset page, still with the brand", () => {
   render(
     <KumikoNativeRoot

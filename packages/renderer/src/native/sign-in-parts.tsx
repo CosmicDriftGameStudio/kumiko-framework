@@ -729,6 +729,8 @@ export function SubmitButton({
   const branded = useIsBrandedSignIn();
   const look = submitLookOf(colors, { branded, disabled, busy });
   const [pressedTooEarly, setPressedTooEarly] = useState(false);
+  // Valid again clears the hint, so emptying a field later does not show it without a new press.
+  if (!disabled && pressedTooEarly) setPressedTooEarly(false);
   const inert = busy || (disabled && !branded);
   const button = (
     <Pressable

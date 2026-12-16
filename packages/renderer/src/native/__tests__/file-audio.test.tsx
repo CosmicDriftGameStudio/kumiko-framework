@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -226,6 +226,41 @@ describe("audio in a file row", () => {
     expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:50");
     act(() => player.emit({ playing: true, durationSeconds: 100, positionSeconds: 60 }));
     expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("1:00");
+  });
+
+  test("a jump the player never reports releases the handle even while position reports keep coming", async () => {
+    measureTimelineAs(BAR_WIDTH);
+    const player = fakePlayer({ playing: true, durationSeconds: 100, positionSeconds: 10 });
+    render(
+      <Wrapped
+        controls={{ createAudioPlayer: () => player }}
+        server={serverFor("memo.m4a", "audio/mp4")}
+      >
+        <NativeFileValueList fileIds={["a1"]} testId="files" />
+      </Wrapped>,
+    );
+    await findReadyPlayButton();
+    const slider = screen.getByRole("slider", { name: "Position" });
+    const point = { clientX: 108, pageX: 108, clientY: 5, pageY: 5, identifier: 1 };
+    jest.useFakeTimers();
+    try {
+      fireEvent.touchStart(slider, { touches: [point], changedTouches: [point], timeStamp: 1 });
+      fireEvent.touchEnd(slider, { touches: [], changedTouches: [point], timeStamp: 2 });
+      expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:50");
+      for (let reported = 10.5; reported <= 12; reported += 0.5) {
+        act(() => {
+          player.emit({ playing: true, durationSeconds: 100, positionSeconds: reported });
+          jest.advanceTimersByTime(500);
+        });
+      }
+      act(() => {
+        player.emit({ playing: true, durationSeconds: 100, positionSeconds: 12.5 });
+        jest.advanceTimersByTime(500);
+      });
+      expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:13");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("a player that cannot jump shows its length instead of a timeline", async () => {

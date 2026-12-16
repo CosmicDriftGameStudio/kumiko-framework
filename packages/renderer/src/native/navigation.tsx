@@ -377,14 +377,16 @@ export function NativeNavigation({
     const routes = stateOf().routes;
     const own = routes.findIndex((candidate) => candidate.key === routeKey);
     const below = own === -1 ? [] : routes.slice(0, own);
+    // The sidebar row opens the unfiltered page, so a filtered one is a state only back leaves.
+    const isUnfilteredSidebarTarget = (candidate: ScreenParams): boolean =>
+      Object.keys(candidate.searchParams ?? {}).length === 0 && isSidebarTarget(routeOf(candidate));
     return (
-      isSidebarTarget(routeOf(params)) &&
+      isUnfilteredSidebarTarget(params) &&
       below.every(
         (candidate) =>
           candidate.name === "screen" &&
           isScreenParams(candidate.params) &&
-          Object.keys(candidate.params.searchParams ?? {}).length === 0 &&
-          isSidebarTarget(routeOf(candidate.params)),
+          isUnfilteredSidebarTarget(candidate.params),
       )
     );
   };
