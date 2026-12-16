@@ -9,5 +9,4 @@ feature: renderer
 type: fix
 title: Several renderer fixes from the review round
 detail: Absolute same-origin image URLs in related photo grids stay on the file routes, boolean toggles anchor their hidden input, web lists with a floating notice end clear of it, an unreported audio jump no longer pins the handle, a filtered listed page keeps its back arrow beside the sidebar, an emptied extension section can return, and the incomplete-form hint on the branded sign-in button no longer reappears without a new press.
-migration: None.
 -->
