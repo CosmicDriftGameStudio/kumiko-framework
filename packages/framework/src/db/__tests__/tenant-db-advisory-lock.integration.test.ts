@@ -99,7 +99,17 @@ describe("TenantDb.advisoryXactLock", () => {
 });
 
 describe("TenantDb.advisoryXactLockByKey", () => {
-  test("locks the verbatim key regardless of the handle's tenant", async () => {
+  test("a tenant-mode handle cannot take another tenant's lock key", async () => {
+    await transaction(testDb.db, async (tx) => {
+      const tenantBDb = createTenantDb({ db: tx, tenantId: tenantB });
+      await expect(tenantBDb.advisoryXactLockByKey(NAMESPACE, `${tenantA}:${KEY}`)).rejects.toThrow(
+        /may only lock keys of its own tenant/,
+      );
+    });
+    expect(await isHeldByAnotherTransaction(tenantA)).toBe(false);
+  });
+
+  test("a tenant-mode handle may take the verbatim key of its own tenant", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -110,10 +120,37 @@ describe("TenantDb.advisoryXactLockByKey", () => {
     });
 
     const holder = transaction(testDb.db, async (tx) => {
-      await createTenantDb({ db: tx, tenantId: tenantB }).advisoryXactLockByKey(
+      await createTenantDb({ db: tx, tenantId: tenantA }).advisoryXactLockByKey(
         NAMESPACE,
         `${tenantA}:${KEY}`,
       );
+      signalAcquired();
+      await gate;
+    });
+
+    await acquired;
+    expect(await isHeldByAnotherTransaction(tenantA)).toBe(true);
+    release();
+    await holder;
+  });
+
+  test("a system-mode handle locks the verbatim key regardless of its tenant", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let signalAcquired: () => void = () => {};
+    const acquired = new Promise<void>((resolve) => {
+      signalAcquired = resolve;
+    });
+
+    const holder = transaction(testDb.db, async (tx) => {
+      await createTenantDb({
+        db: tx,
+        tenantId: tenantB,
+        mode: "system",
+        reason: "test: a system handler guards another tenant's row",
+      }).advisoryXactLockByKey(NAMESPACE, `${tenantA}:${KEY}`);
       signalAcquired();
       await gate;
     });
