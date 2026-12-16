@@ -403,6 +403,28 @@ export type FileContentValidationResult =
   | { readonly kind: "normalized"; readonly extension: string; readonly mimeType: string }
   | { readonly kind: "rejected"; readonly error: string };
 
+function streamUnverifiableRejection(
+  ext: string,
+  sniffed: string | null,
+  head: Uint8Array,
+): FileContentValidationResult | undefined {
+  // The track directory (moov) often sits at the end of the file, so a head cannot tell a recording from a video.
+  if (sniffed === null && readIsoBmffBrands(head).length > 0) {
+    return {
+      kind: "rejected",
+      error: `stream_unverifiable: ".${ext}" is an MP4-family file whose tracks cannot be checked on a stream; use createFileRefFromBytes`,
+    };
+  }
+  // The entry names sit in the central directory at the end of the ZIP; a head cannot show them.
+  if (sniffed === DOCX_MIME_TYPE) {
+    return {
+      kind: "rejected",
+      error: `stream_unverifiable: ".${ext}" is a ZIP-based type whose entries cannot be checked on a stream; use createFileRefFromBytes`,
+    };
+  }
+  return undefined;
+}
+
 // Separate from validateFile: metadata is known before the upload body is
 // fully read, content-verification only after — callers reject early on
 // metadata without buffering bytes they'll then have to reject anyway.
@@ -435,20 +457,9 @@ export function validateFileContent(
   const signatureMimeTypes = signatureMimeTypesForExtension(ext);
   if (signatureMimeTypes.length === 0) return { kind: "ok" };
   const sniffed = sniffUploadMimeType(content);
-  // The track directory (moov) often sits at the end of the file, so a head cannot tell a recording from a video.
-  if (sniffed === null && options.headOnly === true && readIsoBmffBrands(content).length > 0) {
-    return {
-      kind: "rejected",
-      error: `stream_unverifiable: ".${ext}" is an MP4-family file whose tracks cannot be checked on a stream; use createFileRefFromBytes`,
-    };
-  }
-  // sniffMimeType only sees the ZIP container; any .xlsx/.pptx/.zip shares it.
-  if (sniffed === DOCX_MIME_TYPE && options.headOnly === true) {
-    // The entry names sit in the central directory at the end of the ZIP; a head cannot show them.
-    return {
-      kind: "rejected",
-      error: `stream_unverifiable: ".${ext}" is a ZIP-based type whose entries cannot be checked on a stream; use createFileRefFromBytes`,
-    };
+  if (options.headOnly === true) {
+    const unverifiable = streamUnverifiableRejection(ext, sniffed, content);
+    if (unverifiable !== undefined) return unverifiable;
   }
   if (sniffed === DOCX_MIME_TYPE && !hasDocxPart(content)) {
     return {

@@ -15,9 +15,8 @@ function viewModelOf(row: Readonly<Record<string, unknown>>): ListRowViewModel {
 
 // Row data is untrusted: only an http(s) URL or same-origin file link reaches the image element.
 function imageUrlOf(value: unknown): string | undefined {
-  // Native has no window.location; there the origin is unknown and only relative file links are same-origin.
-  const appOrigin = typeof window === "undefined" ? undefined : window.location?.origin;
-  return isHttpOrSameOriginFileUrl(value, appOrigin) ? value : undefined;
+  // The shared layer has no app origin; the web UrlThumbnail re-checks absolute URLs against window.location.origin.
+  return isHttpOrSameOriginFileUrl(value, undefined) ? value : undefined;
 }
 
 function textOf(
