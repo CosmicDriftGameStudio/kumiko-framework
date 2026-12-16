@@ -289,12 +289,16 @@ export function useChangedRowPatch({
         await ctx.reloadFirstPage();
         return;
       }
+      const loadedIds = new Set(latestRef.current.rows.map((row) => row["id"]));
+      if (probe.data.rows.some((row) => !loadedIds.has(row["id"]))) {
+        // The old total stays with the old rows, otherwise "1–13 of 13" stands under 12 rows.
+        raiseNotice();
+        return;
+      }
       const { total } = probe.data;
       if (!ctx.infinite && typeof total === "number") {
         setTotalState({ resetKey: ctx.resetKey, answerToken: ctx.answerToken, total });
       }
-      const loadedIds = new Set(latestRef.current.rows.map((row) => row["id"]));
-      if (probe.data.rows.some((row) => !loadedIds.has(row["id"]))) raiseNotice();
     };
 
     const scheduler = createLiveRefetchScheduler(run);

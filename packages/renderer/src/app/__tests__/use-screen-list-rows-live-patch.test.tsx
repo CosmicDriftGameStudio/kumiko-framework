@@ -206,6 +206,7 @@ describe("useScreenListRows live row patch", () => {
 
     expect(hook.result.current.hasNewData).toBe(true);
     expect(hook.result.current.rows).toBe(before);
+    expect(hook.result.current.page?.total).toBe(2);
     expect(server.state.calls[1]).toEqual({
       ...BASE_PAYLOAD,
       fields: ["id"],
@@ -217,6 +218,7 @@ describe("useScreenListRows live row patch", () => {
     await advance(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["n", "a", "b"]);
     expect(hook.result.current.hasNewData).toBe(false);
+    expect(hook.result.current.page?.total).toBe(3);
   });
 
   test("E3 a deleted row stays until reload and the button appears", async () => {

@@ -154,10 +154,11 @@ describe("named list filters", () => {
 
     const idsOnly = await stack.http.queryOk<ListResult>(
       LIST,
-      { sort: "title", sortDirection: "desc", fields: ["id"], limit: 50 },
+      { sort: "title", sortDirection: "desc", fields: ["id"], limit: 2, totalCount: true },
       TestUsers.admin,
     );
-    expect(idsOnly.rows.map((row) => row.id)).toEqual([ids["C"], ids["B"], ids["A"]]);
+    expect(idsOnly.rows.map((row) => row.id)).toEqual([ids["C"], ids["B"]]);
+    expect(idsOnly.total).toBe(3);
     expect(Object.keys(idsOnly.rows[0] ?? {}).sort()).toEqual(["id", "version"]);
   });
 
