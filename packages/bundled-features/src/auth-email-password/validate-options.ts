@@ -65,6 +65,21 @@ export function assertCodeLoginHasNoEmailMfaFactor(features: readonly FeatureDef
   }
 }
 
+// The exchange route skips auth-mfa's boot check for the login link because the handler runs the
+// checker itself; with no checker that exemption would be a way past the second factor.
+export function assertLoginLinkHasMfaChecker(
+  features: readonly FeatureDefinition[],
+  hasMfaStatusChecker: boolean,
+): void {
+  const mfaMounted = features.some((feature) => feature.name === AUTH_MFA_FEATURE);
+  if (mfaMounted && !hasMfaStatusChecker) {
+    throw bootRuleError(AUTH_EMAIL_PASSWORD_BOOT_RULES.loginLinkWithoutMfaChecker, {
+      message:
+        "[auth-email-password] loginLink next to auth-mfa needs an mfaStatusChecker, or the sign-in link would skip the second factor",
+    });
+  }
+}
+
 // A type that is unknown or sent without opt-in would make the checkbox promise something the app does not keep.
 export function assertSignupConsentTypesRequireOptIn(
   consent: SignupConsentOptions,
