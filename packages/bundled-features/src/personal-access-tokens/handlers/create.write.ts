@@ -1,6 +1,10 @@
 import { MCP_FEATURE_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineWriteHandler,
+  type HandlerContext,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   UnprocessableError,
   type WriteFailure,
@@ -61,6 +65,12 @@ function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
 
 function mcpNotEnabled() {
   return unprocessable(PatErrors.mcpNotEnabled, "pat.errors.mcpNotEnabled");
+}
+
+// The route also refuses a tenant without audit, so both must be on. Not mounted counts as not off.
+async function isMcpOffForTenant(ctx: Pick<HandlerContext, "registry" | "hasFeature">) {
+  if (ctx.registry.getFeature(MCP_FEATURE_NAME) === undefined) return false;
+  return !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)));
 }
 
 function reauthCodeUnsupported() {
@@ -134,14 +144,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       // Before the password check: an app that does not offer this kind never asks for it.
       const kind = event.payload.kind ?? kinds[0] ?? "api";
       if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
-      // The route also refuses a tenant without audit, so both must be on. Not mounted keeps the old behavior.
-      if (
-        kind === "mcp" &&
-        ctx.registry.getFeature(MCP_FEATURE_NAME) !== undefined &&
-        !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)))
-      ) {
-        return mcpNotEnabled();
-      }
+      if (kind === "mcp" && (await isMcpOffForTenant(ctx))) return mcpNotEnabled();
       const systemUser = createSystemUser(event.user.tenantId);
       const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
         id: event.user.id,
