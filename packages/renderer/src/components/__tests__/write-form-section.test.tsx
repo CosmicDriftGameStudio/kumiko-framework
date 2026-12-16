@@ -7,6 +7,7 @@ import type {
 import { fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
+import { createRouteMemoryStore, RouteMemoryScope } from "../../context/route-memory-context.tsx";
 import {
   computeEditViewModel,
   type Dispatcher,
@@ -480,5 +481,50 @@ describe("WriteFormSection — section.description as subtitle", () => {
       );
       expect(container.querySelector("[data-kumiko-sticky-footer]")).toBeNull();
     });
+  });
+});
+
+describe("WriteFormSection route memory", () => {
+  test("two untitled forms with the same handler keep their unsaved input apart after a rebuild", () => {
+    const { dispatcher } = stubDispatcher();
+    const { title: _title, ...untitled } = noteSection;
+    const store = createRouteMemoryStore();
+    const tree = (
+      <LocaleProvider
+        resolver={createStaticLocaleResolver({ locale: "en-US" })}
+        fallbackBundles={[kumikoDefaultTranslations]}
+      >
+        <DispatcherProvider dispatcher={dispatcher}>
+          <PrimitivesProvider value={testPrimitives()}>
+            <RouteMemoryScope store={store} routeKey="detail">
+              <WriteFormSection
+                memoryPosition={0}
+                section={untitled}
+                featureName="orders"
+                onSubmitted={noop}
+              />
+              <WriteFormSection
+                memoryPosition={1}
+                section={untitled}
+                featureName="orders"
+                onSubmitted={noop}
+              />
+            </RouteMemoryScope>
+          </PrimitivesProvider>
+        </DispatcherProvider>
+      </LocaleProvider>
+    );
+    const first = render(tree);
+    const [firstInput] = rtlScreen.getAllByTestId("input-note");
+    if (firstInput === undefined) throw new Error("no input");
+    fireEvent.change(firstInput, { target: { value: "Only in the first form" } });
+    first.unmount();
+
+    render(tree);
+
+    const values = rtlScreen
+      .getAllByTestId("input-note")
+      .map((input) => (input instanceof HTMLInputElement ? input.value : undefined));
+    expect(values).toEqual(["Only in the first form", ""]);
   });
 });
