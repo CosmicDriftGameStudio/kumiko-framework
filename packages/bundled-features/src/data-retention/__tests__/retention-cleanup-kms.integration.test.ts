@@ -213,6 +213,12 @@ class EraseThenFailKms extends InMemoryKmsAdapter {
   }
 }
 
+class UnreachableKms extends InMemoryKmsAdapter {
+  override async eraseKey(): Promise<void> {
+    throw new Error("kms unreachable");
+  }
+}
+
 const c9Feature = defineFeature("c9-retention-kms-fixtures", (r) => {
   r.entity(anonPiiEntity);
   r.entity(blockDeleteAnonEntity);
@@ -572,6 +578,21 @@ describe("runRetentionCleanup :: anonymize crypto-shredding of the row's own key
     const labels = await asRawClient(stack.db).unsafe(`SELECT label FROM read_c9_anon_plain`, []);
     expect(labels.map((row) => propertyOf(row, "label"))).toEqual(["[ANONYMIZED]", "[ANONYMIZED]"]);
     expect((await runCleanup()).anonymized).toBe(0);
+  });
+
+  test("rows that keep failing are reported as anonymize_failed, once per entity", async () => {
+    configurePiiSubjectKms(new UnreachableKms());
+    await createRow(anonPlainEntity, { note: "one", label: "a" });
+    await createRow(anonPlainEntity, { note: "two", label: "b" });
+
+    const result = await runCleanup();
+
+    expect(result.anonymized).toBe(0);
+    expect(
+      result.skipped.filter(
+        (skip) => skip.entityName === anonPlainEntity.name && skip.reason === "anonymize_failed",
+      ),
+    ).toHaveLength(1);
   });
 
   test("the snapshots of the anonymized row are deleted", async () => {
