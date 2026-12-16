@@ -93,7 +93,9 @@ describe("KumikoScreen / secretMint reveal phase without confirm (web primitives
     expect(footer.contains(done)).toBe(true);
     expect(column.contains(done)).toBe(false);
     expect(reveal.textContent).toContain("Treat it like a password");
-    expect(screen.getByText("Token created")).toBeTruthy();
+    expect(screen.getByTestId("kumiko-screen-secret-mint-card-title").textContent).toBe(
+      "Token created",
+    );
     expect(document.querySelector("[data-slot=card]")).toBeNull();
   });
 });
