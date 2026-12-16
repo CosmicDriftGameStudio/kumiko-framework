@@ -48,6 +48,7 @@ import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
+import { TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_QN } from "../constants.ts";
 import { createTenantLifecycleFeature } from "../feature.ts";
 import { purgeEntityRowsReferencingTenant } from "../purge-entity-rows-referencing-tenant.ts";
 import {
@@ -432,6 +433,69 @@ describe("tenant-lifecycle :: entity tenantRef purge", () => {
     expect(secondRun).toBe(true);
     expect(await remaining()).toBe(0);
     for (const id of rowIds) expect(await eventTypesOf(id)).toContain("importedDealer.forgotten");
+  });
+
+  test("a row written after the app-data stage ran is forgotten before the tenant counts as destroyed", async () => {
+    const operator = await createTenant("operator");
+    const dealerOne = await createTenant("dealer-one");
+    await seedDestroyingTenant(stack, dealerOne);
+    const farFuture = getTemporal()
+      .Now.instant()
+      .add({ hours: 24 * 3650 });
+    const appDataSucceeded = async () =>
+      (
+        await selectMany<{ type: string; payload: Record<string, unknown> }>(
+          stack.db,
+          eventsTable,
+          {
+            aggregateId: dealerOne,
+          },
+        )
+      ).some(
+        (event) =>
+          event.type === TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_QN &&
+          event.payload["stage"] === "app-data",
+      );
+    for (let tick = 0; tick < 20 && !(await appDataSucceeded()); tick++) {
+      await runTenantDestructionSweep({ db: stack.db, registry: stack.registry, now: farFuture });
+    }
+    expect(await appDataSucceeded()).toBe(true);
+
+    const lateRow = await writeDealerRow(
+      importedDealerEntity,
+      importedDealerTable,
+      "importedDealer",
+      operator,
+      dealerOne,
+      EMAIL_ONE,
+    );
+    expect(await driveDestructionToCompletion(stack, stack.db, dealerOne)).toBe("destroyed");
+
+    expect(await selectMany(stack.db, importedDealerTable, { id: lateRow })).toHaveLength(0);
+    expect(await eventTypesOf(lateRow)).toContain("importedDealer.forgotten");
+    await expect(
+      kms.getKey({ kind: "record", entity: "importedDealer", id: lateRow }),
+    ).rejects.toBeInstanceOf(KeyErasedError);
+  });
+
+  test("an app without a KMS still destroys the tenant and forgets the rows about it", async () => {
+    const operator = await createTenant("operator");
+    const dealerOne = await createTenant("dealer-one");
+    const rowId = await writeDealerRow(
+      importedDealerEntity,
+      importedDealerTable,
+      "importedDealer",
+      operator,
+      dealerOne,
+      EMAIL_ONE,
+    );
+    resetPiiSubjectKmsForTests();
+
+    await seedDestroyingTenant(stack, dealerOne);
+    expect(await driveDestructionToCompletion(stack, stack.db, dealerOne)).toBe("destroyed");
+
+    expect(await selectMany(stack.db, importedDealerTable, { id: rowId })).toHaveLength(0);
+    expect(await eventTypesOf(rowId)).toContain("importedDealer.forgotten");
   });
 
   test("the scheduled destruction job reaches the rows of the other tenant", async () => {
