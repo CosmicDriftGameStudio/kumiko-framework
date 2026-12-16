@@ -10,7 +10,7 @@ export const PatErrors = {
   // reason per case would leak whether the account has MFA enrolled.
   reauthRequired: "reauth_required",
   // Only after the password was right, so it tells nobody without the password anything. The
-  // account confirms by a mailed code and minting a token has no mail-code path.
+  // account confirms by a mailed code, but this app has no mail delivery or no Redis.
   reauthCodeUnsupported: "reauth_code_unsupported",
   // An mcp token may not outlive the system-wide mcpTokenMaxDays.
   mcpLifetimeTooLong: "mcp_lifetime_too_long",
@@ -36,12 +36,12 @@ export const MCP_TOKENS_PER_USER_CEILING = 50;
 // A token is marked used at most this often, so the hot auth path does not write per request.
 export const PAT_LAST_USED_RESOLUTION_MS = 5 * 60 * 1000;
 
-// expiresInDays default when omitted at mint time. A silent "never expires"
-// default is a standing-credential risk; the existing 3650-day cap still
-// lets callers who genuinely want a long-lived token pass it explicitly.
 // Where an MCP client connects; the framework mounts the route here.
 export const MCP_PATH = "/api/mcp";
 
+// expiresInDays default when omitted at mint time. A silent "never expires"
+// default is a standing-credential risk; the existing 3650-day cap still
+// lets callers who genuinely want a long-lived token pass it explicitly.
 export const PAT_DEFAULT_EXPIRES_IN_DAYS = 90;
 export const PAT_MAX_EXPIRES_IN_DAYS = 3650;
 

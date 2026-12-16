@@ -36,6 +36,11 @@ shared chrome (footer, submit button) can be compared side by side.
   first"). `aside` is a right-aligned value such as a price on a card (select only, needs
   `radioVariant: "card"`; multiSelect rows take `disabled` and `hint`, not `aside`). The renderer only mirrors the rule and does not stop a direct write, so the write handler must
   reject a disabled value itself (here it throws `plan_unavailable`).
+- `note-share` (`src/note-share.ts`), a `secretMint` form that explains itself: `load` fills the start
+  value from a query, `fieldDescriptions` puts help under a field, `optionDescriptions` a text under a
+  checkbox, and `codeRequest` a "Send code" button that calls a write handler and stores its
+  `requestId` in a hidden field. The reveal shows an app path as the full address (`display: "appUrl"`)
+  and an instant as a date (`display: "date"`)
 - an e2e layout-parity spec (`e2e/writeform-parity.spec.ts`) proving both
   submit buttons render the same width, sit right-aligned in their form's
   footer, and never stretch full-width — the regression this recipe guards
@@ -654,6 +659,7 @@ import {
   createSelectField,
   createTextField,
   defineFeature,
+  isFieldsEditSection,
   sectionFieldSpecs,
   validateBoot as validateBootRaw,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -716,6 +722,18 @@ describe("writeform-section sample — registration", () => {
     const editFields = sectionFieldSpecs(editSection).map(fieldName);
     const writeFormFields = detailSection.fields.map(fieldName);
     expect(writeFormFields).toEqual(editFields);
+  });
+
+  test("the code button of note-share fills a field the form has", () => {
+    const screen = registry.getScreen("note-desk:screen:note-share");
+    if (screen?.type !== "secretMint") throw new Error("expected secretMint");
+    const specs = screen.layout.sections.flatMap((section) =>
+      isFieldsEditSection(section) ? sectionFieldSpecs(section) : [],
+    );
+    const code = specs.find((spec) => typeof spec !== "string" && spec.codeRequest !== undefined);
+    if (code === undefined || typeof code === "string") throw new Error("expected a code button");
+    expect(Object.keys(screen.fields)).toContain(code.codeRequest?.targetField ?? "");
+    expect(registry.getWriteHandler(code.codeRequest?.handler ?? "")).toBeDefined();
   });
 
   test("the writeForm section's fieldDefs cover every field it renders", () => {
@@ -1323,6 +1341,7 @@ import {
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
+import { NOTE_SHARE_TRANSLATIONS, registerNoteShare } from "./note-share";
 import {
   approvePayloadSchema,
   commentPayloadSchema,
@@ -1334,6 +1353,7 @@ import {
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.translations({
     keys: {
+      ...NOTE_SHARE_TRANSLATIONS,
       "screen:note-edit.title": { en: "Edit note" },
       "screen:note-detail.title": { en: "Note" },
       "screen:note-triage.title": { en: "Triage note" },
@@ -1362,6 +1382,7 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
   });
 
   r.crud(noteEntity, { write: open, read: open });
+  registerNoteShare(r);
 
   r.screen({
     id: "note-edit",
@@ -1634,6 +1655,148 @@ export const PLAN_OPTIONS = [
     hint: "Needs a signed contract first",
   },
 ] as const;
+```
+
+### src/note-share.ts
+
+```ts
+// A secretMint screen whose form explains itself: help under each field, start values from a
+// query, a text per checkbox and a "send code" button.
+
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createMultiSelectField,
+  createNumberField,
+  createTextField,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
+import { z } from "zod";
+import { open } from "./schema/note";
+
+const SHARE_PARTS = ["body", "comments"] as const;
+const DEFAULT_SHARE_DAYS = 30;
+// Stands in for a code a real app would generate, mail and store with an expiry.
+export const DEMO_CODE = "123456";
+export const DEMO_REQUEST_ID = "demo-request";
+
+export const NOTE_SHARE_TRANSLATIONS = {
+  "screen:note-share.title": { en: "Share note" },
+  "note-desk:share.days.help": { en: "After that the link stops working." },
+  "note-desk:share.part.comments": { en: "Everybody with the link reads them." },
+  "note-desk:share.code.send": { en: "Send code" },
+  "note-desk:share.code.sent": { en: "We sent you a code." },
+  "note-desk:share.link": { en: "Link" },
+  "note-desk:share.until": { en: "Valid until" },
+  "note-desk:entity:__action-form__:field:parts": { en: "What is shared?" },
+  "note-desk:entity:__action-form__:field:parts:option:body": { en: "Text" },
+  "note-desk:entity:__action-form__:field:parts:option:comments": { en: "Comments" },
+  "note-desk:entity:__action-form__:field:days": { en: "Valid for (days)" },
+  "note-desk:entity:__action-form__:field:code": { en: "Code" },
+  "note-desk:entity:__action-form__:field:codeRequestId": { en: "Code request" },
+} as const;
+
+export function registerNoteShare(r: FeatureRegistrar): void {
+  r.queryHandler({
+    name: "note:share-form",
+    schema: z.object({}),
+    handler: async () => ({ days: DEFAULT_SHARE_DAYS }),
+    ...open,
+  });
+
+  r.writeHandler({
+    name: "note:request-share-code",
+    schema: z.object({}),
+    handler: async () => ({ isSuccess: true as const, data: { requestId: DEMO_REQUEST_ID } }),
+    ...open,
+  });
+
+  r.writeHandler({
+    name: "note:share",
+    schema: z.object({
+      parts: z.array(z.enum(SHARE_PARTS)).min(1),
+      days: z.number().int().positive(),
+      code: z.string(),
+      codeRequestId: z.string(),
+    }),
+    handler: async (event, ctx) => {
+      const { code, codeRequestId, days } = event.payload;
+      if (code !== DEMO_CODE || codeRequestId !== DEMO_REQUEST_ID) {
+        throw new UnprocessableError("code_invalid");
+      }
+      return {
+        isSuccess: true as const,
+        data: {
+          path: "/shared/demo-secret",
+          validUntil: ctx.tz
+            .now()
+            .add({ hours: 24 * days })
+            .toString(),
+        },
+      };
+    },
+    ...open,
+  });
+
+  r.screen({
+    id: "note-share",
+    type: "secretMint",
+    dormant: true,
+    handler: "note-desk:write:note:share",
+    load: { query: "note-desk:query:note:share-form" },
+    fieldDescriptions: { days: "note-desk:share.days.help" },
+    fields: {
+      parts: createMultiSelectField({
+        options: SHARE_PARTS,
+        display: "checkboxes",
+        required: true,
+      }),
+      days: createNumberField({ required: true }),
+      code: createTextField({
+        required: true,
+        personal: false,
+        reason: "one_time_code",
+      }),
+      codeRequestId: createTextField({ personal: false, reason: "code_request_id" }),
+    },
+    layout: {
+      sections: [
+        {
+          columns: 1,
+          fields: [
+            {
+              field: "parts",
+              optionDescriptions: { comments: "note-desk:share.part.comments" },
+            },
+            "days",
+            {
+              field: "code",
+              codeRequest: {
+                handler: "note-desk:write:note:request-share-code",
+                label: "note-desk:share.code.send",
+                sentText: "note-desk:share.code.sent",
+                resultField: "requestId",
+                targetField: "codeRequestId",
+              },
+            },
+            { field: "codeRequestId", visible: false },
+          ],
+        },
+      ],
+    },
+    reveal: {
+      fields: [
+        { field: "path", label: "note-desk:share.link", display: "appUrl" },
+        {
+          field: "validUntil",
+          label: "note-desk:share.until",
+          display: "date",
+          copyable: false,
+        },
+      ],
+    },
+    access: open.access,
+  });
+}
 ```
 
 ### src/schema/note.ts

@@ -44,7 +44,12 @@ import { userEntity } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { apiTokenEntity } from "../schema/api-token.ts";
-import { PatErrors, PatHandlers, PatQueries } from "../web/constants.ts";
+import {
+  MCP_TOKEN_MAX_DAYS_CEILING,
+  PatErrors,
+  PatHandlers,
+  PatQueries,
+} from "../web/constants.ts";
 
 const TENANT = testTenantId(1);
 const emailTransport = createInMemoryTransport();
@@ -152,6 +157,31 @@ describe("PAT create with a code mailed to the account", () => {
 
     const replay = await stack.http.writeErr(PatHandlers.create, request, actor);
     expect(replay.details).toMatchObject({ reason: PatErrors.codeInvalid });
+  });
+
+  test("a refused lifetime does not use up the mailed code", async () => {
+    const actor = await emailFactorActor("pat-mail-lifetime@example.com");
+    const { requestId, code } = await mailedCode(actor);
+    const request = {
+      ...TOKEN_REQUEST,
+      kind: "mcp",
+      emailRequestId: requestId,
+      emailCode: code,
+    };
+
+    const tooLong = await stack.http.writeErr(
+      PatHandlers.create,
+      { ...request, expiresInDays: MCP_TOKEN_MAX_DAYS_CEILING + 1 },
+      actor,
+    );
+    expect(tooLong.details).toMatchObject({ reason: PatErrors.mcpLifetimeTooLong });
+
+    const minted = await stack.http.writeOk<{ token: string }>(
+      PatHandlers.create,
+      { ...request, expiresInDays: 30 },
+      actor,
+    );
+    expect(minted.token).toStartWith("kmcp_");
   });
 
   test("no code, a wrong code, or somebody else's code is refused", async () => {

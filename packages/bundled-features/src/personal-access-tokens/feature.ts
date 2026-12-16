@@ -15,7 +15,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
 import { PERSONAL_ACCESS_TOKENS_BOOT_RULES } from "./boot-rules.ts";
-import { patCodeLocalizedTemplate } from "./create-code-mail.ts";
+import { PAT_CODE_NOTIFICATION_NAME, patCodeLocalizedTemplate } from "./create-code-mail.ts";
 import { adminListPatQuery } from "./handlers/admin-list.query.ts";
 import { adminRevokePatWrite } from "./handlers/admin-revoke.write.ts";
 import { adminRevokeAllPatWrite } from "./handlers/admin-revoke-all.write.ts";
@@ -226,7 +226,7 @@ export function createPersonalAccessTokensFeature(
       adminArea: "tenant",
     });
     r.notification({
-      name: "create-code",
+      name: PAT_CODE_NOTIFICATION_NAME,
       variables: LOGIN_CODE_MAIL_VARIABLES,
       localizedTemplate: patCodeLocalizedTemplate,
     });

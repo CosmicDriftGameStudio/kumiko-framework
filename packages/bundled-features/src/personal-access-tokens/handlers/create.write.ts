@@ -133,25 +133,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       // Before the password check: an app that does not offer this kind never asks for it.
       const kind = event.payload.kind ?? kinds[0] ?? "api";
       if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
-      const systemUser = createSystemUser(event.user.tenantId);
-      const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
-        id: event.user.id,
-      })) as { passwordHash: string | null } | null; // @cast-boundary db-runner
-      // A token needs a password to re-verify: a passwordless account has none and stays refused.
-      if (!me?.passwordHash) return reauthFailed();
-      // Without mail sending or Redis a mailed code can be neither sent nor checked.
-      const canMailCodes = ctx.notify !== undefined && ctx.services.redis !== undefined;
-      const failure = await reauthFailure({
-        ctx,
-        user: event.user,
-        account: me,
-        input: event.payload,
-        mfaVerifier: opts.mfaVerifier,
-        codes: canMailCodes ? verifyPatCreateCode : undefined,
-      });
-      if (failure === "code") return canMailCodes ? codeInvalid() : reauthCodeUnsupported();
-      if (failure !== null) return reauthFailed();
-
+      // Both refusals come before the re-auth check, which uses up a one-time code.
       const lifetime =
         kind === "mcp"
           ? await mcpLifetimeDays(ctx.config, event.payload.expiresInDays)
@@ -181,6 +163,25 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
           );
         }
       }
+
+      const systemUser = createSystemUser(event.user.tenantId);
+      const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
+        id: event.user.id,
+      })) as { passwordHash: string | null } | null; // @cast-boundary db-runner
+      // A token needs a password to re-verify: a passwordless account has none and stays refused.
+      if (!me?.passwordHash) return reauthFailed();
+      // Without mail sending or Redis a mailed code can be neither sent nor checked.
+      const canMailCodes = ctx.notify !== undefined && ctx.services.redis !== undefined;
+      const failure = await reauthFailure({
+        ctx,
+        user: event.user,
+        account: me,
+        input: event.payload,
+        mfaVerifier: opts.mfaVerifier,
+        codes: canMailCodes ? verifyPatCreateCode : undefined,
+      });
+      if (failure === "code") return canMailCodes ? codeInvalid() : reauthCodeUnsupported();
+      if (failure !== null) return reauthFailed();
 
       const { raw, hash, prefix } = mintPatToken(kind);
       const now = Temporal.Now.instant();
