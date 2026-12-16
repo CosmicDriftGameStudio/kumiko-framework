@@ -36,7 +36,7 @@ shared chrome (footer, submit button) can be compared side by side.
   first"). `aside` is a right-aligned value such as a price on a card (select only, needs
   `radioVariant: "card"`; multiSelect rows take `disabled` and `hint`, not `aside`). The renderer only mirrors the rule and does not stop a direct write, so the write handler must
   reject a disabled value itself (here it throws `plan_unavailable`).
-- `note-share` (`src/note-share.ts`), a `secretMint` form that explains itself: `load` fills the start
+- `note-share`, a second feature in `src/note-share.ts` with a `secretMint` form that explains itself: `load` fills the start
   value from a query, `fieldDescriptions` puts help under a field, `optionDescriptions` a text under a
   checkbox, and `codeRequest` a "Send code" button that calls a write handler and stores its
   `requestId` in a hidden field. The reveal shows an app path as the full address (`display: "appUrl"`)
@@ -670,6 +670,7 @@ import type {
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import { z } from "zod";
 import { noteDeskFeature } from "../feature";
+import { noteShareFeature } from "../note-share";
 
 function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
   validateBootRaw(withBootValidatorFixture(features));
@@ -679,11 +680,11 @@ function fieldName(spec: string | { readonly field: string }): string {
   return typeof spec === "string" ? spec : spec.field;
 }
 
-const registry = createRegistry([noteDeskFeature]);
+const registry = createRegistry([noteDeskFeature, noteShareFeature]);
 
 describe("writeform-section sample — registration", () => {
   test("validateBoot accepts the full registered app", () => {
-    expect(() => validateBoot([noteDeskFeature])).not.toThrow();
+    expect(() => validateBoot([noteDeskFeature, noteShareFeature])).not.toThrow();
   });
 
   test("note-edit registers as entityEdit with one fields section", () => {
@@ -725,7 +726,7 @@ describe("writeform-section sample — registration", () => {
   });
 
   test("the code button of note-share fills a field the form has", () => {
-    const screen = registry.getScreen("note-desk:screen:note-share");
+    const screen = registry.getScreen("note-share:screen:note-share");
     if (screen?.type !== "secretMint") throw new Error("expected secretMint");
     const specs = screen.layout.sections.flatMap((section) =>
       isFieldsEditSection(section) ? sectionFieldSpecs(section) : [],
@@ -801,7 +802,7 @@ describe("writeform-section sample — boot-validator catches author mistakes", 
 
 describe("writeform-section sample — submitWith and narrow options", () => {
   test("note-approval registers the form with submitWith and tab labels", () => {
-    expect(() => validateBoot([noteDeskFeature])).not.toThrow();
+    expect(() => validateBoot([noteDeskFeature, noteShareFeature])).not.toThrow();
     const screen = registry.getScreen("note-desk:screen:note-approval");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     const form = screen.layout.sections[0];
@@ -1341,7 +1342,6 @@ import {
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
-import { NOTE_SHARE_TRANSLATIONS, registerNoteShare } from "./note-share";
 import {
   approvePayloadSchema,
   commentPayloadSchema,
@@ -1353,7 +1353,6 @@ import {
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.translations({
     keys: {
-      ...NOTE_SHARE_TRANSLATIONS,
       "screen:note-edit.title": { en: "Edit note" },
       "screen:note-detail.title": { en: "Note" },
       "screen:note-triage.title": { en: "Triage note" },
@@ -1382,7 +1381,6 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
   });
 
   r.crud(noteEntity, { write: open, read: open });
-  registerNoteShare(r);
 
   r.screen({
     id: "note-edit",
@@ -1663,11 +1661,11 @@ export const PLAN_OPTIONS = [
 // A secretMint screen whose form explains itself: help under each field, start values from a
 // query, a text per checkbox and a "send code" button.
 
-import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createMultiSelectField,
   createNumberField,
   createTextField,
+  defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
@@ -1679,23 +1677,25 @@ const DEFAULT_SHARE_DAYS = 30;
 export const DEMO_CODE = "123456";
 export const DEMO_REQUEST_ID = "demo-request";
 
-export const NOTE_SHARE_TRANSLATIONS = {
-  "screen:note-share.title": { en: "Share note" },
-  "note-desk:share.days.help": { en: "After that the link stops working." },
-  "note-desk:share.part.comments": { en: "Everybody with the link reads them." },
-  "note-desk:share.code.send": { en: "Send code" },
-  "note-desk:share.code.sent": { en: "We sent you a code." },
-  "note-desk:share.link": { en: "Link" },
-  "note-desk:share.until": { en: "Valid until" },
-  "note-desk:entity:__action-form__:field:parts": { en: "What is shared?" },
-  "note-desk:entity:__action-form__:field:parts:option:body": { en: "Text" },
-  "note-desk:entity:__action-form__:field:parts:option:comments": { en: "Comments" },
-  "note-desk:entity:__action-form__:field:days": { en: "Valid for (days)" },
-  "note-desk:entity:__action-form__:field:code": { en: "Code" },
-  "note-desk:entity:__action-form__:field:codeRequestId": { en: "Code request" },
-} as const;
+export const noteShareFeature = defineFeature("note-share", (r) => {
+  r.translations({
+    keys: {
+      "screen:note-share.title": { en: "Share note" },
+      "note-share:share.days.help": { en: "After that the link stops working." },
+      "note-share:share.part.comments": { en: "Everybody with the link reads them." },
+      "note-share:share.code.send": { en: "Send code" },
+      "note-share:share.code.sent": { en: "We sent you a code." },
+      "note-share:share.link": { en: "Link" },
+      "note-share:share.until": { en: "Valid until" },
+      "note-share:entity:__action-form__:field:parts": { en: "What is shared?" },
+      "note-share:entity:__action-form__:field:parts:option:body": { en: "Text" },
+      "note-share:entity:__action-form__:field:parts:option:comments": { en: "Comments" },
+      "note-share:entity:__action-form__:field:days": { en: "Valid for (days)" },
+      "note-share:entity:__action-form__:field:code": { en: "Code" },
+      "note-share:entity:__action-form__:field:codeRequestId": { en: "Code request" },
+    },
+  });
 
-export function registerNoteShare(r: FeatureRegistrar): void {
   r.queryHandler({
     name: "note:share-form",
     schema: z.object({}),
@@ -1741,9 +1741,9 @@ export function registerNoteShare(r: FeatureRegistrar): void {
     id: "note-share",
     type: "secretMint",
     dormant: true,
-    handler: "note-desk:write:note:share",
-    load: { query: "note-desk:query:note:share-form" },
-    fieldDescriptions: { days: "note-desk:share.days.help" },
+    handler: "note-share:write:note:share",
+    load: { query: "note-share:query:note:share-form" },
+    fieldDescriptions: { days: "note-share:share.days.help" },
     fields: {
       parts: createMultiSelectField({
         options: SHARE_PARTS,
@@ -1765,15 +1765,15 @@ export function registerNoteShare(r: FeatureRegistrar): void {
           fields: [
             {
               field: "parts",
-              optionDescriptions: { comments: "note-desk:share.part.comments" },
+              optionDescriptions: { comments: "note-share:share.part.comments" },
             },
             "days",
             {
               field: "code",
               codeRequest: {
-                handler: "note-desk:write:note:request-share-code",
-                label: "note-desk:share.code.send",
-                sentText: "note-desk:share.code.sent",
+                handler: "note-share:write:note:request-share-code",
+                label: "note-share:share.code.send",
+                sentText: "note-share:share.code.sent",
                 resultField: "requestId",
                 targetField: "codeRequestId",
               },
@@ -1785,10 +1785,10 @@ export function registerNoteShare(r: FeatureRegistrar): void {
     },
     reveal: {
       fields: [
-        { field: "path", label: "note-desk:share.link", display: "appUrl" },
+        { field: "path", label: "note-share:share.link", display: "appUrl" },
         {
           field: "validUntil",
-          label: "note-desk:share.until",
+          label: "note-share:share.until",
           display: "date",
           copyable: false,
         },
@@ -1796,7 +1796,7 @@ export function registerNoteShare(r: FeatureRegistrar): void {
     },
     access: open.access,
   });
-}
+});
 ```
 
 ### src/schema/note.ts

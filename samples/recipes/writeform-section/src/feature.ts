@@ -13,7 +13,6 @@ import {
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
-import { NOTE_SHARE_TRANSLATIONS, registerNoteShare } from "./note-share";
 import {
   approvePayloadSchema,
   commentPayloadSchema,
@@ -25,7 +24,6 @@ import {
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
   r.translations({
     keys: {
-      ...NOTE_SHARE_TRANSLATIONS,
       "screen:note-edit.title": { en: "Edit note" },
       "screen:note-detail.title": { en: "Note" },
       "screen:note-triage.title": { en: "Triage note" },
@@ -54,7 +52,6 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
   });
 
   r.crud(noteEntity, { write: open, read: open });
-  registerNoteShare(r);
 
   r.screen({
     id: "note-edit",

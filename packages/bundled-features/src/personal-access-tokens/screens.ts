@@ -128,15 +128,7 @@ export function patGrantOptions(scopes: PatScopeConfig): string[] {
   return out;
 }
 
-export function createPatMintScreen(
-  scopes: PatScopeConfig,
-  kinds: readonly PatKind[] = PAT_KINDS,
-): SecretMintScreenDefinition {
-  // One allowed kind needs no choice: the handler fills it in.
-  const offersKindChoice = kinds.length > 1;
-  const mcpOnly = kinds.length === 1 && kinds[0] === "mcp";
-  const grantOptions = patGrantOptions(scopes);
-  const onlyGrant = grantOptions.length === 1 ? grantOptions[0] : undefined;
+function scopeOptionDescriptions(scopes: PatScopeConfig): Record<string, string> {
   const optionDescriptions: Record<string, string> = {};
   for (const [domain, def] of Object.entries(scopes)) {
     const hasWrite = def.write !== undefined && def.write.length > 0;
@@ -148,6 +140,19 @@ export function createPatMintScreen(
       optionDescriptions[`${domain}:read`] = PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY;
     }
   }
+  return optionDescriptions;
+}
+
+export function createPatMintScreen(
+  scopes: PatScopeConfig,
+  kinds: readonly PatKind[] = PAT_KINDS,
+): SecretMintScreenDefinition {
+  // One allowed kind needs no choice: the handler fills it in.
+  const offersKindChoice = kinds.length > 1;
+  const mcpOnly = kinds.length === 1 && kinds[0] === "mcp";
+  const grantOptions = patGrantOptions(scopes);
+  const onlyGrant = grantOptions.length === 1 ? grantOptions[0] : undefined;
+  const optionDescriptions = scopeOptionDescriptions(scopes);
   const asksMfaCode = { field: "asksMfaCode", eq: true } as const;
   const asksMailCode = { field: "asksMailCode", eq: true } as const;
   return {

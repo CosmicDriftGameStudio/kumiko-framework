@@ -24,6 +24,7 @@ import type {
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import { z } from "zod";
 import { noteDeskFeature } from "../feature";
+import { noteShareFeature } from "../note-share";
 
 function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
   validateBootRaw(withBootValidatorFixture(features));
@@ -33,11 +34,11 @@ function fieldName(spec: string | { readonly field: string }): string {
   return typeof spec === "string" ? spec : spec.field;
 }
 
-const registry = createRegistry([noteDeskFeature]);
+const registry = createRegistry([noteDeskFeature, noteShareFeature]);
 
 describe("writeform-section sample — registration", () => {
   test("validateBoot accepts the full registered app", () => {
-    expect(() => validateBoot([noteDeskFeature])).not.toThrow();
+    expect(() => validateBoot([noteDeskFeature, noteShareFeature])).not.toThrow();
   });
 
   test("note-edit registers as entityEdit with one fields section", () => {
@@ -79,7 +80,7 @@ describe("writeform-section sample — registration", () => {
   });
 
   test("the code button of note-share fills a field the form has", () => {
-    const screen = registry.getScreen("note-desk:screen:note-share");
+    const screen = registry.getScreen("note-share:screen:note-share");
     if (screen?.type !== "secretMint") throw new Error("expected secretMint");
     const specs = screen.layout.sections.flatMap((section) =>
       isFieldsEditSection(section) ? sectionFieldSpecs(section) : [],
@@ -155,7 +156,7 @@ describe("writeform-section sample — boot-validator catches author mistakes", 
 
 describe("writeform-section sample — submitWith and narrow options", () => {
   test("note-approval registers the form with submitWith and tab labels", () => {
-    expect(() => validateBoot([noteDeskFeature])).not.toThrow();
+    expect(() => validateBoot([noteDeskFeature, noteShareFeature])).not.toThrow();
     const screen = registry.getScreen("note-desk:screen:note-approval");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     const form = screen.layout.sections[0];

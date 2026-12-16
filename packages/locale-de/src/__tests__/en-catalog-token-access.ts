@@ -66,4 +66,57 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
     "Own programs and scripts (HTTP API)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
     "AI tools such as Claude or n8n (MCP)",
+  "pat.create.reauth": "Confirm it is you",
+  "pat.errors.reauthCodeUnsupported":
+    "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
+  "pat.create.submit": "Create token",
+  "pat.create.title": "Create a new token",
+  "pat.create.description.mcp":
+    "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can read what you tick below, and nothing else. You can revoke it at any time.",
+  "pat.create.description.api":
+    "A token is a secret key for your own programs and scripts. It can do what you tick below, in your name. You can revoke it at any time.",
+  "pat.create.description.both":
+    "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
+  "pat.create.help.name": "So you recognise it later, e.g. “n8n weekly report”.",
+  "pat.create.help.kind":
+    "AI tools only read approved data, without personal data, and for 90 days at most.",
+  "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
+  "pat.create.help.expiresInDays.mcp":
+    "At most 90 days. After that the token stops working and you create a new one.",
+  "pat.create.help.currentPassword": "The password you sign in with here.",
+  "pat.create.scope.readOnly": "Read only, nothing can be changed.",
+  "pat.create.reauth.description":
+    "A token works without signing in, so we check once more that it is really you.",
+  "pat.create.emailCode.send": "Send code",
+  "pat.create.emailCode.sent": "We sent you a code by e-mail.",
+  "pat.errors.codeInvalid": "The code is wrong or has expired. Request a new one.",
+  "pat.errors.emailNotVerified": "Confirm your e-mail address first, then we can send you a code.",
+  "pat.created.hint.mcp":
+    "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.mail.code.subject": "{code} is your code for the access token",
+  "pat.mail.code.title": "Confirm creating an access token",
+  "pat.mail.code.intro": "Use this code to create an access token:",
+  "pat.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
+  "pat.mail.code.ignore":
+    "Not you? Sign in and check your access tokens under Account & Security. Also change your password.",
+  "pat.mail.code.footer":
+    "You are getting this e-mail because a code for creating an access token was requested for this address.",
+  "pat.created.dismiss": "Done",
+  "pat.created.hint":
+    "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.created.validUntil": "Valid until",
+  "pat.created.address": "Address for the AI tool",
+  "pat.created.title": "Token created",
+  "pat.created.token": "Your new token",
+  "pat.list.col.created": "Created",
+  "pat.list.col.expires": "Expires",
+  "pat.list.col.name": "Name",
+  "pat.list.col.prefix": "Token",
+  "pat.list.col.scopes": "Scopes",
+  "pat.list.col.status": "Status",
+  "pat.list.revoke": "Revoke",
+  "pat.list.revoke.confirm": "Revoke this token? Anything using it will stop working.",
+  "pat.list.status.active": "Active",
+  "pat.list.status.expired": "Expired",
+  "pat.list.status.revoked": "Revoked",
 };

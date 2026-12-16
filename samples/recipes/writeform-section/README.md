@@ -28,7 +28,7 @@ shared chrome (footer, submit button) can be compared side by side.
   first"). `aside` is a right-aligned value such as a price on a card (select only, needs
   `radioVariant: "card"`; multiSelect rows take `disabled` and `hint`, not `aside`). The renderer only mirrors the rule and does not stop a direct write, so the write handler must
   reject a disabled value itself (here it throws `plan_unavailable`).
-- `note-share` (`src/note-share.ts`), a `secretMint` form that explains itself: `load` fills the start
+- `note-share`, a second feature in `src/note-share.ts` with a `secretMint` form that explains itself: `load` fills the start
   value from a query, `fieldDescriptions` puts help under a field, `optionDescriptions` a text under a
   checkbox, and `codeRequest` a "Send code" button that calls a write handler and stores its
   `requestId` in a hidden field. The reveal shows an app path as the full address (`display: "appUrl"`)

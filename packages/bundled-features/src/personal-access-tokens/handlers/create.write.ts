@@ -1,5 +1,10 @@
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineWriteHandler,
+  type HandlerContext,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   UnprocessableError,
   type WriteFailure,
@@ -57,6 +62,31 @@ function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
   );
 }
 
+// Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
+async function mcpTokenCapFailure(
+  ctx: Pick<HandlerContext, "db" | "config">,
+  user: SessionUser,
+): Promise<WriteFailure | null> {
+  await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, user.id);
+  const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
+  const maxTokens =
+    typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
+  const own = await selectMany<{ expiresAt: { epochMilliseconds: number } | null }>(
+    ctx.db,
+    apiTokenTable,
+    { userId: user.id, tenantId: user.tenantId, kind: "mcp", revokedAt: null },
+  );
+  const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
+  if (active < maxTokens) return null;
+  return writeFailure(
+    new UnprocessableError(PatErrors.mcpTokenLimitReached, {
+      i18nKey: "pat.errors.mcpTokenLimitReached",
+      i18nParams: { maxTokens },
+      details: { maxTokens },
+    }),
+  );
+}
+
 function reauthCodeUnsupported() {
   return unprocessable(PatErrors.reauthCodeUnsupported, "pat.errors.reauthCodeUnsupported");
 }
@@ -92,6 +122,33 @@ async function mcpLifetimeDays(
       details: { maxDays },
     }),
   );
+}
+
+async function confirmIdentity(
+  ctx: HandlerContext,
+  user: SessionUser,
+  input: Parameters<typeof reauthFailure>[0]["input"],
+  mfaVerifier: ReauthMfaVerifier | undefined,
+): Promise<WriteFailure | null> {
+  const systemUser = createSystemUser(user.tenantId);
+  const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
+    id: user.id,
+  })) as { passwordHash: string | null } | null; // @cast-boundary db-runner
+  // A token needs a password to re-verify: a passwordless account has none and stays refused.
+  if (!me?.passwordHash) return reauthFailed();
+  // Without mail sending or Redis a mailed code can be neither sent nor checked.
+  const canMailCodes = ctx.notify !== undefined && ctx.services.redis !== undefined;
+  const failure = await reauthFailure({
+    ctx,
+    user,
+    account: me,
+    input,
+    mfaVerifier,
+    codes: canMailCodes ? verifyPatCreateCode : undefined,
+  });
+  if (failure === "code") return canMailCodes ? codeInvalid() : reauthCodeUnsupported();
+  if (failure !== null) return reauthFailed();
+  return null;
 }
 
 export function createPatCreateHandler(opts: CreatePatOptions = {}) {
@@ -142,46 +199,17 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       const expiresInDays = lifetime;
 
       if (kind === "mcp") {
-        // Count and insert run under one lock per user, so parallel creates cannot both pass the cap.
-        await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, event.user.id);
-        const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
-        const maxTokens =
-          typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
-        const own = await selectMany<{ expiresAt: { epochMilliseconds: number } | null }>(
-          ctx.db,
-          apiTokenTable,
-          { userId: event.user.id, tenantId: event.user.tenantId, kind: "mcp", revokedAt: null },
-        );
-        const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
-        if (active >= maxTokens) {
-          return writeFailure(
-            new UnprocessableError(PatErrors.mcpTokenLimitReached, {
-              i18nKey: "pat.errors.mcpTokenLimitReached",
-              i18nParams: { maxTokens },
-              details: { maxTokens },
-            }),
-          );
-        }
+        const capFailure = await mcpTokenCapFailure(ctx, event.user);
+        if (capFailure !== null) return capFailure;
       }
 
-      const systemUser = createSystemUser(event.user.tenantId);
-      const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
-        id: event.user.id,
-      })) as { passwordHash: string | null } | null; // @cast-boundary db-runner
-      // A token needs a password to re-verify: a passwordless account has none and stays refused.
-      if (!me?.passwordHash) return reauthFailed();
-      // Without mail sending or Redis a mailed code can be neither sent nor checked.
-      const canMailCodes = ctx.notify !== undefined && ctx.services.redis !== undefined;
-      const failure = await reauthFailure({
+      const identityFailure = await confirmIdentity(
         ctx,
-        user: event.user,
-        account: me,
-        input: event.payload,
-        mfaVerifier: opts.mfaVerifier,
-        codes: canMailCodes ? verifyPatCreateCode : undefined,
-      });
-      if (failure === "code") return canMailCodes ? codeInvalid() : reauthCodeUnsupported();
-      if (failure !== null) return reauthFailed();
+        event.user,
+        event.payload,
+        opts.mfaVerifier,
+      );
+      if (identityFailure !== null) return identityFailure;
 
       const { raw, hash, prefix } = mintPatToken(kind);
       const now = Temporal.Now.instant();
