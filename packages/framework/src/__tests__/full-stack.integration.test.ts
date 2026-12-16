@@ -9,6 +9,7 @@ import {
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { selectMany } from "../db/query.ts";
@@ -782,8 +783,12 @@ describe("full stack: ctx.events.append via event-dispatcher", () => {
     expect(domainEventSubscriberCalls).toHaveLength(0);
     await stack.eventDispatcher?.runOnce();
 
-    // Search + SSE saw the user.created aggregate event
-    expect(stack.events.sse.some((e) => e.type === "user.created")).toBe(true);
+    // One signal for the row, named after its newest event, and one once the search index holds it
+    const userFrames = stack.events.sse.filter((e) => e.data["id"] === userId);
+    expect(userFrames.map((frame) => frame.type)).toEqual([
+      USER_CREATED_EVENT,
+      SEARCH_INDEXED_EVENT_TYPE,
+    ]);
     const searchHits = await stack.search.search(adminUser.tenantId, "emit-happy");
     expect(searchHits.map((h) => h.entityId)).toContain(userId);
 
