@@ -111,8 +111,6 @@ type TenantDbNonWrites = {
   /**
    * Like advisoryXactLock, but the key is used verbatim, not prefixed with this handle's tenantId.
    * For a lock that must be shared across tenants (e.g. a public handler guarding another tenant's row).
-   * A tenant-mode handle may only pass keys that start with `${tenantId}:`; any other key needs a
-   * system-mode handle, so one tenant cannot hold another tenant's locks.
    */
   advisoryXactLockByKey(namespace: number, key: string): Promise<void>;
   /** Postgres `now()`; inside a transaction this is the transaction start. */
