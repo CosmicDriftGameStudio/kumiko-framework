@@ -13,6 +13,4 @@ feature: renderer
 type: fix
 title: Native sign-in order, wizard memory, file input limits and smaller review fixes
 detail: Sign-in reading order and rotation, wizard progress and write forms keep their input on resize, signed-in password reset confirmation text, CJK-aware filter segments, text file fields refuse files over 5 MB or unreadable ones with a message, query-batch slots without status count as failures. New text keys kumiko.native.emailRequest.sentSignedIn and kumiko.field.file-input.unreadable.
-affects: all
-migration: none
 -->

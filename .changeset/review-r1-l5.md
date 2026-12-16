@@ -11,6 +11,4 @@ feature: data-retention
 type: fix
 title: Retention hard deletes remove the search documents of the deleted rows
 detail: runRetentionCleanup accepts searchAdapter and the cleanup job passes the app's search adapter, so a row hard-deleted by retention no longer stays searchable.
-affects: runRetentionCleanup
-migration: none
 -->
