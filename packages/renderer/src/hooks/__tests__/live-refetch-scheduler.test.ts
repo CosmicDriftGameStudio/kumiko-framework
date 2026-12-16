@@ -87,6 +87,21 @@ describe("createLiveRefetchScheduler under a sustained stream", () => {
     scheduler.dispose();
   });
 
+  test("the gap counts from the last run, so an edit every two seconds waits at most the rest of it", async () => {
+    let runs = 0;
+    const scheduler = createLiveRefetchScheduler(() => {
+      runs += 1;
+    });
+    const restOfGapMs = LIVE_REFETCH_MAX_GAP_MS - 2_000;
+    for (let i = 1; i <= 10; i++) {
+      scheduler.trigger();
+      await advance(restOfGapMs);
+      expect(runs).toBe(i);
+      await advance(2_000);
+    }
+    scheduler.dispose();
+  });
+
   test("the last event of a stream is still refetched, and a quiet pause restores the short window", async () => {
     let runs = 0;
     const scheduler = createLiveRefetchScheduler(() => {

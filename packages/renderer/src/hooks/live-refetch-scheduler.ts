@@ -26,7 +26,8 @@ export function createLiveRefetchScheduler(
   };
 
   const schedule = (): void => {
-    timer = setTimeout(() => void fire(), gapMs());
+    const sinceLastRunMs = Math.max(0, Date.now() - lastRunEndedAt);
+    timer = setTimeout(() => void fire(), Math.max(windowMs, gapMs() - sinceLastRunMs));
   };
 
   const fire = async (): Promise<void> => {
