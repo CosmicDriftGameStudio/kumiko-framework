@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { WebhookEntityVerb, WebhookEventContract } from "@cosmicdrift/kumiko-types/feature";
 import {
   type EntityDefinition,
@@ -244,7 +245,7 @@ export function createWebhookContractResolver(
       return derived.get(qualifiedName);
     },
     declared() {
-      return [...declared.values()].sort((a, b) => (a.qn < b.qn ? -1 : a.qn > b.qn ? 1 : 0));
+      return [...declared.values()].sort((a, b) => compareByCodepoint(a.qn, b.qn));
     },
   };
 }

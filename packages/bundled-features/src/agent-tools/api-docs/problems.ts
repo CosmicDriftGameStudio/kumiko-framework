@@ -3,6 +3,7 @@ import {
   handlerTitleKey,
   webhookEventDescriptionKey,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { AgentDocGap } from "../agent-doc-lint.ts";
 import { formatAgentDocGap } from "../agent-doc-lint.ts";
 
@@ -89,7 +90,5 @@ export function formatApiDocsProblem(problem: ApiDocsProblem): string {
 
 export function sortApiDocsProblems(problems: readonly ApiDocsProblem[]): ApiDocsProblem[] {
   const keyed = problems.map((problem) => ({ problem, key: formatApiDocsProblem(problem) }));
-  return keyed
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .map(({ problem }) => problem);
+  return keyed.sort((a, b) => compareByCodepoint(a.key, b.key)).map(({ problem }) => problem);
 }

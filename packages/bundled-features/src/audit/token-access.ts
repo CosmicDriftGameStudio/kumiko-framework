@@ -24,7 +24,7 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import type { Redis } from "ioredis";
 import { configValuesTable } from "../config/index.ts";
-import { appendAccessLogRow } from "./access-log.ts";
+import { accessLogTableMeta, appendAccessLogRow } from "./access-log.ts";
 import { createTokenThrottle } from "./token-throttle.ts";
 import {
   DEFAULT_MCP_ROW_BUDGET_PER_DAY,
@@ -70,13 +70,18 @@ export type TokenAuditDeps = {
 
 const log = createFallbackLogger("token-audit");
 
-// Seeds a missing counter and reserves in one step: with separate SET NX and INCRBY, a parallel call
-// could create the key at 0 first and the seed from the access log would be lost.
+// Reserves in one atomic step. A missing counter is only created when the caller brings the seed
+// read from the access log; without a seed the script touches nothing and answers -1. A key that
+// expires between a separate existence check and the reservation therefore cannot restart at 0.
 const RESERVE_ROWS = `
-if redis.call('exists', KEYS[1]) == 0 then redis.call('set', KEYS[1], ARGV[1]) end
+if redis.call('exists', KEYS[1]) == 0 then
+  if ARGV[1] == '' then return -1 end
+  redis.call('set', KEYS[1], ARGV[1])
+end
 local used = redis.call('incrby', KEYS[1], ARGV[2])
 redis.call('expireat', KEYS[1], ARGV[3])
 return used`;
+const COUNTER_MISSING = -1;
 
 const PAT_REJECTION_REASONS: Readonly<Record<PatRejectReason, TokenRejectionReason>> = {
   rate_limit: "rate_limit",
@@ -332,7 +337,7 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
         db,
         `SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(details->'rowCount') = 'number'
                                   THEN (details->>'rowCount')::numeric ELSE 0 END), 0)::text AS used
-           FROM store_access_log
+           FROM "${accessLogTableMeta.tableName}"
           WHERE tenant_id = $1 AND subject_type = $2 AND actor_id = $3 AND occurred_at >= $4::timestamptz`,
         [tenantId, TOKEN_SUBJECT_TYPE, clip(userId, SUBJECT_MAX), start.toString()],
       ),
@@ -365,13 +370,14 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
       Math.ceil(resetsAt.epochMilliseconds / 1000) + BUDGET_KEY_GRACE_SECONDS;
 
     // The access log is only read when the counter is missing; the script still decides atomically.
-    const seed =
-      (await redis.exists(key)) === 0
-        ? await usedFromAccessLog(args.tenantId, args.userId, start)
-        : 0;
-    const used = Number(
-      await redis.eval(RESERVE_ROWS, 1, key, seed, args.reserveRows, expiresAtSeconds),
-    );
+    const reserve = async (seed: number | undefined): Promise<number> =>
+      Number(
+        await redis.eval(RESERVE_ROWS, 1, key, seed ?? "", args.reserveRows, expiresAtSeconds),
+      );
+    let used = await reserve(undefined);
+    if (used === COUNTER_MISSING) {
+      used = await reserve(await usedFromAccessLog(args.tenantId, args.userId, start));
+    }
     if (used > budget) {
       await redis.decrby(key, args.reserveRows);
       return { ok: false, resetsAt };

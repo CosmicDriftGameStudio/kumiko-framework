@@ -47,6 +47,8 @@ export type GuardViolation = {
   readonly message: string;
   /** Hard finding no security baseline may freeze, e.g. a placeholder reason. */
   readonly neverFrozen?: boolean;
+  /** Set by baseline ratchets: "headroom" is a baseline that is looser than the code, "regression" a finding above it. */
+  readonly kind?: "headroom" | "regression";
 };
 
 export type GuardOutcome = {
@@ -236,11 +238,13 @@ export function baselineRatchet(args: {
     regressions: readonly BaselineRegression[],
     message: (regression: BaselineRegression) => string,
     resolveLine: ((file: string) => number) | undefined,
+    kind: "headroom" | "regression" = "regression",
   ): GuardViolation[] =>
     regressions.map((regression) => ({
       file: regression.file,
       line: resolveLine?.(regression.file) ?? 1,
       message: message(regression),
+      kind,
     }));
   const baselineProblem = (message: string): GuardViolation[] => [
     { file: args.file, line: 1, message },
@@ -303,6 +307,7 @@ export function baselineRatchet(args: {
         (reduction) =>
           `${args.unit} under baseline: baseline=${reduction.baseline} current=${reduction.current}. The baseline ${basename(args.file)} has headroom that would let new findings in unnoticed; tighten it with \`--write-baseline\` and commit it.`,
         opts?.resolveLine,
+        "headroom",
       ),
     ];
     if (violations.length === 0 && !opts?.silent) {

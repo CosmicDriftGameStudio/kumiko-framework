@@ -152,8 +152,8 @@ export function migrationDmlAffectsMessage(rootDir: string): string | undefined 
   const brokenBaseline = violations.find((violation) => violation.file === baselineFile);
   if (brokenBaseline !== undefined)
     return `${BASELINE_FILE_NAME} is unusable: ${brokenBaseline.message}`;
-  const isHeadroom = (violation: { readonly message: string }): boolean =>
-    violation.message.startsWith(`${BASELINE_UNIT} under baseline`);
+  const isHeadroom = (violation: { readonly kind?: string }): boolean =>
+    violation.kind === "headroom";
   const shownFiles = (list: readonly { readonly file: string }[]): string => {
     const files = [...new Set(list.map((violation) => violation.file))];
     const more = files.length > 3 ? ` and ${files.length - 3} more` : "";

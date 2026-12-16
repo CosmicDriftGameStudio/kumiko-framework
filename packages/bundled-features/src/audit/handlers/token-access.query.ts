@@ -1,4 +1,5 @@
 import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
 import { refuseTokenSession } from "../../shared/index.ts";
 import { type AccessLogDetails, accessLogTable } from "../access-log.ts";
@@ -7,6 +8,8 @@ import {
   TOKEN_REJECTION_REASONS,
   TOKEN_SUBJECT_TYPE,
 } from "../web/constants.ts";
+
+const log = createFallbackLogger("token-access-query");
 
 const DEFAULT_LIMIT = 50;
 const MAX_SCAN_BATCHES = 20;
@@ -55,9 +58,10 @@ export type TokenReader = (
 export async function findSearchHits(
   readTokens: TokenReader,
   needle: string,
-): Promise<Set<string>> {
+): Promise<{ readonly hits: Set<string>; readonly truncated: boolean }> {
   const hits = new Set<string>();
   let tokenCursor: string | null = null;
+  let truncated = false;
   for (let pageNumber = 0; pageNumber < MAX_SEARCH_TOKEN_PAGES; pageNumber++) {
     const page: z.infer<typeof patListSchema> = await readTokens({
       search: needle,
@@ -66,8 +70,9 @@ export async function findSearchHits(
     for (const t of page.rows) hits.add(t.id);
     tokenCursor = page.nextCursor;
     if (tokenCursor === null) break;
+    truncated = pageNumber === MAX_SEARCH_TOKEN_PAGES - 1;
   }
-  return hits;
+  return { hits, truncated };
 }
 
 // Labels only for the tokens on this page: one lookup by id instead of the whole token list.
@@ -207,8 +212,16 @@ export const tokenAccessQuery = defineQueryHandler({
     };
 
     const needle = p.search?.trim().toLowerCase();
-    const searchHits =
-      needle && patAvailable ? await findSearchHits(readTokens, needle) : new Set<string>();
+    const { hits: searchHits, truncated: searchTruncated } =
+      needle && patAvailable
+        ? await findSearchHits(readTokens, needle)
+        : { hits: new Set<string>(), truncated: false };
+    if (searchTruncated) {
+      log.warn("token name search stopped before the end of the token list", {
+        tenantId: query.user.tenantId,
+        pages: MAX_SEARCH_TOKEN_PAGES,
+      });
+    }
     const matchesSearch = (row: LogRow): boolean =>
       !needle || row.subjectId === needle || searchHits.has(row.subjectId);
     const { matched, cursor, exhausted } = await scanMatchingRows(
@@ -226,6 +239,7 @@ export const tokenAccessQuery = defineQueryHandler({
     return {
       rows: matched.map((r) => toAccessRow(r, labels)),
       nextCursor: exhausted ? null : (cursor ?? null),
+      ...(searchTruncated && { searchTruncated }),
     };
   },
 });

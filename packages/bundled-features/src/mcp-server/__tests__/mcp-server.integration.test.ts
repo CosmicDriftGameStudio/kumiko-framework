@@ -1152,6 +1152,36 @@ describe("token audit under parallel calls", () => {
     expect(results.filter((result) => result.ok)).toHaveLength(2);
   });
 
+  test("a counter that expires right before the reservation is still seeded from the access log", async () => {
+    // `exists` claims the key is there, as if it expired only after the check.
+    const staleExists = new Proxy(stack.redis.redis, {
+      get: (target, prop) =>
+        prop === "exists" ? async () => 1 : Reflect.get(target, prop, target),
+    });
+    const audit = createTokenAudit({
+      db: stack.unscopedDb,
+      redis: staleExists,
+      meter: stack.observability.meter,
+    });
+    const userId = crypto.randomUUID();
+    await audit.recordTokenAccess({
+      tenantId: TENANT_A,
+      userId,
+      tokenId: crypto.randomUUID(),
+      action: "earlier",
+      argKeys: [],
+      rowCount: 9_950,
+      durationMs: 1,
+      outcome: "ok",
+    });
+    const refused = await audit.checkTokenRowBudget({
+      tenantId: TENANT_A,
+      userId,
+      reserveRows: 100,
+    });
+    expect(refused.ok).toBe(false);
+  });
+
   test("a PAT used on the wrong route or of the wrong kind is logged with its own reason", async () => {
     const audit = newAudit();
     const userId = crypto.randomUUID();
