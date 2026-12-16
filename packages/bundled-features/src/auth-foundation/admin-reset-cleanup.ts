@@ -15,8 +15,8 @@ export const EXT_ADMIN_RESET_CLEANUP = "adminResetCleanup" as const;
 export type AdminResetCleanup = {
   // Query handler `{ userId, actingTenantId }` -> `{ count: number, removable: boolean }`.
   readonly countQn: string;
-  // Write handler `{ userId, actingTenantId }`: when removable, revokes the person's credentials in
-  // every tenant, then removes them; otherwise changes nothing.
+  // Write handler `{ userId, actingTenantId }` -> `{ removed: number }`: when removable, revokes the
+  // person's credentials in every tenant, then removes them; otherwise changes nothing and returns 0.
   readonly removeQn: string;
 };
 
@@ -87,20 +87,36 @@ export async function countAdminResetCredentials(
   return { removable, kept };
 }
 
+function removedCountOf(data: unknown, qn: string): number {
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    "removed" in data &&
+    typeof data.removed === "number"
+  ) {
+    return data.removed;
+  }
+  throw new InternalError({ message: `${qn} did not return { removed: number }` });
+}
+
+// `removed` is what the providers report as actually deleted: the count taken earlier can be stale
+// when the person joined another tenant in between, and then a provider removes nothing.
 export async function removeAdminResetCredentials(
   registry: Pick<Registry, "getExtensionUsages">,
   dispatch: AdminResetDispatch,
   actingTenantId: string,
   userId: string,
-): Promise<WriteFailure | undefined> {
+): Promise<WriteFailure | { readonly removed: number }> {
+  let removed = 0;
   for (const cleanup of adminResetCleanups(registry)) {
     const result = await dispatch.writeAs(createSystemUser(actingTenantId), cleanup.removeQn, {
       userId,
       actingTenantId,
     });
     if (!result.isSuccess) return result;
+    removed += removedCountOf(result.data, cleanup.removeQn);
   }
-  return undefined;
+  return { removed };
 }
 
 declare module "@cosmicdrift/kumiko-framework/engine" {

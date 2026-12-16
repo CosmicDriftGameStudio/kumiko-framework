@@ -12,7 +12,11 @@ import {
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
+  access,
   createSystemUser,
+  defineFeature,
+  defineQueryHandler,
+  defineWriteHandler,
   type SessionUser,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -30,12 +34,14 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import * as z from "zod";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
+import { EXT_ADMIN_RESET_CLEANUP } from "../../auth-foundation/index.ts";
 import { createAuthPasskeyFeature } from "../../auth-passkey/feature.ts";
 import { userPasskeyEntity, userPasskeyTable } from "../../auth-passkey/schema/user-passkey.ts";
 import { AuthPasskeyHandlers } from "../../auth-passkey/web/constants.ts";
@@ -70,6 +76,40 @@ const PASSWORD = "[REDACTED:API key param]"; // gitleaks:allow fake login passwo
 const emailTransport = createInMemoryTransport();
 const emailByUserId = new Map<string, string>();
 
+// A provider whose earlier count says "removable" while its remove finds the member in another tenant
+// by now and deletes nothing: the window between the two calls of one admin reset.
+let staleProviderActive = false;
+const staleProviderFeature = defineFeature("stale-reset-provider", (r) => {
+  r.requires({ features: ["auth-foundation"] });
+  r.systemScope();
+  r.queryHandler(
+    defineQueryHandler({
+      name: "stale-count",
+      systemScope: true,
+      schema: z.object({ userId: z.string(), actingTenantId: z.string() }),
+      access: { roles: access.system },
+      agent: { expose: false },
+      handler: async () => ({ count: staleProviderActive ? 1 : 0, removable: staleProviderActive }),
+    }),
+  );
+  r.writeHandler(
+    defineWriteHandler({
+      name: "stale-remove",
+      systemScope: true,
+      schema: z.object({ userId: z.string(), actingTenantId: z.string() }),
+      access: { roles: access.system },
+      agent: { expose: false },
+      handler: async () => ({ isSuccess: true, data: { removed: 0 } }),
+    }),
+  );
+  r.applyExtension({
+    name: EXT_ADMIN_RESET_CLEANUP,
+    entity: "stale-credential",
+    countQn: "stale-reset-provider:query:stale-count",
+    removeQn: "stale-reset-provider:write:stale-remove",
+  });
+});
+
 let stack: TestStack;
 let sessionCallbacks: ReturnType<typeof createSessionCallbacks>;
 
@@ -95,6 +135,7 @@ beforeAll(async () => {
         resolveEmail: async (userId) => emailByUserId.get(userId) ?? "unknown@test.local",
       }),
       createAuthFoundationFeature(),
+      staleProviderFeature,
       createSessionsFeature(),
       authMfaFeature,
       createAuthPasskeyFeature({
@@ -316,6 +357,29 @@ describe("auth-mfa:write:admin-reset with passkeys", () => {
     expect(result.isSuccess).toBe(true);
     expect(await passkeyCount(member)).toBe(1);
     expect(await sessionStatus(session, member.id)).not.toBe("revoked");
+  });
+
+  test("a count gone stale before the removal still signs the member out in this tenant and reports the passkeys as kept", async () => {
+    const admin = await seedEnrolledAdmin();
+    const member = await seedMember("Max Member", [TENANT_A, TENANT_B], ["User"]);
+    await enrollTotp(member);
+    await seedPasskey(member);
+    const sessionInA = await newSession(member);
+    staleProviderActive = true;
+    try {
+      const result = await stack.http.writeOk<{ reset: boolean; passkeys: string }>(
+        AuthMfaHandlers.adminReset,
+        resetPayload(admin, member.id),
+        admin.user,
+      );
+
+      expect(result).toMatchObject({ reset: true, passkeys: "kept" });
+    } finally {
+      staleProviderActive = false;
+    }
+    expect(await hasMfa(member)).toBe(false);
+    expect(await passkeyCount(member)).toBe(1);
+    expect(await sessionStatus(sessionInA, member.id)).toBe("revoked");
   });
 
   test("a member with neither factor nor passkey stays untouched and keeps the session", async () => {
