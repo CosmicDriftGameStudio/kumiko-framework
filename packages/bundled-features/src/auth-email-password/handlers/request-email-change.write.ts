@@ -8,18 +8,15 @@ import {
   resolveHandlerMailLocale,
   storePendingEmailChange,
 } from "../../shared/index.ts";
+import type { EmailChangeOptions } from "../feature-options.ts";
 import { dispatchMagicLinkMail } from "../magic-link-mail.ts";
 import { AuthMailNotificationTypes } from "../mail-notifications.ts";
-import { AUTH_VERIFY_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
-import {
-  findAuthUserAsCaller,
-  recipientTimeZone,
-  type TokenRequestOptions,
-} from "./token-request-handler.ts";
+import { AUTH_VERIFY_DEFAULT_TTL_MINUTES, EMAIL_CHANGE_TOKEN_PREFIX } from "../web/constants.ts";
+import { findAuthUserAsCaller, recipientTimeZone } from "./token-request-handler.ts";
 
-// The address on the account stays untouched until verify-email redeems the link: an address
+// The address on the account stays untouched until confirm-email-change redeems the link: an address
 // nobody confirmed must never receive sign-in links, codes or password resets.
-export function createRequestEmailChangeHandler(opts: TokenRequestOptions) {
+export function createRequestEmailChangeHandler(opts: EmailChangeOptions) {
   const ttlMinutes = opts.tokenTtlMinutes ?? AUTH_VERIFY_DEFAULT_TTL_MINUTES;
 
   return defineWriteHandler({
@@ -67,7 +64,7 @@ export function createRequestEmailChangeHandler(opts: TokenRequestOptions) {
         {
           email: newEmail,
           appUrl: opts.appUrl,
-          token,
+          token: `${EMAIL_CHANGE_TOKEN_PREFIX}${token}`,
           expiresAt: expiresAt.toString(),
           issuedAt: issuedAt.toString(),
           timeZone: recipientTimeZone(user, ctx.tz.user),

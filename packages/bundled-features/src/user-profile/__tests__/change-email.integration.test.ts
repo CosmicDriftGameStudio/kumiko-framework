@@ -89,11 +89,7 @@ beforeAll(async () => {
         resolveEmail: async () => "unused@test.local",
       }),
       createAuthEmailPasswordFeature({
-        emailVerification: {
-          hmacSecret: "change-email-test-secret-32-characters",
-          appUrl: "https://app.example.com/verify-email",
-          mode: "off",
-        },
+        emailChange: { appUrl: "https://app.example.com/verify-email" },
         loginLink: { appUrl: "https://app.example.com/login/link" },
       }),
       createDataRetentionFeature(),
@@ -116,10 +112,6 @@ beforeAll(async () => {
         [AuthErrors.invalidCredentials]: 401,
         [AuthErrors.noMembership]: 403,
         [AuthErrors.invalidLoginLink]: 422,
-      },
-      emailVerification: {
-        requestHandler: AuthHandlers.requestEmailVerification,
-        confirmHandler: AuthHandlers.verifyEmail,
       },
       loginLink: { requestHandler: AuthHandlers.requestLoginLink },
       sessionExchangeHandlers: {
@@ -214,8 +206,9 @@ async function requestChange(signedIn: SessionUser, newEmail: string): Promise<v
   await stack.http.writeOk(UserProfileHandlers.changeEmail, { newEmail }, signedIn);
 }
 
-function openLink(token: string): Promise<Response> {
-  return stack.http.raw("POST", "/api/auth/verify-email", { token });
+async function openLink(token: string, signedIn: { id: string; tenantId: TenantId }) {
+  const type = AuthHandlers.confirmEmailChange;
+  return (await stack.http.write(type, { token }, signedInNow(signedIn))).status;
 }
 
 async function loginStatus(email: string, password: string): Promise<number> {
@@ -232,7 +225,7 @@ describe("change-email moves the account only after the link is opened", () => {
     expect(await loginStatus("old@example.com", PASSWORD)).toBe(200);
     expect(await loginStatus("new@example.com", PASSWORD)).toBe(401);
 
-    expect((await openLink(tokenMailedTo("new@example.com"))).status).toBe(200);
+    expect(await openLink(tokenMailedTo("new@example.com"), seed)).toBe(200);
 
     expect(await storedUser(seed.id)).toMatchObject({
       email: "new@example.com",
@@ -275,12 +268,32 @@ describe("change-email moves the account only after the link is opened", () => {
     expect(res.status).toBe(422);
   });
 
+  // Else somebody points their own account at a stranger's address, the stranger confirms it and
+  // later signs in to an account whose password the other one still knows.
+  test("the owner of the new mailbox cannot confirm it for somebody else's account", async () => {
+    const attacker = await seedLoginUser({ email: "attacker@example.com", password: PASSWORD });
+    const stranger = await seedLoginUser({ email: "stranger@example.com", password: PASSWORD });
+    await requestChange(signedInNow(attacker), "victim@example.com");
+    const token = tokenMailedTo("victim@example.com");
+
+    const signedOut = await stack.http.raw("POST", "/api/write", {
+      type: AuthHandlers.confirmEmailChange,
+      payload: { token },
+    });
+    expect(signedOut.status).toBe(401);
+    expect(await openLink(token, stranger)).toBe(422);
+    expect((await storedUser(attacker.id))?.email).toBe("attacker@example.com");
+    expect((await storedUser(stranger.id))?.email).toBe("stranger@example.com");
+
+    expect(await openLink(token, attacker)).toBe(200);
+  });
+
   test("a sign-in link mailed to the old address dies with the change", async () => {
     const seed = await seedLoginUser({ email: "old@example.com", password: PASSWORD });
     await stack.http.raw("POST", "/api/auth/request-login-link", { email: "old@example.com" });
     const oldLink = tokenMailedTo("old@example.com");
     await requestChange(signedInNow(seed), "new@example.com");
-    await openLink(tokenMailedTo("new@example.com"));
+    await openLink(tokenMailedTo("new@example.com"), seed);
 
     const res = await stack.http.raw("POST", "/api/auth/session-exchange", {
       method: LOGIN_LINK_SESSION_EXCHANGE_METHOD,
@@ -296,7 +309,7 @@ describe("change-email moves the account only after the link is opened", () => {
     expect((await storedUser(seed.id))?.email).not.toBe("old@example.com");
 
     await requestChange(signedInNow(seed), "new@example.com");
-    expect((await openLink(tokenMailedTo("new@example.com"))).status).toBe(200);
+    expect(await openLink(tokenMailedTo("new@example.com"), seed)).toBe(200);
 
     expect(await loginStatus("old@example.com", PASSWORD)).toBe(401);
     expect(await loginStatus("new@example.com", PASSWORD)).toBe(200);
@@ -304,8 +317,12 @@ describe("change-email moves the account only after the link is opened", () => {
 });
 
 describe("a confirmation link that must not work", () => {
-  async function expectRefused(seed: { id: string }, token: string, address = "me@example.com") {
-    expect((await openLink(token)).status).toBe(422);
+  async function expectRefused(
+    seed: { id: string; tenantId: TenantId },
+    token: string,
+    address = "me@example.com",
+  ) {
+    expect(await openLink(token, seed)).toBe(422);
     expect((await storedUser(seed.id))?.email).toBe(address);
   }
 
@@ -313,7 +330,7 @@ describe("a confirmation link that must not work", () => {
     const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
     await requestChange(signedInNow(seed), "new@example.com");
     const token = tokenMailedTo("new@example.com");
-    expect((await openLink(token)).status).toBe(200);
+    expect(await openLink(token, seed)).toBe(200);
     await expectRefused(seed, token, "new@example.com");
   });
 
@@ -322,15 +339,15 @@ describe("a confirmation link that must not work", () => {
     await requestChange(signedInNow(seed), "typo@example.com");
     await requestChange(signedInNow(seed), "right@example.com");
     await expectRefused(seed, tokenMailedTo("typo@example.com"));
-    expect((await openLink(tokenMailedTo("right@example.com"))).status).toBe(200);
+    expect(await openLink(tokenMailedTo("right@example.com"), seed)).toBe(200);
     expect((await storedUser(seed.id))?.email).toBe("right@example.com");
   });
 
   test("a guessed secret neither works nor voids the real link", async () => {
     const seed = await seedLoginUser({ email: "me@example.com", password: PASSWORD });
     await requestChange(signedInNow(seed), "new@example.com");
-    await expectRefused(seed, `${seed.id}.wrong`);
-    expect((await openLink(tokenMailedTo("new@example.com"))).status).toBe(200);
+    await expectRefused(seed, "email-change.wrong");
+    expect(await openLink(tokenMailedTo("new@example.com"), seed)).toBe(200);
   });
 
   test("expired", async () => {
@@ -385,8 +402,9 @@ describe("change-email access", () => {
     );
     await seedTenantMembership(stack.db, { userId: created.id, tenantId: TENANT, roles: ["User"] });
 
-    await requestChange(signedInNow({ id: created.id, tenantId: TENANT }), "pk-new@example.com");
-    expect((await openLink(tokenMailedTo("pk-new@example.com"))).status).toBe(200);
+    const seed = { id: created.id, tenantId: TENANT };
+    await requestChange(signedInNow(seed), "pk-new@example.com");
+    expect(await openLink(tokenMailedTo("pk-new@example.com"), seed)).toBe(200);
     expect((await storedUser(created.id))?.email).toBe("pk-new@example.com");
   });
 

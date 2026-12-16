@@ -2,6 +2,7 @@ import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
 import type { AuthEmailPasswordOptions } from "./feature-options.ts";
 import { changePasswordWrite } from "./handlers/change-password.write.ts";
 import { createConfirmAccountUnlockHandler } from "./handlers/confirm-account-unlock.write.ts";
+import { createConfirmEmailChangeHandler } from "./handlers/confirm-email-change.write.ts";
 import { createInviteAcceptHandler } from "./handlers/invite-accept.write.ts";
 import { createInviteAcceptWithLoginHandler } from "./handlers/invite-accept-with-login.write.ts";
 import {
@@ -90,7 +91,11 @@ export function registerTokenFlows(r: AuthRegistrar, opts: AuthEmailPasswordOpti
   if (opts.emailVerification) {
     r.writeHandler(createRequestEmailVerificationHandler(opts.emailVerification));
     r.writeHandler(createVerifyEmailHandler(opts.emailVerification));
-    r.writeHandler(createRequestEmailChangeHandler(opts.emailVerification));
+  }
+  const emailChange = opts.emailChange ?? opts.emailVerification;
+  if (emailChange) {
+    r.writeHandler(createRequestEmailChangeHandler(emailChange));
+    r.writeHandler(createConfirmEmailChangeHandler(emailChange));
   }
 }
 

@@ -144,14 +144,14 @@ export async function applyConfirmedEmailChange(
 ): Promise<WriteResult<{ readonly kind: "email-changed" }>> {
   declareEscapeHatch({
     reason:
-      "reads and updates the row of the account behind a redeemed address-change link as SYSTEM; the link holder is anonymous and the calling handler declares its own escapeHatch",
+      "reads and updates the row of the account behind a redeemed address-change link as SYSTEM; the calling handler declares its own escapeHatch",
     grants: ["systemIdentity"],
   });
   const systemUser = createSystemUser(SYSTEM_TENANT_ID);
   const owner = await loadValidatedUser(ctx, systemUser, change.userId);
   if (!owner?.email || !gateEnforceAccountStatus(owner).ok) return invalidVerificationToken();
 
-  const currentEmail = await decryptStoredUserEmail(owner.email, "verify-email");
+  const currentEmail = await decryptStoredUserEmail(owner.email, "confirm-email-change");
   const addressStillCurrent =
     currentEmail !== null &&
     recipientDigestOf(normalizeEmail(currentEmail)) === change.currentAddressDigest;

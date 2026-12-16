@@ -10,13 +10,19 @@
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { CSRF_HEADER_NAME, readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
 import * as z from "zod";
-import { LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "./constants.ts";
+import { AuthHandlers, LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "./constants.ts";
 import {
   failureFromErrorField,
   type LoginFailure,
   parseRetryAfterSeconds,
 } from "./login-failure.ts";
-import { postJson, type StaticFailure, type StaticRequestOptions } from "./static-client.ts";
+import {
+  dispatchWrite,
+  isSignedOutFailure,
+  postJson,
+  type StaticFailure,
+  type StaticRequestOptions,
+} from "./static-client.ts";
 
 export type { KnownLoginFailureReason, LoginFailure } from "./login-failure.ts";
 export { parseRetryAfterSeconds };
@@ -221,6 +227,14 @@ export async function requestEmailVerification(email: string): Promise<AuthToken
 // into `invalid_verification_token` to prevent enumeration, as with reset.
 export async function verifyEmail(token: string): Promise<AuthTokenResult> {
   return postTokenRequest("/api/auth/verify-email", { token });
+}
+
+// Needs a session, so it goes through /api/write; a signed-out visitor signs in first and returns.
+export async function confirmEmailChange(
+  token: string,
+): Promise<{ readonly ok: boolean; readonly signInRequired: boolean }> {
+  const result = await dispatchWrite(AuthHandlers.confirmEmailChange, { token });
+  return { ok: result.kind === "success", signInRequired: isSignedOutFailure(result) };
 }
 
 // POST /api/auth/request-account-unlock. Same silent-success semantics as

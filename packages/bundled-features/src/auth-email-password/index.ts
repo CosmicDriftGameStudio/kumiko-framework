@@ -37,6 +37,7 @@ export type {
   AccountLockoutOptions,
   AccountUnlockOptions,
   AuthEmailPasswordOptions,
+  EmailChangeOptions,
   EmailVerificationOptions,
   InviteOptions,
   LoginLinkOptions,

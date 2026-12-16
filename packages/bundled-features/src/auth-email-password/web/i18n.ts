@@ -144,6 +144,16 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.resetPassword.successBody": "You can now sign in with your new password.",
     "auth.resetPassword.goToLogin": "Go to sign in",
     "auth.resetPassword.missingToken": "Reset link is missing a token. Please request a new one.",
+    "auth.confirmEmailChange.continue": "Continue",
+    "auth.confirmEmailChange.errorBody":
+      "The link was already used, has expired or belongs to another account. Enter the new address in your profile again to get a new link.",
+    "auth.confirmEmailChange.errorTitle": "Email address not changed",
+    "auth.confirmEmailChange.signIn": "Sign in",
+    "auth.confirmEmailChange.signInBody":
+      "Sign in to the account whose email address you want to change, still with the old address. After that the new one applies.",
+    "auth.confirmEmailChange.signInTitle": "One more step: sign in",
+    "auth.confirmEmailChange.successBody": "From now on you sign in with it.",
+    "auth.confirmEmailChange.successTitle": "Your new email address applies",
     "auth.verifyEmail.verifying": "Verifying email …",
     "auth.verifyEmail.successTitle": "Email verified",
     "auth.verifyEmail.successBody": "Thanks! You can sign in now.",

@@ -82,6 +82,11 @@ export type AccountUnlockOptions = RequestAccountUnlockOptions;
 // runs the mfaStatusChecker and is refused for an account whose second factor is due.
 export type LoginLinkOptions = LoginLinkFlowOptions;
 
+export type EmailChangeOptions = Pick<
+  EmailVerificationOptions,
+  "appUrl" | "tokenTtlMinutes" | "appName" | "locale"
+>;
+
 export type AuthEmailPasswordOptions = {
   // Second-factor gate. auth-mfa (if mounted) wires this in via
   // mfaStatusCheckerFromFeature() at app-composition time — see
@@ -89,6 +94,8 @@ export type AuthEmailPasswordOptions = {
   readonly mfaStatusChecker?: LoginHandlerOptions["mfaStatusChecker"];
   readonly passwordReset?: PasswordResetOptions;
   readonly emailVerification?: EmailVerificationOptions;
+  /** Lets signed-in users change their own address by a link mailed to the new one. Defaults to the mail fields of `emailVerification`; set it alone to offer the change without verifying addresses at sign-up. */
+  readonly emailChange?: EmailChangeOptions;
   readonly accountLockout?: AccountLockoutOptions;
   readonly signup?: SignupOptions;
   /** Adds an unticked "tips and offers by email" checkbox to the signup form (web and app). Ticking it records a consent proof and opts the new user in to `notificationTypes` once the address is confirmed. Only read together with `signup`. */

@@ -404,6 +404,16 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Konto wird entsperrt …",
   "auth.user.menu.label": "Konto",
   "auth.user.menu.logout": "Abmelden",
+  "auth.confirmEmailChange.continue": "Weiter",
+  "auth.confirmEmailChange.errorBody":
+    "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Trag die neue Adresse in deinem Profil noch einmal ein, dann bekommst du einen neuen Link.",
+  "auth.confirmEmailChange.errorTitle": "E-Mail-Adresse nicht geändert",
+  "auth.confirmEmailChange.signIn": "Anmelden",
+  "auth.confirmEmailChange.signInBody":
+    "Melde dich in dem Konto an, dessen E-Mail-Adresse du ändern willst, noch mit der alten Adresse. Danach gilt die neue.",
+  "auth.confirmEmailChange.signInTitle": "Noch ein Schritt: anmelden",
+  "auth.confirmEmailChange.successBody": "Ab jetzt meldest du dich damit an.",
+  "auth.confirmEmailChange.successTitle": "Deine neue E-Mail-Adresse gilt",
   "auth.verifyEmail.errorBody":
     "Der Link ist ungültig oder abgelaufen. Bitte fordere eine neue Bestätigungs-Mail an.",
   "auth.verifyEmail.errorTitle": "Bestätigung fehlgeschlagen",

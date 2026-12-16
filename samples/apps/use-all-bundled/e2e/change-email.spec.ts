@@ -39,9 +39,17 @@ test("the new address applies after the click on the link in the mail", async ({
 
   const mail = await mailCapture(request, newEmail);
   const link = new URL(extractMailLink(mail, "/verify-email"));
+  // Opened where nobody is signed in: the link alone changes nothing, the sign-in leads back to it.
+  await page.context().clearCookies();
   await page.goto(`${link.pathname}${link.search}`);
-  await expect(page.getByText("Email verified")).toBeVisible();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Email").fill(tenant.admin.email);
+  await page.getByLabel("Password").fill(tenant.admin.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Your new email address applies")).toBeVisible();
 
+  await page.getByRole("link", { name: "Continue" }).click();
+  await expect(page).not.toHaveURL(/login|verify-email/);
   await page.goto("/tenant-admin/profile");
   await expect(page.getByTestId("profile-email-current")).toContainText(newEmail);
 });

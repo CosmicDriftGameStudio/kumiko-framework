@@ -398,6 +398,16 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Sblocco dell'account in corso …",
   "auth.user.menu.label": "Account",
   "auth.user.menu.logout": "Esci",
+  "auth.confirmEmailChange.continue": "Continua",
+  "auth.confirmEmailChange.errorBody":
+    "Il link è già stato usato, è scaduto o appartiene a un altro account. Inserisci di nuovo il nuovo indirizzo nel tuo profilo per ricevere un altro link.",
+  "auth.confirmEmailChange.errorTitle": "Indirizzo e-mail non modificato",
+  "auth.confirmEmailChange.signIn": "Accedi",
+  "auth.confirmEmailChange.signInBody":
+    "Accedi all'account di cui vuoi cambiare l'indirizzo e-mail, ancora con il vecchio indirizzo. Poi varrà quello nuovo.",
+  "auth.confirmEmailChange.signInTitle": "Ancora un passaggio: accedi",
+  "auth.confirmEmailChange.successBody": "Da ora accedi con questo indirizzo.",
+  "auth.confirmEmailChange.successTitle": "Il tuo nuovo indirizzo e-mail è attivo",
   "auth.verifyEmail.errorBody":
     "Il link non è valido o è scaduto. Richiedi una nuova e-mail di verifica.",
   "auth.verifyEmail.errorTitle": "Verifica non riuscita",

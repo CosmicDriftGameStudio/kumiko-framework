@@ -25,7 +25,13 @@ export type AuthMailKind = keyof typeof AUTH_MAIL_KINDS;
 
 type MagicLinkFlowOptions = Partial<
   Record<
-    "passwordReset" | "emailVerification" | "signup" | "invite" | "accountUnlock" | "loginLink",
+    | "passwordReset"
+    | "emailVerification"
+    | "emailChange"
+    | "signup"
+    | "invite"
+    | "accountUnlock"
+    | "loginLink",
     unknown
   >
 >;
@@ -34,6 +40,7 @@ export function sendsMagicLinkMail(flows: MagicLinkFlowOptions): boolean {
   return Boolean(
     flows.passwordReset ||
       flows.emailVerification ||
+      flows.emailChange ||
       flows.signup ||
       flows.invite ||
       flows.accountUnlock ||

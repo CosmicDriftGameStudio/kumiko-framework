@@ -53,4 +53,46 @@ describe("VerifyEmailScreen", () => {
       screen.getByText("Verification failed");
     });
   });
+
+  describe("with the link that moves the account to a new address", () => {
+    const TOKEN = "email-change.abc";
+    const respond = (status: number, body: unknown) => {
+      const fetchMock = mock(async () => new Response(JSON.stringify(body), { status }));
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      return fetchMock;
+    };
+
+    test("signed in → the new address applies", async () => {
+      const fetchMock = respond(200, { isSuccess: true, data: { kind: "email-changed" } });
+      renderWithProviders(<VerifyEmailScreen token={TOKEN} />);
+      await screen.findByText("Your new email address applies");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/write",
+        expect.objectContaining({
+          body: JSON.stringify({
+            type: "auth-email-password:write:confirm-email-change",
+            payload: { token: TOKEN },
+          }),
+        }),
+      );
+    });
+
+    test("signed out → sign in first, then back to this link", async () => {
+      respond(401, { error: { code: "missing_token" } });
+      window.history.replaceState(null, "", `/a/verify-email?token=${TOKEN}`);
+      renderWithProviders(<VerifyEmailScreen loginHref="/a/login" />);
+      const signIn = await screen.findByRole("link", { name: "Sign in" });
+      expect(window.location.search).toBe("");
+      const target = new URL(signIn.getAttribute("href") ?? "", "https://app.example");
+      expect(target.pathname).toBe("/a/login");
+      expect(target.searchParams.get("next")).toBe(`/a/verify-email?token=${TOKEN}`);
+    });
+
+    test("used, expired or of another account → how to get a new link", async () => {
+      respond(422, { isSuccess: false, error: { code: "unprocessable" } });
+      renderWithProviders(<VerifyEmailScreen token={TOKEN} />);
+      await screen.findByText("Email address not changed");
+    });
+  });
 });

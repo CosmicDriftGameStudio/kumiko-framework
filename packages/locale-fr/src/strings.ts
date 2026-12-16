@@ -407,6 +407,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Déverrouillage du compte …",
   "auth.user.menu.label": "Compte",
   "auth.user.menu.logout": "Se déconnecter",
+  "auth.confirmEmailChange.continue": "Continuer",
+  "auth.confirmEmailChange.errorBody":
+    "Le lien a déjà été utilisé, a expiré ou appartient à un autre compte. Saisissez à nouveau la nouvelle adresse dans votre profil pour recevoir un nouveau lien.",
+  "auth.confirmEmailChange.errorTitle": "Adresse e-mail non modifiée",
+  "auth.confirmEmailChange.signIn": "Se connecter",
+  "auth.confirmEmailChange.signInBody":
+    "Connectez-vous au compte dont vous voulez modifier l'adresse e-mail, encore avec l'ancienne adresse. La nouvelle s'appliquera ensuite.",
+  "auth.confirmEmailChange.signInTitle": "Encore une étape : connectez-vous",
+  "auth.confirmEmailChange.successBody": "Vous vous connectez désormais avec elle.",
+  "auth.confirmEmailChange.successTitle": "Votre nouvelle adresse e-mail est active",
   "auth.verifyEmail.errorBody":
     "Le lien n'est pas valide ou a expiré. Demandez un nouvel e-mail de confirmation.",
   "auth.verifyEmail.errorTitle": "Échec de la vérification",

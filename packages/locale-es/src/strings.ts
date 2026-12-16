@@ -400,6 +400,16 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.unlockAccount.verifying": "Desbloqueando cuenta …",
   "auth.user.menu.label": "Cuenta",
   "auth.user.menu.logout": "Cerrar sesión",
+  "auth.confirmEmailChange.continue": "Continuar",
+  "auth.confirmEmailChange.errorBody":
+    "El enlace ya se ha usado, ha caducado o pertenece a otra cuenta. Vuelve a introducir la nueva dirección en tu perfil para recibir otro enlace.",
+  "auth.confirmEmailChange.errorTitle": "No se ha cambiado la dirección de correo",
+  "auth.confirmEmailChange.signIn": "Iniciar sesión",
+  "auth.confirmEmailChange.signInBody":
+    "Inicia sesión en la cuenta cuya dirección de correo quieres cambiar, todavía con la dirección anterior. Después se aplicará la nueva.",
+  "auth.confirmEmailChange.signInTitle": "Un paso más: inicia sesión",
+  "auth.confirmEmailChange.successBody": "A partir de ahora inicias sesión con ella.",
+  "auth.confirmEmailChange.successTitle": "Tu nueva dirección de correo ya es válida",
   "auth.verifyEmail.errorBody":
     "El enlace no es válido o ha caducado. Solicita un nuevo correo de confirmación.",
   "auth.verifyEmail.errorTitle": "Error al confirmar",

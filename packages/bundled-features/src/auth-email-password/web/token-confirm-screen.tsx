@@ -6,6 +6,7 @@
 import { usePrimitives } from "@cosmicdrift/kumiko-renderer";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AuthCard, useUrlToken } from "./auth-form-primitives.tsx";
+import { buildLoginRedirectUrl } from "./auth-redirect.ts";
 
 export type TokenConfirmLabels = {
   readonly errorTitle: string;
@@ -15,17 +16,28 @@ export type TokenConfirmLabels = {
   readonly successTitle: string;
   readonly successBody: string;
   readonly errorBody: string;
+  /** Shown when `confirm` reports `signInRequired`. */
+  readonly signIn?: { readonly title: string; readonly body: string; readonly action: string };
 };
 
 export type TokenConfirmScreenProps = {
   readonly title?: string | undefined;
   readonly token?: string | undefined;
   readonly loginHref: string;
-  readonly confirm: (token: string) => Promise<{ readonly ok: boolean }>;
+  readonly confirm: (
+    token: string,
+  ) => Promise<{ readonly ok: boolean; readonly signInRequired?: boolean }>;
   readonly labels: TokenConfirmLabels;
 };
 
-type Status = "verifying" | "success" | "error" | "missing-token";
+type Status = "verifying" | "success" | "error" | "missing-token" | "sign-in";
+
+// The token was scrubbed from the address bar, so the way back from the login carries it again.
+function loginHrefReturningHere(loginHref: string, token: string): string {
+  const here = new URL(window.location.href);
+  here.searchParams.set("token", token);
+  return buildLoginRedirectUrl(loginHref, `${here.pathname}${here.search}`, here.origin);
+}
 
 export function TokenConfirmScreen({
   title,
@@ -46,7 +58,7 @@ export function TokenConfirmScreen({
     startedRef.current = true;
     void (async () => {
       const res = await confirm(token);
-      setStatus(res.ok ? "success" : "error");
+      setStatus(res.ok ? "success" : res.signInRequired ? "sign-in" : "error");
     })();
   }, [status, token, confirm]);
 
@@ -79,6 +91,17 @@ export function TokenConfirmScreen({
         <p className="text-sm text-muted-foreground">{labels.successBody}</p>
         <Link href={loginHref} variant="button">
           {labels.goToLogin}
+        </Link>
+      </AuthCard>
+    );
+  }
+
+  if (status === "sign-in" && labels.signIn !== undefined) {
+    return (
+      <AuthCard title={title ?? labels.signIn.title}>
+        <p className="text-sm text-muted-foreground">{labels.signIn.body}</p>
+        <Link href={loginHrefReturningHere(loginHref, token)} variant="button">
+          {labels.signIn.action}
         </Link>
       </AuthCard>
     );

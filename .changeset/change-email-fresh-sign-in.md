@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-bundled-features": minor
+"@cosmicdrift/kumiko-server-runtime": patch
 "@cosmicdrift/kumiko-locale-de": patch
 "@cosmicdrift/kumiko-locale-es": patch
 "@cosmicdrift/kumiko-locale-fr": patch
@@ -12,9 +13,9 @@ A new email address applies only after the person opens the link mailed to it; u
 feature: user-profile
 type: breaking
 title: A new email address applies only after the link mailed to it is opened
-detail: `user-profile:write:change-email` no longer writes the address. It mails a one-time link to the new address (`auth-email-password:write:request-email-change`, system-only) and answers `{ kind: "email-change-requested" }`. Opening the link on the existing `/verify-email` page sets the address, marks it confirmed and tells the old address by mail. Before, the address changed at once, so whoever owned a mistyped address could sign in to the account by email link or code, which also removed its password, authenticator and passkeys. The link is void when a newer change is requested, the password or another sign-in factor changes, the address changes another way, somebody else takes the new address, or it expires (`emailVerification.tokenTtlMinutes`, default 24 hours). An app without the `emailVerification` option of `auth-email-password` hides the section and refuses the write with `email_change_unavailable`.
-affects: change-email, emailVerification, profile.email.success
-migration: To keep offering the change, pass `emailVerification` to `auth-email-password` and serve its page (`emailPasswordClient` already does at `/verify-email`). Use `mode: "off"` if unconfirmed accounts must still be able to sign in; the default `"strict"` refuses them. Reword own translations of `profile.email.success`: the address has not changed yet at that point. Tests that read the new address right after `change-email` open the mailed link first.
+detail: `user-profile:write:change-email` no longer writes the address. It mails a one-time link to the new address (`auth-email-password:write:request-email-change`, system-only) and answers `{ kind: "email-change-requested" }`. Opening the link on the existing `/verify-email` page while signed in to the same account sets the address (`auth-email-password:write:confirm-email-change`), marks it confirmed and tells the old address by mail; a signed-out visitor is sent to the login and back. Before, the address changed at once, so whoever owned a mistyped address could sign in to the account by email link or code, which also removed its password, authenticator and passkeys. The link is void when a newer change is requested, the password or another sign-in factor changes, the address changes another way, somebody else takes the new address, or it expires (`tokenTtlMinutes`, default 24 hours). An app with neither the `emailVerification` nor the new `emailChange` option of `auth-email-password` hides the section and refuses the write with `email_change_unavailable`.
+affects: change-email, emailVerification, emailChange, profile.email.success
+migration: To keep offering the change, an app that already passes `emailVerification` (or `auth.mail`) does nothing; any other passes `emailChange: { appUrl }` with the URL of its `/verify-email` page, which `emailPasswordClient` serves. An own login page must follow `next` back to that page. Reword own translations of `profile.email.success`: the address has not changed yet at that point. Tests that read the new address right after `change-email` open the mailed link first.
 -->
 
 <!-- kumiko-changes

@@ -264,6 +264,9 @@ export type AppRuntimeAuthOptions = {
   readonly passwordReset?: PasswordResetSetup;
   /** Email-verification flow. Symmetric to passwordReset. */
   readonly emailVerification?: EmailVerificationSetup;
+  /** Changing the own address by a link mailed to the new one (see
+   *  AuthEmailPasswordOptions.emailChange). Only needed without `mail` and `emailVerification`. */
+  readonly emailChange?: AuthEmailPasswordOptions["emailChange"];
   /** Self-signup flow (Magic-Link). When set, /api/auth/signup-request and
    *  /api/auth/signup-confirm are mounted; signup-confirm mints a JWT and
    *  cookies like a successful login (automatic login after activation). */

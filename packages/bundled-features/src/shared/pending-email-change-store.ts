@@ -1,6 +1,5 @@
 // Redis store for a requested address change that the new mailbox has not confirmed yet. One entry
-// per user, so a newer request replaces the older one; the link token carries the user id to find
-// the entry, and only sha256(secret) is stored.
+// per user, so a newer request replaces the older one. Only sha256(token) is stored.
 //
 // Lives in shared/ because revokeAllUserCredentials (auth-foundation) must delete it: a change
 // requested from a stolen session must not survive the owner's password change.
@@ -13,7 +12,7 @@ import * as z from "zod";
 const KEY_PREFIX = "email-change:by-user:";
 
 const StoredEmailChange = z.object({
-  secretHash: z.string(),
+  tokenHash: z.string(),
   newEmail: z.email(),
   // Digest of the address at request time: any other change of the address voids the link.
   currentAddressDigest: z.string(),
@@ -42,13 +41,13 @@ export async function storePendingEmailChange(
   ttlSeconds: number,
 ): Promise<string> {
   const { userId, ...rest } = change;
-  const secret = generateToken();
+  const token = generateToken();
   const stored: z.infer<typeof StoredEmailChange> = {
     ...rest,
-    secretHash: hashOpaqueTokenSync(secret),
+    tokenHash: hashOpaqueTokenSync(token),
   };
   await redis.set(pendingKey(userId), JSON.stringify(stored), "EX", ttlSeconds);
-  return `${userId}.${secret}`;
+  return token;
 }
 
 function parseStored(raw: string): z.infer<typeof StoredEmailChange> | null {
@@ -60,30 +59,22 @@ function parseStored(raw: string): z.infer<typeof StoredEmailChange> | null {
   }
 }
 
-/** Consumes the token: a valid, unexpired change is returned once, every later call gets null. */
+/** Returns the user's pending change once for the right, unexpired token; every other call gets null. */
 export async function consumePendingEmailChange(
   redis: Redis,
+  userId: string,
   token: string,
   nowMs: number,
 ): Promise<PendingEmailChange | null> {
-  const separator = token.indexOf(".");
-  const userId = z.uuid().safeParse(token.slice(0, Math.max(separator, 0)));
-  if (!userId.success) return null;
-
-  const key = pendingKey(userId.data);
+  const key = pendingKey(userId);
   const raw = await redis.get(key);
   const stored = raw === null ? null : parseStored(raw);
   if (raw === null || stored === null) return null;
-  // A wrong secret must not delete the entry: the user id is no secret.
-  if (hashOpaqueTokenSync(token.slice(separator + 1)) !== stored.secretHash) return null;
+  if (hashOpaqueTokenSync(token) !== stored.tokenHash) return null;
   if ((await redis.eval(DELETE_IF_EQUAL, 1, key, raw)) !== 1) return null;
   if (nowMs >= stored.expiresAtMs) return null;
-  return {
-    userId: userId.data,
-    newEmail: stored.newEmail,
-    currentAddressDigest: stored.currentAddressDigest,
-    expiresAtMs: stored.expiresAtMs,
-  };
+  const { tokenHash: _, ...change } = stored;
+  return { userId, ...change };
 }
 
 export async function deletePendingEmailChange(redis: Redis, userId: string): Promise<void> {

@@ -246,6 +246,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen Entsperren-Link an.",
   "auth.unlockAccount.successBody":
     "Ihr Konto ist wieder entsperrt. Sie können sich jetzt anmelden.",
+  "auth.confirmEmailChange.errorBody":
+    "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Tragen Sie die neue Adresse in Ihrem Profil noch einmal ein, dann bekommen Sie einen neuen Link.",
+  "auth.confirmEmailChange.signInBody":
+    "Melden Sie sich in dem Konto an, dessen E-Mail-Adresse Sie ändern wollen, noch mit der alten Adresse. Danach gilt die neue.",
+  "auth.confirmEmailChange.successBody": "Ab jetzt melden Sie sich damit an.",
+  "auth.confirmEmailChange.successTitle": "Ihre neue E-Mail-Adresse gilt",
   "auth.verifyEmail.errorBody":
     "Der Link ist ungültig oder abgelaufen. Bitte fordern Sie eine neue Bestätigungs-Mail an.",
   "auth.verifyEmail.successBody": "Danke! Sie können sich jetzt anmelden.",

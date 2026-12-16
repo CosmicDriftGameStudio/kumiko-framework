@@ -61,11 +61,9 @@ export function buildComposeAuthOptions(
       ...(auth.emailVerification.mode !== undefined && { mode: auth.emailVerification.mode }),
     };
   }
-  if (auth.signup) {
-    opts.signup = pickMailFields(auth.signup);
-  }
-  if (auth.invite) {
-    opts.invite = pickMailFields(auth.invite);
+  for (const flow of ["emailChange", "signup", "invite"] as const) {
+    const flowOptions = auth[flow];
+    if (flowOptions) opts[flow] = pickMailFields(flowOptions);
   }
   if (auth.accountUnlock) {
     opts.accountUnlock = {
