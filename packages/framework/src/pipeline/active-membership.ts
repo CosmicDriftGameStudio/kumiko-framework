@@ -2,7 +2,7 @@
 // tenant-lifecycle checks so login, switch-tenant and MFA completion can't independently drift.
 
 import type { ActiveMembershipResult } from "@cosmicdrift/kumiko-types/handlers";
-import { runMembershipResolutionOutsideTokenScope } from "../api/request-context-scopes.ts";
+import { runAuthStepOutsideTokenScope } from "../api/request-context-scopes.ts";
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import {
@@ -68,7 +68,7 @@ async function findMembership(
 ): Promise<RawMembershipRow | undefined> {
   const membershipUser = createSystemUser(tenantId);
   // Auth-flow entry point, so it is its own root; tx is the calling handler's, if any.
-  const rawMemberships = await runMembershipResolutionOutsideTokenScope(tenantId, () =>
+  const rawMemberships = await runAuthStepOutsideTokenScope(tenantId, () =>
     executeQuery(
       ctx,
       ctx.membershipQuery,
