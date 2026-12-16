@@ -95,25 +95,7 @@
   },
   "resolutions": {
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "brace-expansion": "^5.1.2",
-    "ip-address": "^10.7.7",
-    "fast-copy": "^4.3.4",
-    "nodemailer": "^10.6.3",
-    "prosemirror-view": "^1.44.1",
-    "source-map-js": "^1.3.0",
-    "@radix-ui/react-dialog": "1.3.2"
-  },
-  "overrides": {
-    "fast-copy": "4.3.4",
-    "nodemailer": "10.6.3",
-    "brace-expansion": "5.1.2",
-    "ip-address": "10.7.7",
-    "prosemirror-model": "1.25.13",
-    "prosemirror-view": "1.44.1",
-    "source-map-js": "1.3.0",
-    "@parcel/watcher": "2.6.0",
-    "@radix-ui/react-dialog": "1.3.2"
+    "react-dom": "19.3.1"
   },
   "dependencies": {
     "@cosmicdrift/kumiko-cli": "workspace:*",
