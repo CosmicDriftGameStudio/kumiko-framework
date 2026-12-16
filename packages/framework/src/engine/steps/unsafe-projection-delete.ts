@@ -20,6 +20,7 @@ import { deleteMany, type WhereObject } from "../../db/query.ts";
 import { hasFieldProperty, requireEntityTableMeta } from "../../db/table-introspection.ts";
 import { withExecutorManagedWrites } from "../../db/tenant-db.ts";
 import { tenantDbWriteRunner } from "../../db/tenant-db-runner.ts";
+import { AccessDeniedError } from "../../errors/index.ts";
 import { defineStep } from "../define-step.ts";
 import type { PipelineCtx, StepInstance, StepResolver } from "../types/step.ts";
 import { assertProjectionStepTarget } from "./_projection-target.ts";
@@ -43,10 +44,18 @@ defineStep<UnsafeProjectionDeleteArgs, void>({
     // Without RLS a where lacking tenantId would reach the rows of every tenant. A system-mode
     // connection keeps the tenant of its scope but may delete across tenants on purpose, so it is
     // not narrowed.
+    const narrowToTenant = ctx.db.mode !== "system" && hasFieldProperty(args.table, "tenantId");
+    if (
+      narrowToTenant &&
+      resolvedWhere["tenantId"] !== undefined &&
+      resolvedWhere["tenantId"] !== ctx.db.tenantId
+    ) {
+      throw new AccessDeniedError({
+        message: "unsafeProjectionDelete: where.tenantId differs from the tenant of the connection",
+      });
+    }
     const where =
-      ctx.db.mode !== "system" &&
-      hasFieldProperty(args.table, "tenantId") &&
-      resolvedWhere["tenantId"] === undefined
+      narrowToTenant && resolvedWhere["tenantId"] === undefined
         ? { ...resolvedWhere, tenantId: ctx.db.tenantId }
         : resolvedWhere;
     // The `unsafe*`-step IS the sanctioned direct projection write — it exists
