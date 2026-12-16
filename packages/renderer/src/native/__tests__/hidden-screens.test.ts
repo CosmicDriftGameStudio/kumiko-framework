@@ -35,4 +35,24 @@ describe("withoutHiddenScreens", () => {
     expect(withoutHiddenScreens(menu, undefined)).toBe(menu);
     expect(withoutHiddenScreens(menu, [])).toBe(menu);
   });
+
+  test("an allow list keeps only the named screens and the groups that still have entries", () => {
+    expect(labels(withoutHiddenScreens(menu, undefined, ["ps:screen:billing"]))).toEqual([
+      "billing[]",
+      "admin[plan[]]",
+      "hidden-only[invoices[]]",
+    ]);
+  });
+
+  test("hidden removes on top of the allow list", () => {
+    expect(
+      labels(
+        withoutHiddenScreens(menu, ["ps:screen:team"], ["ps:screen:team", "ps:screen:monitors"]),
+      ),
+    ).toEqual(["monitors[]"]);
+  });
+
+  test("an empty allow list shows nothing", () => {
+    expect(withoutHiddenScreens(menu, undefined, [])).toEqual([]);
+  });
 });

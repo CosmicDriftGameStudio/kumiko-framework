@@ -14,7 +14,7 @@ function recordingFetch(status: number, body: unknown): { send: FetchLike; calls
 }
 
 describe("interpretSignInReply", () => {
-  test("a successful reply carries token and user roles", () => {
+  test("a successful reply carries token, user roles and tenant", () => {
     expect(
       interpretSignInReply(200, {
         isSuccess: true,
@@ -23,7 +23,10 @@ describe("interpretSignInReply", () => {
       }),
     ).toEqual({
       kind: "signed-in",
-      session: { token: "t-1", user: { id: "u-1", roles: ["Admin", "TenantAdmin"] } },
+      session: {
+        token: "t-1",
+        user: { id: "u-1", roles: ["Admin", "TenantAdmin"], tenantId: "x" },
+      },
     });
   });
 

@@ -719,7 +719,7 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
     web: "yes",
     ios: "no",
     android: "no",
-    note: "No passkey flow in the native renderer; Face ID unlock is not built either.",
+    note: "No passkey flow in the native renderer. Unlocking with Face ID or fingerprint is the app lock (appLock), not a sign-in.",
   },
   {
     group: "service",
@@ -728,7 +728,7 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
     web: "no",
     ios: "yes",
     android: "yes",
-    note: "Push token via APNs on iOS and FCM on Android, registered after sign-in, not through the Expo push service. Server delivery to these APNs tokens is not built yet; an app that registers Expo push tokens itself is served by createExpoPushTransport.",
+    note: "Push token via APNs on iOS and FCM on Android, registered after sign-in, not through the Expo push service. Server delivery goes through the APNs and FCM transports of the channel-push feature; an app that registers Expo push tokens itself is served by createExpoPushTransport.",
   },
   {
     group: "service",
@@ -813,11 +813,29 @@ export const NATIVE_CAPABILITIES: readonly NativeCapability[] = [
   },
   {
     group: "service",
+    key: "appLock",
+    label: "App lock with Face ID or fingerprint",
+    web: "no",
+    ios: "yes",
+    android: "partial",
+    note: "KumikoNativeRoot appLock: { afterSeconds } with systemControls.biometrics. Locks at a start with a stored session and after the given time in the background, and covers the app while it is away. Android: the cover follows the background state, so the app switcher picture can still show content without the window's secure flag. Not verified on a device.",
+  },
+  {
+    group: "service",
     key: "splitView",
     label: "Split view (iPad sidebar and detail)",
     web: "yes",
     ios: "yes",
     android: "partial",
     note: "iOS: system split view from iosSplitControls. Android binds no Split, so the core draws its own two columns. Slide Over and Split View with two apps are not measured.",
+  },
+  {
+    group: "service",
+    key: "offlineCapture",
+    label: "Capturing without network",
+    web: "no",
+    ios: "yes",
+    android: "yes",
+    note: "useOutbox().enqueue stores entries and their files in systemControls.fileStore; the app's outboxSenders send them once there is network, one at a time and oldest first. The app schema is cached per server and user for a start without network. Without fileStore enqueue rejects. Not verified on a device.",
   },
 ];

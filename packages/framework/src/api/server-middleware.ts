@@ -327,7 +327,7 @@ function buildSessionOnlyGuard(
   });
 }
 
-function deriveTenantLifecycleResolver(
+export function deriveTenantLifecycleResolver(
   registry: Registry,
   db: DbConnection | undefined,
 ): TenantLifecycleStatusResolver | undefined {

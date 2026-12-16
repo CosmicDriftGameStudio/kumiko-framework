@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { act } from "@testing-library/react";
 import { type ReactElement, useEffect, useState } from "react";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
@@ -31,7 +32,26 @@ const { createGapCollector } = await import("../gaps.ts");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 
-afterEach(cleanup);
+const originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
+function setWindowWidth(width: number): void {
+  Object.defineProperty(window, "visualViewport", {
+    configurable: true,
+    value: { width, height: 800, scale: 1 },
+  });
+  act(() => {
+    window.dispatchEvent(new Event("resize"));
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  if (originalVisualViewport === undefined) {
+    Reflect.deleteProperty(window, "visualViewport");
+  } else {
+    Object.defineProperty(window, "visualViewport", originalVisualViewport);
+  }
+  window.dispatchEvent(new Event("resize"));
+});
 
 const dashboard: DashboardScreenDefinition = {
   id: "ops-overview",
@@ -170,6 +190,51 @@ function AppStatus({ tone, headline, onPress }: HomeStatusProps): ReactElement {
     </button>
   );
 }
+
+const narrowPanels: DashboardScreenDefinition = {
+  id: "narrow-panels",
+  type: "dashboard",
+  panels: [
+    {
+      kind: "text",
+      id: "everywhere",
+      label: "Everywhere",
+      blocks: [{ kind: "paragraph", text: "Always shown." }],
+    },
+    {
+      kind: "text",
+      id: "no-phone",
+      label: "No phone",
+      hideOnNarrow: true,
+      blocks: [{ kind: "paragraph", text: "Hidden on every narrow window." }],
+    },
+    {
+      kind: "text",
+      id: "web-only-narrow",
+      label: "Web narrow",
+      hideOnNarrow: "web",
+      blocks: [{ kind: "paragraph", text: "Hidden on a narrow web window only." }],
+    },
+  ],
+};
+
+describe("hideOnNarrow on the native start page", () => {
+  test('true leaves a panel out on the phone, "web" keeps it', async () => {
+    setWindowWidth(400);
+    render(inNativeDashboard([], createGapCollector(), true, dispatcher, narrowPanels));
+    await waitFor(() => screen.getByTestId("dashboard-panel-everywhere"));
+    expect(screen.queryByTestId("dashboard-panel-no-phone")).toBeNull();
+    screen.getByTestId("dashboard-panel-web-only-narrow");
+  });
+
+  test("on a wide window every panel shows", async () => {
+    setWindowWidth(1024);
+    render(inNativeDashboard([], createGapCollector(), true, dispatcher, narrowPanels));
+    await waitFor(() => screen.getByTestId("dashboard-panel-everywhere"));
+    screen.getByTestId("dashboard-panel-no-phone");
+    screen.getByTestId("dashboard-panel-web-only-narrow");
+  });
+});
 
 describe("NativeDashboardBody", () => {
   test("draws stat tiles, a list group and a text card; the chart is drawn", async () => {

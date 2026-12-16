@@ -15,7 +15,9 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 import type {
   AuthRoutesConfig,
+  DeviceSecretIssueResult,
   SessionMetadata,
+  SessionRenewResult,
   TokenVerifier,
 } from "@cosmicdrift/kumiko-framework/api";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
@@ -106,6 +108,18 @@ function createDevSessionAuthFragment(lateBindings: DevLateBindings) {
       requireSessionStore().creator(user, meta),
     sessionRevoker: (sid: string) => requireSessionStore().revoker(sid),
     sessionChecker: (sid: string, userId: string) => requireSessionStore().checker(sid, userId),
+    // Wired before the store exists, so a store without renewal answers like a dead session.
+    deviceSecretIssuer: (user: SessionUser): Promise<DeviceSecretIssueResult> => {
+      const issuer = requireSessionStore().deviceSecretIssuer;
+      return issuer ? issuer(user) : Promise.resolve({ kind: "session_not_live" });
+    },
+    sessionRenewer: (input: {
+      readonly sessionId: string;
+      readonly deviceSecret: string;
+    }): Promise<SessionRenewResult> => {
+      const renewer = requireSessionStore().sessionRenewer;
+      return renewer ? renewer(input) : Promise.resolve({ kind: "invalid" });
+    },
   };
 }
 

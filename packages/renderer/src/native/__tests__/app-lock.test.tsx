@@ -1,0 +1,218 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+await import("../test-setup/react-native-web-alias.ts");
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+const { AppLock } = await import("../app-lock.tsx");
+const { TextInput, Text } = await import("react-native");
+type AppStateStatus = import("react-native").AppStateStatus;
+type BiometricResult = import("../system-controls.ts").BiometricResult;
+type LockClockReading = import("../app-lock.tsx").LockClockReading;
+
+afterEach(cleanup);
+
+const AFTER_SECONDS = 60;
+
+function fakeAppState(): {
+  readonly subscribe: (listener: (state: AppStateStatus) => void) => () => void;
+  readonly change: (state: AppStateStatus) => void;
+} {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    change: (state) => {
+      act(() => {
+        for (const listener of listeners) listener(state);
+      });
+    },
+  };
+}
+
+function fakeClock(): {
+  readonly read: () => LockClockReading;
+  readonly advance: (ms: number, wallMs?: number) => void;
+} {
+  let monotonicMs = 1_000;
+  let wallMs = Date.UTC(2026, 11, 16, 22, 0, 0);
+  return {
+    read: () => ({ monotonicMs, wallMs }),
+    advance: (ms, wallDeltaMs = ms) => {
+      monotonicMs += ms;
+      wallMs += wallDeltaMs;
+    },
+  };
+}
+
+function biometricsAnswering(
+  answers: readonly BiometricResult[],
+  duringPrompt: { current: () => void },
+): {
+  readonly calls: () => number;
+  readonly biometrics: import("../system-controls.ts").NativeBiometrics;
+} {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    biometrics: {
+      isAvailable: async () => true,
+      authenticate: async () => {
+        const answer = answers[Math.min(calls, answers.length - 1)] ?? "success";
+        calls += 1;
+        duringPrompt.current();
+        return answer;
+      },
+    },
+  };
+}
+
+function Draft({ target }: { readonly target: string }) {
+  const [text, setText] = useState("");
+  return (
+    <>
+      <TextInput testID="draft" value={text} onChangeText={setText} />
+      <Text testID="screen">{target}</Text>
+    </>
+  );
+}
+
+function renderLock(options: {
+  readonly lockedAtStart: boolean;
+  readonly answers: BiometricResult[];
+  readonly target?: string;
+}) {
+  const appState = fakeAppState();
+  const clock = fakeClock();
+  const duringPrompt = { current: () => {} };
+  const auth = biometricsAnswering(options.answers, duringPrompt);
+  const events = { signedOut: 0, unavailable: 0 };
+  const props = {
+    biometrics: auth.biometrics,
+    afterSeconds: AFTER_SECONDS,
+    lockedAtStart: options.lockedAtStart,
+    appName: "Field Notes",
+    clock: clock.read,
+    subscribeAppState: appState.subscribe,
+    onSignOut: () => {
+      events.signedOut += 1;
+    },
+    onUnavailable: () => {
+      events.unavailable += 1;
+    },
+  };
+  const view = render(
+    <AppLock {...props}>
+      <Draft target={options.target ?? "home"} />
+    </AppLock>,
+  );
+  const rerenderTarget = (target: string) =>
+    view.rerender(
+      <AppLock {...props}>
+        <Draft target={target} />
+      </AppLock>,
+    );
+  return { appState, clock, auth, events, rerenderTarget, duringPrompt };
+}
+
+function leaveFor(lock: ReturnType<typeof renderLock>, ms: number): void {
+  lock.appState.change("inactive");
+  lock.appState.change("background");
+  lock.clock.advance(ms);
+  lock.appState.change("active");
+}
+
+describe("app lock", () => {
+  test("a restored session starts locked and the prompt opens by itself once", async () => {
+    const lock = renderLock({ lockedAtStart: true, answers: ["success"] });
+    screen.getByTestId("app-lock");
+    screen.getByText("Field Notes");
+    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    expect(lock.auth.calls()).toBe(1);
+  });
+
+  test("right after a sign-in there is no lock", () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
+    expect(screen.queryByTestId("app-lock")).toBeNull();
+    expect(lock.auth.calls()).toBe(0);
+  });
+
+  test("leaving the foreground covers the app, and a short absence only lifts the cover", () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
+    lock.appState.change("inactive");
+    screen.getByTestId("app-cover");
+    expect(screen.getByTestId("draft").closest("[aria-hidden='true']")).not.toBeNull();
+    lock.clock.advance((AFTER_SECONDS - 1) * 1000);
+    lock.appState.change("active");
+    expect(screen.queryByTestId("app-cover")).toBeNull();
+    expect(screen.queryByTestId("app-lock")).toBeNull();
+    expect(lock.auth.calls()).toBe(0);
+  });
+
+  test("after the given time away the lock asks again", async () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    screen.getByTestId("app-lock");
+    await screen.findByTestId("app-lock-cancelled");
+    expect(lock.auth.calls()).toBe(1);
+  });
+
+  test("a wall clock set back does not shorten the absence", () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
+    lock.appState.change("background");
+    lock.clock.advance(AFTER_SECONDS * 1000, -60 * 60 * 1000);
+    lock.appState.change("active");
+    screen.getByTestId("app-lock");
+  });
+
+  test("the content stays mounted and hidden from screen readers behind the lock", async () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled", "success"] });
+    fireEvent.change(screen.getByTestId("draft"), { target: { value: "half a sentence" } });
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    await screen.findByTestId("app-lock-cancelled");
+    expect(screen.getByTestId("draft").closest("[aria-hidden='true']")).not.toBeNull();
+    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
+    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    screen.getByDisplayValue("half a sentence");
+    expect(screen.getByTestId("draft").closest("[aria-hidden='true']")).toBeNull();
+  });
+
+  test("a notification opened while locked shows its screen after unlocking", async () => {
+    const lock = renderLock({ lockedAtStart: true, answers: ["cancelled", "success"] });
+    await screen.findByTestId("app-lock-cancelled");
+    lock.rerenderTarget("ticket 42");
+    screen.getByTestId("app-lock");
+    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
+    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    screen.getByText("ticket 42");
+  });
+
+  test("cancelling offers sign-out", async () => {
+    const lock = renderLock({ lockedAtStart: true, answers: ["cancelled"] });
+    await userEvent.setup().click(await screen.findByTestId("app-lock-sign-out"));
+    expect(lock.events.signedOut).toBe(1);
+  });
+
+  test("without biometrics or passcode the password is asked for", async () => {
+    const lock = renderLock({ lockedAtStart: true, answers: ["unavailable"] });
+    await waitFor(() => expect(lock.events.unavailable).toBe(1));
+  });
+
+  test("the system prompt sending the app to inactive is no absence", async () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
+    lock.duringPrompt.current = () => {
+      lock.appState.change("inactive");
+      lock.clock.advance(2 * AFTER_SECONDS * 1000);
+      lock.appState.change("active");
+    };
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    expect(screen.queryByTestId("app-cover")).toBeNull();
+    expect(lock.auth.calls()).toBe(1);
+  });
+});

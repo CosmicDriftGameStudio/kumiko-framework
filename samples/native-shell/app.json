@@ -9,11 +9,13 @@
       "supportsTablet": true,
       "infoPlist": {
         "CFBundleDevelopmentRegion": "de",
-        "CFBundleLocalizations": ["de"]
+        "CFBundleLocalizations": ["de"],
+        "NSFaceIDUsageDescription": "Die App nutzt Face ID, um die gesperrte App zu entsperren."
       }
     },
     "plugins": [
       "expo-status-bar",
+      "expo-local-authentication",
       [
         "expo-image-picker",
         {
@@ -29,10 +31,12 @@
       ],
       "expo-notifications",
       "./plugins/with-split-view.js",
-      "./plugins/with-material3-theme.js"
+      "./plugins/with-material3-theme.js",
+      "./plugins/with-store-outside-backup.js"
     ],
     "android": {
-      "package": "rocks.kumiko.nativeshell"
+      "package": "rocks.kumiko.nativeshell",
+      "allowBackup": false
     }
   }
 }

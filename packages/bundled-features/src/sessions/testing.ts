@@ -21,8 +21,11 @@ import type { LateBoundHolder } from "@cosmicdrift/kumiko-testing/helpers";
 import type { SessionCallbacks } from "./session-callbacks.ts";
 
 export type BoundSessionCallbacks = {
-  /** auth-config fragment: creator + revoker + checker, all late-bound. */
-  asAuthConfig(): Pick<AuthRoutesConfig, "sessionCreator" | "sessionRevoker" | "sessionChecker">;
+  /** auth-config fragment: every session callback, all late-bound. */
+  asAuthConfig(): Pick<
+    AuthRoutesConfig,
+    "sessionCreator" | "sessionRevoker" | "sessionChecker" | "deviceSecretIssuer" | "sessionRenewer"
+  >;
 };
 
 export function sessionCallbacksFromLateBound(
@@ -33,6 +36,8 @@ export function sessionCallbacksFromLateBound(
       sessionCreator: (user, meta) => holder.get().sessionCreator(user, meta),
       sessionRevoker: (sid) => holder.get().sessionRevoker(sid),
       sessionChecker: (sid, userId) => holder.get().sessionChecker(sid, userId),
+      deviceSecretIssuer: (user) => holder.get().deviceSecretIssuer(user),
+      sessionRenewer: (input) => holder.get().sessionRenewer(input),
     }),
   };
 }

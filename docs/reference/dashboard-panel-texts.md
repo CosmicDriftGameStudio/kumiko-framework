@@ -138,7 +138,7 @@ Below `lg` the columns stack; below `sm` the order follows `narrowOrder`. Panel 
 ] }
 ```
 
-`narrowOrder` (integer, 0 or more) sorts panels below `sm` like CSS `order`; equal values keep the declared order and desktop keeps the declared order. `hideOnNarrow: true` leaves a panel out below `sm`. On a stat-group child it drops that stat from the group on a phone and unmounts it; the boot validator rejects a group whose children all hide.
+`narrowOrder` (integer, 0 or more) sorts panels below `sm` like CSS `order`; equal values keep the declared order and desktop keeps the declared order. `hideOnNarrow: true` leaves a panel out below `sm`; `hideOnNarrow: "web"` does so on a narrow web window only, the native start page still shows the panel. On a stat-group child it drops that stat from the group on a phone and unmounts it; the boot validator rejects a group whose children all hide.
 
 A list column with `display: "button"` draws its screen link as an outline button; `variant: "primary"` fills it. The variant needs `display: "button"` and applies to dashboard list panels only.
 

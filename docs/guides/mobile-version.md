@@ -22,7 +22,7 @@ Where a native building block is missing, the shell draws a labelled placeholder
 2. **Point it at your server.** Set `EXPO_PUBLIC_KUMIKO_SERVER` to the server's base URL. A phone needs the LAN address of the machine instead of `127.0.0.1`; the Android emulator reaches the host as `10.0.2.2`. `EXPO_PUBLIC_KUMIKO_APP_NAME` sets the name above the sign-in title (default: `expo.name` in `app.json`), `EXPO_PUBLIC_KUMIKO_LOCALE` fixes the language (default: the device language).
 3. **Give it your design.** The shell reads `app-tokens.json` (not checked in; start from `app-tokens.example.json`) with the app's colors under `color.light.*` and, optionally, `color.dark.*`. `src/theme-from-tokens.ts` maps those tokens to the framework colors (`bg`, `surface`, `surfaceMuted`, `fg`, `fgMuted`, `primary`, `primaryFg`, `tint`, `tintFg`, `lineStrong`, `lineSoft`). `tint` and `tintFg` are optional and set the accent of main actions; without `tint`, a coloured `primary` is the accent and a neutral one gives way to the platform's system blue. Without a `color.dark` block the theme is light only. If your app already has an `AppTheme`, pass it as `appTheme` instead.
 4. **Provide the symbols.** The renderer cannot depend on `expo-symbols`, so the template's `src/symbol.tsx` turns the neutral icon keys into SF Symbols (`sfSymbolFor`) or Material symbols (`materialSymbolFor`). A key the table does not know draws nothing.
-5. **Wire the device functions.** `device-controls.ts` fills the `NativeSystemControls` interface with Expo modules: secure storage for the session token, document and image picker, share and open file, clipboard, audio recording, push. Every entry is optional; the core draws its own fallback for a missing one. If you do not use Expo, implement the same interface with your own modules.
+5. **Wire the device functions.** `device-controls.ts` fills the `NativeSystemControls` interface with Expo modules: secure storage for the session token, document and image picker, share and open file, clipboard, audio recording, push, and the three pieces of the next section. Every entry is optional; the core draws its own fallback for a missing one. If you do not use Expo, implement the same interface with your own modules.
 6. **Build and run.** The shell needs its own build because Expo Go lacks the native modules of the iPhone binding. `bunx expo run:ios` builds and installs it once; after that `bunx expo start` is enough until a native dependency changes.
 
 The root component is small:
@@ -79,9 +79,13 @@ r.screen({
 
 `kumiko check` warns for each custom screen that declares neither value (`findUndeclaredNativeScreens`). In development the native app also reports a screen that has no native component and did not declare `web-only`. Register your native component by screen id in `customScreens`, built from the native renderer.
 
+A page only the phone app has, such as a "New report" page with the camera, needs no screen on the server. Pass it in `appScreens` on `KumikoNativeRoot` or `KumikoNativeApp`, keyed by its short screen id (`appScreens={{ "new-report": NewReportScreen }}`), and open it with `nav.navigate({ screenId: "new-report", entityId })`. It stays out of the menu, the search and the plus menu, opens with a stored schema without network too, and takes its title from the translation key `screen:new-report.title` in the app's `translations`. A server screen with the same id wins, and development builds warn once.
+
 ### App-specific sections
 
 An app-specific part of a declarative screen needs a native component under its `__component` name in `extensionSections`. This covers form sections, the form footer, all form slots, a list header and dashboard panels. Without a component the shell hides the part, with its heading, and reports a gap. If the part only needs a note on the phone, set `native: { hint: "<i18nKey>" }` on its component pair: the shell then draws the translated text as a footnote.
+
+The bundled notes history ships a read-only native section: mount `NativeNotesSection` from `@cosmicdrift/kumiko-bundled-features/notes-history/native` as `extensionSections={{ [NOTES_SECTION_EXTENSION_NAME]: NativeNotesSection }}` and add its `defaultTranslations` as a fallback bundle. It lists the notes of the open record, newest first, with author, date and time and the full text.
 
 ### Shell options
 
@@ -100,7 +104,66 @@ An app-specific part of a declarative screen needs a native component under its 
   ```
 - `links`, `appVersion`: legal pages (https only) and the version on the sign-in and the account page.
 - `hiddenScreens`: qualified screen names left out of menu, search and plus menu. Display only, no access rule.
+- `visibleScreens`: an allow list of qualified screen names; when set, only these stay in menu, search and plus menu, and `hiddenScreens` still removes on top. Display only, no access rule.
+- Dashboard panels take `hideOnNarrow: "web"` to hide on a narrow web window only; the native start page still shows them. `true` hides on both.
+- Hand-built screens reach the device through `useSystemControls`, `useNativeFileServer` and `AudioRecorderSheet` from `@cosmicdrift/kumiko-renderer/native`: camera and library (`pickImage`), recording (`startAudioRecording`) and upload with the session token (`useNativeFileServer().upload`).
+- `biometrics`, `network` and `fileStore` (optional, in `NativeSystemControls`): biometric confirmation with the device passcode as fallback, online state with a change listener, and private app storage that survives a restart and stays out of device backups. The binding supplies them; without one the entry is missing and the app has to cope.
 - Two-factor sign-in: the shell asks for the code and offers the recovery code. Setting up the second factor is web only; the shell shows a page with "Set up on the web".
+
+## Staying signed in and app lock
+
+With `secureStorage` the shell keeps the session across restarts. Right after a sign-in with password, second factor or sign-up it asks the server for a device secret (`POST /api/auth/session/device`) and stores it beside the token, together with the session id and the user. The session token itself lives eight hours; when the stored token has expired at start, or less than an hour is left as the app comes back to the foreground, the shell renews it with the secret (`POST /api/auth/session/renew`). A request, a file upload or the live stream refused while the app is open renews once and tries once more with the new token; parallel refusals share one renewal, and lists keep updating. The new secret is written before the new token. A refused renewal, or a refusal again right after a renewal, ends the session and shows the sign-in; no network or a server error never does, and an upload then fails as not sent so the outbox tries it again. After 30 days the server session ends and the password is needed again. A server without these routes keeps the old behaviour: the token alone, sign-in again when it expires.
+
+At a start without network the app opens from the stored user, and the first answer of the server brings the current roles. Signing out revokes the session on the server and deletes token and secret; each server address keeps its own entries. `onSignedOut` on `KumikoNativeRoot` runs when the person signs out, also from the lock page, never when the server ended the session: the place to delete what the app stored on the device itself. A throw or a rejected promise there is logged and does not stop the sign-out.
+
+`appLock: { afterSeconds }` on `KumikoNativeRoot` adds a lock on top, provided the binding supplies `biometrics` and the device has Face ID, fingerprint or a passcode:
+
+- At a start with a stored session, and when the app returns after at least `afterSeconds` in the background, a lock page with the app name and "Unlock" covers the app and the system prompt opens by itself. Cancelling leaves the page with "Unlock" and "Sign out"; without biometrics and passcode the shell signs out and asks for the password.
+- Whenever the app leaves the foreground an opaque cover hides it, so the app switcher shows nothing; coming back sooner than `afterSeconds` only lifts the cover.
+- The app stays mounted and hidden from screen readers behind the lock: half-written input remains, and a tapped notification opens its screen underneath, visible after unlocking.
+- Right after a sign-in there is no lock. Without the prop there is no lock and no cover.
+
+On Android the cover comes with the `background` state, which can be after the system took the app switcher picture; an app that must hide its content there too sets the window's secure flag in its binding.
+
+## Capturing without network
+
+A hand-built screen that records something in a place without reception hands it to the outbox instead of the server. With `fileStore` in the system controls, `useOutbox().enqueue({ kind, payload, files })` copies the files into private app storage, writes the entry last and resolves once it is stored; the user can leave the screen at once. Without `fileStore` it rejects with `OutboxUnavailableError`.
+
+The app supplies one sender per `kind` through `outboxSenders` on `KumikoNativeApp`. The outbox sends one entry at a time, the oldest first, and only those of the signed-in user in the tenant of the session; an entry is never sent to another tenant, even for the same person. It tries again when an entry is added, when the network returns, when the app comes to the foreground and after a sign-in, and while the app stays open and online after 5, 15, 30 and 60 seconds, then every minute. No network, a 5xx and a 429 are retried, never marked failed. Each entry gets one try per round, so an entry the server keeps refusing or a failed one never holds back the younger ones; only a missing connection ends the round early. A sender reports that with `{ retry: true, noNetwork: true }`, which `outboxOutcomeOfError` sets for you.
+
+```tsx illustration
+import { type OutboxSender, outboxOutcomeOfError } from "@cosmicdrift/kumiko-renderer/native";
+
+type InspectionProgress = { readonly photoFileId?: string };
+
+const sendInspection: OutboxSender = async (item, { dispatcher, fileServer, saveProgress, storedFile }) => {
+  const progress = (item.progress ?? {}) as InspectionProgress; // your own JSON from the last attempt
+  let photoFileId = progress.photoFileId;
+  const photo = item.files.find((file) => file.role === "photo");
+  if (photoFileId === undefined && photo !== undefined) {
+    const file = await storedFile(photo);
+    if (file === undefined) return { failed: "inspection.photoMissing" };
+    photoFileId = await fileServer.upload(file, { entityType: "inspection", entityId: item.id, fieldName: "photo" });
+    // Stored before the write: an app closed right here does not upload the photo twice.
+    await saveProgress({ photoFileId });
+  }
+  const result = await dispatcher.write(
+    "inspections:write:inspection:create",
+    { id: item.id, ...(item.payload as object), photoFileId },
+    { requestId: item.id },
+  );
+  return result.isSuccess ? "sent" : outboxOutcomeOfError(result.error);
+};
+
+<KumikoNativeApp outboxSenders={{ "inspections.inspection": sendInspection }} {...rest} />;
+```
+
+Use `item.id` as the record id and as `requestId`. The server keeps a `requestId` for a few minutes only, so a record id the create handler refuses a second time is what keeps an entry that comes back after hours from arriving twice. Call `saveProgress` after each step that must not repeat; it is stored before it resolves and survives a restart. A thrown upload error counts as a retry when the network or server is at fault, other throws mark the entry failed.
+
+- While offline a quiet line at the top shows "No connection" and how many entries wait; tapping it lists them with time and state, and failed ones offer "Try again" and "Delete". The list names an entry by translating its `kind`, so add the kind as a translation key.
+- An expired session keeps the entries; they go out after the same user signs in again. Another user, or the same person in another tenant, never sees or sends them. Signing out with entries waiting asks one question with their count and deletes them after a yes.
+- The app schema is cached per server, user and tenant in `fileStore`. A start without network opens the cached schema and loads the current one when the network returns; on a weak connection the cached schema opens after 3 seconds while the request goes on. A refused session (401, 403) never falls back to the cache. Signing out deletes it.
+- A session restored at a start without network is needed for any of this; without `secureStorage` the app shows the sign-in.
 
 ## iPhone, iPad, Android
 
@@ -123,6 +186,15 @@ Credentials are Maestro variables, never part of a flow file. Always pass `--deb
 In a development build (`__DEV__`) the footer of an open screen lists its placeholders (`showGaps` overrides this; release builds hide it), and the shell writes a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` per screen through `onGapLine`. A custom screen without a native component shows up as `custom:<id>`. Collect these lines during a walk through your app to see what is left.
 
 For the framework itself, `.kumiko-native-parity-baseline.json` lists the web primitives that have no native binding. The list may only get shorter (`guard-native-parity`).
+
+## Device pieces in the template
+
+`device-controls.ts` of the template contains Face ID, network and file store as three separate blocks; copy a block as it is together with the packages named in its header.
+
+- **Face ID and passcode (`biometrics`)** needs `expo-local-authentication`, the plugin entry of the same name and `NSFaceIDUsageDescription` in `app.json` (the template has both). It is available when biometrics or a device passcode is set. Cancelling, a failed attempt and a lockout answer "cancelled" so the lock page stays; only a device with neither biometrics nor passcode answers "unavailable".
+- **Network (`network`)** needs `expo-network`. An unknown state counts as online, because a send that fails is retried anyway.
+- **File store (`fileStore`)** needs `expo-file-system` and `src/file-store-name.ts`. It keeps files in its own folder under the document directory, accepts only plain file names (no separators, no dot at the start) and replaces a file by writing a temporary one and moving it. The offline capture needs it and the network piece. `expo-file-system` 58 has no call for backup exclusion, so the template sets `android.allowBackup: false` (Android then keeps all app data out of backups) and brings `plugins/with-store-outside-backup.js`, which marks the folder on iOS at every start. Files keep the iOS default protection: unreadable after a restart until the phone is unlocked once. A stricter class would refuse to store a recording when the phone is locked right after speaking.
+- **Recording** needs `expo-audio` and the microphone text in `app.json`. It records mono AAC at 64 kbit/s, enough for speech.
 
 ## Known limits
 

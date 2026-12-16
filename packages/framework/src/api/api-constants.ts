@@ -28,6 +28,8 @@ export const Routes = {
   authMfaPreauthConfirm: "/auth/mfa/preauth-confirm",
   authLogout: "/auth/logout",
   authSession: "/auth/session",
+  authSessionDevice: "/auth/session/device",
+  authSessionRenew: "/auth/session/renew",
   authTenants: "/auth/tenants",
   authSwitchTenant: "/auth/switch-tenant",
   authRequestPasswordReset: "/auth/request-password-reset",
@@ -62,6 +64,9 @@ export const PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
   `/api${Routes.authLoginLinkInfo}`,
   `/api${Routes.authPasskeyLoginVerify}`,
   `/api${Routes.authSessionExchange}`,
+  // Authenticates by device secret in the body, sets no cookie, so it stays
+  // out of SESSION_MINTING_PUBLIC_API_PATHS (no login-CSRF surface).
+  `/api${Routes.authSessionRenew}`,
   `/api${Routes.authMfaVerify}`,
   `/api${Routes.authMfaPreauthEnableStart}`,
   `/api${Routes.authMfaPreauthConfirm}`,
@@ -122,6 +127,7 @@ export const NON_PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
   `/api${Routes.auth}`,
   `/api${Routes.authLogout}`,
   `/api${Routes.authSession}`,
+  `/api${Routes.authSessionDevice}`,
   `/api${Routes.authTenants}`,
   `/api${Routes.authSwitchTenant}`,
   // invite-accept requires a JWT (Branch 1, see PUBLIC_API_PATHS above).

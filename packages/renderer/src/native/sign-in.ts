@@ -1,6 +1,6 @@
 import { isRecord } from "../headless/is-record.ts";
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
-import { identityOf, type NativeSession } from "./native-session.ts";
+import { appUserOf, type NativeSession } from "./native-session.ts";
 
 export type SignInOutcome =
   | { readonly kind: "signed-in"; readonly session: NativeSession }
@@ -36,19 +36,13 @@ const MESSAGE_KEY_BY_FAILURE: Readonly<Record<SignInFailure["kind"], string>> = 
   unexpected: "kumiko.native.signIn.unexpected",
 };
 
-function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
-}
-
 /** The session a successful login or verify answer (`{ isSuccess, token, user: { id, roles } }`) carries. */
 export function sessionOfReply(body: Readonly<Record<string, unknown>>): NativeSession | undefined {
   const token = body["token"];
   const user = body["user"];
-  if (typeof token !== "string" || token === "" || !isRecord(user)) return undefined;
-  const id = user["id"];
-  const roles = user["roles"];
-  if (typeof id !== "string" || !isStringArray(roles)) return undefined;
-  return { token, user: { id, roles, ...identityOf(user) } };
+  if (typeof token !== "string" || token === "") return undefined;
+  const appUser = appUserOf(user);
+  return appUser === undefined ? undefined : { token, user: appUser };
 }
 
 /** A whole number of seconds from the Retry-After header; anything else counts as absent. */

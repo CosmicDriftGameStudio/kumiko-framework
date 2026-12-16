@@ -1,8 +1,12 @@
 import type {
+  BiometricResult,
   DeviceFile,
   NativeAudioPlayer,
   NativeAudioPlayerState,
   NativeAudioRecording,
+  NativeBiometrics,
+  NativeFileStore,
+  NativeNetwork,
   NativeSystemControls,
 } from "@cosmicdrift/kumiko-renderer/native";
 import { androidSystemControls } from "@cosmicdrift/kumiko-renderer/native-android";
@@ -12,7 +16,6 @@ import {
   AudioModule,
   createAudioPlayer as createExpoAudioPlayer,
   type RecordingOptions,
-  RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
 } from "expo-audio";
@@ -20,10 +23,13 @@ import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
+import * as LocalAuthentication from "expo-local-authentication";
+import * as Network from "expo-network";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
+import { assertValidStoreName, isValidStoreName } from "./src/file-store-name";
 
 const ANY_FILE = "*/*";
 const IMAGE_QUALITY = 0.8;
@@ -189,6 +195,24 @@ const openFile: NonNullable<NativeSystemControls["openFile"]> = async (file, opt
 };
 
 const METER_FLOOR_DB = -60;
+const SPEECH_BIT_RATE = 64_000;
+
+// Mono AAC at 64 kbit/s: enough for speech, about 0.5 MB a minute. The iOS encoder refuses this bit rate at low sample rates.
+const SPEECH_RECORDING: RecordingOptions = {
+  extension: ".m4a",
+  sampleRate: 44_100,
+  numberOfChannels: 1,
+  bitRate: SPEECH_BIT_RATE,
+  android: { outputFormat: "mpeg4", audioEncoder: "aac" },
+  ios: {
+    outputFormat: "aac ",
+    audioQuality: 64,
+    linearPCMBitDepth: 16,
+    linearPCMIsBigEndian: false,
+    linearPCMIsFloat: false,
+  },
+  web: { mimeType: "audio/webm", bitsPerSecond: SPEECH_BIT_RATE },
+};
 const RECORDING_MIME = "audio/mp4";
 
 // The recorder constructor takes flattened options (what useAudioRecorder builds internally). A preset
@@ -209,9 +233,7 @@ async function startAudioRecording(): Promise<NativeAudioRecording | undefined> 
   const permission = await requestRecordingPermissionsAsync();
   if (!permission.granted) return undefined;
   await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-  const recorder = new AudioModule.AudioRecorder(
-    platformRecordingOptions(RecordingPresets.HIGH_QUALITY),
-  );
+  const recorder = new AudioModule.AudioRecorder(platformRecordingOptions(SPEECH_RECORDING));
   try {
     await recorder.prepareToRecordAsync();
     recorder.record();
@@ -361,6 +383,113 @@ const push: NonNullable<NativeSystemControls["push"]> = {
   },
 };
 
+// ---- Block: biometrics (copy as is; needs expo-local-authentication and NSFaceIDUsageDescription in app.json) ----
+
+// Lockout and a failed attempt are not "unavailable": the lock page stays and the user can try again.
+const UNAVAILABLE_ERRORS: ReadonlySet<string> = new Set([
+  "not_enrolled",
+  "not_available",
+  "passcode_not_set",
+]);
+
+const biometrics: NativeBiometrics = {
+  isAvailable: async () =>
+    (await LocalAuthentication.getEnrolledLevelAsync()) !== LocalAuthentication.SecurityLevel.NONE,
+  authenticate: async (reason): Promise<BiometricResult> => {
+    const result = await LocalAuthentication.authenticateAsync({
+      promptMessage: reason,
+      disableDeviceFallback: false,
+    });
+    if (result.success) return "success";
+    return UNAVAILABLE_ERRORS.has(result.error) ? "unavailable" : "cancelled";
+  },
+};
+
+// ---- Block: network (copy as is; needs expo-network) ----
+
+// Unknown counts as online: a send that fails is retried anyway.
+function isOnlineState(state: Network.NetworkState): boolean {
+  return state.isInternetReachable ?? state.isConnected ?? true;
+}
+
+const network: NativeNetwork = {
+  isOnline: async () => isOnlineState(await Network.getNetworkStateAsync()),
+  subscribe: (listener) => {
+    const subscription = Network.addNetworkStateListener((state) => listener(isOnlineState(state)));
+    return () => subscription.remove();
+  },
+};
+
+// ---- Block: file store (copy as is; needs expo-file-system and src/file-store-name.ts) ----
+// Backups: plugins/with-store-outside-backup.js marks this folder on iOS, allowBackup: false covers Android.
+
+// The config plugin names the same folder.
+const STORE_DIRECTORY = "kumiko-store";
+const TEMPORARY_PREFIX = ".tmp-";
+
+function storeDirectory(): Directory {
+  const directory = new Directory(Paths.document, STORE_DIRECTORY);
+  directory.create({ idempotent: true, intermediates: true });
+  return directory;
+}
+
+function storeFile(name: string): File {
+  assertValidStoreName(name);
+  return new File(storeDirectory(), name);
+}
+
+function deviceFileOfStored(file: File, name: string): DeviceFile {
+  return { uri: file.uri, name, ...(file.size !== null && { size: file.size }) };
+}
+
+// A crash between write and move leaves only the temporary file, never a half-written target.
+async function replaceAtomically(
+  name: string,
+  fill: (temporary: File) => Promise<void>,
+): Promise<File> {
+  const target = storeFile(name);
+  const temporary = new File(storeDirectory(), `${TEMPORARY_PREFIX}${name}`);
+  if (temporary.exists) temporary.delete();
+  try {
+    await fill(temporary);
+    await temporary.move(target, { overwrite: true });
+  } catch (cause) {
+    if (temporary.exists) temporary.delete();
+    throw cause;
+  }
+  return target;
+}
+
+const fileStore: NativeFileStore = {
+  readText: async (name) => {
+    const file = storeFile(name);
+    return file.exists ? file.text() : undefined;
+  },
+  writeText: async (name, text) => {
+    await replaceAtomically(name, (temporary) => temporary.write(text));
+  },
+  importFile: async (name, sourceUri) => {
+    const stored = await replaceAtomically(name, (temporary) =>
+      new File(sourceUri).copy(temporary, { overwrite: true }),
+    );
+    return deviceFileOfStored(stored, name);
+  },
+  fileFor: async (name) => {
+    const file = storeFile(name);
+    return file.exists ? deviceFileOfStored(file, name) : undefined;
+  },
+  remove: async (name) => {
+    const file = storeFile(name);
+    if (file.exists) file.delete();
+  },
+  list: async () =>
+    storeDirectory()
+      .list()
+      .filter((entry): entry is File => entry instanceof File)
+      .map((entry) => entry.name)
+      .filter(isValidStoreName),
+};
+
 const platformControls: NativeSystemControls =
   Platform.OS === "android" ? androidSystemControls : { ...iosSystemControls, ...iosSplitControls };
 
@@ -376,4 +505,7 @@ export const deviceControls: NativeSystemControls = {
   createAudioPlayer,
   secureStorage,
   push,
+  biometrics,
+  network,
+  fileStore,
 };

@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 import {
   createLiveEventChannel,
   type LiveEventTimers,
+  type LiveSessionRenewal,
   type LiveStreamTransport,
 } from "../live/live-event-channel.ts";
 import { parseSseBlock } from "../live/sse-stream.ts";
@@ -39,6 +40,8 @@ export type CreateNativeLiveEventsOptions = {
   readonly serverUrl: string;
   readonly getToken: () => string | undefined;
   readonly onSessionEnded?: () => void;
+  /** Renews a refused token once before the session counts as ended; the stream then reconnects with the new token. */
+  readonly renewSession?: () => Promise<LiveSessionRenewal>;
   /** XHR factory seam; defaults to the global XMLHttpRequest. */
   readonly createXhr?: () => NativeXhr;
   readonly maxResponseChars?: number;
@@ -156,6 +159,7 @@ export function createNativeLiveEvents(
       maxResponseChars: options.maxResponseChars ?? NATIVE_STREAM_MAX_RESPONSE_CHARS,
     }),
     ...(options.onSessionEnded !== undefined && { onSessionEnded: options.onSessionEnded }),
+    ...(options.renewSession !== undefined && { renewSession: options.renewSession }),
     ...(options.timers !== undefined && { timers: options.timers }),
     ...(options.stallTimers !== undefined && { stallTimers: options.stallTimers }),
     ...(options.random !== undefined && { random: options.random }),

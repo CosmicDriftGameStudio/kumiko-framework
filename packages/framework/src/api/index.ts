@@ -16,11 +16,15 @@ export {
 } from "./auth-middleware.ts";
 export type {
   AuthRoutesConfig,
+  DeviceSecretIssueResult,
+  DeviceSecretIssuer,
   LoginRateLimiter,
   RateLimitReservation,
   SessionChecker,
   SessionCreator,
   SessionMetadata,
+  SessionRenewer,
+  SessionRenewResult,
   SessionRevoker,
 } from "./auth-routes.ts";
 export {

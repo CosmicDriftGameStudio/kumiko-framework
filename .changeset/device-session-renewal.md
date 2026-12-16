@@ -1,0 +1,16 @@
+---
+"@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-server-runtime": patch
+"@cosmicdrift/kumiko-dev-server": patch
+---
+
+A native app can stay signed in for the whole session without the password. Right after signing in it asks once for a device secret and from then on trades that secret for a new token of the same session, until the session ends after 30 days or is signed out, revoked or invalidated by a password change.
+
+<!-- kumiko-changes
+feature: sessions
+type: improvement
+title: Native apps renew their token with a device secret
+detail: `POST /api/auth/session/device` (bearer token only, a sign-in from the last five minutes, a live session) answers `{ isSuccess: true, deviceSecret, expiresAt }` once per session; a second call gets 409 `device_secret_exists`, a cookie session 403 `bearer_transport_required`, an older sign-in 422 `fresh_sign_in_required`. `POST /api/auth/session/renew` takes `{ sessionId, deviceSecret }` without a token and answers `{ isSuccess: true, token, deviceSecret, user: { id, tenantId, roles } }` with a token for the same session, roles read fresh from the database and the original sign-in time, so a renewal never counts as a fresh sign-in. Every renewal rotates the secret; the previous one stays valid until the new one has been used, so a lost response does not lock the app out. Any rejection is 401 `device_session_invalid`. The session's 30-day end is never extended, no cookie is set, and only a SHA-256 of the secret is stored. The renew route shares the login rate limit per client IP unless `auth.sessionRenewRateLimit` is set. Apps with the sessions feature get both routes without configuration; `SessionStore`, `AuthRoutesConfig` and `SessionCallbacks` gained `deviceSecretIssuer` and `sessionRenewer`.
+migration: Apps that mount sessions run `kumiko-schema generate` and ship the migration that adds the nullable columns `device_secret_hash`, `device_secret_previous_hash`, `signed_in_at` and `sign_in_method` to `store_user_sessions`. Code that builds a `SessionCallbacks` object by hand adds the two new callbacks.
+-->

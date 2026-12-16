@@ -464,11 +464,17 @@ export async function buildProdSessionAuth(
   readonly sessionCreator: Awaited<ReturnType<typeof resolveSessionStore>>["creator"];
   readonly sessionRevoker: Awaited<ReturnType<typeof resolveSessionStore>>["revoker"];
   readonly sessionChecker: Awaited<ReturnType<typeof resolveSessionStore>>["checker"];
+  readonly deviceSecretIssuer?: Awaited<
+    ReturnType<typeof resolveSessionStore>
+  >["deviceSecretIssuer"];
+  readonly sessionRenewer?: Awaited<ReturnType<typeof resolveSessionStore>>["sessionRenewer"];
 }> {
   const store = await resolveSessionStore({ db, registry });
   return {
     sessionCreator: store.creator,
     sessionRevoker: store.revoker,
     sessionChecker: store.checker,
+    ...(store.deviceSecretIssuer && { deviceSecretIssuer: store.deviceSecretIssuer }),
+    ...(store.sessionRenewer && { sessionRenewer: store.sessionRenewer }),
   };
 }

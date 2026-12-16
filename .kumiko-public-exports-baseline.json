@@ -3237,6 +3237,11 @@
         "makePublicDeletionGate",
         "userDataRightsClient"
       ],
+      "./notes-history/native": [
+        "NOTES_SECTION_EXTENSION_NAME",
+        "NativeNotesSection",
+        "defaultTranslations"
+      ],
       "./user-data-rights/native": [
         "EXPORT_SECTION_EXTENSION_NAME",
         "NativeExportSection",

@@ -76,6 +76,8 @@ describe("Routes / PUBLIC_API_PATHS classification completeness", () => {
       Routes.authConfirmAccountUnlock,
       Routes.authSignupRequest,
       Routes.authInviteInfo,
+      // Answers the token in the body to a native client and sets no cookie.
+      Routes.authSessionRenew,
       Routes.health,
       Routes.healthReady,
       Routes.version,

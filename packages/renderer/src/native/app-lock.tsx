@@ -1,0 +1,196 @@
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { AppState, type AppStateStatus, StyleSheet, View } from "react-native";
+import { useTranslation } from "../index.ts";
+import { LinkButton, SignInFrame, SubmitButton } from "./sign-in-parts.tsx";
+import type { NativeBiometrics } from "./system-controls.ts";
+import { useNativeTheme } from "./theme.tsx";
+
+export type AppLockOption = {
+  /** Time in the background after which returning asks for Face ID, fingerprint or the device passcode. */
+  readonly afterSeconds: number;
+};
+
+export type LockClockReading = { readonly monotonicMs: number; readonly wallMs: number };
+export type LockClock = () => LockClockReading;
+
+// A monotonic clock may pause while the device sleeps and the wall clock can be set back; the
+// larger of both never lets a long absence pass unnoticed.
+const systemLockClock: LockClock = () => ({
+  monotonicMs: performance.now(),
+  wallMs: Date.now(),
+});
+
+function elapsedMsBetween(from: LockClockReading, to: LockClockReading): number {
+  return Math.max(to.monotonicMs - from.monotonicMs, to.wallMs - from.wallMs);
+}
+
+export type AppStateSubscribe = (listener: (state: AppStateStatus) => void) => () => void;
+
+const subscribeSystemAppState: AppStateSubscribe = (listener) => {
+  const subscription = AppState.addEventListener("change", listener);
+  return () => subscription.remove();
+};
+
+export type AppLockProps = {
+  readonly biometrics: NativeBiometrics;
+  readonly afterSeconds: number;
+  /** Locked from the start: a session restored at cold start, never one just signed in. */
+  readonly lockedAtStart: boolean;
+  readonly appName?: string;
+  readonly onSignOut: () => void;
+  /** Biometrics and passcode are gone: the password has to be entered again. */
+  readonly onUnavailable: () => void;
+  readonly clock?: LockClock;
+  readonly subscribeAppState?: AppStateSubscribe;
+  readonly children: ReactNode;
+};
+
+function LockPage({
+  appName,
+  cancelled,
+  busy,
+  onUnlock,
+  onSignOut,
+}: {
+  readonly appName: string | undefined;
+  readonly cancelled: boolean;
+  readonly busy: boolean;
+  readonly onUnlock: () => void;
+  readonly onSignOut: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  return (
+    <SignInFrame
+      title={appName ?? t("kumiko.native.appLock.title")}
+      notice={
+        cancelled
+          ? { testId: "app-lock-cancelled", text: t("kumiko.native.appLock.cancelled") }
+          : undefined
+      }
+      error={undefined}
+    >
+      <SubmitButton
+        testId="app-lock-unlock"
+        label={t("kumiko.native.appLock.unlock")}
+        disabled={false}
+        busy={busy}
+        onPress={onUnlock}
+      />
+      {cancelled ? (
+        <LinkButton
+          testId="app-lock-sign-out"
+          label={t("kumiko.native.appLock.signOut")}
+          onPress={onSignOut}
+        />
+      ) : null}
+    </SignInFrame>
+  );
+}
+
+/**
+ * Keeps the app mounted under an opaque cover while it is not in the foreground, and under a lock
+ * page after `afterSeconds` away until biometrics confirm. Half-written input and navigation from a
+ * notification tap stay underneath and show after unlocking.
+ */
+export function AppLock(props: AppLockProps): ReactNode {
+  const { biometrics, afterSeconds, onUnavailable } = props;
+  const clock = props.clock ?? systemLockClock;
+  const subscribeAppState = props.subscribeAppState ?? subscribeSystemAppState;
+  const { background } = useNativeTheme();
+  const t = useTranslation();
+  const [locked, setLocked] = useState(props.lockedAtStart);
+  const [covered, setCovered] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const [authenticating, setAuthenticating] = useState(false);
+  const authenticatingRef = useRef(false);
+  const leftAt = useRef<LockClockReading | undefined>(undefined);
+  const clockRef = useRef(clock);
+  clockRef.current = clock;
+  const onUnavailableRef = useRef(onUnavailable);
+  onUnavailableRef.current = onUnavailable;
+  const reason = t("kumiko.native.appLock.reason");
+
+  const unlock = useCallback(async () => {
+    // skip: a prompt is already open
+    if (authenticatingRef.current) return;
+    authenticatingRef.current = true;
+    setAuthenticating(true);
+    let result: Awaited<ReturnType<NativeBiometrics["authenticate"]>>;
+    try {
+      result = await biometrics.authenticate(reason);
+    } catch {
+      result = "cancelled";
+    }
+    authenticatingRef.current = false;
+    setAuthenticating(false);
+    if (result === "success") {
+      setLocked(false);
+      setCancelled(false);
+    } else if (result === "cancelled") {
+      setCancelled(true);
+    } else {
+      onUnavailableRef.current();
+    }
+  }, [biometrics, reason]);
+
+  useEffect(
+    () =>
+      subscribeAppState((state) => {
+        // The system prompt itself sends the app to inactive and back; that is no absence.
+        if (authenticatingRef.current) return;
+        if (state !== "active") {
+          leftAt.current ??= clockRef.current();
+          setCovered(true);
+          return;
+        }
+        const left = leftAt.current;
+        leftAt.current = undefined;
+        if (
+          left !== undefined &&
+          elapsedMsBetween(left, clockRef.current()) >= afterSeconds * 1000
+        ) {
+          setCancelled(false);
+          setLocked(true);
+        }
+        setCovered(false);
+      }),
+    [subscribeAppState, afterSeconds],
+  );
+
+  // The prompt starts by itself once per lock; after a cancel only the button starts it again.
+  useEffect(() => {
+    if (locked && !covered && !cancelled) void unlock();
+  }, [locked, covered, cancelled, unlock]);
+
+  const hidden = locked || covered;
+  return (
+    <View style={styles.fill}>
+      <View
+        style={styles.fill}
+        aria-hidden={hidden}
+        importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
+        pointerEvents={hidden ? "none" : "auto"}
+      >
+        {props.children}
+      </View>
+      {hidden ? (
+        <View
+          testID={locked ? "app-lock" : "app-cover"}
+          style={[StyleSheet.absoluteFill, { backgroundColor: background }]}
+        >
+          {locked && !covered ? (
+            <LockPage
+              appName={props.appName}
+              cancelled={cancelled}
+              busy={authenticating}
+              onUnlock={() => void unlock()}
+              onSignOut={props.onSignOut}
+            />
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });

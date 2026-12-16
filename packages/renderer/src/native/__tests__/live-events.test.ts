@@ -212,3 +212,112 @@ describe("createNativeLiveEvents", () => {
     expect(FakeXhr.instances[0]?.aborted).toBe(true);
   });
 });
+
+describe("live stream with a renewed token", () => {
+  type Renewal = "renewed" | "unreachable" | "ended";
+  const refusal = JSON.stringify({ error: { code: "session_invalid" } });
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  function renewingSetup(answers: readonly Renewal[]) {
+    FakeXhr.instances = [];
+    let token = "tok-1";
+    let renewals = 0;
+    let sessionEnded = 0;
+    const reconnects: (() => void)[] = [];
+    const subscribe = createNativeLiveEvents({
+      serverUrl: "https://api.example.test",
+      getToken: () => token,
+      onSessionEnded: () => {
+        sessionEnded += 1;
+      },
+      renewSession: async () => {
+        const answer = answers[renewals] ?? "ended";
+        renewals += 1;
+        if (answer === "renewed") token = `tok-${renewals + 1}`;
+        return answer;
+      },
+      createXhr: () => new FakeXhr(),
+      timers: {
+        set: (run) => {
+          reconnects.push(run);
+          return () => {};
+        },
+      },
+      stallTimers: { set: () => () => {} },
+      random: () => 0,
+      now: () => Date.UTC(2026, 0, 1),
+      networkOnline: () => () => {},
+    });
+    return {
+      subscribe,
+      reconnects,
+      renewals: () => renewals,
+      sessionEndedCount: () => sessionEnded,
+    };
+  }
+
+  test("a refused handshake renews and reconnects at once with the new token", async () => {
+    const { subscribe, renewals, sessionEndedCount } = renewingSetup(["renewed"]);
+    subscribe("invoice", () => {});
+    FakeXhr.instances[0]?.done(401, refusal);
+    await settle();
+    expect(renewals()).toBe(1);
+    expect(FakeXhr.instances).toHaveLength(2);
+    expect(FakeXhr.instances[1]?.headers.get("Authorization")).toBe("Bearer tok-2");
+    expect(sessionEndedCount()).toBe(0);
+  });
+
+  test("a session-ended frame on an open stream renews and reconnects", async () => {
+    const { subscribe, renewals, sessionEndedCount } = renewingSetup(["renewed"]);
+    subscribe("invoice", () => {});
+    const first = FakeXhr.instances[0];
+    first?.headersReceived(200);
+    first?.receive(
+      `event: session-ended\ndata: ${JSON.stringify({ code: "session_invalid" })}\n\n`,
+    );
+    await settle();
+    expect(renewals()).toBe(1);
+    expect(first?.aborted).toBe(true);
+    expect(FakeXhr.instances[1]?.headers.get("Authorization")).toBe("Bearer tok-2");
+    expect(sessionEndedCount()).toBe(0);
+  });
+
+  test("a refusal again before the new stream opened ends the session without a second renewal", async () => {
+    const { subscribe, renewals, sessionEndedCount } = renewingSetup(["renewed", "renewed"]);
+    subscribe("invoice", () => {});
+    FakeXhr.instances[0]?.done(401, refusal);
+    await settle();
+    FakeXhr.instances[1]?.done(401, refusal);
+    await settle();
+    expect(renewals()).toBe(1);
+    expect(sessionEndedCount()).toBe(1);
+    expect(FakeXhr.instances).toHaveLength(2);
+  });
+
+  test("a refused renewal ends the session", async () => {
+    const { subscribe, sessionEndedCount } = renewingSetup(["ended"]);
+    subscribe("invoice", () => {});
+    FakeXhr.instances[0]?.done(401, refusal);
+    await settle();
+    expect(sessionEndedCount()).toBe(1);
+    expect(FakeXhr.instances).toHaveLength(1);
+  });
+
+  test("a renewal without network keeps the session and waits for the next reconnect", async () => {
+    const { subscribe, reconnects, renewals, sessionEndedCount } = renewingSetup([
+      "unreachable",
+      "renewed",
+    ]);
+    subscribe("invoice", () => {});
+    FakeXhr.instances[0]?.done(401, refusal);
+    await settle();
+    expect(sessionEndedCount()).toBe(0);
+    expect(reconnects).toHaveLength(1);
+    reconnects[0]?.();
+    FakeXhr.instances[1]?.done(401, refusal);
+    await settle();
+    expect(renewals()).toBe(2);
+    expect(sessionEndedCount()).toBe(0);
+    expect(FakeXhr.instances[2]?.headers.get("Authorization")).toBe("Bearer tok-3");
+  });
+});

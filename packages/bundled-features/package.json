@@ -58,6 +58,7 @@
     "./folders/web": "./src/folders/web/index.ts",
     "./notes-history": "./src/notes-history/index.ts",
     "./notes-history/web": "./src/notes-history/web/index.ts",
+    "./notes-history/native": "./src/notes-history/native/index.ts",
     "./form-draft": "./src/form-draft/index.ts",
     "./ledger": "./src/ledger/index.ts",
     "./ledger/web": "./src/ledger/web/index.ts",
@@ -392,6 +393,10 @@
       "./notes-history/web": {
         "types": "./dist/notes-history/web/index.d.ts",
         "default": "./dist/notes-history/web/index.js"
+      },
+      "./notes-history/native": {
+        "types": "./dist/notes-history/native/index.d.ts",
+        "default": "./dist/notes-history/native/index.js"
       },
       "./form-draft": {
         "types": "./dist/form-draft/index.d.ts",

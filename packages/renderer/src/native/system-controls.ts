@@ -109,6 +109,35 @@ export type NativePush = {
   ) => () => void;
 };
 
+export type BiometricResult = "success" | "cancelled" | "unavailable";
+
+export type NativeBiometrics = {
+  readonly isAvailable: () => Promise<boolean>;
+  /** The device passcode as fallback when biometrics fail or are not enrolled is the binding's job. */
+  readonly authenticate: (reason: string) => Promise<BiometricResult>;
+};
+
+export type NativeNetwork = {
+  readonly isOnline: () => Promise<boolean>;
+  /** Called on every change of the connection. Returns the unsubscribe. */
+  readonly subscribe: (listener: (online: boolean) => void) => () => void;
+};
+
+/**
+ * Private app storage that survives a restart. The binding must keep it out of device backups
+ * and use the system's file protection.
+ */
+export type NativeFileStore = {
+  readonly readText: (name: string) => Promise<string | undefined>;
+  /** Replaces the file atomically. */
+  readonly writeText: (name: string, text: string) => Promise<void>;
+  /** Copies a file from `sourceUri` into the store under `name`. */
+  readonly importFile: (name: string, sourceUri: string) => Promise<DeviceFile>;
+  readonly fileFor: (name: string) => Promise<DeviceFile | undefined>;
+  readonly remove: (name: string) => Promise<void>;
+  readonly list: () => Promise<readonly string[]>;
+};
+
 /** The card above a menu opened by a long press: what the pressed row stands for. */
 export type SystemMenuPreview = {
   readonly title: string;
@@ -212,6 +241,9 @@ export type NativeSystemControls = {
   /** Keychain-like storage for the session token. Without it the session lives in memory only. */
   readonly secureStorage?: NativeSecureStorage;
   readonly push?: NativePush;
+  readonly biometrics?: NativeBiometrics;
+  readonly network?: NativeNetwork;
+  readonly fileStore?: NativeFileStore;
   /** Wraps the whole app, e.g. for a gesture root. */
   readonly Root?: ComponentType<{ readonly children: ReactNode }>;
 };

@@ -52,6 +52,35 @@ export type SessionRevoker = (sid: string) => Promise<void>;
 // "expired" from "someone forged a sid that never existed".
 export type SessionChecker = AuthSessionChecker;
 
+// Issues the device secret a native client renews its session with. Only the
+// session store knows whether the sid is live, already holds a secret, and how
+// fresh the sign-in is; the route maps the outcome to HTTP.
+export type DeviceSecretIssueResult =
+  | {
+      readonly kind: "issued";
+      readonly deviceSecret: string;
+      // ISO-8601 instant of the session's absolute end; renewal never extends it.
+      readonly expiresAt: string;
+    }
+  | { readonly kind: "exists" }
+  | { readonly kind: "not_fresh" }
+  | { readonly kind: "session_not_live" };
+
+export type DeviceSecretIssuer = (user: SessionUser) => Promise<DeviceSecretIssueResult>;
+
+// Rotates the device secret and returns the session to sign a new JWT for: the
+// same sid, live roles, and the ORIGINAL signedInAt/signInMethod, so a renewal
+// never counts as a fresh sign-in. Every rejection is the same "invalid" so the
+// route cannot leak which check failed.
+export type SessionRenewResult =
+  | { readonly kind: "renewed"; readonly session: SessionUser; readonly deviceSecret: string }
+  | { readonly kind: "invalid" };
+
+export type SessionRenewer = (input: {
+  readonly sessionId: string;
+  readonly deviceSecret: string;
+}) => Promise<SessionRenewResult>;
+
 export type AuthRoutesConfig = {
   membershipQuery: string; // qualified query handler name, e.g. config.membershipQuery
   // Optional: qualified query handler that returns the user row incl. global
@@ -171,6 +200,15 @@ export type AuthRoutesConfig = {
   // at login, check it here on every request. Leaving this empty disables
   // the revocation path — old JWTs stay valid until they expire naturally.
   sessionChecker?: SessionChecker;
+  // Device-secret renewal for native clients. When both are wired, POST
+  // /auth/session/device (bearer only, fresh sign-in) issues the secret and
+  // POST /auth/session/renew trades it for a new JWT of the same session.
+  // Unwired = no renewal; the JWT simply expires.
+  deviceSecretIssuer?: DeviceSecretIssuer;
+  sessionRenewer?: SessionRenewer;
+  // Rate-limit for POST /auth/session/renew, keyed by client IP. Unset:
+  // reuses loginRateLimit. Pass `null` to disable.
+  sessionRenewRateLimit?: LoginRateLimiter | null;
   // Resolves bearer tokens (any registered auth-foundation `tokenVerifier`
   // provider — PAT today, future JWT-provider), consulted BEFORE jwt.verify.
   // Wired by run-prod-app/run-dev-app when at least one provider feature is

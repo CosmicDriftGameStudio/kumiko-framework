@@ -1,0 +1,435 @@
+import { describe, expect, test } from "bun:test";
+import { createMockDispatcher } from "../../../testing.ts";
+import { createNativeFileServer } from "../../file-server.ts";
+import {
+  createOutboxRunner,
+  type OutboxSender,
+  type OutboxSendOutcome,
+  outboxOutcomeOfError,
+} from "../outbox-runner.ts";
+import { type OutboxItem, type OutboxStore, outboxStoreFor } from "../outbox-store.ts";
+import { type FakeDisk, fakeDisk, fakeFileStore, manualSchedule } from "./fake-file-store.ts";
+
+// Store work is promise-only, so one macrotask lets every pending send and write finish.
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+let idCounter = 0;
+async function addItem(
+  store: OutboxStore,
+  overrides: {
+    readonly userId?: string;
+    readonly tenantId?: string | undefined;
+    readonly kind?: string;
+    readonly createdAt?: string;
+  } = {},
+): Promise<OutboxItem> {
+  idCounter += 1;
+  return store.add({
+    id: `item-${idCounter}`,
+    kind: overrides.kind ?? "inspection",
+    userId: overrides.userId ?? "user-a",
+    tenantId: "tenantId" in overrides ? overrides.tenantId : "tenant-1",
+    createdAt:
+      overrides.createdAt ?? `2026-12-16T10:00:${String(idCounter % 60).padStart(2, "0")}Z`,
+    payload: { note: `entry ${idCounter}` },
+    files: [],
+  });
+}
+
+function startedStore(disk: FakeDisk): OutboxStore {
+  return outboxStoreFor(fakeFileStore(disk));
+}
+
+function runnerFor(
+  store: OutboxStore,
+  senders: Readonly<Record<string, OutboxSender>>,
+  options: {
+    readonly userId?: string;
+    readonly tenantId?: string;
+    readonly offline?: () => boolean;
+  } = {},
+) {
+  const timers = manualSchedule();
+  const runner = createOutboxRunner({
+    store,
+    userId: options.userId ?? "user-a",
+    tenantId: options.tenantId ?? "tenant-1",
+    senders: () => senders,
+    sendContext: () => ({
+      dispatcher: createMockDispatcher(),
+      fileServer: createNativeFileServer({
+        serverUrl: "http://srv",
+        fetchWithToken: async () => new Response(null),
+        getToken: () => undefined,
+      }),
+    }),
+    isOffline: options.offline ?? (() => false),
+    schedule: timers.schedule,
+  });
+  return { runner, timers };
+}
+
+describe("outbox store", () => {
+  test("writes the files first and the item last, and keeps it across a restart", async () => {
+    const disk = fakeDisk();
+    const store = startedStore(disk);
+    await store.ready;
+    await store.add({
+      id: "photo-1",
+      kind: "inspection",
+      userId: "user-a",
+      tenantId: "tenant-1",
+      createdAt: "2026-12-16T10:00:00Z",
+      payload: { note: "garage level 2" },
+      files: [
+        { role: "photo", name: "a.jpg", mimeType: "image/jpeg", uri: "file:///camera/a.jpg" },
+      ],
+    });
+    expect(disk.log).toEqual(["import:outbox-file-photo-1-0", "write:outbox-item-photo-1.json"]);
+
+    const restarted = startedStore(disk);
+    await restarted.ready;
+    expect(restarted.snapshot()).toEqual([
+      {
+        id: "photo-1",
+        kind: "inspection",
+        userId: "user-a",
+        tenantId: "tenant-1",
+        createdAt: "2026-12-16T10:00:00Z",
+        payload: { note: "garage level 2" },
+        files: [
+          {
+            role: "photo",
+            name: "a.jpg",
+            mimeType: "image/jpeg",
+            storedName: "outbox-file-photo-1-0",
+          },
+        ],
+        progress: null,
+        state: "waiting",
+        attempts: 0,
+      },
+    ]);
+  });
+
+  test("a failed file copy leaves no item and no partial files", async () => {
+    const disk = fakeDisk();
+    const base = fakeFileStore(disk);
+    let imports = 0;
+    const store = outboxStoreFor({
+      ...base,
+      importFile: async (name, uri) => {
+        imports += 1;
+        if (imports === 2) throw new Error("disk full");
+        return base.importFile(name, uri);
+      },
+    });
+    await store.ready;
+    const adding = store.add({
+      id: "two-files",
+      kind: "inspection",
+      userId: "user-a",
+      tenantId: "tenant-1",
+      createdAt: "2026-12-16T10:00:00Z",
+      payload: null,
+      files: [
+        { role: "photo", name: "a.jpg", uri: "file:///a" },
+        { role: "photo", name: "b.jpg", uri: "file:///b" },
+      ],
+    });
+    await expect(adding).rejects.toThrow("disk full");
+    expect([...disk.files.keys()]).toEqual([]);
+    expect(store.snapshot()).toEqual([]);
+  });
+
+  test("at start, files without an item are removed and a left-over sending counts as waiting", async () => {
+    const disk = fakeDisk();
+    const store = startedStore(disk);
+    await store.ready;
+    const item = await addItem(store);
+    await store.update(item.id, (current) => ({ ...current, state: "sending" }));
+    disk.files.set("outbox-file-orphan-0", "half a photo");
+
+    const restarted = startedStore(disk);
+    await restarted.ready;
+    expect(disk.files.has("outbox-file-orphan-0")).toBe(false);
+    expect(restarted.snapshot().map((each) => each.state)).toEqual(["waiting"]);
+  });
+
+  test("an unreadable item stays on the disk and shows as failed", async () => {
+    const disk = fakeDisk();
+    disk.files.set("outbox-item-broken.json", '{"kind":"inspection","userId":"user-a"');
+    disk.files.set("outbox-file-broken-0", "photo");
+    const store = startedStore(disk);
+    await store.ready;
+    expect(store.snapshot()).toMatchObject([
+      {
+        id: "broken",
+        state: "failed",
+        errorKey: "kumiko.native.outbox.error.unreadable",
+        unreadable: true,
+      },
+    ]);
+    expect(disk.files.has("outbox-item-broken.json")).toBe(true);
+    expect(disk.files.has("outbox-file-broken-0")).toBe(true);
+  });
+});
+
+describe("outbox runner", () => {
+  test("sends one at a time, oldest first, and removes what was sent", async () => {
+    const store = startedStore(fakeDisk());
+    const newer = await addItem(store, { createdAt: "2026-12-16T11:00:00Z" });
+    const older = await addItem(store, { createdAt: "2026-12-16T09:00:00Z" });
+    const order: string[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const { runner } = runnerFor(store, {
+      inspection: async (item) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        order.push(item.id);
+        await settle();
+        inFlight -= 1;
+        return "sent";
+      },
+    });
+    runner.kick();
+    for (let round = 0; round < 5; round += 1) await settle();
+    expect(order).toEqual([older.id, newer.id]);
+    expect(maxInFlight).toBe(1);
+    expect(store.snapshot()).toEqual([]);
+  });
+
+  test("a failed item does not hold back the next one", async () => {
+    const store = startedStore(fakeDisk());
+    const first = await addItem(store);
+    const second = await addItem(store);
+    const sent: string[] = [];
+    const { runner } = runnerFor(store, {
+      inspection: async (item): Promise<OutboxSendOutcome> => {
+        if (item.id === first.id) return { failed: "inspection.rejected" };
+        sent.push(item.id);
+        return "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(sent).toEqual([second.id]);
+    expect(store.snapshot()).toMatchObject([
+      { id: first.id, state: "failed", errorKey: "inspection.rejected", attempts: 1 },
+    ]);
+  });
+
+  test("a 5xx, a 429 and no network are tried again after 5, 15, 30 and 60 seconds, never failed", async () => {
+    const store = startedStore(fakeDisk());
+    const item = await addItem(store);
+    const answers: (() => Promise<OutboxSendOutcome>)[] = [
+      async () =>
+        outboxOutcomeOfError({ code: "internal", httpStatus: 503, i18nKey: "x", message: "down" }),
+      async () =>
+        outboxOutcomeOfError({ code: "rate", httpStatus: 429, i18nKey: "x", message: "slow" }),
+      async () => {
+        throw new TypeError("Network request failed");
+      },
+      async () =>
+        outboxOutcomeOfError({ code: "network_error", httpStatus: 0, i18nKey: "x", message: "" }),
+      async () => "sent",
+    ];
+    let call = 0;
+    const { runner, timers } = runnerFor(store, {
+      inspection: () => {
+        const answer = answers[call];
+        call += 1;
+        if (answer === undefined) throw new Error("sent too often");
+        return answer();
+      },
+    });
+    runner.kick();
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      await settle();
+      expect(store.snapshot()).toMatchObject([
+        { id: item.id, state: "waiting", attempts: attempt },
+      ]);
+      timers.fire();
+    }
+    await settle();
+    expect(timers.delays).toEqual([5_000, 15_000, 30_000, 60_000]);
+    expect(store.snapshot()).toEqual([]);
+    expect(call).toBe(5);
+  });
+
+  test("a 4xx answer marks the item failed with the server's reason", () => {
+    expect(
+      outboxOutcomeOfError({
+        code: "invalid",
+        httpStatus: 422,
+        i18nKey: "inspection.invalid",
+        message: "",
+      }),
+    ).toEqual({ failed: "inspection.invalid" });
+  });
+
+  test("an item the server keeps refusing does not hold back the younger ones", async () => {
+    const store = startedStore(fakeDisk());
+    const stuck = await addItem(store, { createdAt: "2026-12-16T08:00:00Z" });
+    const younger = await addItem(store, { createdAt: "2026-12-16T09:00:00Z" });
+    const calls: string[] = [];
+    const { runner, timers } = runnerFor(store, {
+      inspection: async (item) => {
+        calls.push(item.id);
+        return item.id === stuck.id
+          ? outboxOutcomeOfError({ code: "internal", httpStatus: 500, i18nKey: "x", message: "" })
+          : "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(calls).toEqual([stuck.id, younger.id]);
+    expect(store.snapshot()).toMatchObject([{ id: stuck.id, state: "waiting", attempts: 1 }]);
+    expect(timers.delays).toEqual([5_000]);
+  });
+
+  test("no network ends the pass: the next items are not tried in vain", async () => {
+    const store = startedStore(fakeDisk());
+    const first = await addItem(store, { createdAt: "2026-12-16T08:00:00Z" });
+    await addItem(store, { createdAt: "2026-12-16T09:00:00Z" });
+    const calls: string[] = [];
+    const { runner, timers } = runnerFor(store, {
+      inspection: async (item) => {
+        calls.push(item.id);
+        throw new TypeError("Network request failed");
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(calls).toEqual([first.id]);
+    expect(timers.delays).toEqual([5_000]);
+  });
+
+  test("a sent item whose removal failed is removed on the next pass, never sent again", async () => {
+    const disk = fakeDisk();
+    const base = fakeFileStore(disk);
+    let failRemoval = true;
+    const store = outboxStoreFor({
+      ...base,
+      remove: async (name) => {
+        if (failRemoval && name.startsWith("outbox-item-")) throw new Error("busy");
+        return base.remove(name);
+      },
+    });
+    const item = await addItem(store);
+    let sends = 0;
+    const { runner } = runnerFor(store, {
+      inspection: async () => {
+        sends += 1;
+        return "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(store.snapshot().map((each) => each.id)).toEqual([item.id]);
+
+    failRemoval = false;
+    runner.kick();
+    await settle();
+    expect(sends).toBe(1);
+    expect(store.snapshot()).toEqual([]);
+    expect(disk.files.has(`outbox-item-${item.id}.json`)).toBe(false);
+  });
+
+  test("an item of another tenant is never sent; one without tenant belongs to the person", async () => {
+    const store = startedStore(fakeDisk());
+    const otherTenant = await addItem(store, { tenantId: "tenant-2" });
+    const olderServer = await addItem(store, { tenantId: undefined });
+    const sent: string[] = [];
+    const { runner } = runnerFor(store, {
+      inspection: async (item) => {
+        sent.push(item.id);
+        return "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(sent).toEqual([olderServer.id]);
+    expect(store.snapshot().map((each) => each.id)).toEqual([otherTenant.id]);
+  });
+
+  test("offline nothing is sent and no timer runs; the next kick sends", async () => {
+    const store = startedStore(fakeDisk());
+    await addItem(store);
+    let offline = true;
+    let calls = 0;
+    const { runner, timers } = runnerFor(
+      store,
+      {
+        inspection: async () => {
+          calls += 1;
+          return "sent";
+        },
+      },
+      { offline: () => offline },
+    );
+    runner.kick();
+    await settle();
+    expect(calls).toBe(0);
+    expect(timers.pendingCount()).toBe(0);
+    offline = false;
+    runner.kick({ resetBackoff: true });
+    await settle();
+    expect(calls).toBe(1);
+  });
+
+  test("saved progress survives a restart, so the photo is not uploaded twice", async () => {
+    const disk = fakeDisk();
+    const store = startedStore(disk);
+    await addItem(store);
+    const uploads: string[] = [];
+    const writes: string[] = [];
+    let networkDropsAfterUpload = true;
+    const sender: OutboxSender = async (item, { saveProgress }) => {
+      const progress = item.progress;
+      const uploaded = typeof progress === "object" && progress !== null && "fileId" in progress;
+      if (!uploaded) {
+        uploads.push(item.id);
+        await saveProgress({ fileId: "file-1" });
+      }
+      if (networkDropsAfterUpload) throw new TypeError("Network request failed");
+      writes.push(item.id);
+      return "sent";
+    };
+    const first = runnerFor(store, { inspection: sender });
+    first.runner.kick();
+    await settle();
+    first.runner.stop();
+
+    networkDropsAfterUpload = false;
+    const restarted = startedStore(disk);
+    const second = runnerFor(restarted, { inspection: sender });
+    second.runner.kick();
+    await settle();
+    expect(uploads).toHaveLength(1);
+    expect(writes).toHaveLength(1);
+    expect(restarted.snapshot()).toEqual([]);
+  });
+
+  test("another user's items are never sent", async () => {
+    const store = startedStore(fakeDisk());
+    const mine = await addItem(store, { userId: "user-a" });
+    const theirs = await addItem(store, { userId: "user-b" });
+    const sent: string[] = [];
+    const { runner } = runnerFor(
+      store,
+      {
+        inspection: async (item) => {
+          sent.push(item.id);
+          return "sent";
+        },
+      },
+      { userId: "user-b" },
+    );
+    runner.kick();
+    await settle();
+    expect(sent).toEqual([theirs.id]);
+    expect(store.snapshot().map((item) => item.id)).toEqual([mine.id]);
+  });
+});

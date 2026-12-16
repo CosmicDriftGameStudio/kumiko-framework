@@ -1,8 +1,13 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type {
   AuthSessionCheckResult,
+  DeviceSecretIssueResult,
+  DeviceSecretIssuer,
   SessionChecker,
   SessionCreator,
   SessionMetadata,
+  SessionRenewer,
+  SessionRenewResult,
   SessionRevoker,
 } from "@cosmicdrift/kumiko-framework/api";
 
@@ -10,12 +15,20 @@ import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { fetchOne, insertOne, transaction, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import { SIGN_IN_METHODS } from "@cosmicdrift/kumiko-types/handlers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Clock } from "@cosmicdrift/kumiko-types/tz-context";
-import { encryptForDirectWrite } from "../shared/index.ts";
+import {
+  encryptForDirectWrite,
+  freshSignInFailure,
+  sessionLocaleField,
+  sessionTimezoneField,
+} from "../shared/index.ts";
 import { resolveLiveTenantRoles } from "../tenant/index.ts";
 import {
   DEFAULT_SESSION_EXPIRY_MS,
+  DEVICE_SECRET_BYTES,
   LAST_SEEN_REFRESH_MS,
   USER_SESSION_ENTITY_NAME,
 } from "./constants.ts";
@@ -23,6 +36,34 @@ import { revokeSessionsAndAnnounce } from "./revoke-sessions.ts";
 import { userSessionEntity, userSessionTable } from "./schema/user-session.ts";
 
 const realClock: Clock = { now: () => Temporal.Now.instant() };
+
+type EpochInstant = { readonly epochMilliseconds: number };
+
+type DeviceSessionRow = {
+  readonly userId: string;
+  readonly tenantId: TenantId;
+  readonly revokedAt: unknown;
+  readonly expiresAt: EpochInstant;
+  readonly deviceSecretHash: string | null;
+  readonly deviceSecretPreviousHash: string | null;
+  readonly signedInAt: EpochInstant | null;
+  readonly signInMethod: string | null;
+};
+
+function newDeviceSecret(): { readonly secret: string; readonly hash: string } {
+  const secret = randomBytes(DEVICE_SECRET_BYTES).toString("base64url");
+  return { secret, hash: hashDeviceSecret(secret) };
+}
+
+function hashDeviceSecret(secret: string): string {
+  return createHash("sha256").update(secret).digest("hex");
+}
+
+// Both sides are 64-char hex digests, so the length check leaks nothing.
+function deviceSecretHashMatches(presentedHash: string, storedHash: string | null): boolean {
+  if (storedHash === null || storedHash.length !== presentedHash.length) return false;
+  return timingSafeEqual(Buffer.from(presentedHash), Buffer.from(storedHash));
+}
 
 // Why the callbacks live at the raw-DB level rather than going through the
 // dispatcher: session-create/revoke/check run on the hot path of every
@@ -42,12 +83,22 @@ export type SessionCallbacks = {
   sessionCreator: SessionCreator;
   sessionRevoker: SessionRevoker;
   sessionChecker: SessionChecker;
+  deviceSecretIssuer: DeviceSecretIssuer;
+  sessionRenewer: SessionRenewer;
 };
 
 export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCallbacks {
   const ttlMs = opts.expiresInMs ?? DEFAULT_SESSION_EXPIRY_MS;
   const { db } = opts;
   const clock = opts.clock ?? realClock;
+  const isLiveSessionRow = (
+    row: DeviceSessionRow | undefined,
+    expectedUserId: string,
+  ): row is DeviceSessionRow =>
+    row !== undefined &&
+    row.userId === expectedUserId &&
+    row.revokedAt === null &&
+    row.expiresAt.epochMilliseconds > clock.now().epochMilliseconds;
 
   return {
     async sessionCreator(user: SessionUser, meta: SessionMetadata): Promise<string> {
@@ -142,6 +193,111 @@ export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCa
         case "not_a_member":
           return "not_a_member";
       }
+    },
+
+    async deviceSecretIssuer(user: SessionUser): Promise<DeviceSecretIssueResult> {
+      const sid = user.sid;
+      if (sid === undefined) return { kind: "session_not_live" };
+      const row = await fetchOne<DeviceSessionRow>(db, userSessionTable, { id: sid });
+      if (!isLiveSessionRow(row, user.id)) return { kind: "session_not_live" };
+      if (freshSignInFailure(user) !== null || user.signedInAt === undefined) {
+        return { kind: "not_fresh" };
+      }
+      if (row.deviceSecretHash !== null) return { kind: "exists" };
+
+      const { secret, hash } = newDeviceSecret();
+      // Conditional on "no secret yet": two concurrent issues cannot both
+      // hand out a secret for the same session.
+      const updated = await updateMany(
+        db,
+        userSessionTable,
+        {
+          deviceSecretHash: hash,
+          signedInAt: Temporal.Instant.fromEpochMilliseconds(user.signedInAt * 1000),
+          signInMethod: user.signInMethod ?? null,
+        },
+        { id: sid, userId: user.id, revokedAt: null, deviceSecretHash: null },
+      );
+      if (updated.length === 0) {
+        const current = await fetchOne<DeviceSessionRow>(db, userSessionTable, { id: sid });
+        return isLiveSessionRow(current, user.id) && current.deviceSecretHash !== null
+          ? { kind: "exists" }
+          : { kind: "session_not_live" };
+      }
+      return {
+        kind: "issued",
+        deviceSecret: secret,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          row.expiresAt.epochMilliseconds,
+        ).toString(),
+      };
+    },
+
+    async sessionRenewer(input: {
+      readonly sessionId: string;
+      readonly deviceSecret: string;
+    }): Promise<SessionRenewResult> {
+      const invalid = { kind: "invalid" } as const;
+      const row = await fetchOne<DeviceSessionRow>(db, userSessionTable, { id: input.sessionId });
+      if (
+        row === undefined ||
+        !isLiveSessionRow(row, row.userId) ||
+        row.deviceSecretHash === null
+      ) {
+        return invalid;
+      }
+      const presentedHash = hashDeviceSecret(input.deviceSecret);
+      const matchesCurrent = deviceSecretHashMatches(presentedHash, row.deviceSecretHash);
+      const matchesPrevious =
+        !matchesCurrent && deviceSecretHashMatches(presentedHash, row.deviceSecretPreviousHash);
+      if (!matchesCurrent && !matchesPrevious) return invalid;
+
+      // Same checks the session checker runs on every request, so a renewal
+      // cannot resurrect a blocked user or a removed membership.
+      const live = await resolveLiveTenantRoles(db, row.userId, row.tenantId);
+      if (live.kind !== "active") return invalid;
+
+      // Compare-and-swap on the stored hashes: of two concurrent renewals from
+      // the same state exactly one rotates, the other matches no row.
+      // Using the current secret retires the previous one; using the previous
+      // one (the client lost the last response) keeps it valid until the new
+      // current secret has been used once.
+      const next = newDeviceSecret();
+      const updated = matchesCurrent
+        ? await updateMany(
+            db,
+            userSessionTable,
+            { deviceSecretHash: next.hash, deviceSecretPreviousHash: row.deviceSecretHash },
+            { id: input.sessionId, revokedAt: null, deviceSecretHash: row.deviceSecretHash },
+          )
+        : await updateMany(
+            db,
+            userSessionTable,
+            { deviceSecretHash: next.hash },
+            {
+              id: input.sessionId,
+              revokedAt: null,
+              deviceSecretHash: row.deviceSecretHash,
+              deviceSecretPreviousHash: row.deviceSecretPreviousHash,
+            },
+          );
+      if (updated.length === 0) return invalid;
+
+      const session: SessionUser = {
+        id: row.userId,
+        tenantId: row.tenantId,
+        roles: live.roles,
+        sid: input.sessionId,
+        ...sessionTimezoneField(live.timezone),
+        ...sessionLocaleField(live.locale),
+        // The original sign-in, never "now": a renewal must not pass a
+        // fresh-sign-in check.
+        ...(row.signedInAt !== null && {
+          signedInAt: Math.floor(row.signedInAt.epochMilliseconds / 1000),
+        }),
+        ...(isOneOf(SIGN_IN_METHODS, row.signInMethod) && { signInMethod: row.signInMethod }),
+      };
+      return { kind: "renewed", session, deviceSecret: next.secret };
     },
   };
 }

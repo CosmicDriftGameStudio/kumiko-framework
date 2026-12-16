@@ -269,3 +269,83 @@ describe("native file server reads", () => {
     });
   });
 });
+
+describe("upload with a renewed token", () => {
+  type RenewAnswer = "renewed" | "refused" | "unreachable";
+
+  function renewingSetup(renewAnswer: RenewAnswer) {
+    const xhrs: FakeXhr[] = [];
+    let token = "old";
+    let renewals = 0;
+    let sessionEndedCount = 0;
+    const server = createNativeFileServer({
+      serverUrl: "https://srv.test",
+      fetchWithToken: createBearerFetch(
+        () => token,
+        async () => Response.json({ files: [] }),
+      ),
+      getToken: () => token,
+      createXhr: () => {
+        const xhr = new FakeXhr();
+        xhrs.push(xhr);
+        return xhr;
+      },
+      onSessionEnded: () => {
+        sessionEndedCount += 1;
+      },
+      renewSession: async () => {
+        renewals += 1;
+        if (renewAnswer === "renewed") token = "new";
+        return renewAnswer;
+      },
+    });
+    return { xhrs, server, renewals: () => renewals, sessionEnded: () => sessionEndedCount };
+  }
+
+  const refused = JSON.stringify({ error: "invalid_token", code: "invalid_token" });
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  test("a 401 renews once and sends the file again with the new token", async () => {
+    const { xhrs, server, renewals, sessionEnded } = renewingSetup("renewed");
+    const upload = server.upload(FILE, {});
+    xhrs[0]?.answer(401, refused);
+    await settle();
+    expect(xhrs).toHaveLength(2);
+    expect(xhrs[1]?.headers.get("Authorization")).toBe("Bearer new");
+    xhrs[1]?.answer(201, JSON.stringify({ id: F1 }));
+    expect(await upload).toBe(F1);
+    expect(renewals()).toBe(1);
+    expect(sessionEnded()).toBe(0);
+  });
+
+  test("a second 401 after the renewal ends the session and is not sent a third time", async () => {
+    const { xhrs, server, renewals, sessionEnded } = renewingSetup("renewed");
+    const upload = server.upload(FILE, {}).catch((cause: unknown) => cause);
+    xhrs[0]?.answer(401, refused);
+    await settle();
+    xhrs[1]?.answer(401, refused);
+    expect(await upload).toBeInstanceOf(FileUploadFailedError);
+    expect(xhrs).toHaveLength(2);
+    expect(renewals()).toBe(1);
+    expect(sessionEnded()).toBe(1);
+  });
+
+  test("a renewal the server refuses ends the session", async () => {
+    const { xhrs, server, sessionEnded } = renewingSetup("refused");
+    const upload = server.upload(FILE, {}).catch((cause: unknown) => cause);
+    xhrs[0]?.answer(401, refused);
+    expect(await upload).toBeInstanceOf(FileUploadFailedError);
+    expect(xhrs).toHaveLength(1);
+    expect(sessionEnded()).toBe(1);
+  });
+
+  test("a renewal without network fails as not sent and keeps the session", async () => {
+    const { xhrs, server, sessionEnded } = renewingSetup("unreachable");
+    const upload = server.upload(FILE, {}).catch((cause: unknown) => cause);
+    xhrs[0]?.answer(401, refused);
+    const failure = await upload;
+    expect(failure).toBeInstanceOf(FileUploadFailedError);
+    expect(failure).toMatchObject({ fromServer: false });
+    expect(sessionEnded()).toBe(0);
+  });
+});

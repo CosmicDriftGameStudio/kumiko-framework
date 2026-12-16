@@ -62,6 +62,9 @@ type AuthRoutesConfig = {
   sessionCreator?: SessionCreator;
   sessionRevoker?: SessionRevoker;
   sessionChecker?: SessionChecker;
+  deviceSecretIssuer?: DeviceSecretIssuer;
+  sessionRenewer?: SessionRenewer;
+  sessionRenewRateLimit?: LoginRateLimiter | null;
   tokenVerifier?: TokenVerifier;
   patRateLimiter?: LoginRateLimiter;
   onPatRejected?: PatRejectedHook;
@@ -84,6 +87,23 @@ type AuthRoutesConfig = {
   resolver?: ClientIpResolver;
   previewLogin?: PreviewLoginConfig;
 };
+type DeviceSecretIssueResult =
+  | {
+    kind: "issued";
+    deviceSecret: string;
+    expiresAt: string;
+  }
+  | {
+    kind: "exists";
+  }
+  | {
+    kind: "not_fresh";
+  }
+  | {
+    kind: "session_not_live";
+  }
+;
+type DeviceSecretIssuer = (user: SessionUser) => Promise<DeviceSecretIssueResult>;
 type EmailVerificationConfig = {
   requestHandler: string;
   confirmHandler: string;
@@ -130,6 +150,17 @@ type SessionMetadata = {
   ip: string;
   userAgent: string;
 };
+type SessionRenewResult =
+  | {
+    kind: "renewed";
+    session: SessionUser;
+    deviceSecret: string;
+  }
+  | {
+    kind: "invalid";
+  }
+;
+type SessionRenewer = (input: { sessionId: string; deviceSecret: string; }) => Promise<SessionRenewResult>;
 type SessionRevoker = (sid: string) => Promise<void>;
 type SignupConfig = {
   requestHandler: string;

@@ -49,6 +49,10 @@ maestro test .maestro/ps.yaml \
 
 The iOS "Save Password?" sheet belongs to another process and is invisible to the view hierarchy, so the flows tap "Not Now" by position (`32%,63%`). Check that point on the device in use.
 
+## Device pieces
+
+`device-controls.ts` has separate blocks for Face ID (`expo-local-authentication`), network (`expo-network`) and the file store (`expo-file-system`, `src/file-store-name.ts`). After pulling them in, run `bunx expo install --check` and rebuild the native app. The file store stays out of backups: on Android through `allowBackup: false` in `app.json`, on iOS through `plugins/with-store-outside-backup.js`.
+
 ## Tests
 
 Sign-in, sign-out, language choice and workspace rules are tested in the renderer (`packages/renderer/src/native/__tests__`); `bun test src` covers the sample's own code.
