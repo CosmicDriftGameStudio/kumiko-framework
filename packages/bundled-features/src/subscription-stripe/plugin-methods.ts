@@ -47,6 +47,8 @@ export type StripeCheckoutSessionRuntimeOptions = {
   readonly paymentInvoiceCreation?: boolean;
   /** Shows Stripe's promotion-code field in checkout. Default false. */
   readonly allowPromotionCodes?: boolean;
+  /** Requires company name and full billing address in checkout. Default false. */
+  readonly requireCompanyDetails?: boolean;
   /** Clock for the trial-end floor. Default `Date.now`. */
   readonly now?: () => number;
 };
@@ -124,11 +126,37 @@ function isUnknownCustomerStripeError(
   return isResourceMissingStripeError(error) && error.param === "customer";
 }
 
+// Checkout carries the tax setting over to the subscription it creates. An existing customer's
+// address and name must be updatable for tax, tax-id and company collection.
+function taxAndCompanyParams({
+  automaticTax,
+  requireCompanyDetails,
+  hasCustomer,
+}: {
+  readonly automaticTax: boolean;
+  readonly requireCompanyDetails: boolean;
+  readonly hasCustomer: boolean;
+}): Partial<Stripe.Checkout.SessionCreateParams> {
+  if (!automaticTax && !requireCompanyDetails) return {};
+  return {
+    ...(automaticTax && {
+      automatic_tax: { enabled: true },
+      tax_id_collection: { enabled: true },
+    }),
+    ...(requireCompanyDetails && {
+      billing_address_collection: "required",
+      name_collection: { business: { enabled: true, optional: false } },
+    }),
+    ...(hasCustomer && { customer_update: { address: "auto", name: "auto" } }),
+  };
+}
+
 export function createStripeCheckoutSession(
   runtime: StripeCtxRuntime,
   {
     paymentInvoiceCreation = true,
     allowPromotionCodes = false,
+    requireCompanyDetails = false,
     now = () => Date.now(),
   }: StripeCheckoutSessionRuntimeOptions = {},
 ) {
@@ -162,12 +190,10 @@ export function createStripeCheckoutSession(
       // Stripe rejects submit_type in subscription mode; the button reads "Subscribe" there anyway.
       ...(mode === "payment" && { submit_type: "pay" as const }),
       ...(allowPromotionCodes && { allow_promotion_codes: true }),
-      // Checkout carries the tax setting over to the subscription it creates. Stripe needs the
-      // existing customer's address and name updatable for tax and tax-id collection.
-      ...(options.automaticTax === true && {
-        automatic_tax: { enabled: true },
-        tax_id_collection: { enabled: true },
-        ...(providerCustomerId && { customer_update: { address: "auto", name: "auto" } }),
+      ...taxAndCompanyParams({
+        automaticTax: options.automaticTax === true,
+        requireCompanyDetails,
+        hasCustomer: Boolean(providerCustomerId),
       }),
       ...(options.locale && { locale: mapAppLocaleToStripeLocale(options.locale) }),
       ...(options.submitMessage && {
