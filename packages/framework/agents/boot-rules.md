@@ -94,6 +94,7 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="cap-overview-empty-caps"></a>`cap-overview/empty-caps` | createCapOverviewFeature receives at least one cap. | Pass a non-empty caps list. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
+| <a id="cap-overview-tier-binding-missing"></a>`cap-overview/tier-binding-missing` | cap-overview next to a tier-engine with tierTenantRestrictions gets a tierBinding. | Pass tierBinding: { restrictions, defaultTier } with the same values as createTierEngineFeature. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 | <a id="cap-overview-unknown-list-cap"></a>`cap-overview/unknown-list-cap` | listCaps only references cap ids declared in caps. | Use ids from caps in listCaps. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 
 ## child-search
@@ -766,6 +767,7 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="lifecycle-mails-announcement-requires-opt-in"></a>`lifecycle-mails/announcement-requires-opt-in` | An announcement's notificationType does not carry requiresOptIn. | Announcements are contract and service notices for every customer: drop requiresOptIn, or send marketing as a step of the series. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
+| <a id="lifecycle-mails-announcement-unsubscribable"></a>`lifecycle-mails/announcement-unsubscribable` | An announcement's notificationType does not carry unsubscribe. | Announcements are contract and service notices that an unsubscribe must not hold back: drop unsubscribe from the type, or send marketing as a step of the series. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
 | <a id="lifecycle-mails-unknown-notification-type"></a>`lifecycle-mails/unknown-notification-type` | The notificationType of every step and announcement is registered by a mounted feature. | Register the type with r.notification in an app feature, or correct the qualified name. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
 
 ## list

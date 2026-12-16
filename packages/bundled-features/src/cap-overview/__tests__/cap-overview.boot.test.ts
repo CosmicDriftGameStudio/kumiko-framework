@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { access, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { access, type FeatureDefinition, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
@@ -48,6 +49,42 @@ describe("cap-overview boot", () => {
       createCapOverviewFeature({ caps: [testCap], tiers: ["free", "pro"] }),
     ];
     expect(() => validateBoot(features)).not.toThrow();
+  });
+
+  describe("tier binding", () => {
+    const house = testTenantId(9001);
+    const restrictions = { operator: [house] };
+    const tierMap = {
+      free: { features: [], caps: {} },
+      operator: { features: [], caps: {} },
+    };
+    const featuresWith = (capOverview: FeatureDefinition) => [
+      createConfigFeature(),
+      createTenantFeature(),
+      createComplianceProfilesFeature(),
+      createTenantLifecycleFeature(),
+      createTierEngineFeature({
+        tierMap,
+        defaultTier: "free",
+        tierTenantRestrictions: restrictions,
+      }),
+      createBillingFoundationFeature(),
+      capOverview,
+    ];
+
+    test("a tier-engine with restrictions and no tierBinding fails boot", () => {
+      expect(() =>
+        validateBoot(featuresWith(createCapOverviewFeature({ caps: [testCap] }))),
+      ).toThrow(/\[cap-overview\/tier-binding-missing\]/);
+    });
+
+    test("passing the tierBinding boots", () => {
+      const capOverview = createCapOverviewFeature({
+        caps: [testCap],
+        tierBinding: { restrictions, defaultTier: "free" },
+      });
+      expect(() => validateBoot(featuresWith(capOverview))).not.toThrow();
+    });
   });
 
   test("registers all three queries and three screens", () => {

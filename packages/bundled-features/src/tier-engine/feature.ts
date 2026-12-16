@@ -244,7 +244,8 @@ export function createTierEngineFeature<
       // ───────────────────────────────────────────────────────────────────
       // skip: without tierMap the feature provides storage only; resolver and
       // invalidation hooks need tierMap.
-      if (!opts.tierMap) return;
+      const featureExports = { tierTenantRestrictions: () => restrictions };
+      if (!opts.tierMap) return featureExports;
 
       const tierCache = createTierFeatureCache({
         tierMap: opts.tierMap,
@@ -292,6 +293,7 @@ export function createTierEngineFeature<
         entity: TIER_ENGINE_FEATURE,
         ...tierCache.plugin,
       });
+      return featureExports;
     },
     Object.keys(opts).length === 0 ? { dedupeOptions: {} } : undefined,
   );
