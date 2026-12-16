@@ -149,6 +149,8 @@ export const ordersByChipScreen: ScreenDefinition = {
     { field: "openAmount", label: "order-desk.col.open-amount" },
     { field: "status", label: "order-desk.col.status" },
   ],
+  // A tap or click anywhere on a row opens the screen the row names; an order without a next step names none and stays inert.
+  rowLink: { screenField: "actionScreen", paramsField: "actionParams" },
   namedFilters: [
     { id: "action-needed", label: "order-desk.filter.action-needed" },
     { id: "reminder-due", label: "order-desk.filter.reminder-due" },

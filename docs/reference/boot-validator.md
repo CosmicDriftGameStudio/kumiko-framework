@@ -21,7 +21,8 @@ ab, schlägt der Boot fehl.
 Betroffen je Screen-Typ:
 
 - **`projectionList`** — jede List-Column (`rows[].<field>`) muss im Row-Shape des
-  query-Handlers existieren (`checkProjectionListOutputColumns`).
+  query-Handlers existieren (`checkProjectionListOutputColumns`); dasselbe gilt für
+  `rowLink.screenField` und `rowLink.paramsField`.
 - **`projectionDetail`** — Header-Felder (`title` / `subtitle` / `status`) und die
   Detail-Output-Felder müssen in der Handler-OutputSchema existieren
   (`checkProjectionDetailOutputFields`).

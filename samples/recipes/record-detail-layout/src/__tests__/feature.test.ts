@@ -621,3 +621,12 @@ describe("record-detail-layout showcase — boot-validator catches author mistak
     expect(() => validateBoot([broken])).toThrow(/tabs need at least 2 sections/);
   });
 });
+
+describe("record-detail-layout showcase — row link", () => {
+  test("the chip list opens the screen each row names, without a rowClick action", () => {
+    const screen = registry.getScreen("order-desk:screen:orders-by-chip");
+    if (screen?.type !== "projectionList") throw new Error("expected projectionList");
+    expect(screen.rowLink).toEqual({ screenField: "actionScreen", paramsField: "actionParams" });
+    expect(screen.rowActions).toBeUndefined();
+  });
+});
