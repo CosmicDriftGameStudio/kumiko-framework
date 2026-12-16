@@ -1,6 +1,6 @@
 ---
-"@cosmicdrift/kumiko-bundled-features": minor
-"@cosmicdrift/kumiko-server-runtime": minor
+"@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-server-runtime": patch
 ---
 
 Stripe checkouts can require company name and full billing address.
