@@ -1536,14 +1536,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.create.submit": "Token erstellen",
   "pat.create.title": "Neuen Token erstellen",
   "pat.create.description.mcp":
-    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug lesen, was du unten ankreuzt, und sonst nichts. Du kannst ihn jederzeit widerrufen.",
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug nur das tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
   "pat.create.description.api":
     "Ein Token ist ein geheimer Schlüssel für deine eigenen Programme und Skripte. Er kann in deinem Namen tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
   "pat.create.description.both":
     "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für deine eigenen Programme. Er kann nur tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
   "pat.create.help.name": "Daran erkennst du ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.kind":
-    "KI-Werkzeuge lesen nur freigegebene Daten, ohne personenbezogene Daten, und höchstens 90 Tage lang.",
+    "KI-Werkzeuge bekommen nur freigegebene Daten, ohne personenbezogene Daten, und höchstens 90 Tage lang.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
   "pat.create.help.expiresInDays.mcp":

@@ -82,7 +82,7 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.create.title": { en: "Create a new token" },
   "pat.create.submit": { en: "Create token" },
   "pat.create.description.mcp": {
-    en: "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can read what you tick below, and nothing else. You can revoke it at any time.",
+    en: "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can only do what you tick below. You can revoke it at any time.",
   },
   "pat.create.description.api": {
     en: "A token is a secret key for your own programs and scripts. It can do what you tick below, in your name. You can revoke it at any time.",
@@ -92,7 +92,7 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "pat.create.help.name": { en: "So you recognise it later, e.g. \u201Cn8n weekly report\u201D." },
   "pat.create.help.kind": {
-    en: "AI tools only read approved data, without personal data, and for 90 days at most.",
+    en: "AI tools only get approved data, without personal data, and for 90 days at most.",
   },
   "pat.create.help.expiresInDays": {
     en: "After that the token stops working and you create a new one.",

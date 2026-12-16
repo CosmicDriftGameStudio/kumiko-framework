@@ -220,10 +220,10 @@ export function resolveLoginRedirect(
   };
 }
 
-// A throwing loginUrl builder must not take the whole app tree down in render;
-// null falls through to the built-in login screen.
 const declineFreshSignIn: FreshSignInHandler = () => Promise.resolve(false);
 
+// A throwing loginUrl builder must not take the whole app tree down in render;
+// null falls through to the built-in login screen.
 function resolveLoginRedirectOrNull(
   loginUrl: string | LoginUrlBuilder,
   locale: string,

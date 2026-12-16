@@ -70,14 +70,14 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "pat.create.submit": "Create token",
   "pat.create.title": "Create a new token",
   "pat.create.description.mcp":
-    "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can read what you tick below, and nothing else. You can revoke it at any time.",
+    "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can only do what you tick below. You can revoke it at any time.",
   "pat.create.description.api":
     "A token is a secret key for your own programs and scripts. It can do what you tick below, in your name. You can revoke it at any time.",
   "pat.create.description.both":
     "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
   "pat.create.help.name": "So you recognise it later, e.g. “n8n weekly report”.",
   "pat.create.help.kind":
-    "AI tools only read approved data, without personal data, and for 90 days at most.",
+    "AI tools only get approved data, without personal data, and for 90 days at most.",
   "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
   "pat.create.help.expiresInDays.mcp":
     "At most 90 days. After that the token stops working and you create a new one.",

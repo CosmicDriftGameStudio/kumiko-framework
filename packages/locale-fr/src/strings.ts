@@ -1550,14 +1550,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.create.submit": "Créer le jeton",
   "pat.create.title": "Créer un nouveau jeton",
   "pat.create.description.mcp":
-    "Un jeton est une clé secrète pour un outil d'IA comme Claude ou n8n. Avec lui, l'outil peut lire ce que vous cochez ci-dessous, et rien d'autre. Vous pouvez le révoquer à tout moment.",
+    "Un jeton est une clé secrète pour un outil d'IA comme Claude ou n8n. Avec lui, l'outil ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
   "pat.create.description.api":
     "Un jeton est une clé secrète pour vos propres programmes et scripts. Il peut faire ce que vous cochez ci-dessous, en votre nom. Vous pouvez le révoquer à tout moment.",
   "pat.create.description.both":
     "Un jeton est une clé secrète pour un outil d'IA ou pour vos propres programmes. Il ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
   "pat.create.help.name": "Pour le reconnaître plus tard, par ex. « Rapport hebdo n8n ».",
   "pat.create.help.kind":
-    "Les outils d'IA lisent uniquement des données autorisées, sans données personnelles, et pendant 90 jours au maximum.",
+    "Les outils d'IA reçoivent uniquement des données autorisées, sans données personnelles, et pendant 90 jours au maximum.",
   "pat.create.help.expiresInDays":
     "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
   "pat.create.help.expiresInDays.mcp":

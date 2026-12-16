@@ -229,7 +229,8 @@ export type SessionUser = {
   // so sessions minted before this field existed fail closed.
   readonly signedInAt?: number;
   // How that sign-in happened, so a re-confirmation can ask for the same way. A hint for the client,
-  // never a permission. Absent after a second factor or on older sessions.
+  // never a permission. Absent on older sessions, after signup or invite, and when a tenant
+  // switch asked for a second factor without a sign-in before it.
   readonly signInMethod?: SignInMethod;
 };
 

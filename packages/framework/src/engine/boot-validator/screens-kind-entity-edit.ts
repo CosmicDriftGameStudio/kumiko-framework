@@ -16,11 +16,7 @@ import {
   validateNoWidgetRequiredField,
   validateWizardLayout,
 } from "./screens-forms.ts";
-import {
-  validateFieldExtrasByType,
-  validateFieldFormRefs,
-  validateFillActionTarget,
-} from "./screens-forms-field-extras.ts";
+import { validateFieldFormRefs, validateFillActionTarget } from "./screens-forms-field-extras.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
   assertExtensionSectionHasComponent,
@@ -60,7 +56,6 @@ function validateEntityEditField(
   const fieldWhere = `[Feature ${featureName}] Screen "${screenId}" (entityEdit) field "${normalized.field}"`;
   validateFieldFormRefs(fieldWhere, normalized, fieldNames);
   validateFillActionTarget(fieldWhere, normalized, entityDef.fields[normalized.field]);
-  validateFieldExtrasByType(fieldWhere, normalized, entityDef.fields);
 }
 
 function validateEntityEditSection(

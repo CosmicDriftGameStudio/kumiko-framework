@@ -72,15 +72,22 @@ function SecondFactor({ onSuccess }: MfaVerifyComponentProps): ReactNode {
 
 function mockBackend(
   userIdAfterLogin = "u1",
-  opts: { readonly tenantIdAfterLogin?: string; readonly failReadsAfterLogin?: number } = {},
+  opts: {
+    readonly tenantIdAfterLogin?: string;
+    readonly failReadsAfterLogin?: number;
+    readonly holdReadsAfterLogin?: Promise<void>;
+    readonly holdLogin?: Promise<void>;
+  } = {},
 ): void {
   let currentUserId = "u1";
   let activeTenantId = "t1";
   let readsToFail = 0;
+  let heldReads: Promise<void> | undefined;
   globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.toString();
     requestedUrls.push(url);
     if (url === "/api/auth/tenants") {
+      await heldReads;
       if (readsToFail > 0) {
         readsToFail--;
         return new Response(null, { status: 503 });
@@ -101,9 +108,11 @@ function mockBackend(
     }
     if (url === "/api/auth/login") {
       loginBody = JSON.parse(String(init?.body ?? "{}"));
+      await opts.holdLogin;
       currentUserId = userIdAfterLogin;
       activeTenantId = opts.tenantIdAfterLogin ?? activeTenantId;
       readsToFail = opts.failReadsAfterLogin ?? 0;
+      heldReads = opts.holdReadsAfterLogin;
       setCsrfCookie("confirmed-token");
       return new Response(JSON.stringify({ isSuccess: true, token: "t", ...loginResult }), {
         status: 200,
@@ -335,6 +344,62 @@ describe("sign-in confirmation window", () => {
 
     await waitFor(() => expect(answers).toEqual([true]));
     expect(draftValue()).toBe("half typed");
+  });
+
+  test("closing while somebody else's new session is being read still reloads the page", async () => {
+    lastSignInMethod = "password";
+    const reads = Promise.withResolvers<void>();
+    mockBackend("u2", { holdReadsAfterLogin: reads.promise });
+    const answers: boolean[] = [];
+    renderApp({}, answers);
+    await openConfirmation();
+    await confirmWithPassword();
+    await waitFor(() => expect(requestedUrls.at(-1)).not.toBe("/api/auth/login"));
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(answers).toEqual([false]));
+    expect(reloadMock).not.toHaveBeenCalled();
+    reads.resolve();
+
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+  });
+
+  test("closing during the login request reloads when the login lands on another identity", async () => {
+    lastSignInMethod = "password";
+    const loginAnswer = Promise.withResolvers<void>();
+    mockBackend("u2", { holdLogin: loginAnswer.promise });
+    renderApp();
+    await openConfirmation();
+    await confirmWithPassword();
+    await waitFor(() => expect(requestedUrls).toContain("/api/auth/login"));
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    loginAnswer.resolve();
+
+    await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
+  });
+
+  test("closing during the login request keeps the input when the same person comes back", async () => {
+    lastSignInMethod = "password";
+    const loginAnswer = Promise.withResolvers<void>();
+    mockBackend("u1", { holdLogin: loginAnswer.promise });
+    renderApp();
+    await openConfirmation();
+    await confirmWithPassword();
+    const readsBefore = requestedUrls.filter((url) => url === "/api/query").length;
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    loginAnswer.resolve();
+
+    await waitFor(() =>
+      expect(requestedUrls.filter((url) => url === "/api/query").length).toBeGreaterThan(
+        readsBefore,
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(draftValue()).toBe("half typed");
+    expect(reloadMock).not.toHaveBeenCalled();
   });
 
   test("without a gate nobody can ask, so the refused write fails instead of hanging", async () => {

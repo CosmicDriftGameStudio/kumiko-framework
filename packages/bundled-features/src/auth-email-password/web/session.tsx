@@ -240,36 +240,50 @@ export function SessionProvider({
   const [state, setState] = useState<SessionState>(INITIAL);
   // Identity whose session ended while its app stayed mounted behind the login.
   const keptIdentityRef = useRef<SessionIdentity | null>(null);
-  const confirmationRef = useRef<{
-    readonly identity: SessionIdentity;
-    readonly settle: (confirmed: boolean) => void;
-  } | null>(null);
+  // Answers the refused write that waits for the confirmation window.
+  const settleConfirmationRef = useRef<((confirmed: boolean) => void) | null>(null);
+  // Identity the mounted page belongs to once a confirmation was opened. Outlives the window: a
+  // sign-in started in it can still replace the cookie after the person closed it.
+  const confirmedPageIdentityRef = useRef<SessionIdentity | null>(null);
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
 
-  // Never rejects, so bootstrap can't strand the UI on "loading" forever.
-  const doRefresh = useCallback(async () => {
-    try {
-      const confirmation = confirmationRef.current;
-      const next =
-        confirmation === null ? await refresh() : await refreshInTenantOf(confirmation.identity);
-      if (confirmation !== null) {
-        // Closed while the session was being read.
-        if (confirmationRef.current !== confirmation) return;
-        // Anything but a signed-in session leaves the window open: replacing the state would unmount the form.
-        if (next.status !== "authenticated") {
-          setState((prev) => ({ ...prev, confirmSignInFailed: true }));
-          return;
-        }
-        if (!isSameIdentity(next, confirmation.identity) && typeof window !== "undefined") {
-          window.location.reload();
-          return;
-        }
-        confirmationRef.current = null;
-        setState((prev) => ({ ...prev, confirmingSignIn: false }));
-        confirmation.settle(true);
+  const endSignInConfirmation = useCallback((confirmed: boolean) => {
+    const settle = settleConfirmationRef.current;
+    if (settle === null) return;
+    settleConfirmationRef.current = null;
+    setState((prev) => ({ ...prev, confirmingSignIn: false }));
+    settle(confirmed);
+  }, []);
+
+  const refreshOpenPage = useCallback(
+    async (identity: SessionIdentity) => {
+      const next = await refreshInTenantOf(identity).catch(() => null);
+      const signedIn = next?.status === "authenticated";
+      const windowOpen = settleConfirmationRef.current !== null;
+      if (signedIn && isSameIdentity(next, identity)) {
+        confirmedPageIdentityRef.current = null;
+        // With the window open the state stays as it is, so the form below keeps its input.
+        if (windowOpen) endSignInConfirmation(true);
+        else setState(next);
         return;
       }
+      if (windowOpen && !signedIn) {
+        setState((prev) => ({ ...prev, confirmSignInFailed: true }));
+        return;
+      }
+      // The cookie belongs to another identity than the page, or nobody can tell any more.
+      if (typeof window !== "undefined") window.location.reload();
+    },
+    [endSignInConfirmation],
+  );
+
+  // Never rejects, so bootstrap can't strand the UI on "loading" forever.
+  const doRefresh = useCallback(async () => {
+    const openPageIdentity = confirmedPageIdentityRef.current;
+    if (openPageIdentity !== null) return refreshOpenPage(openPageIdentity);
+    try {
+      const next = await refresh();
       const kept = keptIdentityRef.current;
       if (kept !== null && next.status === "authenticated") {
         keptIdentityRef.current = null;
@@ -281,26 +295,14 @@ export function SessionProvider({
       }
       setState(next);
     } catch (err) {
-      if (confirmationRef.current !== null) {
-        setState((prev) => ({ ...prev, confirmSignInFailed: true }));
-        return;
-      }
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });
     }
-  }, []);
+  }, [refreshOpenPage]);
 
   // biome-ignore lint/plugin: not yet converted to the framework hook set
   useEffect(() => {
     void doRefresh();
   }, [doRefresh]);
-
-  const endSignInConfirmation = useCallback((confirmed: boolean) => {
-    const confirmation = confirmationRef.current;
-    if (confirmation === null) return;
-    confirmationRef.current = null;
-    setState((prev) => ({ ...prev, confirmingSignIn: false }));
-    confirmation.settle(confirmed);
-  }, []);
 
   const confirmSignIn = useCallback((signInMethod: string | undefined): Promise<boolean> => {
     const current = latestStateRef.current;
@@ -308,16 +310,16 @@ export function SessionProvider({
     if (current.status !== "authenticated" || current.user?.email === undefined) {
       return Promise.resolve(false);
     }
-    const pending = new Promise<boolean>((resolve) => {
-      confirmationRef.current = { identity: identityOf(current), settle: resolve };
-    });
+    confirmedPageIdentityRef.current = identityOf(current);
     setState((prev) => ({
       ...prev,
       confirmingSignIn: true,
       confirmSignInFailed: false,
       confirmSignInMethod: isSignInMethod(signInMethod) ? signInMethod : undefined,
     }));
-    return pending;
+    return new Promise<boolean>((resolve) => {
+      settleConfirmationRef.current = resolve;
+    });
   }, []);
 
   const cancelSignInConfirmation = useCallback(() => {
@@ -336,6 +338,8 @@ export function SessionProvider({
   useEffect(() => {
     return sessionEndedSignal?.subscribe(() => {
       endSignInConfirmation(false);
+      // From here on keptIdentityRef guards the page.
+      confirmedPageIdentityRef.current = null;
       setState((prev) => {
         if (prev.status !== "authenticated") return prev;
         if (!hasUnsavedInput()) return { ...UNAUTHENTICATED, signedOutReason: "session-ended" };
@@ -353,7 +357,7 @@ export function SessionProvider({
 
   const login = useCallback<SessionApi["login"]>(
     async (req) => {
-      if (confirmationRef.current !== null) {
+      if (settleConfirmationRef.current !== null) {
         setState((prev) => ({ ...prev, confirmSignInFailed: false }));
       }
       const res = await loginApi(req);

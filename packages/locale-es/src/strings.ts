@@ -1529,14 +1529,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "pat.create.submit": "Crear token",
   "pat.create.title": "Crear un token nuevo",
   "pat.create.description.mcp":
-    "Un token es una clave secreta para una herramienta de IA como Claude o n8n. Con él, la herramienta puede leer lo que marques abajo y nada más. Puedes revocarlo en cualquier momento.",
+    "Un token es una clave secreta para una herramienta de IA como Claude o n8n. Con él, la herramienta solo puede hacer lo que marques abajo. Puedes revocarlo en cualquier momento.",
   "pat.create.description.api":
     "Un token es una clave secreta para tus propios programas y scripts. Puede hacer lo que marques abajo, en tu nombre. Puedes revocarlo en cualquier momento.",
   "pat.create.description.both":
     "Un token es una clave secreta para una herramienta de IA o para tus propios programas. Solo puede hacer lo que marques abajo. Puedes revocarlo en cualquier momento.",
   "pat.create.help.name": "Para reconocerlo más tarde, p. ej. «Informe semanal de n8n».",
   "pat.create.help.kind":
-    "Las herramientas de IA solo leen datos autorizados, sin datos personales y durante 90 días como máximo.",
+    "Las herramientas de IA solo reciben datos autorizados, sin datos personales y durante 90 días como máximo.",
   "pat.create.help.expiresInDays": "Después, el token deja de funcionar y creas uno nuevo.",
   "pat.create.help.expiresInDays.mcp":
     "Como máximo 90 días. Después, el token deja de funcionar y creas uno nuevo.",

@@ -391,7 +391,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.created.hint":
     "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandeln Sie ihn wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
   "pat.create.description.mcp":
-    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug lesen, was Sie unten ankreuzen, und sonst nichts. Sie können ihn jederzeit widerrufen.",
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug nur das tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
   "pat.create.description.api":
     "Ein Token ist ein geheimer Schlüssel für Ihre eigenen Programme und Skripte. Er kann in Ihrem Namen tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
   "pat.create.description.both":

@@ -41,11 +41,7 @@ import {
 } from "./screens-actions.ts";
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 import { rejectFieldActions } from "./screens-field-actions.ts";
-import {
-  validateFieldExtrasByType,
-  validateFieldFormRefs,
-  validateFillActionTarget,
-} from "./screens-forms-field-extras.ts";
+import { validateFieldFormRefs, validateFillActionTarget } from "./screens-forms-field-extras.ts";
 import { validateActionFormFieldTexts } from "./screens-forms-field-texts.ts";
 import { assertRadioVariantIsRadio, FORM_LAYOUT_RULES } from "./screens-forms-layout-rules.ts";
 import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
@@ -766,7 +762,6 @@ function validateFormLayoutSections(
       const fieldWhere = `[Feature ${featureName}] Screen "${screenId}" (${context}) field "${normalized.field}"`;
       validateFieldFormRefs(fieldWhere, normalized, fieldNames);
       validateFillActionTarget(fieldWhere, normalized, fieldDefs[normalized.field]);
-      validateFieldExtrasByType(fieldWhere, normalized, fieldDefs);
     }
   }
 }

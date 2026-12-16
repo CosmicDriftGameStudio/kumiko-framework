@@ -165,6 +165,7 @@ export function validateFillActionTarget(
   fieldDef: { readonly type: string } | undefined,
 ): void {
   validateAssistTargets(where, fieldSpec, fieldDef);
+  validateOptionDescriptions(where, fieldSpec, fieldDef);
   // skip: no fill action, or the field is unknown (reported elsewhere)
   if (fieldSpec.fillAction === undefined || fieldDef === undefined) return;
   if (!FILL_ACTION_FIELD_TYPES.includes(fieldDef.type)) {
@@ -210,14 +211,4 @@ function validateOptionDescriptions(
       });
     }
   }
-}
-
-/** optionDescriptions of one field; called next to validateFillActionTarget. */
-export function validateFieldExtrasByType(
-  where: string,
-  fieldSpec: Exclude<EditFieldSpec, string>,
-  fieldDefs: Readonly<Record<string, { readonly type: string }>>,
-): void {
-  const fieldDef = fieldDefs[fieldSpec.field];
-  validateOptionDescriptions(where, fieldSpec, fieldDef);
 }
