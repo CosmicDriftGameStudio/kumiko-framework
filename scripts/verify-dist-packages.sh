@@ -315,7 +315,7 @@ for platform in ios android; do
   fi
 done
 if [[ -x "$tsc_bin" ]]; then
-  metro_types="$(cd "$metro_consumer" && "$tsc_bin" --noEmit --strict --skipLibCheck --module ESNext --moduleResolution bundler --jsx react-jsx --target ES2023 --lib ES2023,DOM --types react-native entry-ios.tsx entry-android.tsx 2>&1)" \
+  metro_types="$(cd "$metro_consumer" && "$tsc_bin" --noEmit --strict --skipLibCheck --module ESNext --moduleResolution bundler --jsx react-jsx --target ES2023 --lib ES2023 --types react-native entry-ios.tsx entry-android.tsx 2>&1)" \
     || { sed -n "1,20p" <<<"$metro_types" >&2; problems+=("metro consumer: the React Native layer does not typecheck"); }
 fi
 
