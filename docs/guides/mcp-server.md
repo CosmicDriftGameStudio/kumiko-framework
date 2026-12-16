@@ -54,7 +54,7 @@ claude mcp add --transport http my-app https://<your-app>/api/mcp --header "Auth
 **Claude** (web and desktop): add a custom connector with the URL `https://<your-app>/api/mcp`. The dialog differs between accounts:
 
 - With a choice for the sign-in method, take "API key", paste the token and send it as `Authorization: Bearer`.
-- Otherwise open "Request headers" and add `Authorization` with the value `Bearer <token>`.
+- Without "API key" as a choice, take "No sign-in", open "Request headers" (in some dialogs under "Advanced") and add `Authorization` with the value `Bearer <token>`.
 
 On Team and Enterprise plans an Owner adds the connector for the whole organization. Every member then uses this one token and sees what its owner may see. Claude's own guide shows the dialog: [Authenticate with request headers](https://claude.com/docs/connectors/custom/add-unlisted#authenticate-with-request-headers).
 
