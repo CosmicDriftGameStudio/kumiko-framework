@@ -176,6 +176,19 @@ export type QueryHandlerDefinition<
    *  access to this query receive /api/sse change signals (no field values)
    *  for these entities. Every name must be a registered entity. */
   readonly liveEntities?: readonly string[];
+  /** Multi-stream projections (qualified name as registered) or r.storeTable table names whose
+   *  content this query reads. Their changes signal the same way liveEntities do, once the data is
+   *  readable: a projection after its turn committed, a store table after the writer's commit.
+   *  A source opens signals for roles that may call this query, never rows. */
+  readonly liveSources?: readonly string[];
+  /** Publishes this query's answer to anonymous visitors: the server computes it once per change
+   *  and process and pushes it on /api/sse (`?answers=<query>`), instead of every browser refetching.
+   *  Set it only when the answer for payload `{}` is identical for every visitor of the tenant:
+   *  nothing personal, nothing that depends on the visitor (locale, IP, cookies, role), no row the
+   *  public must not see. The answer is computed as the anonymous user of the tenant, also for
+   *  signed-in connections that ask. Needs anonymous access, a schema that accepts `{}`, at least
+   *  one liveEntities/liveSources name, and only per-IP rate limits. */
+  readonly sharedAnswer?: true;
   /** The entity whose field read rules and writeOnly mask apply to the result (a row, an array
    *  of rows or `{ rows }`). It does not map the handler to the entity: no effect on live
    *  signals, access or hooks. */

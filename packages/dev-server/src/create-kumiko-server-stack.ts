@@ -167,6 +167,7 @@ export async function startDevBackgroundRunners(
     // ctx.dispatch.write/ctx.dispatch.writeAs/ctx.dispatch.queryAs inside a dev-run job throw on their
     // first call.
     dispatcher: stack.dispatcher,
+    sseBroker: stack.sseBroker,
     // Must match setupTestStack's jobs.queueNamePrefix so enqueuer and
     // consumer agree on queue names.
     queueNamePrefix: jobQueueNamePrefix,

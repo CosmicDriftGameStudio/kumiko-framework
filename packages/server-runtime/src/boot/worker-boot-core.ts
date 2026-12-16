@@ -339,8 +339,8 @@ export async function bootWorkerProcess(
   };
   const extraContext = addConfigAccessorFactory(bootExtraContext, registry);
 
-  const jobLogger = jobRunLoggerCallbacks(registry, db);
   const { sseBroker, ownedRedisSseBroker } = createDefaultSseBroker(envSource);
+  const jobLogger = jobRunLoggerCallbacks(registry, db, sseBroker);
   const entrypoint = await createWorkerEntrypointOrCloseBroker(ownedRedisSseBroker, {
     sseBroker,
     registry,

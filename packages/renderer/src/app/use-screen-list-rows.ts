@@ -111,10 +111,30 @@ export type ScreenListRows = {
 };
 
 /** The rows the server answered with and a token that changes with every complete answer. */
-function answeredList(infinite: boolean, state: InfiniteState, data: PagedRows | null) {
+function answeredList(
+  infinite: boolean,
+  state: InfiniteState,
+  data: PagedRows | null,
+  answerToken: object,
+) {
   return infinite
     ? { rows: state.rows, answerToken: state.completeAnswer }
-    : { rows: data?.rows ?? NO_ROWS, answerToken: data };
+    : { rows: data?.rows ?? NO_ROWS, answerToken };
+}
+
+// The hub keeps the old data reference for an identical answer, so the answer count, not the
+// data, tells a new answer from the previous one. An object per answer (and per list) keeps the
+// identity semantics: a list visited twice never mistakes its earlier answer for the new one.
+function useAnswerToken(answerSeq: number, data: PagedRows | null, resetKey: string): object {
+  const last = useRef({ answerSeq, data, resetKey, token: {} });
+  if (
+    last.current.answerSeq !== answerSeq ||
+    last.current.data !== data ||
+    last.current.resetKey !== resetKey
+  ) {
+    last.current = { answerSeq, data, resetKey, token: {} };
+  }
+  return last.current.token;
 }
 
 const isAnswerPending = (loading: boolean, state: InfiniteState): boolean =>
@@ -156,8 +176,9 @@ export function useScreenListRows({
   const rowsQuery = useQuery<PagedRows>(queryType, payload, {
     live: !patchesRows,
     enabled: readsOwnRows,
+    trackAnswers: true,
   });
-  const { data, loading, refetch } = rowsQuery;
+  const { data, loading, refetch, answerSeq } = rowsQuery;
   const queryHub = useQueryHub();
   const resetKeyRef = useRef(resetKey);
   resetKeyRef.current = resetKey;
@@ -165,21 +186,31 @@ export function useScreenListRows({
   payloadRef.current = payload;
 
   const lastDataRef = useRef<PagedRows | null>(null);
+  const lastAnswerSeqRef = useRef(0);
   useEffect(() => {
-    // skip: only a new first-page answer of an infinite list is merged
-    if (!infinite || data === null || data === lastDataRef.current) return;
+    // skip: only an answer of an infinite list is merged; seq 0 is the previous key's data still on show
+    if (!infinite || data === null || answerSeq === 0) return;
+    const sameAnswerAgain = data === lastDataRef.current;
+    // skip: neither new data nor a new answer
+    if (sameAnswerAgain && answerSeq === lastAnswerSeqRef.current) return;
     lastDataRef.current = data;
+    lastAnswerSeqRef.current = answerSeq;
     setInfiniteState((current) => {
       if (current.resetKey !== resetKey) return current;
       if (!current.laterPagesLoaded) {
         return {
           ...current,
-          rows: data.rows,
-          firstPageIds: rowIdSet(data.rows, rowIdOfListRow),
-          completeAnswer: data,
+          rows: sameAnswerAgain ? current.rows : data.rows,
+          firstPageIds: sameAnswerAgain
+            ? current.firstPageIds
+            : rowIdSet(data.rows, rowIdOfListRow),
+          // A fresh object per complete answer: an identical reload still clears the "new data" notice.
+          completeAnswer: { answer: data, answerSeq },
           nextCursor: data.nextCursor,
         };
       }
+      // skip: an identical first page changes nothing in the merged rows
+      if (sameAnswerAgain) return current;
       return {
         ...current,
         rows: mergeFreshFirstPage({
@@ -192,7 +223,7 @@ export function useScreenListRows({
         firstPageIds: rowIdSet(data.rows, rowIdOfListRow),
       };
     });
-  }, [data, infinite, resetKey]);
+  }, [data, answerSeq, infinite, resetKey]);
 
   const onReachEnd = useCallback(() => {
     const cursor = state.nextCursor;
@@ -306,7 +337,8 @@ export function useScreenListRows({
     await refetch();
   }, [grouped, refreshAggregates, resetKey, refetch]);
 
-  const answered = answeredList(infinite, state, data);
+  const answerTokenOfPage = useAnswerToken(answerSeq, data, resetKey);
+  const answered = answeredList(infinite, state, data, answerTokenOfPage);
   const patch = useChangedRowPatch({
     queryType,
     payload,
@@ -327,7 +359,7 @@ export function useScreenListRows({
   );
   // Grouped rows are rebuilt on every render, so only a group refresh counts as a new answer.
   const answerToken = grouped ? aggregates.groupPages.refreshNonce : loadedRows;
-  const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey);
+  const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey, !grouped);
 
   if (grouped) {
     return {

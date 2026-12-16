@@ -122,6 +122,8 @@ const QUERY_HANDLER_KEY_KINDS: Record<keyof QueryHandlerDef, KeyClassification> 
   additionalRateLimits: "modeled",
   outputSchema: "opaque",
   liveEntities: "opaque",
+  liveSources: "opaque",
+  sharedAnswer: "opaque",
   resultEntity: "opaque",
   unfilteredResult: "opaque",
   escapeHatch: "modeled",

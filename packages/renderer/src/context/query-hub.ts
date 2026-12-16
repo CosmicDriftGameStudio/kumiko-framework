@@ -8,6 +8,7 @@ import {
 import type { LiveEventSubscriber } from "../sse/live-events.tsx";
 import { createBatchLiveReloader, createQueryBatchCollector } from "./query-hub-batch.ts";
 import type { QueryPools, QuerySlot } from "./query-pool.ts";
+import { shareStructure } from "./share-structure.ts";
 
 export type QueryEntryState = {
   // undefined until the first success
@@ -33,6 +34,10 @@ export type QueryHubRequest = {
 export type QueryHub = {
   readonly subscribe: (key: string, request: QueryHubRequest, listener: () => void) => () => void;
   readonly getState: (key: string) => QueryEntryState | undefined;
+  // Counts every successful answer, also one that equals the shown data and therefore wakes no
+  // state listener. For code that must react to "an answer arrived" and not to "data changed".
+  readonly getAnswerSeq: (key: string) => number;
+  readonly subscribeAnswers: (key: string, listener: () => void) => () => void;
   readonly load: (key: string, mode: QueryLoadMode) => Promise<void>;
   // Reloads every mounted query of this type whatever its payload; for a writer that sits beside the list it changes.
   readonly reloadType: (type: string) => Promise<void>;
@@ -43,8 +48,12 @@ export type QueryHub = {
   ) => () => void;
 };
 
+// How a load leaves: by the entry's own `batch` option, or always through the collector.
+type Route = "default" | "collected";
+
 type Run = {
   readonly ctrl: AbortController;
+  readonly route: Route;
   // Only requests started in the same synchronous pass can be joined by a refetch.
   joinable: boolean;
   promise: Promise<void>;
@@ -58,7 +67,9 @@ type LiveWatch = {
 type Entry = {
   readonly request: QueryHubRequest;
   state: QueryEntryState;
+  answerSeq: number;
   readonly listeners: Set<() => void>;
+  readonly answerListeners: Set<() => void>;
   refCount: number;
   running: Run | undefined;
   live: LiveWatch | undefined;
@@ -101,16 +112,23 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     dispatcher.queryBatch === undefined
       ? undefined
       : createQueryBatchCollector(dispatcher.queryBatch.bind(dispatcher));
-  const batchLive = createBatchLiveReloader((key) => load(key, "live"));
+  const batchLive = createBatchLiveReloader((key, alone) =>
+    load(key, "live", alone ? "default" : "collected"),
+  );
 
   function setState(entry: Entry, state: QueryEntryState): void {
     entry.state = state;
     for (const listener of [...entry.listeners]) listener();
   }
 
-  function send(request: QueryHubRequest, signal: AbortSignal): Promise<QueryResult<unknown>> {
+  function send(
+    request: QueryHubRequest,
+    route: Route,
+    signal: AbortSignal,
+  ): Promise<QueryResult<unknown>> {
     const { type, payload, concurrency, batch } = request;
-    return batch && collector !== undefined && !isValidConcurrency(concurrency)
+    const collected = route === "collected" || (route === "default" && batch);
+    return collected && collector !== undefined && !isValidConcurrency(concurrency)
       ? collector.enqueue(type, payload, signal)
       : dispatcher.query(type, payload, { signal });
   }
@@ -128,7 +146,7 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
         // skip: slot granted just as the run was superseded, finally frees it
         if (ctrl.signal.aborted) return;
       }
-      result = await send(entry.request, ctrl.signal);
+      result = await send(entry.request, run.route, ctrl.signal);
     } finally {
       slot?.release();
       if (entry.running === run) entry.running = undefined;
@@ -136,13 +154,20 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     // skip: a newer run already superseded this one, don't clobber its state
     if (ctrl.signal.aborted) return;
     if (result.isSuccess) {
-      setState(entry, {
-        data: result.data,
-        hasData: true,
-        error: null,
-        loading: false,
-        settled: true,
-      });
+      const { state } = entry;
+      // An unchanged answer keeps the old reference, so nobody redraws or reloads what depends on it.
+      const data = state.hasData ? shareStructure(state.data, result.data) : result.data;
+      entry.answerSeq += 1;
+      const unchanged =
+        state.hasData &&
+        state.data === data &&
+        state.error === null &&
+        !state.loading &&
+        state.settled;
+      if (!unchanged) {
+        setState(entry, { data, hasData: true, error: null, loading: false, settled: true });
+      }
+      for (const listener of [...entry.answerListeners]) listener();
       return;
     }
     // skip: a cancelled request, the newer run replaces this result
@@ -150,8 +175,13 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     setState(entry, { ...entry.state, error: result.error, loading: false, settled: true });
   }
 
-  function start(entry: Entry, background: boolean): Promise<void> {
-    const run: Run = { ctrl: new AbortController(), joinable: true, promise: Promise.resolve() };
+  function start(entry: Entry, background: boolean, route: Route): Promise<void> {
+    const run: Run = {
+      ctrl: new AbortController(),
+      route,
+      joinable: true,
+      promise: Promise.resolve(),
+    };
     entry.running = run;
     queueMicrotask(() => {
       run.joinable = false;
@@ -161,7 +191,7 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     return run.promise;
   }
 
-  function load(key: string, mode: QueryLoadMode): Promise<void> {
+  function load(key: string, mode: QueryLoadMode, route: Route = "default"): Promise<void> {
     const entry = entries.get(key);
     if (entry === undefined) return Promise.resolve();
     const { running } = entry;
@@ -172,7 +202,7 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     }
     const background =
       mode === "poll" || mode === "live" || (mode === "mount" && entry.state.hasData);
-    return start(entry, background);
+    return start(entry, background, route);
   }
 
   function release(key: string, entry: Entry): void {
@@ -195,7 +225,9 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
         entry = {
           request,
           state: EMPTY_STATE,
+          answerSeq: 0,
           listeners: new Set(),
+          answerListeners: new Set(),
           refCount: 0,
           running: undefined,
           live: undefined,
@@ -214,7 +246,18 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
 
     getState: (key) => entries.get(key)?.state,
 
-    load,
+    getAnswerSeq: (key) => entries.get(key)?.answerSeq ?? 0,
+
+    subscribeAnswers(key, listener) {
+      const entry = entries.get(key);
+      if (entry === undefined) return () => {};
+      entry.answerListeners.add(listener);
+      return () => {
+        entry.answerListeners.delete(listener);
+      };
+    },
+
+    load: (key, mode) => load(key, mode),
 
     async reloadType(type) {
       const keys = [...entries]
@@ -235,8 +278,10 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
       if (entry.live === undefined) {
         entry.live = {
           watchers: 0,
+          // Every live refetch without a concurrency cap leaves in the shared batch, whatever the
+          // entry's `batch` option: one signal then costs one request for all side queries of the page.
           scheduler:
-            entry.request.batch && collector !== undefined
+            collector !== undefined && !isValidConcurrency(entry.request.concurrency)
               ? batchLive.forKey(key)
               : createLiveRefetchScheduler(() => load(key, "live")),
         };

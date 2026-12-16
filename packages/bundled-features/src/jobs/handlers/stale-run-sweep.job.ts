@@ -1,7 +1,8 @@
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import type { JobHandlerFn } from "@cosmicdrift/kumiko-framework/engine";
+import { type JobHandlerFn, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { requireSystemDb } from "../../shared/index.ts";
 import { markStaleJobRunsFailed } from "../db/queries/stale-run-sweep.ts";
+import { JOB_RUN_SOURCE, signalTenants, TENANT_JOB_RUN_SOURCE } from "../live-sources.ts";
 
 // 24h, not e.g. the 1h cache-TTL used elsewhere in this feature (see
 // job-run-logger.ts) — a wrong guess there costs one extra DB lookup, a
@@ -23,6 +24,10 @@ export function createStaleRunSweepJob(
       "stale-run sweep marks stuck runs of every tenant as failed",
     ) as DbConnection; // @cast-boundary db-operator — DbRunner narrows to DbConnection, jobs never run inside a DbTx
     const result = await markStaleJobRunsFailed(db, timeoutHours, queuedRetentionDays);
-    ctx.obs.log?.info?.(`[jobs:stale-run-sweep] complete: ${JSON.stringify(result)}`);
+    const { changedTenantIds, ...counts } = result;
+    if (counts.runsMarkedFailed > 0)
+      await ctx.services.liveSources?.changed(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
+    await signalTenants(ctx, TENANT_JOB_RUN_SOURCE, changedTenantIds);
+    ctx.obs.log?.info?.(`[jobs:stale-run-sweep] complete: ${JSON.stringify(counts)}`);
   };
 }

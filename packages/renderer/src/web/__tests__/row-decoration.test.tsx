@@ -181,11 +181,13 @@ type HarnessRow = Readonly<Record<string, unknown>>;
 function Harness({
   rows,
   resetKey,
+  token,
 }: {
   readonly rows: readonly HarnessRow[];
   readonly resetKey: string;
+  readonly token: unknown;
 }) {
-  const decorated = useRowDecoration({ query: DECORATION_QUERY }, rows, rows, resetKey);
+  const decorated = useRowDecoration({ query: DECORATION_QUERY }, rows, token, resetKey);
   return <p data-testid="out">{decorated.map((row) => String(row["stage"])).join(",")}</p>;
 }
 
@@ -207,15 +209,16 @@ function renderHarness(
     };
   };
   const dispatcher = createMockDispatcher({ query });
-  const tree = (rows: readonly HarnessRow[], resetKey: string) => (
+  const tree = (rows: readonly HarnessRow[], resetKey: string, token: unknown = rows) => (
     <DispatcherProvider dispatcher={dispatcher}>
-      <Harness rows={rows} resetKey={resetKey} />
+      <Harness rows={rows} resetKey={resetKey} token={token} />
     </DispatcherProvider>
   );
   const view = render(tree(initial, "k1"));
   return {
     calls,
-    rerender: (rows: readonly HarnessRow[], resetKey = "k1") => view.rerender(tree(rows, resetKey)),
+    rerender: (rows: readonly HarnessRow[], resetKey = "k1", token?: unknown) =>
+      view.rerender(tree(rows, resetKey, token)),
   };
 }
 
@@ -227,6 +230,42 @@ describe("useRowDecoration call count", () => {
     rerender([{ id: "a" }]);
     await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("a2"));
     expect(calls).toHaveLength(2);
+  });
+
+  test("after a swap of one row of fifty only that id is asked for again", async () => {
+    const fifty: HarnessRow[] = Array.from({ length: 50 }, (_, index) => ({ id: `r${index}` }));
+    const { calls, rerender } = renderHarness(fifty);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.payload).toEqual({ ids: fifty.map((row) => row["id"]) });
+
+    // Same answer (same token), same row objects except r7, which a live swap replaced.
+    rerender(
+      fifty.map((row) => (row["id"] === "r7" ? { id: "r7" } : row)),
+      "k1",
+      fifty,
+    );
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]?.payload).toEqual({ ids: ["r7"] });
+  });
+
+  test("an identical complete answer of 50 rows asks for all 50 ids again", async () => {
+    const fifty: HarnessRow[] = Array.from({ length: 50 }, (_, index) => ({ id: `r${index}` }));
+    const { calls, rerender } = renderHarness(fifty);
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    // A new answer array holding the very same row objects, as structural sharing delivers it.
+    rerender([...fifty]);
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]?.payload).toEqual({ ids: fifty.map((row) => row["id"]) });
+  });
+
+  test("a reload that rebuilt every row asks for all ids again", async () => {
+    const { calls, rerender } = renderHarness([{ id: "a" }, { id: "b" }]);
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    rerender([{ id: "a" }, { id: "b" }]);
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]?.payload).toEqual({ ids: ["a", "b"] });
   });
 
   test("an appended page sends only the new ids and keeps the earlier decoration", async () => {

@@ -241,6 +241,30 @@ describe("useScreenListRows live row patch", () => {
     expect(hook.result.current.page?.total).toBe(3);
   });
 
+  for (const infinite of [false, true]) {
+    test(`the notice clears when the reload returns the identical page (infinite: ${infinite})`, async () => {
+      const server = createServer([row("a"), row("b")]);
+      const { hook, feed } = setup(server, { infinite });
+      await advance(0);
+      const before = hook.result.current.rows;
+
+      server.state.rows = [row("n"), row("a"), row("b")];
+      feed.emit("n");
+      await settle();
+      expect(hook.result.current.waiting.count).toBe(1);
+
+      // The entry is gone again before the click: the reload answers with exactly the shown page.
+      server.state.rows = [row("a"), row("b")];
+      await act(async () => {
+        await hook.result.current.showNewData();
+      });
+      await advance(0);
+
+      expect(hook.result.current.waiting.count).toBe(0);
+      expect(hook.result.current.rows).toBe(before);
+    });
+  }
+
   test("E3 a deleted row stays until reload and the button appears", async () => {
     const server = createServer([row("a"), row("b")]);
     const { hook, feed } = setup(server);

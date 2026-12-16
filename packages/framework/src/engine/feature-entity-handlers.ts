@@ -248,6 +248,8 @@ export function buildEntityHandlerMethods<TName extends string>(
         ...(def.additionalRateLimits && { additionalRateLimits: def.additionalRateLimits }),
         ...(def.outputSchema && { outputSchema: def.outputSchema }),
         ...(def.liveEntities && { liveEntities: def.liveEntities }),
+        ...(def.liveSources && { liveSources: def.liveSources }),
+        ...(def.sharedAnswer && { sharedAnswer: true as const }),
         ...(def.resultEntity && { resultEntity: def.resultEntity }),
         ...(def.unfilteredResult && { unfilteredResult: def.unfilteredResult }),
         ...(def.escapeHatch && { escapeHatch: def.escapeHatch }),

@@ -601,6 +601,8 @@ fallback: { forbidden: "upgrade-plan", notFound: "app-list" },
 
 **Live queries.** `useQuery({ live: true })` and InfinityList also refetch on signals for every entity the query handler lists in `liveEntities`, so a query that reads a second entity stays live without a name under that entity.
 
+**Shared answers for public pages.** A query with `sharedAnswer: true` is computed once per change and server process, as the anonymous user of the tenant with payload `{}`, and pushed to every connection that opened `/api/sse?answers=<query>[,<query>]` (at most 5, refused with 400 otherwise). The frame is named `answer:<query>` and carries `{ query, data }`; without `data` (failure, more than 5 s, larger than 512 KB) the browser fetches the query itself. The normal entity signals keep coming. Set the option only when nothing in the answer is personal or depends on the visitor (locale, IP, cookies, role), because signed-in connections receive the anonymous answer too. Boot refuses a handler that is not anonymously callable, is `dispatchOnly`, rejects `{}`, names no `liveEntities` or `liveSources`, or has a `rateLimit` other than per `ip` or `ip+handler`; the computation has no client IP, so those limits neither refuse it nor count against a visitor.
+
 **Option tones.** `critical` and `accent` join `ok`, `warn`, `bad` and `neutral` for `optionTones`, enumOption tones, `rowTone` and `header.statusTones`. Use `accent` for an informative state such as "Ready".
 
 ## Timeline screen

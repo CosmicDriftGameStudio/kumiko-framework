@@ -9,6 +9,7 @@ export const APP_CONTEXT_KEY_ROLES = {
   redis: "service",
   cacheSync: "service",
   userLiveSignals: "service",
+  liveSources: "service",
   jobRunner: "service",
   searchAdapter: "service",
   secrets: "service",

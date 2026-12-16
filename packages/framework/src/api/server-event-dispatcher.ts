@@ -7,11 +7,12 @@ import { runInSavepoint } from "../db/query.ts";
 import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import { createDerivativesContext } from "../derivatives/derivatives-context.ts";
 import { runsInLane } from "../engine/run-in.ts";
-import type { AppContext, Registry } from "../engine/types/index.ts";
+import type { AppContext, Registry, TenantId } from "../engine/types/index.ts";
 
 import { makeUpcastCtx, upcastStoredEvent } from "../event-store/upcaster.ts";
 import { createTenantFileContext } from "../files/file-handle.ts";
 import type { Lifecycle } from "../lifecycle/index.ts";
+import { createFallbackLogger } from "../logging/utils.ts";
 import type { ObservabilityProvider } from "../observability/index.ts";
 import {
   catchUpEventTypesOf,
@@ -23,6 +24,7 @@ import {
   type EventDispatcher,
 } from "../pipeline/event-dispatcher.ts";
 import { createJobTriggerEventConsumer } from "../pipeline/job-trigger-consumer.ts";
+import { pushSourceChanged } from "../pipeline/live-sources.ts";
 import {
   createCrossTenantApplyReporter,
   resolveCrossTenantTarget,
@@ -77,6 +79,7 @@ export function createServerEventDispatcher(deps: {
     baseDb,
     context,
     fileProviderResolver,
+    sseBroker,
   });
   const catchUpJobConsumers = buildCatchUpJobConsumers(options, baseDb);
   const consumers = [...systemConsumers, ...mspConsumers, ...catchUpJobConsumers];
@@ -205,6 +208,7 @@ function buildMultiStreamProjectionConsumers(
     readonly baseDb: DbConnection | undefined;
     readonly context: AppContext;
     readonly fileProviderResolver: AppContext["_fileProviderResolver"];
+    readonly sseBroker: SseBroker;
   },
 ): EventConsumer[] {
   const jobRunnerForTriggers = options.dispatcherOptions?.jobRunner;
@@ -241,6 +245,13 @@ function buildMultiStreamProjectionConsumers(
   );
 }
 
+function isDeclaredLiveSource(registry: Registry, sourceName: string): boolean {
+  for (const handler of registry.getAllQueryHandlers().values()) {
+    if (handler.liveSources?.includes(sourceName)) return true;
+  }
+  return false;
+}
+
 function buildMultiStreamProjectionConsumer(
   msp: MultiStreamProjectionDefinition,
   deps: {
@@ -249,16 +260,35 @@ function buildMultiStreamProjectionConsumer(
     readonly baseDb: DbConnection | undefined;
     readonly context: AppContext;
     readonly fileProviderResolver: AppContext["_fileProviderResolver"];
+    readonly sseBroker: SseBroker;
   },
 ): EventConsumer {
-  const { registry, mspJobs, baseDb, context, fileProviderResolver } = deps;
+  const { registry, mspJobs, baseDb, context, fileProviderResolver, sseBroker } = deps;
   const { crossTenant } = msp;
   // Resolve once at boot so an invalid target stops the app instead of the first event.
   if (crossTenant) resolveCrossTenantTarget(crossTenant);
   const reportForeignEvent =
     crossTenant && createCrossTenantApplyReporter(msp.name, crossTenant, context);
+  // Only a projection some query lists in liveSources pays for the bookkeeping and the frame.
+  const announcesChanges = isDeclaredLiveSource(registry, msp.name);
+  const tenantsChangedSinceSignal = new Set<TenantId>();
+  const signalLog = context.log ?? createFallbackLogger("msp-live-source");
   return {
     name: msp.name,
+    ...(announcesChanges && {
+      // The query's refetch must find the committed rows, so the frame leaves only after the
+      // turn transaction committed, one per tenant however many events the turn applied.
+      afterTurnCommit: async () => {
+        for (const tenantId of [...tenantsChangedSinceSignal]) {
+          try {
+            await pushSourceChanged(sseBroker, tenantId, msp.name);
+            tenantsChangedSinceSignal.delete(tenantId);
+          } catch (err) {
+            signalLog.warn(`live source "${msp.name}" could not be pushed`, { err });
+          }
+        }
+      },
+    }),
     // Feature-toggle gating: carry the owning feature so the event-dispatcher
     // can pause this consumer when the feature is globally disabled. Events
     // queue up in the store and replay cleanly from the same cursor on resume.
@@ -340,9 +370,14 @@ function buildMultiStreamProjectionConsumer(
       // which still has to persist the attempt count.
       if (turn) {
         await runInSavepoint(withExecutorManagedWrites(turn.tx), applyOn);
-        return;
+      } else {
+        await applyOn(withExecutorManagedWrites(baseDb));
       }
-      await applyOn(withExecutorManagedWrites(baseDb));
+      if (announcesChanges) {
+        tenantsChangedSinceSignal.add(
+          crossTenant ? resolveCrossTenantTarget(crossTenant) : event.tenantId,
+        );
+      }
     },
   };
 }

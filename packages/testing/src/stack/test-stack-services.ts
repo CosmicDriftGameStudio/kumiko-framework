@@ -187,10 +187,15 @@ export function createStackJobRunner(
 ): JobRunner | undefined {
   const { registry, appContext, observability } = services;
   if (!options.jobs || registry.getAllJobs().size === 0) return undefined;
-  const runLogger = options.jobs.runLogger?.({ registry, db: testDb.db });
+  const runLogger = options.jobs.runLogger?.({
+    registry,
+    db: testDb.db,
+    sseBroker: services.sseBroker,
+  });
   return createJobRunner({
     registry,
     context: { ...appContext, tracer: observability.tracer, meter: observability.meter },
+    sseBroker: services.sseBroker,
     // The real REDIS_URL, not one rebuilt from `.options` — rebuilding it lost
     // password/username/tls/path.
     redisUrl: testRedis.redisUrl,

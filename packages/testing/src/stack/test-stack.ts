@@ -230,6 +230,7 @@ export type TestStackOptions = {
     runLogger?: (deps: {
       registry: Registry;
       db: import("@cosmicdrift/kumiko-framework/db").DbConnection;
+      sseBroker: import("@cosmicdrift/kumiko-framework/api").SseBroker;
     }) =>
       | Pick<
           JobRunnerOptions,

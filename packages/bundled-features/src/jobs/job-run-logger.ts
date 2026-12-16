@@ -44,6 +44,12 @@ import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { runCompletedSchema, runFailedSchema, runStartedSchema } from "./events.ts";
 import { parseJobInstant } from "./job-instant.ts";
 import { jobRunLogsTable, jobRunsTable } from "./job-run-table.ts";
+import {
+  JOB_RUN_LOG_SOURCE,
+  JOB_RUN_SOURCE,
+  TENANT_JOB_FAILURE_SOURCE,
+  TENANT_JOB_RUN_SOURCE,
+} from "./live-sources.ts";
 import { tenantJobFailuresTable } from "./tenant-job-failure-table.ts";
 import { tenantJobRunsTable } from "./tenant-job-run-table.ts";
 
@@ -61,6 +67,10 @@ import { tenantJobRunsTable } from "./tenant-job-run-table.ts";
 export type JobRunLoggerOptions = {
   readonly db: DbConnection;
   readonly registry: Registry;
+  // Announces a changed live source to one tenant's open clients. Called after the write is
+  // committed; a throw is logged and never fails the callback. Absent: the lists refresh on
+  // the next fetch only.
+  readonly signalSource?: (sourceName: string, tenantId: string) => Promise<void>;
 };
 
 export type JobRunLoggerCallbacks = Pick<
@@ -235,13 +245,13 @@ async function recordTenantJobFailure(
   db: DbConnection,
   jobName: string,
   outcome: JobOutcomeMeta | undefined,
-): Promise<void> {
+): Promise<string | undefined> {
   const where = tenantJobFailureTarget(jobName, outcome);
   const messageKey = outcome?.tenantVisible?.messageKey;
   // skip: no tenant-visible target, or an attempt BullMQ may still retry — a
   // non-final failure must not show the tenant a failure the next attempt
   // may still resolve.
-  if (!where || !messageKey || outcome?.finalAttempt !== true) return;
+  if (!where || !messageKey || outcome?.finalAttempt !== true) return undefined;
   // Delete-then-insert under a per-key lock instead of an upsert: the two
   // partial unique indexes (subject NULL vs. set) are no ON CONFLICT target.
   // The lock makes the later of two racing final failures replace the earlier
@@ -261,17 +271,19 @@ async function recordTenantJobFailure(
       });
     }),
   );
+  return where.tenantId;
 }
 
 async function clearTenantJobFailure(
   db: DbConnection,
   jobName: string,
   outcome: JobOutcomeMeta | undefined,
-): Promise<void> {
+): Promise<string | undefined> {
   const where = tenantJobFailureTarget(jobName, outcome);
   // skip: no tenant-visible target — nothing was ever recorded
-  if (!where) return;
+  if (!where) return undefined;
   await inTenantScope(where.tenantId, () => deleteMany(db, tenantJobFailuresTable, where));
+  return where.tenantId;
 }
 
 // Tenant-visible run state. One row per BullMQ job in
@@ -301,10 +313,10 @@ async function recordTenantRunQueued(
   jobName: string,
   bullJobId: string,
   meta: JobQueuedMeta,
-): Promise<void> {
+): Promise<string | undefined> {
   const key = tenantRunKey(jobName, meta.tenantId, meta.subject);
   // skip: system-tenant run, no tenant-scoped query reads it
-  if (!key) return;
+  if (!key) return undefined;
   const now = Temporal.Now.instant();
   await inTenantScope(key.tenantId, () =>
     transaction(db, async (tx) => {
@@ -330,6 +342,7 @@ async function recordTenantRunQueued(
       );
     }),
   );
+  return key.tenantId;
 }
 
 async function recordTenantRunStarted(
@@ -337,12 +350,12 @@ async function recordTenantRunStarted(
   jobName: string,
   bullJobId: string,
   meta: JobMeta,
-): Promise<void> {
+): Promise<string | undefined> {
   // skip: job did not opt in to tenantVisibleRun
-  if (!meta.tenantVisibleRun) return;
+  if (!meta.tenantVisibleRun) return undefined;
   const key = tenantRunKey(jobName, meta.tenantVisibleRun.tenantId, meta.tenantVisibleRun.subject);
   // skip: system-tenant run, no tenant-scoped query reads it
-  if (!key) return;
+  if (!key) return undefined;
   const now = Temporal.Now.instant();
   await inTenantScope(key.tenantId, () =>
     upsertOnConflict(
@@ -355,6 +368,7 @@ async function recordTenantRunStarted(
       },
     ),
   );
+  return key.tenantId;
 }
 
 async function recordTenantRunOutcome(
@@ -363,19 +377,19 @@ async function recordTenantRunOutcome(
   bullJobId: string,
   outcome: JobOutcomeMeta | undefined,
   result: "completed" | "failed",
-): Promise<void> {
+): Promise<string | undefined> {
   // skip: job did not opt in to tenantVisibleRun
-  if (!outcome?.tenantVisibleRun) return;
+  if (!outcome?.tenantVisibleRun) return undefined;
   const key = tenantRunKey(jobName, outcome.tenantId, outcome.tenantVisibleRun.subject);
   // skip: system-tenant run, no tenant-scoped query reads it
-  if (!key) return;
+  if (!key) return undefined;
   const now = Temporal.Now.instant();
   // A failed attempt BullMQ will retry goes back to waiting: the tenant keeps
   // seeing pending work, not a failure the next attempt may still resolve.
   if (result === "failed" && !outcome.finalAttempt) {
     await markTenantRunQueued(db, key.tenantId, jobName, bullJobId, now);
     // skip: retry pending, the row stays active until the final attempt
-    return;
+    return key.tenantId;
   }
   // One transaction: a reader never sees the new finished row next to the
   // one it replaces. The per-key lock keeps two runs of the same subject that
@@ -407,6 +421,7 @@ async function recordTenantRunOutcome(
       });
     }),
   );
+  return key.tenantId;
 }
 
 async function requeueTenantRun(
@@ -414,13 +429,14 @@ async function requeueTenantRun(
   jobName: string,
   bullJobId: string,
   meta: JobMeta,
-): Promise<void> {
+): Promise<string | undefined> {
   // skip: job did not opt in to tenantVisibleRun
-  if (!meta.tenantVisibleRun) return;
+  if (!meta.tenantVisibleRun) return undefined;
   const key = tenantRunKey(jobName, meta.tenantVisibleRun.tenantId, meta.tenantVisibleRun.subject);
   // skip: system-tenant run, no tenant-scoped query reads it
-  if (!key) return;
+  if (!key) return undefined;
   await markTenantRunQueued(db, key.tenantId, jobName, bullJobId, Temporal.Now.instant());
+  return key.tenantId;
 }
 
 async function markTenantRunQueued(
@@ -445,7 +461,7 @@ async function dropTenantRunQueued(
   jobName: string,
   bullJobId: string,
   meta: JobDroppedMeta,
-): Promise<void> {
+): Promise<string | undefined> {
   await inTenantScope(meta.tenantId, () =>
     deleteMany(db, tenantJobRunsTable, {
       tenantId: meta.tenantId,
@@ -454,6 +470,7 @@ async function dropTenantRunQueued(
       status: "queued",
     }),
   );
+  return meta.tenantId;
 }
 
 const log = createFallbackLogger("job-run-logger");
@@ -510,7 +527,51 @@ async function isolateTenantFailureWrite(
 }
 
 export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallbacks {
-  const { db } = opts;
+  const { db, signalSource } = opts;
+
+  async function announce(sourceName: string, tenantId: string): Promise<void> {
+    if (signalSource === undefined) return;
+    try {
+      await signalSource(sourceName, tenantId);
+    } catch (e) {
+      log.warn("live source signal could not be pushed", {
+        sourceName,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  // A tenant write returns the tenant it changed; a failed or skipped write announces nothing.
+  async function announceTenantWrite(
+    sourceName: string,
+    write: () => Promise<string | undefined>,
+    isolate: (write: () => Promise<void>) => Promise<void>,
+  ): Promise<void> {
+    const changed: { tenantId?: string } = {};
+    await isolate(async () => {
+      const tenantId = await write();
+      if (tenantId !== undefined) changed.tenantId = tenantId;
+    });
+    if (changed.tenantId !== undefined) await announce(sourceName, changed.tenantId);
+  }
+
+  const trackTenantRun = (
+    jobName: string,
+    bullJobId: string,
+    write: () => Promise<string | undefined>,
+  ): Promise<void> =>
+    announceTenantWrite(TENANT_JOB_RUN_SOURCE, write, (isolated) =>
+      isolateTenantRunWrite(isolated, jobName, bullJobId),
+    );
+
+  const trackTenantFailure = (
+    jobName: string,
+    bullJobId: string,
+    write: () => Promise<string | undefined>,
+  ): Promise<void> =>
+    announceTenantWrite(TENANT_JOB_FAILURE_SOURCE, write, (isolated) =>
+      isolateTenantFailureWrite(isolated, jobName, bullJobId),
+    );
 
   // bullJobId → run uuid. BullMQ hands us the bullJobId on every callback,
   // but the run row is keyed by a fresh UUID we mint on start. The cache
@@ -595,40 +656,33 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
 
   return {
     onJobQueued: async (jobName: string, bullJobId: string, meta: JobQueuedMeta) => {
-      await isolateTenantRunWrite(
-        () => recordTenantRunQueued(db, jobName, bullJobId, meta),
-        jobName,
-        bullJobId,
+      await trackTenantRun(jobName, bullJobId, () =>
+        recordTenantRunQueued(db, jobName, bullJobId, meta),
       );
     },
 
     onJobDropped: async (jobName: string, bullJobId: string, meta: JobDroppedMeta) => {
-      await isolateTenantRunWrite(
-        () => dropTenantRunQueued(db, jobName, bullJobId, meta),
-        jobName,
-        bullJobId,
+      await trackTenantRun(jobName, bullJobId, () =>
+        dropTenantRunQueued(db, jobName, bullJobId, meta),
       );
     },
 
     // A deferred run is neither success nor failure: the same job id starts a fresh run later.
     onJobDeferred: async (jobName: string, bullJobId: string, meta: JobMeta) => {
-      await isolateTenantRunWrite(
-        () => requeueTenantRun(db, jobName, bullJobId, meta),
-        jobName,
-        bullJobId,
+      await trackTenantRun(jobName, bullJobId, () =>
+        requeueTenantRun(db, jobName, bullJobId, meta),
       );
       const resolved = await resolveRun(jobName, bullJobId);
       // skip: run row already gone (cache evicted and row unreachable)
       if (!resolved) return;
       await deleteMany(db, jobRunsTable, { id: resolved.runId });
       runIdByBullJobId.delete(runCacheKey(jobName, bullJobId));
+      await announce(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
     },
 
     onJobStart: async (jobName: string, bullJobId: string, meta: JobMeta) => {
-      await isolateTenantRunWrite(
-        () => recordTenantRunStarted(db, jobName, bullJobId, meta),
-        jobName,
-        bullJobId,
+      await trackTenantRun(jobName, bullJobId, () =>
+        recordTenantRunStarted(db, jobName, bullJobId, meta),
       );
       const runId = generateId();
       const triggeredById = meta.triggeredById ?? null;
@@ -659,6 +713,7 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
         startedAt: parseJobInstant(payload.startedAt),
         triggeredById: payload.triggeredById,
       });
+      await announce(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
     },
 
     onJobComplete: async (
@@ -671,15 +726,11 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
       // Before the run-row write and independent of it: a successful run
       // clears the tenant's failure record even when the run row itself is
       // unreachable (the state-loss return below).
-      await isolateTenantFailureWrite(
-        () => clearTenantJobFailure(db, jobName, outcome),
-        jobName,
-        bullJobId,
+      await trackTenantFailure(jobName, bullJobId, () =>
+        clearTenantJobFailure(db, jobName, outcome),
       );
-      await isolateTenantRunWrite(
-        () => recordTenantRunOutcome(db, jobName, bullJobId, outcome, "completed"),
-        jobName,
-        bullJobId,
+      await trackTenantRun(jobName, bullJobId, () =>
+        recordTenantRunOutcome(db, jobName, bullJobId, outcome, "completed"),
       );
       const resolved = await resolveRun(jobName, bullJobId);
       // skip: state loss between start + complete (worker restart, cache
@@ -715,6 +766,8 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
       );
       await insertEncryptedRunLogs(db, runId, triggeredById, payload.logs);
       runIdByBullJobId.delete(runCacheKey(jobName, bullJobId)); // immediate cleanup on terminal callback
+      await announce(JOB_RUN_LOG_SOURCE, SYSTEM_TENANT_ID);
+      await announce(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
     },
 
     onJobFailed: async (
@@ -726,15 +779,11 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
     ) => {
       // Mirror of onJobComplete: recorded independently of the run row, so a
       // tenant still learns their job failed if the row is unreachable.
-      await isolateTenantFailureWrite(
-        () => recordTenantJobFailure(db, jobName, outcome),
-        jobName,
-        bullJobId,
+      await trackTenantFailure(jobName, bullJobId, () =>
+        recordTenantJobFailure(db, jobName, outcome),
       );
-      await isolateTenantRunWrite(
-        () => recordTenantRunOutcome(db, jobName, bullJobId, outcome, "failed"),
-        jobName,
-        bullJobId,
+      await trackTenantRun(jobName, bullJobId, () =>
+        recordTenantRunOutcome(db, jobName, bullJobId, outcome, "failed"),
       );
       const resolved = await resolveRun(jobName, bullJobId);
       // skip: same rare state-loss case as in onJobComplete — drop the
@@ -775,6 +824,8 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
       );
       await insertEncryptedRunLogs(db, runId, triggeredById, payload.logs);
       runIdByBullJobId.delete(runCacheKey(jobName, bullJobId)); // immediate cleanup on terminal callback
+      await announce(JOB_RUN_LOG_SOURCE, SYSTEM_TENANT_ID);
+      await announce(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
     },
   };
 }

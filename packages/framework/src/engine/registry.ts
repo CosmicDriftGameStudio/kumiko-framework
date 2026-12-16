@@ -41,6 +41,7 @@ import {
   validateJobBackoff,
   validateLifecycleHookTargets,
   validateLiveEntities,
+  validateLiveSources,
   validateMaxDefers,
   validateMaxPerTenant,
   validateNotificationRecordMappings,
@@ -49,6 +50,7 @@ import {
   validateProjectionApplyKeys,
   validateRelationTargetsExist,
   validateRequiredFeatures,
+  validateSharedAnswers,
 } from "./registry-validate.ts";
 import type { FeatureDefinition, Registry } from "./types/index.ts";
 
@@ -100,6 +102,8 @@ export function createRegistry(rawFeatures: readonly FeatureDefinition[]): Regis
   validateBootGates(state);
   validatePerTenantJobOptions(state);
   validateLiveEntities(state);
+  validateLiveSources(state);
+  validateSharedAnswers(state);
   validateJobBackoff(state);
   validateMaxDefers(state);
   validateMaxPerTenant(state);

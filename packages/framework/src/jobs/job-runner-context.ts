@@ -3,12 +3,14 @@
 import type { ConfigAccessor, JobDefinition } from "@cosmicdrift/kumiko-types/config";
 import type { WriteOrigin } from "@cosmicdrift/kumiko-types/event-store-types";
 import type { JobContext } from "@cosmicdrift/kumiko-types/handlers";
+import { parseTenantId, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import type { DbRow } from "../db/connection.ts";
 import { createSystemUser } from "../engine/system-user.ts";
 import type { ContextServices, JobObservability } from "../engine/types/index.ts";
 import { createFallbackLogger } from "../logging/index.ts";
 import { createMetricsForFactory } from "../observability/index.ts";
 import { buildContextServices } from "../pipeline/context-services.ts";
+import { createLiveSources, isRegisteredLiveSource } from "../pipeline/live-sources.ts";
 import { parseWriteOrigin } from "../pipeline/write-origin.ts";
 import { createJobAppendEvent } from "./job-append-event.ts";
 import { createJobLoadEvents } from "./job-load-events.ts";
@@ -117,15 +119,29 @@ function buildJobServices(
     readonly files: ContextServices["files"];
     readonly derivatives: ContextServices["derivatives"];
     readonly selfRunner: ContextServices["jobRunner"];
+    readonly tenantId: string;
   },
 ): ContextServices {
-  const { files, derivatives, selfRunner } = parts;
+  const { files, derivatives, selfRunner, tenantId } = parts;
+  const { sseBroker } = scope.options;
   return buildContextServices(scope.context, {
     ...(files && { files }),
     ...(derivatives && { derivatives }),
     // Expose the runner so handlers can chain a follow-up job. Symmetric with
     // how the command-dispatcher hands write-handlers their jobRunner.
     ...(selfRunner !== undefined && { jobRunner: selfRunner }),
+    // A job has no commit to wait for (its writes are already durable), so the frame goes out at
+    // once; it may name any tenant whose rows it touched.
+    ...(sseBroker && {
+      liveSources: createLiveSources(
+        sseBroker,
+        parseTenantId(tenantId) ?? SYSTEM_TENANT_ID,
+        (sourceName) => isRegisteredLiveSource(scope.registry, sourceName),
+        scope.context.log ?? createFallbackLogger("job-runner"),
+        undefined,
+        true,
+      ),
+    }),
   });
 }
 
@@ -199,7 +215,7 @@ function buildJobContext(
       }),
       load: createJobLoadEvents({ registry: scope.registry, jobDb, tenantId, jobName }),
     },
-    services: buildJobServices(scope, { files, derivatives, selfRunner }),
+    services: buildJobServices(scope, { files, derivatives, selfRunner, tenantId }),
     lifecycle: scope.context.signal ? { signal: scope.context.signal } : {},
     ...(notify !== undefined && { notify }),
     ...(config !== undefined && { config }),
