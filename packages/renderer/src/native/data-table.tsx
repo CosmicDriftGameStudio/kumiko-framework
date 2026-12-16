@@ -250,7 +250,16 @@ function useScreenListHeader(
   const { spec: selecting, bar, start: startSelect } = selection;
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
-  const { toolbarStart, toolbarEnd } = props;
+  const { toolbarStart, toolbarNotice } = props;
+  const toolbarEnd =
+    toolbarNotice === undefined ? (
+      props.toolbarEnd
+    ) : (
+      <>
+        {toolbarNotice}
+        {props.toolbarEnd}
+      </>
+    );
   const screenHeader =
     headerTitle !== undefined && props.toolbarTitle === headerTitle ? header : undefined;
   // The header already names the screen.
@@ -608,17 +617,20 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
 }
 
 function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): ReactNode {
-  const { toolbarTitle, toolbarStart, toolbarEnd, headerSlot } = props;
+  const { toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice } = props;
   const controls = hasListControls(props, []);
   const hasToolbar =
     controls ||
-    [toolbarTitle, toolbarStart, toolbarEnd, headerSlot].some((node) => isRenderedNode(node));
+    [toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice].some((node) =>
+      isRenderedNode(node),
+    );
   const toolbar = hasToolbar ? (
     <ListToolbar
       title={toolbarTitle}
       start={toolbarStart}
       end={
         <>
+          {toolbarNotice}
           {headerSlot}
           {toolbarEnd}
           <ListControlButtons props={props} menuActions={[]} />

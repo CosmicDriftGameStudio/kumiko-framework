@@ -25,6 +25,7 @@ const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId }) =
 
 const RowsAndToolbarEnd: ComponentType<DataTableProps> = (props) => (
   <>
+    {props.toolbarNotice}
     {props.toolbarEnd}
     <ul>
       {props.rows.map((row) => (

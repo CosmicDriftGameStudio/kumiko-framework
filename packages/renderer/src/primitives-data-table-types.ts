@@ -61,6 +61,8 @@ export type DataTableProps = {
    *  view switch. The web implementation moves the cluster to the right edge
    *  with `ml-auto`. */
   readonly toolbarEnd?: ReactNode;
+  /** A notice that leads the right-hand toolbar group, before the view menu, export and `toolbarEnd`, so it appears without moving any other control. */
+  readonly toolbarNotice?: ReactNode;
   /** The list header slot, kept out of `toolbarEnd`: every DataTable renders it itself (web leads the toolbar end with it, native draws its own block above the rows). */
   readonly headerSlot?: ReactNode;
   /** Faceted filter dropdowns for select/boolean fields beside the search input; empty or undefined renders none. */

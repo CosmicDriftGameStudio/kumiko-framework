@@ -51,6 +51,64 @@ describe("DataTable toolbar wraps instead of overflowing on narrow viewports", (
   });
 });
 
+// A notice must lead the right-hand group, so its arrival never pushes the other controls under the pointer.
+describe("DataTable toolbarNotice", () => {
+  const exportList = {
+    screen: "shop:screen:item-list",
+    screenShortId: "item-list",
+    payload: {},
+    columns: ["name"],
+  };
+  const position = (a: Node, b: Node) => a.compareDocumentPosition(b);
+
+  test("stands first in the right-hand group, before export and the caller's end content", () => {
+    render(
+      <DataTable
+        columns={[]}
+        rows={[]}
+        testId="tbl"
+        exportList={exportList}
+        toolbarNotice={<Button testId="tbl-notice">New</Button>}
+        toolbarEnd={<Button testId="tbl-action">Action</Button>}
+      />,
+    );
+    const notice = screen.getByTestId("tbl-notice");
+    const exportButton = screen.getByTestId("list-export");
+    const action = screen.getByTestId("tbl-action");
+    expect(position(notice, exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(position(exportButton, action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(notice.closest("[role=status]")).not.toBeNull();
+  });
+
+  test("keeps the order of the other controls without a notice", () => {
+    render(
+      <DataTable
+        columns={[]}
+        rows={[]}
+        testId="tbl"
+        exportList={exportList}
+        toolbarEnd={<Button testId="tbl-action">Action</Button>}
+      />,
+    );
+    const exportButton = screen.getByTestId("list-export");
+    const action = screen.getByTestId("tbl-action");
+    expect(position(exportButton, action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("a notice alone is enough to show the toolbar", () => {
+    render(
+      <DataTable
+        columns={[]}
+        rows={[]}
+        testId="tbl"
+        toolbarNotice={<Button testId="tbl-notice">New</Button>}
+      />,
+    );
+    expect(screen.getByTestId("tbl-notice")).toBeDefined();
+  });
+});
+
 // Facet-Reset used a hardcoded "Reset" label regardless of UI language —
 // now goes through the translation function with "Reset" only as its
 // fallback string.

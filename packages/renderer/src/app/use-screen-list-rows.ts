@@ -1,5 +1,5 @@
 import type { ListRowDecoration } from "@cosmicdrift/kumiko-framework/ui-types";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatcher, useQueryHub } from "../context/dispatcher-context.tsx";
 import type { Dispatcher, DispatcherError } from "../headless/index.ts";
 import {
@@ -270,9 +270,16 @@ export function useScreenListRows({
     answerToken: infinite ? state.firstPageIds : data,
     entityName: patchEntityName,
     enabled: patchesRows,
+    infinite,
+    allLoaded: state.nextCursor === null,
+    reloadFirstPage: refetch,
     reload: reloadAll,
   });
   const loadedRows = grouped ? aggregates.rows : patch.rows;
+  const pageWithPatchedTotal = useMemo(
+    () => (data === null || patch.total === undefined ? data : { ...data, total: patch.total }),
+    [data, patch.total],
+  );
   // Grouped rows are rebuilt on every render, so only a group refresh counts as a new answer.
   const answerToken = grouped ? aggregates.groupPages.refreshNonce : loadedRows;
   const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey);
@@ -292,7 +299,7 @@ export function useScreenListRows({
   }
   return {
     rows,
-    page: data,
+    page: pageWithPatchedTotal,
     firstLoad: restoring || (loading && data === null),
     error: rowsQuery.error ?? (infinite ? state.loadMoreError : null),
     hasData: data !== null,

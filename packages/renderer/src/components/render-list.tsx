@@ -213,11 +213,17 @@ export function RenderList(props: RenderListProps): ReactNode {
   const headerActions = renderHeaderActions(toolbarModel, createButton);
   const newDataButton =
     onShowNewData === undefined ? undefined : (
-      <Button variant="secondary" onClick={onShowNewData} testId="render-list-new-data">
+      <Button
+        variant="primary"
+        icon="refresh"
+        collapseLabel
+        onClick={onShowNewData}
+        testId="render-list-new-data"
+      >
         {translate("kumiko.list.newData")}
       </Button>
     );
-  const toolbarEnd = renderToolbarEnd(toolbarModel, createButton, newDataButton);
+  const toolbarEnd = renderToolbarEnd(toolbarModel, createButton);
   const composedEmptyState = composeEmptyState({
     Button,
     Text,
@@ -264,6 +270,7 @@ export function RenderList(props: RenderListProps): ReactNode {
           description,
           footnote,
           toolbarEnd,
+          toolbarNotice: newDataButton,
           itemNoun,
         })}
         {...tableSortPagingProps({

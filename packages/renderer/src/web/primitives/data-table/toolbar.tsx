@@ -90,7 +90,7 @@ export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): b
     hasBehindFilterFacets(m) ||
     buildNarrowParamChips(m) !== undefined ||
     hasVisibleSortOptions(m) ||
-    toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m))
+    toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m), m.toolbarNotice)
   );
 }
 
@@ -163,7 +163,7 @@ export function toolbarMergesDescription(m: DataTableModel, facetCluster: ReactN
     m.toolbarDescription !== undefined &&
     m.toolbarStart === undefined &&
     facetCluster === undefined &&
-    toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m))
+    toolbarEndHasContent(m.view, m.exportList, toolbarEndOf(m), m.toolbarNotice)
   );
 }
 
@@ -254,6 +254,7 @@ export function renderToolbar(m: DataTableModel, facetCluster: ReactNode): React
         columnLabels={new Map(m.schemaColumns.map((col) => [col.field, col.label]))}
         exportList={m.exportList}
         toolbarEnd={toolbarEndOf(m)}
+        notice={m.toolbarNotice}
       />
     </div>
   );

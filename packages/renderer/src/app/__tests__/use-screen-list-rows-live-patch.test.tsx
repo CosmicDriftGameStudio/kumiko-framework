@@ -12,10 +12,22 @@ import {
   LiveEventsProvider,
 } from "../../index.ts";
 import { createMockDispatcher } from "../../testing.ts";
+import { AppFeaturesProvider } from "../app-features-context.tsx";
+import type { FeatureSchema } from "../feature-schema.ts";
 import { useScreenListRows } from "../use-screen-list-rows.ts";
 
 const QUERY_TYPE = "f:query:invoice:list";
 const ENTITY = "invoice";
+const FOREIGN_ENTITY = "other";
+
+const features: readonly FeatureSchema[] = [
+  {
+    featureName: "invoicing",
+    entities: {},
+    screens: [],
+    queryLiveEntities: { [QUERY_TYPE]: [FOREIGN_ENTITY] },
+  },
+];
 
 type Row = { id: string; version: number; name: string };
 type Call = Readonly<Record<string, unknown>>;
@@ -92,13 +104,18 @@ function createServer(initial: Row[], pageSize?: number) {
     }
     const limit = typeof payload["limit"] === "number" ? payload["limit"] : 50;
     const cursor = typeof payload["cursor"] === "string" ? Number(payload["cursor"]) : 0;
-    const size = pageSize ?? limit;
+    // An id-only probe asks for a range, not a page.
+    const size = Array.isArray(payload["fields"]) ? limit : (pageSize ?? limit);
     const page = state.rows.slice(cursor, cursor + size);
     const next = pageSize !== undefined && cursor + size < state.rows.length ? cursor + size : null;
     const rows = Array.isArray(payload["fields"]) ? page.map((r) => ({ id: r.id })) : page;
     return {
       isSuccess: true,
-      data: { rows, nextCursor: next === null ? null : String(next) },
+      data: {
+        rows,
+        nextCursor: next === null ? null : String(next),
+        ...(payload["totalCount"] === true && { total: state.rows.length }),
+      },
     };
   };
   return { state, answer };
@@ -115,7 +132,9 @@ function setup(
   const dispatcher = createMockDispatcher({ query: server.answer });
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
     <DispatcherProvider dispatcher={dispatcher}>
-      <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
+      <AppFeaturesProvider features={features}>
+        <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
+      </AppFeaturesProvider>
     </DispatcherProvider>
   );
   const hook = renderHook(
@@ -156,7 +175,7 @@ describe("useScreenListRows live row patch", () => {
 
   test("E1 a changed visible row shows its new values in place with exactly one id query", async () => {
     const server = createServer([row("a"), row("b"), row("c")]);
-    const { hook, feed } = setup(server);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, sort: "id" } });
     await advance(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c"]);
     const before = hook.result.current.rows;
@@ -189,10 +208,8 @@ describe("useScreenListRows live row patch", () => {
     expect(hook.result.current.rows).toBe(before);
     expect(server.state.calls[1]).toEqual({
       ...BASE_PAYLOAD,
-      totalCount: undefined,
       fields: ["id"],
     });
-    expect("totalCount" in (server.state.calls[1] ?? {})).toBe(false);
 
     await act(async () => {
       await hook.result.current.showNewData();
@@ -292,6 +309,11 @@ describe("useScreenListRows live row patch", () => {
     feed.emit(undefined);
     await settle();
     expect(namesOf(hook.result.current.rows)).toEqual(["a2"]);
+
+    server.state.rows = [row("a", 3, "a3")];
+    feed.emit("x", "updated", FOREIGN_ENTITY);
+    await settle();
+    expect(namesOf(hook.result.current.rows)).toEqual(["a3"]);
   });
 
   test("a failed id query falls back to a full reload", async () => {
@@ -385,7 +407,10 @@ describe("useScreenListRows live row patch", () => {
 
   test("an infinite list with two pages patches a row of the second page without page queries", async () => {
     const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
-    const { hook, feed } = setup(server, { infinite: true });
+    const { hook, feed } = setup(server, {
+      infinite: true,
+      payload: { ...BASE_PAYLOAD, sort: "id" },
+    });
     await advance(0);
     await act(async () => {
       hook.result.current.infinite?.onReachEnd();
@@ -402,5 +427,95 @@ describe("useScreenListRows live row patch", () => {
     expect(server.state.calls).toHaveLength(callsBefore + 1);
     expect(server.state.calls.at(-1)?.["cursor"]).toBeUndefined();
     expect(hook.result.current.hasNewData).toBe(false);
+  });
+
+  test("page mode: a new entry behind the full page raises the total silently", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
+    await advance(0);
+    expect(hook.result.current.page?.total).toBe(2);
+
+    server.state.rows = [row("a"), row("b"), row("c")];
+    feed.emit("c", "created");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
+    expect(hook.result.current.page?.total).toBe(3);
+    expect(hook.result.current.hasNewData).toBe(false);
+  });
+
+  test("infinite: a new entry behind the last loaded row raises the notice", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b"), row("c"), row("d"), row("e")];
+    feed.emit("e", "created");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
+    expect(hook.result.current.hasNewData).toBe(true);
+  });
+
+  test("infinite: a new entry in the middle of page 2 raises the notice", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b"), row("bb"), row("c"), row("d")];
+    feed.emit("bb", "created");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
+    expect(hook.result.current.hasNewData).toBe(true);
+  });
+
+  test("a changed sort field that pushes the row off the page raises the notice", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("c"), row("b", 2, "zzz")];
+    feed.emit("b");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "zzz"]);
+    expect(hook.result.current.hasNewData).toBe(true);
+  });
+
+  test("a changed sort field that only reorders the same page gives no notice", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
+    await advance(0);
+
+    server.state.rows = [row("b", 2, "0"), row("a")];
+    feed.emit("b");
+    await settle();
+
+    expect(hook.result.current.hasNewData).toBe(false);
+  });
+
+  test("an automatic reload of an infinite list with two pages sends exactly one query", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+    const callsBefore = server.state.calls.length;
+
+    feed.emit("x", "updated", FOREIGN_ENTITY);
+    await settle();
+
+    expect(server.state.calls).toHaveLength(callsBefore + 1);
   });
 });

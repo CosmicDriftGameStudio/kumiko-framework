@@ -38,9 +38,25 @@ export function rowPatchPayload(payload: Payload, ids: readonly string[]): Paylo
   };
 }
 
-export function idsProbePayload(payload: Payload): Payload {
-  const { totalCount: _totalCount, ...rest } = payload;
-  return { ...rest, fields: ["id"] };
+// An infinite list probes everything it has loaded (plus one row when nothing is left to load, to
+// see an entry behind the last one). Beyond MAX_PATCHED_ROWS loaded rows the probe stops at the
+// server cap, so an entry behind that range goes unnoticed until the next full reload.
+export function idsProbePayload(
+  payload: Payload,
+  loadedRowCount?: number,
+  allLoaded = false,
+): Payload {
+  const limit =
+    loadedRowCount === undefined
+      ? undefined
+      : Math.min(loadedRowCount + (allLoaded ? 1 : 0), MAX_PATCHED_ROWS);
+  return { ...payload, fields: ["id"], ...(limit !== undefined && { limit }) };
+}
+
+function sortValueChanged(shown: Row | undefined, fresh: Row, sortField: string): boolean {
+  return (
+    shown !== undefined && JSON.stringify(shown[sortField]) !== JSON.stringify(fresh[sortField])
+  );
 }
 
 /** Replacement rows win over the loaded ones only while their version is newer. */
@@ -119,12 +135,22 @@ export type ChangedRowPatch = {
   readonly rows: readonly Row[];
   readonly hasNewData: boolean;
   readonly showNewData: () => Promise<void>;
+  /** Total of the newest probe answer, until the next complete answer or payload change. */
+  readonly total: number | undefined;
+};
+
+type TotalState = {
+  readonly resetKey: string;
+  readonly answerToken: unknown;
+  readonly total: number;
 };
 
 /**
  * Live signals of an entity list: swaps the visible rows that changed and leaves everything else
- * standing. Whatever a reload would show differently raises `hasNewData` instead of moving rows.
- * `answerToken` changes with every complete answer of the list and clears the notice.
+ * standing. A cheap ids probe of the shown range runs when an unloaded entry changed or a sort
+ * value of a shown row changed; only an id that is not loaded raises `hasNewData`, a mere
+ * reordering of the same rows does not. `answerToken` changes with every complete answer of the
+ * list and clears the notice; `reloadFirstPage` serves the automatic fallbacks, `reload` the click.
  */
 export function useChangedRowPatch({
   queryType,
@@ -134,6 +160,9 @@ export function useChangedRowPatch({
   answerToken,
   entityName,
   enabled,
+  infinite,
+  allLoaded,
+  reloadFirstPage,
   reload,
 }: {
   readonly queryType: string;
@@ -143,6 +172,9 @@ export function useChangedRowPatch({
   readonly answerToken: unknown;
   readonly entityName: string | undefined;
   readonly enabled: boolean;
+  readonly infinite: boolean;
+  readonly allLoaded: boolean;
+  readonly reloadFirstPage: () => Promise<void>;
   readonly reload: () => Promise<void>;
 }): ChangedRowPatch {
   const dispatcher = useDispatcher();
@@ -153,8 +185,17 @@ export function useChangedRowPatch({
     byId: NO_REPLACEMENTS,
   });
   const [newData, setNewData] = useState<NewDataState | null>(null);
+  const [totalState, setTotalState] = useState<TotalState | null>(null);
+
+  const replacements =
+    replacementState.resetKey === resetKey ? replacementState.byId : NO_REPLACEMENTS;
+  const patchedRows = useMemo(() => applyReplacements(rows, replacements), [rows, replacements]);
 
   const latest = {
+    shownRows: patchedRows,
+    infinite,
+    allLoaded,
+    reloadFirstPage,
     dispatcher,
     queryType,
     payload,
@@ -189,13 +230,14 @@ export function useChangedRowPatch({
         ownEntityNames: new Set([ctx.entityName, toKebab(ctx.entityName)]),
       });
       if (plan.kind === "reload") {
-        await ctx.reload();
+        await ctx.reloadFirstPage();
         return;
       }
       const raiseNotice = (): void =>
         setNewData({ resetKey: ctx.resetKey, answerToken: ctx.answerToken });
 
       let lostRows = false;
+      let sortChanged = false;
       if (plan.loadedChangedIds.length > 0) {
         const answer = await ctx.dispatcher.query<PagedRows>(
           ctx.queryType,
@@ -205,11 +247,18 @@ export function useChangedRowPatch({
         const requestedIds: ReadonlySet<unknown> = new Set(plan.loadedChangedIds);
         // A hand-written list handler may ignore the id filter and answer with other rows.
         if (!answer.isSuccess || answer.data.rows.some((row) => !requestedIds.has(row["id"]))) {
-          await ctx.reload();
+          await ctx.reloadFirstPage();
           return;
         }
         const returned = new Map(answer.data.rows.map((row) => [row["id"], row]));
         lostRows = plan.loadedChangedIds.some((id) => !returned.has(id));
+        const sortField = ctx.payload["sort"];
+        if (typeof sortField === "string") {
+          const shownById = new Map(ctx.shownRows.map((row) => [row["id"], row]));
+          sortChanged = answer.data.rows.some((row) =>
+            sortValueChanged(shownById.get(row["id"]), row, sortField),
+          );
+        }
         setReplacementState((prev) => {
           const byId = new Map(prev.resetKey === ctx.resetKey ? prev.byId : NO_REPLACEMENTS);
           for (const [id, row] of returned) {
@@ -227,16 +276,22 @@ export function useChangedRowPatch({
         raiseNotice();
         return;
       }
-      if (!plan.hasUnloadedChange || hasNewDataRef.current) return;
+      if (!(plan.hasUnloadedChange || sortChanged) || hasNewDataRef.current) return;
 
       const probe = await ctx.dispatcher.query<PagedRows>(
         ctx.queryType,
-        idsProbePayload(ctx.payload),
+        ctx.infinite
+          ? idsProbePayload(ctx.payload, ctx.rows.length, ctx.allLoaded)
+          : idsProbePayload(ctx.payload),
       );
       if (stale()) return;
       if (!probe.isSuccess) {
-        await ctx.reload();
+        await ctx.reloadFirstPage();
         return;
+      }
+      const { total } = probe.data;
+      if (!ctx.infinite && typeof total === "number") {
+        setTotalState({ resetKey: ctx.resetKey, answerToken: ctx.answerToken, total });
       }
       const loadedIds = new Set(latestRef.current.rows.map((row) => row["id"]));
       if (probe.data.rows.some((row) => !loadedIds.has(row["id"]))) raiseNotice();
@@ -255,9 +310,12 @@ export function useChangedRowPatch({
     };
   }, [enabled, liveEntities, subscribeLive]);
 
-  const replacements =
-    replacementState.resetKey === resetKey ? replacementState.byId : NO_REPLACEMENTS;
-  const patchedRows = useMemo(() => applyReplacements(rows, replacements), [rows, replacements]);
+  const total =
+    totalState !== null &&
+    totalState.resetKey === resetKey &&
+    totalState.answerToken === answerToken
+      ? totalState.total
+      : undefined;
 
-  return { rows: patchedRows, hasNewData, showNewData: reload };
+  return { rows: patchedRows, hasNewData, showNewData: reload, total };
 }
