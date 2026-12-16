@@ -48,8 +48,12 @@ export function formatWaitTime(totalSeconds: number): string {
   return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
+// Typed input reaches this pattern, so anything longer than a valid address is rejected before matching.
+const MAX_EMAIL_LENGTH = 254;
+
 export function isPlausibleEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  const trimmed = value.trim();
+  return trimmed.length <= MAX_EMAIL_LENGTH && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
 }
 export const LOGIN_CODE_REQUEST_ID_PARAM = "requestId";
 export const LOGIN_CODE_PARAM = "code";
