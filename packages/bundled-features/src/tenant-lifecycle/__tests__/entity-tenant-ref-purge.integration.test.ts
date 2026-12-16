@@ -97,6 +97,17 @@ const ghostDealerEntity = createEntity({
   tenantRef: "dealerTenantId",
   fields: dealerFields,
 });
+// A searchable record-owned field puts the row's plaintext into the search index.
+const searchDealerEntity = createEntity({
+  name: "searchDealer",
+  table: "read_etr_search_dealer",
+  tenantRef: "dealerTenantId",
+  fields: {
+    dealerTenantId: dealerFields.dealerTenantId,
+    email: createTextField({ personal: { of: "id" }, find: "fuzzy" }),
+  },
+});
+const searchDealerTable = buildEntityTable(searchDealerEntity);
 const importedDealerTable = buildEntityTable(importedDealerEntity);
 const trashDealerTable = buildEntityTable(trashDealerEntity);
 const periodDealerTable = buildEntityTable(periodDealerEntity);
@@ -112,6 +123,7 @@ const probeFeature = defineFeature("etr-probe", (r) => {
   r.entity(trashDealerEntity);
   r.entity(periodDealerEntity);
   r.entity(ghostDealerEntity);
+  r.entity(searchDealerEntity);
 });
 
 let stack: TestStack;
@@ -138,6 +150,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, trashDealerEntity);
   await unsafeCreateEntityTable(stack.db, periodDealerEntity);
   await unsafeCreateEntityTable(stack.db, ghostDealerEntity);
+  await unsafeCreateEntityTable(stack.db, searchDealerEntity);
 });
 
 afterAll(async () => {
@@ -152,6 +165,7 @@ beforeEach(async () => {
     trashDealerTable,
     periodDealerTable,
     ghostDealerTable,
+    searchDealerTable,
     tenantRetentionOverrideTable,
     eventsTable,
   ]);
@@ -276,6 +290,54 @@ describe("tenant-lifecycle :: entity tenantRef purge", () => {
     });
     expect(finished).toBe(true);
     expect((await selectMany(stack.db, eventsTable, {})).length).toBe(eventCount);
+  });
+
+  test("the search document of a forgotten row is removed, the document of another dealer's row stays", async () => {
+    const operator = await createTenant("operator");
+    const dealerOne = await createTenant("dealer-one");
+    const dealerTwo = await createTenant("dealer-two");
+    const rowOne = await writeDealerRow(
+      searchDealerEntity,
+      searchDealerTable,
+      "searchDealer",
+      operator,
+      dealerOne,
+      EMAIL_ONE,
+    );
+    const rowTwo = await writeDealerRow(
+      searchDealerEntity,
+      searchDealerTable,
+      "searchDealer",
+      operator,
+      dealerTwo,
+      EMAIL_TWO,
+    );
+    for (const [entityId, email] of [
+      [rowOne, EMAIL_ONE],
+      [rowTwo, EMAIL_TWO],
+    ] as const) {
+      await stack.search.index(operator, {
+        entityType: "searchDealer",
+        entityId,
+        weight: 1,
+        fields: { email },
+      });
+    }
+    const hitIds = async (query: string) =>
+      (await stack.search.search(operator, query, { filterType: "searchDealer" })).map((hit) =>
+        String(hit.entityId),
+      );
+    expect(await hitIds("dealer-one")).toContain(rowOne);
+    expect(await hitIds("dealer-two")).toContain(rowTwo);
+
+    await seedDestroyingTenant(stack, dealerOne);
+    expect(await driveDestructionToCompletion(stack, stack.db, dealerOne, stack.search)).toBe(
+      "destroyed",
+    );
+
+    expect(await selectMany(stack.db, searchDealerTable, { id: rowOne })).toHaveLength(0);
+    expect(await hitIds("dealer-one")).not.toContain(rowOne);
+    expect(await hitIds("dealer-two")).toContain(rowTwo);
   });
 
   test("a soft-deleted row is forgotten too, with its key", async () => {

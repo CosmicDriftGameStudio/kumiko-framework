@@ -244,6 +244,20 @@ const c9Feature = defineFeature("c9-retention-kms-fixtures", (r) => {
     },
     access: { roles: ["TenantAdmin"] },
   });
+  r.writeHandler({
+    name: "take-record-owned-snapshot",
+    schema: z.object({ id: z.string() }),
+    handler: async (event, ctx) => {
+      await ctx.events.snapshot({
+        aggregateId: event.payload.id,
+        aggregateType: "c9-record-owned",
+        version: 1,
+        state: { note: "pii" },
+      });
+      return { isSuccess: true as const, data: {} };
+    },
+    access: { roles: ["TenantAdmin"] },
+  });
 });
 
 let stack: TestStack;
@@ -668,6 +682,34 @@ describe("runRetentionCleanup :: hardDelete crypto-shredding", () => {
     expect(userRowId).toBeTruthy();
     // The owner's key must survive — it is not this row's own subject.
     await expect(kms.getKey({ kind: "user", userId: ownerUserId })).resolves.toBeInstanceOf(Buffer);
+  });
+
+  test("deletes the snapshots of the purged row and leaves the snapshots of a neighbour row", async () => {
+    const tenantId = testTenantId(9);
+    const purgedId = await seedRecordOwned(tenantId, pastIso);
+    const neighbourId = await seedRecordOwned(tenantId, now.toString());
+    for (const id of [purgedId, neighbourId]) {
+      await stack.http.writeOk(
+        "c9-retention-kms-fixtures:write:take-record-owned-snapshot",
+        { id },
+        createTestUser({ tenantId, roles: ["TenantAdmin"] }),
+      );
+    }
+    const snapshots = (aggregateId: string) =>
+      selectMany(stack.db, snapshotsTable, { aggregateId });
+    expect(await snapshots(purgedId)).toHaveLength(1);
+
+    const result = await runRetentionCleanup({
+      db: stack.db,
+      registry: stack.registry,
+      tenantId,
+      preloadedTenantPreset: null,
+      now,
+    });
+
+    expect(result.hardDeleted).toBe(1);
+    expect(await snapshots(purgedId)).toHaveLength(0);
+    expect(await snapshots(neighbourId)).toHaveLength(1);
   });
 
   test("whenAbsent self: erases the record key of an ownerless row, leaves the owner key of an owned row", async () => {

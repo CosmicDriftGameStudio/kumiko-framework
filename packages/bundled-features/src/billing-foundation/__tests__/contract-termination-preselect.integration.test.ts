@@ -109,6 +109,22 @@ describe("termination page preselection", () => {
     expect(html).toContain('<div class="withdrawal-only"><h1>Vertrag widerrufen</h1>');
   });
 
+  test.each([
+    ["/legal/kuendigen", "termination", "withdrawal-only"],
+    ["/legal/kuendigen?type=withdrawal", "withdrawal", "termination-only"],
+  ])("GET %s hides the other variant without :has() support", async (path, type, hiddenClass) => {
+    const res = await stack.app.request(path, {}, nextClientIp());
+    const html = await res.text();
+    expect(html).toContain(`<div class="decl-${type}">`);
+    const css =
+      [...html.matchAll(/<style>(.*?)<\/style>/gs)].find((m) => m[1]?.includes(".decl-"))?.[1] ??
+      "";
+    const withoutHasSupport = css.replace(/@supports selector\(:has\(a\)\)\{.*\}$/s, "");
+    expect(withoutHasSupport).toContain(`.decl-${type} .${hiddenClass}`);
+    expect(withoutHasSupport).toContain("{display:none}");
+    expect(withoutHasSupport).not.toContain(":has(");
+  });
+
   test("a rejected termination declaration keeps the termination heading as the visible variant", async () => {
     const res = await stack.app.request(
       "/legal/kuendigen",

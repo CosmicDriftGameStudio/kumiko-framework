@@ -22,9 +22,10 @@ type TokenReachDef = {
 
 const TENANT_BOUND_BLOCKED_GRANTS = ["crossTenantReads", "unsafeRaw", "globalWrites"] as const;
 
-/** A token session never leaves its tenant: handlers that need an escape hatch the session is
- *  denied (a convention handler with escapeHatch carries the brand instead of the field), or that run
- *  in a system-scope feature, answer 403, so they do not belong in the token API docs. */
+/** A token session never leaves its tenant. A handler with an escape hatch grant is denied only once
+ *  it actually uses the hatch, which cannot be told statically, so every such handler (a convention
+ *  handler with escapeHatch carries the brand instead of the field) and every handler of a
+ *  system-scope feature stays out of the token API docs, even where a call on its own tenant works. */
 export function isTenantBoundBlockedHandler(
   registry: RegistryManifestView,
   qn: string,
