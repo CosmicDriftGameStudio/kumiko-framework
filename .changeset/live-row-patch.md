@@ -6,7 +6,7 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Standard lists no longer reload the whole page on a live signal. They fetch only the changed rows that are on screen and swap them in place. If a reload would show other rows, a "Show 3 changes" button (icon plus the number on a phone) appears at the start of the right-hand toolbar group, so it moves no other control, and the list stays as it is until it is clicked. A new entry behind the visible page only raises the total shown below the table, silently.
+Standard lists no longer reload the whole page on a live signal. They fetch only the changed rows that are on screen and swap them in place. If a reload would show other rows, a "Show 3 changes" button (icon plus the number in a narrow browser window, the full text in the native apps) appears at the start of the right-hand toolbar group, so it moves no other control, and the list stays as it is until it is clicked. A new entry behind the visible page only raises the total shown below the table, silently.
 
 <!-- kumiko-changes
 feature: renderer
