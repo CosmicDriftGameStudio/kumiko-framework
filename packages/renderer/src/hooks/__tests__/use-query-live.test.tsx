@@ -54,6 +54,27 @@ function wrapperFor(dispatcher: Dispatcher, subscribe: LiveEventSubscriber) {
   );
 }
 
+function createFakePageVisibility() {
+  let visibility: PageVisibilityState = "visible";
+  const listeners = new Set<() => void>();
+  return {
+    listeners,
+    store: {
+      getSnapshot: () => visibility,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+    show: async (next: PageVisibilityState): Promise<void> => {
+      visibility = next;
+      await act(async () => {
+        for (const listener of listeners) listener();
+      });
+    },
+  };
+}
+
 async function advance(ms: number): Promise<void> {
   await act(async () => {
     jest.advanceTimersByTime(ms);
@@ -104,25 +125,11 @@ describe("useQuery live refetch", () => {
       },
     });
     const feed = createLiveFeed();
-    let visibility: PageVisibilityState = "visible";
-    const listeners = new Set<() => void>();
-    const show = async (next: PageVisibilityState): Promise<void> => {
-      visibility = next;
-      await act(async () => {
-        for (const listener of listeners) listener();
-      });
-    };
-    const pageVisibility = {
-      getSnapshot: () => visibility,
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    };
+    const { show, store, listeners } = createFakePageVisibility();
     const Wrapper = wrapperFor(dispatcher, feed.subscribe);
     const { unmount } = renderHook(() => useQuery(QUERY_TYPE, {}, { live: true }), {
       wrapper: ({ children }: { readonly children: ReactNode }) => (
-        <PageVisibilityProvider value={pageVisibility}>
+        <PageVisibilityProvider value={store}>
           <Wrapper>{children}</Wrapper>
         </PageVisibilityProvider>
       ),
@@ -153,6 +160,41 @@ describe("useQuery live refetch", () => {
 
     unmount();
     expect(listeners.size).toBe(0);
+  });
+
+  test.each([
+    ["without a search term stays idle", {}, [SEARCH_INDEXED_EVENT_TYPE], 1],
+    ["with a search term refetches once", { search: "acme" }, [SEARCH_INDEXED_EVENT_TYPE], 2],
+    [
+      "refetches once after a write and its index signal",
+      {},
+      ["invoice.updated", SEARCH_INDEXED_EVENT_TYPE],
+      2,
+    ],
+  ])("after a hidden phase a query %s", async (_name, payload, missedEventTypes, expectedCalls) => {
+    let calls = 0;
+    const dispatcher = createMockDispatcher({
+      query: async () => {
+        calls += 1;
+        return success(calls);
+      },
+    });
+    const feed = createLiveFeed();
+    const { show, store } = createFakePageVisibility();
+    const Wrapper = wrapperFor(dispatcher, feed.subscribe);
+    renderHook(() => useQuery(QUERY_TYPE, payload, { live: true }), {
+      wrapper: ({ children }: { readonly children: ReactNode }) => (
+        <PageVisibilityProvider value={store}>
+          <Wrapper>{children}</Wrapper>
+        </PageVisibilityProvider>
+      ),
+    });
+    await advance(0);
+    await show("hidden");
+    for (const eventType of missedEventTypes) feed.emit("invoice", eventType);
+    await show("visible");
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    expect(calls).toBe(expectedCalls);
   });
 
   test("the index-commit signal refetches a query with a search term", async () => {
