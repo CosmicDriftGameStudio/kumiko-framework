@@ -219,15 +219,24 @@ async function fetchChangedRows(
   };
 }
 
-// An automatic reload covers the first page only: own changes that shared a batch with a foreign
-// event are judged again for the later pages. A batch of own events alone never comes back, so no loop.
-function eventsBeyondFirstPage(
+type PendingWork = {
+  readonly events: readonly LiveEvent[];
+  /** Judge the standing notice even without a new event. */
+  readonly judgeNotice: boolean;
+};
+const NO_WORK: PendingWork = { events: [], judgeNotice: false };
+const hasWork = (work: PendingWork): boolean => work.events.length > 0 || work.judgeNotice;
+
+// A foreign event reloads the first page only. Own changes of the same batch may lie on a later page, and
+// the standing notice may just have become visible, so both are judged once more. That run holds own events
+// only and never comes back here, so there is no loop.
+function workAfterReload(
   ctx: PatchContext,
   events: readonly LiveEvent[],
   ownEntityNames: ReadonlySet<string>,
-): readonly LiveEvent[] {
+): PendingWork {
   const own = events.filter((event) => changedIdOf(event, ownEntityNames) !== undefined);
-  return ctx.infinite && own.length < events.length ? own : [];
+  return ctx.infinite && own.length < events.length ? { events: own, judgeNotice: true } : NO_WORK;
 }
 
 const needsProbe = (
@@ -361,7 +370,7 @@ export function useChangedRowPatch({
   };
   const latestRef = useRef(latest);
   latestRef.current = latest;
-  const pendingEvents = useRef<LiveEvent[]>([]);
+  const pending = useRef<PendingWork>(NO_WORK);
 
   const standing = stillCurrent(newData, latest);
   const newDataCount = standing === null ? 0 : countOf(standing);
@@ -370,7 +379,7 @@ export function useChangedRowPatch({
   const triggerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!pageLoading && pendingEvents.current.length > 0) triggerRef.current?.();
+    if (!pageLoading && hasWork(pending.current)) triggerRef.current?.();
   }, [pageLoading]);
 
   // A complete answer settles every replacement that is not newer than its row, so the map stays small.
@@ -388,10 +397,13 @@ export function useChangedRowPatch({
     if (!enabled || liveEntities.length === 0) return;
     let disposed = false;
 
-    const enqueue = (events: readonly LiveEvent[]): void => {
+    const enqueue = (work: PendingWork): void => {
       // skip: nothing to judge
-      if (events.length === 0) return;
-      pendingEvents.current.push(...events);
+      if (!hasWork(work)) return;
+      pending.current = {
+        events: [...pending.current.events, ...work.events],
+        judgeNotice: pending.current.judgeNotice || work.judgeNotice,
+      };
       triggerRef.current?.();
     };
 
@@ -399,8 +411,9 @@ export function useChangedRowPatch({
       const ctx = latestRef.current;
       // An answer still on its way may predate these events: they wait for it.
       if (ctx.pageLoading || ctx.entityName === undefined) return;
-      const events = pendingEvents.current.splice(0);
-      if (events.length === 0) return;
+      if (!hasWork(pending.current)) return;
+      const { events } = pending.current;
+      pending.current = NO_WORK;
       const stale = (): boolean => disposed || latestRef.current.resetKey !== ctx.resetKey;
       const standingNow = stillCurrent(newDataRef.current, ctx);
       const ownEntityNames = new Set([ctx.entityName, toKebab(ctx.entityName)]);
@@ -412,7 +425,7 @@ export function useChangedRowPatch({
       });
       if (plan.kind === "reload") {
         await ctx.reloadFirstPage();
-        if (!stale()) enqueue(eventsBeyondFirstPage(ctx, events, ownEntityNames));
+        if (!stale()) enqueue(workAfterReload(ctx, events, ownEntityNames));
         return;
       }
       let changed = NO_CHANGED_ROWS;
@@ -458,14 +471,14 @@ export function useChangedRowPatch({
     const scheduler = createLiveRefetchScheduler(run);
     triggerRef.current = scheduler.trigger;
     const unsubscribe = subscribeToEntities(subscribeLive, liveEntities, (event) => {
-      enqueue([event]);
+      enqueue({ events: [event], judgeNotice: false });
     });
     return () => {
       disposed = true;
       triggerRef.current = null;
       unsubscribe();
       scheduler.dispose();
-      pendingEvents.current = [];
+      pending.current = NO_WORK;
     };
   }, [enabled, liveEntities, subscribeLive]);
 
