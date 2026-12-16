@@ -139,6 +139,8 @@ export interface RunRetentionCleanupArgs {
    *  undefined/no-KMS-configured skips erasure entirely — the row is still
    *  hard-deleted, only crypto-shredding of its DEK is not attempted. */
   readonly kms?: KmsAdapter;
+  /** Search index the hard-deleted rows' documents are removed from; without it they stay indexed. */
+  readonly searchAdapter?: SearchAdapter;
 }
 
 export interface RetentionCleanupSkip {
@@ -494,6 +496,7 @@ async function purgeHardDeleteRowWithFiles(args: {
   readonly systemUser: SessionUser;
   readonly tdb: TenantDb;
   readonly kms: KmsAdapter | undefined;
+  readonly searchAdapter: SearchAdapter | undefined;
   readonly registry: Registry;
   readonly deleteWithoutFileStorage: boolean;
   readonly onSkip: (reason: "missing_file_storage" | "file_delete_failed") => void;
@@ -553,6 +556,7 @@ async function purgeHardDeleteRowWithFiles(args: {
       row: args.row,
       kms: args.kms,
       registry: args.registry,
+      searchAdapter: args.searchAdapter,
     })
   ).isSuccess;
 }
@@ -576,6 +580,7 @@ async function purgeHardDeleteRowsWithFiles(args: {
   readonly systemUser: SessionUser;
   readonly tdb: TenantDb;
   readonly kms: KmsAdapter | undefined;
+  readonly searchAdapter: SearchAdapter | undefined;
   readonly registry: Registry;
   readonly deleteWithoutFileStorage: boolean;
   readonly skipped: RetentionCleanupSkip[];
@@ -625,6 +630,7 @@ async function purgeHardDeleteRowsWithFiles(args: {
         systemUser: args.systemUser,
         tdb: args.tdb,
         kms: args.kms,
+        searchAdapter: args.searchAdapter,
         registry: args.registry,
         deleteWithoutFileStorage: args.deleteWithoutFileStorage,
         onSkip,
@@ -745,6 +751,7 @@ async function hardDeleteMatchingRows(args: {
   readonly systemUser: SessionUser;
   readonly tdb: TenantDb;
   readonly kms: KmsAdapter | undefined;
+  readonly searchAdapter: SearchAdapter | undefined;
   readonly registry: Registry;
   readonly fileHolders: readonly SingleFileHolder[];
   // A tenant being destroyed has nothing left to keep file bytes for; without storage the rows go
@@ -769,6 +776,7 @@ async function hardDeleteMatchingRows(args: {
         row: { id },
         kms: args.kms,
         registry: args.registry,
+        searchAdapter: args.searchAdapter,
       }),
     );
   }
@@ -790,6 +798,7 @@ async function hardDeleteMatchingRows(args: {
     systemUser: args.systemUser,
     tdb: args.tdb,
     kms: args.kms,
+    searchAdapter: args.searchAdapter,
     registry: args.registry,
     deleteWithoutFileStorage: args.deleteWithoutFileStorage,
     skipped: args.skipped,
@@ -879,6 +888,7 @@ export async function runRetentionCleanup(
           systemUser,
           tdb,
           kms,
+          searchAdapter: args.searchAdapter,
           registry,
           fileHolders,
           deleteWithoutFileStorage: false,
@@ -930,6 +940,7 @@ export async function runRetentionCleanup(
               systemUser,
               tdb,
               kms,
+              searchAdapter: args.searchAdapter,
               registry,
               fileHolders,
               deleteWithoutFileStorage: true,
