@@ -10,8 +10,12 @@ const column = (patch: Partial<ListColumnViewModel> & Pick<ListColumnViewModel, 
 const row = { id: "r1", values: { name: "Lease A", rentShort: "1,450 base", rent: "1,450" } };
 const t = (key: string) => key;
 
-function entriesFor(columns: readonly ListColumnViewModel[]): readonly string[] {
-  return detailEntriesOf({ columns, rows: [row] } as never, row, "en-US", t as never, 0).map(
+function entriesFor(
+  columns: readonly ListColumnViewModel[],
+  values: Readonly<Record<string, unknown>> = row.values,
+): readonly string[] {
+  const shown = { ...row, values };
+  return detailEntriesOf({ columns, rows: [shown] } as never, shown, "en-US", t as never, 0).map(
     (entry) => entry.field,
   );
 }
@@ -40,6 +44,18 @@ describe("the detail page entries of a list row", () => {
       column({ field: "name" }),
       column({ field: "rentShort", showOnNarrowOnly: true }),
     ]);
+    expect(fields).toEqual(["rentShort"]);
+  });
+
+  test("the short form stays when the full column cannot be drawn in the app", () => {
+    const fields = entriesFor(
+      [
+        column({ field: "name" }),
+        column({ field: "rentShort", label: "Rent", showOnNarrowOnly: true }),
+        column({ field: "rent", label: "Rent", hideOnNarrow: true }),
+      ],
+      { ...row.values, rent: { net: 1450 } },
+    );
     expect(fields).toEqual(["rentShort"]);
   });
 });
