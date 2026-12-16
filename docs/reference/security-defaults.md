@@ -128,7 +128,7 @@ Each declared escape hatch also decides the Postgres scope:
 | same grant → `ctx.db.unsafeRawAllTenants()` | system, with the reason | every tenant | every tenant |
 | `escapeHatch: { reason, grants: ["streamArchive"] }` → `ctx.events.archive` / `restore` | unchanged | none | archives or restores a stream of the own tenant; archive takes `expectedVersion` or `blindArchiveReason`, each use lands in the escape-hatch audit log |
 | `r.systemScope()` → `ctx.systemDb` | system | every tenant | every tenant |
-| `r.multiStreamProjection({ crossTenant: { targetTenant, reason } })` | target tenant for the writes | the events of every tenant, through the apply | only into the target tenant |
+| `r.multiStreamProjection({ crossTenant: { targetTenant, reason } })` | target tenant for the writes | the events of every tenant, through the apply | read-model rows only into the target tenant; events appended with `ctx.unsafeAppendEvent` land in the stream of the triggering event, i.e. its source tenant |
 
 ### Statement path
 

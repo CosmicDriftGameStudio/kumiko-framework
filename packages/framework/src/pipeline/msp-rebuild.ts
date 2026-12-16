@@ -277,7 +277,6 @@ async function replayMultiStreamProjectionIntoShadow(
             batchIds.push(row.id);
             const declaredApply = msp.apply[row.type];
             if (!declaredApply) continue;
-            reportForeignEvent?.(row.tenantId);
             const applyFn = inCrossTenantTargetOf(msp, declaredApply);
             if (skipApplyErrors) {
               // Driver-native savepoint: a throwing SQL statement would
@@ -289,6 +288,7 @@ async function replayMultiStreamProjectionIntoShadow(
                   const rebuildCtx = createRebuildCtx(registry, sp, row.tenantId);
                   await applyFn(storedEvent, sp, rebuildCtx);
                 });
+                reportForeignEvent?.(row.tenantId);
               } catch (e) {
                 // Transient KMS outage, not a property of the event: abort instead of quarantining.
                 if (isEncryptionUnavailable(e)) {
@@ -299,6 +299,7 @@ async function replayMultiStreamProjectionIntoShadow(
             } else {
               const rebuildCtx = createRebuildCtx(registry, applyTx, row.tenantId);
               await applyFn(storedEvent, applyTx, rebuildCtx);
+              reportForeignEvent?.(row.tenantId);
             }
             eventsProcessed++;
             lastProcessedEventId = row.id;

@@ -101,10 +101,10 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getRateLimitClientKey(c);
+      const rateLimitClientKey = getRateLimitClientKey(c);
 
       if (rateLimiter) {
-        const allowed = await rateLimiter.check(clientIp);
+        const allowed = await rateLimiter.check(rateLimitClientKey);
         if (!allowed) {
           return c.json({ isSuccess: false, error: "rate_limited" }, 429);
         }
@@ -122,7 +122,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       });
 
       if (rateLimiter) {
-        await rateLimiter.reset(clientIp);
+        await rateLimiter.reset(rateLimitClientKey);
       }
 
       return c.json({
@@ -166,10 +166,10 @@ export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void 
       }
       const body = parsed.data;
 
-      const clientIp = getRateLimitClientKey(c);
+      const rateLimitClientKey = getRateLimitClientKey(c);
 
       if (rateLimiter) {
-        const allowed = await rateLimiter.check(clientIp);
+        const allowed = await rateLimiter.check(rateLimitClientKey);
         if (!allowed) {
           return c.json({ isSuccess: false, error: "rate_limited" }, 429);
         }
@@ -233,10 +233,10 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getRateLimitClientKey(c);
+      const rateLimitClientKey = getRateLimitClientKey(c);
 
       if (rateLimiter) {
-        const allowed = await rateLimiter.check(clientIp);
+        const allowed = await rateLimiter.check(rateLimitClientKey);
         if (!allowed) {
           return c.json({ isSuccess: false, error: "rate_limited" }, 429);
         }
@@ -260,7 +260,7 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       });
 
       if (rateLimiter) {
-        await rateLimiter.reset(clientIp);
+        await rateLimiter.reset(rateLimitClientKey);
       }
 
       return c.json({

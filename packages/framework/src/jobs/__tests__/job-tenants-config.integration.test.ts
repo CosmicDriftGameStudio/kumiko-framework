@@ -21,6 +21,7 @@ const configAccessorFactory: ConfigAccessorFactory = (deps) =>
   (async () => `config-of-${deps.user.tenantId}`) as ConfigAccessor;
 
 const auditEvents: EscapeHatchUseEvent[] = [];
+let built = 0;
 const seen: Array<{ kind: "system" | "tenant"; own: unknown; other: unknown }> = [];
 
 const systemFeature = defineFeature("jobtenantscfg-system", (r) => {
@@ -36,6 +37,14 @@ const systemFeature = defineFeature("jobtenantscfg-system", (r) => {
         own: await ctx.config?.("any:key"),
         other: await configFor(otherTenant)("any:key"),
       });
+    },
+  });
+  r.job({
+    name: "build-only",
+    trigger: { manual: true },
+    handler: async (_payload, ctx) => {
+      ctx.tenants?.config?.(otherTenant);
+      built += 1;
     },
   });
 });
@@ -94,6 +103,14 @@ describe("job ctx.config and ctx.tenants.config", () => {
       expect(entry?.other).toBe(`config-of-${otherTenant}`);
       expect(auditEvents.filter((e) => e.kind === "cross-tenant-read")).toHaveLength(1);
     });
+  });
+
+  test("building another tenant's accessor without reading a key reports nothing", async () => {
+    built = 0;
+    auditEvents.length = 0;
+    await jobRunner.dispatch("jobtenantscfg-system:job:build-only", { tenantId: ownTenant });
+    await waitFor(() => expect(built).toBe(1));
+    expect(auditEvents.filter((e) => e.kind === "cross-tenant-read")).toHaveLength(0);
   });
 
   test("a job outside r.systemScope() has ctx.config but no cross-tenant access", async () => {

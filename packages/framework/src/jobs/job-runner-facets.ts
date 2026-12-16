@@ -1,6 +1,10 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 
-import type { ConfigAccessor, JobDefinition } from "@cosmicdrift/kumiko-types/config";
+import type {
+  ConfigAccessor,
+  ConfigKeyHandle,
+  JobDefinition,
+} from "@cosmicdrift/kumiko-types/config";
 import type { WriteOrigin } from "@cosmicdrift/kumiko-types/event-store-types";
 import type {
   DispatchWriteRef,
@@ -189,9 +193,8 @@ export function buildJobServiceFacets(
     facetInput.isSystemJob && configFactory && configDb
       ? (targetTenantId: TenantId): ConfigAccessor => {
           if (targetTenantId === tenantId && config) return config;
-          reportEscapeHatch("cross-tenant-read", CROSS_TENANT_CONFIG_REASON);
           const targetSystemUser = createSystemUser(targetTenantId);
-          return configFactory({
+          const accessor = configFactory({
             user: { id: targetSystemUser.id, tenantId: targetTenantId },
             db: createTenantDb({
               db: configDb,
@@ -203,6 +206,12 @@ export function buildJobServiceFacets(
             }),
             secrets: context.secrets,
           });
+          // One audit event per read, not per accessor: a job holding the accessor reads many keys.
+          // The cast restores the overload signature of ConfigAccessor that a plain arrow cannot express.
+          return ((key: string | ConfigKeyHandle) => {
+            reportEscapeHatch("cross-tenant-read", CROSS_TENANT_CONFIG_REASON);
+            return typeof key === "string" ? accessor(key) : accessor(key);
+          }) as ConfigAccessor;
         }
       : undefined;
   // Mirror dispatch-shared.ts: ctx.services.derivatives needs files+db, same
