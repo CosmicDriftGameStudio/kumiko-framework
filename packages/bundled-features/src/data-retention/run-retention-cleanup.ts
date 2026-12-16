@@ -246,6 +246,11 @@ async function eraseHardDeletedRowKeys(args: {
   readonly cause: RowForgetCause;
   readonly searchAdapter: SearchAdapter | undefined;
 }): Promise<void> {
+  // The forget already removed the projection row, so the subject purge below can no longer find
+  // this row to drop its search document; it is removed by id here.
+  if (args.searchAdapter) {
+    await args.searchAdapter.remove(args.tenantId, args.entityName, String(args.row["id"]));
+  }
   // skip: no KMS adapter, so there are no per-subject keys to erase
   if (!args.kms) return;
   const subjects = collectHardDeleteEraseSubjects(
