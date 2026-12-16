@@ -10,19 +10,10 @@ export function tableChromeProps(
     readonly composedEmptyState: ReactNode;
     readonly toolbarStart: ReactNode;
     readonly toolbarEnd: ReactNode;
-    readonly toolbarNotice: ReactNode;
     readonly itemNoun: ((count: number) => string) | undefined;
   },
 ) {
-  const {
-    onRowClick,
-    composedEmptyState,
-    toolbarStart,
-    description,
-    toolbarEnd,
-    toolbarNotice,
-    itemNoun,
-  } = p;
+  const { onRowClick, composedEmptyState, toolbarStart, description, toolbarEnd, itemNoun } = p;
   const { footnote } = p;
   return {
     ...(onRowClick !== undefined && { onRowClick }),
@@ -31,7 +22,6 @@ export function tableChromeProps(
     ...(description !== undefined && { toolbarDescription: description }),
     ...(footnote !== undefined && { footnote }),
     ...(toolbarEnd !== undefined && { toolbarEnd }),
-    ...(toolbarNotice !== undefined && { toolbarNotice }),
     ...(itemNoun !== undefined && { itemNoun }),
   };
 }

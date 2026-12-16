@@ -2739,6 +2739,33 @@ type ActionMenuItemSpec = { // One item in an `ActionOverflowMenu` (header/row a
 };
 ```
 
+## packages/renderer/src/primitives-button-types.ts
+
+```ts
+type ButtonBaseProps = {
+  type?: "button" | "submit";
+  onClick?: () => void | Promise<void>;
+  disabled?: boolean;
+  loading?: boolean; // Render a spinner instead of the children.
+  variant?: "primary" | "secondary" | "danger" | "link" | "danger-ghost" | "ghost" | "plain"; // Semantic class — default="primary".
+  size?: "sm" | "md" | "icon"; // Size—default="md".
+  ariaLabel?: string; // Accessible label—required for icon-only buttons (children are only an icon or character).
+  title?: string; // Tooltip — rendered as the `title` attribute.
+  disabledReason?: string; // Why a disabled button is disabled; shown as a tooltip on a wrapper because a disabled button takes no pointer events.
+  collapseLabel?: boolean; // Below the `sm` breakpoint only the icon shows (in a square), the label stays the accessible name.
+  collapsedLabel?: string; // With `collapseLabel`: a short text that stays beside the icon below `sm` (aria-hidden, the full label remains the accessible name).
+  pressed?: boolean; // Toggle state for toggle buttons — web sets `aria-pressed`; leave unset for plain buttons.
+  expanded?: boolean; // Disclosure state for buttons that open a menu or panel — web sets `aria-expanded`.
+  width?: "full" | "auto"; // Width—default="auto" (content width).
+  testId?: string;
+  className?: string; // Layout extras, merged via cn().
+  ref?: Ref<HTMLButtonElement>; // DOM ref on the button — escape hatch for cases that need more than a click (e.g. binding a drop-target handler).
+  icon?: NavIconKey; // Icon before the label.
+  iconEnd?: NavIconKey; // Icon after the label (e.g. "Continue →").
+  dataAttributes?: DataAttributes;
+};
+```
+
 ## packages/renderer/src/primitives-data-table-types.ts
 
 ```ts
@@ -2913,28 +2940,6 @@ type ActionOverflowMenuProps = {
   label: string; // aria-label for the three-dots trigger.
   triggerLabel?: string; // Renders a labelled button (plus icon, text, chevron) instead of the three-dots icon.
   testId?: string;
-};
-type ButtonBaseProps = {
-  type?: "button" | "submit";
-  onClick?: () => void | Promise<void>;
-  disabled?: boolean;
-  loading?: boolean; // Render a spinner instead of the children.
-  variant?: "primary" | "secondary" | "danger" | "link" | "danger-ghost" | "ghost" | "plain"; // Semantic class — default="primary".
-  size?: "sm" | "md" | "icon"; // Size—default="md".
-  ariaLabel?: string; // Accessible label—required for icon-only buttons (children are only an icon or character).
-  title?: string; // Tooltip — rendered as the `title` attribute.
-  disabledReason?: string; // Why a disabled button is disabled; shown as a tooltip on a wrapper because a disabled button takes no pointer events.
-  collapseLabel?: boolean; // Below the `sm` breakpoint only the icon shows (in a square), the label stays the accessible name.
-  collapsedLabel?: string; // With `collapseLabel`: a short text that stays beside the icon below `sm` (aria-hidden, the full label remains the accessible name).
-  pressed?: boolean; // Toggle state for toggle buttons — web sets `aria-pressed`; leave unset for plain buttons.
-  expanded?: boolean; // Disclosure state for buttons that open a menu or panel — web sets `aria-expanded`.
-  width?: "full" | "auto"; // Width—default="auto" (content width).
-  testId?: string;
-  className?: string; // Layout extras, merged via cn().
-  ref?: Ref<HTMLButtonElement>; // DOM ref on the button — escape hatch for cases that need more than a click (e.g. binding a drop-target handler).
-  icon?: NavIconKey; // Icon before the label.
-  iconEnd?: NavIconKey; // Icon after the label (e.g. "Continue →").
-  dataAttributes?: DataAttributes;
 };
 type CardSlots = { // Card slots are named content regions, all optional.
   header?: ReactNode;

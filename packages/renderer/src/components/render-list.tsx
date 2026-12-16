@@ -26,6 +26,7 @@ import {
   composeEmptyState,
   createIconOf,
   type ListToolbarModel,
+  newDataNoticeProps,
   renderCreateButton,
   renderHeaderActions,
   renderMenuActionError,
@@ -211,25 +212,6 @@ export function RenderList(props: RenderListProps): ReactNode {
     appFeatures,
   });
   const headerActions = renderHeaderActions(toolbarModel, createButton);
-  const newDataLabel =
-    newData === undefined || newData.count === 0
-      ? undefined
-      : newData.count === 1
-        ? translate("kumiko.list.newData.one")
-        : translate("kumiko.list.newData.other", { count: newData.count.toLocaleString() });
-  const newDataButton =
-    newData === undefined || newDataLabel === undefined ? undefined : (
-      <Button
-        variant="primary"
-        icon="refresh"
-        collapseLabel
-        collapsedLabel={newData.count.toLocaleString()}
-        onClick={newData.show}
-        testId="render-list-new-data"
-      >
-        {newDataLabel}
-      </Button>
-    );
   const toolbarEnd = renderToolbarEnd(toolbarModel, createButton);
   const composedEmptyState = composeEmptyState({
     Button,
@@ -270,7 +252,7 @@ export function RenderList(props: RenderListProps): ReactNode {
         rows={enrichedVm.rows}
         toolbarTitle={toolbarTitle}
         headerSlot={headerSlotRegistered ? <ListHeaderSlotMount screen={screen} /> : undefined}
-        {...(newData !== undefined && { noticeAnnouncement: newDataLabel ?? "" })}
+        {...newDataNoticeProps(Button, translate, newData)}
         {...tableChromeProps({
           onRowClick,
           composedEmptyState,
@@ -278,7 +260,6 @@ export function RenderList(props: RenderListProps): ReactNode {
           description,
           footnote,
           toolbarEnd,
-          toolbarNotice: newDataButton,
           itemNoun,
         })}
         {...tableSortPagingProps({

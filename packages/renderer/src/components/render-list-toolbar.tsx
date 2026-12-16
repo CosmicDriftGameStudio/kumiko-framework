@@ -9,6 +9,7 @@ import {
 } from "./list-empty-state.tsx";
 import { ToolbarActionView } from "./render-list-toolbar-action.tsx";
 import { type ToolbarActionSplit, withPlusIconFallback } from "./render-list-toolbar-model.ts";
+import type { RenderListProps } from "./render-list-types.ts";
 
 type Primitives = ReturnType<typeof usePrimitives>;
 
@@ -34,6 +35,35 @@ function disabledPropsOf(reason: string | undefined): {
 
 export function createIconOf(screen: Pick<EntityListScreenDefinition, "createIcon">): IconKey {
   return screen.createIcon ?? "plus";
+}
+
+export function newDataNoticeProps(
+  Button: Primitives["Button"],
+  translate: Translate,
+  newData: RenderListProps["newData"],
+): { readonly toolbarNotice?: ReactNode; readonly noticeAnnouncement?: string } {
+  if (newData === undefined) return {};
+  const { count, show } = newData;
+  if (count === 0) return { noticeAnnouncement: "" };
+  const label =
+    count === 1
+      ? translate("kumiko.list.newData.one")
+      : translate("kumiko.list.newData.other", { count: count.toLocaleString() });
+  return {
+    noticeAnnouncement: label,
+    toolbarNotice: (
+      <Button
+        variant="primary"
+        icon="refresh"
+        collapseLabel
+        collapsedLabel={count.toLocaleString()}
+        onClick={show}
+        testId="render-list-new-data"
+      >
+        {label}
+      </Button>
+    ),
+  };
 }
 
 export function renderCreateButton(model: ListToolbarModel): ReactNode {

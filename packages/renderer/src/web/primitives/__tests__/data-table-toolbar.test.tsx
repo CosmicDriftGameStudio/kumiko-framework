@@ -135,7 +135,7 @@ describe("DataTable toolbarNotice", () => {
         toolbarNotice={<Button testId="tbl-notice">New</Button>}
       />,
     );
-    expect(screen.getByTestId("tbl-notice")).toBeDefined();
+    expect(screen.getByTestId("tbl-notice").textContent).toBe("New");
   });
 });
 

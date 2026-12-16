@@ -106,6 +106,16 @@ export type ScreenListRows = {
   readonly showNewData: () => Promise<void>;
 };
 
+/** The rows the server answered with and a token that changes with every complete answer. */
+function answeredList(infinite: boolean, state: InfiniteState, data: PagedRows | null) {
+  return infinite
+    ? { rows: state.rows, answerToken: state.completeAnswers }
+    : { rows: data?.rows ?? NO_ROWS, answerToken: data };
+}
+
+const isAnswerPending = (loading: boolean, state: InfiniteState): boolean =>
+  loading || state.loadingMore || state.reloadingPages;
+
 /** Rows of a URL-backed list screen: one page, accumulated infinite pages, or the
  *  loaded rows of the open server groups. `payload` carries no cursor. */
 export function useScreenListRows({
@@ -136,11 +146,12 @@ export function useScreenListRows({
   infiniteStateRef.current = state;
   const loadMoreInFlight = useRef(false);
 
+  const readsOwnRows = !grouped && !restoring;
   const patchesRows =
-    patchEntityName !== undefined && !grouped && !restoring && !payloadHasSearchTerm(payload);
+    readsOwnRows && patchEntityName !== undefined && !payloadHasSearchTerm(payload);
   const rowsQuery = useQuery<PagedRows>(queryType, payload, {
     live: !patchesRows,
-    enabled: !grouped && !restoring,
+    enabled: readsOwnRows,
   });
   const { data, loading, refetch } = rowsQuery;
   const queryHub = useQueryHub();
@@ -277,14 +288,13 @@ export function useScreenListRows({
     await refetch();
   }, [grouped, refreshAggregates, resetKey, refetch]);
 
-  const answeredRows = infinite ? state.rows : (data?.rows ?? NO_ROWS);
+  const answered = answeredList(infinite, state, data);
   const patch = useChangedRowPatch({
     queryType,
     payload,
     resetKey,
-    rows: answeredRows,
-    answerToken: infinite ? state.completeAnswers : data,
-    pageLoading: loading || state.loadingMore || state.reloadingPages,
+    ...answered,
+    pageLoading: isAnswerPending(loading, state),
     entityName: patchEntityName,
     enabled: patchesRows,
     infinite,
