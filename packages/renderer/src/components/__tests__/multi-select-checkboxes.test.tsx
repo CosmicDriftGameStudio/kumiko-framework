@@ -141,6 +141,12 @@ describe("RenderField — multiSelect display: checkboxes", () => {
     expect(lastOnChange).toEqual([]);
   });
 
+  test("a single option gets no select-all toggle", () => {
+    renderField(languagesField({ options: ["en"], optionLabels: { en: "English" } }));
+    expect(capturedInputs).toHaveLength(1);
+    expect(capturedButton).toBeUndefined();
+  });
+
   test("disabled (readOnly) disables every checkbox and the select-all toggle", () => {
     renderField(languagesField({ readOnly: true }));
     expect(capturedButton?.disabled).toBe(true);

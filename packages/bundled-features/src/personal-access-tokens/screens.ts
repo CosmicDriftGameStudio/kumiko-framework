@@ -166,8 +166,8 @@ export function createPatMintScreen(
       sections: [
         {
           fields: offersKindChoice
-            ? ["name", "kind", "scopes", "expiresInDays"]
-            : ["name", "scopes", "expiresInDays"],
+            ? ["name", "kind", "expiresInDays", "scopes"]
+            : ["name", "expiresInDays", "scopes"],
         },
         // Separate section: create.write requires password (+ MFA code, if
         // enrolled) even though the request is already session-authed.

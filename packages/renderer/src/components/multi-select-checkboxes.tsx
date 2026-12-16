@@ -38,6 +38,7 @@ export function MultiSelectCheckboxes({
   const t = useTranslation();
   const disabled = field.readOnly;
   const selected = new Set(value);
+  const offersToggle = options.length > 1;
   const allSelected = options.length > 0 && options.every((opt) => selected.has(opt.value));
 
   // Always emits in `field.options` order (MultiSelectFieldDef's documented
@@ -82,7 +83,8 @@ export function MultiSelectCheckboxes({
 
   return (
     <>
-      {toggleInsideList ? null : toggle}
+      {/* The auto grid keeps the button at its own width instead of stretching it across the field. */}
+      {toggleInsideList || !offersToggle ? null : <Grid columns="auto">{toggle}</Grid>}
       <Grid
         columns={field.columns ?? 2}
         testId={`${id}-checkboxes`}
@@ -110,7 +112,7 @@ export function MultiSelectCheckboxes({
             </Field>
           </GridCell>
         ))}
-        {toggleInsideList ? <GridCell>{toggle}</GridCell> : null}
+        {toggleInsideList && offersToggle ? <GridCell>{toggle}</GridCell> : null}
       </Grid>
     </>
   );

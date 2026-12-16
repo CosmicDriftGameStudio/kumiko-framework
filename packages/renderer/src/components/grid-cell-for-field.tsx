@@ -70,6 +70,8 @@ const READONLY_FULL_WIDTH_TYPES: ReadonlySet<string> = new Set(["text", "uuid"])
 // Exported for unit tests.
 export function fieldCellWidth(field: EditFieldViewModel): FieldCellWidth {
   if (field.span !== undefined || (field.type === "text" && field.multiline)) return "full";
+  // A checkbox group is taller than an input and would push its bottom-aligned neighbours down.
+  if (field.type === "multiSelect" && field.display === "checkboxes") return "full";
   // A readonly value (UUID, long code) is plain text that must not be cut at the input width.
   if (field.readOnly && READONLY_FULL_WIDTH_TYPES.has(field.type)) return "full";
   return FIELD_CELL_WIDTH_BY_TYPE[field.type] ?? "text";
