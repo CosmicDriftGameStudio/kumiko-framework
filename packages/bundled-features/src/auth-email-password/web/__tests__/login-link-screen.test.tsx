@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { LoginLinkScreen } from "../login-link-screen.tsx";
@@ -196,4 +196,38 @@ describe("LoginLinkScreen when the link peek fails", () => {
       expect(exchangeCalls(fetchMock)).toBe(1);
     });
   }
+
+  test("a lookup that never answers is cut off after 5 seconds and leaves the plain sign-in button", async () => {
+    const lookupDeadline = new AbortController();
+    const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(lookupDeadline.signal);
+    try {
+      const fetchMock = mock((url: string, init?: RequestInit) => {
+        if (url !== INFO_ROUTE) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { details: { reason: "invalid_login_link" } } }), {
+              status: 422,
+            }),
+          );
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("timed out", "TimeoutError")),
+          );
+        });
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      renderWithProviders(<LoginLinkScreen token="one-time" />);
+      expect(screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled")).toBe(true);
+
+      lookupDeadline.abort();
+      fireEvent.click(await enabledSignInButton());
+
+      await waitFor(() => screen.getByText("This link is no longer valid"));
+      expect(timeout).toHaveBeenCalledWith(5000);
+      expect(exchangeCalls(fetchMock)).toBe(1);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
 });

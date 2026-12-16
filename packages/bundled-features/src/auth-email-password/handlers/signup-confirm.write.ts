@@ -36,6 +36,7 @@ import { generateUniqueName } from "@cosmicdrift/kumiko-framework/random";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
+import { DeliveryHandlers, EMAIL_CHANNEL_NAME } from "../../delivery/index.ts";
 import {
   findSignupHandoverProvider,
   mintAuthSession,
@@ -210,8 +211,6 @@ async function provisionAccountWithTenant(
   return { ok: true, provisioned, tenantKey, registrationLocale };
 }
 
-const SET_PREFERENCE_HANDLER = "delivery:write:set-preference";
-
 async function recordSignupConsent(
   ctx: HandlerContext,
   consent: SignupConsentOptions | undefined,
@@ -239,9 +238,9 @@ async function recordSignupConsent(
   // The confirm handler is not system-scoped (no ctx.systemDb), so the opt-ins go through the
   // user's own preference handler, in this transaction, as the freshly minted session.
   for (const notificationType of notificationTypes) {
-    const result = await ctx.dispatch.writeAs(session, SET_PREFERENCE_HANDLER, {
+    const result = await ctx.dispatch.writeAs(session, DeliveryHandlers.setPreference, {
       notificationType,
-      channel: "email",
+      channel: EMAIL_CHANNEL_NAME,
       enabled: true,
     });
     if (!result.isSuccess) throw reraiseAsKumikoError(result.error);
