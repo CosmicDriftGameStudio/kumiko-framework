@@ -30,6 +30,7 @@ async function checkMcpToolSnapshot(
   const current = mcp.buildMcpToolSnapshot(registry, {
     writeAllowlist: new Set(options?.writeAllowlist ?? []),
     queryAllowlist: new Set(options?.queryAllowlist ?? []),
+    ...(options?.generatedTools !== undefined && { generatedTools: options.generatedTools }),
   });
   const path = join(ctx.cwd, mcp.MCP_TOOLS_SNAPSHOT_PATH);
   if (write) {

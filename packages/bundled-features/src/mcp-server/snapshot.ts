@@ -34,6 +34,7 @@ export function buildMcpToolSnapshot(
   options: {
     readonly writeAllowlist: ReadonlySet<string>;
     readonly queryAllowlist?: ReadonlySet<string>;
+    readonly generatedTools?: boolean;
   },
 ): McpToolSnapshot {
   const manifest = buildMcpManifest(registry, allRolesOf(registry), "en");
@@ -41,6 +42,8 @@ export function buildMcpToolSnapshot(
     registry,
     buildFullMcpCatalog(registry, manifest),
     new Set([...options.writeAllowlist, ...(options.queryAllowlist ?? [])]),
+    undefined,
+    options.generatedTools,
   );
   const tools = restricted.tools
     .map((tool) => {

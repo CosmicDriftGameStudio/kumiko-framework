@@ -58,6 +58,7 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "pat.admin.search": "Search token name or prefix",
   "pat.errors.mcpTokenLimitReached":
     "You already have {maxTokens} active MCP tokens. Revoke one before creating another.",
+  "pat.errors.mcpNotEnabled": "MCP is not enabled for your account.",
   "pat.errors.kindNotAllowed": "This app does not offer tokens of this kind.",
   "pat.errors.mcpLifetimeTooLong":
     "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",

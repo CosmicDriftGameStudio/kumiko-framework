@@ -202,10 +202,19 @@ export function createMcpRouteHandler(
     tag !== undefined && appLocales.has(tag) ? tag : DEFAULT_MANIFEST_LOCALE;
   const unionManifest = buildMcpManifest(registry, allRolesOf(registry), "en");
   const unionFull = buildFullMcpCatalog(registry, unionManifest);
-  const unionRestricted = restrictToMcp(registry, unionFull, writeAllowlist);
+  const unionRestricted = restrictToMcp(
+    registry,
+    unionFull,
+    writeAllowlist,
+    undefined,
+    options.generatedTools,
+  );
   if (unionRestricted.tools.length === 0) {
     log.warn("no handler is exposed over MCP: tokens will see an empty tool list", {
-      hint: "give a query a description and keep its risk low, or allowlist a proposal write",
+      hint:
+        options.generatedTools === false
+          ? "generatedTools is off: name a low-risk query in queryAllowlist or a proposal write in writeAllowlist"
+          : "give a query a description and keep its risk low, or allowlist a proposal write",
     });
   }
   const fullByRoles = new Map<string, ToolCatalog>();
@@ -221,8 +230,12 @@ export function createMcpRouteHandler(
   }
   function restrictedFor(user: SessionUser, full: ToolCatalog): ToolCatalog {
     const allowed = user.pat?.allowedQns ?? [];
-    return restrictToMcp(registry, full, writeAllowlist, (descriptor) =>
-      isInTokenScope(descriptor, allowed),
+    return restrictToMcp(
+      registry,
+      full,
+      writeAllowlist,
+      (descriptor) => isInTokenScope(descriptor, allowed),
+      options.generatedTools,
     );
   }
 

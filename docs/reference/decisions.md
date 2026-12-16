@@ -854,3 +854,7 @@ Color values the native binding can use are hex, `rgb()` and `hsl()`. React Nati
 ### 2026-12-15 The server decides the end of the trial at a catalog purchase
 
 **At a purchase from the plan catalog the server determines the end of the trial (`catalog.trialEndsAtEpochMs`), never the caller; if it is closer than 48 hours, the Stripe plugin raises it, because Stripe requires at least 48 hours, in the buyer's favour.** Rejected: a trial-end field in the payload of `create-checkout-session`, because the caller would then choose how long a purchase stays free. `create-checkout-session` applies the same catalog terms (tax and trial end) to a subscription price, so a second handler is no way around them.
+
+### 2026-12-16 An app can restrict MCP to its allowlists, and no MCP token is minted where MCP is off
+
+`createMcpServerFeature({ generatedTools: false })` removes the generated get, list, search and find-by tools from the listing and from calls; only `queryAllowlist` and `writeAllowlist` remain, and one decision in `isMcpExposable` feeds the route, the name snapshot and the CLI. Default stays `true`. `personal-access-tokens:write:create` refuses `kind: "mcp"` with 422 `mcp_not_enabled` before the password check when `mcp-server` is mounted but it or `audit` is off for the tenant, so no token is created that the route would answer with 403. No contradiction with an earlier entry found.

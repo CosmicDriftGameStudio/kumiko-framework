@@ -66,11 +66,12 @@ export function restrictToMcp(
   full: ToolCatalog,
   allowlist: ReadonlySet<string>,
   extra?: (descriptor: ToolDispatchDescriptor) => boolean,
+  generatedTools = true,
 ): ToolCatalog {
   return restrictCatalog(
     full,
     (_tool, descriptor) =>
-      isMcpExposable(descriptor, allowlist) &&
+      isMcpExposable(descriptor, allowlist, generatedTools) &&
       isReachableForTokens(registry, descriptor) &&
       (extra?.(descriptor) ?? true),
   );

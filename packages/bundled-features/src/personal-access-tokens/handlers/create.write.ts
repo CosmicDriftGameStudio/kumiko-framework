@@ -1,5 +1,11 @@
+import { MCP_FEATURE_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineWriteHandler,
+  type HandlerContext,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   UnprocessableError,
   type WriteFailure,
@@ -8,6 +14,7 @@ import {
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { AUDIT_FEATURE } from "../../audit/index.ts";
 import {
   encryptForDirectWrite,
   type ReauthMfaVerifier,
@@ -53,6 +60,41 @@ function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
     new UnprocessableError(PatErrors.kindNotAllowed, {
       i18nKey: "pat.errors.kindNotAllowed",
       details: { kind, allowedKinds },
+    }),
+  );
+}
+
+function mcpNotEnabled() {
+  return unprocessable(PatErrors.mcpNotEnabled, "pat.errors.mcpNotEnabled");
+}
+
+// The route also refuses a tenant without audit, so both must be on. Not mounted counts as not off.
+async function isMcpOffForTenant(ctx: Pick<HandlerContext, "registry" | "hasFeature">) {
+  if (ctx.registry.getFeature(MCP_FEATURE_NAME) === undefined) return false;
+  return !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)));
+}
+
+// Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
+async function mcpTokenCapFailure(
+  ctx: Pick<HandlerContext, "db" | "config">,
+  user: SessionUser,
+): Promise<WriteFailure | null> {
+  await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, user.id);
+  const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
+  const maxTokens =
+    typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
+  const own = await selectMany<{ expiresAt: { epochMilliseconds: number } | null }>(
+    ctx.db,
+    apiTokenTable,
+    { userId: user.id, tenantId: user.tenantId, kind: "mcp", revokedAt: null },
+  );
+  const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
+  if (active < maxTokens) return null;
+  return writeFailure(
+    new UnprocessableError(PatErrors.mcpTokenLimitReached, {
+      i18nKey: "pat.errors.mcpTokenLimitReached",
+      i18nParams: { maxTokens },
+      details: { maxTokens },
     }),
   );
 }
@@ -128,6 +170,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       // Before the password check: an app that does not offer this kind never asks for it.
       const kind = event.payload.kind ?? kinds[0] ?? "api";
       if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
+      if (kind === "mcp" && (await isMcpOffForTenant(ctx))) return mcpNotEnabled();
       const systemUser = createSystemUser(event.user.tenantId);
       const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
         id: event.user.id,
@@ -153,26 +196,8 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       const expiresInDays = lifetime;
 
       if (kind === "mcp") {
-        // Count and insert run under one lock per user, so parallel creates cannot both pass the cap.
-        await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, event.user.id);
-        const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
-        const maxTokens =
-          typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
-        const own = await selectMany<{ expiresAt: { epochMilliseconds: number } | null }>(
-          ctx.db,
-          apiTokenTable,
-          { userId: event.user.id, tenantId: event.user.tenantId, kind: "mcp", revokedAt: null },
-        );
-        const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
-        if (active >= maxTokens) {
-          return writeFailure(
-            new UnprocessableError(PatErrors.mcpTokenLimitReached, {
-              i18nKey: "pat.errors.mcpTokenLimitReached",
-              i18nParams: { maxTokens },
-              details: { maxTokens },
-            }),
-          );
-        }
+        const capFailure = await mcpTokenCapFailure(ctx, event.user);
+        if (capFailure !== null) return capFailure;
       }
 
       const { raw, hash, prefix } = mintPatToken(kind);
