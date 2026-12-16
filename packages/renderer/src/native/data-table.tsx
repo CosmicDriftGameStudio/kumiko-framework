@@ -399,7 +399,7 @@ function sharedListPropsOf(args: {
     contentInsetAdjustmentBehavior: "automatic",
     contentContainerStyle: contentStyleOf(styles, args.inset, sliced, args.selecting),
     // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
-    contentInset: isRenderedNode(props.toolbarNotice) ? NOTICE_INSET : undefined,
+    contentInset: !args.selecting && isRenderedNode(props.toolbarNotice) ? NOTICE_INSET : undefined,
     keyboardShouldPersistTaps: "handled",
     ListHeaderComponent: (
       <>
