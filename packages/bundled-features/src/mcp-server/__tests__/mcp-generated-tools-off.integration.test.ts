@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createTextField,
@@ -39,6 +40,7 @@ import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
+import { MCP_MANIFEST_URI } from "../constants.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
 const TENANT: TenantId = testTenantId(61);
@@ -89,7 +91,7 @@ let token: string;
 
 type RpcJson = {
   error?: { data: { code: string } };
-  result: { tools: { name: string }[] };
+  result: { tools: { name: string }[]; contents: { text: string }[] };
 };
 
 async function rpc(body: unknown): Promise<RpcJson> {
@@ -182,5 +184,26 @@ describe("generatedTools off", () => {
       params: { name: "list_order", arguments: {} },
     });
     expect(json.error?.data.code).toBe("unknown_tool");
+    const rejections = await selectMany<{ details: { tool?: string } }>(stack.db, accessLogTable, {
+      subjectType: "api-token",
+      action: "rejected",
+    });
+    expect(rejections.map((row) => row.details.tool)).not.toContain("list_order");
+  });
+
+  test("the manifest resource lists only the allowlisted handler and its entity", async () => {
+    const json = await rpc({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "resources/read",
+      params: { uri: MCP_MANIFEST_URI },
+    });
+    const manifest = JSON.parse(json.result.contents[0]?.text ?? "{}") as {
+      entities: { name: string }[];
+      handlers: { qn: string }[];
+    };
+    // The allowlisted query belongs to "order", so that entity stays listed; no other handler may appear.
+    expect(manifest.entities.map((entity) => entity.name)).toEqual(["order"]);
+    expect(manifest.handlers.map((handler) => handler.qn)).toEqual(["shop:query:order:summary"]);
   });
 });

@@ -4282,6 +4282,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.expired": "Le jeton a expiré",
   "audit.token.reason.wrong_route": "Jeton utilisé sur une route qui ne lui est pas destinée",
   "audit.token.reason.wrong_kind": "Le jeton n'est pas un jeton MCP",
+  "audit.token.reason.kind_not_allowed": "L'application n'autorise plus ce type de jeton",
   "audit.token.rows.none": "rien lu",
   "audit.token.alert.title": "{name} : {count} appels refusés",
   "audit.token.alert.unknown": "Jeton inconnu {prefix}",
