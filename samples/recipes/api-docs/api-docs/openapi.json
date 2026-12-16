@@ -209,12 +209,39 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "results"
+                  ],
                   "properties": {
-                    "isSuccess": {
-                      "type": "boolean"
-                    },
-                    "data": {
-                      "type": "array"
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "data"
+                            ],
+                            "properties": {
+                              "data": {}
+                            }
+                          },
+                          {
+                            "allOf": [
+                              {
+                                "$ref": "#/components/schemas/ErrorEnvelope"
+                              },
+                              {
+                                "properties": {
+                                  "httpStatus": {
+                                    "type": "integer"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
                     }
                   }
                 }
