@@ -359,6 +359,9 @@ async function purgeTenantCache(ctx: DestructionStageCtx): Promise<StageRunOutco
 async function tombstoneTenantRow(ctx: DestructionStageCtx): Promise<StageRunOutcome> {
   const lateHooks = await runTenantDataHooks(ctx, "tenant-row");
   if (!lateHooks.done) return lateHooks;
+  // Rows about this tenant can appear after the app-data stage ran; this is the last look before the
+  // tenant counts as destroyed.
+  if (!(await purgeEntityRowsReferencingTenant(ctx))) return { done: false, processed: 1 };
   const now = getTemporal().Now.instant();
   const user = createSystemUser(ctx.tenantId);
   const db = createTenantDb({
