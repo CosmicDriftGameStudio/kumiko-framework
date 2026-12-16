@@ -6,6 +6,10 @@ import { stringValue } from "./render-field-values.ts";
 import { countTextLines, decodeTextFile } from "./text-file-decode.ts";
 
 type LoadedFile = { readonly name: string; readonly text: string };
+type FailedFile = { readonly name: string; readonly reason: "not-utf8" | "unreadable" };
+
+// The text lands in a form field and is sent as one write; a bigger file would freeze the tab first.
+const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
 
 export function TextFileInput({
   args,
@@ -19,20 +23,27 @@ export function TextFileInput({
   const { field, Input, Banner, Text, onChange } = args;
   const t = useTranslation();
   const [loaded, setLoaded] = useState<LoadedFile | undefined>(undefined);
-  const [failedName, setFailedName] = useState<string | undefined>(undefined);
+  const [failed, setFailed] = useState<FailedFile | undefined>(undefined);
   const isCsv = accept.some((entry) => /^\.?csv$|^text\/csv$/i.test(entry));
   const value = stringValue(field.value);
 
   async function onFilesPicked(files: readonly PickedFile[]): Promise<void> {
     const file = files[0];
     if (file === undefined) return;
-    const decoded = decodeTextFile(await file.arrayBuffer());
-    if (!decoded.ok) {
+    const refuse = (reason: FailedFile["reason"]): void => {
       setLoaded(undefined);
-      setFailedName(file.name);
-      return;
+      setFailed({ name: file.name, reason });
+    };
+    if (file.size > MAX_TEXT_FILE_BYTES) return refuse("unreadable");
+    let buffer: ArrayBuffer;
+    try {
+      buffer = await file.arrayBuffer();
+    } catch {
+      return refuse("unreadable");
     }
-    setFailedName(undefined);
+    const decoded = decodeTextFile(buffer);
+    if (!decoded.ok) return refuse("not-utf8");
+    setFailed(undefined);
     setLoaded({ name: file.name, text: decoded.text });
     onChange(decoded.text);
   }
@@ -65,9 +76,9 @@ export function TextFileInput({
           })}
         </Text>
       )}
-      {failedName !== undefined && (
+      {failed !== undefined && (
         <Banner variant="error" testId={`field-file-input-error-${field.field}`}>
-          {t("kumiko.field.file-input.not-utf8", { name: failedName })}
+          {t(`kumiko.field.file-input.${failed.reason}`, { name: failed.name })}
         </Banner>
       )}
       <Input

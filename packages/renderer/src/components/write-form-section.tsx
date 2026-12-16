@@ -47,6 +47,8 @@ function buildWriteFormSchema(fields: readonly EditFieldViewModel[]): z.ZodType 
 }
 
 export type WriteFormSectionProps = {
+  /** Position among the screen's sections: two forms with the same handler and no title keep their unsaved input apart. */
+  readonly memoryPosition?: number;
   readonly section: EditWriteFormSectionViewModel & Pick<EditSectionViewModel, "titleOnNarrow">;
   readonly featureName: string;
   readonly translate?: Translate;
@@ -144,8 +146,11 @@ function WriteFormFeedback({
   );
 }
 
-function writeFormMemoryKey(section: WriteFormSectionProps["section"]): string {
-  return `write-form:${section.handler ?? "footer"}:${section.title ?? ""}`;
+function writeFormMemoryKey(
+  section: WriteFormSectionProps["section"],
+  position: number | undefined,
+): string {
+  return `write-form:${section.handler ?? "footer"}:${section.title ?? ""}:${position ?? ""}`;
 }
 
 // A self-persisting form section for projectionDetail (see
@@ -154,6 +159,7 @@ function writeFormMemoryKey(section: WriteFormSectionProps["section"]): string {
 // element — so this mounts its own independent useForm() controller and
 // submits via a plain button click instead of native form submission.
 export function WriteFormSection({
+  memoryPosition,
   section,
   featureName,
   translate,
@@ -177,7 +183,7 @@ export function WriteFormSection({
   const schema = useMemo(() => buildWriteFormSchema(section.fields), [section.fields]);
   const { controller, snapshot } = useForm({
     initial,
-    memoryKey: writeFormMemoryKey(section),
+    memoryKey: writeFormMemoryKey(section, memoryPosition),
     ...(section.handler !== undefined && {
       submit: { type: section.handler, payloadMode: "values" as const },
     }),

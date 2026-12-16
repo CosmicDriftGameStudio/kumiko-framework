@@ -1,5 +1,5 @@
 import type { EntityEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useClientActionRuntime } from "../app/client-actions.tsx";
 import type { ErrorNotice } from "../app/error-reference.tsx";
@@ -62,12 +62,36 @@ function useSubmitFeedbackState() {
 }
 
 const isStep = (value: unknown): value is number => typeof value === "number";
+const isStringArray = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
 const isTabId = (value: unknown): value is string | undefined =>
   value === undefined || typeof value === "string";
 
 function useStepState(screenId: string) {
   const [rawStep, setRawStep] = useRouteMemoryState(`edit-step:${screenId}`, 0, isStep);
-  const [passedStepKeys, setPassedStepKeys] = useState<ReadonlySet<string>>(() => new Set());
+  // Remembered with the step: a rebuilt wizard on step N must still know the steps before it were passed.
+  const [passedKeyList, rememberPassedKeys] = useRouteMemoryState<readonly string[]>(
+    `edit-passed:${screenId}`,
+    [],
+    isStringArray,
+  );
+  const passedKeyListRef = useRef(passedKeyList);
+  passedKeyListRef.current = passedKeyList;
+  const passedStepKeys = useMemo<ReadonlySet<string>>(
+    () => new Set(passedKeyList),
+    [passedKeyList],
+  );
+  const setPassedStepKeys = useCallback(
+    (update: (prev: ReadonlySet<string>) => ReadonlySet<string>) => {
+      const prev = new Set(passedKeyListRef.current);
+      const next = update(prev);
+      if (next === prev) return;
+      const nextList = [...next];
+      passedKeyListRef.current = nextList;
+      rememberPassedKeys(nextList);
+    },
+    [rememberPassedKeys],
+  );
   const [extensionStepComplete, setExtensionStepComplete] = useState<
     Readonly<Record<string, boolean>>
   >({});

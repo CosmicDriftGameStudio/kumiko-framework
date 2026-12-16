@@ -72,7 +72,7 @@ describe("createLiveDispatcher queryBatch", () => {
     expect(results[2]).toEqual({ isSuccess: true, data: null });
   });
 
-  test("a failed slot keeps the status it carries, without one it takes the response status", async () => {
+  test("a failed slot keeps the status it carries, without one it counts as a server failure, not as the 200 of the batch response", async () => {
     const { httpStatus: _status, ...withoutStatus } = FORBIDDEN;
     const { fetch } = fakeFetch(() => ({
       body: {
@@ -87,7 +87,7 @@ describe("createLiveDispatcher queryBatch", () => {
     ]);
 
     expect(results[0]).toMatchObject({ isSuccess: false, error: { httpStatus: 403 } });
-    expect(results[1]).toMatchObject({ isSuccess: false, error: { httpStatus: 200 } });
+    expect(results[1]).toMatchObject({ isSuccess: false, error: { httpStatus: 500 } });
   });
 
   test("more than the maximum splits into several requests and keeps the order", async () => {

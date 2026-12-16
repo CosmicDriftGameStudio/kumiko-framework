@@ -39,6 +39,8 @@ describe("DataTable rowStruck", () => {
         />,
       );
       expect(screen.getByText("Lost offer").closest("[class*='line-through']")).not.toBeNull();
+      // Decoration does not pass into inline-block/inline-flex parts (pills, emphasized lead), so the wrapper strikes all descendants, not just its children.
+      expect(screen.getByText("Lost offer").closest("[class*='**:line-through']")).not.toBeNull();
       expect(screen.getByText("Open offer").closest("[class*='line-through']")).toBeNull();
       expect(
         screen.getByTestId("row-r1-card-buttons").closest("[class*='line-through']"),

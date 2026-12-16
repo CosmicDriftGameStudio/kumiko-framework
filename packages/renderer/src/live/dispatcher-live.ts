@@ -216,7 +216,8 @@ export function createLiveDispatcher(options: LiveDispatcherOptions = {}): Dispa
       const slotStatus = queryBatchSlotStatusSchema.safeParse(slot);
       return normalizeQueryBody(
         slot,
-        (slotStatus.success ? slotStatus.data.httpStatus : undefined) ?? call.status,
+        (slotStatus.success ? slotStatus.data.httpStatus : undefined) ??
+          SLOT_WITHOUT_STATUS_FAILURE,
       );
     });
   }
@@ -356,6 +357,8 @@ type CallOutcome =
   | { readonly ok: false; readonly networkFailure: DispatcherError; readonly status?: number };
 
 const ROUTE_NOT_FOUND_STATUS = 404;
+// The batch response itself is 200, so a failed slot without its own status must not inherit it: 200 would hide the failure from every status check.
+const SLOT_WITHOUT_STATUS_FAILURE = 500;
 
 function buildUnexpectedShapeError(status: number): DispatcherError {
   // The server did answer: keep its status so 401/5xx handling still applies.
