@@ -6,18 +6,18 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { AuthHandlers } from "../../auth-email-password/index.ts";
-import { decryptStoredPii, freshSignInFailure } from "../../shared/index.ts";
+import { decryptStoredPii, freshSignInFailure, normalizeEmail } from "../../shared/index.ts";
 import { UserErrors, UserQueries } from "../../user/index.ts";
 import { UserProfileErrors } from "../web/constants.ts";
 
 // Self-only. The address receives reset links and e-mail codes, so the caller must have signed in
 // within the last minutes, second factor included; a password prompt of its own would skip that
 // factor and lock out users without a password. Nothing is written here: the account moves to the
-// new address once the link mailed there is opened (auth-email-password verify-email).
+// new address once the link mailed there is opened (auth-email-password confirm-email-change).
 export const changeEmailWrite = defineWriteHandler({
   name: "change-email",
   schema: z.object({
-    newEmail: z.email(),
+    newEmail: z.email().transform(normalizeEmail),
   }),
   // Every call can mail an address the caller chose, so both the caller and the address are capped.
   rateLimit: { per: "user+handler", limit: 10, windowSeconds: 3600 },
@@ -65,9 +65,9 @@ export const changeEmailWrite = defineWriteHandler({
       return writeFailure(new NotFoundError("user", event.user.id));
     }
 
-    const newEmail = event.payload.newEmail.toLowerCase();
+    const { newEmail } = event.payload;
     const currentEmail = await decryptStoredPii(me.email, "email", "user-profile:change-email");
-    if (newEmail === currentEmail.toLowerCase()) {
+    if (newEmail === normalizeEmail(currentEmail)) {
       return writeFailure(
         new UnprocessableError(UserProfileErrors.emailUnchanged, {
           i18nKey: "profile.errors.emailUnchanged",
