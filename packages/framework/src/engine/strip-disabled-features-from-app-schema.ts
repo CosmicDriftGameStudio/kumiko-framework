@@ -15,6 +15,7 @@
 import { fallbackTargets } from "@cosmicdrift/kumiko-types/screen";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import type { AppSchema, FeatureSchema } from "../ui-types/app-schema.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import { resolveScreenTargetQn } from "./boot-validator/screens.ts";
 import { workspaceOwnerOf } from "./build-app-schema.ts";
 import { isToggleableFeature } from "./effective-features.ts";
@@ -57,7 +58,7 @@ export async function resolveDisabledFeatureNames(
   return disabled
     .filter((_, index) => !unlockedByTrial[index])
     .map(([featureName]) => featureName)
-    .sort();
+    .sort(compareByCodepoint);
 }
 
 function navParentQn(featureName: string, parent: string): string {

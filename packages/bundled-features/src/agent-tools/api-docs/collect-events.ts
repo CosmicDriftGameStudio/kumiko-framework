@@ -4,10 +4,10 @@ import {
   webhookEventDescriptionKey,
   webhookEventFieldKey,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import type { PatScopeConfig } from "../../personal-access-tokens/index.ts";
 import {
-  compareIds,
   entityFieldLabels,
   localizedLabels,
   localizedLabelsForSuffix,
@@ -130,7 +130,7 @@ export function collectApiDocsEvents(
   options: { locales: readonly string[]; examples: ReadonlyMap<string, WebhookExampleFile> },
 ): readonly ApiDocsEvent[] {
   const domainsByEvent = new Map<string, string[]>();
-  for (const domain of Object.keys(scopes).sort(compareIds)) {
+  for (const domain of Object.keys(scopes).sort(compareByCodepoint)) {
     for (const qn of scopes[domain]?.events ?? []) {
       const domains = domainsByEvent.get(qn) ?? [];
       if (!domains.includes(domain)) domains.push(domain);
@@ -138,7 +138,7 @@ export function collectApiDocsEvents(
     }
   }
   const resolver = createWebhookContractResolver([...registry.features.values()]);
-  return [...domainsByEvent.keys()].sort(compareIds).flatMap((qn) => {
+  return [...domainsByEvent.keys()].sort(compareByCodepoint).flatMap((qn) => {
     const contract = resolver.get(qn);
     return contract === undefined
       ? []

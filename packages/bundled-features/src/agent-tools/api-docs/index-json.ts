@@ -1,4 +1,4 @@
-import { compareIds } from "../labels.ts";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { PageAnchor } from "./markdown.ts";
 import type { ApiDocsSource } from "./model.ts";
 
@@ -23,7 +23,10 @@ export function renderIndexJson(
   pages: readonly ApiDocsPageEntry[],
 ): string {
   const sorted = [...pages].sort(
-    (a, b) => compareIds(a.locale, b.locale) || a.order - b.order || compareIds(a.path, b.path),
+    (a, b) =>
+      compareByCodepoint(a.locale, b.locale) ||
+      a.order - b.order ||
+      compareByCodepoint(a.path, b.path),
   );
   return `${JSON.stringify({ source, locales, pages: sorted }, null, 2)}\n`;
 }

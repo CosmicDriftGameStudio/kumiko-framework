@@ -1,6 +1,6 @@
 import { patAuthRejectHttpStatus } from "@cosmicdrift/kumiko-framework/api";
 import { frameworkErrorHttpStatus } from "@cosmicdrift/kumiko-framework/errors";
-import { compareIds } from "../labels.ts";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { codeSpan, table } from "./markdown.ts";
 import type { ApiDocsTexts, DocumentedErrorCode } from "./texts/index.ts";
 
@@ -29,7 +29,9 @@ export function documentedErrorRows(
       if (isDocumentedErrorCode(texts, code)) rows.set(`${status}/${code}`, { code, status });
     }
   }
-  return [...rows.values()].sort((a, b) => a.status - b.status || compareIds(a.code, b.code));
+  return [...rows.values()].sort(
+    (a, b) => a.status - b.status || compareByCodepoint(a.code, b.code),
+  );
 }
 
 export function errorMeaningTable(texts: ApiDocsTexts, columns: string): string {

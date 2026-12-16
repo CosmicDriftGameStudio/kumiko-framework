@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 export type GapCollector = {
   report(name: string): void;
   /** Sorted, stable between changes so it can back a useSyncExternalStore snapshot. */
@@ -13,7 +14,7 @@ export function createGapCollector(): GapCollector {
   const listeners = new Set<() => void>();
   let snapshot: readonly string[] = NO_NAMES;
   const publish = (): void => {
-    snapshot = [...reported].sort();
+    snapshot = [...reported].sort(compareByCodepoint);
     for (const listener of [...listeners]) listener();
   };
   return {

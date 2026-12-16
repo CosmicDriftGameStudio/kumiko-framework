@@ -3,6 +3,7 @@ import { SELECT_OPTION_TONES } from "@cosmicdrift/kumiko-types/fields";
 import type { NavDefinition } from "@cosmicdrift/kumiko-types/nav";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { REFERENCE_LOOKUP_SOURCES } from "../../ui-types/list-row-meta.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { parseRefTarget } from "../parse-ref-target.ts";
 import { qualifyEntityName } from "../qualified-name.ts";
 import {
@@ -800,7 +801,7 @@ export function assertRefTargetRegistered(
         `registered entity. Known entities in feature "${target.featureName}": ` +
         `${
           Object.keys(targetFeature.entities ?? {})
-            .sort()
+            .sort(compareByCodepoint)
             .join(", ") || "(none)"
         }.`,
     });
@@ -855,7 +856,7 @@ export function validateListFacets(
       throw bootRuleError(LIST_SCREEN_RULES.facetUnknownColumn, {
         message:
           `${prefix} facet references field "${facet.field}" which is not a declared column. ` +
-          `Known columns: ${[...columnFieldNames].sort().join(", ")}`,
+          `Known columns: ${[...columnFieldNames].sort(compareByCodepoint).join(", ")}`,
       });
     }
     if (facet.type === "select" && facet.options.length === 0) {

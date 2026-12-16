@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-framework/utils";
 import { findInstalledPackageDir } from "@cosmicdrift/kumiko-server-runtime/resolve-installed-package";
 
 export type UiStringSources = {
@@ -203,7 +204,7 @@ function scanFiles(cwd: string, patterns: readonly string[]): string[] {
       }
     }
   }
-  return [...files].sort();
+  return [...files].sort(compareByCodepoint);
 }
 
 export function extractYamlStrings(source: string): string[] {

@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { TemplateListRow, TemplateScope } from "./types.ts";
 
@@ -20,7 +21,9 @@ export function pickRow(
 }
 
 export function localesOf(rows: readonly TemplateListRow[], slug: string): readonly string[] {
-  return [...new Set(rows.filter((row) => row.slug === slug).map((row) => row.locale))].sort();
+  return [...new Set(rows.filter((row) => row.slug === slug).map((row) => row.locale))].sort(
+    compareByCodepoint,
+  );
 }
 
 export function resolveLocale(requested: string | undefined, available: readonly string[]): string {

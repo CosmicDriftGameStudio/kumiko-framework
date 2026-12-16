@@ -4,6 +4,7 @@ import {
   type ListRowAction,
 } from "@cosmicdrift/kumiko-types/screen";
 import { LIST_ROW_META_COLUMNS } from "../../ui-types/list-row-meta.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { normalizeListColumn } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { collectBootRuleViolations } from "./boot-report.ts";
@@ -178,7 +179,7 @@ function checkNamedFilters(feature: FeatureDefinition, screen: EntityListScreenD
     // skip: id is declared on the entity
     if (Object.hasOwn(declared, ref.id)) return;
     throw bootRuleError(ENTITY_LIST_RULES.unknownNamedFilter, {
-      message: `${screenPrefix(feature, screen)}: namedFilters id "${ref.id}" is not declared in entity "${screen.entity}" namedFilters. Known: ${Object.keys(declared).sort().join(", ") || "(none)"}.`,
+      message: `${screenPrefix(feature, screen)}: namedFilters id "${ref.id}" is not declared in entity "${screen.entity}" namedFilters. Known: ${Object.keys(declared).sort(compareByCodepoint).join(", ") || "(none)"}.`,
     });
   });
 }

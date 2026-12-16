@@ -1,6 +1,7 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { createI18n } from "@cosmicdrift/kumiko-framework/i18n";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import {
@@ -370,7 +371,7 @@ function buildDrafts(
       kindGroup: KIND_GROUP[preferred.kind],
       ...titleFieldsOf(preferred),
       origin: effective.origin,
-      locales: [...new Set(effective.rows.map((row) => row.locale))].sort(),
+      locales: [...new Set(effective.rows.map((row) => row.locale))].sort(compareByCodepoint),
       status: preferred.status,
       ...versionFieldsOf(user, preferred, groupRows),
       layoutSlug,

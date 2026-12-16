@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { BUNFIG_FILES, TEST_TIMEOUT_MS } from "./bunfig";
 import { withEnv } from "./helpers/with-env";
 import { SERVICE_ENV_DEFAULTS } from "./preload/service-env-defaults-values";
@@ -40,7 +41,7 @@ export function selectIntegrationFiles(
     .filter((path) => path.endsWith(".integration.test.ts"))
     .filter((path) => path.endsWith(BUILD_INTEGRATION_TEST_SUFFIX) === (testClass === "build"))
     .filter((path) => !path.split("/").some((segment) => EXCLUDED_SEGMENTS.has(segment)))
-    .sort();
+    .sort(compareByCodepoint);
 }
 
 function listDirectoryFiles(path: string): string[] | undefined {

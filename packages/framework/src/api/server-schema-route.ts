@@ -7,6 +7,7 @@ import {
 } from "../engine/strip-disabled-features-from-app-schema.ts";
 import { stripUnreadableRelatedLists } from "../engine/strip-unreadable-related-lists.ts";
 import type { AppSchema } from "../ui-types/app-schema.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import { Routes } from "./api-constants.ts";
 import { getUser } from "./auth-middleware.ts";
 import { computeStrongEtag, etagMatches } from "./http-cache.ts";
@@ -43,7 +44,10 @@ export function mountSchemaRoute(
       effectiveFeatures === undefined
         ? []
         : await resolveDisabledFeatureNames(options.registry, effectiveFeatures, user.tenantId);
-    const roleKey = JSON.stringify([[...new Set(user?.roles ?? [])].sort(), disabledFeatureNames]);
+    const roleKey = JSON.stringify([
+      [...new Set(user?.roles ?? [])].sort(compareByCodepoint),
+      disabledFeatureNames,
+    ]);
     let cached = projectedSchemaCache.get(roleKey);
     if (cached === undefined) {
       if (fullSchema === undefined) {

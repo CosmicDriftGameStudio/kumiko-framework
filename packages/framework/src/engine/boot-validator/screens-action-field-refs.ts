@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { conditionFields } from "../screen-helpers.ts";
 import type {
   FieldCondition,
@@ -20,7 +21,7 @@ type ActionFieldRefSite = {
 };
 
 function sortedOrNone(names: Iterable<string>): string {
-  return [...names].sort().join(", ") || "(none)";
+  return [...names].sort(compareByCodepoint).join(", ") || "(none)";
 }
 
 function checkExtractorFieldRefs(

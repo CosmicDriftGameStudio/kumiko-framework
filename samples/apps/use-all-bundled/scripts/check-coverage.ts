@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+
 // biome-ignore-all lint/suspicious/noConsole: CLI script, console is the feature.
 //
 // Coverage lint. Diffs the top-level exports of bundled-features against the features that
@@ -15,6 +16,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { FEATURES } from "../kumiko/schema";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -78,7 +80,7 @@ if (unreferenced.length > 0) {
   console.error(
     `\n❌ ${unreferenced.length} bundled-feature export(s) nicht in use-all-bundled gemountet:`,
   );
-  for (const name of unreferenced.sort()) {
+  for (const name of unreferenced.sort(compareByCodepoint)) {
     console.error(`   - ${name}`);
   }
   console.error(
@@ -91,7 +93,7 @@ if (staleHeldBack.length > 0) {
   console.error(
     `\n❌ ${staleHeldBack.length} EXPECTED_HELD_BACK entry/entries ohne Match in bundled-features exports:`,
   );
-  for (const name of staleHeldBack.sort()) {
+  for (const name of staleHeldBack.sort(compareByCodepoint)) {
     console.error(`   - ${name}`);
   }
   console.error(
@@ -104,7 +106,7 @@ if (mountedHeldBack.length > 0) {
   console.error(
     `\n❌ ${mountedHeldBack.length} EXPECTED_HELD_BACK entry/entries sind gemountet (stale):`,
   );
-  for (const name of mountedHeldBack.sort()) {
+  for (const name of mountedHeldBack.sort(compareByCodepoint)) {
     console.error(`   - ${name}`);
   }
   console.error("\n  Action: aus EXPECTED_HELD_BACK in dieser Datei entfernen.");

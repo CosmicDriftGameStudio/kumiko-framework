@@ -36,8 +36,8 @@ import {
 import type { ScreenKind, ScreenOfKind } from "../engine/screen-kind.ts";
 import type { FieldDefinition } from "../engine/types/fields.ts";
 import type { FeatureDefinition } from "../engine/types/index.ts";
-
 import type { TranslationValue } from "../ui-types/plural.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import { pushDetailGuidanceKeys } from "./required-surface-guidance-keys.ts";
 
 /** Pseudo-entity for actionForm field labels (renderer action-form-shim). */
@@ -899,7 +899,7 @@ export function findTranslationLocaleGaps(
       for (const locale of Object.keys(byLocale)) featureLocales.add(locale);
     }
     if (featureLocales.size < 2) continue;
-    const sortedLocales = [...featureLocales].sort();
+    const sortedLocales = [...featureLocales].sort(compareByCodepoint);
     for (const [key, byLocale] of entries) {
       const missingLocales = sortedLocales.filter((locale) => !hasLocaleValue(byLocale[locale]));
       if (missingLocales.length > 0) gaps.push({ featureName: feature.name, key, missingLocales });

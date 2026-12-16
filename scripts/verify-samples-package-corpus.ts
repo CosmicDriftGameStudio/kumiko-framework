@@ -4,6 +4,7 @@
 // one built from the repo. `patterns` are not compared: outside the repo the
 // @cosmicdrift/* imports do not resolve, which is expected.
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { resolve } from "node:path";
 import { buildFewShotCorpus } from "../packages/dev-server/src/few-shot-corpus";
 
@@ -16,9 +17,9 @@ if (packedRoot === undefined) {
 const repoCorpus = buildFewShotCorpus({ repoRoot: resolve(import.meta.dir, "..") });
 const packedCorpus = buildFewShotCorpus({ repoRoot: resolve(packedRoot) });
 
-const sortedIds = (entries: readonly { id: string }[]): string[] => entries.map((e) => e.id).sort();
+const sortedIds = (entries: readonly { id: string }[]): string[] => entries.map((e) => e.id).sort(compareByCodepoint);
 const sortedSourcePaths = (entries: readonly { sourcePath: string }[]): string[] =>
-  entries.map((e) => e.sourcePath).sort();
+  entries.map((e) => e.sourcePath).sort(compareByCodepoint);
 
 const problems: string[] = [];
 if (repoCorpus.totals.all !== packedCorpus.totals.all) {

@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { entityColumnType, validateDateOnlyAfterDays } from "./date-only-after-days.ts";
 import { FORM_LAYOUT_RULES } from "./screens-forms-layout-rules.ts";
@@ -59,7 +60,7 @@ export function buildUnknownFieldMessage(
   entityName: string,
   knownFields: ReadonlySet<string>,
 ): string {
-  const known = [...knownFields].sort().join(", ");
+  const known = [...knownFields].sort(compareByCodepoint).join(", ");
   return (
     `[Feature ${featureName}] Screen "${screenId}" references field "${fieldName}" ` +
     `which does not exist on entity "${entityName}" (known: ${known}).`
@@ -98,7 +99,7 @@ export function resolveScreenEntity(
   if (entityDef) return entityDef;
   const known =
     Object.keys(ctx.feature.entities ?? {})
-      .sort()
+      .sort(compareByCodepoint)
       .join(", ") || "(none)";
   const crossFeature = findEntityFeature(entityName, ctx.featureMap);
   const hint = crossFeature

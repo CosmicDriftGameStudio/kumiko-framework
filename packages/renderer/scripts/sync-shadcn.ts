@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+
 // Vendort echten shadcn-Source nach src/ui/ — die EINZIGE Quelle der ui/-Dateien.
 // src/ui/ wird NIE von Hand editiert; ein Update ist `bun scripts/sync-shadcn.ts <comp>`.
 // Die Registry serviert den vollen Source als JSON (verifiziert 2026-06-20):
@@ -11,6 +12,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 
 // new-york-v4 = Tailwind-v4-native Quelle (arbitrary-value var-Syntax
 // `w-(--sidebar-width)` statt v3-`w-[--sidebar-width]`, data-slot-Pattern,
@@ -87,4 +89,4 @@ for (const c of components) {
 }
 
 console.log("\nnpm deps referenced (ensure present in package.json):");
-for (const d of [...npmDeps].sort()) console.log(`  ${d}`);
+for (const d of [...npmDeps].sort(compareByCodepoint)) console.log(`  ${d}`);

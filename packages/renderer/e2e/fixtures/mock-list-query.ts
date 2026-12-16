@@ -3,6 +3,7 @@
 // the renderer's server-side groups and totals are tested against numbers
 // the client could not have summed itself. Search stays unapplied.
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -102,7 +103,7 @@ function measureValue(rows: readonly Row[], measure: Measure): unknown {
     return amount === undefined ? [] : [amount];
   });
   if (money.length > 0) {
-    const currencies = [...new Set(money.map((entry) => entry.currency))].sort();
+    const currencies = [...new Set(money.map((entry) => entry.currency))].sort(compareByCodepoint);
     return currencies.map((currency) => ({
       currency,
       value: reduce(

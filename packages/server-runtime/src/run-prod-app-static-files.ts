@@ -11,6 +11,7 @@ import {
 import { rankPreferredLocales } from "@cosmicdrift/kumiko-framework/i18n";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { resolveAndInjectPageHead } from "@cosmicdrift/kumiko-renderer/headless/apex";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { ASSETS_DIR, collectBuildScriptHashes } from "./build-prod-bundle.ts";
 import { BUNDLED_ASSETS_DIST_DIR } from "./bundled-assets.ts";
@@ -100,7 +101,7 @@ export async function resolveHostDispatchScriptHashes(
 export async function readBuildScriptHashes(staticDir: string): Promise<readonly string[]> {
   const fromFile = await readBuildHashesFile(staticDir);
   const onDisk = existsSync(staticDir) ? collectBuildScriptHashes(staticDir).scriptSrc : [];
-  return [...new Set([...fromFile, ...onDisk])].sort();
+  return [...new Set([...fromFile, ...onDisk])].sort(compareByCodepoint);
 }
 
 async function readBuildHashesFile(staticDir: string): Promise<readonly string[]> {

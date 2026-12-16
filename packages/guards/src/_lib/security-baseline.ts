@@ -2,8 +2,10 @@
  * Fail-closed per-repo baseline for `security: true` guards: missing or
  * unparseable baseline file means zero tolerance — every finding blocks.
  */
+
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { compareToBaseline, findRepoRootFor } from "./baseline-compare";
 import type { GuardViolation } from "./guard-kit";
 
@@ -398,7 +400,7 @@ export function buildSecurityBaseline(
       Object.entries(perFile).sort(([a], [b]) => a.localeCompare(b)),
     );
   }
-  const sortedHardFail = [...hardFail].sort();
+  const sortedHardFail = [...hardFail].sort(compareByCodepoint);
   return {
     format: SECURITY_BASELINE_FORMAT,
     repo,

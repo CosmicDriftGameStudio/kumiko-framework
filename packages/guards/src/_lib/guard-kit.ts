@@ -14,6 +14,7 @@
 
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, relative as pathRelative, resolve, sep } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Project, type SourceFile } from "ts-morph";
 import { type BaselineRegression, compareToBaseline, findRepoRootFor } from "./baseline-compare";
 import { resetIgnoreTagUses } from "./ignore-tag";
@@ -416,7 +417,7 @@ function runOneGuard(
   start: number,
 ): { readonly result: RunResult; readonly files: readonly SourceFile[] } {
   const scans = scan(guard, roots);
-  const paths = [...new Set(scans.flatMap((s) => s.files))].sort();
+  const paths = [...new Set(scans.flatMap((s) => s.files))].sort(compareByCodepoint);
   const files = paths.map((p) => project.getSourceFile(p) ?? project.addSourceFileAtPath(p));
   const outcome = guard.run(files, roots);
   const securityResult = applySecurityBaselineFor(guard, outcome, roots, deps);
