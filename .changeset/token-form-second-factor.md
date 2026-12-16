@@ -16,8 +16,8 @@ feature: personal-access-tokens
 type: breaking
 title: Creating a token needs a sign-in from the last five minutes, no password or code
 detail: `personal-access-tokens:write:create` takes no `currentPassword`, `mfaCode`, `emailRequestId` or `emailCode` any more. A caller whose sign-in is older than five minutes, or has no sign-in time, is refused with `fresh_sign_in_required` and no token is created; a token cannot create a token. The `mfaVerifier` option of `createPersonalAccessTokensFeature` and the boot check `personal-access-tokens/mfa-verifier-missing` are gone.
-affects: createPersonalAccessTokensFeature, mfaVerifier, currentPassword
-migration: Delete `mfaVerifier` from `createPersonalAccessTokensFeature`. Callers of `create` (clients, scripts, tests) drop `currentPassword` and `mfaCode`; they sign in again when the server answers `fresh_sign_in_required`, tests set `signedInAt` to the current time on the actor.
+affects: createPersonalAccessTokensFeature, mfaVerifier, currentPassword, PatMfaVerifyResult
+migration: Delete `mfaVerifier` from `createPersonalAccessTokensFeature`; the type `PatMfaVerifyResult` is gone with it. Callers of `create` (clients, scripts, tests) drop `currentPassword` and `mfaCode`; they sign in again when the server answers `fresh_sign_in_required`, tests set `signedInAt` to the current time on the actor.
 -->
 
 <!-- kumiko-changes
