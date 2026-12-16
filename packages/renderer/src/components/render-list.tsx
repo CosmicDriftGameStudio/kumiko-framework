@@ -26,6 +26,7 @@ import {
   composeEmptyState,
   createIconOf,
   type ListToolbarModel,
+  newDataNoticeProps,
   renderCreateButton,
   renderHeaderActions,
   renderMenuActionError,
@@ -74,6 +75,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     onCreate,
     createDisabledReason,
     createLabel,
+    newData,
     searchable = false,
     searchPlaceholder,
     description,
@@ -250,6 +252,7 @@ export function RenderList(props: RenderListProps): ReactNode {
         rows={enrichedVm.rows}
         toolbarTitle={toolbarTitle}
         headerSlot={headerSlotRegistered ? <ListHeaderSlotMount screen={screen} /> : undefined}
+        {...newDataNoticeProps(Button, translate, newData)}
         {...tableChromeProps({
           onRowClick,
           composedEmptyState,

@@ -1111,6 +1111,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.list.filter.toggle": "Filtros",
   "kumiko.list.no-entries": "Sin entradas.",
   "kumiko.list.createCapReached": "Límite alcanzado",
+  "kumiko.list.newData.one": "Mostrar 1 cambio",
+  "kumiko.list.newData.other": "Mostrar {count} cambios",
   "kumiko.list.no-results": "Sin resultados para «{query}»",
   "kumiko.list.no-results.hint": "Revisa la ortografía o prueba con otro término.",
   "kumiko.list.related-list-truncated":

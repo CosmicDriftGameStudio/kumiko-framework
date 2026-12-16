@@ -51,6 +51,94 @@ describe("DataTable toolbar wraps instead of overflowing on narrow viewports", (
   });
 });
 
+// A notice must lead the right-hand group, so its arrival never pushes the other controls under the pointer.
+describe("DataTable toolbarNotice", () => {
+  const exportList = {
+    screen: "shop:screen:item-list",
+    screenShortId: "item-list",
+    payload: {},
+    columns: ["name"],
+  };
+  const position = (a: Node, b: Node) => a.compareDocumentPosition(b);
+
+  test("stands first in the right-hand group, before export and the caller's end content", () => {
+    render(
+      <DataTable
+        columns={[]}
+        rows={[]}
+        testId="tbl"
+        exportList={exportList}
+        toolbarNotice={<Button testId="tbl-notice">New</Button>}
+        toolbarEnd={<Button testId="tbl-action">Action</Button>}
+      />,
+    );
+    const notice = screen.getByTestId("tbl-notice");
+    const exportButton = screen.getByTestId("list-export");
+    const action = screen.getByTestId("tbl-action");
+    expect(position(notice, exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(position(exportButton, action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(notice.closest("[role=status]")).toBeNull();
+  });
+
+  test("keeps the order of the other controls without a notice", () => {
+    render(
+      <DataTable
+        columns={[]}
+        rows={[]}
+        testId="tbl"
+        exportList={exportList}
+        toolbarEnd={<Button testId="tbl-action">Action</Button>}
+      />,
+    );
+    const exportButton = screen.getByTestId("list-export");
+    const action = screen.getByTestId("tbl-action");
+    expect(position(exportButton, action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("a requested announcement keeps an empty hidden status region and fills it later", () => {
+    const { rerender } = render(
+      <DataTable columns={[]} rows={[]} testId="tbl" noticeAnnouncement="" />,
+    );
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    expect(region.className).toContain("sr-only");
+    rerender(<DataTable columns={[]} rows={[]} testId="tbl" noticeAnnouncement="Show 2 changes" />);
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toBe("Show 2 changes");
+  });
+
+  test("without a request there is no status region", () => {
+    render(<DataTable columns={[]} rows={[]} testId="tbl" />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("below sm the icon stays beside a short hidden-from-readers text, the full label is the name", () => {
+    render(
+      <Button collapseLabel collapsedLabel="3" icon="refresh" testId="short">
+        Show 3 changes
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Show 3 changes" });
+    const short = within(button).getByText("3");
+    expect(short.getAttribute("aria-hidden")).toBe("true");
+    expect(short.className).toContain("sm:hidden");
+    expect(within(button).getByText("Show 3 changes").className).toContain("max-sm:sr-only");
+  });
+
+  test("a notice alone is enough to show the toolbar", () => {
+    render(
+      <DataTable
+        columns={[]}
+        rows={[]}
+        testId="tbl"
+        toolbarNotice={<Button testId="tbl-notice">New</Button>}
+      />,
+    );
+    expect(screen.getByTestId("tbl-notice").textContent).toBe("New");
+  });
+});
+
 // Facet-Reset used a hardcoded "Reset" label regardless of UI language —
 // now goes through the translation function with "Reset" only as its
 // fallback string.

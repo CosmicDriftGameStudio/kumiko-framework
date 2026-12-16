@@ -640,6 +640,7 @@ function EntityListBody({
     aggregates: listTable.aggregates,
     rowDecoration: screen.rowDecoration,
     restoring: listTable.restoring,
+    patchEntityName: screen.entity,
   });
   const { refreshAfterWrite: refreshListAfterWrite } = listRows;
   const refreshRowsAfterWrite = useCallback(async () => {
@@ -978,6 +979,9 @@ function EntityListBody({
         {...(screen.rowActionMode !== undefined && { rowActionMode: screen.rowActionMode })}
         {...(bulk !== undefined && { bulk })}
         {...toolbarAndCreateProps}
+        {...(listRows.liveNotices && {
+          newData: { count: listRows.newDataCount, show: listRows.showNewData },
+        })}
         {...listRows.infinite}
         {...(translate !== undefined && { translate })}
         {...(wrappedOnRowClick !== undefined && { onRowClick: wrappedOnRowClick })}

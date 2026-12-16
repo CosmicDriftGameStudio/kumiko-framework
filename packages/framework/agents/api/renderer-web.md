@@ -505,6 +505,8 @@ type DataTableProps = DataTableTableBlock & {
   toolbarTitle?: ReactNode; // Optional title slot at the left of the toolbar, typically the screen title ("Items", "Bestellungen").
   toolbarStart?: ReactNode; // Toolbar slot in the middle, typically a search input.
   toolbarEnd?: ReactNode; // Toolbar slot on the right, typically for a + New button, filters, or a view switch.
+  toolbarNotice?: ReactNode; // A notice that leads the right-hand toolbar group, before the view menu, export and `toolbarEnd`, so it appears without moving any other control.
+  noticeAnnouncement?: string; // Screen-reader text for `toolbarNotice`.
   headerSlot?: ReactNode; // The list header slot, kept out of `toolbarEnd`: every DataTable renders it itself (web leads the toolbar end with it, native draws its own block above the rows).
   filterFacets?: DataTableFacet[]; // Faceted filter dropdowns for select/boolean fields beside the search input; empty or undefined renders none.
   filterValues?: Readonly<Record<string, string[]>>; // Currently selected values for each facet field, supplied by URL state.
@@ -1592,6 +1594,10 @@ type RenderListProps = DataTableTableBlockProps & {
   emptyState?: ReactNode; // Overrides the default empty box.
   onCreate?: () => void; // Adds a "+ New" button to the toolbar and uses it as the CTA in the default empty box.
   createDisabledReason?: string; // Disables the create button (toolbar, header, floating button, empty state) and says why; `onCreate` stays set so the button is still shown.
+  newData?: {
+    count: number;
+    show: () => void;
+  }; // A list that can hold back changes: the button at the start of the toolbar's right group shows while `count` is above 0, and the list stays as it is until `show` runs.
   createLabel?: string; // Label for the + New button.
   searchable?: boolean; // Enables a search input in the toolbar.
   searchPlaceholder?: string; // Placeholder for the search input.

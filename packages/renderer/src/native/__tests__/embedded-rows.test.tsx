@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ListColumnViewModel } from "../../headless/index.ts";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
@@ -7,6 +7,7 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
+const { AccessibilityInfo, Platform } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { NativeForm } = await import("../form.tsx");
 const { EmbeddedRowsContext } = await import("../embedded-rows-context.ts");
@@ -64,6 +65,49 @@ function sitsOnCard(element: HTMLElement): boolean {
 }
 
 describe("a list inside a plain scroll view", () => {
+  for (const embedded of [true, false]) {
+    test(`a notice is announced once (${embedded ? "embedded" : "standalone"})`, () => {
+      const announce = spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(
+        () => {},
+      );
+      const list = (notice: string) => (
+        <EmbeddedRowsContext value={embedded}>
+          <NativeDataTable {...props} noticeAnnouncement={notice} />
+        </EmbeddedRowsContext>
+      );
+      const { rerender } = render(list(""));
+      expect(announce).not.toHaveBeenCalled();
+      rerender(list("Show 2 changes"));
+      rerender(list("Show 2 changes"));
+      expect(announce.mock.calls).toEqual([["Show 2 changes"]]);
+      announce.mockRestore();
+    });
+  }
+
+  for (const os of ["ios", "android", "web"]) {
+    test(`${os}: a notice floats beside the scrolling list, so no row moves`, () => {
+      const originalOs = Platform.OS;
+      Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+      try {
+        const { rerender } = render(<NativeDataTable {...props} />);
+        const list = screen.getByTestId("history");
+        const textBefore = list.textContent;
+
+        rerender(<NativeDataTable {...props} toolbarNotice={<span>Show 2 changes</span>} />);
+
+        const lane = screen.getByTestId("list-notice");
+        expect(lane.textContent).toBe("Show 2 changes");
+        expect(getComputedStyle(lane).position).toBe("absolute");
+        expect(screen.getByTestId("history")).toBe(list);
+        expect(list.contains(lane)).toBe(false);
+        expect(list.textContent).toBe(textBefore);
+      } finally {
+        cleanup();
+        Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+      }
+    });
+  }
+
   test("outside the context the list is virtualized as before", () => {
     render(<NativeDataTable {...props} />);
     expect(scrollingElements(screen.getByTestId("history")).length).toBeGreaterThan(0);

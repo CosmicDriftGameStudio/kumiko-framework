@@ -6,18 +6,25 @@ appId: rocks.kumiko.nativeshell
     timeout: 20000
 - tapOn: Offene Vorfälle
 - takeScreenshot: 20-vorfaelle-vorher
-# The incident is opened over the API by a second session; the open list has to show it on its own.
+# The incident is opened over the API by a second session; the open list says so and shows it after a tap.
 - runScript:
     file: open-incident.js
     env:
       SERVER: ${SERVER}
       EMAIL: ${EMAIL}
       PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible:
+      id: render-list-new-data
+    timeout: 15000
+- takeScreenshot: 21a-vorfall-hinweis
+- tapOn:
+    id: render-list-new-data
 # The card reads as one accessibility label, so the title is matched inside it.
 - extendedWaitUntil:
     visible: ".*${output.incidentTitle}.*"
     timeout: 15000
-- takeScreenshot: 21-vorfall-von-selbst
+- takeScreenshot: 21-vorfall-nach-hinweis
 - runFlow: back.yaml
 # Signing out lives on the account page, opened from the first row of the start page.
 - tapOn:

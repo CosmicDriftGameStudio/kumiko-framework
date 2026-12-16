@@ -1,5 +1,5 @@
 import type { ListRowDecoration } from "@cosmicdrift/kumiko-framework/ui-types";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatcher, useQueryHub } from "../context/dispatcher-context.tsx";
 import type { Dispatcher, DispatcherError } from "../headless/index.ts";
 import {
@@ -8,12 +8,14 @@ import {
   type RowIdOf,
   rowIdSet,
 } from "../hooks/infinite-rows.ts";
+import { payloadHasSearchTerm } from "../hooks/live-query-entities.ts";
 import type { ListAggregates } from "../hooks/use-list-aggregates.ts";
 import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import type { DataTableProps } from "../primitives.tsx";
 import { refetchAfterWrite } from "./row-actions.ts";
 import { type PagedRows, pageSizeOptionsFor } from "./screen-shared.tsx";
+import { useChangedRowPatch } from "./use-changed-row-patch.ts";
 import { useRowDecoration } from "./use-row-decoration.ts";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -24,6 +26,10 @@ type InfiniteState = {
   readonly resetKey: string;
   readonly rows: readonly Row[];
   readonly firstPageIds: ReadonlySet<unknown>;
+  /** The answer that last replaced every loaded page; a re-mixed first page is none. Compared by identity, so a list visited twice never mistakes its earlier answer for the new one. */
+  readonly completeAnswer: object | null;
+  /** All loaded pages are being fetched again (the click on the new-data button). */
+  readonly reloadingPages: boolean;
   readonly laterPagesLoaded: boolean;
   readonly nextCursor: string | null;
   readonly loadingMore: boolean;
@@ -35,6 +41,8 @@ function freshInfiniteState(resetKey: string): InfiniteState {
     resetKey,
     rows: [],
     firstPageIds: new Set(),
+    completeAnswer: null,
+    reloadingPages: false,
     laterPagesLoaded: false,
     nextCursor: null,
     loadingMore: false,
@@ -91,7 +99,22 @@ export type ScreenListRows = {
     readonly hasMore: boolean;
   };
   readonly refreshAfterWrite: () => Promise<void>;
+  /** Changed entries only a reload shows; 0 without a notice. `showNewData` reloads. */
+  readonly newDataCount: number;
+  /** The list holds back changes and can show the notice; false for grouped and searched lists. */
+  readonly liveNotices: boolean;
+  readonly showNewData: () => Promise<void>;
 };
+
+/** The rows the server answered with and a token that changes with every complete answer. */
+function answeredList(infinite: boolean, state: InfiniteState, data: PagedRows | null) {
+  return infinite
+    ? { rows: state.rows, answerToken: state.completeAnswer }
+    : { rows: data?.rows ?? NO_ROWS, answerToken: data };
+}
+
+const isAnswerPending = (loading: boolean, state: InfiniteState): boolean =>
+  loading || state.loadingMore || state.reloadingPages;
 
 /** Rows of a URL-backed list screen: one page, accumulated infinite pages, or the
  *  loaded rows of the open server groups. `payload` carries no cursor. */
@@ -102,6 +125,7 @@ export function useScreenListRows({
   aggregates,
   rowDecoration,
   restoring = false,
+  patchEntityName,
 }: {
   readonly queryType: string;
   readonly payload: Readonly<Record<string, unknown>>;
@@ -109,6 +133,8 @@ export function useScreenListRows({
   readonly aggregates: ListAggregates;
   readonly rowDecoration?: ListRowDecoration | undefined;
   readonly restoring?: boolean;
+  /** Entity of an entityList: live signals then swap changed rows instead of reloading the page. */
+  readonly patchEntityName?: string | undefined;
 }): ScreenListRows {
   const { grouped, refresh: refreshAggregates } = aggregates;
   const dispatcher = useDispatcher();
@@ -120,9 +146,12 @@ export function useScreenListRows({
   infiniteStateRef.current = state;
   const loadMoreInFlight = useRef(false);
 
+  const readsOwnRows = !grouped && !restoring;
+  const patchesRows =
+    readsOwnRows && patchEntityName !== undefined && !payloadHasSearchTerm(payload);
   const rowsQuery = useQuery<PagedRows>(queryType, payload, {
-    live: true,
-    enabled: !grouped && !restoring,
+    live: !patchesRows,
+    enabled: readsOwnRows,
   });
   const { data, loading, refetch } = rowsQuery;
   const queryHub = useQueryHub();
@@ -143,6 +172,7 @@ export function useScreenListRows({
           ...current,
           rows: data.rows,
           firstPageIds: rowIdSet(data.rows, rowIdOfListRow),
+          completeAnswer: data,
           nextCursor: data.nextCursor,
         };
       }
@@ -171,9 +201,9 @@ export function useScreenListRows({
         ? { ...current, loadingMore: true, loadMoreError: null }
         : current,
     );
-    void dispatcher
-      .query<PagedRows>(queryType, { ...payload, cursor })
-      .then((result) => {
+    const loadNextPage = async (): Promise<void> => {
+      try {
+        const result = await dispatcher.query<PagedRows>(queryType, { ...payload, cursor });
         setInfiniteState((c) => {
           if (c.resetKey !== requestKey) return c;
           if (!result.isSuccess) return { ...c, loadingMore: false, loadMoreError: result.error };
@@ -185,11 +215,52 @@ export function useScreenListRows({
             loadingMore: false,
           };
         });
-      })
-      .finally(() => {
+      } finally {
         loadMoreInFlight.current = false;
-      });
+      }
+    };
+    void loadNextPage();
   }, [infinite, state.nextCursor, resetKey, dispatcher, queryType, payload]);
+
+  // True when the loaded pages of an infinite list were reloaded and the payload is still current.
+  const reloadLoadedPages = useCallback(async (): Promise<boolean> => {
+    if (!infinite || !infiniteStateRef.current.laterPagesLoaded || loadMoreInFlight.current) {
+      return false;
+    }
+    refreshAggregates();
+    loadMoreInFlight.current = true;
+    const requestKey = resetKeyRef.current;
+    setInfiniteState((current) =>
+      current.resetKey === requestKey ? { ...current, reloadingPages: true } : current,
+    );
+    try {
+      const reloaded = await reloadLoadedInfinitePages({
+        dispatcher,
+        queryType,
+        payload: payloadRef.current,
+        targetRowCount: infiniteStateRef.current.rows.length,
+      });
+      setInfiniteState((current) => {
+        if (current.resetKey !== requestKey) return current;
+        if (!reloaded.ok) return { ...current, loadMoreError: reloaded.error };
+        return {
+          ...current,
+          rows: reloaded.rows,
+          firstPageIds: reloaded.firstPageIds,
+          completeAnswer: reloaded,
+          nextCursor: reloaded.nextCursor,
+          laterPagesLoaded: reloaded.laterPagesLoaded,
+          loadMoreError: null,
+        };
+      });
+    } finally {
+      loadMoreInFlight.current = false;
+      setInfiniteState((current) =>
+        current.resetKey === requestKey ? { ...current, reloadingPages: false } : current,
+      );
+    }
+    return resetKeyRef.current === requestKey;
+  }, [infinite, dispatcher, queryType, refreshAggregates]);
 
   const refreshAfterWrite = useCallback(async () => {
     // skip: grouped rows reload through the aggregates refresh
@@ -197,38 +268,28 @@ export function useScreenListRows({
       refreshAggregates();
       return;
     }
-    if (infinite && infiniteStateRef.current.laterPagesLoaded && !loadMoreInFlight.current) {
-      refreshAggregates();
-      loadMoreInFlight.current = true;
-      const requestKey = resetKeyRef.current;
-      try {
-        const reloaded = await reloadLoadedInfinitePages({
-          dispatcher,
-          queryType,
-          payload: payloadRef.current,
-          targetRowCount: infiniteStateRef.current.rows.length,
-        });
-        setInfiniteState((current) => {
-          if (current.resetKey !== requestKey) return current;
-          if (!reloaded.ok) return { ...current, loadMoreError: reloaded.error };
-          return {
-            ...current,
-            rows: reloaded.rows,
-            firstPageIds: reloaded.firstPageIds,
-            nextCursor: reloaded.nextCursor,
-            laterPagesLoaded: reloaded.laterPagesLoaded,
-            loadMoreError: null,
-          };
-        });
-      } finally {
-        loadMoreInFlight.current = false;
-      }
-      if (resetKeyRef.current === requestKey) return;
-    }
+    if (await reloadLoadedPages()) return;
     // A write can outlive the click render, so reload what is mounted when it completes: the key
     // shown now, the totals query and every other query of this type (a panel beside the list).
     await refetchAfterWrite(() => queryHub.reloadType(queryType));
-  }, [refreshAggregates, grouped, infinite, dispatcher, queryType, queryHub]);
+  }, [refreshAggregates, grouped, reloadLoadedPages, queryType, queryHub]);
+
+  const reloadAfterPageKey = useRef<string | null>(null);
+  const reloadAll = useCallback(async () => {
+    // skip: a page is on its way, the effect below reloads once it is part of the list
+    if (infiniteStateRef.current.loadingMore) {
+      reloadAfterPageKey.current = resetKeyRef.current;
+      return;
+    }
+    if (!(await reloadLoadedPages())) await refetch();
+  }, [reloadLoadedPages, refetch]);
+  useEffect(() => {
+    // skip: no click is waiting, or its page is still loading
+    if (reloadAfterPageKey.current === null || state.loadingMore) return;
+    const clickedOnThisList = reloadAfterPageKey.current === resetKey;
+    reloadAfterPageKey.current = null;
+    if (clickedOnThisList) void reloadAll();
+  }, [state.loadingMore, resetKey, reloadAll]);
 
   const retry = useCallback(async () => {
     if (grouped) {
@@ -241,7 +302,25 @@ export function useScreenListRows({
     await refetch();
   }, [grouped, refreshAggregates, resetKey, refetch]);
 
-  const loadedRows = grouped ? aggregates.rows : infinite ? state.rows : (data?.rows ?? NO_ROWS);
+  const answered = answeredList(infinite, state, data);
+  const patch = useChangedRowPatch({
+    queryType,
+    payload,
+    resetKey,
+    ...answered,
+    pageLoading: isAnswerPending(loading, state),
+    entityName: patchEntityName,
+    enabled: patchesRows,
+    infinite,
+    allLoaded: state.nextCursor === null,
+    reloadFirstPage: refetch,
+    reload: reloadAll,
+  });
+  const loadedRows = grouped ? aggregates.rows : patch.rows;
+  const pageWithPatchedTotal = useMemo(
+    () => (data === null || patch.total === undefined ? data : { ...data, total: patch.total }),
+    [data, patch.total],
+  );
   // Grouped rows are rebuilt on every render, so only a group refresh counts as a new answer.
   const answerToken = grouped ? aggregates.groupPages.refreshNonce : loadedRows;
   const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey);
@@ -255,11 +334,14 @@ export function useScreenListRows({
       hasData: aggregates.serverGroups !== undefined,
       retry,
       refreshAfterWrite,
+      newDataCount: 0,
+      liveNotices: false,
+      showNewData: reloadAll,
     };
   }
   return {
     rows,
-    page: data,
+    page: pageWithPatchedTotal,
     firstLoad: restoring || (loading && data === null),
     error: rowsQuery.error ?? (infinite ? state.loadMoreError : null),
     hasData: data !== null,
@@ -272,6 +354,9 @@ export function useScreenListRows({
       },
     }),
     refreshAfterWrite,
+    newDataCount: patch.newDataCount,
+    liveNotices: patchesRows,
+    showNewData: patch.showNewData,
   };
 }
 

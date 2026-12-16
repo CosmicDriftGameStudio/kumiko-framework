@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Platform,
   SectionList,
@@ -355,11 +356,13 @@ function contentStyleOf(
   inset: boolean,
   sliced: boolean,
   selecting: boolean,
+  hasNotice: boolean,
 ): StyleProp<ViewStyle> {
   const foot = selecting && Platform.OS === "ios" && styles.aboveToolbar;
-  if (!inset) return [foot, Platform.OS === "android" && styles.belowFab];
-  if (sliced) return [styles.sliced, foot, Platform.OS === "android" && styles.belowFab];
-  return [styles.inset, foot, Platform.OS === "android" && styles.belowFab];
+  const floating = (Platform.OS === "android" || hasNotice) && styles.belowFab;
+  if (!inset) return [foot, floating];
+  if (sliced) return [styles.sliced, foot, floating];
+  return [styles.inset, foot, floating];
 }
 
 type CollapsingTitle = ReturnType<typeof useCollapsingTitle>;
@@ -392,7 +395,13 @@ function sharedListPropsOf(args: {
     onScroll: collapsingTitle.onScroll,
     scrollEventThrottle: collapsingTitle.onScroll === undefined ? undefined : 16,
     contentInsetAdjustmentBehavior: "automatic",
-    contentContainerStyle: contentStyleOf(styles, args.inset, sliced, args.selecting),
+    contentContainerStyle: contentStyleOf(
+      styles,
+      args.inset,
+      sliced,
+      args.selecting,
+      isRenderedNode(props.toolbarNotice),
+    ),
     keyboardShouldPersistTaps: "handled",
     ListHeaderComponent: (
       <>
@@ -600,6 +609,10 @@ function toolbarPlanOf(args: {
 }
 
 export function NativeDataTable(props: DataTableProps): ReactNode {
+  const { noticeAnnouncement } = props;
+  useEffect(() => {
+    if (noticeAnnouncement) AccessibilityInfo.announceForAccessibility(noticeAnnouncement);
+  }, [noticeAnnouncement]);
   return useEmbeddedRows() ? (
     <EmbeddedDataTable props={props} />
   ) : (
@@ -608,17 +621,20 @@ export function NativeDataTable(props: DataTableProps): ReactNode {
 }
 
 function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): ReactNode {
-  const { toolbarTitle, toolbarStart, toolbarEnd, headerSlot } = props;
+  const { toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice } = props;
   const controls = hasListControls(props, []);
   const hasToolbar =
     controls ||
-    [toolbarTitle, toolbarStart, toolbarEnd, headerSlot].some((node) => isRenderedNode(node));
+    [toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice].some((node) =>
+      isRenderedNode(node),
+    );
   const toolbar = hasToolbar ? (
     <ListToolbar
       title={toolbarTitle}
       start={toolbarStart}
       end={
         <>
+          {toolbarNotice}
           {headerSlot}
           {toolbarEnd}
           <ListControlButtons props={props} menuActions={[]} />
@@ -712,6 +728,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         toolbar={Platform.OS === "ios" ? bar : undefined}
         selecting={bar !== undefined}
         create={ownsHeader ? create : undefined}
+        notice={props.toolbarNotice}
       >
         {list}
         {filterSheet}

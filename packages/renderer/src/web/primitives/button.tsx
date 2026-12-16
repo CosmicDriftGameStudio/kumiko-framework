@@ -53,6 +53,7 @@ export function DefaultButton({
   title,
   disabledReason,
   collapseLabel,
+  collapsedLabel,
   pressed,
   expanded,
   width = "auto",
@@ -101,7 +102,11 @@ export function DefaultButton({
       ? "border-primary bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary"
       : "",
     width === "full" ? "w-full" : "",
-    collapseLabel === true ? "max-sm:size-10 max-sm:px-0" : "",
+    collapseLabel === true
+      ? collapsedLabel === undefined
+        ? "max-sm:size-10 max-sm:px-0"
+        : "max-sm:h-10 max-sm:px-3"
+      : "",
     className,
   );
   const IconStart = icon !== undefined ? NAV_ICONS[icon] : undefined;
@@ -133,7 +138,18 @@ export function DefaultButton({
       className={resolvedClassName}
     >
       {leading}
-      {collapseLabel === true ? <span className="max-sm:sr-only">{children}</span> : children}
+      {collapseLabel === true ? (
+        <>
+          <span className="max-sm:sr-only">{children}</span>
+          {collapsedLabel !== undefined && (
+            <span aria-hidden="true" className="sm:hidden">
+              {collapsedLabel}
+            </span>
+          )}
+        </>
+      ) : (
+        children
+      )}
       {IconEnd !== undefined && <IconEnd className="size-4" aria-hidden="true" />}
     </UiButton>
   );
