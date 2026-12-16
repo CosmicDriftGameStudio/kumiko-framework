@@ -12,8 +12,9 @@ import type { SystemMenuAction } from "./system-controls.ts";
 
 /** The system segmented control stays readable up to this many segments (Mail, Reminders). */
 export const MAX_SEGMENTS = 3;
-/** The system segmented control cuts a longer label ("Energy certificate m..."); such a facet scrolls as chips instead. */
-export const MAX_SEGMENT_LABEL = 14;
+/** The system segmented control cuts a longer label ("Energy certificate m..."); such a facet scrolls as chips instead.
+ *  Measured on the label without its count, so the look cannot flip when counts load; the limit leaves room for " (99)". */
+export const MAX_SEGMENT_LABEL = 10;
 
 export type FilterValues = Readonly<Record<string, readonly string[]>>;
 export type ChipFacet = DataTableFacet & { readonly chips: readonly DataTableFacetChip[] };
@@ -60,9 +61,7 @@ export function chipLookOf(args: {
   // With no chip pressed the segments show none selected, like the web's unselected filter.
   const fitsSegments = visible.length >= 2 && visible.length <= MAX_SEGMENTS;
   if (!fitsSegments || facet.display === "select") return "menu";
-  const labelsFit = visible.every(
-    (chip) => chipLabelOf(chip, facet.showCounts).length <= MAX_SEGMENT_LABEL,
-  );
+  const labelsFit = visible.every((chip) => chip.label.length <= MAX_SEGMENT_LABEL);
   return labelsFit ? "segment" : "chips";
 }
 
@@ -132,12 +131,12 @@ export function sortOfEntry(
   return picked === undefined ? undefined : { field: picked.field, dir: picked.dir };
 }
 
-/** On the iPhone only a short switch stands above the rows; longer chip facets go behind the filter button, as in Photos. */
+/** On the iPhone only a short switch (segments, or scrolling chips for long labels) stands above the rows; longer chip facets go behind the filter button, as in Photos. */
 function standsAboveRows(facet: DataTableFacet, values: FilterValues | undefined): boolean {
   if (!isChipFacet(facet)) return false;
   if (Platform.OS !== "ios") return true;
   const visible = visibleChipsOf(facet, selectedChipOf(facet, values?.[facet.field] ?? []));
-  return chipLookOf({ facet, visible, android: false }) === "segment";
+  return chipLookOf({ facet, visible, android: false }) !== "menu";
 }
 
 export function pageFacetsOf(props: DataTableProps): readonly ChipFacet[] {

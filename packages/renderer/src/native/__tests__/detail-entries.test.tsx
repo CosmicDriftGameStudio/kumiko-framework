@@ -20,10 +20,19 @@ describe("the detail page entries of a list row", () => {
   test("a short form for the card is left out when the list has the full column", () => {
     const fields = entriesFor([
       column({ field: "name" }),
-      column({ field: "rentShort", showOnNarrowOnly: true }),
-      column({ field: "rent", hideOnNarrow: true }),
+      column({ field: "rentShort", label: "Rent", showOnNarrowOnly: true }),
+      column({ field: "rent", label: "Rent", hideOnNarrow: true }),
     ]);
     expect(fields).toEqual(["rent"]);
+  });
+
+  test("a narrow-only column without a same-labelled full column stays beside an unrelated one", () => {
+    const fields = entriesFor([
+      column({ field: "name" }),
+      column({ field: "rentShort", label: "Rent", showOnNarrowOnly: true }),
+      column({ field: "start", label: "Start", hideOnNarrow: true }),
+    ]);
+    expect(fields).toEqual(["rentShort", "start"]);
   });
 
   test("a narrow-only column stays when no column has a full form", () => {

@@ -287,6 +287,27 @@ describe("longer chip facets on iOS", () => {
     expect(onFilterChange).toHaveBeenLastCalledWith("phase", []);
   });
 
+  test("long labels stay above the rows as scrolling chips, with or without counts", () => {
+    const LONG_FACET: DataTableFacet = {
+      field: "cert",
+      label: "Certificate",
+      options: [],
+      chips: [
+        { id: "missing", label: "Energy certificate missing", values: ["missing"], count: 2 },
+        { id: "partial", label: "Shares not yet complete", values: ["partial"], count: 5 },
+      ],
+    };
+    const { latest } = renderAsScreen({ filterFacets: [LONG_FACET], filterValues: {} });
+    screen.getByTestId("list-filter-chip-cert-missing");
+    screen.getByTestId("list-filter-chip-cert-partial");
+    expect(menuOf(latest(), "filter").some((entry) => entry.key.startsWith("filter:cert"))).toBe(
+      false,
+    );
+    cleanup();
+    renderAsScreen({ filterFacets: [{ ...LONG_FACET, showCounts: true }], filterValues: {} });
+    screen.getByTestId("list-filter-chip-cert-missing");
+  });
+
   test("a range beside them puts them into the filter sheet", async () => {
     const onFilterChange = mock(() => {});
     const { latest } = renderAsScreen({
