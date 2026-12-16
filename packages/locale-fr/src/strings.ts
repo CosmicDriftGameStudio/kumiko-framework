@@ -4239,7 +4239,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Révoquer tous les jetons actifs de cet établissement ? Ils cessent immédiatement de fonctionner et toute automatisation qui en utilise un s'arrête. C'est définitif.",
   "pat.admin.log": "Journal",
   "pat.admin.revoke.confirm":
-    "Révoquer le jeton « {name} » ({prefix}) de {owner} ? C'est définitif : le jeton cesse immédiatement de fonctionner et ne peut pas être réactivé. Tout ce qui utilise ce jeton (p. ex. les automatisations de {owner}) cessera de fonctionner. Un nouveau jeton est créé par {owner} dans son propre compte, sous « API-Tokens ».",
+    "Révoquer le jeton « {name} » ({prefix}) de {owner} ? C'est définitif : le jeton cesse immédiatement de fonctionner et ne peut pas être réactivé. Tout ce qui utilise ce jeton (p. ex. les automatisations de {owner}) cessera de fonctionner. Un nouveau jeton est créé par {owner} dans son propre compte, sous « Mes jetons ».",
   "pat.admin.revoke.done":
     "« {name} » révoqué. S'il est encore nécessaire, créez un nouveau jeton.",
   "pat.admin.revoke": "Révoquer le jeton",
