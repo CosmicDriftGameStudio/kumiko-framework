@@ -1,5 +1,5 @@
 import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
 import { fileIdsOf } from "../file-ids-of.ts";
@@ -297,7 +297,7 @@ function RowText({
 }
 
 export function detailEntriesOf(
-  props: DataTableProps,
+  props: Pick<DataTableProps, "columns">,
   row: ListRowViewModel,
   locale: string | undefined,
   t: ReturnType<typeof useTranslation>,
@@ -495,13 +495,21 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const detailOpener =
     actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;
   const hasHoldMenu = useSystemControls().Menu !== undefined && Platform.OS === "ios";
+  const { columns } = props;
+  const wantsPreview = hasHoldMenu && detailOpener !== undefined;
+  // Kept until the row's data changes; the relative times inside are as old as that render, which a
+  // preview shown on a press does not need to beat. Without memo it was rebuilt on every list render.
+  const preview = useMemo(
+    () =>
+      wantsPreview
+        ? rowPreviewOf(title, detailEntriesOf({ columns }, row, locale, t, Date.now()))
+        : undefined,
+    [wantsPreview, title, columns, row, locale, t],
+  );
   return {
     locale,
     actions,
-    preview:
-      hasHoldMenu && detailOpener !== undefined
-        ? rowPreviewOf(title, detailEntriesOf(props, row, locale, t, Date.now()))
-        : undefined,
+    preview,
     title,
     detailOpener,
     open: detailOpener ?? opener,

@@ -102,6 +102,7 @@ export function AccountPage(): ReactNode {
           flow="reset-password"
           initialEmail={account.user.email?.trim() ?? ""}
           backLabelKey="kumiko.native.emailRequest.backToAccount"
+          sentKey="kumiko.native.emailRequest.sentSignedIn"
           onBack={() => setPasswordPage("change")}
         />
       </>

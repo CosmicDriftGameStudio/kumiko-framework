@@ -21,7 +21,8 @@ export function withoutHiddenScreens(
       if (node.screen !== undefined && !isShown(node.screen)) return [];
       if (node.children.length === 0) return node.screen === undefined && visibleSet ? [] : [node];
       const children = prune(node.children);
-      return children.length === 0 ? [] : [{ ...node, children }];
+      // A node with a screen of its own stays even when every child is hidden.
+      return children.length === 0 && node.screen === undefined ? [] : [{ ...node, children }];
     });
   return prune(nodes);
 }

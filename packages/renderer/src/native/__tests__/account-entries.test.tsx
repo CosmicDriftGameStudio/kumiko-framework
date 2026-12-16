@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ReactElement } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
 import type { NavApi, NavTarget } from "../../app/nav.tsx";
@@ -6,7 +6,7 @@ import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { AppFeaturesProvider, NavProvider, UserRolesProvider } from "../../index.ts";
 import { createMockDispatcher } from "../../testing.ts";
-import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
@@ -233,6 +233,28 @@ describe("account page change password", () => {
     expect(screen.queryByTestId("email-request-email")).toBeNull();
     fireEvent.click(screen.getByTestId("change-password-back"));
     expect(screen.getByTestId("account-change-password").textContent).toContain("Change password");
+  });
+
+  test("the confirmation to a signed-in user does not promise a sign-in in the app", async () => {
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => new Response(JSON.stringify({ isSuccess: true }), { status: 200 }),
+        { preconnect: fetch.preconnect },
+      ),
+    );
+    try {
+      render(page([], [], [], { ...withEmail, accountActions: { resetPassword: true } }));
+      fireEvent.click(screen.getByTestId("account-change-password"));
+      fireEvent.click(screen.getByTestId("change-password-forgot"));
+      fireEvent.click(screen.getByTestId("email-request-submit"));
+
+      const sent = await waitFor(() => screen.getByTestId("email-request-sent"));
+      expect(sent.textContent).toContain("ada@example.com");
+      expect(sent.textContent).toContain("where the new password is set");
+      expect(sent.textContent).not.toContain("signing in continues");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   test("under a screen header without a page below the subpage names itself there, repeats no title and keeps its back link", () => {

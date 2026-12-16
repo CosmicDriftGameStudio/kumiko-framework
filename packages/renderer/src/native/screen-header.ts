@@ -53,7 +53,7 @@ export function withHeadingFont(
   };
 }
 
-// The system cuts a large title off instead of shrinking it; German compounds run past a phone's width.
+// The system cuts a large title off instead of shrinking it; German compounds run past a phone's width. The size shrinks only down to LONG_TITLE_MIN_SIZE, so titles beyond ~30 characters are still cut off.
 const LONG_TITLE_LENGTH = 20;
 const LONG_TITLE_MAX_SIZE = 28;
 const LONG_TITLE_MIN_SIZE = 20;
