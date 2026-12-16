@@ -137,10 +137,15 @@ export type Dispatcher = {
   ): Promise<BatchResult>;
   // Run every registered r.authClaims() hook against `user` and merge their
   // returns under the "<featureName>:<key>" auto-prefix. Used at login and
-  // switch-tenant to populate SessionUser.claims before signing the JWT.
+  // switch-tenant to populate SessionUser.claims before signing the JWT, and
+  // live on every personal-access-token request (no JWT carries them there).
   // This is the single resolve implementation — ctx.resolveAuthClaims is a
   // thin pass-through so both entry points can't drift.
-  resolveAuthClaims(user: SessionUser): Promise<Record<string, unknown>>;
+  // `strict` makes a failing hook throw instead of dropping its claim (token requests).
+  resolveAuthClaims(
+    user: SessionUser,
+    options?: { readonly strict?: boolean },
+  ): Promise<Record<string, unknown>>;
   // Membership check for interactive sign-in paths (login, MFA completion,
   // tenant switch) — single resolve implementation so callers can't independently drift.
   resolveActiveMembership(userId: string, tenantId: TenantId): Promise<ActiveMembershipResult>;
@@ -340,7 +345,8 @@ export function createDispatcher(
       }
     },
 
-    resolveAuthClaims: (user) => resolveAuthClaimsFn(ctx, user),
+    resolveAuthClaims: (user, options) =>
+      resolveAuthClaimsFn(ctx, user, undefined, options?.strict),
 
     resolveActiveMembership: (userId, tenantId) =>
       resolveActiveMembershipFn(ctx, userId, tenantId, INTERACTIVE_SIGN_IN_POLICY),

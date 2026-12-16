@@ -1,13 +1,15 @@
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import type { Context, Next } from "hono";
+import type { Context, MiddlewareHandler, Next } from "hono";
 import { getCookie } from "hono/cookie";
 import { TENANT_TEARDOWN_STATUSES } from "../engine/active-membership.ts";
 import { createAnonymousUser } from "../engine/system-user.ts";
 import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
+import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
 import type { JwtHelper } from "./jwt.ts";
 import { isForeignCookieOrigin } from "./origin-middleware.ts";
+import { requestContext } from "./request-context.ts";
 import { setRequestChannel, setRequestIdentity } from "./request-context-internals.ts";
 
 import {
@@ -18,6 +20,7 @@ import {
 
 const USER_KEY = "pipelineUser";
 const AUTH_TRANSPORT_KEY = "authTransport";
+const TOKEN_VERIFIED_KEY = "tokenVerified";
 const STALE_CREDENTIAL_KEY = "staleCredentialCode";
 const AUTH_TOKEN_EXPIRY_KEY = "authTokenExpiry";
 
@@ -81,6 +84,9 @@ export type AuthSessionChecker = (
 // knowledge, it just consults whatever the app wired in and short-circuits
 // the JWT path on a hit.
 export type TokenVerifier = (rawToken: string) => Promise<SessionUser | null>;
+
+// Same resolver the login and switch-tenant paths run (dispatcher.resolveAuthClaims).
+export type AuthClaimsResolver = (user: SessionUser) => Promise<Record<string, unknown>>;
 
 export type TenantLifecycleStatusResolver = (
   tenantId: TenantId,
@@ -185,13 +191,14 @@ export type MiddlewareRejectCode =
   | "tenant_not_found"
   | "tenant_mismatch"
   | "invalid_tenant_format"
-  | "tenant_unavailable";
+  | "tenant_unavailable"
+  | "claims_unavailable";
 
 function middlewareReject(
   c: Context,
   opts: {
     code: MiddlewareRejectCode;
-    status: 400 | 401 | 403 | 404 | 410;
+    status: 400 | 401 | 403 | 404 | 410 | 503;
     message: string;
     i18nKey: string;
     details?: Record<string, unknown>;
@@ -495,6 +502,48 @@ export function getAuthTokenExpiry(c: Context): number | undefined {
   return c.get(AUTH_TOKEN_EXPIRY_KEY) as number | undefined;
 }
 
+function hasClaims(user: SessionUser): boolean {
+  return user.claims !== undefined && Object.keys(user.claims).length > 0;
+}
+
+/**
+ * Attaches the owner's auth claims to a request the tokenVerifier authenticated, live and
+ * uncached, so a token reads what its owner sees in the UI (ownership rules over claims).
+ * Register it after every guard that can reject a token request (tenant state, route
+ * scoping, rate limit): a rejected request must not cost the claim hooks. Sessions and
+ * anonymous callers never reach the resolver; claims the verifier already set are kept. A
+ * resolver that throws ends the request with 503, so it can be repeated.
+ */
+export function tokenClaimsMiddleware(resolveAuthClaims: AuthClaimsResolver): MiddlewareHandler {
+  return async (c, next) => {
+    const user: SessionUser | undefined = getUser(c);
+    if (c.get(TOKEN_VERIFIED_KEY) === true && user && !hasClaims(user)) {
+      let claims: Record<string, unknown>;
+      try {
+        claims = await resolveAuthClaims(user);
+      } catch (error) {
+        // Never answer from a smaller claim set: rows an ownership rule hides without the claim
+        // would read as "nothing there". Logged here because the resolver only sees hook failures
+        // and its logger is optional.
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+        createFallbackLogger("api").error("token claims unavailable", {
+          requestId: requestContext.get()?.requestId,
+          message: scrubLogText(String(error)),
+          cause: scrubLogText(String(cause)),
+        });
+        return middlewareReject(c, {
+          code: "claims_unavailable",
+          status: 503,
+          message: "the caller's access could not be determined right now, try again",
+          i18nKey: "auth.errors.claimsUnavailable",
+        });
+      }
+      if (Object.keys(claims).length > 0) c.set(USER_KEY, { ...user, claims });
+    }
+    await next();
+  };
+}
+
 // Verified-bearer request flow. `user` was already resolved by the wired
 // tokenVerifier (PAT today, future JWT-provider). Apply the same
 // X-Tenant-mismatch guard as the JWT path before continuing. Structured like
@@ -527,6 +576,7 @@ async function handleVerifiedBearerUser(
     resolveTenantLifecycleStatus,
   );
   if (lifecycleReject) return lifecycleReject;
+  c.set(TOKEN_VERIFIED_KEY, true);
   await next();
   // skip: verified-bearer path completed — next() ran; explicit return keeps
   // the Response|undefined union honest (same as handleAnonymous).

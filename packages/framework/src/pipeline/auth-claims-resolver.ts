@@ -1,6 +1,7 @@
 import type { AuthClaimsContext, AuthClaimsHookDef } from "@cosmicdrift/kumiko-types/handlers";
 import type { DbTx } from "../db/connection.ts";
 import type { SessionUser } from "../engine/types/index.ts";
+import { InternalError } from "../errors/index.ts";
 
 import type { Logger } from "../logging/types.ts";
 import { runInTxSavepoint } from "./tx-savepoint.ts";
@@ -18,6 +19,9 @@ export type ResolveAuthClaimsArgs = {
   // statement would otherwise leave the whole transaction in 25P02 even though the error is caught.
   readonly tx?: DbTx;
   readonly log?: Logger;
+  // A failing hook then fails the whole resolution instead of dropping its claim. For callers
+  // whose answer would silently shrink without the claim (token requests); logins stay best effort.
+  readonly strict?: boolean;
 };
 
 // Run every registered r.authClaims() hook and merge the results into a single
@@ -35,14 +39,14 @@ export type ResolveAuthClaimsArgs = {
 //   contains `":"` and log a warning. The separator is the framework's —
 //   claim-returning code must own the *inner* name, not the prefix.
 //
-// Error policy: best-effort. If a hook throws, the error is logged and that
-// feature's claims just don't end up in the record. Login still succeeds.
+// Error policy: login and tenant switch are best effort. If a hook throws, the error is
+// logged, that feature's claims don't end up in the record and the login still succeeds.
+// With `strict` (token requests) the error is logged and the whole resolution fails.
 // With `tx` this also holds when a hook catches a failed SQL statement itself and
 // returns fallback claims: the aborted savepoint cannot be released, so that hook's
 // claims are dropped and logged.
-// Rationale: claims are convenience identity-facts, not access-gates.
-// Security decisions must go through `roles` + field-access rules, both of
-// which are unaffected by a missing claim.
+// A claim dropped that way narrows what ownership rules over claims return (fail-closed
+// on reads); roles and field-access rules are unaffected.
 export async function resolveAuthClaims(
   args: ResolveAuthClaimsArgs,
 ): Promise<Record<string, unknown>> {
@@ -60,10 +64,22 @@ export async function resolveAuthClaims(
     if (result.status === "rejected") {
       // Logged here, not inside the hook runner: a savepoint release failure or a
       // contextFactory throw never reaches the hook body.
-      args.log?.warn("r.authClaims hook threw — dropping this feature's claims for this login", {
-        featureName: hook.featureName,
-        err: result.reason instanceof Error ? result.reason.message : String(result.reason),
-      });
+      args.log?.warn(
+        args.strict
+          ? "r.authClaims hook threw — failing the request"
+          : "r.authClaims hook threw — dropping this feature's claims for this request",
+        {
+          featureName: hook.featureName,
+          err: result.reason instanceof Error ? result.reason.message : String(result.reason),
+        },
+      );
+      // The hook's own message stays in the log; callers see a fixed one.
+      if (args.strict) {
+        throw new InternalError({
+          message: `r.authClaims hook of feature "${hook.featureName}" failed`,
+          cause: result.reason,
+        });
+      }
       continue;
     }
     const claims = result.value;

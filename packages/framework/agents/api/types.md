@@ -1538,7 +1538,7 @@ type Dispatcher = {
   stream(type: HandlerType, payload: unknown, user: SessionUser, options?: StreamOptions): AsyncGenerator<unknown>;
   command(type: HandlerType, payload: unknown, user: SessionUser): Promise<void>;
   batch(commands: BatchCommand[], user: SessionUser, requestId?: string): Promise<BatchResult>;
-  resolveAuthClaims(user: SessionUser): Promise<Record<string, unknown>>;
+  resolveAuthClaims(user: SessionUser, options?: { strict?: boolean; }): Promise<Record<string, unknown>>;
   resolveActiveMembership(userId: string, tenantId: TenantId): Promise<ActiveMembershipResult>;
   createMemberReader(tenantId: TenantId): MemberReader;
 };

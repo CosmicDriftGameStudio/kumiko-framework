@@ -205,6 +205,40 @@ describe("resolveAuthClaims — error policy (best-effort)", () => {
   });
 });
 
+describe("resolveAuthClaims — strict mode", () => {
+  test("a throwing hook fails the resolution, its message stays in the log only", async () => {
+    const { log, warn } = makeTestLogger();
+    const failing = resolveAuthClaims({
+      user: testUser,
+      hooks: hooks(
+        {
+          featureName: "broken",
+          fn: async () => {
+            throw new Error("secret internal detail");
+          },
+        },
+        { featureName: "healthy", fn: async () => ({ teamId: "t-1" }) },
+      ),
+      contextFactory: () => stubContext,
+      log,
+      strict: true,
+    });
+    await expect(failing).rejects.toThrow('r.authClaims hook of feature "broken" failed');
+    await expect(failing).rejects.not.toThrow(/secret internal detail/);
+    expect(warn.mock.calls[0]?.[1]).toMatchObject({ err: "secret internal detail" });
+  });
+
+  test("without a failing hook strict mode returns the same claims", async () => {
+    const result = await resolveAuthClaims({
+      user: testUser,
+      hooks: hooks({ featureName: "healthy", fn: async () => ({ teamId: "t-1" }) }),
+      contextFactory: () => stubContext,
+      strict: true,
+    });
+    expect(result).toEqual({ "healthy:teamId": "t-1" });
+  });
+});
+
 describe("resolveAuthClaims — reserved separator guard", () => {
   test("a key containing ':' is dropped with a warning (keeps prefix owned by framework)", async () => {
     const { log, warn } = makeTestLogger();

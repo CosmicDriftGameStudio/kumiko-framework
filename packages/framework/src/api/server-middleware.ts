@@ -6,7 +6,11 @@ import type { ObservabilityProvider } from "../observability/index.ts";
 import { resolveTenantLifecyclePlugin } from "../pipeline/active-membership.ts";
 import { authEndpointRateLimit, globalIpRateLimit } from "../rate-limit/index.ts";
 import { SESSION_MINTING_PUBLIC_API_PATHS } from "./api-constants.ts";
-import { authMiddleware, type TenantLifecycleStatusResolver } from "./auth-middleware.ts";
+import {
+  authMiddleware,
+  type TenantLifecycleStatusResolver,
+  tokenClaimsMiddleware,
+} from "./auth-middleware.ts";
 import { assertSessionCallbacksPaired } from "./auth-routes.ts";
 import { csrfMiddleware } from "./csrf-middleware.ts";
 import type { JwtHelper } from "./jwt.ts";
@@ -20,6 +24,7 @@ import {
 import { patRouteGuard } from "./pat-route-guard.ts";
 import { piiCiphertextResponseGuard } from "./pii-leak-guard.ts";
 import { setRequestChannel } from "./request-context-internals.ts";
+import { runAuthStepOutsideTokenScope } from "./request-context-scopes.ts";
 import { requestIdMiddleware } from "./request-id-middleware.ts";
 import type { ServerOptions } from "./server.ts";
 import {
@@ -135,13 +140,18 @@ export type AuthGuardChain = {
 
 export function installAuthGuardChain(
   app: Hono,
-  wiring: Pick<ServerWiring, "options" | "jwt" | "baseDb">,
+  wiring: Pick<ServerWiring, "options" | "jwt" | "baseDb" | "dispatcher">,
   scope: {
     readonly isPublicApiRequest: PublicApiRequestMatcher;
     readonly globalRateLimitGuard: MiddlewareHandler | undefined;
   },
 ): AuthGuardChain {
-  const { options, jwt, baseDb } = wiring;
+  const { options, jwt, baseDb, dispatcher } = wiring;
+  const tokenClaimsGuard = tokenClaimsMiddleware((user) =>
+    runAuthStepOutsideTokenScope(user.tenantId, () =>
+      dispatcher.resolveAuthClaims(user, { strict: true }),
+    ),
+  );
   const { isPublicApiRequest, globalRateLimitGuard } = scope;
   // Auth middleware skips public paths (login, health) — those routes need
   // to be callable without a valid JWT. Every other /api/* request requires
@@ -198,6 +208,11 @@ export function installAuthGuardChain(
     useOnProtectedApiPaths(app, isPublicApiRequest, patRateLimitGuard);
   }
 
+  // Claims for token requests: only now, so a request rejected above (tenant state, route
+  // scoping, rate limit) never runs the claim hooks. Nothing between the auth guard and here
+  // reads user.claims.
+  useOnProtectedApiPaths(app, isPublicApiRequest, tokenClaimsGuard);
+
   // Origin-allowlist guard — additional CSRF-hardening for deployments that
   // widen the auth cookie across subdomains (auth.cookieDomain). Registered
   // when allowedOrigins is non-empty, or with host-only cookies when
@@ -245,6 +260,7 @@ export function installAuthGuardChain(
     piiCiphertextResponseGuard(),
     sessionOnlyGuard,
     patRouteGuardMiddleware,
+    tokenClaimsGuard,
     ...(originGuard ? [originGuard] : []),
     csrfGuard,
   ];

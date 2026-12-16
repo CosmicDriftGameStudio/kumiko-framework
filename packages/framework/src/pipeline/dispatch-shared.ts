@@ -772,10 +772,11 @@ export function resolveAuthClaimsFn(
   ctx: DispatchContext,
   user: SessionUser,
   tx?: DbTx,
+  strict?: boolean,
 ): Promise<Record<string, unknown>> {
   return runInSystemRowLevelSecurityScope(
     "auth claims resolution reads memberships before a tenant is known",
-    () => resolveAuthClaimsInScope(ctx, user, tx),
+    () => resolveAuthClaimsInScope(ctx, user, tx, strict === true),
   );
 }
 
@@ -783,6 +784,7 @@ async function resolveAuthClaimsInScope(
   ctx: DispatchContext,
   user: SessionUser,
   tx: DbTx | undefined,
+  strict: boolean,
 ): Promise<Record<string, unknown>> {
   const { registry, appContext: context } = ctx;
   const hooks = registry.getAuthClaimsHooks();
@@ -793,6 +795,7 @@ async function resolveAuthClaimsInScope(
     contextFactory: (claimsUser: SessionUser, hookTx?: DbTx) =>
       buildAuthClaimsContext(ctx, claimsUser, hookTx),
     ...(tx && { tx }),
+    ...(strict && { strict }),
     ...(context.log && { log: context.log }),
   });
 }
