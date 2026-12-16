@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { NativeFab } from "./fab.tsx";
+import { FAB_LANE_WIDTH, NativeFab } from "./fab.tsx";
 import { type CreateAction, createLabelOf, runCreateAction } from "./list-header.tsx";
 import { useReportRowFailure } from "./row-actions.ts";
 import { type RowSelection, RowSelectionContext, type SelectionBarModel } from "./row-selection.ts";
@@ -25,7 +25,13 @@ const NOTICE_BOTTOM_IOS = 60;
 const NOTICE_BOTTOM_ANDROID = 40;
 
 /** Floats over the list, so it moves no row and stays in sight however far the list is scrolled. */
-function FloatingNotice({ children }: { readonly children: ReactNode }): ReactNode {
+function FloatingNotice({
+  besideFab,
+  children,
+}: {
+  readonly besideFab: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
   const insets = useSafeAreaInsets();
   const toastClearance = useToastClearance() ?? 0;
   const resting =
@@ -33,7 +39,11 @@ function FloatingNotice({ children }: { readonly children: ReactNode }): ReactNo
   return (
     <View
       testID="list-notice"
-      style={[frameStyles.noticeLane, { bottom: Math.max(resting, toastClearance) }]}
+      style={[
+        frameStyles.noticeLane,
+        { bottom: Math.max(resting, toastClearance) },
+        besideFab && { right: FAB_LANE_WIDTH },
+      ]}
     >
       {children}
     </View>
@@ -65,16 +75,28 @@ export function ListFrame({
   readonly children: ReactNode;
 }): ReactNode {
   const reportFailure = useReportRowFailure();
-  if (selection === undefined) return children;
   // iOS lists put create in the navigation bar (headerButtonsOf); a floating button would repeat it under the search.
   const showFab = Platform.OS === "android" && create !== undefined && !selecting;
+  const floatingNotice =
+    notice === undefined || selecting ? null : (
+      <FloatingNotice besideFab={showFab}>{notice}</FloatingNotice>
+    );
+  // react-native-web has no row selection, and the list stands in the same place with and without a notice.
+  if (selection === undefined) {
+    return (
+      <View style={frameStyles.fill}>
+        {children}
+        {floatingNotice}
+      </View>
+    );
+  }
   return (
     <RowSelectionContext value={selection}>
       <View style={frameStyles.fill}>
         {inListBar === undefined ? null : <SelectionBar bar={inListBar} />}
         {children}
         {toolbar === undefined ? null : <SelectionToolbar bar={toolbar} />}
-        {notice === undefined || selecting ? null : <FloatingNotice>{notice}</FloatingNotice>}
+        {floatingNotice}
         {showFab ? (
           <NativeFab
             label={createLabelOf(create)}

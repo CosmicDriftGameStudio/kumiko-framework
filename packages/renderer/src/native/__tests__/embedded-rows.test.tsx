@@ -84,7 +84,7 @@ describe("a list inside a plain scroll view", () => {
     });
   }
 
-  for (const os of ["ios", "android"]) {
+  for (const os of ["ios", "android", "web"]) {
     test(`${os}: a notice floats beside the scrolling list, so no row moves`, () => {
       const originalOs = Platform.OS;
       Object.defineProperty(Platform, "OS", { value: os, configurable: true });

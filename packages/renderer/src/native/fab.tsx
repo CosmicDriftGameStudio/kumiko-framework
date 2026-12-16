@@ -10,6 +10,8 @@ const FAB_SIZE = 56;
 // Clears the gesture bar the edge-to-edge window draws over the bottom of the page.
 const FAB_BOTTOM = 32;
 const FAB_SIDE = 16;
+/** Width at the right edge the button takes, with a gap: something beside it ends there. */
+export const FAB_LANE_WIDTH = FAB_SIDE + FAB_SIZE + 8;
 /** Room a scrolling page keeps below its last row so the button does not cover it. */
 export const FAB_CLEARANCE = 96;
 const ITEM_HEIGHT = 56;
