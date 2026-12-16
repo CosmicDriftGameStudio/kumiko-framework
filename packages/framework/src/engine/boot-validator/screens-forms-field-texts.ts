@@ -15,7 +15,7 @@ function assertActionFormKnownFields(
   for (const name of named) {
     if (fieldNames.has(name)) continue;
     throw bootRuleError(rule, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner} names unknown field "${name}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+      message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner} names unknown field "${name}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
     });
   }
 }
@@ -81,7 +81,7 @@ export function validateActionFormFieldTexts(
       if ("byField" in ref) {
         if (!fieldNames.has(ref.byField)) {
           throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-            message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+            message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} byField names unknown field "${ref.byField}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
           });
         }
         validateByFieldTextRef(
@@ -94,7 +94,7 @@ export function validateActionFormFieldTexts(
       for (const param of Object.values(ref.params)) {
         if (fieldNames.has(param)) continue;
         throw bootRuleError(FORM_FIELD_RULES.fieldTextParamUnknownField, {
-          message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} param names unknown field "${param}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+          message: `[Feature ${featureName}] Screen "${screenId}" (${kind}) ${owner}.${fieldName} param names unknown field "${param}". Known fields: ${[...fieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
         });
       }
     }

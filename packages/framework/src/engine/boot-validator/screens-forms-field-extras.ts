@@ -25,7 +25,7 @@ function assertAssistFieldRefs(
 ): void {
   if (fieldSpec.valueChips !== undefined && !formFieldNames.has(fieldSpec.valueChips.from)) {
     throw bootRuleError(FORM_FIELD_RULES.valueChipsUnknownField, {
-      message: `${where} valueChips.from "${fieldSpec.valueChips.from}" is not a field of this form. Known fields: ${[...formFieldNames].sort().join(", ")}`,
+      message: `${where} valueChips.from "${fieldSpec.valueChips.from}" is not a field of this form. Known fields: ${[...formFieldNames].sort((a, b) => a.localeCompare(b)).join(", ")}`,
     });
   }
   for (const contextField of fieldSpec.aiAssist?.contextFields ?? []) {
