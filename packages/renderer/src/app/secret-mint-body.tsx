@@ -1,11 +1,14 @@
 import type { SecretMintScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormScreenLayout } from "../components/form-screen-layout.tsx";
 import { RenderEdit } from "../components/render-edit.tsx";
+import { useIsEmbeddedScreen } from "../context/embedded-screen-context.tsx";
 import { rendererError } from "../dev-console.ts";
 import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { SubmitResult, Translate } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
+import { usePageHeaderSlotAvailable } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import {
   synthesizeActionFormEntity,
@@ -36,6 +39,31 @@ export type SecretMintBodyProps = {
   readonly screen: SecretMintScreenDefinition;
   readonly translate?: Translate;
 };
+
+const ACKNOWLEDGE_MISSING_ISSUES = [
+  {
+    path: "secret-mint-acknowledge",
+    code: "required",
+    i18nKey: "kumiko.validation.required",
+  },
+] as const;
+
+// The closing button appears where the mint button was: the second half of a double-click
+// must not close the only view of the secret.
+const CLOSE_GUARD_MS = 600;
+
+function useCloseGuard(revealed: boolean): boolean {
+  const [elapsed, setElapsed] = useState(false);
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = setTimeout(() => setElapsed(true), CLOSE_GUARD_MS);
+    return () => {
+      clearTimeout(timer);
+      setElapsed(false);
+    };
+  }, [revealed]);
+  return !elapsed;
+}
 
 function extractRevealValue(data: unknown, field: string): unknown {
   if (typeof data !== "object" || data === null) return undefined;
@@ -86,7 +114,9 @@ function formatRevealDate(raw: string, locale: string): string {
 export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProps): ReactNode {
   const nav = useNav();
   const returnTarget = useReturnTarget(screen.id);
-  const { Card, Heading, Banner, Button, Section, SecretReveal, Field, Input } = usePrimitives();
+  const { Card, Banner, Button, Section, SecretReveal, Field, Input, PageHeader } = usePrimitives();
+  const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
+  const isEmbedded = useIsEmbeddedScreen();
   const t = useTranslation();
   const locale = useLocale().locale();
   const effectiveTranslate = translate ?? t;
@@ -145,6 +175,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
   const [revealed, setRevealed] = useState<Readonly<Record<string, unknown>> | null>(null);
   const [done, setDone] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [acknowledgeMissing, setAcknowledgeMissing] = useState(false);
   // The secret was minted server-side but none of the declared reveal fields
   // came back; the mint form must not return (a re-mint would invalidate it).
   const [revealMissing, setRevealMissing] = useState(false);
@@ -199,6 +230,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         return;
       }
       setAcknowledged(false);
+      setAcknowledgeMissing(false);
       setRevealed(values);
       carriedRef.current =
         confirm?.carry !== undefined ? extractCarriedValues(result.data, confirm.carry) : {};
@@ -250,6 +282,8 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
     [finishMint],
   );
 
+  const closeGuarded = useCloseGuard(revealed !== null);
+
   if (done) {
     return (
       <Card options={{ screenBody: true }}>
@@ -285,6 +319,9 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         {
           label: effectiveTranslate(revealField.label),
           value,
+          ...(revealField.description !== undefined && {
+            description: effectiveTranslate(revealField.description),
+          }),
           copyable: revealField.copyable ?? true,
           multiline: display === "list",
           ...(display === "qr" && { qr: true }),
@@ -293,19 +330,21 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         },
       ];
     });
+    const revealTitle = effectiveTranslate(screen.reveal.title ?? "kumiko.secretMint.title");
     const acknowledgeKey = screen.reveal.acknowledge;
     const acknowledgeBlocked = acknowledgeKey !== undefined && !acknowledged;
     const revealContent = (
       <>
-        <Heading variant="section">
-          {effectiveTranslate(screen.reveal.title ?? "kumiko.secretMint.title")}
-        </Heading>
         {screen.reveal.hint !== undefined ? (
-          <Banner variant="info" testId="kumiko-screen-secret-mint-hint">
+          <Banner variant="primary" icon="info" testId="kumiko-screen-secret-mint-hint">
             {effectiveTranslate(screen.reveal.hint)}
           </Banner>
         ) : (
-          <Banner variant="warning" testId="kumiko-screen-secret-mint-warning">
+          <Banner
+            variant="warning"
+            icon="alert-triangle"
+            testId="kumiko-screen-secret-mint-warning"
+          >
             {effectiveTranslate(screen.reveal.warning ?? "kumiko.secretMint.warning")}
           </Banner>
         )}
@@ -321,6 +360,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
             label={effectiveTranslate(acknowledgeKey)}
             layout="inline"
             testId="secret-mint-acknowledge"
+            {...(acknowledgeMissing && !acknowledged && { issues: ACKNOWLEDGE_MISSING_ISSUES })}
           >
             <Input
               kind="boolean"
@@ -358,25 +398,50 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           onCancel={handleCancel ?? restartMint}
           fillScreenHeight
           submitBlocked={acknowledgeBlocked}
-          leadContent={<Section testId="kumiko-screen-secret-mint-card">{revealContent}</Section>}
+          leadContent={
+            <Section
+              {...(!isEmbedded && { title: revealTitle })}
+              testId="kumiko-screen-secret-mint-card"
+            >
+              {revealContent}
+            </Section>
+          }
           {...(translate !== undefined && { translate })}
           {...(confirm.submitLabel !== undefined && { submitLabel: confirm.submitLabel })}
         />
       );
     }
+    const closeBlocked = acknowledgeKey !== undefined ? !acknowledged : closeGuarded;
     return (
-      <Card options={{ screenBody: true }} testId="kumiko-screen-secret-mint-card">
-        {revealContent}
-        <Button
-          type="button"
-          variant="primary"
-          onClick={finishMint}
-          disabled={acknowledgeBlocked}
-          testId="kumiko-screen-secret-mint-confirm"
+      <>
+        {pageHeaderSlotAvailable && <PageHeader title={revealTitle} />}
+        <FormScreenLayout
+          {...(synthScreen.layout.width !== undefined && { width: synthScreen.layout.width })}
+          testId="kumiko-screen-secret-mint-form"
+          onSubmit={() => {
+            // Android draws this button in the header bar and never greys it out there.
+            if (acknowledgeBlocked) setAcknowledgeMissing(true);
+            else if (!closeBlocked) finishMint();
+          }}
+          actions={
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={closeBlocked}
+              testId="kumiko-screen-secret-mint-confirm"
+            >
+              {effectiveTranslate(screen.reveal.confirmLabel ?? "kumiko.secretMint.confirm")}
+            </Button>
+          }
         >
-          {effectiveTranslate(screen.reveal.confirmLabel ?? "kumiko.secretMint.confirm")}
-        </Button>
-      </Card>
+          <Section
+            {...(!pageHeaderSlotAvailable && !isEmbedded && { title: revealTitle })}
+            testId="kumiko-screen-secret-mint-card"
+          >
+            {revealContent}
+          </Section>
+        </FormScreenLayout>
+      </>
     );
   }
 

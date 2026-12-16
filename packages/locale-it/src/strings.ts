@@ -1544,11 +1544,12 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.create.help.expiresInDays":
     "Dopo questo periodo il token smette di funzionare e ne crei uno nuovo.",
   "pat.create.scope.readOnly": "Solo lettura, nulla può essere modificato.",
-  "pat.created.hint.mcp":
-    "Copia ora il token, dopo non potrai più vederlo. Inserisci l'indirizzo e il token nel tuo strumento di IA; se chiede il tipo di autenticazione, scegli «Bearer». Tratta il token come una password: consegnalo di persona o con un gestore di password, non per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
   "pat.created.dismiss": "Fatto",
-  "pat.created.hint":
-    "Copia ora il token, viene mostrato una sola volta. Trattalo come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
+  "pat.created.hint": "Copia ora il token, dopo non potrai più vederlo.",
+  "pat.created.help.token":
+    "Trattalo come una password: consegnalo di persona o con un gestore di password, non per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
+  "pat.created.help.address":
+    "Inserisci questo indirizzo e il token nel tuo strumento di IA. Se chiede il tipo di autenticazione, scegli «Bearer».",
   "pat.created.validUntil": "Valido fino al",
   "pat.created.address": "Indirizzo per lo strumento di IA",
   "pat.created.title": "Token creato",

@@ -1543,11 +1543,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Las herramientas de IA solo reciben datos autorizados, sin datos personales.",
   "pat.create.help.expiresInDays": "Después, el token deja de funcionar y creas uno nuevo.",
   "pat.create.scope.readOnly": "Solo lectura, no se puede cambiar nada.",
-  "pat.created.hint.mcp":
-    "Copia el token ahora, después no podrás volver a verlo. Introduce la dirección y el token en tu herramienta de IA; si pregunta por el tipo de autenticación, elige «Bearer». Trata el token como una contraseña: entrégalo en persona o con un gestor de contraseñas, no por correo ni por chat. Puedes revocarlo en cualquier momento en «Mis tokens».",
   "pat.created.dismiss": "Listo",
-  "pat.created.hint":
-    "Copia el token ahora, solo se muestra esta vez. Trátalo como una contraseña y no lo envíes abiertamente por correo o chat. Puedes revocarlo en cualquier momento en «Mis tokens».",
+  "pat.created.hint": "Copia el token ahora, después no podrás volver a verlo.",
+  "pat.created.help.token":
+    "Trátalo como una contraseña: entrégalo en persona o con un gestor de contraseñas, no por correo ni por chat. Puedes revocarlo en cualquier momento en «Mis tokens».",
+  "pat.created.help.address":
+    "Introduce esta dirección y el token en tu herramienta de IA. Si pregunta por el tipo de autenticación, elige «Bearer».",
   "pat.created.validUntil": "Válido hasta",
   "pat.created.address": "Dirección para la herramienta de IA",
   "pat.created.title": "Token creado",

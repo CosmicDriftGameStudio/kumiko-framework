@@ -30,7 +30,7 @@ shared chrome (footer, submit button) can be compared side by side.
   reject a disabled value itself (here it throws `plan_unavailable`).
 - `note-share`, a second feature in `src/note-share.ts` with a `secretMint` form that explains itself: `load` fills the start
   value from a query, `fieldDescriptions` puts help under a field, `optionDescriptions` a text under a
-  checkbox. The reveal shows an app path as the full address (`display: "appUrl"`)
+  checkbox. The reveal shows an app path as the full address (`display: "appUrl"`, with its own help text through `description`)
   and an instant as a date (`display: "date"`)
 - an e2e layout-parity spec (`e2e/writeform-parity.spec.ts`) proving both
   submit buttons render the same width, sit right-aligned in their form's

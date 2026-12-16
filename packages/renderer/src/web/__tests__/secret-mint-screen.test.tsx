@@ -8,9 +8,12 @@ import type {
   TextFieldDef,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { cleanup, fireEvent } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { EmbeddedScreenProvider } from "../../context/embedded-screen-context.tsx";
 import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { EmbeddedFormProvider } from "../primitives/index.tsx";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const mintScreen: SecretMintScreenDefinition = {
@@ -60,6 +63,58 @@ describe("KumikoScreen / secretMint reveal phase with confirm (web primitives)",
     );
     expect(document.querySelector("[data-slot=card]")).toBeNull();
     screen.getByTestId("render-edit-submit");
+  });
+});
+
+describe("KumikoScreen / secretMint reveal phase without confirm (web primitives)", () => {
+  const { confirm: _confirm, ...withoutConfirm } = mintScreen;
+  const plain: SecretMintScreenDefinition = {
+    ...withoutConfirm,
+    reveal: {
+      title: "Token created",
+      fields: [{ field: "token", label: "Token", description: "Treat it like a password" }],
+    },
+  };
+
+  async function mint(wrap: (body: ReactNode) => ReactNode = (body) => body): Promise<HTMLElement> {
+    render(
+      <DispatcherProvider
+        dispatcher={createMockDispatcher({
+          write: async () => ({ isSuccess: true, data: { token: "kpat_secret" } }),
+        })}
+      >
+        {wrap(
+          <KumikoScreen schema={{ ...schema, screens: [plain] }} qn="shop:screen:mint-token" />,
+        )}
+      </DispatcherProvider>,
+    );
+    fireEvent.change(screen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(screen.getByTestId("render-edit-submit"));
+    return screen.findByTestId("kumiko-screen-secret-mint-reveal");
+  }
+
+  test("is laid out like the mint form: values in the form column, the closing button in the footer bar", async () => {
+    const reveal = await mint();
+    const column = screen.getByTestId("kumiko-screen-secret-mint-form-scroll");
+    const footer = screen.getByTestId("kumiko-screen-secret-mint-form-actions");
+    const done = screen.getByTestId("kumiko-screen-secret-mint-confirm");
+    expect(column.contains(reveal)).toBe(true);
+    expect(footer.contains(done)).toBe(true);
+    expect(column.contains(done)).toBe(false);
+    expect(reveal.textContent).toContain("Treat it like a password");
+    expect(screen.getByTestId("kumiko-screen-secret-mint-card-title").textContent).toBe(
+      "Token created",
+    );
+    expect(document.querySelector("[data-slot=card]")).toBeNull();
+  });
+
+  test("in a dashboard panel the panel's own title stands alone", async () => {
+    await mint((body) => (
+      <EmbeddedFormProvider>
+        <EmbeddedScreenProvider>{body}</EmbeddedScreenProvider>
+      </EmbeddedFormProvider>
+    ));
+    expect(screen.queryByTestId("kumiko-screen-secret-mint-card-title")).toBeNull();
   });
 });
 

@@ -2885,6 +2885,7 @@ type SecretRevealProps = { // One-time secret reveal — mint-form confirm phase
 };
 type SecretRevealValue = { // One revealed value on a `secretMint` screen's confirm phase.
   label: string;
+  description?: string; // Help text below the value, like a form field's description.
   value: string;
   copyable: boolean;
   multiline: boolean;
@@ -5566,6 +5567,7 @@ type SecretReveal = {
 type SecretRevealField = { // Author-declared field shown once after a mint-form submit — API token, recovery codes, similar one-time secrets.
   field: string; // Flat field name in the handler's success payload.
   label: string; // i18n key for this value's label.
+  description?: string; // i18n key for the help text below this value, like a form field's.
   display?: "code" | "list" | "qr" | "appUrl" | "date"; // "code" (default) renders one monospaced value; "list" renders a string-array payload one value per line (recovery codes); "qr" renders the value as a scannable QR code (otpauth://-style enrollment URI) — platforms without a QR-capable SecretReveal primitive fall back to the monospaced text display; "appUrl" renders a path of this app ("/api/…") as the full address the user is on; "date" renders an instant as a date.
   copyable?: boolean; // Default true — offer a copy-to-clipboard control next to the value.
 };

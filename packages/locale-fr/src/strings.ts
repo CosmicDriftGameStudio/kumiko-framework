@@ -1565,11 +1565,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.create.help.expiresInDays":
     "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
   "pat.create.scope.readOnly": "Lecture seule, rien ne peut être modifié.",
-  "pat.created.hint.mcp":
-    "Copiez le jeton maintenant, vous ne pourrez plus le voir ensuite. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe : transmettez-le en personne ou via un gestionnaire de mots de passe, pas par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
   "pat.created.dismiss": "Terminé",
-  "pat.created.hint":
-    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
+  "pat.created.hint": "Copiez le jeton maintenant, vous ne pourrez plus le voir ensuite.",
+  "pat.created.help.token":
+    "Traitez-le comme un mot de passe : transmettez-le en personne ou via un gestionnaire de mots de passe, pas par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
+  "pat.created.help.address":
+    "Saisissez cette adresse et le jeton dans votre outil d'IA. S'il demande le type d'authentification, choisissez « Bearer ».",
   "pat.created.validUntil": "Valable jusqu'au",
   "pat.created.address": "Adresse pour l'outil d'IA",
   "pat.created.title": "Jeton créé",

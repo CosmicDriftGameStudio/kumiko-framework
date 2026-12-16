@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import type { BannerProps } from "../../index.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import "../react-css-custom-properties.ts";
+import { EmbeddedFormContext, InsideFormContext } from "./contexts.tsx";
 import { fieldLabelId } from "./field.tsx";
 import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
 
@@ -200,6 +201,13 @@ function wrapsActionsOnPhone(
   return !compact && !actionsBelow && hasActions && variant !== "primary";
 }
 
+// A form in a dashboard panel spans the panel; its notes keep the width of a form column.
+function useFormColumnWidthClass(): string | undefined {
+  const embedded = useContext(EmbeddedFormContext);
+  const insideForm = useContext(InsideFormContext);
+  return embedded && insideForm ? "max-w-[40rem]" : undefined;
+}
+
 export function DefaultBanner({
   variant = "info",
   density = "default",
@@ -227,6 +235,7 @@ export function DefaultBanner({
   // BannerProps.id). A <div> isn't labelable, so a <label htmlFor> pointing
   // at it is inert for screen readers — role="group" + aria-labelledby is
   // the actual mechanism, pointed at the label id Field emits (fieldLabelId).
+  const formColumnWidthClass = useFormColumnWidthClass();
   const bannerRole = id !== undefined ? "group" : isError ? "alert" : undefined;
   const banner = (
     <div
@@ -235,13 +244,16 @@ export function DefaultBanner({
       data-testid={testId}
       data-variant={variant}
       data-density={density}
-      className={bannerLayoutClass(
-        variant,
-        compact,
-        actionsBelow,
-        wrapsActions,
-        actions !== undefined,
-        icon !== undefined,
+      className={cn(
+        bannerLayoutClass(
+          variant,
+          compact,
+          actionsBelow,
+          wrapsActions,
+          actions !== undefined,
+          icon !== undefined,
+        ),
+        formColumnWidthClass,
       )}
     >
       {icon !== undefined && (

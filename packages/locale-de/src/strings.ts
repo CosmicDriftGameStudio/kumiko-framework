@@ -1551,11 +1551,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
   "pat.create.scope.readOnly": "Nur lesen, es kann nichts geändert werden.",
-  "pat.created.hint.mcp":
-    "Kopiere den Token jetzt, später siehst du ihn nicht mehr. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort: Gib ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
   "pat.created.dismiss": "Fertig",
-  "pat.created.hint":
-    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
+  "pat.created.hint": "Kopiere den Token jetzt, später siehst du ihn nicht mehr.",
+  "pat.created.help.token":
+    "Behandle ihn wie ein Passwort: Gib ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
+  "pat.created.help.address":
+    "Trag diese Adresse und den Token in deinem KI-Werkzeug ein. Fragt es nach der Art der Anmeldung, wähle „Bearer“.",
   "pat.created.validUntil": "Gültig bis",
   "pat.created.address": "Adresse für das KI-Werkzeug",
   "pat.created.title": "Token erstellt",

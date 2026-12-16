@@ -28,6 +28,7 @@ const sharePanelStyles = createThemedStyles((colors) => {
     toggle: { minHeight: 44, justifyContent: "center" },
     toggleLabel: { fontSize: 15, color: colors.primary, ...font },
     secretLabel: { fontSize: 13, color: colors.mutedForeground, ...font },
+    secretHelp: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground, ...font },
     secretValueRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     secretValue: { flex: 1, fontFamily: "monospace", fontSize: 15, color: colors.foreground },
     promo: {
@@ -101,6 +102,9 @@ function SecretValueRow({
           />
         ) : null}
       </View>
+      {entry.description === undefined ? null : (
+        <Text style={styles.secretHelp}>{entry.description}</Text>
+      )}
     </View>
   );
 }

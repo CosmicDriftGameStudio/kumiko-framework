@@ -101,11 +101,12 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
 
   "pat.created.title": { en: "Token created" },
   "pat.created.token": { en: "Your new token" },
-  "pat.created.hint": {
-    en: "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.created.hint": { en: "Copy the token now, you cannot see it again later." },
+  "pat.created.help.token": {
+    en: "Treat it like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
   },
-  "pat.created.hint.mcp": {
-    en: "Copy the token now, you cannot see it again later. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.created.help.address": {
+    en: "Enter this address and the token in your AI tool. If it asks how to sign in, choose “Bearer”.",
   },
   "pat.created.address": { en: "Address for the AI tool" },
   "pat.created.validUntil": { en: "Valid until" },
