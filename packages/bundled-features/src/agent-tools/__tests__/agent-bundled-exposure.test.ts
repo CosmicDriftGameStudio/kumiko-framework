@@ -4,7 +4,7 @@ import {
   type FeatureDefinition,
   resolveAgentExposure,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createAuthMfaFeature } from "../../auth-mfa/index.ts";
+import { createAuthMfaFeature, mfaVerifierFromFeature } from "../../auth-mfa/index.ts";
 import { createAuthPasskeyFeature } from "../../auth-passkey/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createCryptoShreddingFeature } from "../../crypto-shredding/index.ts";
@@ -46,7 +46,10 @@ const passkey = createAuthPasskeyFeature({
 const tenant = createTenantFeature();
 const sessions = createSessionsFeature();
 const userDataRights = createUserDataRightsFeature();
-const pat = createPersonalAccessTokensFeature({ scopes: {} });
+const pat = createPersonalAccessTokensFeature({
+  scopes: {},
+  mfaVerifier: mfaVerifierFromFeature(mfa),
+});
 const secrets = createSecretsFeature();
 const cryptoShredding = createCryptoShreddingFeature();
 const inboundMail = createInboundMailFoundationFeature();

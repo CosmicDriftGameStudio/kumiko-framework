@@ -390,7 +390,34 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.errors.reauthCodeUnsupported":
     "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwenden Sie stattdessen eine Authenticator-App.",
   "pat.created.hint":
-    "Kopieren Sie diesen Token jetzt. Aus Sicherheitsgründen wird er nur dieses eine Mal angezeigt.",
+    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandeln Sie ihn wie ein Passwort.",
+  "pat.create.description.mcp":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug lesen, was Sie unten ankreuzen, und sonst nichts. Sie können ihn jederzeit widerrufen.",
+  "pat.create.description.api":
+    "Ein Token ist ein geheimer Schlüssel für Ihre eigenen Programme und Skripte. Er kann in Ihrem Namen tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
+  "pat.create.description.both":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für Ihre eigenen Programme. Er kann nur tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
+  "kumiko.field.codeRequest.failed":
+    "Der Code konnte nicht gesendet werden. Bitte versuchen Sie es noch einmal.",
+  "pat.create.help.name": "Daran erkennen Sie ihn später wieder, z. B. „n8n Wochenbericht“.",
+  "pat.create.help.expiresInDays":
+    "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
+  "pat.create.help.currentPassword": "Das Passwort, mit dem Sie sich hier anmelden.",
+  "pat.create.reauth": "Bestätigen Sie, dass Sie es sind",
+  "pat.create.reauth.description":
+    "Ein Token funktioniert ohne Anmeldung, deshalb prüfen wir noch einmal, ob Sie es wirklich sind.",
+  "pat.create.emailCode.sent": "Wir haben Ihnen einen Code per E-Mail geschickt.",
+  "pat.errors.codeInvalid": "Der Code ist falsch oder abgelaufen. Fordern Sie einen neuen an.",
+  "pat.created.hint.mcp":
+    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Fügen Sie ihn in Ihrem KI-Werkzeug dort ein, wo es nach einem Token oder Schlüssel fragt. Die Serveradresse ist die Adresse dieser App, gefolgt von /api/mcp. Behandeln Sie den Token wie ein Passwort.",
+  "personal-access-tokens:entity:__action-form__:field:currentPassword": "Ihr Passwort",
+  "personal-access-tokens:entity:__action-form__:field:mfaCode": "Code aus Ihrer Authenticator-App",
+  "pat.mail.code.subject": "{code} ist Ihr Code für den Zugriffstoken",
+  "pat.mail.code.intro": "Mit diesem Code bestätigen Sie das Erstellen eines Zugriffstokens:",
+  "pat.mail.code.ignore":
+    "Sie waren das nicht? Melden Sie sich an und prüfen Sie unter Konto & Sicherheit Ihre Zugriffstokens. Ändern Sie außerdem Ihr Passwort.",
+  "pat.mail.code.footer":
+    "Sie bekommen diese E-Mail, weil für diese Adresse ein Code zum Erstellen eines Zugriffstokens angefordert wurde.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",
   "kumiko.list.no-results.hint":
     "Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Begriff.",

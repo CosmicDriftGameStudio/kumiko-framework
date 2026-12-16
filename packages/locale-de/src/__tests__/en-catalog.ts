@@ -670,13 +670,45 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "notesHistory.section.newNoteTitle": "New note",
   "notesHistory.section.shortcutHint": "Ctrl+Enter saves",
   "notesHistory.section.working": "Saving…",
-  "pat.create.reauth": "Confirm your identity",
+  "pat.create.reauth": "Confirm it is you",
   "pat.errors.reauthCodeUnsupported":
     "Tokens cannot be created for an account whose second factor is a code by mail. Use an authenticator app instead.",
   "pat.create.submit": "Create token",
   "pat.create.title": "Create a new token",
+  "pat.create.description.mcp":
+    "A token is a secret key for an AI tool such as Claude or n8n. With it, the tool can read what you tick below, and nothing else. You can revoke it at any time.",
+  "pat.create.description.api":
+    "A token is a secret key for your own programs and scripts. It can do what you tick below, in your name. You can revoke it at any time.",
+  "pat.create.description.both":
+    "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
+  "pat.create.help.name": "So you recognise it later, e.g. “n8n weekly report”.",
+  "pat.create.help.kind":
+    "AI tools only read approved data, without personal data, and for a limited time.",
+  "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
+  "pat.create.help.currentPassword": "The password you sign in with here.",
+  "pat.create.scope.readOnly": "Read only, nothing can be changed.",
+  "pat.create.reauth.description":
+    "A token works without signing in, so we check once more that it is really you.",
+  "pat.create.emailCode.send": "Send code",
+  "pat.create.emailCode.sent": "We sent you a code by e-mail.",
+  "pat.errors.codeInvalid": "The code is wrong or has expired. Request a new one.",
+  "pat.created.hint.mcp":
+    "Copy the token now, it is shown only this once. Paste it into your AI tool where it asks for a token or key. The server address is the address of this app followed by /api/mcp. Treat the token like a password.",
+  "personal-access-tokens:entity:__action-form__:field:emailCode": "Code from the e-mail",
+  "personal-access-tokens:entity:__action-form__:field:emailRequestId": "E-mail code request",
+  "personal-access-tokens:entity:__action-form__:field:asksMfaCode":
+    "Asks for an authenticator code",
+  "personal-access-tokens:entity:__action-form__:field:asksMailCode": "Asks for an e-mail code",
+  "pat.mail.code.subject": "{code} is your code for the access token",
+  "pat.mail.code.title": "Confirm creating an access token",
+  "pat.mail.code.intro": "Use this code to create an access token:",
+  "pat.mail.code.expiry": "The code is valid for {validFor} and can be used once.",
+  "pat.mail.code.ignore":
+    "Not you? Sign in and check your access tokens under Account & Security. Also change your password.",
+  "pat.mail.code.footer":
+    "You are getting this e-mail because a code for creating an access token was requested for this address.",
   "pat.created.dismiss": "Done",
-  "pat.created.hint": "Copy this token now — for security it is shown only this once.",
+  "pat.created.hint": "Copy the token now, it is shown only this once. Treat it like a password.",
   "pat.created.title": "Token created",
   "pat.created.token": "Your new token",
   "pat.list.col.created": "Created",

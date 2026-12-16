@@ -12,6 +12,12 @@ import {
   synthesizeSecretMintConfirmScreen,
 } from "./action-form-shim.ts";
 import {
+  ActionFormLoadStatus,
+  fieldDescriptionResolver,
+  isSecretFormField,
+  useActionFormLoad,
+} from "./action-form-support.tsx";
+import {
   buildInitialValues,
   mergeSearchParamsIntoInitial,
   tenantCurrencyMoneyFieldNames,
@@ -87,9 +93,22 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
       mintTenantCurrencyFields,
       SECRET_MINT_CURRENCY_FALLBACK,
     );
-  const initial = useMemo(
+  const loadableFieldNames = useMemo(
     () =>
-      mergeSearchParamsIntoInitial(screen.fields, {
+      Object.entries(screen.fields)
+        .filter(([, field]) => !isSecretFormField(field))
+        .map(([name]) => name),
+    [screen.fields],
+  );
+  const actionLoad = useMemo(
+    () => (screen.load === undefined ? undefined : { query: screen.load.query, singleton: true }),
+    [screen.load],
+  );
+  const loadState = useActionFormLoad(actionLoad, undefined, loadableFieldNames);
+  const loadedValues = loadState?.status === "ready" ? loadState.values : undefined;
+  const initial = useMemo(
+    () => ({
+      ...mergeSearchParamsIntoInitial(screen.fields, {
         searchParams: nav.searchParams,
         urlPrefillFields: screen.urlPrefillFields,
         renderableFields: layoutFieldNames(synthScreen),
@@ -100,7 +119,11 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         }),
         ...(handoffValues !== undefined && { handoffValues }),
       }),
+      // The loaded answer wins over field defaults and URL prefill.
+      ...loadedValues,
+    }),
     [
+      loadedValues,
       screen.fields,
       screen.urlPrefillFields,
       nav.searchParams,
@@ -343,6 +366,13 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
     );
   }
 
+  // Only the mint phase waits for the load; the reveal above stays put if a reload ever fires.
+  if (loadState !== undefined && loadState.status !== "ready") {
+    return (
+      <ActionFormLoadStatus state={loadState} screenId={screen.id} translate={effectiveTranslate} />
+    );
+  }
+
   if (mintCurrencyLoading) {
     return <QueryLoadingBanner />;
   }
@@ -366,6 +396,9 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
       {...(translate !== undefined && { translate })}
       {...(screen.submitLabel !== undefined && { submitLabel: screen.submitLabel })}
       {...(screen.submitStyle !== undefined && { submitVariant: screen.submitStyle })}
+      {...(screen.fieldDescriptions !== undefined && {
+        fieldDescription: fieldDescriptionResolver(screen.fieldDescriptions, effectiveTranslate),
+      })}
     />
   );
 }

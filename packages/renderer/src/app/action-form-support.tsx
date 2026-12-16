@@ -2,6 +2,7 @@ import type {
   ActionFormLoad,
   ActionFormSuccessFact,
   ActionFormValueType,
+  FieldTextRef,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +10,9 @@ import { fileIdsOf } from "../file-ids-of.ts";
 import {
   applyFormatSpec,
   type DispatcherError,
+  type FormValues,
   formatMoneyValue,
+  resolveFieldText,
   type Translate,
 } from "../headless/index.ts";
 import { useQuery } from "../hooks/use-query.ts";
@@ -87,6 +90,20 @@ function pickDeclaredFields(
 }
 
 const NO_FIELDS: readonly string[] = [];
+
+/** Help text for RenderEdit's `fieldDescription`: undefined while a referenced value is still missing. */
+export function fieldDescriptionResolver(
+  descriptions: Readonly<Record<string, FieldTextRef>>,
+  translate: Translate,
+  valuesForText: (values: FormValues) => Readonly<Record<string, unknown>> = (values) => values,
+): (fieldName: string, values: FormValues) => string | undefined {
+  return (fieldName, values) => {
+    const ref = descriptions[fieldName];
+    if (ref === undefined) return undefined;
+    const { text, complete } = resolveFieldText(ref, valuesForText(values), translate);
+    return complete ? text : undefined;
+  };
+}
 
 // The hub serves an answer another view still holds (and revalidates it in the background), but the
 // form seeds its inputs once: opening it from that answer would pin stale values.

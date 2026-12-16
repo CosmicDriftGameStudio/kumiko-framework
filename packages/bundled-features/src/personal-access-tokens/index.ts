@@ -2,6 +2,7 @@ import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { PAT_DEFAULT_RATE_LIMIT, type PatRateLimit } from "./web/constants.ts";
 import type { PatScopeConfig, PatScopeDef } from "./web/scopes.ts";
 
+export { PAT_CODE_MAIL_EN } from "./create-code-mail.ts";
 export type { PersonalAccessTokensOptions } from "./feature.ts";
 export { createPersonalAccessTokensFeature } from "./feature.ts";
 export type { CreatePatOptions, PatMfaVerifyResult } from "./handlers/create.write.ts";

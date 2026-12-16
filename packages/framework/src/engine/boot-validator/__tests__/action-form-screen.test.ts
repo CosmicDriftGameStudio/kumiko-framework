@@ -661,6 +661,82 @@ describe("actionForm screen", () => {
     );
   });
 
+  const codeRequest = {
+    handler: "shop:write:invoice:approve",
+    label: "shop.code.send",
+    sentText: "shop.code.sent",
+    resultField: "code",
+    targetField: "note",
+  };
+
+  test("codeRequest on a text field targeting a text field with a registered handler → no throw", () => {
+    expect(() =>
+      validateBoot([makeFeature({ sections: fillSections({ codeRequest }) })]),
+    ).not.toThrow();
+  });
+
+  test("codeRequest → target field that is not a text field of the form → Throw", () => {
+    for (const targetField of ["priority", "ghost"]) {
+      expect(() =>
+        validateBoot([
+          makeFeature({ sections: fillSections({ codeRequest: { ...codeRequest, targetField } }) }),
+        ]),
+      ).toThrow(/codeRequest\.targetField/);
+    }
+  });
+
+  test("codeRequest → unregistered handler → Throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          sections: fillSections({
+            codeRequest: { ...codeRequest, handler: "shop:write:invoice:ghost" },
+          }),
+        }),
+      ]),
+    ).toThrow(/codeRequest\.handler "shop:write:invoice:ghost" is not a registered write-handler/);
+  });
+
+  test("codeRequest on a multiline text field or a number field → Throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          fields: { note: { type: "text", multiline: true }, priority: { type: "number" } },
+          sections: fillSections({ codeRequest }),
+        }),
+      ]),
+    ).toThrow(/codeRequest needs a single-line text field/);
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          sections: [{ title: "Approval", fields: ["note", { field: "priority", codeRequest }] }],
+        }),
+      ]),
+    ).toThrow(/field "priority" codeRequest needs a single-line text field/);
+  });
+
+  test("optionDescriptions on a field that is not a checkbox multiSelect, or with a foreign key → Throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({ sections: fillSections({ optionDescriptions: { a: "shop.opt.a" } }) }),
+      ]),
+    ).toThrow(/optionDescriptions needs a multiSelect field with display: "checkboxes"/);
+    const multi = (optionDescriptions: Record<string, string>) =>
+      validateBoot([
+        makeFeature({
+          fields: {
+            note: { type: "multiSelect", options: ["a", "b"], display: "checkboxes" },
+            priority: { type: "number" },
+          },
+          sections: fillSections({ optionDescriptions }),
+        }),
+      ]);
+    expect(() => multi({ a: "shop.opt.a" })).not.toThrow();
+    expect(() => multi({ ghost: "shop.opt.ghost" })).toThrow(
+      /optionDescriptions has key "ghost", which is not an option/,
+    );
+  });
+
   test("suffix { field } naming a field outside the form → Throw", () => {
     expect(() =>
       validateBoot([makeFeature({ sections: fillSections({ suffix: { field: "ghost" } }) })]),

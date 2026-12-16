@@ -16,16 +16,15 @@ import {
   unprocessable,
 } from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
+import { verifyPatCreateCode } from "../create-code.ts";
 import { isExpiredAt } from "../expiry.ts";
 import { mintPatToken } from "../hash.ts";
+import { defaultLifetimeDays, mcpMaxDays, type PatConfigReader } from "../lifetime.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_ENTITY_NAME,
-  DEFAULT_MCP_TOKEN_MAX_DAYS,
   DEFAULT_MCP_TOKENS_PER_USER,
-  MCP_TOKEN_MAX_DAYS_KEY,
   MCP_TOKENS_PER_USER_KEY,
-  PAT_DEFAULT_EXPIRES_IN_DAYS,
   PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
   PatErrors,
@@ -61,6 +60,10 @@ function reauthCodeUnsupported() {
   return unprocessable(PatErrors.reauthCodeUnsupported, "pat.errors.reauthCodeUnsupported");
 }
 
+function codeInvalid() {
+  return unprocessable(PatErrors.codeInvalid, "pat.errors.codeInvalid");
+}
+
 // pg_advisory_xact_lock namespace (int4): 'pmcp' as ASCII, disjoint from the other fixed advisory-lock keys.
 const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
 
@@ -75,12 +78,11 @@ const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
 // stand up a durable API credential.
 // A sent lifetime above the configured MCP maximum is refused; an absent one is capped to it.
 async function mcpLifetimeDays(
-  config: ((key: typeof MCP_TOKEN_MAX_DAYS_KEY) => Promise<unknown>) | undefined,
+  config: PatConfigReader,
   requested: number | undefined,
 ): Promise<number | WriteFailure> {
-  const configured = await config?.(MCP_TOKEN_MAX_DAYS_KEY);
-  const maxDays = typeof configured === "number" ? configured : DEFAULT_MCP_TOKEN_MAX_DAYS;
-  if (requested === undefined) return Math.min(PAT_DEFAULT_EXPIRES_IN_DAYS, maxDays);
+  const maxDays = await mcpMaxDays(config);
+  if (requested === undefined) return defaultLifetimeDays("mcp", config);
   if (requested <= maxDays) return requested;
   return writeFailure(
     new UnprocessableError(PatErrors.mcpLifetimeTooLong, {
@@ -102,6 +104,8 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       expiresInDays: z.number().int().positive().max(PAT_MAX_EXPIRES_IN_DAYS).optional(),
       currentPassword: z.string().min(1),
       mfaCode: z.string().optional(),
+      emailRequestId: z.string().optional(),
+      emailCode: z.string().optional(),
     }),
     rateLimit: { per: "user+handler", limit: 5, windowSeconds: 300 },
     access: {
@@ -134,21 +138,23 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       })) as { passwordHash: string | null } | null; // @cast-boundary db-runner
       // A token needs a password to re-verify: a passwordless account has none and stays refused.
       if (!me?.passwordHash) return reauthFailed();
+      // Without mail sending or Redis a mailed code can be neither sent nor checked.
+      const canMailCodes = ctx.notify !== undefined && ctx.services.redis !== undefined;
       const failure = await reauthFailure({
         ctx,
         user: event.user,
         account: me,
         input: event.payload,
         mfaVerifier: opts.mfaVerifier,
+        codes: canMailCodes ? verifyPatCreateCode : undefined,
       });
-      // No mail-code verifier is passed, so "code" means the account's second factor is the mailed code.
-      if (failure === "code") return reauthCodeUnsupported();
+      if (failure === "code") return canMailCodes ? codeInvalid() : reauthCodeUnsupported();
       if (failure !== null) return reauthFailed();
 
       const lifetime =
         kind === "mcp"
           ? await mcpLifetimeDays(ctx.config, event.payload.expiresInDays)
-          : (event.payload.expiresInDays ?? PAT_DEFAULT_EXPIRES_IN_DAYS);
+          : (event.payload.expiresInDays ?? (await defaultLifetimeDays(kind, ctx.config)));
       if (typeof lifetime !== "number") return lifetime;
       const expiresInDays = lifetime;
 

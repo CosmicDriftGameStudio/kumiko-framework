@@ -6,7 +6,7 @@ import { createAgentToolsFeature } from "../agent-tools/feature.ts";
 import { createAuditFeature } from "../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
-import { createAuthMfaFeature } from "../auth-mfa/index.ts";
+import { createAuthMfaFeature, mfaVerifierFromFeature } from "../auth-mfa/index.ts";
 import { createCapCounterFeature } from "../cap-counter/feature.ts";
 import { createComplianceProfilesFeature } from "../compliance-profiles/feature.ts";
 import { createConfigFeature } from "../config/index.ts";
@@ -34,6 +34,7 @@ import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
 let stack: TestStack;
 
 beforeAll(async () => {
+  const authMfa = createAuthMfaFeature(testAuthMfaOptions);
   stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -42,7 +43,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      createAuthMfaFeature(testAuthMfaOptions),
+      authMfa,
       createAccountSecurityFeature(),
       createAuditFeature(),
       createTenantLifecycleFeature(),
@@ -53,7 +54,10 @@ beforeAll(async () => {
       createFoldersFeature({ parents: ["user"] }),
       createCapCounterFeature(),
       createDataRetentionFeature(),
-      createPersonalAccessTokensFeature({ scopes: {} }),
+      createPersonalAccessTokensFeature({
+        scopes: {},
+        mfaVerifier: mfaVerifierFromFeature(authMfa),
+      }),
       createTenantSettingsFeature(),
       createRateLimitingFeature(),
       createFormDraftFeature(),

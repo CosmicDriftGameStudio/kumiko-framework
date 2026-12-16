@@ -6,6 +6,7 @@ import type {
   SelectFieldDef,
 } from "@cosmicdrift/kumiko-types/fields";
 import { NO_WIDGET_FIELD_TYPES, optionsQueryFieldRefs } from "@cosmicdrift/kumiko-types/fields";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { isKebabSegment } from "../qualified-name.ts";
 import {
   conditionFields,
@@ -308,6 +309,89 @@ export function validateFillActionTarget(
         `never written into those. Remove fillAction.`,
     });
   }
+}
+
+function isSingleLineTextField(fieldDef: { readonly type: string } | undefined): boolean {
+  return fieldDef !== undefined && fieldDef.type === "text" && !propertyOf(fieldDef, "multiline");
+}
+
+function validateOptionDescriptions(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  fieldDef: { readonly type: string } | undefined,
+): void {
+  const descriptions = fieldSpec.optionDescriptions;
+  // skip: nothing declared, or the field is unknown (reported elsewhere)
+  if (descriptions === undefined || fieldDef === undefined) return;
+  if (fieldDef.type !== "multiSelect" || propertyOf(fieldDef, "display") !== "checkboxes") {
+    throw bootRuleError(FORM_FIELD_RULES.optionDescriptionsFieldType, {
+      message:
+        `${where} optionDescriptions needs a multiSelect field with display: "checkboxes", ` +
+        `not "${fieldDef.type}". Remove optionDescriptions or use a fitting field.`,
+    });
+  }
+  const options: unknown = propertyOf(fieldDef, "options");
+  // skip: options come from a query, there is nothing to check the keys against
+  if (!Array.isArray(options) || options.length === 0) return;
+  for (const value of Object.keys(descriptions)) {
+    if (!options.includes(value)) {
+      throw bootRuleError(FORM_FIELD_RULES.optionDescriptionsUnknownOption, {
+        message:
+          `${where} optionDescriptions has key "${value}", which is not an option of the field. ` +
+          `Options: ${options.join(", ")}`,
+      });
+    }
+  }
+}
+
+function validateCodeRequest(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  fieldDef: { readonly type: string } | undefined,
+  fieldDefs: Readonly<Record<string, { readonly type: string }>>,
+  allWriteHandlerQns: ReadonlySet<string>,
+): void {
+  const codeRequest = fieldSpec.codeRequest;
+  // skip: no code request, or the field is unknown (reported elsewhere)
+  if (codeRequest === undefined || fieldDef === undefined) return;
+  if (!isSingleLineTextField(fieldDef)) {
+    throw bootRuleError(FORM_FIELD_RULES.codeRequestFieldType, {
+      message:
+        `${where} codeRequest needs a single-line text field, not "${fieldDef.type}"` +
+        `${fieldDef.type === "text" ? " with multiline" : ""}. Remove codeRequest or use a fitting field.`,
+    });
+  }
+  if (!allWriteHandlerQns.has(codeRequest.handler)) {
+    throw bootRuleError(FORM_FIELD_RULES.codeRequestHandlerUnregistered, {
+      message:
+        `${where} codeRequest.handler "${codeRequest.handler}" is not a registered write-handler. ` +
+        `Check the QN spelling (expected "<feature>:write:<short>").`,
+    });
+  }
+  if (codeRequest.resultField.trim() === "") {
+    throw bootRuleError(FORM_FIELD_RULES.codeRequestResultField, {
+      message: `${where} codeRequest.resultField is empty. Name the key of the handler result that holds the code.`,
+    });
+  }
+  if (!isSingleLineTextField(fieldDefs[codeRequest.targetField])) {
+    throw bootRuleError(FORM_FIELD_RULES.codeRequestTargetField, {
+      message:
+        `${where} codeRequest.targetField "${codeRequest.targetField}" is not a single-line text ` +
+        `field of this form. Known fields: ${Object.keys(fieldDefs).sort().join(", ")}`,
+    });
+  }
+}
+
+/** optionDescriptions and codeRequest of one field; called next to validateFillActionTarget. */
+export function validateFieldExtrasByType(
+  where: string,
+  fieldSpec: Exclude<EditFieldSpec, string>,
+  fieldDefs: Readonly<Record<string, { readonly type: string }>>,
+  allWriteHandlerQns: ReadonlySet<string>,
+): void {
+  const fieldDef = fieldDefs[fieldSpec.field];
+  validateOptionDescriptions(where, fieldSpec, fieldDef);
+  validateCodeRequest(where, fieldSpec, fieldDef, fieldDefs, allWriteHandlerQns);
 }
 
 export function validateNoWidgetRequiredField(
@@ -876,6 +960,7 @@ function validateFormLayoutSections(
   fieldNames: ReadonlySet<string>,
   fieldDefs: Readonly<Record<string, { readonly type: string }>>,
   allowEmptySections: boolean,
+  allWriteHandlerQns: ReadonlySet<string>,
 ): void {
   if (layout.sections.length === 0) {
     // skip: an input-less secretMint declares fields: {} and sections: [] together — no sections to validate.
@@ -940,6 +1025,7 @@ function validateFormLayoutSections(
       const fieldWhere = `[Feature ${featureName}] Screen "${screenId}" (${context}) field "${normalized.field}"`;
       validateFieldFormRefs(fieldWhere, normalized, fieldNames);
       validateFillActionTarget(fieldWhere, normalized, fieldDefs[normalized.field]);
+      validateFieldExtrasByType(fieldWhere, normalized, fieldDefs, allWriteHandlerQns);
     }
   }
 }
@@ -1095,8 +1181,12 @@ export function validateInlineFormScreen(
     fieldNames,
     screen.fields,
     allowEmptyMintForm && fieldNames.size === 0,
+    allWriteHandlerQns,
   );
   validateWizardLayout(feature.name, screenId, kind, screen.layout, featureMap, fieldNames);
+  if (screen.type === "secretMint") {
+    validateActionFormFieldTexts(feature.name, screenId, screen, fieldNames, "secretMint");
+  }
   if (screen.type === "actionForm") {
     validateActionFormLabelEntity(feature, screenId, screen);
     validateActionFormFieldTexts(feature.name, screenId, screen, fieldNames);
@@ -1153,6 +1243,7 @@ export function validateSecretMintConfirm(
     fieldNames,
     confirm.fields,
     false,
+    allWriteHandlerQns,
   );
   if (confirm.layout.mode !== undefined && confirm.layout.mode !== "single") {
     throw bootRuleError(FORM_LAYOUT_RULES.confirmLayoutMode, {

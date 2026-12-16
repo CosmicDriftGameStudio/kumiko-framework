@@ -380,6 +380,7 @@ export type {
   FieldAiAssist,
   FieldAiAssistChip,
   FieldBadge,
+  FieldCodeRequest,
   FieldFillAction,
   FieldTextRef,
   FieldValueChips,

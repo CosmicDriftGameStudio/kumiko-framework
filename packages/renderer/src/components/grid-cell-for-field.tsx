@@ -12,6 +12,8 @@ export type GridCellForFieldProps = {
   readonly onChange: (value: unknown) => void;
   /** Passed through to RenderField — see RenderFieldProps.onSuggest. */
   readonly onSuggest?: (value: string) => void;
+  /** Passed through to RenderField — see RenderFieldProps.onSetField. */
+  readonly onSetField?: (fieldName: string, value: unknown) => void;
   readonly GridCell: ReturnType<typeof usePrimitives>["GridCell"];
   /** Passed through so Reference fields can build the correct
    *  lookup query QN (`<feature>:query:<refEntity>:list`). */
@@ -83,6 +85,7 @@ export function GridCellForField({
   issues,
   onChange,
   onSuggest,
+  onSetField,
   GridCell,
   featureName,
   labelAppendix,
@@ -126,6 +129,7 @@ export function GridCellForField({
         {...(issues !== undefined && { issues })}
         onChange={onChange}
         {...(onSuggest !== undefined && { onSuggest })}
+        {...(onSetField !== undefined && { onSetField })}
         featureName={featureName}
         {...(labelAppendix !== undefined && { labelAppendix })}
         {...(fieldAppendix !== undefined && { fieldAppendix })}

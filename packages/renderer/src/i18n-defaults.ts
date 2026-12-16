@@ -62,6 +62,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.field.file-list.preview": "Preview",
     "kumiko.field.file-list.view": "View",
     "kumiko.field.fillAction.failed": "Could not fetch a suggestion.",
+    "kumiko.field.codeRequest.failed": "The code could not be sent. Please try again.",
     "kumiko.field.aiAssist.prompt": "Tell the AI what to change",
     "kumiko.field.aiAssist.failed": "The AI could not rewrite the text.",
     "kumiko.field.writeOnly.remove": "Remove stored value",

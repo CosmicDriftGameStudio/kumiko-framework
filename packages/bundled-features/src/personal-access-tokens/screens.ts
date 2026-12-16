@@ -7,9 +7,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ACTION_FORM_ENTITY } from "@cosmicdrift/kumiko-framework/ui-types";
 import { fieldOptionLabelKeyPrefix } from "@cosmicdrift/kumiko-renderer/headless";
+import { PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY, patScopeDescriptionKey } from "./i18n.ts";
 import {
+  MCP_TOKEN_MAX_DAYS_CEILING,
   PAT_ADMIN_SCREEN_ID,
-  PAT_DEFAULT_EXPIRES_IN_DAYS,
   PAT_FEATURE,
   PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
@@ -133,12 +134,43 @@ export function createPatMintScreen(
 ): SecretMintScreenDefinition {
   // One allowed kind needs no choice: the handler fills it in.
   const offersKindChoice = kinds.length > 1;
+  const mcpOnly = kinds.length === 1 && kinds[0] === "mcp";
+  const grantOptions = patGrantOptions(scopes);
+  const onlyGrant = grantOptions.length === 1 ? grantOptions[0] : undefined;
+  const optionDescriptions: Record<string, string> = {};
+  for (const [domain, def] of Object.entries(scopes)) {
+    const hasWrite = def.write !== undefined && def.write.length > 0;
+    if (def.description !== undefined) {
+      const key = patScopeDescriptionKey(domain);
+      optionDescriptions[`${domain}:read`] = key;
+      if (hasWrite) optionDescriptions[`${domain}:write`] = key;
+    } else if (!hasWrite) {
+      optionDescriptions[`${domain}:read`] = PAT_SCOPE_READ_ONLY_DESCRIPTION_KEY;
+    }
+  }
+  const asksMfaCode = { field: "asksMfaCode", eq: true } as const;
+  const asksMailCode = { field: "asksMailCode", eq: true } as const;
   return {
     id: PAT_MINT_SCREEN_ID,
     type: "secretMint",
     agent: { expose: false },
     visibleWhen: PAT_SCREEN_VISIBLE_WHEN,
+    description: i18nKey(
+      kinds.length > 1
+        ? "pat.create.description.both"
+        : mcpOnly
+          ? "pat.create.description.mcp"
+          : "pat.create.description.api",
+    ),
     handler: PatHandlers.create,
+    // The start value (and which code the account needs) depends on the signed-in user.
+    load: { query: PatQueries.createForm },
+    fieldDescriptions: {
+      name: "pat.create.help.name",
+      ...(offersKindChoice && { kind: "pat.create.help.kind" }),
+      expiresInDays: "pat.create.help.expiresInDays",
+      currentPassword: "pat.create.help.currentPassword",
+    },
     fields: {
       name: { type: "text", required: true, maxLength: 120 },
       ...(offersKindChoice && {
@@ -148,39 +180,64 @@ export function createPatMintScreen(
         type: "multiSelect",
         required: true,
         display: "checkboxes",
-        options: patGrantOptions(scopes),
+        options: grantOptions,
+        ...(onlyGrant !== undefined && { default: [onlyGrant] }),
       },
       expiresInDays: {
         type: "number",
         integer: true,
+        required: true,
         min: 1,
-        max: PAT_MAX_EXPIRES_IN_DAYS,
-        // A preselected mcp kind gets no default: the form sends none and create applies the configured MCP maximum;
-        // a sent 90 would be refused where `mcpTokenMaxDays` is lower.
-        ...(kinds[0] === "api" && { default: PAT_DEFAULT_EXPIRES_IN_DAYS }),
+        max: mcpOnly ? MCP_TOKEN_MAX_DAYS_CEILING : PAT_MAX_EXPIRES_IN_DAYS,
       },
       currentPassword: { type: "text", required: true, format: "password", sensitive: true },
       mfaCode: { type: "text" },
+      emailCode: { type: "text" },
+      emailRequestId: { type: "text" },
+      asksMfaCode: { type: "boolean" },
+      asksMailCode: { type: "boolean" },
     },
     layout: {
       sections: [
         {
-          fields: offersKindChoice
-            ? ["name", "kind", "expiresInDays", "scopes"]
-            : ["name", "expiresInDays", "scopes"],
+          fields: [
+            "name",
+            ...(offersKindChoice ? ["kind"] : []),
+            "expiresInDays",
+            { field: "scopes", optionDescriptions },
+          ],
         },
-        // Separate section: create.write requires password (+ MFA code, if
-        // enrolled) even though the request is already session-authed.
+        // Separate section: create.write requires the password (+ the second factor, if the
+        // account has one) even though the request is already session-authed.
         {
           title: i18nKey("pat.create.reauth"),
-          fields: ["currentPassword", "mfaCode"],
+          description: i18nKey("pat.create.reauth.description"),
+          fields: [
+            "currentPassword",
+            { field: "mfaCode", visible: asksMfaCode, required: asksMfaCode },
+            {
+              field: "emailCode",
+              visible: asksMailCode,
+              required: asksMailCode,
+              codeRequest: {
+                handler: PatHandlers.createCodeRequest,
+                label: "pat.create.emailCode.send",
+                sentText: "pat.create.emailCode.sent",
+                resultField: "requestId",
+                targetField: "emailRequestId",
+              },
+            },
+            { field: "emailRequestId", visible: false },
+            { field: "asksMfaCode", visible: false, submit: false },
+            { field: "asksMailCode", visible: false, submit: false },
+          ],
         },
       ],
     },
     submitLabel: i18nKey("pat.create.submit"),
     reveal: {
       title: i18nKey("pat.created.title"),
-      warning: i18nKey("pat.created.hint"),
+      warning: i18nKey(mcpOnly ? "pat.created.hint.mcp" : "pat.created.hint"),
       confirmLabel: i18nKey("pat.created.dismiss"),
       fields: [
         { field: "token", label: i18nKey("pat.created.token"), display: "code", copyable: true },

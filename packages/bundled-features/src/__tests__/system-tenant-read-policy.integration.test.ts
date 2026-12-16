@@ -10,7 +10,7 @@ import {
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuthEmailPasswordFeature } from "../auth-email-password/feature.ts";
 import { createAuthFoundationFeature } from "../auth-foundation/index.ts";
-import { createAuthMfaFeature } from "../auth-mfa/index.ts";
+import { createAuthMfaFeature, mfaVerifierFromFeature } from "../auth-mfa/index.ts";
 import { createConfigFeature } from "../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/feature.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
@@ -89,6 +89,7 @@ async function tenantIdsVisibleToTenantA(tableName: string): Promise<readonly st
 }
 
 beforeAll(async () => {
+  const authMfa = createAuthMfaFeature(testAuthMfaOptions);
   stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -97,8 +98,11 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      createAuthMfaFeature(testAuthMfaOptions),
-      createPersonalAccessTokensFeature({ scopes: {} }),
+      authMfa,
+      createPersonalAccessTokensFeature({
+        scopes: {},
+        mfaVerifier: mfaVerifierFromFeature(authMfa),
+      }),
     ],
   });
   for (const tableName of [...CREDENTIAL_TABLES, ...SYSTEM_READABLE_TABLES]) {

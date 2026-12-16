@@ -7,6 +7,8 @@
 // domain may span features (e.g. a "miete" domain granting ledger + folders).
 export type PatScopeDef = {
   readonly label: string;
+  // Plain-language line shown under the scope in the create form; read-only scopes get a default.
+  readonly description?: string;
   readonly read: readonly string[];
   // Omit for a read-only domain — the UI then offers only "no access" / "read".
   readonly write?: readonly string[];

@@ -182,6 +182,9 @@ function pushEditFieldTextKeys(out: Set<string>, spec: EditFieldSpec, treatAsKey
   for (const fact of spec.fillAction?.facts ?? []) pushKey(out, fact.label, treatAsKey);
   for (const chip of spec.aiAssist?.chips ?? []) pushKey(out, chip.label, treatAsKey);
   pushKey(out, spec.aiAssist?.prompt?.placeholder, treatAsKey);
+  pushKey(out, spec.codeRequest?.label, treatAsKey);
+  pushKey(out, spec.codeRequest?.sentText, treatAsKey);
+  pushOptionDescriptionKeys(out, spec.optionDescriptions);
 }
 
 // Group titles are translated exactly like the section title (computeEditViewModel).
@@ -587,6 +590,9 @@ function collectSecretMintKeys(
   const { out, featureName } = ctx;
   pushKey(out, mint.submitLabel);
   pushActionFormShapedKeys(out, featureName, mint);
+  for (const ref of Object.values(mint.fieldDescriptions ?? {})) {
+    for (const key of fieldTextRefKeys(ref)) pushKey(out, key);
+  }
   pushKey(out, mint.reveal.title);
   pushKey(out, mint.reveal.warning);
   pushKey(out, mint.reveal.hint);

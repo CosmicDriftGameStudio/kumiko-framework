@@ -7,6 +7,7 @@ import type {
   FieldAffix,
   FieldAiAssist,
   FieldBadge,
+  FieldCodeRequest,
   FieldCondition,
   FieldFillAction,
   FieldIconKey,
@@ -444,6 +445,8 @@ export type EditFieldViewModel = {
   readonly suffix?: FieldAffix;
   /** From EditFieldSpec.fillAction, `label` already translated. */
   readonly fillAction?: FieldFillAction;
+  /** From EditFieldSpec.codeRequest, `label` and `sentText` already translated. */
+  readonly codeRequest?: FieldCodeRequest;
   /** From EditFieldSpec.aiAssist, chip labels and the prompt placeholder already translated. */
   readonly aiAssist?: FieldAiAssist;
   /** From EditFieldSpec.editor. */

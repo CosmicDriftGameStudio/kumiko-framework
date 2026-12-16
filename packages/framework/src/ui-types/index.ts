@@ -168,6 +168,7 @@ export type {
   FieldAiAssist,
   FieldAiAssistChip,
   FieldBadge,
+  FieldCodeRequest,
   FieldCondition,
   FieldFillAction,
   FieldIconKey,

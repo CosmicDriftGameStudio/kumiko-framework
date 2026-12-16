@@ -112,6 +112,7 @@ features: [..., createSessionsFeature(), mfaFeature, createAccountSecurityFeatur
 ```ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { mfaVerifierFromFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
@@ -145,7 +146,10 @@ describe("account-security next to auth-mfa", () => {
         createUserFeature(),
         createTenantFeature(),
         createAuthFoundationFeature(),
-        createPersonalAccessTokensFeature({ scopes: {} }),
+        createPersonalAccessTokensFeature({
+          scopes: {},
+          mfaVerifier: mfaVerifierFromFeature(mfaFeature),
+        }),
         createSessionsFeature(),
         mfaFeature,
         accountSecurity,

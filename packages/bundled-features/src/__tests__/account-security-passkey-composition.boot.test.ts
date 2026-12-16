@@ -35,7 +35,10 @@ function baseFeatures() {
     createUserFeature(),
     createTenantFeature(),
     createAuthFoundationFeature(),
-    createPersonalAccessTokensFeature({ scopes: {} }),
+    createPersonalAccessTokensFeature({
+      scopes: {},
+      mfaVerifier: mfaVerifierFromFeature(authMfa),
+    }),
     createSessionsFeature(),
     authMfa,
     createDeliveryFeature(),

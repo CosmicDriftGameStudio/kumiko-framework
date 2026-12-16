@@ -11,7 +11,12 @@ import {
 import * as z from "zod";
 import { AuthHandlers, createAuthEmailPasswordFeature } from "../../auth-email-password/index.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { AuthMfaHandlers, AuthMfaQueries, createAuthMfaFeature } from "../../auth-mfa/index.ts";
+import {
+  AuthMfaHandlers,
+  AuthMfaQueries,
+  createAuthMfaFeature,
+  mfaVerifierFromFeature,
+} from "../../auth-mfa/index.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createCryptoShreddingFeature } from "../../crypto-shredding/index.ts";
 import {
@@ -46,17 +51,18 @@ const SECRETS_HANDLING_FEATURE_QNS = [
 // five QNs are openToAll or role-reachable by at least one of ["User"], ["TenantAdmin"],
 // ["SystemAdmin"], so their absence does.
 function buildSecretHandlingFeatures() {
+  const authMfa = createAuthMfaFeature({
+    setupTokenSecret: "test-mfa-setup-secret-at-least-32-bytes!!",
+    issuer: "Kumiko Test",
+    challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
+  });
   return [
     createConfigFeature(),
     createUserFeature(),
     createTenantFeature(),
     createAuthFoundationFeature(),
-    createAuthMfaFeature({
-      setupTokenSecret: "test-mfa-setup-secret-at-least-32-bytes!!",
-      issuer: "Kumiko Test",
-      challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
-    }),
-    createPersonalAccessTokensFeature({ scopes: {} }),
+    authMfa,
+    createPersonalAccessTokensFeature({ scopes: {}, mfaVerifier: mfaVerifierFromFeature(authMfa) }),
     createCryptoShreddingFeature(),
     createSecretsFeature(),
   ];

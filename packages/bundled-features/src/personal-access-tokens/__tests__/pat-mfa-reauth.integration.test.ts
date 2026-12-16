@@ -135,3 +135,23 @@ describe("PAT create with the auth-mfa verifier", () => {
     expect(minted.token.length).toBeGreaterThan(20);
   });
 });
+
+describe("PAT create-form tells the form which proof to ask for", () => {
+  type CreateForm = { expiresInDays: number; asksMfaCode: boolean; asksMailCode: boolean };
+
+  test("no second factor: neither code is asked, a start lifetime is given", async () => {
+    const actor = await actorFor("pat-form-none@example.com");
+    const form = await stack.http.queryOk<CreateForm>(PatQueries.createForm, {}, actor);
+    expect(form.asksMfaCode).toBe(false);
+    expect(form.asksMailCode).toBe(false);
+    expect(form.expiresInDays).toBeGreaterThan(0);
+  });
+
+  test("authenticator app: the app code is asked, no mailed code", async () => {
+    const actor = await actorFor("pat-form-app@example.com");
+    await enrollTotp(actor);
+    const form = await stack.http.queryOk<CreateForm>(PatQueries.createForm, {}, actor);
+    expect(form.asksMfaCode).toBe(true);
+    expect(form.asksMailCode).toBe(false);
+  });
+});

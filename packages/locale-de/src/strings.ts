@@ -1024,6 +1024,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Der Mikrofonzugriff ist ausgeschaltet. Erlaube ihn in den Geräteeinstellungen.",
   "kumiko.field.audio-recorder.start-failed": "Die Aufnahme konnte nicht gestartet werden.",
   "kumiko.field.fillAction.failed": "Vorschlag konnte nicht geladen werden.",
+  "kumiko.field.codeRequest.failed":
+    "Der Code konnte nicht gesendet werden. Bitte versuch es noch einmal.",
   "kumiko.field.aiAssist.prompt": "Sag der KI, was sie ändern soll",
   "kumiko.field.aiAssist.failed": "Die KI konnte den Text nicht umschreiben.",
   "kumiko.field.locatedTzHint": "Zeit lokal am angegebenen Ort",
@@ -1526,14 +1528,49 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "notesHistory.section.newNoteTitle": "Neue Notiz",
   "notesHistory.section.shortcutHint": "Strg+Enter speichert",
   "notesHistory.section.working": "Speichert…",
-  "pat.create.reauth": "Identität bestätigen",
+  "pat.create.reauth": "Bestätige, dass du es bist",
   "pat.errors.reauthCodeUnsupported":
     "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwende stattdessen eine Authenticator-App.",
   "pat.create.submit": "Token erstellen",
   "pat.create.title": "Neuen Token erstellen",
+  "pat.create.description.mcp":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug lesen, was du unten ankreuzt, und sonst nichts. Du kannst ihn jederzeit widerrufen.",
+  "pat.create.description.api":
+    "Ein Token ist ein geheimer Schlüssel für deine eigenen Programme und Skripte. Er kann in deinem Namen tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
+  "pat.create.description.both":
+    "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für deine eigenen Programme. Er kann nur tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
+  "pat.create.help.name": "Daran erkennst du ihn später wieder, z. B. „n8n Wochenbericht“.",
+  "pat.create.help.kind":
+    "KI-Werkzeuge lesen nur freigegebene Daten, ohne personenbezogene Daten, und nur für begrenzte Zeit.",
+  "pat.create.help.expiresInDays":
+    "Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
+  "pat.create.help.currentPassword": "Das Passwort, mit dem du dich hier anmeldest.",
+  "pat.create.scope.readOnly": "Nur lesen, es kann nichts geändert werden.",
+  "pat.create.reauth.description":
+    "Ein Token funktioniert ohne Anmeldung, deshalb prüfen wir noch einmal, ob du es wirklich bist.",
+  "pat.create.emailCode.send": "Code senden",
+  "pat.create.emailCode.sent": "Wir haben dir einen Code per E-Mail geschickt.",
+  "pat.errors.codeInvalid": "Der Code ist falsch oder abgelaufen. Fordere einen neuen an.",
+  "pat.created.hint.mcp":
+    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Füge ihn in deinem KI-Werkzeug dort ein, wo es nach einem Token oder Schlüssel fragt. Die Serveradresse ist die Adresse dieser App, gefolgt von /api/mcp. Behandle den Token wie ein Passwort.",
+  "personal-access-tokens:entity:__action-form__:field:emailCode": "Code aus der E-Mail",
+  "personal-access-tokens:entity:__action-form__:field:emailRequestId":
+    "Anforderung des E-Mail-Codes",
+  "personal-access-tokens:entity:__action-form__:field:asksMfaCode":
+    "Fragt nach einem Authenticator-Code",
+  "personal-access-tokens:entity:__action-form__:field:asksMailCode":
+    "Fragt nach einem E-Mail-Code",
+  "pat.mail.code.subject": "{code} ist dein Code für den Zugriffstoken",
+  "pat.mail.code.title": "Erstellen eines Zugriffstokens bestätigen",
+  "pat.mail.code.intro": "Mit diesem Code bestätigst du das Erstellen eines Zugriffstokens:",
+  "pat.mail.code.expiry": "Der Code ist {validFor} gültig und lässt sich einmal verwenden.",
+  "pat.mail.code.ignore":
+    "Du warst das nicht? Melde dich an und prüfe unter Konto & Sicherheit deine Zugriffstokens. Ändere außerdem dein Passwort.",
+  "pat.mail.code.footer":
+    "Du bekommst diese E-Mail, weil für diese Adresse ein Code zum Erstellen eines Zugriffstokens angefordert wurde.",
   "pat.created.dismiss": "Fertig",
   "pat.created.hint":
-    "Kopiere diesen Token jetzt. Aus Sicherheitsgründen wird er nur dieses eine Mal angezeigt.",
+    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort.",
   "pat.created.title": "Token erstellt",
   "pat.created.token": "Neuer Token",
   "pat.list.col.created": "Erstellt",
@@ -1547,13 +1584,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Diesen Token widerrufen? Alles, was ihn verwendet, funktioniert danach nicht mehr.",
   "personal-access-tokens:write:revoke:field:id": "Token",
   "personal-access-tokens:write:revoke:title": "Token widerrufen",
-  "personal-access-tokens:entity:__action-form__:field:currentPassword":
-    "Passwort (zur Bestätigung)",
-  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Läuft ab in (Tagen)",
+  "personal-access-tokens:entity:__action-form__:field:currentPassword": "Dein Passwort",
+  "personal-access-tokens:entity:__action-form__:field:expiresInDays": "Gültig für (Tage)",
   "personal-access-tokens:entity:__action-form__:field:mfaCode":
-    "Code für die Bestätigung in zwei Schritten (falls aktiviert)",
+    "Code aus deiner Authenticator-App",
   "personal-access-tokens:entity:__action-form__:field:name": "Name",
-  "personal-access-tokens:entity:__action-form__:field:scopes": "Zugriff pro API",
+  "personal-access-tokens:entity:__action-form__:field:scopes": "Worauf darf er zugreifen?",
   "profile.danger.cancelDeletion": "Löschung abbrechen",
   "profile.mfa.open": "Bestätigung in zwei Schritten verwalten",
   "profile.danger.delete": "Konto löschen",
@@ -4194,11 +4230,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.errors.kindNotAllowed": "Dieser Token-Typ wird in dieser App nicht angeboten.",
   "pat.errors.mcpLifetimeTooLong":
     "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wähle eine kürzere Laufzeit.",
-  "personal-access-tokens:entity:__action-form__:field:kind": "Verwendung",
+  "personal-access-tokens:entity:__action-form__:field:kind": "Wofür ist er gedacht?",
   "personal-access-tokens:entity:__action-form__:field:kind:option:api":
-    "HTTP-API (Skripte und Integrationen)",
+    "Eigene Programme und Skripte (HTTP-API)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
-    "MCP (KI-Agenten, kürzere Laufzeit, Tageslimit an Zeilen)",
+    "KI-Werkzeuge wie Claude oder n8n (MCP)",
   "auth.mail.loginLink.subject": "Dein Anmeldelink",
   "auth.mail.loginLink.greeting": "Hallo,",
   "auth.mail.loginLink.intro": "hier ist der Link zur Anmeldung ohne Passwort:",

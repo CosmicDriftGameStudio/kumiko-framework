@@ -18,6 +18,8 @@ export const PatErrors = {
   kindNotAllowed: "kind_not_allowed",
   // The row budget is per token: without a cap a member would multiply it with more tokens.
   mcpTokenLimitReached: "mcp_token_limit_reached",
+  // The mailed code of an e-mail second factor is missing, wrong, expired or already used.
+  codeInvalid: "code_invalid",
 } as const;
 
 export const PAT_KINDS = ["api", "mcp"] as const;
@@ -50,6 +52,7 @@ export const PAT_ADMIN_SCREEN_ID = "api-tokens-admin";
 
 export const PatHandlers = {
   create: "personal-access-tokens:write:create",
+  createCodeRequest: "personal-access-tokens:write:create-code-request",
   revoke: "personal-access-tokens:write:revoke",
   adminRevokeAll: "personal-access-tokens:write:admin-revoke-all",
   adminRevoke: "personal-access-tokens:write:admin-revoke",
@@ -57,6 +60,7 @@ export const PatHandlers = {
 
 export const PatQueries = {
   mine: "personal-access-tokens:query:mine",
+  createForm: "personal-access-tokens:query:create-form",
   adminList: "personal-access-tokens:query:admin-list",
   availableScopes: "personal-access-tokens:query:available-scopes",
   availability: "personal-access-tokens:query:availability",

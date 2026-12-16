@@ -1565,6 +1565,7 @@ type RenderFieldProps = {
   issues?: FieldIssue[];
   onChange: (val: unknown) => void;
   onSuggest?: (value: string) => void; // Seeds an empty optionsQuery select with the query's default row as a baseline value (not a change).
+  onSetField?: (fieldName: string, value: unknown) => void; // Writes another field of the surrounding form (a code request fills its target field).
   featureName?: string; // Relevant only for type:"reference": the feature name for the lookup query QN (`<feature>:query:<refEntity>:list`).
   labelAppendix?: ReactNode; // Optional content rendered after the label (for example, ConfigSourceBadge).
   fieldAppendix?: ReactNode; // Optional content rendered after the input (for example, ConfigCascade).

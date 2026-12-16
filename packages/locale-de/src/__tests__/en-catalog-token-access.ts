@@ -61,9 +61,9 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "pat.errors.kindNotAllowed": "This app does not offer tokens of this kind.",
   "pat.errors.mcpLifetimeTooLong":
     "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",
-  "personal-access-tokens:entity:__action-form__:field:kind": "Used for",
+  "personal-access-tokens:entity:__action-form__:field:kind": "What is it for?",
   "personal-access-tokens:entity:__action-form__:field:kind:option:api":
-    "HTTP API (scripts and integrations)",
+    "Own programs and scripts (HTTP API)",
   "personal-access-tokens:entity:__action-form__:field:kind:option:mcp":
-    "MCP (AI agents, shorter lifetime, daily row limit)",
+    "AI tools such as Claude or n8n (MCP)",
 };

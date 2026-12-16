@@ -183,6 +183,7 @@ export const APP_FEATURES = [
   // WHICH API × the permission LEVEL (read vs read+write). Each domain declares
   // its read + write QN globs.
   createPersonalAccessTokensFeature({
+    ...(MFA_VERIFIER !== undefined && { mfaVerifier: MFA_VERIFIER }),
     scopes: {
       pages: {
         label: "Pages",

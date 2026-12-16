@@ -151,7 +151,7 @@ describe("createPersonalAccessTokensFeature — listScreen option", () => {
     });
     expect(listScreenOf(custom).description).toBe("app.pat.description");
     expect(listScreenOf(custom).slots).toEqual(slots);
-    expect(custom.screens[PAT_MINT_SCREEN_ID]?.description).toBeUndefined();
+    expect(custom.screens[PAT_MINT_SCREEN_ID]?.description).toBe("pat.create.description.both");
   });
 
   test("a wider listScreen object cannot override agent exposure or access", () => {
@@ -226,7 +226,7 @@ describe("patScopeOptionTranslations", () => {
       "billing:write",
     );
     expect(translations[readKey]?.en).toBe("Billing (read)");
-    expect(translations[writeKey]?.en).toBe("Billing (read & write)");
+    expect(translations[writeKey]?.en).toBe("Billing (read and change)");
   });
 });
 

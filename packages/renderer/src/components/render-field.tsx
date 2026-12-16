@@ -26,6 +26,8 @@ export type RenderFieldProps = {
   /** Seeds an empty optionsQuery select with the query's default row as a baseline
    *  value (not a change). Only set where that is wanted (actionForm). */
   readonly onSuggest?: (value: string) => void;
+  /** Writes another field of the surrounding form (a code request fills its target field). */
+  readonly onSetField?: (fieldName: string, value: unknown) => void;
   /** Relevant only for type:"reference": the feature name for the lookup
    *  query QN (`<feature>:query:<refEntity>:list`). Other field types
    *  ignore this prop. */
@@ -141,6 +143,7 @@ export function RenderField({
   issues,
   onChange,
   onSuggest,
+  onSetField,
   featureName,
   labelAppendix,
   fieldAppendix,
@@ -182,6 +185,7 @@ export function RenderField({
     hasError: issues !== undefined && issues.length > 0,
     onChange,
     ...(onSuggest !== undefined && { onSuggest }),
+    ...(onSetField !== undefined && { onSetField }),
     Input,
     appLocale,
     Banner,
