@@ -1,5 +1,15 @@
-import { describe, expect, test } from "bun:test";
-import { createLiveRefetchScheduler } from "../live-refetch-scheduler.ts";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import {
+  createLiveRefetchScheduler,
+  LIVE_REFETCH_COALESCE_MS,
+  LIVE_REFETCH_INSTANT_RUNS,
+  LIVE_REFETCH_MAX_GAP_MS,
+} from "../live-refetch-scheduler.ts";
+
+async function advance(ms: number): Promise<void> {
+  jest.advanceTimersByTime(ms);
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
 
 describe("createLiveRefetchScheduler", () => {
   test("a failing run neither rejects unhandled nor drops the queued follow-up", async () => {
@@ -33,5 +43,67 @@ describe("createLiveRefetchScheduler", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+});
+
+describe("createLiveRefetchScheduler under a sustained stream", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const EVENT_EVERY_MS = 50;
+
+  async function stream(trigger: () => void, durationMs: number): Promise<void> {
+    for (let elapsed = 0; elapsed < durationMs; elapsed += EVENT_EVERY_MS) {
+      trigger();
+      await advance(EVENT_EVERY_MS);
+    }
+  }
+
+  test("one minute of constant events stays near one run per maximum gap", async () => {
+    let runs = 0;
+    const scheduler = createLiveRefetchScheduler(() => {
+      runs += 1;
+    });
+    await stream(scheduler.trigger, 60_000);
+    expect(runs).toBeGreaterThanOrEqual(18);
+    expect(runs).toBeLessThanOrEqual(26);
+    scheduler.dispose();
+  });
+
+  test("events landing during every run do not chain runs without a gap", async () => {
+    let runs = 0;
+    const scheduler = createLiveRefetchScheduler(() => {
+      runs += 1;
+      scheduler.trigger();
+    });
+    scheduler.trigger();
+    await stream(() => {}, 60_000);
+    expect(runs).toBeGreaterThanOrEqual(18);
+    expect(runs).toBeLessThanOrEqual(26);
+    scheduler.dispose();
+  });
+
+  test("the last event of a stream is still refetched, and a quiet pause restores the short window", async () => {
+    let runs = 0;
+    const scheduler = createLiveRefetchScheduler(() => {
+      runs += 1;
+    });
+    await stream(scheduler.trigger, 20_000);
+    const afterStream = runs;
+    scheduler.trigger();
+    await advance(LIVE_REFETCH_MAX_GAP_MS);
+    expect(runs).toBe(afterStream + 1);
+
+    await advance(LIVE_REFETCH_MAX_GAP_MS);
+    for (let i = 1; i <= LIVE_REFETCH_INSTANT_RUNS; i++) {
+      scheduler.trigger();
+      await advance(LIVE_REFETCH_COALESCE_MS);
+      expect(runs).toBe(afterStream + 1 + i);
+    }
+    scheduler.dispose();
   });
 });
