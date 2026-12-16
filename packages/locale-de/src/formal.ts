@@ -604,6 +604,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.confirm.subtitle":
     "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
   "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
+  "kumiko.field.file-input.unreadable":
+    "{name} konnte nicht gelesen werden: Die Datei ist größer als 5 MB oder ließ sich nicht öffnen. Wählen Sie eine kleinere Datei.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Wenn alles passt, ist eine E-Mail an {email} unterwegs. Der Link darin öffnet die Website, dort legen Sie das neue Passwort fest.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {
