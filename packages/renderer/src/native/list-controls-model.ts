@@ -12,9 +12,10 @@ import type { SystemMenuAction } from "./system-controls.ts";
 
 /** The system segmented control stays readable up to this many segments (Mail, Reminders). */
 export const MAX_SEGMENTS = 3;
-/** The system segmented control cuts a longer label ("Energy certificate m..."); such a facet scrolls as chips instead.
- *  Measured on the label without its count, so the look cannot flip when counts load; the limit leaves room for " (99)". */
-export const MAX_SEGMENT_LABEL = 10;
+/** Characters the segmented control shows across a phone's width before it cuts a label (measured: 16 in each of three). */
+const SEGMENT_ROW_CHARS = 48;
+/** Room for " (99)". Reserved up front, so the look cannot flip when the counts load. */
+const SEGMENT_COUNT_CHARS = 5;
 
 export type FilterValues = Readonly<Record<string, readonly string[]>>;
 export type ChipFacet = DataTableFacet & { readonly chips: readonly DataTableFacetChip[] };
@@ -61,7 +62,10 @@ export function chipLookOf(args: {
   // With no chip pressed the segments show none selected, like the web's unselected filter.
   const fitsSegments = visible.length >= 2 && visible.length <= MAX_SEGMENTS;
   if (!fitsSegments || facet.display === "select") return "menu";
-  const labelsFit = visible.every((chip) => chip.label.length <= MAX_SEGMENT_LABEL);
+  const room =
+    Math.floor(SEGMENT_ROW_CHARS / visible.length) -
+    (facet.showCounts === true ? SEGMENT_COUNT_CHARS : 0);
+  const labelsFit = visible.every((chip) => chip.label.length <= room);
   return labelsFit ? "segment" : "chips";
 }
 

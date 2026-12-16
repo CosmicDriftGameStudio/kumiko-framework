@@ -583,6 +583,23 @@ describe("list-controls-model", () => {
     expect(model.chipLookOf({ facet: chipFacet, android: false, visible: long })).toBe("chips");
   });
 
+  test("the fewer the segments, the longer a label may be; counts take room up front", () => {
+    if (!model.isChipFacet(chipFacet)) return;
+    const lookOf = (count: number, length: number, showCounts: boolean) =>
+      model.chipLookOf({
+        facet: { ...chipFacet, showCounts },
+        android: false,
+        visible: Array.from({ length: count }, (_, i) => ({
+          id: `c${i}`,
+          label: "x".repeat(length),
+          values: [`c${i}`],
+        })),
+      });
+    expect([lookOf(3, 16, false), lookOf(3, 17, false)]).toEqual(["segment", "chips"]);
+    expect([lookOf(3, 11, true), lookOf(3, 12, true)]).toEqual(["segment", "chips"]);
+    expect([lookOf(2, 24, false), lookOf(2, 25, false)]).toEqual(["segment", "chips"]);
+  });
+
   test("menu entries group by consecutive section", () => {
     const groups = model.menuGroupsOf([
       { id: "a", title: "A", section: "Type" },
