@@ -21,6 +21,16 @@ describe("findMigrationDml", () => {
     expect(findMigrationDml(sql, MIGRATION).map((f) => f.line)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  test("flags COPY ... FROM into a projection table, also with a column list over several lines", () => {
+    const sql = [
+      "COPY read_orders FROM stdin;",
+      'COPY "public"."read_items" (id, a)',
+      "  FROM '/tmp/items.csv' WITH (FORMAT csv);",
+    ].join("\n");
+    expect(findMigrationDml(sql, MIGRATION).map((f) => f.line)).toEqual([1, 2]);
+    expect(findMigrationDml("COPY read_orders TO stdout;", MIGRATION)).toEqual([]);
+  });
+
   test("ignores reads, other tables, store tables and files outside migrations/", () => {
     const sql = [
       "SELECT * FROM read_orders FOR UPDATE;",
