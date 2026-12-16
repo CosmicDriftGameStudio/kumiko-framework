@@ -252,10 +252,6 @@ function useScreenListHeader(
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
   const { toolbarStart, toolbarNotice } = props;
-  const { noticeAnnouncement } = props;
-  useEffect(() => {
-    if (noticeAnnouncement) AccessibilityInfo.announceForAccessibility(noticeAnnouncement);
-  }, [noticeAnnouncement]);
   const toolbarEnd =
     toolbarNotice === undefined ? (
       props.toolbarEnd
@@ -614,6 +610,10 @@ function toolbarPlanOf(args: {
 }
 
 export function NativeDataTable(props: DataTableProps): ReactNode {
+  const { noticeAnnouncement } = props;
+  useEffect(() => {
+    if (noticeAnnouncement) AccessibilityInfo.announceForAccessibility(noticeAnnouncement);
+  }, [noticeAnnouncement]);
   return useEmbeddedRows() ? (
     <EmbeddedDataTable props={props} />
   ) : (

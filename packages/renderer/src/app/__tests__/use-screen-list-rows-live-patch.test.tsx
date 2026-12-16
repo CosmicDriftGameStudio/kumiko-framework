@@ -567,7 +567,6 @@ describe("useScreenListRows live row patch", () => {
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
     expect(hook.result.current.newDataCount).toBe(0);
-    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("a deleted visible row counts once and a returning row takes it back", async () => {
@@ -585,7 +584,6 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b");
     await settle();
     expect(hook.result.current.newDataCount).toBe(0);
-    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("a row that only moved up shows the notice with at least one change", async () => {
@@ -597,7 +595,6 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("unrelated");
     await settle();
 
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
     expect(hook.result.current.newDataCount).toBe(1);
   });
 
@@ -702,6 +699,60 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(hook.result.current.newDataCount).toBe(1);
+  });
+
+  test("infinite: the notice is gone after switching the filter away and back", async () => {
+    const server = createServer([row("a"), row("b")], 5);
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    server.state.rows = [row("a"), row("b"), row("c")];
+    feed.emit("c", "created");
+    await settle();
+    expect(hook.result.current.newDataCount).toBe(1);
+
+    hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 19 } });
+    await advance(0);
+    hook.rerender({ payload: BASE_PAYLOAD });
+    await advance(0);
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c"]);
+    expect(hook.result.current.newDataCount).toBe(0);
+  });
+
+  test("infinite: a click while the next page loads reloads every page after its answer", async () => {
+    const server = createServer(
+      ["a", "b", "d", "e", "f", "g"].map((id) => row(id)),
+      2,
+    );
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+    server.state.rows = ["a", "b", "c", "d", "e", "f", "g"].map((id) => row(id));
+    feed.emit("c", "created");
+    await settle();
+    expect(hook.result.current.newDataCount).toBe(1);
+
+    let release: () => void = () => {};
+    server.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await act(async () => {
+      await hook.result.current.showNewData();
+    });
+    server.state.hold = undefined;
+    await act(async () => {
+      release();
+    });
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(hook.result.current.newDataCount).toBe(0);
   });
 
   test("a sort change beyond the probe cap is no false alarm", async () => {

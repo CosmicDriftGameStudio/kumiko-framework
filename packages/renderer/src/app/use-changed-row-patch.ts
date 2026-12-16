@@ -329,7 +329,6 @@ export function useChangedRowPatch({
   const patchedRows = useMemo(() => applyReplacements(rows, replacements), [rows, replacements]);
 
   const latest = {
-    shownRows: patchedRows,
     infinite,
     allLoaded,
     pageLoading,
@@ -342,7 +341,6 @@ export function useChangedRowPatch({
     rows,
     answerToken,
     entityName,
-    reload,
   };
   const latestRef = useRef(latest);
   latestRef.current = latest;

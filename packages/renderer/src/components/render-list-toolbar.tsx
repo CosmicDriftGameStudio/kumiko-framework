@@ -1,6 +1,7 @@
 import type { EntityListScreenDefinition, IconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import type { Translate } from "../headless/index.ts";
+import { pluralKey } from "../headless/plural-key.ts";
 import type { ActionMenuItemSpec, usePrimitives } from "../primitives.tsx";
 import {
   ListEmptyStateBody,
@@ -45,10 +46,9 @@ export function newDataNoticeProps(
   if (newData === undefined) return {};
   const { count, show } = newData;
   if (count === 0) return { noticeAnnouncement: "" };
-  const label =
-    count === 1
-      ? translate("kumiko.list.newData.one")
-      : translate("kumiko.list.newData.other", { count: count.toLocaleString() });
+  const label = translate(pluralKey("kumiko.list.newData", count), {
+    count: count.toLocaleString(),
+  });
   return {
     noticeAnnouncement: label,
     toolbarNotice: (

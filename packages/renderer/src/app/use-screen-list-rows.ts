@@ -26,8 +26,8 @@ type InfiniteState = {
   readonly resetKey: string;
   readonly rows: readonly Row[];
   readonly firstPageIds: ReadonlySet<unknown>;
-  /** Counts the answers that replaced every loaded page; a re-mixed first page does not count. */
-  readonly completeAnswers: number;
+  /** The answer that last replaced every loaded page; a re-mixed first page is none. Compared by identity, so a list visited twice never mistakes its earlier answer for the new one. */
+  readonly completeAnswer: object | null;
   /** All loaded pages are being fetched again (the click on the new-data button). */
   readonly reloadingPages: boolean;
   readonly laterPagesLoaded: boolean;
@@ -41,7 +41,7 @@ function freshInfiniteState(resetKey: string): InfiniteState {
     resetKey,
     rows: [],
     firstPageIds: new Set(),
-    completeAnswers: 0,
+    completeAnswer: null,
     reloadingPages: false,
     laterPagesLoaded: false,
     nextCursor: null,
@@ -109,7 +109,7 @@ export type ScreenListRows = {
 /** The rows the server answered with and a token that changes with every complete answer. */
 function answeredList(infinite: boolean, state: InfiniteState, data: PagedRows | null) {
   return infinite
-    ? { rows: state.rows, answerToken: state.completeAnswers }
+    ? { rows: state.rows, answerToken: state.completeAnswer }
     : { rows: data?.rows ?? NO_ROWS, answerToken: data };
 }
 
@@ -172,7 +172,7 @@ export function useScreenListRows({
           ...current,
           rows: data.rows,
           firstPageIds: rowIdSet(data.rows, rowIdOfListRow),
-          completeAnswers: current.completeAnswers + 1,
+          completeAnswer: data,
           nextCursor: data.nextCursor,
         };
       }
@@ -201,9 +201,9 @@ export function useScreenListRows({
         ? { ...current, loadingMore: true, loadMoreError: null }
         : current,
     );
-    void dispatcher
-      .query<PagedRows>(queryType, { ...payload, cursor })
-      .then((result) => {
+    const loadNextPage = async (): Promise<void> => {
+      try {
+        const result = await dispatcher.query<PagedRows>(queryType, { ...payload, cursor });
         setInfiniteState((c) => {
           if (c.resetKey !== requestKey) return c;
           if (!result.isSuccess) return { ...c, loadingMore: false, loadMoreError: result.error };
@@ -215,10 +215,11 @@ export function useScreenListRows({
             loadingMore: false,
           };
         });
-      })
-      .finally(() => {
+      } finally {
         loadMoreInFlight.current = false;
-      });
+      }
+    };
+    void loadNextPage();
   }, [infinite, state.nextCursor, resetKey, dispatcher, queryType, payload]);
 
   // True when the loaded pages of an infinite list were reloaded and the payload is still current.
@@ -246,7 +247,7 @@ export function useScreenListRows({
           ...current,
           rows: reloaded.rows,
           firstPageIds: reloaded.firstPageIds,
-          completeAnswers: current.completeAnswers + 1,
+          completeAnswer: reloaded,
           nextCursor: reloaded.nextCursor,
           laterPagesLoaded: reloaded.laterPagesLoaded,
           loadMoreError: null,
@@ -273,9 +274,22 @@ export function useScreenListRows({
     await refetchAfterWrite(() => queryHub.reloadType(queryType));
   }, [refreshAggregates, grouped, reloadLoadedPages, queryType, queryHub]);
 
+  const reloadAfterPageKey = useRef<string | null>(null);
   const reloadAll = useCallback(async () => {
+    // skip: a page is on its way, the effect below reloads once it is part of the list
+    if (infiniteStateRef.current.loadingMore) {
+      reloadAfterPageKey.current = resetKeyRef.current;
+      return;
+    }
     if (!(await reloadLoadedPages())) await refetch();
   }, [reloadLoadedPages, refetch]);
+  useEffect(() => {
+    // skip: no click is waiting, or its page is still loading
+    if (reloadAfterPageKey.current === null || state.loadingMore) return;
+    const clickedOnThisList = reloadAfterPageKey.current === resetKey;
+    reloadAfterPageKey.current = null;
+    if (clickedOnThisList) void reloadAll();
+  }, [state.loadingMore, resetKey, reloadAll]);
 
   const retry = useCallback(async () => {
     if (grouped) {
