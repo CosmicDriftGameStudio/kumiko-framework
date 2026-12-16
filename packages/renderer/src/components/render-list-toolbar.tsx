@@ -95,14 +95,21 @@ export function renderHeaderActions(model: ListToolbarModel, createButton: React
   ) : undefined;
 }
 
-export function renderToolbarEnd(model: ListToolbarModel, createButton: ReactNode): ReactNode {
+export function renderToolbarEnd(
+  model: ListToolbarModel,
+  createButton: ReactNode,
+  newDataButton?: ReactNode,
+): ReactNode {
   const { Button, Dialog, Banner, onCreate, createInPageHeader, split } = model;
   const { toolbarActionsInToolbar, hasToolbarActionsInToolbar, toolbarIconOnly, actionsInToolbar } =
     split;
   const createButtonFirst = actionsInToolbar && !createInPageHeader;
-  return hasToolbarActionsInToolbar || (onCreate !== undefined && !createInPageHeader) ? (
+  const hasEnd = hasToolbarActionsInToolbar || (onCreate !== undefined && !createInPageHeader);
+  if (!hasEnd && newDataButton === undefined) return undefined;
+  return (
     <>
-      {createButtonFirst && createButton}
+      {newDataButton}
+      {hasEnd && createButtonFirst && createButton}
       {hasToolbarActionsInToolbar &&
         toolbarActionsInToolbar.map((a) => (
           <ToolbarActionView
@@ -116,7 +123,7 @@ export function renderToolbarEnd(model: ListToolbarModel, createButton: ReactNod
         ))}
       {!createButtonFirst && !createInPageHeader && createButton}
     </>
-  ) : undefined;
+  );
 }
 
 export function renderSearchInput(

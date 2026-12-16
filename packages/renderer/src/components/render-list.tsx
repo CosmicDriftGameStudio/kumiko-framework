@@ -74,6 +74,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     onCreate,
     createDisabledReason,
     createLabel,
+    onShowNewData,
     searchable = false,
     searchPlaceholder,
     description,
@@ -210,7 +211,13 @@ export function RenderList(props: RenderListProps): ReactNode {
     appFeatures,
   });
   const headerActions = renderHeaderActions(toolbarModel, createButton);
-  const toolbarEnd = renderToolbarEnd(toolbarModel, createButton);
+  const newDataButton =
+    onShowNewData === undefined ? undefined : (
+      <Button variant="secondary" onClick={onShowNewData} testId="render-list-new-data">
+        {translate("kumiko.list.newData")}
+      </Button>
+    );
+  const toolbarEnd = renderToolbarEnd(toolbarModel, createButton, newDataButton);
   const composedEmptyState = composeEmptyState({
     Button,
     Text,

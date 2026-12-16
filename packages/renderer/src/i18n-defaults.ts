@@ -143,6 +143,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.empty.hint": "Create the first one to get started.",
     "kumiko.list.no-entries": "No entries.",
     "kumiko.list.createCapReached": "Limit reached",
+    "kumiko.list.newData": "Show new data",
     "kumiko.list.no-results": "No results for “{query}”",
     "kumiko.list.no-results.hint": "Check the spelling or try another term.",
     "kumiko.record.not-found.title": "This record was not found.",

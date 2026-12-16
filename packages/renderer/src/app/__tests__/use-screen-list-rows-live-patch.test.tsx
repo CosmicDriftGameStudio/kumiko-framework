@@ -1,0 +1,406 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
+import type { QueryResult } from "../../headless/index.ts";
+import { LIVE_REFETCH_COALESCE_MS } from "../../hooks/live-refetch-scheduler.ts";
+import type { ListAggregates } from "../../hooks/use-list-aggregates.ts";
+import {
+  LIVE_RESYNC_EVENT_TYPE,
+  type LiveEventSubscriber,
+  LiveEventsProvider,
+} from "../../index.ts";
+import { createMockDispatcher } from "../../testing.ts";
+import { useScreenListRows } from "../use-screen-list-rows.ts";
+
+const QUERY_TYPE = "f:query:invoice:list";
+const ENTITY = "invoice";
+
+type Row = { id: string; version: number; name: string };
+type Call = Readonly<Record<string, unknown>>;
+
+const aggregates: ListAggregates = {
+  grouped: false,
+  rows: [],
+  groupPages: {
+    queryType: QUERY_TYPE,
+    requests: [],
+    onResult: () => {},
+    refreshNonce: 0,
+    resetKey: "",
+  },
+  refresh: () => {},
+  loading: false,
+  error: null,
+};
+
+function createLiveFeed(): {
+  subscribe: LiveEventSubscriber;
+  emit: (id: string | undefined, eventType?: string, aggregateType?: string) => void;
+} {
+  const listeners = new Map<string, Set<Parameters<LiveEventSubscriber>[1]>>();
+  return {
+    subscribe: (entity, listener) => {
+      const set = listeners.get(entity) ?? new Set();
+      listeners.set(entity, set);
+      set.add(listener);
+      return () => set.delete(listener);
+    },
+    emit: (id, eventType = "updated", aggregateType = ENTITY) => {
+      for (const listener of listeners.get(aggregateType) ?? []) {
+        listener({
+          type: aggregateType,
+          data: {
+            ...(id !== undefined && { id }),
+            aggregateType,
+            eventType,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        });
+      }
+    },
+  };
+}
+
+function idsOfInFilter(payload: Call): readonly string[] | undefined {
+  const filters = payload["filters"];
+  if (!Array.isArray(filters)) return undefined;
+  for (const filter of filters) {
+    if (isPlainObject(filter) && filter["field"] === "id" && Array.isArray(filter["value"])) {
+      return filter["value"].filter((v): v is string => typeof v === "string");
+    }
+  }
+  return undefined;
+}
+
+// A tiny list server: id filter, `fields: ["id"]`, cursor pages of two rows when `pageSize` is set.
+function createServer(initial: Row[], pageSize?: number) {
+  const state = { rows: initial, calls: [] as Call[], fail: false, ignoresIdFilter: false };
+  const answer = (_type: string, payload: unknown): QueryResult<unknown> => {
+    if (!isPlainObject(payload)) throw new Error("expected an object payload");
+    state.calls.push(payload);
+    if (state.fail && idsOfInFilter(payload) !== undefined) {
+      return {
+        isSuccess: false,
+        error: { code: "network", httpStatus: 0, i18nKey: "kumiko:error:network", message: "x" },
+      };
+    }
+    const wanted = state.ignoresIdFilter ? undefined : idsOfInFilter(payload);
+    if (wanted !== undefined) {
+      return { isSuccess: true, data: { rows: state.rows.filter((r) => wanted.includes(r.id)) } };
+    }
+    const limit = typeof payload["limit"] === "number" ? payload["limit"] : 50;
+    const cursor = typeof payload["cursor"] === "string" ? Number(payload["cursor"]) : 0;
+    const size = pageSize ?? limit;
+    const page = state.rows.slice(cursor, cursor + size);
+    const next = pageSize !== undefined && cursor + size < state.rows.length ? cursor + size : null;
+    const rows = Array.isArray(payload["fields"]) ? page.map((r) => ({ id: r.id })) : page;
+    return {
+      isSuccess: true,
+      data: { rows, nextCursor: next === null ? null : String(next) },
+    };
+  };
+  return { state, answer };
+}
+
+const row = (id: string, version = 1, name = id): Row => ({ id, version, name });
+const BASE_PAYLOAD = { limit: 20, sort: "name", sortDirection: "asc", offset: 0, totalCount: true };
+
+function setup(
+  server: ReturnType<typeof createServer>,
+  options: { infinite?: boolean; payload?: Call } = {},
+) {
+  const feed = createLiveFeed();
+  const dispatcher = createMockDispatcher({ query: server.answer });
+  const wrapper = ({ children }: { readonly children: ReactNode }) => (
+    <DispatcherProvider dispatcher={dispatcher}>
+      <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
+    </DispatcherProvider>
+  );
+  const hook = renderHook(
+    ({ payload }: { readonly payload: Call }) =>
+      useScreenListRows({
+        queryType: QUERY_TYPE,
+        payload,
+        infinite: options.infinite ?? false,
+        aggregates,
+        patchEntityName: ENTITY,
+      }),
+    { wrapper, initialProps: { payload: options.payload ?? BASE_PAYLOAD } },
+  );
+  return { hook, feed, server };
+}
+
+async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+}
+
+async function settle(): Promise<void> {
+  await advance(LIVE_REFETCH_COALESCE_MS);
+  await advance(0);
+  await advance(0);
+}
+
+const namesOf = (rows: readonly Call[]) => rows.map((r) => r["name"]);
+
+describe("useScreenListRows live row patch", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("E1 a changed visible row shows its new values in place with exactly one id query", async () => {
+    const server = createServer([row("a"), row("b"), row("c")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c"]);
+    const before = hook.result.current.rows;
+
+    server.state.rows = [row("a"), row("b", 2, "b changed"), row("c")];
+    feed.emit("b");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b changed", "c"]);
+    expect(hook.result.current.rows[0]).toBe(before[0]);
+    expect(hook.result.current.hasNewData).toBe(false);
+    expect(server.state.calls).toHaveLength(2);
+    expect(server.state.calls[1]).toEqual({
+      limit: 1,
+      filters: [{ field: "id", op: "in", value: ["b"] }],
+    });
+  });
+
+  test("E2 a new entry moves no row, shows the button and loads only after the click", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+    const before = hook.result.current.rows;
+
+    server.state.rows = [row("n"), row("a"), row("b")];
+    feed.emit("n");
+    await settle();
+
+    expect(hook.result.current.hasNewData).toBe(true);
+    expect(hook.result.current.rows).toBe(before);
+    expect(server.state.calls[1]).toEqual({
+      ...BASE_PAYLOAD,
+      totalCount: undefined,
+      fields: ["id"],
+    });
+    expect("totalCount" in (server.state.calls[1] ?? {})).toBe(false);
+
+    await act(async () => {
+      await hook.result.current.showNewData();
+    });
+    await advance(0);
+    expect(namesOf(hook.result.current.rows)).toEqual(["n", "a", "b"]);
+    expect(hook.result.current.hasNewData).toBe(false);
+  });
+
+  test("E3 a deleted row stays until reload and the button appears", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("a")];
+    feed.emit("b");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
+    expect(hook.result.current.hasNewData).toBe(true);
+    await act(async () => {
+      await hook.result.current.showNewData();
+    });
+    await advance(0);
+    expect(namesOf(hook.result.current.rows)).toEqual(["a"]);
+    expect(hook.result.current.hasNewData).toBe(false);
+  });
+
+  test("E4 changes to entries that are not shown leave the view alone and raise no notice", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+    const before = hook.result.current.rows;
+
+    for (let i = 0; i < 300; i++) feed.emit(`hidden-${i}`);
+    await settle();
+
+    expect(hook.result.current.rows).toBe(before);
+    expect(hook.result.current.hasNewData).toBe(false);
+    expect(server.state.calls).toHaveLength(2);
+    expect(server.state.calls[1]?.["fields"]).toEqual(["id"]);
+  });
+
+  test("E5 an own write refreshes at once and its live signal raises no notice", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b", 2, "b edited"), row("n")];
+    await act(async () => {
+      await hook.result.current.refreshAfterWrite();
+    });
+    await advance(0);
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b edited", "n"]);
+
+    feed.emit("b");
+    feed.emit("n");
+    await settle();
+    expect(hook.result.current.hasNewData).toBe(false);
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b edited", "n"]);
+  });
+
+  test("E6 an empty list shows the first entry by itself", async () => {
+    const server = createServer([]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+    expect(hook.result.current.rows).toEqual([]);
+
+    server.state.rows = [row("first")];
+    feed.emit("first");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["first"]);
+    expect(hook.result.current.hasNewData).toBe(false);
+  });
+
+  test("E7 a resync after a hidden tab or lost connection reloads once", async () => {
+    const server = createServer([row("a")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("n"), row("a", 2, "a2")];
+    feed.emit(undefined, LIVE_RESYNC_EVENT_TYPE);
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["n", "a2"]);
+    expect(server.state.calls).toHaveLength(2);
+    expect(server.state.calls[1]).toEqual(BASE_PAYLOAD);
+  });
+
+  test("an event of another entity or without id reloads the list", async () => {
+    const server = createServer([row("a")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("a", 2, "a2")];
+    feed.emit(undefined);
+    await settle();
+    expect(namesOf(hook.result.current.rows)).toEqual(["a2"]);
+  });
+
+  test("a failed id query falls back to a full reload", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b", 2, "b2")];
+    server.state.fail = true;
+    feed.emit("b");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
+    expect(server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
+  });
+
+  test("a list handler that ignores the id filter reloads the list and raises no notice", async () => {
+    const server = createServer([row("a"), row("b")]);
+    server.state.ignoresIdFilter = true;
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b", 2, "b2")];
+    feed.emit("b");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
+    expect(hook.result.current.hasNewData).toBe(false);
+    expect(server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
+  });
+
+  test("an answer that arrives after a payload change is dropped", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const feed = createLiveFeed();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inner = server.answer;
+    const dispatcher = createMockDispatcher({
+      query: async (type, payload) => {
+        if (isPlainObject(payload) && idsOfInFilter(payload) !== undefined) await gate;
+        return inner(type, payload);
+      },
+    });
+    const gated = renderHook(
+      ({ payload }: { readonly payload: Call }) =>
+        useScreenListRows({
+          queryType: QUERY_TYPE,
+          payload,
+          infinite: false,
+          aggregates,
+          patchEntityName: ENTITY,
+        }),
+      {
+        wrapper: ({ children }: { readonly children: ReactNode }) => (
+          <DispatcherProvider dispatcher={dispatcher}>
+            <LiveEventsProvider value={feed.subscribe}>{children}</LiveEventsProvider>
+          </DispatcherProvider>
+        ),
+        initialProps: { payload: BASE_PAYLOAD },
+      },
+    );
+    await advance(0);
+    server.state.rows = [row("a"), row("b", 2, "b2")];
+    feed.emit("b");
+    await advance(LIVE_REFETCH_COALESCE_MS);
+    server.state.rows = [row("z")];
+    gated.rerender({ payload: { ...BASE_PAYLOAD, offset: 20 } });
+    await advance(0);
+    await act(async () => {
+      release();
+    });
+    await advance(0);
+
+    expect(namesOf(gated.result.current.rows)).toEqual(["z"]);
+    expect(gated.result.current.hasNewData).toBe(false);
+  });
+
+  test("an older replacement loses against a newer loaded row", async () => {
+    const server = createServer([row("a", 3, "a3")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("a", 2, "a2")];
+    feed.emit("a");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a3"]);
+  });
+
+  test("an infinite list with two pages patches a row of the second page without page queries", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
+    const { hook, feed } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
+    const callsBefore = server.state.calls.length;
+
+    server.state.rows = [row("a"), row("b"), row("c", 2, "c2"), row("d")];
+    feed.emit("c");
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
+    expect(server.state.calls).toHaveLength(callsBefore + 1);
+    expect(server.state.calls.at(-1)?.["cursor"]).toBeUndefined();
+    expect(hook.result.current.hasNewData).toBe(false);
+  });
+});

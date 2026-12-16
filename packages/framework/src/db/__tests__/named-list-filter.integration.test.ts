@@ -138,6 +138,29 @@ describe("named list filters", () => {
     expect(r.total).toBe(1);
   });
 
+  test("an id filter on top of filter and namedFilter returns only matching rows, ids in list order", async () => {
+    const wanted = [ids["A"] ?? "", ids["B"] ?? "", ids["C"] ?? ""];
+    const r = await stack.http.queryOk<ListResult>(
+      LIST,
+      {
+        namedFilter: "pinned",
+        filter: { field: "status", op: "eq", value: "open" },
+        filters: [{ field: "id", op: "in", value: wanted }],
+        limit: wanted.length,
+      },
+      TestUsers.admin,
+    );
+    expect(r.rows.map((row) => row.id)).toEqual([ids["A"] ?? ""]);
+
+    const idsOnly = await stack.http.queryOk<ListResult>(
+      LIST,
+      { sort: "title", sortDirection: "desc", fields: ["id"], limit: 50 },
+      TestUsers.admin,
+    );
+    expect(idsOnly.rows.map((row) => row.id)).toEqual([ids["C"], ids["B"], ids["A"]]);
+    expect(Object.keys(idsOnly.rows[0] ?? {}).sort()).toEqual(["id", "version"]);
+  });
+
   test("aggregate path honors namedFilter", async () => {
     const r = await stack.http.queryOk<AggregateResult>(
       LIST,
