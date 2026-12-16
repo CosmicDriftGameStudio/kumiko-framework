@@ -36,11 +36,21 @@ export const adminNavFeature = defineFeature("admin-nav", (r) => {
     order: 21,
     workspaces: ADMIN_NAV_WORKSPACES,
   });
+  r.nav({
+    id: "my-tokens",
+    label: "admin-nav:nav.myTokens",
+    icon: "key",
+    screen: "personal-access-tokens:screen:api-tokens",
+    parent: ADMIN_NAV_QN,
+    order: 22,
+    workspaces: ADMIN_NAV_WORKSPACES,
+  });
   r.translations({
     keys: {
       "admin-nav:nav.connectorFiles": { de: "Dateien", en: "Files" },
       "admin-nav:nav.administration": { de: "Verwaltung", en: "Administration" },
       "admin-nav:nav.connectors": { de: "Anschlüsse", en: "Connectors" },
+      "admin-nav:nav.myTokens": { de: "Meine Tokens", en: "My tokens" },
     },
   });
   return {};
