@@ -30,8 +30,9 @@ import { rendererWarn } from "../../dev-console.ts";
 import type { NavNode } from "../../headless/index.ts";
 import { resolveNavigation } from "../../headless/index.ts";
 import { createLiveRefetchScheduler } from "../../hooks/live-refetch-scheduler.ts";
+import { useRefetchEvents } from "../../hooks/use-refetch-events.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
-import { lastSegment, toAppSchema, useLiveEvents, useNav, useTranslation } from "../../index.ts";
+import { lastSegment, toAppSchema, useNav, useTranslation } from "../../index.ts";
 import { KumikoLink } from "../app/nav.tsx";
 import { useNavEntities, useNavProviders } from "../app/nav-providers-context.tsx";
 import { DrawnSearch } from "../drawn-icons.ts";
@@ -426,7 +427,7 @@ function useNavProviderChildren(
 ): { readonly nodes: readonly NavNode[] | null; readonly error: string | null } {
   const providers = useNavProviders();
   const entitiesMap = useNavEntities();
-  const subscribeLive = useLiveEvents();
+  const subscribeLive = useRefetchEvents();
   const provider = providers.get(qn);
   const entities = entitiesMap.get(qn) ?? EMPTY_ENTITY_LIST;
   const [raw, setRaw] = useState<readonly TreeNode[] | null>(null);
