@@ -39,7 +39,7 @@ export function createLifecycleMailsFeature(options: LifecycleMailsOptions): Fea
   validateLifecycleAnnouncements(announcements);
   return defineFeature(LIFECYCLE_MAILS_FEATURE, (r) => {
     r.describe(
-      "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back.",
+      "Automatic mail series by tenant age: sends the tenant owners the newest due step, marks older due steps as skipped, and stops when the app says so. Tenants created before the start date get nothing. `announcements` send one mail to the owners of every existing active tenant within a date window, for contract and service notices such as a new sub-processor; preferences and unsubscribes do not hold them back.",
     );
     r.uiHints({
       displayLabel: "Lifecycle Mails",

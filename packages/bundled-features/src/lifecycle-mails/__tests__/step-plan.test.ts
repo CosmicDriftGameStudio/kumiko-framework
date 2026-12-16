@@ -93,6 +93,7 @@ describe("validateLifecycleSteps", () => {
   test.each([
     ["empty id", [step(" ", 1)]],
     ["duplicate id", [step("a", 1), step("a", 2)]],
+    ["an id with the announcement prefix", [step("announcement:a", 1)]],
     ["negative days", [step("a", -1)]],
     ["NaN days", [step("a", Number.NaN)]],
     ["infinite days", [step("a", Number.POSITIVE_INFINITY)]],

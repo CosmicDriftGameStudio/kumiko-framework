@@ -53,13 +53,20 @@ export interface FcmPushTransportOptions {
 
 type AccessToken = { readonly value: string; readonly expiresAtMs: number };
 
+// FCM answers INVALID_ARGUMENT for these data keys, which would fail the push on every Android device.
+const RESERVED_DATA_KEYS: ReadonlySet<string> = new Set(["from", "notification", "message_type"]);
+const RESERVED_DATA_KEY_PREFIXES = ["google.", "gcm."];
+
+function isReservedDataKey(key: string): boolean {
+  return RESERVED_DATA_KEYS.has(key) || RESERVED_DATA_KEY_PREFIXES.some((p) => key.startsWith(p));
+}
+
 function stringifiedData(data: PushMessage["data"]): Record<string, string> | undefined {
   if (data === undefined) return undefined;
   return Object.fromEntries(
-    Object.entries(data).map(([key, value]) => [
-      key,
-      typeof value === "string" ? value : JSON.stringify(value),
-    ]),
+    Object.entries(data)
+      .filter(([key]) => !isReservedDataKey(key))
+      .map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]),
   );
 }
 
@@ -201,11 +208,15 @@ export function createFcmPushTransport(options: FcmPushTransportOptions): PushTr
 
   return {
     async send(message) {
+      if (message.data !== undefined && Object.keys(message.data).some(isReservedDataKey)) {
+        log.warn("push.fcm data_key_reserved");
+      }
       const payload = fcmMessageOf(message, presentation?.(message) ?? {});
       let { response, used } = await post(payload);
       if (response.status === 401) {
         // Sends rejected together renew once: only the token still stored is dropped.
         if (accessToken === used) accessToken = undefined;
+        await response.body?.cancel();
         ({ response, used } = await post(payload));
       }
       if (response.ok) return;

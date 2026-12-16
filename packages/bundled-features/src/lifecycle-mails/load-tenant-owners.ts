@@ -6,7 +6,8 @@ import { userTable } from "../user/index.ts";
 export type TenantOwner = { readonly userId: string; readonly locale: string | null };
 
 // Members of the job's tenant holding any of the roles, once per user, with the locale their
-// mails should be written in (null when the user never chose one).
+// mails should be written in (null when the user never chose one). Members without a user row
+// are left out: they have no address, so a mail to them could never settle its step.
 export async function loadTenantOwners(
   ctx: Pick<JobContext, "db">,
   ownerRoles: readonly string[],
@@ -28,5 +29,7 @@ export async function loadTenantOwners(
       { fields: ["id", "locale"] },
     );
   const localeById = new Map(users.map((user) => [user.id, user.locale]));
-  return [...ownerIds].map((userId) => ({ userId, locale: localeById.get(userId) ?? null }));
+  return [...ownerIds]
+    .filter((userId) => localeById.has(userId))
+    .map((userId) => ({ userId, locale: localeById.get(userId) ?? null }));
 }
