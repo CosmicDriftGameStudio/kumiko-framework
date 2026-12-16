@@ -17,7 +17,29 @@ function validateSecretMintRevealFields(
     });
   }
   const revealFieldNames = new Set<string>();
+  let valueFieldCount = 0;
   for (const revealField of screen.reveal.fields) {
+    const hasField = "field" in revealField;
+    const hasText = "text" in revealField;
+    if (hasField === hasText) {
+      throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealEntryShapeInvalid, {
+        message:
+          `[Feature ${featureName}] Screen "${screenId}" (secretMint) has a reveal.fields entry ` +
+          `with ${hasField ? 'both "field" and "text"' : 'neither "field" nor "text"'} — set exactly one of them.`,
+      });
+    }
+    if (hasText) {
+      if (typeof revealField.text !== "string" || revealField.text.trim() === "") {
+        throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealTextEmpty, {
+          message:
+            `[Feature ${featureName}] Screen "${screenId}" (secretMint) has a reveal.fields entry ` +
+            `with an empty or non-string "text". Set text to a non-empty i18n key.`,
+        });
+      }
+      assertRevealLabel(featureName, screenId, revealField.text, revealField.label);
+      continue;
+    }
+    valueFieldCount++;
     if (typeof revealField.field !== "string" || revealField.field.trim() === "") {
       throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldNameEmpty, {
         message:
@@ -33,13 +55,29 @@ function validateSecretMintRevealFields(
       });
     }
     revealFieldNames.add(revealField.field);
-    if (typeof revealField.label !== "string" || revealField.label.trim() === "") {
-      throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldLabelEmpty, {
-        message:
-          `[Feature ${featureName}] Screen "${screenId}" (secretMint) reveal.fields entry ` +
-          `"${revealField.field}" has an empty or non-string "label". Set label to a non-empty string.`,
-      });
-    }
+    assertRevealLabel(featureName, screenId, revealField.field, revealField.label);
+  }
+  if (valueFieldCount === 0) {
+    throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldsEmpty, {
+      message:
+        `[Feature ${featureName}] Screen "${screenId}" (secretMint) reveals only fixed "text" ` +
+        `entries — declare at least one "field" entry that carries the minted value.`,
+    });
+  }
+}
+
+function assertRevealLabel(
+  featureName: string,
+  screenId: string,
+  entryName: string,
+  label: unknown,
+): void {
+  if (typeof label !== "string" || label.trim() === "") {
+    throw bootRuleError(SCREEN_KIND_RULES.secretMintRevealFieldLabelEmpty, {
+      message:
+        `[Feature ${featureName}] Screen "${screenId}" (secretMint) reveal.fields entry ` +
+        `"${entryName}" has an empty or non-string "label". Set label to a non-empty string.`,
+    });
   }
 }
 

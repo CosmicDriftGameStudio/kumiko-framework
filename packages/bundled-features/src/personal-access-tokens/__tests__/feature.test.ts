@@ -95,7 +95,9 @@ describe("createPersonalAccessTokensFeature — declarative screens", () => {
     expect(mint?.type).toBe("secretMint");
     if (mint?.type !== "secretMint") throw new Error("expected a secretMint screen");
     expect(mint.handler).toBe(PatHandlers.create);
-    expect(mint.reveal.fields.map((field) => field.field)).toEqual(["token"]);
+    expect(
+      mint.reveal.fields.map((field) => ("field" in field ? field.field : field.text)),
+    ).toEqual(["token"]);
   });
 });
 

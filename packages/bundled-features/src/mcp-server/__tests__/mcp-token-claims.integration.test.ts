@@ -1,0 +1,243 @@
+// A token reads what its owner sees in the UI: the auth claims an ownership rule depends on are
+// resolved live on every token request, over the real HTTP stack (/api/query and /api/mcp).
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
+import {
+  createEntity,
+  createTextField,
+  defineFeature,
+  from,
+  type SessionUser,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafeCreateEntityTable,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { createAgentToolsFeature } from "../../agent-tools/index.ts";
+import { accessLogTable } from "../../audit/access-log.ts";
+import { createAuditFeature } from "../../audit/feature.ts";
+import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
+import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
+import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
+import { createConfigResolver } from "../../config/resolver.ts";
+import { configValuesTable } from "../../config/table.ts";
+import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
+import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
+import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
+import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
+import { createSessionsFeature } from "../../sessions/feature.ts";
+import { userSessionEntity } from "../../sessions/schema/user-session.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { createUserFeature } from "../../user/feature.ts";
+import { userEntity } from "../../user/schema/user.ts";
+import { createMcpServerFeature } from "../feature.ts";
+
+const TENANT: TenantId = testTenantId(51);
+const GROUP_NORTH = "north";
+const GROUP_SOUTH = "south";
+
+const parcelEntity = createEntity({
+  name: "parcel",
+  table: "mcp_claims_parcels",
+  fields: {
+    groupId: createTextField({ personal: false, reason: "test_fixture", required: true }),
+    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
+  },
+  access: {
+    read: { Admin: "all", User: from("claim:groups:groupId") },
+    write: { Admin: "all" },
+  },
+});
+
+// Group membership lives outside the token, so changing it must show on the very next token call.
+const groupOfUser = new Map<string, string>();
+
+const groupsFeature = defineFeature("groups", (r) => {
+  r.claimKey({ name: "groupId", type: "string" });
+  r.authClaims(async (user) => {
+    const groupId = groupOfUser.get(user.id);
+    return groupId === undefined ? {} : { groupId };
+  });
+  r.crud(parcelEntity, {
+    write: { access: { roles: ["Admin"] } },
+    read: { access: { roles: ["Admin", "User"] } },
+  });
+});
+
+const FEATURE_NAMES: ReadonlySet<string> = new Set([
+  "config",
+  "user",
+  "tenant",
+  "auth-email-password",
+  "sessions",
+  "personal-access-tokens",
+  "auth-foundation",
+  "agent-tools",
+  "audit",
+  "groups",
+  "mcp-server",
+]);
+
+const SCOPES = { parcels: { label: "Parcels", read: ["groups:query:parcel:*"] } };
+
+let stack: TestStack;
+let helpers: ReturnType<typeof makeSessionHelpers>;
+const admin: SessionUser = { ...TestUsers.admin, tenantId: TENANT };
+
+// An MCP token only works on /api/mcp, an api token on /api/query: one person holds both.
+type Person = { readonly actor: SessionUser; readonly apiToken: string; readonly mcpToken: string };
+
+async function newPerson(email: string, groupId: string | undefined): Promise<Person> {
+  const { userId } = await helpers.seedUser(email, "pw");
+  if (groupId !== undefined) groupOfUser.set(userId, groupId);
+  const actor: SessionUser = { id: userId, tenantId: TENANT, roles: ["User"] };
+  const mintToken = async (kind: "api" | "mcp"): Promise<string> =>
+    (
+      await stack.http.writeOk<{ token: string }>(
+        PatHandlers.create,
+        { name: kind, scopes: ["parcels:read"], currentPassword: "pw", kind },
+        actor,
+      )
+    ).token;
+  return { actor, apiToken: await mintToken("api"), mcpToken: await mintToken("mcp") };
+}
+
+function sessionView(actor: SessionUser, groupId: string | undefined): SessionUser {
+  return groupId === undefined ? actor : { ...actor, claims: { "groups:groupId": groupId } };
+}
+
+async function titlesViaSession(actor: SessionUser, groupId: string | undefined) {
+  const res = await stack.http.queryOk<{ rows: { title: string }[] }>(
+    "groups:query:parcel:list",
+    {},
+    sessionView(actor, groupId),
+  );
+  return res.rows.map((row) => row.title).sort();
+}
+
+async function titlesViaQuery(token: string): Promise<string[]> {
+  const res = await helpers.authedPost("/api/query", token, {
+    type: "groups:query:parcel:list",
+    payload: {},
+  });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { data: { rows: { title: string }[] } };
+  return body.data.rows.map((row) => row.title).sort();
+}
+
+async function titlesViaMcp(token: string): Promise<string[]> {
+  const res = await stack.app.request("/api/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "list_parcel", arguments: {} },
+    }),
+  });
+  expect(res.status).toBe(200);
+  const json = (await res.json()) as { result: { isError?: boolean; content: { text: string }[] } };
+  expect(json.result.isError).toBeFalsy();
+  const parsed = JSON.parse(json.result.content[0]?.text ?? "{}") as { rows: { title: string }[] };
+  return parsed.rows.map((row) => row.title).sort();
+}
+
+beforeAll(async () => {
+  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createAuthEmailPasswordFeature(),
+      createSessionsFeature(),
+      createPersonalAccessTokensFeature({ scopes: SCOPES }),
+      createAuthFoundationFeature(),
+      createAgentToolsFeature(),
+      createAuditFeature(),
+      groupsFeature,
+      createMcpServerFeature({ originAllowlist: ["https://app.example.com"] }),
+    ],
+    extraContext: {
+      configResolver: createConfigResolver({ cipher: encryption }),
+      configEncryption: encryption,
+    },
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+      tokenVerifier: (raw: string) =>
+        resolveTokenVerifier(
+          {
+            db: stack.db,
+            redis: stack.redis.redis,
+            registry: stack.registry,
+            effectiveFeatures: () => FEATURE_NAMES,
+          },
+          raw,
+        ),
+      patRateLimiter: createInMemoryLoginRateLimiter(500, 60_000),
+    },
+  });
+  for (const entity of [
+    userEntity,
+    tenantEntity,
+    userSessionEntity,
+    apiTokenEntity,
+    parcelEntity,
+  ]) {
+    await unsafeCreateEntityTable(stack.db, entity);
+  }
+  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
+  helpers = makeSessionHelpers(stack, TENANT);
+
+  for (const [groupId, title] of [
+    [GROUP_NORTH, "north-1"],
+    [GROUP_NORTH, "north-2"],
+    [GROUP_SOUTH, "south-1"],
+  ] as const) {
+    await stack.http.writeOk("groups:write:parcel:create", { groupId, title }, admin);
+  }
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+describe("token reads the rows its owner sees", () => {
+  test("a token returns only the rows of the owner's group, over /api/query and /api/mcp", async () => {
+    const person = await newPerson("north@claims.test", GROUP_NORTH);
+    expect(await titlesViaSession(person.actor, GROUP_NORTH)).toEqual(["north-1", "north-2"]);
+    expect(await titlesViaQuery(person.apiToken)).toEqual(["north-1", "north-2"]);
+    expect(await titlesViaMcp(person.mcpToken)).toEqual(["north-1", "north-2"]);
+  });
+
+  test("the same token shows the new group right after the owner changes group", async () => {
+    const person = await newPerson("mover@claims.test", GROUP_NORTH);
+    expect(await titlesViaQuery(person.apiToken)).toEqual(["north-1", "north-2"]);
+
+    groupOfUser.set(person.actor.id, GROUP_SOUTH);
+    expect(await titlesViaQuery(person.apiToken)).toEqual(["south-1"]);
+    expect(await titlesViaMcp(person.mcpToken)).toEqual(["south-1"]);
+
+    groupOfUser.delete(person.actor.id);
+    expect(await titlesViaQuery(person.apiToken)).toEqual([]);
+  });
+
+  test("an owner without a group sees the same through a token as through a session", async () => {
+    const person = await newPerson("nogroup@claims.test", undefined);
+    const viaSession = await titlesViaSession(person.actor, undefined);
+    expect(viaSession).toEqual([]);
+    expect(await titlesViaQuery(person.apiToken)).toEqual(viaSession);
+    expect(await titlesViaMcp(person.mcpToken)).toEqual(viaSession);
+  });
+});

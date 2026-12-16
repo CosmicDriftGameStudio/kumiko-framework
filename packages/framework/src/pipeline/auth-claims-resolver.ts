@@ -40,9 +40,8 @@ export type ResolveAuthClaimsArgs = {
 // With `tx` this also holds when a hook catches a failed SQL statement itself and
 // returns fallback claims: the aborted savepoint cannot be released, so that hook's
 // claims are dropped and logged.
-// Rationale: claims are convenience identity-facts, not access-gates.
-// Security decisions must go through `roles` + field-access rules, both of
-// which are unaffected by a missing claim.
+// A missing claim narrows what ownership rules over claims return (fail-closed
+// on reads); roles and field-access rules are unaffected.
 export async function resolveAuthClaims(
   args: ResolveAuthClaimsArgs,
 ): Promise<Record<string, unknown>> {

@@ -1362,10 +1362,12 @@
 
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
+| <a id="secret-mint-reveal-entry-shape-invalid"></a>`secret-mint/reveal-entry-shape-invalid` | Every reveal.fields entry sets exactly one of field and text. | Use field for a value from the handler result, or text for a fixed i18n value. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="secret-mint-reveal-field-duplicate"></a>`secret-mint/reveal-field-duplicate` | Each reveal field appears once. | Remove the duplicate entry. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="secret-mint-reveal-field-label-empty"></a>`secret-mint/reveal-field-label-empty` | Every reveal.fields entry has a non-empty string label. | Set label to a non-empty string. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="secret-mint-reveal-field-name-empty"></a>`secret-mint/reveal-field-name-empty` | Every reveal.fields entry has a non-empty string field. | Set field to a non-empty string. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 | <a id="secret-mint-reveal-fields-empty"></a>`secret-mint/reveal-fields-empty` | A secretMint screen reveals at least one field. | Declare at least one reveal field. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
+| <a id="secret-mint-reveal-text-empty"></a>`secret-mint/reveal-text-empty` | A fixed reveal entry has a non-empty text key. | Set text to a non-empty i18n key. | `packages/framework/src/engine/boot-validator/screens-kind-rules.ts` |
 
 ## select
 

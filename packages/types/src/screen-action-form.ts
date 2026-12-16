@@ -436,7 +436,7 @@ export type ActionFormSuccessLink = Omit<ActionFormRedirect, "idFrom" | "searchP
 
 /** Author-declared field shown once after a mint-form submit — API token,
  *  recovery codes, similar one-time secrets. */
-export type SecretRevealField = {
+export type SecretRevealValueField = {
   /** Flat field name in the handler's success payload. */
   readonly field: string;
   /** i18n key for this value's label. */
@@ -450,6 +450,19 @@ export type SecretRevealField = {
   /** Default true — offer a copy-to-clipboard control next to the value. */
   readonly copyable?: boolean;
 };
+
+/** A fixed value shown next to the minted secret, e.g. the address the secret
+ *  has to be entered at. Not read from the handler's payload. */
+export type SecretRevealFixedText = {
+  /** i18n key of the shown value. */
+  readonly text: string;
+  /** i18n key for this value's label. */
+  readonly label: string;
+  /** Default true — offer a copy-to-clipboard control next to the value. */
+  readonly copyable?: boolean;
+};
+
+export type SecretRevealField = SecretRevealValueField | SecretRevealFixedText;
 
 /** Post-reveal proof-of-receipt step. A mint whose effect is only armed once
  *  the user proves they received the secret (TOTP enrollment: scan the code,

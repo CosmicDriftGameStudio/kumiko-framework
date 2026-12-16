@@ -120,7 +120,9 @@ describe("account-security composed from bundled screens", () => {
     if (regenerate?.type !== "secretMint") throw new Error("expected a secretMint");
     expect(regenerate.handler).toBe(AuthMfaHandlers.regenerateRecovery);
     expect(Object.keys(regenerate.fields)).toEqual(["code"]);
-    expect(regenerate.reveal.fields.map((f) => f.field)).toEqual(["recoveryCodes"]);
+    expect(regenerate.reveal.fields.flatMap((f) => ("field" in f ? [f.field] : []))).toEqual([
+      "recoveryCodes",
+    ]);
   });
 
   test("my-sessions hides revoke on the current session and offers revoke-all-others", () => {

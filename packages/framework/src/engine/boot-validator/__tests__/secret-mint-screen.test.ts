@@ -20,7 +20,8 @@ describe("secretMint screen", () => {
     }>;
     readonly reveal?: {
       readonly fields: ReadonlyArray<{
-        readonly field: string;
+        readonly field?: string;
+        readonly text?: string;
         readonly label: string;
         readonly display?: "code" | "list";
       }>;
@@ -167,6 +168,75 @@ describe("secretMint screen", () => {
     expect(() =>
       validateBoot([makeFeature({ reveal: { fields: [{ field: "token", label: "" }] } })]),
     ).toThrow(/reveal\.fields entry "token" has an empty or non-string "label"/);
+  });
+
+  test("a fixed text entry next to a field entry → no throw", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          reveal: {
+            fields: [
+              { text: "shop:reveal.address", label: "shop:reveal.addressLabel" },
+              { field: "token", label: "shop:reveal.token" },
+            ],
+          },
+        }),
+      ]),
+    ).not.toThrow();
+  });
+
+  test("a reveal entry with both field and text → throws", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          reveal: { fields: [{ field: "token", text: "shop:reveal.address", label: "a" }] },
+        }),
+      ]),
+    ).toThrow(/with both "field" and "text"/);
+  });
+
+  test("a reveal entry with neither field nor text → throws", () => {
+    expect(() => validateBoot([makeFeature({ reveal: { fields: [{ label: "a" }] } })])).toThrow(
+      /with neither "field" nor "text"/,
+    );
+  });
+
+  test("only fixed text entries (no field) → throws", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({ reveal: { fields: [{ text: "shop:reveal.address", label: "a" }] } }),
+      ]),
+    ).toThrow(/only fixed "text" entries/);
+  });
+
+  test("a fixed text entry with an empty text → throws", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          reveal: {
+            fields: [
+              { text: " ", label: "a" },
+              { field: "token", label: "b" },
+            ],
+          },
+        }),
+      ]),
+    ).toThrow(/empty or non-string "text"/);
+  });
+
+  test("a fixed text entry with an empty label → throws", () => {
+    expect(() =>
+      validateBoot([
+        makeFeature({
+          reveal: {
+            fields: [
+              { text: "shop:reveal.address", label: "" },
+              { field: "token", label: "b" },
+            ],
+          },
+        }),
+      ]),
+    ).toThrow(/reveal\.fields entry "shop:reveal\.address" has an empty or non-string "label"/);
   });
 
   // --- input-less mint: fields: {} + layout.sections: [] is the

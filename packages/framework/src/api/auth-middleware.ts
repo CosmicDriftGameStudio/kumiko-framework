@@ -82,6 +82,9 @@ export type AuthSessionChecker = (
 // the JWT path on a hit.
 export type TokenVerifier = (rawToken: string) => Promise<SessionUser | null>;
 
+// Same resolver the login and switch-tenant paths run (dispatcher.resolveAuthClaims).
+export type AuthClaimsResolver = (user: SessionUser) => Promise<Record<string, unknown>>;
+
 export type TenantLifecycleStatusResolver = (
   tenantId: TenantId,
 ) => Promise<{ readonly status: string } | null>;
@@ -98,6 +101,10 @@ export type AuthMiddlewareOptions = {
   // (PAT, future JWT-provider, ...), the middleware itself has no
   // provider-specific knowledge. Omit to disable non-JWT bearer auth.
   readonly tokenVerifier?: TokenVerifier;
+  // Resolved live on every verified-bearer request (no cache) so a token reads
+  // exactly what its owner sees in the UI, e.g. through ownership rules over
+  // claims. Skipped when the verifier already returned claims.
+  readonly resolveAuthClaims?: AuthClaimsResolver;
   // Opt-in: when set, requests without a JWT are treated as anonymous
   // callers instead of being rejected with 401. The middleware synthesises
   // a SessionUser with id="anonymous" and roles=["anonymous"], scoped to a
@@ -293,6 +300,7 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     sessionChecker,
     anonymousAccess,
     tokenVerifier,
+    resolveAuthClaims,
     resolveTenantLifecycleStatus,
     foreignCookieOrigins,
     isTenantlessAnonymousHandler,
@@ -387,7 +395,13 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     if (tokenVerifier && transport === "bearer") {
       const verifiedUser = await tokenVerifier(token);
       if (verifiedUser) {
-        return await handleVerifiedBearerUser(c, verifiedUser, next, resolveTenantLifecycleStatus);
+        return await handleVerifiedBearerUser(
+          c,
+          verifiedUser,
+          next,
+          resolveTenantLifecycleStatus,
+          resolveAuthClaims,
+        );
       }
     }
 
@@ -493,6 +507,10 @@ export function getAuthTokenExpiry(c: Context): number | undefined {
   return c.get(AUTH_TOKEN_EXPIRY_KEY) as number | undefined;
 }
 
+function hasClaims(user: SessionUser): boolean {
+  return user.claims !== undefined && Object.keys(user.claims).length > 0;
+}
+
 // Verified-bearer request flow. `user` was already resolved by the wired
 // tokenVerifier (PAT today, future JWT-provider). Apply the same
 // X-Tenant-mismatch guard as the JWT path before continuing. Structured like
@@ -502,6 +520,7 @@ async function handleVerifiedBearerUser(
   user: SessionUser,
   next: Next,
   resolveTenantLifecycleStatus?: TenantLifecycleStatusResolver,
+  resolveAuthClaims?: AuthClaimsResolver,
 ): Promise<Response | undefined> {
   // The token carries its own tenant; an X-Tenant header pointing elsewhere is
   // a confused client — reject loudly, same stance as the JWT path.
@@ -525,6 +544,10 @@ async function handleVerifiedBearerUser(
     resolveTenantLifecycleStatus,
   );
   if (lifecycleReject) return lifecycleReject;
+  if (resolveAuthClaims && !hasClaims(user)) {
+    const claims = await resolveAuthClaims(user);
+    if (Object.keys(claims).length > 0) c.set(USER_KEY, { ...user, claims });
+  }
   await next();
   // skip: verified-bearer path completed — next() ran; explicit return keeps
   // the Response|undefined union honest (same as handleAnonymous).

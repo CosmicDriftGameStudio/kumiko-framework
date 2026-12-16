@@ -594,6 +594,7 @@ function collectSecretMintKeys(
   pushKey(out, mint.reveal.acknowledge);
   for (const revealField of mint.reveal.fields) {
     pushKey(out, revealField.label);
+    if ("text" in revealField) pushKey(out, revealField.text);
   }
   if (mint.confirm !== undefined) {
     pushKey(out, mint.confirm.submitLabel);

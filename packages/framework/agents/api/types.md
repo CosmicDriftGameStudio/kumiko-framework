@@ -5552,7 +5552,13 @@ type SecretReveal = {
   confirmLabel?: string; // i18n key for the acknowledge button.
   acknowledge?: string; // i18n key for a checkbox on the reveal card ("I have saved my recovery codes").
 };
-type SecretRevealField = { // Author-declared field shown once after a mint-form submit — API token, recovery codes, similar one-time secrets.
+type SecretRevealField = SecretRevealValueField | SecretRevealFixedText;
+type SecretRevealFixedText = { // A fixed value shown next to the minted secret, e.g. the address the secret has to be entered at.
+  text: string; // i18n key of the shown value.
+  label: string; // i18n key for this value's label.
+  copyable?: boolean; // Default true — offer a copy-to-clipboard control next to the value.
+};
+type SecretRevealValueField = { // Author-declared field shown once after a mint-form submit — API token, recovery codes, similar one-time secrets.
   field: string; // Flat field name in the handler's success payload.
   label: string; // i18n key for this value's label.
   display?: "code" | "list" | "qr"; // "code" (default) renders one monospaced value; "list" renders a string-array payload one value per line (recovery codes); "qr" renders the value as a scannable QR code (otpauth://-style enrollment URI) — platforms without a QR-capable SecretReveal primitive fall back to the monospaced text display.

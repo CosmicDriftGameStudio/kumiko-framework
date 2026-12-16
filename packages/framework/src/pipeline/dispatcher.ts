@@ -137,7 +137,8 @@ export type Dispatcher = {
   ): Promise<BatchResult>;
   // Run every registered r.authClaims() hook against `user` and merge their
   // returns under the "<featureName>:<key>" auto-prefix. Used at login and
-  // switch-tenant to populate SessionUser.claims before signing the JWT.
+  // switch-tenant to populate SessionUser.claims before signing the JWT, and
+  // live on every personal-access-token request (no JWT carries them there).
   // This is the single resolve implementation — ctx.resolveAuthClaims is a
   // thin pass-through so both entry points can't drift.
   resolveAuthClaims(user: SessionUser): Promise<Record<string, unknown>>;

@@ -858,3 +858,7 @@ Color values the native binding can use are hex, `rgb()` and `hsl()`. React Nati
 ### 2026-12-16 An app can restrict MCP to its allowlists, and no MCP token is minted where MCP is off
 
 `createMcpServerFeature({ generatedTools: false })` removes the generated get, list, search and find-by tools from the listing and from calls; only `queryAllowlist` and `writeAllowlist` remain, and one decision in `isMcpExposable` feeds the route, the name snapshot and the CLI. Default stays `true`. `personal-access-tokens:write:create` refuses `kind: "mcp"` with 422 `mcp_not_enabled` before the password check when `mcp-server` is mounted but it or `audit` is off for the tenant, so no token is created that the route would answer with 403. No contradiction with an earlier entry found.
+
+### 2026-12-16 A token reads what its owner sees: auth claims are resolved live for tokens
+
+The auth middleware resolves `dispatcher.resolveAuthClaims` on every request authenticated by a `tokenVerifier` (personal access tokens, HTTP API and MCP), after the tenant state check and unless the verifier already returned claims; there is no cache. Rejected: a claims snapshot stored with the token, because a team change or revoked membership would then lag behind the UI, and leaving tokens without claims, because an ownership rule over a claim then returned empty lists to a person who sees rows in the UI. A failed hook drops its claim as at login. No contradiction with an earlier entry found.

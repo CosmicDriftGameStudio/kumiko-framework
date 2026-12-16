@@ -253,6 +253,51 @@ describe("SecretMintBody", () => {
     expect(rtlScreen.queryByText("x")).toBeNull();
   });
 
+  test("a fixed text entry is shown next to the secret, in list order", async () => {
+    const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
+    const screenWithAddress: SecretMintScreenDefinition = {
+      ...mintScreen,
+      reveal: {
+        fields: [
+          { text: "shop:reveal.address", label: "shop:reveal.addressLabel" },
+          { field: "token", label: "shop:reveal.token" },
+        ],
+      },
+    };
+    renderMintScreen(dispatcher, screenWithAddress);
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+
+    await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
+    const shown = rtlScreen.getByTestId("kumiko-screen-secret-mint-reveal").children;
+    expect(shown).toHaveLength(2);
+    expect(shown[0]?.textContent).toContain("reveal.address");
+    expect(shown[1]?.textContent).toBe("kpat_secret");
+  });
+
+  test("a fixed text entry does not hide a missing secret", async () => {
+    const { dispatcher } = stubDispatcher({ id: "x" });
+    const screenWithAddress: SecretMintScreenDefinition = {
+      ...mintScreen,
+      reveal: {
+        fields: [
+          { text: "shop:reveal.address", label: "shop:reveal.addressLabel" },
+          { field: "token", label: "shop:reveal.token" },
+        ],
+      },
+    };
+    renderMintScreen(dispatcher, screenWithAddress);
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+
+    await waitFor(() =>
+      expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-missing")).not.toBeNull(),
+    );
+    expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-reveal")).toBeNull();
+  });
+
   test("confirming the reveal clears the secret from the DOM", async () => {
     const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
     renderMintScreen(dispatcher);
