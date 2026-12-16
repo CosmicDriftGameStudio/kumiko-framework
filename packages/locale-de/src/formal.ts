@@ -165,6 +165,13 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Wenn Sie sich nicht anmelden wollten, können Sie diese E-Mail ignorieren.",
   "auth.mail.loginCode.intro": "Mit diesem Code melden Sie sich an:",
   "auth.mail.loginCode.subject": "{code} ist Ihr Anmeldecode",
+  "auth.mail.emailChanged.footer":
+    "Sie bekommen diese E-Mail, weil diese Adresse bisher zu einem Konto gehörte.",
+  "auth.mail.emailChanged.ignore":
+    "Wenn Sie das nicht waren, melden Sie sich sofort beim Betreiber der App.",
+  "auth.mail.emailChanged.intro":
+    "Ihr Konto hat jetzt eine andere E-Mail-Adresse. Mit dieser hier können Sie sich nicht mehr anmelden.",
+  "auth.mail.emailChanged.subject": "Ihre E-Mail-Adresse wurde geändert",
   "auth.mail.emailChange.expiry":
     "Der Link ist {duration} gültig (bis {when}). Bis Sie ihn öffnen, gilt weiter die alte Adresse.",
   "auth.mail.emailChange.footer":

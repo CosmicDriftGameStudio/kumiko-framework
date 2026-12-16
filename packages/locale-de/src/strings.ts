@@ -220,6 +220,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "du wurdest zu einem Workspace als {role} eingeladen. Klicke auf den folgenden Link, um die Einladung anzunehmen:",
   "auth.mail.invite.subject": "Einladung zum Workspace",
+  "auth.mail.emailChanged.footer":
+    "Du bekommst diese E-Mail, weil diese Adresse bisher zu einem Konto gehörte.",
+  "auth.mail.emailChanged.greeting": "Hallo,",
+  "auth.mail.emailChanged.ignore":
+    "Wenn du das nicht warst, melde dich sofort beim Betreiber der App.",
+  "auth.mail.emailChanged.intro":
+    "dein Konto hat jetzt eine andere E-Mail-Adresse. Mit dieser hier kannst du dich nicht mehr anmelden.",
+  "auth.mail.emailChanged.subject": "Deine E-Mail-Adresse wurde geändert",
   "auth.mail.emailChange.button": "Diese Adresse verwenden",
   "auth.mail.emailChange.expiry":
     "Der Link ist {duration} gültig (bis {when}). Bis du ihn öffnest, gilt weiter die alte Adresse.",

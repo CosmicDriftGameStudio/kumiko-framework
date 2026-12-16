@@ -217,6 +217,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "te han invitado a un espacio de trabajo como {role}. Haz clic en el siguiente enlace para aceptar:",
   "auth.mail.invite.subject": "Invitación al espacio de trabajo",
+  "auth.mail.emailChanged.footer":
+    "Recibes este correo porque esta dirección pertenecía hasta ahora a una cuenta.",
+  "auth.mail.emailChanged.greeting": "Hola,",
+  "auth.mail.emailChanged.ignore":
+    "Si no lo has hecho tú, ponte en contacto de inmediato con el responsable de la aplicación.",
+  "auth.mail.emailChanged.intro":
+    "tu cuenta tiene ahora otra dirección de correo. Ya no puedes iniciar sesión con esta.",
+  "auth.mail.emailChanged.subject": "Tu dirección de correo ha cambiado",
   "auth.mail.emailChange.button": "Usar esta dirección",
   "auth.mail.emailChange.expiry":
     "El enlace es válido durante {duration} (hasta {when}). Hasta que lo abras, se sigue usando la dirección anterior.",

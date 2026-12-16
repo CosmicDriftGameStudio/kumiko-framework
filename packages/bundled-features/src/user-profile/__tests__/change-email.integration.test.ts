@@ -240,6 +240,12 @@ describe("change-email moves the account only after the link is opened", () => {
     });
     expect(await loginStatus("old@example.com", PASSWORD)).toBe(401);
     expect(await loginStatus("new@example.com", PASSWORD)).toBe(200);
+
+    const [notice, ...furtherMails] = mailsTo("old@example.com");
+    expect(furtherMails).toHaveLength(0);
+    expect(notice?.subject).toBe("Your email address was changed");
+    expect(notice?.html).not.toContain("new@example.com");
+    expect(notice?.html).not.toContain("token=");
   });
 
   test("a mistyped address gives its owner no way in and leaves the password alone", async () => {

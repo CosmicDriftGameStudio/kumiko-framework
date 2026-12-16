@@ -5,6 +5,7 @@ import {
   AUTH_MAIL_VARIABLES,
   authMailLocalizedTemplate,
   INVITE_MAIL_VARIABLES,
+  NOTICE_MAIL_VARIABLES,
   passwordlessSignupActivationLocalizedTemplate,
   SIGNUP_ACTIVATION_MAIL_VARIABLES,
 } from "./mail-notifications.ts";
@@ -41,6 +42,11 @@ export function registerAuthNotifications(
     name: "email-change",
     variables: AUTH_MAIL_VARIABLES,
     localizedTemplate: authMailLocalizedTemplate("emailChange"),
+  });
+  r.notification({
+    name: "email-changed",
+    variables: NOTICE_MAIL_VARIABLES,
+    localizedTemplate: authMailLocalizedTemplate("emailChanged"),
   });
   r.notification({
     name: "signup-activation",

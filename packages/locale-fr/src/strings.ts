@@ -220,6 +220,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "vous avez été invité à un espace de travail en tant que {role}. Cliquez sur le lien ci-dessous pour accepter :",
   "auth.mail.invite.subject": "Invitation à l'espace de travail",
+  "auth.mail.emailChanged.footer":
+    "Vous recevez cet e-mail parce que cette adresse appartenait jusqu'ici à un compte.",
+  "auth.mail.emailChanged.greeting": "Bonjour,",
+  "auth.mail.emailChanged.ignore":
+    "Si vous n'êtes pas à l'origine de cette modification, contactez immédiatement l'exploitant de l'application.",
+  "auth.mail.emailChanged.intro":
+    "votre compte utilise désormais une autre adresse e-mail. Vous ne pouvez plus vous connecter avec celle-ci.",
+  "auth.mail.emailChanged.subject": "Votre adresse e-mail a été modifiée",
   "auth.mail.emailChange.button": "Utiliser cette adresse",
   "auth.mail.emailChange.expiry":
     "Le lien est valable {duration} (jusqu'au {when}). Tant que vous ne l'ouvrez pas, l'ancienne adresse reste utilisée.",

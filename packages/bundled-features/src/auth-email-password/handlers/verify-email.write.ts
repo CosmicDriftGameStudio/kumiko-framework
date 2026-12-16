@@ -9,6 +9,8 @@ import { applyConfirmedEmailChange, runConfirmTokenFlow } from "./confirm-token-
 
 export type VerifyEmailOptions = {
   readonly hmacSecret: string;
+  readonly appName?: string;
+  readonly locale?: string;
 };
 
 const VerifyEmailSchema = z.object({
@@ -58,12 +60,7 @@ export function createVerifyEmailHandler(opts: VerifyEmailOptions) {
             ctx.tz.now().epochMilliseconds,
           )
         : null;
-      if (emailChange !== null) {
-        return applyConfirmedEmailChange<VerifyEmailData>(ctx, emailChange, {
-          invalidToken: invalidVerificationToken,
-          successData: { kind: "email-changed" },
-        });
-      }
+      if (emailChange !== null) return applyConfirmedEmailChange(ctx, emailChange, opts);
 
       const verify = verifyVerificationToken(event.payload.token, opts.hmacSecret);
       if (!verify.ok) return invalidVerificationToken();

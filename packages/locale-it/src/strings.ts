@@ -216,6 +216,14 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "hai ricevuto un invito a uno spazio di lavoro con il ruolo {role}. Fai clic sul link qui sotto per accettare:",
   "auth.mail.invite.subject": "Invito allo spazio di lavoro",
+  "auth.mail.emailChanged.footer":
+    "Ricevi questa e-mail perché questo indirizzo apparteneva finora a un account.",
+  "auth.mail.emailChanged.greeting": "Ciao,",
+  "auth.mail.emailChanged.ignore":
+    "Se la modifica non è opera tua, contatta subito il gestore dell'app.",
+  "auth.mail.emailChanged.intro":
+    "il tuo account ora usa un altro indirizzo e-mail. Con questo non puoi più accedere.",
+  "auth.mail.emailChanged.subject": "Il tuo indirizzo e-mail è stato modificato",
   "auth.mail.emailChange.button": "Usa questo indirizzo",
   "auth.mail.emailChange.expiry":
     "Il link è valido per {duration} (fino a {when}). Finché non lo apri, resta valido il vecchio indirizzo.",
