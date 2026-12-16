@@ -142,10 +142,12 @@ export function collectEntityRowReadMaps(registry: Registry): ReadonlyMap<string
   assertNoAggregateTypeKeyCollisions(registry);
   const mapsByEntity = new Map<string, OwnershipMap>();
   for (const [entityName, entity] of registry.getAllEntities()) {
-    // A read gate narrows rows for every role, so no role reads every row: signals stay anonymous.
-    const readMap = entity.readGate !== undefined ? {} : entity.access?.read;
+    // A read gate or a host record (parentRef) narrows rows for every role, so no role reads every
+    // row: signals stay without id and version.
+    const gatedPerRow = entity.readGate !== undefined || entity.parentRef !== undefined;
+    const readMap = gatedPerRow ? {} : entity.access?.read;
     if (readMap === undefined) continue;
-    if (entity.readGate === undefined && Object.keys(readMap).length === 0) continue;
+    if (!gatedPerRow && Object.keys(readMap).length === 0) continue;
     for (const aggregateType of new Set([entityName, toKebab(entityName)])) {
       mapsByEntity.set(aggregateType, readMap);
     }
