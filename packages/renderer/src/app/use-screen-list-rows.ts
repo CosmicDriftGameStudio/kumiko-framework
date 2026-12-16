@@ -169,6 +169,7 @@ export function useScreenListRows({
   const infiniteStateRef = useRef(state);
   infiniteStateRef.current = state;
   const loadMoreInFlight = useRef(false);
+  const reloadPagesInFlight = useRef(false);
 
   const readsOwnRows = !grouped && !restoring;
   const patchesRows =
@@ -264,6 +265,7 @@ export function useScreenListRows({
     }
     refreshAggregates();
     loadMoreInFlight.current = true;
+    reloadPagesInFlight.current = true;
     const requestKey = resetKeyRef.current;
     setInfiniteState((current) =>
       current.resetKey === requestKey ? { ...current, reloadingPages: true } : current,
@@ -290,6 +292,7 @@ export function useScreenListRows({
       });
     } finally {
       loadMoreInFlight.current = false;
+      reloadPagesInFlight.current = false;
       setInfiniteState((current) =>
         current.resetKey === requestKey ? { ...current, reloadingPages: false } : current,
       );
@@ -316,6 +319,8 @@ export function useScreenListRows({
       reloadAfterPageKey.current = resetKeyRef.current;
       return;
     }
+    // skip: every loaded page is already being reloaded, a second click would only refetch page one beside it
+    if (reloadPagesInFlight.current) return;
     if (!(await reloadLoadedPages())) await refetch();
   }, [reloadLoadedPages, refetch]);
   useEffect(() => {

@@ -374,7 +374,11 @@ function BrandedSignInFrame({
     </View>
   );
   const mainPane = (
-    <View key="main" style={[brandedStyles.main, twoPane && { width: mainWidth }]}>
+    <View
+      key="main"
+      testID="sign-in-main"
+      style={[brandedStyles.main, twoPane && { width: mainWidth }]}
+    >
       {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
       <BrandedCard title={title} notice={notice} error={error}>
         {children}

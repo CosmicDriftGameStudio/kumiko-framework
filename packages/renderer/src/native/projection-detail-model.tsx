@@ -67,18 +67,23 @@ export type NativeDetailModel = {
 
 type RelatedListKeyParts = {
   readonly id?: string | undefined;
+  readonly title: string;
   readonly query: string;
   readonly entity?: string | undefined;
   readonly parentParam?: string | undefined;
   readonly parentFilter?: { readonly field: string } | undefined;
 };
 
-/** Survives a reload that hides an earlier section, unlike the section's position. */
+/** Survives a reload that hides an earlier section, unlike the section's position. The title tells apart lists that share a query. */
 export function relatedListKeyOf(section: RelatedListKeyParts): string {
   if (section.id !== undefined) return section.id;
-  return [section.query, section.entity, section.parentParam, section.parentFilter?.field].join(
-    "|",
-  );
+  return [
+    section.query,
+    section.entity,
+    section.parentParam,
+    section.parentFilter?.field,
+    section.title,
+  ].join("|");
 }
 
 /** The data side of the native record detail: the same hooks the shared body runs, without its layout. */
