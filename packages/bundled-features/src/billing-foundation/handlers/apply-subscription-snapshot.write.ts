@@ -11,6 +11,7 @@ import {
   SYSTEM_ROLE,
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
@@ -63,7 +64,7 @@ function isoInstantsEqual(a: string, b: string): boolean {
 function itemsFingerprint(items: readonly SubscriptionLineItem[]): string {
   return items
     .map((item) => `${item.priceId}x${item.quantity}`)
-    .sort()
+    .sort(compareByCodepoint)
     .join(",");
 }
 

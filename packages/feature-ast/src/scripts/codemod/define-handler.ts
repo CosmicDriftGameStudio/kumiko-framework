@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+
 // define-handler: handlers typed `WriteHandlerDef`/`QueryHandlerDef` move to
 // `defineWriteHandler`/`defineQueryHandler`. The payload is typed from the schema, so the
 // `event.payload as z.infer<typeof schema>` cast and the `schema.parse(event.payload)` re-parse on the
@@ -10,6 +11,7 @@
 
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import {
   type ArrowFunction,
   type CallExpression,
@@ -866,7 +868,7 @@ function additionsFor(state: FileState, target: ImportDeclaration | undefined): 
       .map((specifier) => specifier.getName()),
   );
   return [...state.wrapped]
-    .sort()
+    .sort(compareByCodepoint)
     .map(defineName)
     .filter((name) => !present.has(name));
 }

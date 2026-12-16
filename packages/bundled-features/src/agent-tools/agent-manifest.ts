@@ -15,14 +15,9 @@ import {
   isAgentVisibleScreen,
   resolveAgentExposure,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { handlerInputJsonSchema } from "./handler-schema.ts";
-import {
-  compareIds,
-  entryAsLabels,
-  labelsForSuffix,
-  pickLabel,
-  screenTitleLabels,
-} from "./labels.ts";
+import { entryAsLabels, labelsForSuffix, pickLabel, screenTitleLabels } from "./labels.ts";
 import { recordManifestDenyQns } from "./manifest-deny-qns.ts";
 import { reachableQueryEntity } from "./tool-catalog.ts";
 import type {
@@ -54,12 +49,12 @@ function uiVisible(access: AccessRule | undefined, roles: readonly string[]): bo
 }
 
 function dedupeSorted(values: readonly string[]): readonly string[] {
-  return [...new Set(values)].sort(compareIds);
+  return [...new Set(values)].sort(compareByCodepoint);
 }
 
 // Map iteration follows the feature-mount order; the manifest must not depend on it.
 function sortedByKey<T>(items: readonly T[], key: (item: T) => string): readonly T[] {
-  return [...items].sort((a, b) => compareIds(key(a), key(b)));
+  return [...items].sort((a, b) => compareByCodepoint(key(a), key(b)));
 }
 
 function visibleWorkspaceIds(

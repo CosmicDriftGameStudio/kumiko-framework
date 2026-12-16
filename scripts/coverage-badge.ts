@@ -3,6 +3,7 @@
  *  max — a file exercised by different lines in each suite needs the union of hit lines, not
  *  the larger of two file-level LH counts) → shields.io endpoint JSON. */
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Glob } from "bun";
 import { isIgnoredCoverageFile, readCoverageIgnorePatterns } from "./coverage-ignore";
 import { type LineMap, mergeLineCoverage, parseLcovLines } from "./coverage-merge";
@@ -24,7 +25,7 @@ for await (const path of new Glob("coverage/*integration*/lcov.info").scan("."))
 }
 
 const unit = await parseLines("coverage/unit/lcov.info");
-const integrationShards = await Promise.all(integrationLcovPaths.sort().map(parseLines));
+const integrationShards = await Promise.all(integrationLcovPaths.sort(compareByCodepoint).map(parseLines));
 // dom run (bunfig.dom.toml) — only suite executing the tsx-covered UI files.
 const dom = await parseLines("coverage/dom/lcov.info");
 

@@ -1,4 +1,5 @@
 import { cardColumnRoles } from "../../ui-types/card-column-roles.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { isFieldsEditSection, normalizeEditField, sectionFieldSpecs } from "../screen-helpers.ts";
 import type { ActionFormPreview, ActionFormScreenDefinition } from "../types/screen.ts";
 import { ACTION_FORM_PREVIEW_RULES } from "./action-form-preview-rules.ts";
@@ -16,7 +17,7 @@ function validateSentFields(
   for (const field of preview.fields ?? []) {
     if (fieldNames.has(field)) continue;
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.fieldUnknown, {
-      message: `${where} sends field "${field}", which the form does not declare. Form fields: ${[...fieldNames].sort().join(", ") || "(none)"}.`,
+      message: `${where} sends field "${field}", which the form does not declare. Form fields: ${[...fieldNames].sort(compareByCodepoint).join(", ") || "(none)"}.`,
     });
   }
 }
@@ -155,7 +156,7 @@ function validateTypeToConfirm(
   }
   if (!fieldNames.has(typeToConfirm.field)) {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmFieldUnknown, {
-      message: `${where} names field "${typeToConfirm.field}", which the form does not declare. Form fields: ${[...fieldNames].sort().join(", ") || "(none)"}.`,
+      message: `${where} names field "${typeToConfirm.field}", which the form does not declare. Form fields: ${[...fieldNames].sort(compareByCodepoint).join(", ") || "(none)"}.`,
     });
   }
   const fieldType = screen.fields[typeToConfirm.field]?.type;
@@ -169,7 +170,7 @@ function validateTypeToConfirm(
   const inputType = screen.fields[inputField]?.type;
   if (inputType !== "text") {
     throw bootRuleError(ACTION_FORM_PREVIEW_RULES.typeToConfirmInputFieldType, {
-      message: `${where} inputField "${inputField}" ${inputType === undefined ? "is not a field of the form" : `has type "${inputType}"`}; it must be a text field the user types into. Form fields: ${[...fieldNames].sort().join(", ") || "(none)"}.`,
+      message: `${where} inputField "${inputField}" ${inputType === undefined ? "is not a field of the form" : `has type "${inputType}"`}; it must be a text field the user types into. Form fields: ${[...fieldNames].sort(compareByCodepoint).join(", ") || "(none)"}.`,
     });
   }
   // Expected and typed value would come from one form value, so the gate opens without any typing.

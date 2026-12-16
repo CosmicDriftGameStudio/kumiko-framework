@@ -1,4 +1,5 @@
 import { evalFieldCondition, isFieldRequired } from "@cosmicdrift/kumiko-framework/ui-types";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useState } from "react";
 import type {
@@ -115,7 +116,7 @@ function cardColumnProps(
 // list handler's limit is resolved; stored references beyond it keep their raw id.
 function storedCellIds(rows: readonly EmbeddedRow[], cellField: string): string[] {
   const [firstChunk = []] = referenceIdChunks(rows, cellField, REFERENCE_LIST_LOOKUP_LIMIT);
-  return [...firstChunk].sort();
+  return [...firstChunk].sort(compareByCodepoint);
 }
 
 function withRecomputedDerived(

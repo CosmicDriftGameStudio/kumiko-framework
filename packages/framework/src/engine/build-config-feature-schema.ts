@@ -19,6 +19,7 @@ import type { ExtensionSelectorPanel } from "@cosmicdrift/kumiko-types/config";
 import { collectDeclaredTranslations } from "../i18n/declared-i18n.ts";
 import { CONFIG_EDIT_ENTITY, fieldLabelKey } from "../i18n/required-surface-keys.ts";
 import type { WorkspaceSchema } from "../ui-types/index.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
 import { CONFIG_KEY_RULES } from "./boot-validator/config-key-rules.ts";
 import { rolesToAccess, unionAccessRules } from "./config-access-rules.ts";
@@ -863,7 +864,9 @@ function effectiveWriteRoles(def: ConfigKeyDefinition, scope: ConfigScope): stri
 // SETTINGS_HUB_FEATURE, namely `config:nav:<shortId>`. Sorting provides stable
 // landing-screen selection (firstNavScreenId iterates navMembers in order).
 function buildSettingsWorkspace(navs: readonly NavDefinition[]): WorkspaceSchema {
-  const navMembers = navs.map((n) => `${SETTINGS_HUB_FEATURE}:nav:${n.id}`).sort();
+  const navMembers = navs
+    .map((n) => `${SETTINGS_HUB_FEATURE}:nav:${n.id}`)
+    .sort(compareByCodepoint);
   return {
     definition: {
       id: SETTINGS_HUB_WORKSPACE,
@@ -1117,7 +1120,7 @@ function collectMaskedKeys(registry: Registry): MaskedKey[] {
 }
 
 function featuresPresent(keys: readonly MaskedKey[]): string[] {
-  return [...new Set(keys.map((k) => k.feature))].sort();
+  return [...new Set(keys.map((k) => k.feature))].sort(compareByCodepoint);
 }
 
 function sortByMaskOrder(keys: readonly MaskedKey[]): MaskedKey[] {

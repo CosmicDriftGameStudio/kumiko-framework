@@ -35,6 +35,7 @@ import { unsafePushTables } from "../db/table-push.ts";
 import type { Registry } from "../engine/types/index.ts";
 import type { Logger } from "../logging/types.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import {
   clearPendingRebuilds,
   createPendingRebuildsTable,
@@ -112,7 +113,7 @@ export function piiAnnotationEntries(registry: Registry): readonly string[] {
   for (const [eventType, fields] of configuredEventPiiCatalog()) {
     for (const field of Object.keys(fields)) entries.push(`event:${eventType}.${field}`);
   }
-  return entries.sort();
+  return entries.sort(compareByCodepoint);
 }
 
 // Bump when the backfill gains a transform stage: completed states keyed by the

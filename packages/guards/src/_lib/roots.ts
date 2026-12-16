@@ -7,9 +7,11 @@
  * package.json with a kumiko.json/src layout above `cwd`) or a single-element
  * array for the local repo.
  */
+
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import {
   type LoadedRepoManifest,
   loadRepoManifest,
@@ -330,5 +332,5 @@ export function sourceRootDirs(root: RepoRoot): string[] {
       out.add(dir);
     }
   }
-  return [...out].sort();
+  return [...out].sort(compareByCodepoint);
 }

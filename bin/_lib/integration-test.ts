@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 /** Shared integration-test wiring for CLI + package.json scripts. */
 
 export const INTEGRATION_RUNNER = "scripts/run-integration-tests.ts";
@@ -91,7 +92,7 @@ export function integrationShardFromArgv(argv: readonly string[]): IntegrationSh
 // Round-robin over the sorted list: heavy suites cluster per directory, so interleaving evens the
 // shards out, and every runner derives the same split from the same checkout.
 export function selectShardFiles(files: readonly string[], shard: IntegrationShard): string[] {
-  return [...files].sort().filter((_, i) => i % shard.total === shard.index - 1);
+  return [...files].sort(compareByCodepoint).filter((_, i) => i % shard.total === shard.index - 1);
 }
 
 /** The subprocess lane is not split: it runs once, in the first shard. */

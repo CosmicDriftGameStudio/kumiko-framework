@@ -1,10 +1,9 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 export type ApiDocsDiff = {
   readonly missing: readonly string[];
   readonly changed: readonly string[];
   readonly extra: readonly string[];
 };
-
-const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** `expected` is what the generator produces, `actual` what is on disk. */
 export function diffApiDocsOutput(
@@ -18,8 +17,8 @@ export function diffApiDocsOutput(
   });
   const extra = [...actual.keys()].filter((path) => !expected.has(path));
   return {
-    missing: missing.sort(byCodePoint),
-    changed: changed.map(([path]) => path).sort(byCodePoint),
-    extra: extra.sort(byCodePoint),
+    missing: missing.sort(compareByCodepoint),
+    changed: changed.map(([path]) => path).sort(compareByCodepoint),
+    extra: extra.sort(compareByCodepoint),
   };
 }

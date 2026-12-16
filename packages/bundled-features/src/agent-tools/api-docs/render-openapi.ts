@@ -1,6 +1,6 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { QUERY_BATCH_MAX_SIZE } from "@cosmicdrift/kumiko-types/query-batch";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { compareIds } from "../labels.ts";
 import { documentedErrorRows } from "./error-table.ts";
 import type { ApiDocsEvent, ApiDocsHandler, ApiDocsModel, ApiDocsSource } from "./model.ts";
 import { describeEvent } from "./render-events.ts";
@@ -186,7 +186,7 @@ export function renderOpenApi(input: OpenApiInput): string {
   }
   const errorCodes = [
     ...new Set(documentedErrorRows(apiDocsTextsFor("en")).map((r) => r.code)),
-  ].sort(compareIds);
+  ].sort(compareByCodepoint);
   schemas["ErrorEnvelope"] = {
     type: "object",
     required: ["error"],

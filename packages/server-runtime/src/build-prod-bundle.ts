@@ -52,6 +52,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isPlainObject, parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import { escapeHtmlAttr } from "@cosmicdrift/kumiko-renderer/headless";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   BUNDLED_ASSETS_DIST_DIR,
@@ -1037,7 +1038,7 @@ function shortHash(content: string | Uint8Array): string {
 // @internal — exported only for unit tests.
 export function computeBuildId(manifest: BuildManifest): string {
   return createHash("sha256")
-    .update(Object.values(manifest).sort().join("\n"))
+    .update(Object.values(manifest).sort(compareByCodepoint).join("\n"))
     .digest("hex")
     .slice(0, 12);
 }
@@ -1085,5 +1086,5 @@ export function collectBuildScriptHashes(distDir: string): CspHashesFile {
   for (const file of htmlFilesUnder(distDir)) {
     for (const hash of inlineScriptHashes(readFileSync(file, "utf8"))) hashes.add(hash);
   }
-  return { scriptSrc: [...hashes].sort() };
+  return { scriptSrc: [...hashes].sort(compareByCodepoint) };
 }

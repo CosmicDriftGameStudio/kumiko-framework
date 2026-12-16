@@ -3,6 +3,7 @@ import type {
   EditRelatedListSection,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import {
   isListQueryWithoutSearchableFields,
   resolveEntityBehindListQuery,
@@ -409,7 +410,7 @@ function validateRelatedListParentFilter(
     throw bootRuleError(LIST_QUERY_RULES.parentFilterFieldUnknown, {
       message:
         `${prefix}: parentFilter.field "${section.parentFilter.field}" is not a declared field on the ` +
-        `entity behind query "${section.query}". Known fields: ${Object.keys(entity.fields).sort().join(", ")}.`,
+        `entity behind query "${section.query}". Known fields: ${Object.keys(entity.fields).sort(compareByCodepoint).join(", ")}.`,
     });
   }
 }

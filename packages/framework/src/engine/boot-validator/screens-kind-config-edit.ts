@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { isEncryptedAtRest } from "../config-helpers.ts";
 import {
   isExtensionEditSection,
@@ -69,7 +70,7 @@ function validateConfigEditFieldsSection(
       throw bootRuleError(SCREEN_KIND_RULES.configEditLayoutUnknownField, {
         message:
           `[Feature ${featureName}] Screen "${screenId}" (configEdit) layout references unknown ` +
-          `field "${normalized.field}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+          `field "${normalized.field}". Known fields: ${[...fieldNames].sort(compareByCodepoint).join(", ")}`,
       });
     }
   }
@@ -127,7 +128,7 @@ function validateConfigKeyMapping(
         `[Feature ${featureName}] Screen "${screenId}" (configEdit) field "${fname}" → ` +
         `Config key "${qualified}" is not declared in any feature registry. Typo? ` +
         `Expected format: "<feature>:config:<short>". Known keys: ${
-          [...ctx.configKeyDefsByQn.keys()].sort().join(", ") || "(none)"
+          [...ctx.configKeyDefsByQn.keys()].sort(compareByCodepoint).join(", ") || "(none)"
         }`,
     });
   }
@@ -184,7 +185,7 @@ function validateConfigEditActions(
       throw bootRuleError(CONFIG_EDIT_ACTION_RULES.unknownAfterField, {
         message:
           `${where} "${action.id}" afterField "${action.afterField}" is not a field of the layout. ` +
-          `Known fields: ${[...inLayout].sort().join(", ")}`,
+          `Known fields: ${[...inLayout].sort(compareByCodepoint).join(", ")}`,
       });
     }
   }

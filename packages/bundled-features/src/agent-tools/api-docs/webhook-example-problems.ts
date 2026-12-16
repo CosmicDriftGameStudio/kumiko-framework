@@ -1,4 +1,4 @@
-import { compareIds } from "../labels.ts";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { NamedWebhookExample } from "./examples.ts";
 import type { ApiDocsEvent } from "./model.ts";
 import type { ApiDocsProblem } from "./problems.ts";
@@ -12,7 +12,7 @@ export function webhookExampleProblems(
   const eventByQn = new Map(events.map((event) => [event.qn, event]));
   const reported = new Set<string>();
   return [...examples]
-    .sort((a, b) => compareIds(a.fileName, b.fileName))
+    .sort((a, b) => compareByCodepoint(a.fileName, b.fileName))
     .flatMap(({ fileName, file }): ApiDocsProblem[] => {
       const event = eventByQn.get(file.event);
       if (event === undefined) return [{ kind: "unusedWebhookExample", fileName }];

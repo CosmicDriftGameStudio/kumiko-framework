@@ -1,5 +1,6 @@
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import type { FeatureDefinition, Registry } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { INBOUND_MAIL_FOUNDATION_FEATURE, InboundMailFoundationHandlers } from "./constants.ts";
 
@@ -72,8 +73,8 @@ export function resolveInboundMailRoles(options: InboundMailRoleOptions = {}): I
 // dedupeOptions accept primitives only: equal role sets collapse, differing ones fail at boot.
 export function roleDedupeOptions(roles: InboundMailRoles): Readonly<Record<string, string>> {
   return {
-    userRoles: [...roles.userRoles].sort().join(","),
-    adminRoles: [...roles.adminRoles].sort().join(","),
+    userRoles: [...roles.userRoles].sort(compareByCodepoint).join(","),
+    adminRoles: [...roles.adminRoles].sort(compareByCodepoint).join(","),
   };
 }
 

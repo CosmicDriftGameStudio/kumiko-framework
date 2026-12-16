@@ -16,6 +16,7 @@
 
 import type { TreeChildrenSubscribe, TreeNode } from "@cosmicdrift/kumiko-framework/engine";
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { LEGAL_OPTIONAL_BLOCKS, LEGAL_REQUIRED_BLOCKS } from "./constants.ts";
 
 const treeProvider: TreeChildrenSubscribe = () => (emit) => {
@@ -42,10 +43,10 @@ const treeProvider: TreeChildrenSubscribe = () => (emit) => {
   }
 
   const slugFolders: TreeNode[] = [];
-  for (const slug of [...bySlug.keys()].sort()) {
+  for (const slug of [...bySlug.keys()].sort(compareByCodepoint)) {
     const langs = bySlug.get(slug);
     if (langs === undefined) continue;
-    const langLeaves: TreeNode[] = langs.sort().map((lang) => ({
+    const langLeaves: TreeNode[] = langs.sort(compareByCodepoint).map((lang) => ({
       label: lang,
       target: {
         featureId: "template-resolver",
