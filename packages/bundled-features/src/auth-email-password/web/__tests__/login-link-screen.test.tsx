@@ -101,7 +101,9 @@ describe("LoginLinkScreen", () => {
 
     renderWithProviders(<LoginLinkScreen token="" />);
 
-    screen.getByText("This link is no longer valid");
+    screen.getByText("Sign in by email");
+    screen.getByRole("button", { name: "Send link" });
+    expect(screen.queryByText("This link is no longer valid")).toBeNull();
     expect(callsOtherThanInfo(fetchMock)).toBe(0);
   });
 });

@@ -4245,6 +4245,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.successTitle": "Posteingang prüfen",
   "auth.loginLink.successBody":
     "Falls es für diese Adresse ein Konto gibt, ist ein neuer Anmeldelink unterwegs.",
+  "auth.loginLink.requestTitle": "Per E-Mail anmelden",
+  "auth.loginLink.requestIntro":
+    "E-Mail-Adresse eingeben, dann kommt ein Link zum Anmelden per E-Mail. Ein Passwort ist nicht nötig.",
+  "auth.loginLink.requestSubmit": "Link senden",
+  "auth.loginLink.requestSuccessBody":
+    "Falls es für diese Adresse ein Konto gibt, ist der Anmeldelink unterwegs.",
   "auth.loginLink.backToLogin": "Zurück zur Anmeldung",
   "auth.loginLink.reason": "Du hast den Anmeldelink aus deiner E-Mail geöffnet.",
   "auth.loginLink.signingInAs": "Du meldest dich an als {name}",

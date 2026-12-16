@@ -1467,6 +1467,12 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.loginLink.successTitle": "Check your inbox",
   "auth.loginLink.successBody":
     "If an account exists for this address, a new sign-in link is on its way.",
+  "auth.loginLink.requestTitle": "Sign in by email",
+  "auth.loginLink.requestIntro":
+    "Enter your email address and we will send you a link to sign in. No password needed.",
+  "auth.loginLink.requestSubmit": "Send link",
+  "auth.loginLink.requestSuccessBody":
+    "If an account exists for this address, the sign-in link is on its way.",
   "auth.loginLink.backToLogin": "Back to sign-in",
   "auth.loginLink.reason": "You opened the sign-in link from your email.",
   "auth.loginLink.signingInAs": "You are signing in as {name}",
