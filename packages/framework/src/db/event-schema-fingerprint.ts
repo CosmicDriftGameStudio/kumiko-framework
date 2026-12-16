@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { canonicalJson } from "../derivatives/variant-key.ts";
@@ -59,7 +60,7 @@ export function eventSchemaFingerprintsOf(
     }
   }
   return {
-    fingerprints: Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    fingerprints: Object.fromEntries(entries.sort(([a], [b]) => compareByCodepoint(a, b))),
     unfingerprintable,
   };
 }

@@ -11,9 +11,10 @@ describe("findSearchHits", () => {
         nextCursor: `page-${reads}`,
       };
     };
-    const hits = await findSearchHits(readTokens, "n");
+    const { hits, truncated } = await findSearchHits(readTokens, "n");
     expect(reads).toBe(20);
     expect(hits.size).toBe(20);
+    expect(truncated).toBe(true);
   });
 
   test("stops at the last page and collects every hit", async () => {
@@ -21,6 +22,21 @@ describe("findSearchHits", () => {
       payload["cursor"] === undefined
         ? { rows: [{ id: "a", name: "n", prefix: "p" }], nextCursor: "next" }
         : { rows: [{ id: "b", name: "n", prefix: "p" }], nextCursor: null };
-    expect([...(await findSearchHits(readTokens, "n"))].sort()).toEqual(["a", "b"]);
+    const { hits, truncated } = await findSearchHits(readTokens, "n");
+    expect([...hits].sort()).toEqual(["a", "b"]);
+    expect(truncated).toBe(false);
+  });
+
+  test("a list that ends exactly at the page limit is not truncated", async () => {
+    let reads = 0;
+    const readTokens: TokenReader = async () => {
+      reads++;
+      return {
+        rows: [{ id: `token-${reads}`, name: "n", prefix: "p" }],
+        nextCursor: reads === 20 ? null : `page-${reads}`,
+      };
+    };
+    const { truncated } = await findSearchHits(readTokens, "n");
+    expect(truncated).toBe(false);
   });
 });

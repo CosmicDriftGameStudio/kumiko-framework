@@ -8,6 +8,11 @@ import { countTextLines, decodeTextFile } from "./text-file-decode.ts";
 type LoadedFile = { readonly name: string; readonly text: string };
 type FailedFile = { readonly name: string; readonly reason: "not-utf8" | "unreadable" };
 
+const FAILURE_MESSAGE_KEYS = {
+  "not-utf8": "kumiko.field.file-input.not-utf8",
+  unreadable: "kumiko.field.file-input.unreadable",
+} as const satisfies Record<FailedFile["reason"], string>;
+
 // The text lands in a form field and is sent as one write; a bigger file would freeze the tab first.
 const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -78,7 +83,7 @@ export function TextFileInput({
       )}
       {failed !== undefined && (
         <Banner variant="error" testId={`field-file-input-error-${field.field}`}>
-          {t(`kumiko.field.file-input.${failed.reason}`, { name: failed.name })}
+          {t(FAILURE_MESSAGE_KEYS[failed.reason], { name: failed.name })}
         </Banner>
       )}
       <Input

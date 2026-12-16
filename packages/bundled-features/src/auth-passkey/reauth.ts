@@ -5,6 +5,7 @@ import {
   TENANT_MEMBERSHIPS_QUERY,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import {
@@ -98,7 +99,7 @@ function acrossTenants(verify: PasskeyMfaVerifier): PasskeyMfaVerifier {
       const otherTenantIds = memberships.data
         .map((membership) => membership.tenantId)
         .filter((id) => id !== tenantId)
-        .sort();
+        .sort(compareByCodepoint);
       for (const id of otherTenantIds) {
         const otherTenantId = parseTenantId(id);
         if (otherTenantId === null) {
