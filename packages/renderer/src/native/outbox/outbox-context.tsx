@@ -13,6 +13,7 @@ import {
 import { AppState } from "react-native";
 import type { Dispatcher } from "../../headless/index.ts";
 import type { NativeFileServer } from "../file-server.ts";
+import { scheduleWithTimeout } from "../schedule-with-timeout.ts";
 import type { NativeFileStore, NativeNetwork } from "../system-controls.ts";
 import {
   createOutboxRunner,
@@ -94,11 +95,6 @@ export function newOutboxId(): string {
     const random = Math.floor(Math.random() * 16);
     return (slot === "x" ? random : (random % 4) + 8).toString(16);
   });
-}
-
-function scheduleWithTimeout(run: () => void, ms: number): () => void {
-  const handle = setTimeout(run, ms);
-  return () => clearTimeout(handle);
 }
 
 function subscribeNothing(): () => void {

@@ -77,11 +77,17 @@ type Answers = {
   readonly schema?: number | "old-token";
   readonly device?: number;
   readonly renew?: number;
+  /** "old-token": refused for the signed-in token, answered for the renewed one. */
+  readonly logout?: "old-token";
 };
 
 // The schema answer is not a valid app schema, so the app stops at its load-failed status page: enough to tell it from the sign-in.
-function serverAnswering(answers: Answers): { readonly calls: string[] } {
+function serverAnswering(answers: Answers): {
+  readonly calls: string[];
+  readonly logoutTokens: (string | null)[];
+} {
   const calls: string[] = [];
+  const logoutTokens: (string | null)[] = [];
   const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = String(input).replace(SERVER, "");
     calls.push(path);
@@ -127,6 +133,12 @@ function serverAnswering(answers: Answers): { readonly calls: string[] } {
           : (answers.schema ?? 200);
       return new Response("{}", { status });
     }
+    if (path === "/api/auth/logout") {
+      const sentToken = new Headers(init?.headers).get("Authorization");
+      logoutTokens.push(sentToken);
+      const refused = answers.logout === "old-token" && sentToken === `Bearer ${SIGNED_IN_TOKEN}`;
+      return new Response("{}", { status: refused ? 401 : 200 });
+    }
     if (path === "/api/auth/login") {
       return new Response(
         JSON.stringify({ isSuccess: true, token: SIGNED_IN_TOKEN, user: SESSION_USER }),
@@ -138,7 +150,7 @@ function serverAnswering(answers: Answers): { readonly calls: string[] } {
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(answer, { preconnect: fetch.preconnect }),
   );
-  return { calls };
+  return { calls, logoutTokens };
 }
 
 async function signInThroughThePage(): Promise<void> {
@@ -151,6 +163,7 @@ async function signInThroughThePage(): Promise<void> {
 function withBiometrics(
   controls: Controls,
   result: BiometricResult,
+  isAvailable: () => Promise<boolean> = async () => true,
 ): {
   readonly controls: Controls;
   readonly prompts: () => number;
@@ -161,7 +174,7 @@ function withBiometrics(
     controls: {
       ...controls,
       biometrics: {
-        isAvailable: async () => true,
+        isAvailable,
         authenticate: async () => {
           prompts += 1;
           return result;
@@ -276,6 +289,29 @@ describe("device session", () => {
     await waitFor(() => expect(signedOut).toBe(1));
   });
 
+  test("signing out with an expired token still revokes the session on the server", async () => {
+    const { logoutTokens } = serverAnswering({ logout: "old-token" });
+    const storage = storedSession();
+    render(<KumikoNativeRoot serverUrl={SERVER} systemControls={storage.controls} />);
+    await userEvent.setup().click(await screen.findByTestId("status-sign-out"));
+    await screen.findByTestId("login-email");
+    await waitFor(() =>
+      expect(logoutTokens).toEqual([`Bearer ${SIGNED_IN_TOKEN}`, `Bearer ${RENEWED_TOKEN}`]),
+    );
+    expect(storage.entries.size).toBe(0);
+  });
+
+  test("a new sign-in drops the secret of the previous one", async () => {
+    serverAnswering({ device: 404 });
+    const storage = memoryStorage({
+      [DEVICE_KEY]: JSON.stringify({ ...STORED_DEVICE, sessionId: "sid-0" }),
+    });
+    render(<KumikoNativeRoot serverUrl={SERVER} systemControls={storage.controls} />);
+    await signInThroughThePage();
+    await waitFor(() => expect(storage.entries.get(TOKEN_KEY)).toBe(SIGNED_IN_TOKEN));
+    expect(storage.entries.has(DEVICE_KEY)).toBe(false);
+  });
+
   test("a failing onSignedOut does not stop the sign-out", async () => {
     serverAnswering({});
     const storage = storedSession();
@@ -364,4 +400,31 @@ describe("app lock at the root", () => {
     await screen.findByTestId("login-email");
     await waitFor(() => expect(storage.entries.size).toBe(0));
   });
+
+  for (const [label, isAvailable] of [
+    ["a device without passcode", async () => false],
+    [
+      "a check that throws",
+      async () => {
+        throw new Error("native module missing");
+      },
+    ],
+  ] as const) {
+    test(`${label} never opens a stored session without the password`, async () => {
+      const { calls, logoutTokens } = serverAnswering({});
+      const storage = storedSession();
+      const lock = withBiometrics(storage.controls, "success", isAvailable);
+      render(
+        <KumikoNativeRoot
+          serverUrl={SERVER}
+          appLock={{ afterSeconds: 60 }}
+          systemControls={lock.controls}
+        />,
+      );
+      await screen.findByTestId("login-email");
+      await waitFor(() => expect(storage.entries.size).toBe(0));
+      await waitFor(() => expect(logoutTokens).toHaveLength(1));
+      expect(calls).not.toContain("/api/schema");
+    });
+  }
 });

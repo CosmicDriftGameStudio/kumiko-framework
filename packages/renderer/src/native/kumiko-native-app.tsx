@@ -128,6 +128,8 @@ export type KumikoNativeAppProps = {
   readonly appScreens?: Readonly<Record<string, ComponentType>>;
   /** Renews a refused token (single flight); every request, upload and the live stream then try once more with the new token. The root passes its device-session renewal. */
   readonly renewSession?: () => Promise<RenewOutcome>;
+  /** Revokes the session on the server at a sign-out; default: a logout with the current token. */
+  readonly revokeSession?: () => Promise<void>;
 };
 
 const GAP_LOG_DELAY_MS = 400;
@@ -477,7 +479,8 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   const account = useAccountProfile(dispatcher, user);
   const signOut = (): void => {
     // The token is read synchronously inside the call, so ending the session right after cannot drop it.
-    void revokeServerSession({ serverUrl, fetchWithToken });
+    if (props.revokeSession !== undefined) void props.revokeSession();
+    else void revokeServerSession({ serverUrl, fetchWithToken });
     if (fileStore !== undefined) {
       void removeCachedAppSchema(fileStore, serverUrl, user.id, user.tenantId);
     }

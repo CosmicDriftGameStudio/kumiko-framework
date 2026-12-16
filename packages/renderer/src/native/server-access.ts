@@ -2,6 +2,7 @@ import { APP_SCHEMA_API_PATH, isAppSchemaPayload } from "../app/app-schema-paylo
 import { type AppSchema, toAppSchema } from "../app/feature-schema.ts";
 import { rendererWarn } from "../dev-console.ts";
 import { type FetchLike, LOCALE_HEADER_NAME } from "../live/index.ts";
+import { scheduleWithTimeout } from "./schedule-with-timeout.ts";
 import type { NativeFileStore } from "./system-controls.ts";
 
 export type NativeSchemaFetchResult =
@@ -119,11 +120,6 @@ export type NativeSchemaLoad =
 /** How long a slow server may take before the cached schema opens the app meanwhile. */
 export const SCHEMA_CACHE_AFTER_MS = 3_000;
 
-function waitWithTimeout(run: () => void, ms: number): () => void {
-  const handle = setTimeout(run, ms);
-  return () => clearTimeout(handle);
-}
-
 /**
  * Like `fetchNativeAppSchema`, plus the cache in `fileStore`: a load refreshes it, an unreachable server falls back to it.
  * On a weak connection `showCached` gets the cached schema once after `SCHEMA_CACHE_AFTER_MS` while the request goes on.
@@ -145,7 +141,7 @@ export async function loadNativeAppSchema(options: {
   const cancelWait =
     fileStore === undefined || showCached === undefined
       ? undefined
-      : (options.wait ?? waitWithTimeout)(() => {
+      : (options.wait ?? scheduleWithTimeout)(() => {
           void readCachedAppSchema(fileStore, key).then((cached) => {
             // The answer or an abort may have come while the cache was read.
             if (cached !== undefined && !settled && signal?.aborted !== true) showCached(cached);

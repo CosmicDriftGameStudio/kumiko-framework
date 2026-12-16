@@ -59,6 +59,44 @@ function claimField(ctx: HandlerContext): { readonly claimId?: string } {
   return claimId === undefined ? {} : { claimId };
 }
 
+async function issueEmailChallenge(
+  ctx: HandlerContext,
+  signInOf: {
+    readonly userId: string;
+    readonly tenantId: TenantId;
+    readonly signInMethod?: SignInMethod;
+  },
+  opts: { readonly challengeTokenSecret: string; readonly issuer: string },
+): Promise<string> {
+  // Fail closed: an enrolled user must never fall through to "no MFA".
+  if (!ctx.services.redis) {
+    throw new InternalError({
+      message: "auth-mfa: the e-mail factor needs ctx.services.redis to issue the code",
+    });
+  }
+  const target = await loadMfaMailTarget(ctx, signInOf.userId, signInOf.tenantId);
+  if (target === null) {
+    throw new InternalError({ message: "auth-mfa: e-mail factor user has no account address" });
+  }
+  const issued = await mfaEmailChallengeCodes.issue(ctx.services.redis, signInOf.userId);
+  await sendMfaEmailCode(ctx, {
+    email: target.email,
+    code: issued.code,
+    appName: opts.issuer,
+    userLocale: target.locale,
+  });
+  return signMfaChallengeToken(
+    {
+      ...signInOf,
+      method: "email",
+      requestId: issued.requestId,
+      maskedEmail: maskEmailAddress(target.email),
+    },
+    MFA_CHALLENGE_TOKEN_TTL_MINUTES,
+    opts.challengeTokenSecret,
+  ).token;
+}
+
 export function createMfaStatusChecker(opts: {
   readonly challengeTokenSecret: string;
   readonly issuer: string;
@@ -101,35 +139,7 @@ export function createMfaStatusChecker(opts: {
     if (await findUserMfaEmailRow(scopedDb, scopedUser)) {
       // Before the code is issued: a renewal must not send a mail.
       if (purpose === "session-renewal") return { required: false };
-      // Fail closed: an enrolled user must never fall through to "no MFA".
-      if (!ctx.services.redis) {
-        throw new InternalError({
-          message: "auth-mfa: the e-mail factor needs ctx.services.redis to issue the code",
-        });
-      }
-      const target = await loadMfaMailTarget(ctx, userId, tenantId);
-      if (target === null) {
-        throw new InternalError({ message: "auth-mfa: e-mail factor user has no account address" });
-      }
-      const issued = await mfaEmailChallengeCodes.issue(ctx.services.redis, userId);
-      await sendMfaEmailCode(ctx, {
-        email: target.email,
-        code: issued.code,
-        appName: opts.issuer,
-        userLocale: target.locale,
-      });
-      const { token } = signMfaChallengeToken(
-        {
-          userId,
-          tenantId,
-          method: "email",
-          requestId: issued.requestId,
-          maskedEmail: maskEmailAddress(target.email),
-          ...signIn,
-        },
-        MFA_CHALLENGE_TOKEN_TTL_MINUTES,
-        opts.challengeTokenSecret,
-      );
+      const token = await issueEmailChallenge(ctx, { userId, tenantId, ...signIn }, opts);
       return { required: true, challengeToken: token };
     }
 

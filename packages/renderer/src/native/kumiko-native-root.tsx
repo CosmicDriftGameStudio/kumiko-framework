@@ -29,6 +29,7 @@ import { HomeStatusContext, type HomeStatusProps } from "./dashboard-status-card
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import {
   createRenewingFetch,
+  isSameSession,
   type RenewOutcome,
   registerDeviceSession,
   renewDeviceSession,
@@ -45,6 +46,7 @@ import { revokeServerSession } from "./sign-out.ts";
 import {
   askServerForUser,
   clearStoredSession,
+  removeStoredDeviceSession,
   restoreStoredSession,
   saveRenewedSession,
   saveStoredDeviceSession,
@@ -318,7 +320,12 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       setLockedAtStart(false);
       setSession(next);
       if (secureStorage === undefined) return;
-      void saveStoredToken(secureStorage, serverUrl, next.token).then(async () => {
+      void (async () => {
+        // First, so the secret of the previous sign-in never lies beside the new token.
+        await removeStoredDeviceSession(secureStorage, serverUrl);
+        // skip: the session already ended
+        if (tokenRef.current !== next.token) return;
+        await saveStoredToken(secureStorage, serverUrl, next.token);
         const device = await registerDeviceSession({
           serverUrl,
           token: next.token,
@@ -328,13 +335,31 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
         if (device === undefined || tokenRef.current !== next.token) return;
         deviceRef.current = device;
         await saveStoredDeviceSession(secureStorage, serverUrl, device);
-      });
+        // Signed out during the write: the entry just written must go as well.
+        if (!isSameSession(tokenRef.current, next.token)) {
+          await removeStoredDeviceSession(secureStorage, serverUrl);
+        }
+      })();
     },
     [secureStorage, serverUrl],
   );
+  // Token and secret are taken at the call, so ending the session right after cannot drop them.
+  const revokeSession = useCallback((): Promise<void> => {
+    const token = tokenRef.current;
+    const device = deviceRef.current;
+    return revokeServerSession({
+      serverUrl,
+      fetchWithToken: createBearerFetch(() => token),
+      renewToken: async () => {
+        if (device === undefined) return undefined;
+        const renewed = await renewDeviceSession({ serverUrl, device });
+        return renewed.kind === "renewed" ? renewed.token : undefined;
+      },
+    });
+  }, [serverUrl]);
   const signOutFromLock = useCallback(
     (needsPassword: boolean) => {
-      void revokeServerSession({ serverUrl, fetchWithToken: bearerFetch });
+      void revokeSession();
       setPasswordNeeded(needsPassword);
       // Unsent outbox entries stay: whoever holds the locked phone must not delete them.
       if (fileStore !== undefined && user !== undefined) {
@@ -342,8 +367,18 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       }
       endSession("signed-out");
     },
-    [serverUrl, bearerFetch, endSession, fileStore, user],
+    [serverUrl, revokeSession, endSession, fileStore, user],
   );
+  // The app asked for a lock, but this device has nothing to lock with: a stored session must not open it.
+  const lockMissing =
+    props.appLock !== undefined &&
+    controls.biometrics !== undefined &&
+    lockAvailable === false &&
+    lockedAtStart &&
+    session !== undefined;
+  useEffect(() => {
+    if (lockMissing) signOutFromLock(true);
+  }, [lockMissing, signOutFromLock]);
   useEffect(() => {
     if (secureStorage === undefined) return;
     let cancelled = false;
@@ -423,7 +458,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       <Root>
         <SafeAreaProvider>
           <NativeAppThemeScope appTheme={appTheme}>
-            {restoring || lockAvailable === undefined ? (
+            {restoring || lockAvailable === undefined || lockMissing ? (
               <BlankSurface />
             ) : session === undefined ? (
               <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
@@ -455,6 +490,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                     user={session.user}
                     onSessionEnded={endSession}
                     renewSession={renewSession}
+                    revokeSession={revokeSession}
                     translations={translations}
                   />
                 </HomeStatusContext>

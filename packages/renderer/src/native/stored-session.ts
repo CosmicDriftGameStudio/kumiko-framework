@@ -1,6 +1,11 @@
 import { isRecord } from "../headless/is-record.ts";
 import type { FetchLike } from "../live/index.ts";
-import { isDeviceSessionOver, isTokenExpired, renewDeviceSession } from "./device-session.ts";
+import {
+  isDeviceSessionOver,
+  isTokenExpired,
+  renewDeviceSession,
+  tokenClaimsOf,
+} from "./device-session.ts";
 import { appUserOf, type DeviceSession, type NativeSession } from "./native-session.ts";
 import { createBearerFetch } from "./server-access.ts";
 import type { NativeSecureStorage } from "./system-controls.ts";
@@ -89,18 +94,40 @@ export async function saveRenewedSession(
   await saveStoredToken(storage, serverUrl, renewed.token);
 }
 
+async function removeEntry(storage: NativeSecureStorage, key: string): Promise<void> {
+  try {
+    await storage.removeItem(key);
+  } catch {
+    // A leftover entry is refused by the server on the next start and dropped then.
+  }
+}
+
+export async function removeStoredDeviceSession(
+  storage: NativeSecureStorage,
+  serverUrl: string,
+): Promise<void> {
+  await removeEntry(storage, deviceKeyOf(serverUrl));
+}
+
+/** The stored device session, if it belongs to the stored token; one left from another sign-in is deleted. */
+async function deviceSessionOfToken(
+  storage: NativeSecureStorage,
+  serverUrl: string,
+  token: string,
+): Promise<DeviceSession | undefined> {
+  const device = await readStoredDeviceSession(storage, serverUrl);
+  if (device === undefined || device.sessionId === tokenClaimsOf(token).sessionId) return device;
+  await removeStoredDeviceSession(storage, serverUrl);
+  return undefined;
+}
+
 /** Deletes the token and the device session of this server; other servers keep theirs. */
 export async function clearStoredSession(
   storage: NativeSecureStorage,
   serverUrl: string,
 ): Promise<void> {
-  for (const key of [tokenKeyOf(serverUrl), deviceKeyOf(serverUrl)]) {
-    try {
-      await storage.removeItem(key);
-    } catch {
-      // A leftover entry is refused by the server on the next start and dropped then.
-    }
-  }
+  await removeEntry(storage, tokenKeyOf(serverUrl));
+  await removeEntry(storage, deviceKeyOf(serverUrl));
 }
 
 export type RestoredSession =
@@ -191,7 +218,7 @@ export async function restoreStoredSession(
     return NO_SESSION;
   }
   if (token === undefined || token === "") return NO_SESSION;
-  const device = await readStoredDeviceSession(storage, serverUrl);
+  const device = await deviceSessionOfToken(storage, serverUrl, token);
   if (device !== undefined && isDeviceSessionOver(device, nowMs())) {
     await clearStoredSession(storage, serverUrl);
     return { kind: "expired" };

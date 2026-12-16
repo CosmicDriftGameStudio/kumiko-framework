@@ -30,6 +30,11 @@ function invalidDeviceSession(c: Context): Response {
   return c.json({ isSuccess: false, error: DEVICE_SESSION_INVALID }, 401);
 }
 
+const MfaGateClearance = z.object({
+  kind: z.literal("mfa-gate-clear"),
+  roles: z.array(z.string()),
+});
+
 type RenewalMfaGate =
   | { readonly kind: "clear"; readonly session: SessionUser }
   | { readonly kind: "refused" }
@@ -59,10 +64,9 @@ async function passRenewalMfaGate(
     const status = toContentfulStatus(gate.error.httpStatus);
     return status >= 500 ? { kind: "failed", error: gate.error, status } : { kind: "refused" };
   }
-  // @cast-boundary engine-payload — the gate handler's result, see switchTenantMfaGate
-  const answer = gate.data as { kind: string; roles?: readonly string[] };
-  return answer.kind === "mfa-gate-clear" && answer.roles !== undefined
-    ? { kind: "clear", session: { ...session, roles: answer.roles } }
+  const clearance = MfaGateClearance.safeParse(gate.data);
+  return clearance.success
+    ? { kind: "clear", session: { ...session, roles: clearance.data.roles } }
     : { kind: "refused" };
 }
 
