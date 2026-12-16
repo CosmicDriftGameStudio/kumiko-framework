@@ -122,6 +122,8 @@ export type KumikoNativeAppProps = {
   readonly showGaps?: boolean;
   /** Receives the machine-readable `KUMIKO_NATIVE_GAPS {...}` line whenever a screen reports gaps. */
   readonly onGapLine?: (line: string) => void;
+  /** Roles that receive notifications: only they are asked for the permission at sign-in. Default: everyone, when `systemControls.push` is set. */
+  readonly pushRoles?: readonly string[];
   /** Senders of `useOutbox().enqueue` items by `kind`; the outbox needs `fileStore` in the system controls. */
   readonly outboxSenders?: Readonly<Record<string, OutboxSender>>;
   /**
@@ -502,7 +504,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
                 <UserRolesProvider roles={user.roles}>
                   <AppFeaturesProvider features={features}>
                     <DispatcherProvider dispatcher={dispatcher}>
-                      <NativePushRegistration />
+                      <NativePushRegistration pushRoles={props.pushRoles} />
                       <LiveEventsProvider value={liveEvents}>
                         <DashboardBodyProvider value={NativeDashboardBody}>
                           <TimelineBodyProvider value={NativeTimelineBody}>

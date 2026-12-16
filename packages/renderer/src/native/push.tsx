@@ -2,13 +2,22 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { useNav } from "../app/nav.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
+import { useUserRoles } from "../context/user-roles-context.tsx";
 import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts";
 
 export const REGISTER_DEVICE_HANDLER = "channel-push:write:register-device";
 
-/** Asks for permission once and tells the server this device's token. Best effort: the app runs the same without it. */
-export function NativePushRegistration(): ReactNode {
-  const { push } = useSystemControls();
+/** Asks for permission once and tells the server this device's token. Best effort: the app runs the same without it. With `pushRoles` only users holding one of them are asked. */
+export function NativePushRegistration({
+  pushRoles,
+}: {
+  readonly pushRoles?: readonly string[] | undefined;
+}): ReactNode {
+  const { push: boundPush } = useSystemControls();
+  const userRoles = useUserRoles();
+  const receivesPush =
+    pushRoles === undefined || pushRoles.some((role) => userRoles?.includes(role) === true);
+  const push = receivesPush ? boundPush : undefined;
   const dispatcher = useDispatcher();
   const dispatcherRef = useRef(dispatcher);
   dispatcherRef.current = dispatcher;

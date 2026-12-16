@@ -106,6 +106,8 @@ export type KumikoNativeRootProps = {
   readonly systemControls?: NativeSystemControls;
   /** Asks for Face ID, fingerprint or the device passcode at a start with a stored session and after `afterSeconds` in the background; while the app is away an opaque cover hides it. Needs `systemControls.biometrics`; default: no lock. */
   readonly appLock?: AppLockOption;
+  /** Roles that receive notifications: only they are asked for the permission at sign-in. Default: everyone, when `systemControls.push` is set. */
+  readonly pushRoles?: readonly string[];
   /** Senders of `useOutbox().enqueue` items by `kind`; the outbox needs `systemControls.fileStore`. */
   readonly outboxSenders?: Readonly<Record<string, OutboxSender>>;
   /** Pages only the phone app has, by short screen id; see `KumikoNativeAppProps.appScreens`. */
