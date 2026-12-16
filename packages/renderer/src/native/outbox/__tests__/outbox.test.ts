@@ -269,6 +269,21 @@ describe("outbox runner", () => {
     ).toEqual({ failed: "inspection.invalid" });
   });
 
+  test("a record that already exists under the item's id counts as sent, any other conflict fails", () => {
+    const conflict = (entityId: string, expectedVersion: number) => ({
+      code: "version_conflict",
+      httpStatus: 409,
+      i18nKey: "errors.versionConflict",
+      message: "",
+      details: { entityId, expectedVersion, currentVersion: 1 },
+    });
+    expect(outboxOutcomeOfError(conflict("item-1", 0), "item-1")).toBe("sent");
+    const failed = { failed: "errors.versionConflict" };
+    expect(outboxOutcomeOfError(conflict("item-1", 0))).toEqual(failed);
+    expect(outboxOutcomeOfError(conflict("other", 0), "item-1")).toEqual(failed);
+    expect(outboxOutcomeOfError(conflict("item-1", 3), "item-1")).toEqual(failed);
+  });
+
   test("an item the server keeps refusing does not hold back the younger ones", async () => {
     const store = startedStore(fakeDisk());
     const stuck = await addItem(store, { createdAt: "2026-12-16T08:00:00Z" });

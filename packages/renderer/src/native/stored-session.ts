@@ -54,11 +54,13 @@ export async function saveStoredDeviceSession(
   storage: NativeSecureStorage,
   serverUrl: string,
   device: DeviceSession,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await storage.setItem(deviceKeyOf(serverUrl), JSON.stringify(device));
+    return true;
   } catch {
     // Without the entry the session ends with its token, as without device sessions.
+    return false;
   }
 }
 
@@ -84,14 +86,22 @@ export async function readStoredDeviceSession(
  * The renewed secret is written before the token: after a crash in between the device holds the
  * new secret and an old token, which the next renewal repairs; the server accepts the previous
  * secret until the new one was used, so the other order is not needed for safety.
+ *
+ * Returns the device session to go on with. A keychain refuses writes while the phone is locked; then
+ * it is the one with the stored secret: the server keeps accepting it as the previous one, while two
+ * unsaved rotations would leave a stored secret that counts as copied and ends the session.
  */
 export async function saveRenewedSession(
   storage: NativeSecureStorage,
   serverUrl: string,
   renewed: { readonly token: string; readonly device: DeviceSession },
-): Promise<void> {
-  await saveStoredDeviceSession(storage, serverUrl, renewed.device);
+  previous: DeviceSession,
+): Promise<DeviceSession> {
+  if (!(await saveStoredDeviceSession(storage, serverUrl, renewed.device))) {
+    return { ...renewed.device, deviceSecret: previous.deviceSecret };
+  }
   await saveStoredToken(storage, serverUrl, renewed.token);
+  return renewed.device;
 }
 
 async function removeEntry(storage: NativeSecureStorage, key: string): Promise<void> {
@@ -166,11 +176,11 @@ async function restoreByRenewal(
     return { kind: "expired" };
   }
   if (renewed.kind === "unreachable") return restoredOffline(token, device);
-  await saveRenewedSession(storage, serverUrl, renewed);
+  const kept = await saveRenewedSession(storage, serverUrl, renewed, device);
   return {
     kind: "restored",
     session: { token: renewed.token, user: renewed.device.user },
-    device: renewed.device,
+    device: kept,
     offline: false,
   };
 }

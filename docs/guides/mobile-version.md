@@ -152,13 +152,13 @@ const sendInspection: OutboxSender = async (item, { dispatcher, fileServer, save
     { id: item.id, ...(item.payload as object), photoFileId },
     { requestId: item.id },
   );
-  return result.isSuccess ? "sent" : outboxOutcomeOfError(result.error);
+  return result.isSuccess ? "sent" : outboxOutcomeOfError(result.error, item.id);
 };
 
 <KumikoNativeApp outboxSenders={{ "inspections.inspection": sendInspection }} {...rest} />;
 ```
 
-Use `item.id` as the record id and as `requestId`. The server keeps a `requestId` for a few minutes only, so a record id the create handler refuses a second time is what keeps an entry that comes back after hours from arriving twice. Call `saveProgress` after each step that must not repeat; it is stored before it resolves and survives a restart. A thrown upload error counts as a retry when the network or server is at fault, other throws mark the entry failed.
+Use `item.id` as the record id and as `requestId`. The server keeps a `requestId` for a few minutes only, so a record id the create handler refuses a second time is what keeps an entry that comes back after hours from arriving twice. Pass that id to `outboxOutcomeOfError` as well: the refusal then counts as sent, because the first attempt arrived and only its answer was lost. Call `saveProgress` after each step that must not repeat; it is stored before it resolves and survives a restart. A thrown upload error counts as a retry when the network or server is at fault, other throws mark the entry failed.
 
 - While offline a quiet line at the top shows "No connection" and how many entries wait; tapping it lists them with time and state, and failed ones offer "Try again" and "Delete". The list names an entry by translating its `kind`, so add the kind as a translation key.
 - An expired session keeps the entries; they go out after the same user signs in again. Another user, or the same person in another tenant, never sees or sends them. Signing out with entries waiting asks one question with their count and deletes them after a yes; signing out on the lock page asks nothing and keeps them for that person, because whoever holds the phone there has not shown who they are.

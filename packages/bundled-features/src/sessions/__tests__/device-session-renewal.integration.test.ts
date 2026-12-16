@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { fetchOne, updateMany } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature, EXT_TENANT_LIFECYCLE_STATUS } from "@cosmicdrift/kumiko-framework/engine";
 import { getSetCookieValue } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -19,12 +21,39 @@ const DEVICE_PATH = "/api/auth/session/device";
 const RENEW_PATH = "/api/auth/session/renew";
 const PASSWORD = "first-password";
 
+let tenantStatus = "active";
+// Mounted like tenant-lifecycle's own provider, so the test covers how the route gets its resolver.
+const lifecycleStatusFeature = defineFeature("test-lifecycle-status", (r) => {
+  r.extendsRegistrar(EXT_TENANT_LIFECYCLE_STATUS, {});
+  r.applyExtension({
+    name: EXT_TENANT_LIFECYCLE_STATUS,
+    entity: "test-lifecycle-status",
+    resolveStatus: async () => ({ status: tenantStatus }),
+  });
+});
+
+let renewLimiter = createInMemoryLoginRateLimiter(1_000);
+function reserveSlot(key: string) {
+  if (!renewLimiter.reserve) throw new Error("limiter without reserve");
+  return renewLimiter.reserve(key);
+}
+
 let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
 let resetBetweenTests: () => Promise<void>;
 
 beforeAll(async () => {
-  const setup = await setupSessionsTestStack();
+  const setup = await setupSessionsTestStack({
+    features: [lifecycleStatusFeature],
+    auth: {
+      sessionRenewRateLimit: {
+        check: (key) => renewLimiter.check(key),
+        reset: (key) => renewLimiter.reset(key),
+        reserve: (key) => reserveSlot(key),
+        refund: async (key, window) => renewLimiter.refund?.(key, window),
+      },
+    },
+  });
   stack = setup.stack;
   h = setup.h;
   resetBetweenTests = setup.resetBetweenTests;
@@ -35,6 +64,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  tenantStatus = "active";
+  renewLimiter = createInMemoryLoginRateLimiter(1_000);
   await resetBetweenTests();
 });
 
@@ -237,7 +268,31 @@ describe("renew session", () => {
   });
 });
 
+describe("renewal rate limit", () => {
+  test("refused renewals use it up, successful ones do not", async () => {
+    const { sid, deviceSecret } = await signInWithDevice("limited@example.com");
+    renewLimiter = createInMemoryLoginRateLimiter(2);
+    let secret = deviceSecret;
+    for (let round = 0; round < 4; round += 1) {
+      secret = (await renewOk(sid, secret)).deviceSecret;
+    }
+    await expectRejected(sid, "guess-1");
+    await expectRejected(sid, "guess-2");
+
+    const limited = await renew(sid, secret);
+
+    expect(limited.status).toBe(429);
+    expect(limited.body.token).toBeUndefined();
+  });
+});
+
 describe("renewal ends with the session", () => {
+  test("tenant being destroyed", async () => {
+    const { sid, deviceSecret } = await signInWithDevice("teardown@example.com");
+    tenantStatus = "destroying";
+    await expectRejected(sid, deviceSecret);
+  });
+
   test("logout", async () => {
     const { sid, token, deviceSecret } = await signInWithDevice("logout@example.com");
     expect((await h.authedPost("/api/auth/logout", token)).status).toBe(200);

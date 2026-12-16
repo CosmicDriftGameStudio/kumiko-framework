@@ -391,6 +391,23 @@ describe("renewing a device session runs the login's MFA gate", () => {
     expect((await renewed.json()).user.roles).toContain("Admin");
   });
 
+  test("a passkey sign-in keeps renewing in a role that demands a factor", async () => {
+    const id = await seedMember("phone-passkey@example.com", ["Admin"]);
+    const token = await stack.jwt.sign(
+      await withSession({
+        id,
+        tenantId: tenantA,
+        roles: ["Admin"],
+        signedInAt: Math.floor(Date.now() / 1000),
+        signInMethod: "passkey",
+      }),
+    );
+
+    const renewed = await renew(await deviceOf(token));
+
+    expect(renewed.status).toBe(200);
+  });
+
   test("a failing check is a server error, and the same secret renews afterwards", async () => {
     const email = "phone-retry@example.com";
     await seedMember(email, ["User"]);

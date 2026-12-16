@@ -43,8 +43,24 @@ function isRetryableStatus(status: number | undefined): boolean {
   );
 }
 
-/** The outcome a sender returns for a failed dispatcher call: network, 5xx and 429 are tried again, everything else fails. */
-export function outboxOutcomeOfError(error: DispatcherError): OutboxSendOutcome {
+// Creating a record whose id already has events: an earlier attempt arrived and only its answer was lost.
+function isAlreadyCreated(error: DispatcherError, createdId: string): boolean {
+  return (
+    error.code === "version_conflict" &&
+    error.details?.["entityId"] === createdId &&
+    error.details["expectedVersion"] === 0
+  );
+}
+
+/**
+ * The outcome a sender returns for a failed dispatcher call: network, 5xx and 429 are tried again, everything else fails.
+ * `createdId` is the id the call creates a record with: if that record exists already, the entry counts as sent.
+ */
+export function outboxOutcomeOfError(
+  error: DispatcherError,
+  createdId?: string,
+): OutboxSendOutcome {
+  if (createdId !== undefined && isAlreadyCreated(error, createdId)) return "sent";
   if (isNoNetworkStatus(error.httpStatus)) return { retry: true, noNetwork: true };
   return isRetryableStatus(error.httpStatus) ? { retry: true } : { failed: error.i18nKey };
 }

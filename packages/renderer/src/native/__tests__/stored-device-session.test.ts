@@ -71,12 +71,42 @@ const offline: FetchLike = async () => {
 describe("stored device session", () => {
   test("a renewal writes the secret before the token", async () => {
     const stored = recordingStorage();
-    await saveRenewedSession(stored.storage, SERVER, {
-      token: "token-2",
-      device: { ...DEVICE, deviceSecret: "secret-2" },
-    });
+    const renewed = { token: "token-2", device: { ...DEVICE, deviceSecret: "secret-2" } };
+    const kept = await saveRenewedSession(stored.storage, SERVER, renewed, DEVICE);
+    expect(kept.deviceSecret).toBe("secret-2");
     expect(stored.writes).toEqual([DEVICE_KEY, TOKEN_KEY]);
     expect(stored.entries.get(TOKEN_KEY)).toBe("token-2");
+  });
+
+  test("a locked keychain keeps the stored secret in use, so the next start is not taken for a copy", async () => {
+    const stored = storedWithDevice(EXPIRED_TOKEN);
+    const locked: NativeSecureStorage = {
+      ...stored.storage,
+      setItem: async () => {
+        throw new Error("keychain locked");
+      },
+    };
+    const sentSecrets: unknown[] = [];
+    const send: FetchLike = async (_url, init) => {
+      sentSecrets.push(JSON.parse(String(init?.body)).deviceSecret);
+      return json(200, {
+        isSuccess: true,
+        token: LIVE_TOKEN,
+        deviceSecret: `rotated-${sentSecrets.length}`,
+        user: STORED_USER,
+      });
+    };
+
+    const restored = await restoreStoredSession(locked, SERVER, send, () => NOW_MS);
+    expect(restored).toMatchObject({
+      kind: "restored",
+      session: { token: LIVE_TOKEN },
+      device: { deviceSecret: "secret-1" },
+    });
+    await restoreStoredSession(stored.storage, SERVER, send, () => NOW_MS);
+
+    expect(sentSecrets).toEqual(["secret-1", "secret-1"]);
+    expect(JSON.parse(stored.entries.get(DEVICE_KEY) ?? "{}").deviceSecret).toBe("rotated-2");
   });
 
   test("clearing removes token and secret of this server only", async () => {

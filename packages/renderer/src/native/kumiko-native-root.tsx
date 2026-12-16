@@ -289,15 +289,18 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
           return "refused";
         }
         if (result.kind === "unreachable") return "unreachable";
-        if (secureStorage !== undefined) await saveRenewedSession(secureStorage, serverUrl, result);
+        const kept =
+          secureStorage === undefined
+            ? result.device
+            : await saveRenewedSession(secureStorage, serverUrl, result, device);
         if (deviceRef.current !== device) {
           // Signed out during the write: the entries just written must go as well.
           if (secureStorage !== undefined) void clearStoredSession(secureStorage, serverUrl);
           return "no-device-session";
         }
-        deviceRef.current = result.device;
+        deviceRef.current = kept;
         tokenRef.current = result.token;
-        setSession({ token: result.token, user: result.device.user });
+        setSession({ token: result.token, user: kept.user });
         return "renewed";
       }),
     [serverUrl, secureStorage, endSession],

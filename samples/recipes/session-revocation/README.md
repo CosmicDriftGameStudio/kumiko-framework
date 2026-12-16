@@ -36,6 +36,10 @@ const server = buildServer({
 });
 ```
 
+## Staying signed in on a phone
+
+A token lives eight hours, the session 30 days. A native app bridges the gap without the password: right after the sign-in it calls `POST /api/auth/session/device` with its bearer token and gets a device secret once. Later `POST /api/auth/session/renew` with `{ sessionId, deviceSecret }` answers a new token of the same session and the next secret. Pass `deviceSecretIssuer` and `sessionRenewer` from the same callbacks to `auth`; without them the routes do not exist. A logout or any revocation ends the renewal too.
+
 ## Design rules
 
 1. **Sessions are a feature, not built-in.** Without `createSessionsFeature()` and wired callbacks, the app issues plain stateless JWTs — valid until expiry, no revocation path.
@@ -45,4 +49,5 @@ const server = buildServer({
 ## Tests
 
 - **End-to-end:** login → authenticated query → logout → same token rejected with 401
+- **Device session:** login → device secret → renew → logout → the secret is refused
 - **Wiring contract:** copies the `buildServer({ auth: ... })` block from the sample comment verbatim

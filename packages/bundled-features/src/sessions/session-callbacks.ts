@@ -14,6 +14,7 @@ import type {
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { fetchOne, insertOne, transaction, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { SIGN_IN_METHODS } from "@cosmicdrift/kumiko-types/handlers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -34,6 +35,8 @@ import {
 } from "./constants.ts";
 import { revokeSessionsAndAnnounce } from "./revoke-sessions.ts";
 import { userSessionEntity, userSessionTable } from "./schema/user-session.ts";
+
+const log = createFallbackLogger("sessions");
 
 const realClock: Clock = { now: () => Temporal.Now.instant() };
 
@@ -267,6 +270,11 @@ export function createSessionCallbacks(opts: SessionCallbacksOptions): SessionCa
         const family = hashDeviceSecret(familyOf(input.deviceSecret));
         if (deviceSecretHashMatches(family, row.deviceSecretFamilyHash)) {
           // A retired secret means two holders, and one of them copied it: the session ends for both.
+          log.warn("retired device secret presented again; session revoked", {
+            sessionId: input.sessionId,
+            userId: row.userId,
+            tenantId: row.tenantId,
+          });
           await revokeSession(input.sessionId);
         }
         return invalid;

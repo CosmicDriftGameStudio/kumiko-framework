@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import type { AuthRoutesConfig } from "@cosmicdrift/kumiko-framework/api";
+import type { FeatureDefinition, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -41,7 +42,12 @@ export type SessionsTestStack = {
   readonly resetBetweenTests: () => Promise<void>;
 };
 
-export async function setupSessionsTestStack(): Promise<SessionsTestStack> {
+export async function setupSessionsTestStack(
+  extra: {
+    readonly features?: readonly FeatureDefinition[];
+    readonly auth?: Pick<AuthRoutesConfig, "sessionRenewRateLimit">;
+  } = {},
+): Promise<SessionsTestStack> {
   const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
@@ -55,10 +61,12 @@ export async function setupSessionsTestStack(): Promise<SessionsTestStack> {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
+      ...(extra.features ?? []),
     ],
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
       ...bound.asAuthConfig(),
+      ...extra.auth,
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
     },
