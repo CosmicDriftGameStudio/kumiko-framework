@@ -63,7 +63,10 @@ const parcelEntity = createEntity({
 const groupOfUser = new Map<string, string>();
 
 // The lookup lives in a system-scope feature, like an app that keeps the assignment behind its own
-// handler: a hook running under the token marker could not reach it.
+// handler: a hook running under the token marker could not reach it. The token's scopes name only
+// the parcels, so a hit proves the hook answers for the owner and not for the token. The implicit
+// system-scope rate limit does not apply to a token request's own claim lookups; the stack here has
+// no limiter, that is covered by rate-limit-default.integration.test.ts.
 const groupLookupFeature = defineFeature("group-lookup", (r) => {
   r.systemScope();
   r.queryHandler({
@@ -112,7 +115,7 @@ const FEATURE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const SCOPES = {
-  parcels: { label: "Parcels", read: ["groups:query:parcel:*", "group-lookup:query:group-of"] },
+  parcels: { label: "Parcels", read: ["groups:query:parcel:*"] },
 };
 
 let stack: TestStack;
@@ -252,6 +255,19 @@ describe("token reads the rows its owner sees", () => {
     expect(await titlesViaSession(person.actor, GROUP_NORTH)).toEqual(["north-1", "north-2"]);
     expect(await titlesViaQuery(person.apiToken)).toEqual(["north-1", "north-2"]);
     expect(await titlesViaMcp(person.mcpToken)).toEqual(["north-1", "north-2"]);
+  });
+
+  test("each token request runs the claim hooks exactly once, also for an owner without a group", async () => {
+    const north = await newPerson("once-north@claims.test", GROUP_NORTH);
+    const nobody = await newPerson("once-none@claims.test", undefined);
+    for (const person of [north, nobody]) {
+      let before = hook.calls;
+      await titlesViaQuery(person.apiToken);
+      expect(hook.calls).toBe(before + 1);
+      before = hook.calls;
+      await titlesViaMcp(person.mcpToken);
+      expect(hook.calls).toBe(before + 1);
+    }
   });
 
   test("the same token shows the new group right after the owner changes group", async () => {

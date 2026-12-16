@@ -6,6 +6,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { requestContext } from "../../api/request-context.ts";
+import { runAuthStepOutsideTokenScope } from "../../api/request-context-scopes.ts";
 import { createSystemUser, defineFeature } from "../../engine/index.ts";
 import type {
   RateLimitConfig,
@@ -114,6 +116,20 @@ describe("systemScope default rate limit", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.bucket).toBe(`tenant+handler:${TENANT}:rl-default:write:implicit-default`);
     expect(calls[0]?.config).toEqual({ limit: 600, windowSeconds: 60, cost: undefined });
+  });
+
+  test("a token request's own auth step never charges the implicit default", async () => {
+    calls.length = 0;
+    const requestId = requestContext.generateId();
+    const result = await requestContext.run(
+      { requestId, correlationId: requestId, tenantId: TENANT, patId: "token-1" },
+      () =>
+        runAuthStepOutsideTokenScope(TENANT, () =>
+          stack.dispatcher.write("rl-default:write:implicit-default", {}, admin),
+        ),
+    );
+    expect(result).toMatchObject({ isSuccess: true });
+    expect(calls).toHaveLength(0);
   });
 
   test("a SYSTEM-identity caller (ctx.dispatch.writeAs) never touches the resolver", async () => {

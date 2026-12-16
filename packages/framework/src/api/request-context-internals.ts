@@ -79,6 +79,10 @@ export type RequestContextData = {
   // session. Inherited by every nested dispatch and agent tool call so no handler can leave the
   // token's tenant, and stamped on events as patId.
   patId?: string;
+  // Set by runAuthStepOutsideTokenScope: the framework's own claim and membership dispatches for a
+  // token request. They never count against the implicit system-scope rate limit, which the owner's
+  // other sign-ins in the tenant share.
+  readonly authStep?: true;
   // Set only by the job runner and consumer delivery for the pipeline itself; the irreversible-operation
   // gate lets a primitive call without an entryHandler pass only when it is set. Hook wraps and agent
   // tool calls drop it, and `run` is not part of the public view, so no caller can set it.
