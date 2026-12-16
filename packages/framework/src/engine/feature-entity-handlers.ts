@@ -247,10 +247,7 @@ export function buildEntityHandlerMethods<TName extends string>(
         ...(def.rateLimit && { rateLimit: def.rateLimit }),
         ...(def.additionalRateLimits && { additionalRateLimits: def.additionalRateLimits }),
         ...(def.outputSchema && { outputSchema: def.outputSchema }),
-        ...(def.liveEntities && { liveEntities: def.liveEntities }),
-        ...(def.liveSources && { liveSources: def.liveSources }),
-        ...(def.liveIfMounted && { liveIfMounted: def.liveIfMounted }),
-        ...(def.sharedAnswer && { sharedAnswer: true as const }),
+        ...liveSlots(def),
         ...(def.resultEntity && { resultEntity: def.resultEntity }),
         ...(def.unfilteredResult && { unfilteredResult: def.unfilteredResult }),
         ...(def.escapeHatch && { escapeHatch: def.escapeHatch }),
@@ -297,6 +294,20 @@ export function buildEntityHandlerMethods<TName extends string>(
       }
       registerCrudHandlers(methods, entity, options);
     },
+  };
+}
+
+function liveSlots(
+  def: Pick<
+    QueryHandlerDefinition,
+    "liveEntities" | "liveSources" | "liveIfMounted" | "sharedAnswer"
+  >,
+) {
+  return {
+    ...(def.liveEntities && { liveEntities: def.liveEntities }),
+    ...(def.liveSources && { liveSources: def.liveSources }),
+    ...(def.liveIfMounted && { liveIfMounted: def.liveIfMounted }),
+    ...(def.sharedAnswer && { sharedAnswer: true as const }),
   };
 }
 

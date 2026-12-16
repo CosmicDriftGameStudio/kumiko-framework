@@ -335,7 +335,7 @@ export const chatActivityFeature = defineFeature("chat-activity", (r) => {
     liveSources: ["chat-activity:projection:posted-messages"],
     sharedAnswer: true,
     handler: async (_query, ctx) => ({
-      posted: (await ctx.db.selectMany(postedMessagesTable)).length,
+      posted: await ctx.db.count(postedMessagesTable),
     }),
   });
 });

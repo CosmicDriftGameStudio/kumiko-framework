@@ -60,6 +60,15 @@ describe("cap-overview boot", () => {
     expect(feature.screens[PLATFORM_TENANT_CAPS_SCREEN_ID]?.type).toBe("dashboard");
   });
 
+  test("caps:usage is live for the tier assignment and for what the caps say they read", () => {
+    const feature = createCapOverviewFeature({
+      caps: [{ ...testCap, liveIfMounted: ["invoice", "app-record"] }, testCap],
+    });
+    const usage = feature.queryHandlers["caps:usage"];
+    expect(usage?.liveEntities).toEqual(["tier-assignment"]);
+    expect(usage?.liveIfMounted).toEqual(["invoice", "app-record"]);
+  });
+
   test("default usage visibility is exactly the admin roles", () => {
     expect([...DEFAULT_CAP_USAGE_ROLES]).toEqual([...access.admin]);
     expect(DEFAULT_CAP_USAGE_ROLES).not.toContain("User");

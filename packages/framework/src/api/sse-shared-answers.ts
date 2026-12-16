@@ -1,4 +1,5 @@
 import { toKebab } from "@cosmicdrift/kumiko-types/kebab-case";
+import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import { tenantChannel } from "../engine/constants.ts";
 import { createAnonymousUser } from "../engine/system-user.ts";
 import type { Registry, SessionUser, TenantId } from "../engine/types/index.ts";
@@ -214,6 +215,8 @@ export function createSharedAnswers(options: SharedAnswersOptions): SharedAnswer
 
   const handleEvent = (tenantId: TenantId, tenant: TenantState, event: SseEvent): void => {
     const aggregateType = event.data["aggregateType"];
+    // skip: the search index changes after the entity, which already asked for a new answer
+    if (event.type === SEARCH_INDEXED_EVENT_TYPE) return;
     if (typeof aggregateType !== "string") return;
     for (const queryName of queriesByTrigger.get(aggregateType) ?? []) {
       const key = tenant.keys.get(queryName);

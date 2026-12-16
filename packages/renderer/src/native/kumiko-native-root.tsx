@@ -239,9 +239,9 @@ function useLockAvailability(
   return available;
 }
 
-/** Sign-in, then the app. The session lives in memory; with `secureStorage` it also survives a restart and renews itself through a device secret. */
 const appVisibility = createAppStateVisibilityStore();
 
+/** Sign-in, then the app. The session lives in memory; with `secureStorage` it also survives a restart and renews itself through a device secret. */
 export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const { serverUrl, appTheme, locale } = props;
   const controls = props.systemControls ?? NO_SYSTEM_CONTROLS;

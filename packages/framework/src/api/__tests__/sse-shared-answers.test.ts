@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import * as z from "zod";
 import { tenantChannel } from "../../engine/constants.ts";
 import { defineFeature } from "../../engine/define-feature.ts";
@@ -121,6 +122,19 @@ describe("shared answer computation", () => {
     expect(h.received).toEqual([
       { name: `answer:${QUERY}`, body: JSON.stringify({ query: QUERY, data: { titles: ["a"] } }) },
     ]);
+  });
+
+  test("a search index update computes nothing", async () => {
+    const h = createHarness();
+    h.attach();
+
+    h.broker.pushToChannel(tenantChannel(TENANT_A), {
+      type: SEARCH_INDEXED_EVENT_TYPE,
+      data: { aggregateType: "notice" },
+    });
+    await h.advance(SHARED_ANSWER_MIN_INTERVAL_MS);
+
+    expect(h.runs).toHaveLength(0);
   });
 
   test("an unchanged answer goes only to the connection that joined since the last frame", async () => {
