@@ -12,6 +12,7 @@ import {
   tokenClaimsMiddleware,
 } from "../auth-middleware.ts";
 import { createJwtHelper } from "../jwt.ts";
+import { requestIdMiddleware } from "../request-id-middleware.ts";
 
 const TOKEN = "kpat_test-token";
 const RESOLVED_CLAIMS = { "groups:groupId": "north" };
@@ -23,11 +24,14 @@ function buildApp(options: {
   readonly resolveAuthClaims?: AuthClaimsResolver;
   readonly tenantStatus?: string;
   readonly sessionUser?: SessionUser;
+  readonly withoutRequestContext?: boolean;
+  readonly mountClaimsTwice?: boolean;
 }): Hono {
   const verifiedUser = options.verifiedUser ?? TestUsers.user;
   const status = options.tenantStatus;
   const jwt = createJwtHelper("claims-test-secret-claims-test-secret");
   const app = new Hono();
+  if (!options.withoutRequestContext) app.use("/api/*", requestIdMiddleware());
   app.use(
     "/api/*",
     authMiddleware(jwt, {
@@ -35,8 +39,11 @@ function buildApp(options: {
       ...(status ? { resolveTenantLifecycleStatus: async () => ({ status }) } : {}),
     }),
   );
-  if (options.resolveAuthClaims)
-    app.use("/api/*", tokenClaimsMiddleware(options.resolveAuthClaims));
+  if (options.resolveAuthClaims) {
+    const guard = tokenClaimsMiddleware(options.resolveAuthClaims);
+    app.use("/api/*", guard);
+    if (options.mountClaimsTwice) app.use("/api/*", guard);
+  }
   app.get("/api/query", (c) => c.json({ claims: getUser(c).claims ?? null }));
   app.get("/api/other", (c) => c.json({ claims: getUser(c).claims ?? null }));
   return app;
@@ -63,6 +70,42 @@ describe("auth-middleware: claims for verified bearer tokens", () => {
     expect(await (await ping(app)).json()).toEqual({ claims: { "groups:groupId": "north" } });
     group = "south";
     expect(await (await ping(app)).json()).toEqual({ claims: { "groups:groupId": "south" } });
+  });
+
+  test("the resolver answers for the owner: the token's own pat never reaches it", async () => {
+    const seen: (SessionUser["pat"] | "no-pat-key")[] = [];
+    const app = buildApp({
+      verifiedUser: { ...TestUsers.user, pat: PAT },
+      resolveAuthClaims: async (user) => {
+        seen.push("pat" in user ? user.pat : "no-pat-key");
+        return RESOLVED_CLAIMS;
+      },
+    });
+    const res = await ping(app);
+    expect(await res.json()).toEqual({ claims: RESOLVED_CLAIMS });
+    expect(seen).toEqual(["no-pat-key"]);
+  });
+
+  test("a guard mounted twice resolves once, also when nothing resolves", async () => {
+    let resolved = 0;
+    const app = buildApp({
+      mountClaimsTwice: true,
+      resolveAuthClaims: async () => {
+        resolved++;
+        return {};
+      },
+    });
+    expect(await (await ping(app)).json()).toEqual({ claims: null });
+    expect(resolved).toBe(1);
+  });
+
+  test("a token request without a request context is refused instead of running without token gates", async () => {
+    const app = buildApp({
+      verifiedUser: { ...TestUsers.user, pat: PAT },
+      withoutRequestContext: true,
+    });
+    const res = await ping(app);
+    expect(res.status).toBe(500);
   });
 
   test("a verifier without pat still gets claims", async () => {

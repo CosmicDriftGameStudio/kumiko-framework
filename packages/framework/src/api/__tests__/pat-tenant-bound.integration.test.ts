@@ -27,6 +27,7 @@ import {
   type SessionUser,
   type TenantId,
 } from "../../engine/index.ts";
+import { AccessDeniedError } from "../../errors/index.ts";
 import { eventsTable } from "../../event-store/index.ts";
 import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
 import type { TokenVerifier } from "../auth-middleware.ts";
@@ -409,6 +410,48 @@ describe("token sessions: the cross-tenant doors answer 403, cookie sessions sti
     const qn = `${CATALOG_FEATURE}:query:catalog:list`;
     await expectTenantBound(await asToken("/api/query", ADMIN_TOKEN, qn));
     expect((await asCookie("/api/query", cookieAdmin, qn)).status).toBe(200);
+  });
+});
+
+describe("a token user dispatched without a request store", () => {
+  // No ALS marker exists here, so only the user's own pat can keep the doors shut.
+  const tokenAdmin = tokenUsers[ADMIN_TOKEN] as SessionUser;
+
+  test("a system-scope handler is refused", async () => {
+    await expect(
+      stack.dispatcher.query(`${SYSTEM_FEATURE}:query:ping`, {}, tokenAdmin),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  test("a crossTenantReads grant is not handed out", async () => {
+    await expect(
+      stack.dispatcher.query(`${FEATURE}:query:granted-count`, {}, tokenAdmin),
+    ).rejects.toThrow();
+  });
+
+  test("an unsafeRaw grant is not handed out", async () => {
+    await expect(
+      stack.dispatcher.query(`${FEATURE}:query:raw-sql`, {}, tokenAdmin),
+    ).rejects.toThrow();
+  });
+
+  test("an identity switch into another tenant is refused", async () => {
+    await expect(
+      stack.dispatcher.query(
+        `${FEATURE}:query:switch-identity`,
+        { tenantId: testTenantId(9702) },
+        tokenAdmin,
+      ),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  test("the same calls work for a session user", async () => {
+    await expect(
+      stack.dispatcher.query(`${SYSTEM_FEATURE}:query:ping`, {}, cookieAdmin),
+    ).resolves.toBeDefined();
+    await expect(
+      stack.dispatcher.query(`${FEATURE}:query:granted-count`, {}, cookieAdmin),
+    ).resolves.toBeDefined();
   });
 });
 
