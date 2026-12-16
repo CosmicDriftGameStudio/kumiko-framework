@@ -546,12 +546,14 @@ export async function ensureSnapshotVersionColumn(db: AnyDb): Promise<void> {
 }
 
 // The PK was (aggregate_id, version): two tenants may share an aggregate_id, so one tenant's
-// snapshot overwrote or blocked the other's. Idempotent heal for installs with the old two-column PK.
+// snapshot overwrote or blocked the other's. Idempotent heal for installs with the old two-column PK;
+// the lock serialises parallel pod boots, the lookup runs only after it is held.
 export async function ensureSnapshotTenantPrimaryKey(db: AnyDb): Promise<void> {
   await asRawClient(db).unsafe(
     `DO $heal$
      DECLARE pk_name text;
      BEGIN
+       PERFORM pg_advisory_xact_lock(hashtext('kumiko_snapshot_tenant_pk_heal'));
        SELECT conname INTO pk_name FROM pg_constraint
          WHERE conrelid = '"kumiko_snapshots"'::regclass AND contype = 'p' AND cardinality(conkey) = 2;
        IF pk_name IS NOT NULL THEN

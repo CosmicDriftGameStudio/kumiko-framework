@@ -31,6 +31,7 @@ import {
   type JobContext,
   type ProjectionDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb as createInternalTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import {
@@ -353,10 +354,16 @@ describe("projection-rebuild job under a server statement_timeout", () => {
   test("an explicit projection whose replay statements outlast the pool timeout still rebuilds", async () => {
     await executor.create({ groupId: GROUP, name: "slow-a" }, admin, tdb);
 
+    const created = await selectMany(db, eventsTable, {
+      aggregateType: "rebuild-item",
+      type: "rebuild-item.created",
+    });
+
     await runJobOnCappedPool(SLOW_PROJECTION);
 
     const rows = await selectMany<{ itemCount: number }>(db, slowCountsTable, { groupId: GROUP });
-    expect(rows[0]?.itemCount ?? 0).toBeGreaterThanOrEqual(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.itemCount).toBe(created.length);
   });
 
   test("a multi-stream projection whose replay statements outlast the pool timeout still rebuilds", async () => {

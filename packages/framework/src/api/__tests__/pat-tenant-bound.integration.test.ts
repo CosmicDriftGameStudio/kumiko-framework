@@ -458,7 +458,14 @@ describe("a token user dispatched without a request store", () => {
 describe("events carry the write channel, stamped by the framework", () => {
   async function lastNoteMetadata(): Promise<{ channel?: string; patId?: string }> {
     const rows = await selectMany(stack.db, eventsTable, { aggregateType: "note" });
-    const last = rows[rows.length - 1];
+    // No ORDER BY guarantee on a plain select: the highest event id is the latest write.
+    const last = rows.reduce<(typeof rows)[number] | undefined>(
+      (latest, row) =>
+        latest === undefined || BigInt(String(row["id"])) > BigInt(String(latest["id"]))
+          ? row
+          : latest,
+      undefined,
+    );
     return (last?.["metadata"] ?? {}) as { channel?: string; patId?: string };
   }
 
