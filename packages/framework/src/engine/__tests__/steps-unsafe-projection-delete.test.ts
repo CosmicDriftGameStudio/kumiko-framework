@@ -116,12 +116,39 @@ describe("unsafeProjectionDelete run", () => {
   it("resolves a function where-clause before calling delete", async () => {
     const stepDef = getStep("unsafeProjectionDelete");
 
-    const whereFn = mock(() => ({ tenantId: "t1" }));
+    const whereFn = mock(() => ({ tenantId: testTenantId(1) }));
     await stepDef!.run({ table: testTable, where: whereFn }, mockCtx);
 
     expect(whereFn).toHaveBeenCalledWith(mockCtx);
     expect(unsafeMock).toHaveBeenCalledTimes(1);
     const [, params] = unsafeMock.mock.calls[0]!;
-    expect(params).toEqual(["t1"]);
+    expect(params).toEqual([testTenantId(1)]);
+  });
+
+  it("rejects a where whose tenantId belongs to another tenant than ctx.db", async () => {
+    const stepDef = getStep("unsafeProjectionDelete");
+
+    await expect(
+      stepDef!.run({ table: testTable, where: { tenantId: testTenantId(2) } }, mockCtx),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+    expect(unsafeMock).not.toHaveBeenCalled();
+  });
+
+  it("lets a system-mode connection delete another tenant on purpose", async () => {
+    const stepDef = getStep("unsafeProjectionDelete");
+    const systemCtx = {
+      ...mockCtx,
+      db: createTenantDb({
+        db: rawDb,
+        tenantId: testTenantId(1),
+        mode: "system",
+        reason: "test: cross-tenant projection purge",
+      }),
+    } as unknown as PipelineCtx;
+
+    await stepDef!.run({ table: testTable, where: { tenantId: testTenantId(2) } }, systemCtx);
+
+    const [, params] = unsafeMock.mock.calls[0]!;
+    expect(params).toEqual([testTenantId(2)]);
   });
 });
