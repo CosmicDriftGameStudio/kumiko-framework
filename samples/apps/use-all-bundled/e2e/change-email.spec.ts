@@ -45,7 +45,7 @@ test("the new address applies after the click on the link in the mail", async ({
   await page.getByRole("link", { name: "Sign in" }).click();
   await page.getByLabel("Email").fill(tenant.admin.email);
   await page.getByLabel("Password").fill(tenant.admin.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("Your new email address applies")).toBeVisible();
 
   await page.getByRole("link", { name: "Continue" }).click();
