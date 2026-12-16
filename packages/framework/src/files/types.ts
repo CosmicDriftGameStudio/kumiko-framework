@@ -435,6 +435,13 @@ export function validateFileContent(
   const signatureMimeTypes = signatureMimeTypesForExtension(ext);
   if (signatureMimeTypes.length === 0) return { kind: "ok" };
   const sniffed = sniffUploadMimeType(content);
+  // The track directory (moov) often sits at the end of the file, so a head cannot tell a recording from a video.
+  if (sniffed === null && options.headOnly === true && readIsoBmffBrands(content).length > 0) {
+    return {
+      kind: "rejected",
+      error: `stream_unverifiable: ".${ext}" is an MP4-family file whose tracks cannot be checked on a stream; use createFileRefFromBytes`,
+    };
+  }
   // sniffMimeType only sees the ZIP container; any .xlsx/.pptx/.zip shares it.
   if (sniffed === DOCX_MIME_TYPE && options.headOnly === true) {
     // The entry names sit in the central directory at the end of the ZIP; a head cannot show them.
