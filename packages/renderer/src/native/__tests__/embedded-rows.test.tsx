@@ -12,6 +12,7 @@ const { NativeDataTable } = await import("../data-table.tsx");
 const { NativeForm } = await import("../form.tsx");
 const { EmbeddedRowsContext } = await import("../embedded-rows-context.ts");
 const { COLORS } = await import("../palette.ts");
+const { FAB_CLEARANCE } = await import("../fab.tsx");
 
 afterEach(cleanup);
 
@@ -83,6 +84,20 @@ describe("a list inside a plain scroll view", () => {
       announce.mockRestore();
     });
   }
+
+  test("android: the content itself ends below the last row, so the last row scrolls clear of the floating button", () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    try {
+      render(<NativeDataTable {...props} />);
+      const content = screen.getByTestId("history").firstElementChild;
+      if (content === null) throw new Error("the list has no content container");
+      expect(getComputedStyle(content).paddingBottom).toBe(`${FAB_CLEARANCE}px`);
+    } finally {
+      cleanup();
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
+  });
 
   for (const os of ["ios", "android", "web"]) {
     test(`${os}: a notice floats beside the scrolling list, so no row moves`, () => {
