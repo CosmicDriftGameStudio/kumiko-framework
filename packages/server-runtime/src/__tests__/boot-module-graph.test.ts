@@ -26,6 +26,12 @@ const HEAVY_MODULE_MARKERS = [
   "/subscription-stripe/plugin-methods.ts",
   "/subscription-stripe/verify-webhook.ts",
   "/subscription-mollie/",
+  "/subscription-paddle/feature.ts",
+  "/subscription-paddle/runtime.ts",
+  "/subscription-paddle/client.ts",
+  "/subscription-paddle/verify-webhook.ts",
+  "/billing-foundation/feature.ts",
+  "/billing-foundation/index.ts",
 ];
 
 function loadedModules(entry: string): string[] {
@@ -34,7 +40,11 @@ function loadedModules(entry: string): string[] {
     console.log(JSON.stringify(Object.keys(require.cache)));
   `;
   const proc = Bun.spawnSync(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  expect(proc.exitCode).toBe(0);
+  // The message carries stderr: a moved entry file or a load error then names itself.
+  expect({ exitCode: proc.exitCode, stderr: proc.stderr.toString() }).toEqual({
+    exitCode: 0,
+    stderr: expect.any(String),
+  });
   const parsed: unknown = JSON.parse(proc.stdout.toString());
   return Array.isArray(parsed) ? parsed.map(String) : [];
 }

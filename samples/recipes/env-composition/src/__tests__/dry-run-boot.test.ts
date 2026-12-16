@@ -32,8 +32,8 @@ async function runBootDryRun(variables: Readonly<Record<string, string>>) {
   return { stdout, stderr, exitCode };
 }
 
-// Same wiring as bin/server.ts, run in-process: the process exit codes are pinned by the two
-// real-subprocess tests, the rest of the contract needs no second `bun` start.
+// Same wiring as bin/server.ts, run in-process: exit codes and the leak checks need a real process
+// (a logger can bypass the spies), the rest of the contract needs no further `bun` start.
 async function runBootDryRunInProcess(variables: Readonly<Record<string, string>>) {
   const features = createEnvCompositionFeatures();
   const stdoutLines: string[] = [];
@@ -129,14 +129,15 @@ describe("KUMIKO_DRY_RUN_ENV=boot", () => {
     ).rejects.toThrow("currentVersion=2 not present in keyring");
   });
 
-  test("prints no value even when every variable is invalid", async () => {
+  test("real subprocess: prints no value even when every variable is invalid", async () => {
     const { schema } = composeAppEnv();
     const leaking = Object.fromEntries(
       Object.keys(schema.shape).map((name) => [name, `LEAK_${name}`]),
     );
-    const { stdout, reportedErrors, reportedText } = await runBootDryRunInProcess(leaking);
+    const { stdout, stderr, exitCode } = await runBootDryRun(leaking);
 
-    expect(reportedErrors).toHaveLength(1);
-    expect(`${stdout}${reportedText}`).not.toContain("LEAK_");
+    expect(exitCode).toBe(1);
+    expect(stdout).toMatch(/S3_ENDPOINT\s+file-provider-s3-env\s+optional\s+invalid/);
+    expect(`${stdout}${stderr}`).not.toContain("LEAK_");
   });
 });

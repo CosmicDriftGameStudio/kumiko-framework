@@ -8,6 +8,7 @@ import { authEndpointRateLimit, globalIpRateLimit } from "../rate-limit/index.ts
 import { SESSION_MINTING_PUBLIC_API_PATHS } from "./api-constants.ts";
 import {
   authMiddleware,
+  type IsTenantlessAnonymousHandler,
   type TenantLifecycleStatusResolver,
   tokenClaimsMiddleware,
 } from "./auth-middleware.ts";
@@ -301,8 +302,8 @@ function buildJwtGuard(
   return authMiddleware(jwt, {
     ...(hasTenantlessAnonymous
       ? {
-          isTenantlessAnonymousHandler: (kind: "write" | "query", qn: string) =>
-            tenantlessAnonymousQns[kind].has(qn),
+          isTenantlessAnonymousHandler: ((kind, qn) =>
+            tenantlessAnonymousQns[kind].has(qn)) satisfies IsTenantlessAnonymousHandler,
         }
       : {}),
     ...(options.auth?.sessionChecker ? { sessionChecker: options.auth.sessionChecker } : {}),

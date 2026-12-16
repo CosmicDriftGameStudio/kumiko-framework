@@ -61,6 +61,15 @@ function hasForeignKey(field: object): boolean {
   );
 }
 
+function isStoredAsCiphertext(field: object): boolean {
+  return (
+    hasForeignKey(field) ||
+    propertyOf(field, "recordOwned") === true ||
+    propertyOf(field, "encrypted") === true ||
+    propertyOf(field, "sensitive") === true
+  );
+}
+
 // Allow-list: a field is plain non-personal (personal: false) or keyed on the row's own record key.
 // "self" is refused too, because user:<id> can be a real account's key.
 function isPersonalDataOutlivingRow(field: object): boolean {
@@ -86,9 +95,14 @@ export function validateEntityTenantRef(feature: FeatureDefinition): void {
         message: `${where} but that is not a text or reference field of the entity. Point tenantRef at a text or reference field that stores a tenant id.`,
       });
     }
-    if (isPersonalDataOutlivingRow(refField) || propertyOf(refField, "recordOwned") === true) {
+    if (isStoredAsCiphertext(refField)) {
       throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefFieldInvalid, {
         message: `${where} but that field is personal and encrypted, so a lookup would compare ciphertext with the tenant id and the destruction would silently delete nothing. Declare the field with personal: false and a reason such as "technical_reference".`,
+      });
+    }
+    if (isPersonalDataOutlivingRow(refField)) {
+      throw bootRuleError(ENTITY_DECLARATION_RULES.tenantRefFieldInvalid, {
+        message: `${where} but that field is plaintext personal data with an anonymize function, so its old events would stay readable after the tenant is destroyed. Declare the field with personal: false, a reason such as "technical_reference" and no anonymize.`,
       });
     }
     if (entity.retention?.strategy === "blockDelete") {
