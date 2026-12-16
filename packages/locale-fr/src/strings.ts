@@ -4280,6 +4280,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Appel depuis un site web non autorisé",
   "audit.token.reason.revoked": "Le jeton a été révoqué",
   "audit.token.reason.expired": "Le jeton a expiré",
+  "audit.token.reason.wrong_route": "Jeton utilisé sur une route qui ne lui est pas destinée",
+  "audit.token.reason.wrong_kind": "Le jeton n'est pas un jeton MCP",
   "audit.token.rows.none": "rien lu",
   "audit.token.alert.title": "{name} : {count} appels refusés",
   "audit.token.alert.unknown": "Jeton inconnu {prefix}",

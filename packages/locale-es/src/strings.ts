@@ -4227,6 +4227,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Llamada desde un sitio web no autorizado",
   "audit.token.reason.revoked": "El token fue revocado",
   "audit.token.reason.expired": "El token ha caducado",
+  "audit.token.reason.wrong_route": "Token usado en una ruta para la que no está previsto",
+  "audit.token.reason.wrong_kind": "El token no es un token MCP",
   "audit.token.rows.none": "no se leyó nada",
   "audit.token.alert.title": "{name}: {count} llamadas rechazadas",
   "audit.token.alert.unknown": "Token desconocido {prefix}",

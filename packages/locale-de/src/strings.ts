@@ -4240,6 +4240,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Aufruf von einer nicht freigegebenen Website",
   "audit.token.reason.revoked": "Token wurde widerrufen",
   "audit.token.reason.expired": "Token ist abgelaufen",
+  "audit.token.reason.wrong_route": "Token an einer Route benutzt, für die er nicht gedacht ist",
+  "audit.token.reason.wrong_kind": "Token ist kein MCP-Token",
   "audit.token.rows.none": "nichts gelesen",
   "audit.token.alert.title": "{name}: {count} Zugriffe abgelehnt",
   "audit.token.alert.unknown": "Unbekanntes Token {prefix}",
