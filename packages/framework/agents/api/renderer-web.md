@@ -1595,9 +1595,12 @@ type RenderListProps = DataTableTableBlockProps & {
   onCreate?: () => void; // Adds a "+ New" button to the toolbar and uses it as the CTA in the default empty box.
   createDisabledReason?: string; // Disables the create button (toolbar, header, floating button, empty state) and says why; `onCreate` stays set so the button is still shown.
   newData?: {
+    added: number;
+    removed: number;
     count: number;
+    removedIds: ReadonlySet<string>; // Shown rows a reload would drop; they stand muted until then.
     show: () => void;
-  }; // A list that can hold back changes: the button at the start of the toolbar's right group shows while `count` is above 0, and the list stays as it is until `show` runs.
+  }; // A list that can hold back changes: the button at the start of the toolbar's right group shows while `count` is above 0 and names what a reload adds and drops, and the list stays as it is until `show` runs.
   createLabel?: string; // Label for the + New button.
   searchable?: boolean; // Enables a search input in the toolbar.
   searchPlaceholder?: string; // Placeholder for the search input.

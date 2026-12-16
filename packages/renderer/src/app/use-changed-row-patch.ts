@@ -161,6 +161,9 @@ type NewDataState = {
 const countOf = (state: NewDataState): number =>
   Math.max(state.addedIds.size + state.removedIds.size, state.extra ? 1 : 0);
 
+const idsBehind = (state: NewDataState | null): ReadonlySet<string> | undefined =>
+  state === null ? undefined : new Set([...state.addedIds, ...state.removedIds]);
+
 export type WaitingChanges = {
   readonly added: number;
   readonly removed: number;
@@ -452,10 +455,7 @@ export function useChangedRowPatch({
         events,
         loadedRows: ctx.rows,
         ownEntityNames,
-        standingIds:
-          standingNow === null
-            ? undefined
-            : new Set([...standingNow.addedIds, ...standingNow.removedIds]),
+        standingIds: idsBehind(standingNow),
       });
       if (plan.kind === "reload") {
         await ctx.reloadFirstPage();
