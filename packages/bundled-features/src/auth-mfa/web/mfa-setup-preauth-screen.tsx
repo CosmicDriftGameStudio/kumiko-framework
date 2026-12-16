@@ -272,7 +272,7 @@ function TotpSetupForm({
               },
             ]}
             copyLabel={t("kumiko.secretMint.copy")}
-            copiedLabel={t("kumiko.secretMint.copied")}
+            copiedLabel={t("kumiko.copy.copied")}
             testId="mfa-setup-preauth-qr"
           />
           <span className="text-xs text-muted-foreground">{t("auth.mfa.enable.manualEntry")}</span>
@@ -282,7 +282,7 @@ function TotpSetupForm({
           <CopyButton
             text={setup.secretParam}
             label={t("auth.mfa.enable.copyKey")}
-            copiedLabel={t("kumiko.secretMint.copied")}
+            copiedLabel={t("kumiko.copy.copied")}
             variant="secondary"
             testId="mfa-setup-preauth-copy-key"
           />
@@ -297,7 +297,7 @@ function TotpSetupForm({
           <CopyButton
             text={setup.recoveryCodes.join("\n")}
             label={t("auth.mfa.enable.copyRecoveryCodes")}
-            copiedLabel={t("kumiko.secretMint.copied")}
+            copiedLabel={t("kumiko.copy.copied")}
             variant="secondary"
             testId="mfa-setup-preauth-copy-recovery"
           />

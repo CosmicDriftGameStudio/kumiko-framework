@@ -35,6 +35,8 @@ export type StaticResult<TData> = StaticSuccess<TData> | StaticFailure;
 export type StaticRequestOptions = {
   /** Sent as `X-Locale`, which picks the language of mails the request triggers. */
   readonly locale?: string;
+  /** Aborts the request after this long; the call then fails like a network error. */
+  readonly timeoutMs?: number;
 };
 
 const CSRF_HEADER_NAME = "X-CSRF-Token";
@@ -148,6 +150,7 @@ export async function postJson(
         ...csrfHeaderFromCookie(readDocumentCookie()),
       },
       body: JSON.stringify(payload),
+      ...(options.timeoutMs !== undefined && { signal: AbortSignal.timeout(options.timeoutMs) }),
     });
   } catch {
     return staticFailure(STATIC_NETWORK_REASON);

@@ -9,6 +9,7 @@ import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-feature
 import {
   asRawClient,
   configureEntityFieldEncryption,
+  insertOne,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -23,6 +24,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import {
   createTestEnvelopeCipher,
   resetTestTables,
@@ -51,6 +54,9 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { notificationPreferencesTable } from "../../delivery/tables.ts";
+import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
+import { mintPatToken } from "../../personal-access-tokens/hash.ts";
+import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
@@ -137,6 +143,9 @@ beforeAll(async () => {
       createAuthFoundationFeature(),
       staleProviderFeature,
       createSessionsFeature(),
+      createPersonalAccessTokensFeature({
+        scopes: { users: { label: "Users", read: ["user:query:*"] } },
+      }),
       authMfaFeature,
       createAuthPasskeyFeature({
         rpId: "example.test",
@@ -167,6 +176,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
   await unsafeCreateEntityTable(stack.db, userPasskeyEntity);
   await unsafeCreateEntityTable(stack.db, userSessionEntity);
+  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
     tenantMembershipsTable,
@@ -185,6 +195,7 @@ beforeEach(async () => {
     tenantMembershipsTable,
     userMfaEmailTable,
     userPasskeyTable,
+    apiTokenTable,
     configValuesTable,
     eventsTable,
   ]);
@@ -261,6 +272,31 @@ async function sessionStatus(sid: string, userId: string): Promise<string> {
   return typeof result === "string" ? result : result.status;
 }
 
+async function seedAccessToken(user: SessionUser, tenantId: TenantId): Promise<string> {
+  const { hash, prefix } = mintPatToken("api");
+  const id = generateId();
+  await insertOne(stack.db, apiTokenTable, {
+    id,
+    userId: user.id,
+    tenantId,
+    name: "automation",
+    tokenHash: hash,
+    prefix,
+    scopes: JSON.stringify(["users:read"]),
+    createdAt: getTemporal().Now.instant(),
+    kind: "api",
+    expiresAt: getTemporal().Now.instant().add({ hours: 24 }),
+    revokedAt: null,
+    lastUsedAt: null,
+  });
+  return id;
+}
+
+async function isTokenRevoked(tokenId: string): Promise<boolean> {
+  const [row] = await selectMany<{ revokedAt: unknown }>(stack.db, apiTokenTable, { id: tokenId });
+  return row?.revokedAt !== null && row?.revokedAt !== undefined;
+}
+
 async function seedEnrolledAdmin(): Promise<{ user: SessionUser; secret: Buffer }> {
   const user = await seedMember("Anna Admin", [TENANT_A], ["TenantAdmin"]);
   return { user, secret: await enrollTotp(user) };
@@ -288,6 +324,26 @@ describe("auth-mfa:write:admin-reset with passkeys", () => {
     expect(await hasMfa(member)).toBe(false);
     expect(await passkeyCount(member)).toBe(0);
     expect(await sessionStatus(session, member.id)).toBe("revoked");
+  });
+
+  test("removing the passkeys signs the member out everywhere and ends their access tokens, whatever tenant they were minted in", async () => {
+    const admin = await seedEnrolledAdmin();
+    const member = await seedMember("Max Member", [TENANT_A], ["User"]);
+    await enrollTotp(member);
+    await seedPasskey(member);
+    const sessionElsewhere = await newSession({ ...member, tenantId: TENANT_B });
+    const tokenElsewhere = await seedAccessToken(member, TENANT_B);
+    const tokenHere = await seedAccessToken(member, TENANT_A);
+
+    await stack.http.writeOk(
+      AuthMfaHandlers.adminReset,
+      resetPayload(admin, member.id),
+      admin.user,
+    );
+
+    expect(await sessionStatus(sessionElsewhere, member.id)).toBe("revoked");
+    expect(await isTokenRevoked(tokenElsewhere)).toBe(true);
+    expect(await isTokenRevoked(tokenHere)).toBe(true);
   });
 
   test("a member of this tenant only with just a passkey is reset too", async () => {

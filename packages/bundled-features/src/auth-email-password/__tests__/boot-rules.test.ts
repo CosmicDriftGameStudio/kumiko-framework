@@ -91,6 +91,11 @@ describe("auth-email-password signup consent notification types", () => {
     );
   });
 
+  test("a feature without any notifications violates the rule instead of crashing the boot", () => {
+    const bare = { name: "promo" } as unknown as FeatureDefinition;
+    expect(ruleOf(["promo:notify:news"], [bare]).message).toContain("promo:notify:news");
+  });
+
   test("a type without requiresOptIn violates the rule", () => {
     expect(ruleOf(["promo:notify:news"], [fakeFeature(false)]).message).toContain("requiresOptIn");
   });

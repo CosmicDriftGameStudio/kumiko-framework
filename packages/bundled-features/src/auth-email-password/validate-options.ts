@@ -1,4 +1,9 @@
-import { bootRuleError, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  bootRuleError,
+  type FeatureDefinition,
+  QnTypes,
+  qn,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
   AUTH_MFA_FEATURE,
@@ -91,12 +96,15 @@ export function assertSignupConsentTypesRequireOptIn(
   if (consent.notificationTypes.length === 0) {
     fail("[auth-email-password] signupConsent.notificationTypes must list at least one type");
   }
+  const registered = new Map(
+    features.flatMap((feature) =>
+      Object.entries(feature.notifications ?? {}).map(
+        ([name, notification]) => [qn(feature.name, QnTypes.notify, name), notification] as const,
+      ),
+    ),
+  );
   for (const type of consent.notificationTypes) {
-    const [featureName, kind, name] = type.split(":");
-    const notification =
-      kind === "notify" && name !== undefined
-        ? features.find((feature) => feature.name === featureName)?.notifications[name]
-        : undefined;
+    const notification = registered.get(type);
     if (notification === undefined) {
       fail(
         `[auth-email-password] signupConsent.notificationTypes: "${type}" is not a registered notification (expected "feature:notify:name")`,
