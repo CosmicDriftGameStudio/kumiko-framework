@@ -164,6 +164,14 @@ function renderCardContent(
   );
 }
 
+// The title and emphasized lines set their own colour, so a wrapper colour alone does not reach them.
+const CARD_MUTED_TEXT = "text-muted-foreground [&_.text-foreground]:text-muted-foreground";
+
+function cardTextLook(m: DataTableModel, row: ListRowViewModel): string | undefined {
+  if (m.rowStruck?.(row) === true) return `${CARD_MUTED_TEXT} line-through`;
+  return m.rowMuted?.(row) === true ? CARD_MUTED_TEXT : undefined;
+}
+
 type CardSectionsInput = {
   readonly bodyRoles: CardRoles;
   readonly openRow: (() => void) | undefined;
@@ -182,17 +190,17 @@ function cardSections(
   const { bodyRoles, openRow, buttonActions, linkColumns } = input;
   const withOpener = (body: ReactNode): ReactNode =>
     openRow !== undefined ? renderCardOpenButton(openRow, body) : body;
-  // Only the card text is struck; the actions stay readable, so they are never wrapped.
-  const struck = (body: ReactNode, grow: boolean): ReactNode =>
-    m.rowStruck?.(row) === true ? (
-      <div className={cn("min-w-0 text-muted-foreground line-through", grow && "flex-1")}>
-        {body}
-      </div>
-    ) : (
+  const textLook = cardTextLook(m, row);
+  // Only the card text changes its look; the actions stay readable, so they are never wrapped.
+  const withLook = (body: ReactNode, grow: boolean): ReactNode =>
+    // An empty part stays empty: a wrapper around it would open an extra line.
+    textLook === undefined || body === null ? (
       body
+    ) : (
+      <div className={cn("min-w-0", textLook, grow && "flex-1")}>{body}</div>
     );
   if (!input.menuBesideTitle) {
-    const main = withOpener(struck(renderCardBody(m, row, bodyRoles), true));
+    const main = withOpener(withLook(renderCardBody(m, row, bodyRoles), true));
     return {
       top: null,
       content: renderCardContent(m, row, main, buttonActions, linkColumns),
@@ -200,12 +208,12 @@ function cardSections(
     };
   }
   const parts = cardBodyParts(m, row, bodyRoles);
-  const below = renderCardContent(m, row, struck(parts.meta, false), buttonActions, linkColumns);
+  const below = renderCardContent(m, row, withLook(parts.meta, false), buttonActions, linkColumns);
   return {
     top: parts.top !== null && (
-      <div className="flex min-w-0 basis-full flex-col gap-1">{struck(parts.top, false)}</div>
+      <div className="flex min-w-0 basis-full flex-col gap-1">{withLook(parts.top, false)}</div>
     ),
-    content: <div className="flex min-w-0 flex-1">{withOpener(struck(parts.heading, true))}</div>,
+    content: <div className="flex min-w-0 flex-1">{withOpener(withLook(parts.heading, true))}</div>,
     below: below !== null && <div className="flex min-w-0 basis-full">{below}</div>,
   };
 }

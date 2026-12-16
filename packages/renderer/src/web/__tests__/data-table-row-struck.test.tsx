@@ -45,6 +45,52 @@ describe("DataTable rowStruck", () => {
   });
 });
 
+describe("DataTable rowMuted", () => {
+  const muted = (
+    <DataTable
+      columns={[
+        { field: "name", label: "Name", type: "string", sortable: false },
+        { field: "car", label: "Car", type: "string", sortable: false },
+      ]}
+      rows={[
+        { id: "r1", values: { name: "Gone offer", car: "Opel", gone: true } },
+        { id: "r2", values: { name: "Open offer", car: "Skoda", gone: false } },
+      ]}
+      rowMuted={(row) => row.values["gone"] === true}
+      testId="t"
+    />
+  );
+
+  test("on cards the whole text of a muted row is grey, the other card is not", () => {
+    atViewportWidth(500, () => {
+      render(muted);
+      const greyed = "[class*='[&_.text-foreground]:text-muted-foreground']";
+      expect(screen.getByText("Gone offer").closest(greyed)).not.toBeNull();
+      expect(screen.getByText("Open offer").closest(greyed)).toBeNull();
+    });
+  });
+
+  test("a muted card without further values gets no extra line, so its title does not move", () => {
+    atViewportWidth(500, () => {
+      render(
+        <DataTable
+          columns={[{ field: "name", label: "Name", type: "string", sortable: false }]}
+          rows={[
+            { id: "r1", values: { name: "Gone offer", gone: true } },
+            { id: "r2", values: { name: "Open offer", gone: false } },
+          ]}
+          rowActions={[{ id: "undo", label: "Undo", onTrigger: () => {} }]}
+          rowMuted={(row) => row.values["gone"] === true}
+          testId="t"
+        />,
+      );
+      expect(screen.getByTestId("row-r1").childElementCount).toBe(
+        screen.getByTestId("row-r2").childElementCount,
+      );
+    });
+  });
+});
+
 describe("DataTable cellEditor", () => {
   const columns = [
     { field: "name", label: "Name", type: "string" as const, sortable: false },
