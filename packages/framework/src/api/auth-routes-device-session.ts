@@ -1,12 +1,18 @@
+import type { MfaGatePurpose } from "@cosmicdrift/kumiko-types/handlers";
 import type { Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import * as z from "zod";
+import { createSystemUser } from "../engine/system-user.ts";
+import type { SessionUser } from "../engine/types/index.ts";
 import { FrameworkReasons } from "../errors/reasons.ts";
+import { toClientWriteErrorInfo, type WriteErrorInfo } from "../errors/write-error-info.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { assertUnreachable } from "../utils/assert.ts";
 import { Routes } from "./api-constants.ts";
 import { getAuthTransport, getUser, resolveTenantTeardownStatus } from "./auth-middleware.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
 import type { AuthRouteContext } from "./auth-routes-context.ts";
+import { toContentfulStatus } from "./contentful-status.ts";
 
 const log = createFallbackLogger("device-session");
 
@@ -22,6 +28,42 @@ const RenewBody = z.object({
 
 function invalidDeviceSession(c: Context): Response {
   return c.json({ isSuccess: false, error: DEVICE_SESSION_INVALID }, 401);
+}
+
+type RenewalMfaGate =
+  | { readonly kind: "clear"; readonly session: SessionUser }
+  | { readonly kind: "refused" }
+  | {
+      readonly kind: "failed";
+      readonly error: WriteErrorInfo;
+      readonly status: ContentfulStatusCode;
+    };
+
+// A role or a policy that demands a second factor can arrive after the sign-in (an accepted
+// invitation adds a role without ending sessions), so every renewal asks the gate again.
+async function passRenewalMfaGate(
+  { dispatcher, config }: AuthRouteContext,
+  session: SessionUser,
+): Promise<RenewalMfaGate> {
+  // A passkey with user verification is two factors already, see authPasskeyLoginVerify.
+  if (!config.switchTenantMfaGateHandler || session.signInMethod === "passkey") {
+    return { kind: "clear", session };
+  }
+  const purpose: MfaGatePurpose = "session-renewal";
+  const gate = await dispatcher.write(
+    config.switchTenantMfaGateHandler,
+    { userId: session.id, tenantId: session.tenantId, purpose },
+    createSystemUser(session.tenantId),
+  );
+  if (!gate.isSuccess) {
+    const status = toContentfulStatus(gate.error.httpStatus);
+    return status >= 500 ? { kind: "failed", error: gate.error, status } : { kind: "refused" };
+  }
+  // @cast-boundary engine-payload — the gate handler's result, see switchTenantMfaGate
+  const answer = gate.data as { kind: string; roles?: readonly string[] };
+  return answer.kind === "mfa-gate-clear" && answer.roles !== undefined
+    ? { kind: "clear", session: { ...session, roles: answer.roles } }
+    : { kind: "refused" };
 }
 
 export function registerDeviceSessionRoutes(ctx: AuthRouteContext): void {
@@ -90,16 +132,25 @@ export function registerDeviceSessionRoutes(ctx: AuthRouteContext): void {
     const renewed = await sessionRenewer(parsed.data);
     if (renewed.kind === "invalid") return invalidDeviceSession(c);
 
-    const { session } = renewed;
     // Same gate the auth middleware applies to every request, so a renewal
     // cannot outlive a tenant teardown. The store already rotated the secret;
     // that is harmless because the session cannot be used anyway.
     if (
-      (await resolveTenantTeardownStatus(session.tenantId, config.resolveTenantLifecycleStatus)) !==
-      undefined
+      (await resolveTenantTeardownStatus(
+        renewed.session.tenantId,
+        config.resolveTenantLifecycleStatus,
+      )) !== undefined
     ) {
       return invalidDeviceSession(c);
     }
+
+    const gate = await passRenewalMfaGate(ctx, renewed.session);
+    if (gate.kind === "refused") return invalidDeviceSession(c);
+    // Not a 401: the app would sign the person out over a server fault. The previous secret still works.
+    if (gate.kind === "failed") {
+      return c.json({ isSuccess: false, error: toClientWriteErrorInfo(gate.error) }, gate.status);
+    }
+    const session = gate.session;
 
     const claims = await dispatcher.resolveAuthClaims(session);
     const token = await jwt.sign(Object.keys(claims).length > 0 ? { ...session, claims } : session);

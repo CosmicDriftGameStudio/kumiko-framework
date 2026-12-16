@@ -131,7 +131,8 @@ export type AuthRoutesConfig = {
   // roles the session is minted with) or the same
   // mfa-challenge / mfa-setup-required shapes as /auth/login. Without it a
   // switch into a tenant where the user holds an MFA-gated role mints a
-  // session with no second factor.
+  // session with no second factor. POST /auth/session/renew runs the same handler with
+  // purpose "session-renewal": anything but "mfa-gate-clear" refuses the renewal.
   switchTenantMfaGateHandler?: string;
   // Maps mfaVerifyHandler error codes to HTTP status codes, same pattern as
   // loginErrorStatusMap. Unknown errors default to the error's own httpStatus.

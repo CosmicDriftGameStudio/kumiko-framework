@@ -8,7 +8,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import type { MfaGatePurpose, SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { claimIdOfRequest } from "../shared/index.ts";
 import {
   effectivePolicy,
@@ -50,6 +50,8 @@ export type MfaStatusChecker = (
   roles: readonly string[],
   // Set only by a caller that just verified this way of signing in (see UserTenantPayload).
   signInMethod?: SignInMethod,
+  // A renewal of a session that already passed its sign-in: an enrolled user is not challenged again.
+  purpose?: MfaGatePurpose,
 ) => Promise<MfaStatusCheckResult>;
 
 function claimField(ctx: HandlerContext): { readonly claimId?: string } {
@@ -65,7 +67,7 @@ export function createMfaStatusChecker(opts: {
   // later wins; without it only operators write tenant rows and may deliberately relax.
   readonly tenantMayTighten?: boolean;
 }): MfaStatusChecker {
-  return async (ctx, userId, tenantId, roles, signInMethod) => {
+  return async (ctx, userId, tenantId, roles, signInMethod, purpose) => {
     const signIn = signInMethod === undefined ? {} : { signInMethod };
     declareEscapeHatch({
       reason:
@@ -83,6 +85,7 @@ export function createMfaStatusChecker(opts: {
     const row = await findUserMfaRow(scopedDb, scopedUser);
 
     if (row) {
+      if (purpose === "session-renewal") return { required: false };
       // Enrolled — always enforce regardless of policy. The user opted in
       // themselves; policy only governs whether enrollment is MANDATORY
       // for those who haven't.
@@ -96,6 +99,8 @@ export function createMfaStatusChecker(opts: {
 
     // The e-mail table exists only when the factor is configured.
     if (await findUserMfaEmailRow(scopedDb, scopedUser)) {
+      // Before the code is issued: a renewal must not send a mail.
+      if (purpose === "session-renewal") return { required: false };
       // Fail closed: an enrolled user must never fall through to "no MFA".
       if (!ctx.services.redis) {
         throw new InternalError({

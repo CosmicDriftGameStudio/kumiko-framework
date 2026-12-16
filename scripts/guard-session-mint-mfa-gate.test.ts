@@ -28,6 +28,8 @@ type MintGate =
 
 const JWT_SIGN_FILES: Record<string, string> = {
   [AUTH_MINT_FILE]: "mintSessionAndRespond is the single production mint point",
+  "framework/src/api/auth-routes-device-session.ts":
+    "a renewal keeps its session, so it signs without mintSessionAndRespond, behind passRenewalMfaGate",
   "testing/src/stack/request-helper.ts": "test helper signs fixture sessions",
   "dev-server/src/create-kumiko-server-html.ts":
     "dev server without auth config auto-signs the dev user",
@@ -134,6 +136,14 @@ describe("session minting stays behind the MFA gate", () => {
   it("the auth route context signs exactly once", () => {
     const hits = readCode(AUTH_MINT_FILE).match(/\bjwt\.sign\(/g) ?? [];
     expect(hits).toHaveLength(1);
+  });
+
+  it("the session renewal runs its MFA gate before it signs", () => {
+    const code = readCode("framework/src/api/auth-routes-device-session.ts");
+    const gate = code.indexOf("await passRenewalMfaGate(");
+    expect(gate).toBeGreaterThan(-1);
+    expect(code.match(/\bjwt\.sign\(/g) ?? []).toHaveLength(1);
+    expect(gate).toBeLessThan(code.indexOf("jwt.sign("));
   });
 
   it("every route calling mintSessionAndRespond is registered with its MFA gate in MINTING_ROUTES", () => {

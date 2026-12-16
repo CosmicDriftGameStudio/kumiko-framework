@@ -8,7 +8,10 @@ import { randomBytes } from "node:crypto";
 
 import { configureEntityFieldEncryption, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createLateBoundHolder,
+  createTestEnvelopeCipher,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   resetEventStore,
   setupTestStack,
@@ -16,6 +19,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createAuthMfaFeature } from "../../auth-mfa/feature.ts";
 import { mfaStatusCheckerFromFeature } from "../../auth-mfa/feature-exports.ts";
 import { base32Decode } from "../../auth-mfa/index.ts";
@@ -29,12 +33,17 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { notificationPreferencesTable } from "../../delivery/tables.ts";
+import { createSessionsFeature } from "../../sessions/feature.ts";
+import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
+import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
 import { hashPassword } from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
+import { setMembershipRolesViaEventStore } from "../../tenant/testing.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
@@ -48,6 +57,14 @@ let stack: TestStack;
 let tenantA: TenantId;
 let tenantB: TenantId;
 let failNextMfaCheck = false;
+const sessionCallbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
+const session = sessionCallbacksFromLateBound(sessionCallbacks).asAuthConfig();
+
+async function withSession(user: SessionUser): Promise<SessionUser> {
+  const { sessionCreator } = session;
+  if (!sessionCreator) throw new Error("no session creator wired");
+  return withMintedSession(sessionCreator, user);
+}
 
 beforeAll(async () => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
@@ -63,6 +80,8 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [
       createConfigFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
       createUserFeature(),
       createTenantFeature(),
       ...authMailRendererFeatures(),
@@ -80,12 +99,12 @@ beforeAll(async () => {
           tokenTtlMinutes: 15,
           appUrl: "https://app.example.com/reset",
         },
-        mfaStatusChecker: async (ctx, userId, tenantId, roles, signInMethod) => {
+        mfaStatusChecker: async (ctx, userId, tenantId, roles, signInMethod, purpose) => {
           if (failNextMfaCheck) {
             failNextMfaCheck = false;
             throw new Error("mfa status backend unavailable");
           }
-          return realMfaStatusChecker(ctx, userId, tenantId, roles, signInMethod);
+          return realMfaStatusChecker(ctx, userId, tenantId, roles, signInMethod, purpose);
         },
       }),
     ],
@@ -95,6 +114,7 @@ beforeAll(async () => {
       configEncryption: encryption,
     }),
     authConfig: {
+      ...session,
       postAuthLanding: (args) =>
         args.flow === "signup" ? `/landing/${args.tenantKey}/${args.roles.join(",")}` : undefined,
       membershipQuery: "tenant:query:memberships",
@@ -123,7 +143,9 @@ beforeAll(async () => {
       },
     },
   });
+  sessionCallbacks.set(createSessionCallbacks({ db: stack.db }));
   await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafeCreateEntityTable(stack.db, userSessionEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
   await unsafeCreateEntityTable(stack.db, userMfaEntity);
@@ -146,6 +168,7 @@ beforeEach(async () => {
     tenantMembershipsTable,
     tenantInvitationsTable,
     tenantTable,
+    userSessionTable,
     userMfaEntity.table,
   ]);
   failNextMfaCheck = false;
@@ -158,7 +181,7 @@ beforeEach(async () => {
 });
 
 async function authedRaw(user: SessionUser, path: string, body: unknown): Promise<Response> {
-  const token = await stack.jwt.sign(user);
+  const token = await stack.jwt.sign(await withSession(user));
   return stack.http.raw("POST", path, body, { Authorization: `Bearer ${token}` });
 }
 
@@ -297,6 +320,91 @@ describe("enrolling a factor on the way in", () => {
   });
 });
 
+describe("renewing a device session runs the login's MFA gate", () => {
+  async function seedMember(email: string, roles: readonly string[]): Promise<string> {
+    const { id } = await seedUser(stack.db, {
+      email,
+      displayName: "Phone",
+      passwordHash: await hashPassword(PASSWORD),
+      emailVerified: true,
+    });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantA, roles: [...roles] });
+    return id;
+  }
+
+  async function login(email: string): Promise<Record<string, string>> {
+    return (await stack.http.raw("POST", "/api/auth/login", { email, password: PASSWORD })).json();
+  }
+
+  async function deviceOf(token: string): Promise<{ sessionId: string; deviceSecret: string }> {
+    const issued = await stack.http.raw(
+      "POST",
+      "/api/auth/session/device",
+      {},
+      { Authorization: `Bearer ${token}` },
+    );
+    expect(issued.status).toBe(200);
+    const sessionId = String((await stack.jwt.verify(token)).jti);
+    return { sessionId, deviceSecret: (await issued.json()).deviceSecret };
+  }
+
+  const renew = (device: object): Promise<Response> =>
+    stack.http.raw("POST", "/api/auth/session/renew", device);
+
+  test("a role that demands a factor, granted without ending sessions, refuses the renewal", async () => {
+    const id = await seedMember("phone-promoted@example.com", ["User"]);
+    const device = await deviceOf((await login("phone-promoted@example.com"))["token"] ?? "");
+    const before = await renew(device);
+    expect(before.status).toBe(200);
+    const { deviceSecret } = await before.json();
+
+    await setMembershipRolesViaEventStore(stack.db, {
+      userId: id,
+      tenantId: tenantA,
+      roles: ["User", "Admin"],
+    });
+    const after = await renew({ ...device, deviceSecret });
+
+    expect(after.status).toBe(401);
+    const body = await after.json();
+    expect(body.error).toBe("device_session_invalid");
+    expect(body.token).toBeUndefined();
+  });
+
+  test("an enrolled admin keeps renewing without a new challenge", async () => {
+    const email = "phone-enrolled@example.com";
+    await seedMember(email, ["Admin"]);
+    const started = await stack.http.raw("POST", "/api/auth/mfa/preauth-enable-start", {
+      preauthSetupToken: (await login(email))["preauthSetupToken"],
+      accountLabel: "me",
+    });
+    const { setupToken, otpauthUri } = await started.json();
+    const secret = new URL(otpauthUri).searchParams.get("secret") ?? "";
+    const confirmed = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+      setupToken,
+      code: currentTotpCode(base32Decode(secret)),
+    });
+
+    const renewed = await renew(await deviceOf((await confirmed.json()).token));
+
+    expect(renewed.status).toBe(200);
+    expect((await renewed.json()).user.roles).toContain("Admin");
+  });
+
+  test("a failing check is a server error, and the same secret renews afterwards", async () => {
+    const email = "phone-retry@example.com";
+    await seedMember(email, ["User"]);
+    const device = await deviceOf((await login(email))["token"] ?? "");
+    failNextMfaCheck = true;
+
+    const failed = await renew(device);
+    const retried = await renew(device);
+
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect(retried.status).toBe(200);
+  });
+});
+
 describe("switch-tenant gate boundaries", () => {
   test("the gate handler is not callable through /api/write by a signed-in user", async () => {
     const id = await seedMemberInAAdminInB("dual-direct@example.com");
@@ -339,10 +447,15 @@ describe("invite-signup-complete runs the login's MFA gate", () => {
       passwordHash: await hashPassword(PASSWORD),
       emailVerified: true,
     });
+    await seedTenantMembership(stack.db, {
+      userId: inviterId,
+      tenantId: tenantA,
+      roles: ["Admin"],
+    });
     await stack.http.writeOk(
       AuthHandlers.inviteCreate,
       { email, role },
-      { id: inviterId, tenantId: tenantA, roles: ["Admin"] },
+      await withSession({ id: inviterId, tenantId: tenantA, roles: ["Admin"] }),
     );
     const sent = emailTransport.sent.at(-1);
     const token = sent?.text?.match(/[?&]token=([^&"'<\s\]]+)/)?.[1];

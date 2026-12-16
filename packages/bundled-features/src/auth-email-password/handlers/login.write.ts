@@ -14,7 +14,7 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
-import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import type { MfaGatePurpose, SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import {
   removeFactorsOfClaimedAccount,
@@ -81,6 +81,9 @@ export type LoginHandlerOptions = {
     roles: readonly string[],
     // Set only after this way of signing in was verified; a tenant switch leaves it out.
     signInMethod?: SignInMethod,
+    // "session-renewal": the session already passed its sign-in, so an enrolled user owes no new
+    // challenge; only a factor that is required and missing may still block. Absent means "sign-in".
+    purpose?: MfaGatePurpose,
   ) => Promise<
     | { readonly required: false }
     | { readonly required: true; readonly challengeToken: string }
@@ -284,9 +287,17 @@ export async function gateEnforceMfa(
   tenantId: TenantId,
   mergedRoles: readonly string[],
   signInMethod?: SignInMethod,
+  purpose?: MfaGatePurpose,
 ): Promise<Exclude<LoginResult, { readonly kind: "auth-session" }> | undefined> {
   if (!opts.mfaStatusChecker) return undefined;
-  const mfaStatus = await opts.mfaStatusChecker(ctx, userId, tenantId, mergedRoles, signInMethod);
+  const mfaStatus = await opts.mfaStatusChecker(
+    ctx,
+    userId,
+    tenantId,
+    mergedRoles,
+    signInMethod,
+    purpose,
+  );
   if ("challengeToken" in mfaStatus) {
     return { kind: "mfa-challenge", challengeToken: mfaStatus.challengeToken };
   }
