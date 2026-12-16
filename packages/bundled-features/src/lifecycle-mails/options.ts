@@ -9,7 +9,10 @@ export type LifecycleMailStepDefinition = {
   readonly notificationType: string;
 };
 
-/** One mail to the owners of every tenant that existed at `sendFrom`, e.g. a new sub-processor. */
+/**
+ * One mail to the owners of every active tenant that existed at `sendFrom`, e.g. a new sub-processor.
+ * A tenant in another lifecycle status during the whole window never gets it.
+ */
 export type LifecycleAnnouncementDefinition = {
   /** Stable id; renaming it re-sends the announcement. */
   readonly id: string;

@@ -38,9 +38,7 @@ import { createLifecycleMailsFeature } from "../feature.ts";
 import { lifecycleMailStepTable } from "../state-table.ts";
 
 const TENANT: TenantId = testTenantId(960);
-const OWNER_ID = "00000000-0000-4000-8000-000000000960";
 const OWNER_EMAIL = "owner@lifecycle.test";
-const SECOND_OWNER_ID = "00000000-0000-4000-8000-000000000961";
 const SECOND_OWNER_EMAIL = "second@lifecycle.test";
 
 const WELCOME = "mailer:notify:welcome";
@@ -73,9 +71,9 @@ const captureEmailFeature = defineFeature("channel-email", (r) => {
     entity: "email",
     mode: "inline",
     resolve: async (userId) => {
-      if (userId === OWNER_ID) return OWNER_EMAIL;
+      if (userId === ownerId) return OWNER_EMAIL;
       if (userId === germanOwnerId) return "de@lifecycle.test";
-      return userId === SECOND_OWNER_ID && secondOwnerReachable ? SECOND_OWNER_EMAIL : null;
+      return userId === secondOwnerId && secondOwnerReachable ? SECOND_OWNER_EMAIL : null;
     },
     send: async (address, message) => {
       sent.push({
@@ -94,6 +92,8 @@ let stopped = false;
 let channelKilled = false;
 let secondOwnerReachable = true;
 let germanOwnerId: string | undefined;
+let ownerId = "";
+let secondOwnerId = "";
 let stack: TestStack;
 
 beforeAll(async () => {
@@ -166,7 +166,11 @@ beforeEach(async () => {
   secondOwnerReachable = true;
   germanOwnerId = undefined;
   await seedTenant(stack.db, { id: TENANT, key: "acme-lifecycle", name: "Acme Corp" });
-  await seedTenantMembership(stack.db, { userId: OWNER_ID, tenantId: TENANT, roles: ["Admin"] });
+  ownerId = (await seedUser(stack.db, { email: OWNER_EMAIL, displayName: "Owner" })).id;
+  secondOwnerId = (
+    await seedUser(stack.db, { email: SECOND_OWNER_EMAIL, displayName: "Second owner" })
+  ).id;
+  await seedTenantMembership(stack.db, { userId: ownerId, tenantId: TENANT, roles: ["Admin"] });
   const [row] = await selectMany<{ insertedAt: Temporal.Instant }>(stack.db, tenantTable, {
     id: TENANT,
   });
@@ -180,7 +184,7 @@ async function optIn(...notificationTypes: string[]): Promise<void> {
     await stack.http.writeOk(
       "delivery:write:set-preference",
       { notificationType, channel: "email", enabled: true },
-      createTestUser({ id: OWNER_ID, tenantId: TENANT }),
+      createTestUser({ id: ownerId, tenantId: TENANT }),
     );
   }
 }
@@ -194,7 +198,7 @@ async function stepStatuses(): Promise<Record<string, string>> {
   const rows = await selectMany<{ stepId: string; status: string }>(
     stack.db,
     lifecycleMailStepTable,
-    { tenantId: TENANT, userId: OWNER_ID },
+    { tenantId: TENANT, userId: ownerId },
   );
   return Object.fromEntries(rows.map((row) => [row.stepId, row.status]));
 }
@@ -250,7 +254,7 @@ describe("lifecycle-mails", () => {
 
   test("a transient failure for one owner leaves only that owner's step open", async () => {
     await seedTenantMembership(stack.db, {
-      userId: SECOND_OWNER_ID,
+      userId: secondOwnerId,
       tenantId: TENANT,
       roles: ["Admin"],
     });
@@ -279,6 +283,24 @@ describe("lifecycle-mails", () => {
     expect(sent.find((mail) => mail.to === OWNER_EMAIL)?.locale).toBeUndefined();
   });
 
+  test("a member without a user row gets no mail and leaves no delivery log behind", async () => {
+    const ghostUserId = "00000000-0000-4000-8000-0000000009ff";
+    await seedTenantMembership(stack.db, {
+      userId: ghostUserId,
+      tenantId: TENANT,
+      roles: ["Admin"],
+    });
+    await runJob();
+    await runJob();
+    expect(sent.map((mail) => mail.to)).toEqual([OWNER_EMAIL]);
+    const attempts = await selectMany<{ recipientId: string | null }>(
+      stack.db,
+      deliveryAttemptsTable,
+      {},
+    );
+    expect(attempts.filter((attempt) => attempt.recipientId === ghostUserId)).toEqual([]);
+  });
+
   test("app data reaches the mail and cannot override app or tenant", async () => {
     await runJob();
     expect(sent[0]?.data?.["replyTo"]).toBe("help@acme.test");
@@ -291,7 +313,7 @@ describe("lifecycle-mails", () => {
     await stack.http.writeOk(
       "delivery:write:set-preference",
       { notificationType: NOTICE, channel: "email", enabled: false },
-      createTestUser({ id: OWNER_ID, tenantId: TENANT }),
+      createTestUser({ id: ownerId, tenantId: TENANT }),
     );
     clock.set(Temporal.Instant.from("2100-12-31T23:00:00Z"));
     await runJob();
@@ -307,7 +329,7 @@ describe("lifecycle-mails", () => {
   test("an owner the announcement could not reach gets it on a later run, but not after the window", async () => {
     stopped = true;
     await seedTenantMembership(stack.db, {
-      userId: SECOND_OWNER_ID,
+      userId: secondOwnerId,
       tenantId: TENANT,
       roles: ["Admin"],
     });
