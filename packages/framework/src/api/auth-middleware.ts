@@ -189,13 +189,14 @@ export type MiddlewareRejectCode =
   | "tenant_not_found"
   | "tenant_mismatch"
   | "invalid_tenant_format"
-  | "tenant_unavailable";
+  | "tenant_unavailable"
+  | "claims_unavailable";
 
 function middlewareReject(
   c: Context,
   opts: {
     code: MiddlewareRejectCode;
-    status: 400 | 401 | 403 | 404 | 410;
+    status: 400 | 401 | 403 | 404 | 410 | 503;
     message: string;
     i18nKey: string;
     details?: Record<string, unknown>;
@@ -506,13 +507,26 @@ function hasClaims(user: SessionUser): boolean {
  * uncached, so a token reads what its owner sees in the UI (ownership rules over claims).
  * Register it after every guard that can reject a token request (tenant state, route
  * scoping, rate limit): a rejected request must not cost the claim hooks. Sessions and
- * anonymous callers never reach the resolver; claims the verifier already set are kept.
+ * anonymous callers never reach the resolver; claims the verifier already set are kept. A
+ * resolver that throws ends the request with 503, so it can be repeated.
  */
 export function tokenClaimsMiddleware(resolveAuthClaims: AuthClaimsResolver): MiddlewareHandler {
   return async (c, next) => {
     const user: SessionUser | undefined = getUser(c);
     if (c.get(TOKEN_VERIFIED_KEY) === true && user && !hasClaims(user)) {
-      const claims = await resolveAuthClaims(user);
+      let claims: Record<string, unknown>;
+      try {
+        claims = await resolveAuthClaims(user);
+      } catch {
+        // Never answer from a smaller claim set: rows an ownership rule hides without the claim
+        // would read as "nothing there". The cause is logged by the resolver, not returned.
+        return middlewareReject(c, {
+          code: "claims_unavailable",
+          status: 503,
+          message: "the caller's access could not be determined right now, try again",
+          i18nKey: "auth.errors.claimsUnavailable",
+        });
+      }
       if (Object.keys(claims).length > 0) c.set(USER_KEY, { ...user, claims });
     }
     await next();

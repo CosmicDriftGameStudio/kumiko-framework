@@ -148,7 +148,9 @@ export function installAuthGuardChain(
 ): AuthGuardChain {
   const { options, jwt, baseDb, dispatcher } = wiring;
   const tokenClaimsGuard = tokenClaimsMiddleware((user) =>
-    runAuthStepOutsideTokenScope(user.tenantId, () => dispatcher.resolveAuthClaims(user)),
+    runAuthStepOutsideTokenScope(user.tenantId, () =>
+      dispatcher.resolveAuthClaims(user, { strict: true }),
+    ),
   );
   const { isPublicApiRequest, globalRateLimitGuard } = scope;
   // Auth middleware skips public paths (login, health) — those routes need

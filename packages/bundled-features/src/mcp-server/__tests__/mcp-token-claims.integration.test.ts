@@ -75,9 +75,16 @@ const groupLookupFeature = defineFeature("group-lookup", (r) => {
   });
 });
 
+// Counts hook runs and can make the lookup fail, to prove when a request resolves claims and what
+// a failing hook does to it.
+const hook = { calls: 0, failing: false };
+const TOKEN_LIMIT = 6;
+
 const groupsFeature = defineFeature("groups", (r) => {
   r.claimKey({ name: "groupId", type: "string" });
   r.authClaims(async (user, ctx) => {
+    hook.calls++;
+    if (hook.failing) throw new Error("assignment store unreadable");
     const found = (await ctx.queryAs(user, "group-lookup:query:group-of", {})) as {
       groupId: string | null;
     };
@@ -153,17 +160,23 @@ async function titlesViaQuery(token: string): Promise<string[]> {
   return body.data.rows.map((row) => row.title).sort();
 }
 
-async function titlesViaMcp(token: string): Promise<string[]> {
-  const res = await stack.app.request("/api/mcp", {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "list_parcel", arguments: {} },
+function listParcelsViaMcp(token: string): Promise<Response> {
+  return Promise.resolve(
+    stack.app.request("/api/mcp", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_parcel", arguments: {} },
+      }),
     }),
-  });
+  );
+}
+
+async function titlesViaMcp(token: string): Promise<string[]> {
+  const res = await listParcelsViaMcp(token);
   expect(res.status).toBe(200);
   const json = (await res.json()) as { result: { isError?: boolean; content: { text: string }[] } };
   expect(json.result.isError).toBeFalsy();
@@ -205,7 +218,7 @@ beforeAll(async () => {
           },
           raw,
         ),
-      patRateLimiter: createInMemoryLoginRateLimiter(500, 60_000),
+      patRateLimiter: createInMemoryLoginRateLimiter(TOKEN_LIMIT, 60_000),
     },
   });
   for (const entity of [
@@ -268,6 +281,60 @@ describe("token reads the rows its owner sees", () => {
       payload: {},
     });
     expect(res.status).toBe(403);
+    expect(await titlesViaQuery(person.apiToken)).toEqual(["north-1", "north-2"]);
+  });
+
+  test("an MCP token on /api/query answers 403 and costs no hook run", async () => {
+    const person = await newPerson("scoped@claims.test", GROUP_NORTH);
+    const before = hook.calls;
+    const res = await helpers.authedPost("/api/query", person.mcpToken, {
+      type: "groups:query:parcel:list",
+      payload: {},
+    });
+    expect(res.status).toBe(403);
+    expect(hook.calls).toBe(before);
+  });
+
+  test("a token over its rate limit answers 429 and costs no hook run", async () => {
+    const person = await newPerson("limited@claims.test", GROUP_NORTH);
+    for (let i = 0; i < TOKEN_LIMIT; i++) {
+      expect(await titlesViaQuery(person.apiToken)).toEqual(["north-1", "north-2"]);
+    }
+    const before = hook.calls;
+    const res = await helpers.authedPost("/api/query", person.apiToken, {
+      type: "groups:query:parcel:list",
+      payload: {},
+    });
+    expect(res.status).toBe(429);
+    expect(hook.calls).toBe(before);
+  });
+
+  test("an unreadable assignment is an error for a token, never an empty list; login still works", async () => {
+    const person = await newPerson("unreadable@claims.test", GROUP_NORTH);
+    hook.failing = true;
+    try {
+      const query = await helpers.authedPost("/api/query", person.apiToken, {
+        type: "groups:query:parcel:list",
+        payload: {},
+      });
+      expect(query.status).toBe(503);
+      const queryBody = JSON.stringify(await query.json());
+      expect(queryBody).toContain("claims_unavailable");
+      expect(queryBody).not.toContain("assignment store unreadable");
+
+      const mcp = await listParcelsViaMcp(person.mcpToken);
+      expect(mcp.status).toBe(503);
+      expect(JSON.stringify(await mcp.json())).not.toContain("assignment store unreadable");
+
+      const login = await stack.http.raw("POST", "/api/auth/login", {
+        email: "unreadable@claims.test",
+        password: "pw",
+      });
+      expect(login.status).toBe(200);
+      expect(((await login.json()) as { token: string }).token.length).toBeGreaterThan(0);
+    } finally {
+      hook.failing = false;
+    }
     expect(await titlesViaQuery(person.apiToken)).toEqual(["north-1", "north-2"]);
   });
 });

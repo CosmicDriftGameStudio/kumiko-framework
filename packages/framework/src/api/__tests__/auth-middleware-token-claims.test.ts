@@ -12,8 +12,6 @@ import {
   tokenClaimsMiddleware,
 } from "../auth-middleware.ts";
 import { createJwtHelper } from "../jwt.ts";
-import { patRouteGuard } from "../pat-route-guard.ts";
-import { buildPatRateLimitGuard } from "../server-pat-rate-limit-guard.ts";
 
 const TOKEN = "kpat_test-token";
 const RESOLVED_CLAIMS = { "groups:groupId": "north" };
@@ -24,7 +22,6 @@ function buildApp(options: {
   readonly verifiedUser?: SessionUser;
   readonly resolveAuthClaims?: AuthClaimsResolver;
   readonly tenantStatus?: string;
-  readonly rateLimited?: boolean;
   readonly sessionUser?: SessionUser;
 }): Hono {
   const verifiedUser = options.verifiedUser ?? TestUsers.user;
@@ -37,12 +34,6 @@ function buildApp(options: {
       tokenVerifier: async (raw) => (raw === TOKEN ? verifiedUser : null),
       ...(status ? { resolveTenantLifecycleStatus: async () => ({ status }) } : {}),
     }),
-  );
-  // Same order as installAuthGuardChain: route scoping, rate limit, then claims.
-  app.use("/api/*", patRouteGuard());
-  app.use(
-    "/api/*",
-    buildPatRateLimitGuard({ check: async () => !options.rateLimited, reset: async () => {} }),
   );
   if (options.resolveAuthClaims)
     app.use("/api/*", tokenClaimsMiddleware(options.resolveAuthClaims));
@@ -79,31 +70,18 @@ describe("auth-middleware: claims for verified bearer tokens", () => {
     expect(await (await ping(app)).json()).toEqual({ claims: RESOLVED_CLAIMS });
   });
 
-  test("a token over the rate limit answers 429 and resolves nothing", async () => {
-    let resolved = 0;
+  test("a resolver that throws ends the request with 503 and no internal message", async () => {
     const app = buildApp({
       verifiedUser: { ...TestUsers.user, pat: PAT },
-      rateLimited: true,
       resolveAuthClaims: async () => {
-        resolved++;
-        return RESOLVED_CLAIMS;
+        throw new Error("secret internal detail");
       },
     });
-    expect((await ping(app)).status).toBe(429);
-    expect(resolved).toBe(0);
-  });
-
-  test("an MCP token on /api/query answers 403 and resolves nothing", async () => {
-    let resolved = 0;
-    const app = buildApp({
-      verifiedUser: { ...TestUsers.user, pat: { ...PAT, kind: "mcp" } },
-      resolveAuthClaims: async () => {
-        resolved++;
-        return RESOLVED_CLAIMS;
-      },
-    });
-    expect((await ping(app)).status).toBe(403);
-    expect(resolved).toBe(0);
+    const res = await ping(app);
+    expect(res.status).toBe(503);
+    const body = JSON.stringify(await res.json());
+    expect(body).toContain("claims_unavailable");
+    expect(body).not.toContain("secret internal detail");
   });
 
   test("a request without a token never resolves claims", async () => {

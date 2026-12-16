@@ -1,6 +1,7 @@
 import type { AuthClaimsContext, AuthClaimsHookDef } from "@cosmicdrift/kumiko-types/handlers";
 import type { DbTx } from "../db/connection.ts";
 import type { SessionUser } from "../engine/types/index.ts";
+import { InternalError } from "../errors/index.ts";
 
 import type { Logger } from "../logging/types.ts";
 import { runInTxSavepoint } from "./tx-savepoint.ts";
@@ -18,6 +19,9 @@ export type ResolveAuthClaimsArgs = {
   // statement would otherwise leave the whole transaction in 25P02 even though the error is caught.
   readonly tx?: DbTx;
   readonly log?: Logger;
+  // A failing hook then fails the whole resolution instead of dropping its claim. For callers
+  // whose answer would silently shrink without the claim (token requests); logins stay best effort.
+  readonly strict?: boolean;
 };
 
 // Run every registered r.authClaims() hook and merge the results into a single
@@ -59,10 +63,22 @@ export async function resolveAuthClaims(
     if (result.status === "rejected") {
       // Logged here, not inside the hook runner: a savepoint release failure or a
       // contextFactory throw never reaches the hook body.
-      args.log?.warn("r.authClaims hook threw — dropping this feature's claims for this request", {
-        featureName: hook.featureName,
-        err: result.reason instanceof Error ? result.reason.message : String(result.reason),
-      });
+      args.log?.warn(
+        args.strict
+          ? "r.authClaims hook threw — failing the request"
+          : "r.authClaims hook threw — dropping this feature's claims for this request",
+        {
+          featureName: hook.featureName,
+          err: result.reason instanceof Error ? result.reason.message : String(result.reason),
+        },
+      );
+      // The hook's own message stays in the log; callers see a fixed one.
+      if (args.strict) {
+        throw new InternalError({
+          message: `r.authClaims hook of feature "${hook.featureName}" failed`,
+          cause: result.reason,
+        });
+      }
       continue;
     }
     const claims = result.value;
