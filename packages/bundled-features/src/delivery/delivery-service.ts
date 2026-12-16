@@ -53,11 +53,7 @@ import {
   type PreferencesByUser,
 } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
-import {
-  createTemplateContextResolver,
-  TENANT_LOCALE_CONFIG_KEY,
-  templateWantsContext,
-} from "./template-context.ts";
+import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { resolveUserIdsForTenant } from "./tenant-recipients.ts";
 import {
   type ChannelContext,
@@ -413,7 +409,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       : { ...message, data: { ...message.data, unsubscribeUrl } };
   }
 
-  // Resolved per recipient, and only for templates that declare the context parameter.
+  // Resolved per recipient for every template: arity cannot tell whether a wrapped, bound or
+  // defaulted template reads the context.
   async function templateContextFor(
     run: NotifyRun,
     tenantId: TenantId,
@@ -424,7 +421,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     const templateFn = registry.getAllNotifications().get(notificationType)?.templates?.[
       channelName
     ];
-    if (!templateWantsContext(templateFn)) return undefined;
+    if (templateFn === undefined) return undefined;
     const key = `${tenantId}\u0000${userId ?? ""}`;
     let context = run.templateContexts.get(key);
     if (context === undefined) {
