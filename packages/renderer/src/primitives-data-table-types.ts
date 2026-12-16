@@ -61,9 +61,9 @@ export type DataTableProps = {
    *  view switch. The web implementation moves the cluster to the right edge
    *  with `ml-auto`. */
   readonly toolbarEnd?: ReactNode;
-  /** A notice that leads the right-hand toolbar group, before the view menu, export and `toolbarEnd`, so it appears without moving any other control. */
+  /** A notice that leads the right-hand toolbar group, before the view menu, export and `toolbarEnd`, so it appears without moving any other control. A native list that is the screen floats it over its lower edge. */
   readonly toolbarNotice?: ReactNode;
-  /** Screen-reader text for `toolbarNotice`. Setting it (even to "") keeps a hidden status region mounted, which is what makes a later text get read; web only, native announces the text. */
+  /** Screen-reader text for `toolbarNotice`. Setting it (even to "") keeps a hidden status region mounted, which is what makes a later text get read; native has no region and announces each new text. */
   readonly noticeAnnouncement?: string;
   /** The list header slot, kept out of `toolbarEnd`: every DataTable renders it itself (web leads the toolbar end with it, native draws its own block above the rows). */
   readonly headerSlot?: ReactNode;

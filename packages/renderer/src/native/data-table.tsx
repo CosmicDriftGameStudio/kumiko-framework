@@ -251,16 +251,7 @@ function useScreenListHeader(
   const { spec: selecting, bar, start: startSelect } = selection;
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
-  const { toolbarStart, toolbarNotice } = props;
-  const toolbarEnd =
-    toolbarNotice === undefined ? (
-      props.toolbarEnd
-    ) : (
-      <>
-        {toolbarNotice}
-        {props.toolbarEnd}
-      </>
-    );
+  const { toolbarStart, toolbarEnd } = props;
   const screenHeader =
     headerTitle !== undefined && props.toolbarTitle === headerTitle ? header : undefined;
   // The header already names the screen.
@@ -365,11 +356,13 @@ function contentStyleOf(
   inset: boolean,
   sliced: boolean,
   selecting: boolean,
+  hasNotice: boolean,
 ): StyleProp<ViewStyle> {
   const foot = selecting && Platform.OS === "ios" && styles.aboveToolbar;
-  if (!inset) return [foot, Platform.OS === "android" && styles.belowFab];
-  if (sliced) return [styles.sliced, foot, Platform.OS === "android" && styles.belowFab];
-  return [styles.inset, foot, Platform.OS === "android" && styles.belowFab];
+  const floating = (Platform.OS === "android" || hasNotice) && styles.belowFab;
+  if (!inset) return [foot, floating];
+  if (sliced) return [styles.sliced, foot, floating];
+  return [styles.inset, foot, floating];
 }
 
 type CollapsingTitle = ReturnType<typeof useCollapsingTitle>;
@@ -402,7 +395,13 @@ function sharedListPropsOf(args: {
     onScroll: collapsingTitle.onScroll,
     scrollEventThrottle: collapsingTitle.onScroll === undefined ? undefined : 16,
     contentInsetAdjustmentBehavior: "automatic",
-    contentContainerStyle: contentStyleOf(styles, args.inset, sliced, args.selecting),
+    contentContainerStyle: contentStyleOf(
+      styles,
+      args.inset,
+      sliced,
+      args.selecting,
+      isRenderedNode(props.toolbarNotice),
+    ),
     keyboardShouldPersistTaps: "handled",
     ListHeaderComponent: (
       <>
@@ -729,6 +728,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         toolbar={Platform.OS === "ios" ? bar : undefined}
         selecting={bar !== undefined}
         create={ownsHeader ? create : undefined}
+        notice={props.toolbarNotice}
       >
         {list}
         {filterSheet}
