@@ -11,7 +11,8 @@ import { snapshotsTable } from "./snapshot.ts";
 
 // Snapshots are rebuildable copies of an aggregate's folded state and may hold the decrypted
 // values, so they outlive the erased key. The streams that reached the subject are found the way
-// the other erase sweeps find their rows: the event ciphertext names its subject inline.
+// the other erase sweeps find their rows: the event ciphertext names its subject inline. Only the
+// events of streams that have a snapshot are text-matched (via events_load_idx), never the whole log.
 export async function deleteSnapshotsReachingSubject(
   db: DbRunner,
   subjectKey: string,
@@ -27,8 +28,13 @@ export async function deleteSnapshotsReachingSubject(
         aggregate_id: string;
       }>(
         db,
-        `SELECT DISTINCT tenant_id::text AS tenant_id, aggregate_type, aggregate_id::text AS aggregate_id
-           FROM kumiko_events WHERE payload::text LIKE $1`,
+        `SELECT DISTINCT s.tenant_id::text AS tenant_id, s.aggregate_type, s.aggregate_id::text AS aggregate_id
+           FROM kumiko_snapshots s
+           JOIN kumiko_events e
+             ON e.aggregate_id = s.aggregate_id
+            AND e.tenant_id = s.tenant_id
+            AND e.aggregate_type = s.aggregate_type
+          WHERE e.payload::text LIKE $1`,
         [`%${subjectCiphertextLikePattern(subjectKey)}`],
       );
       const groups = groupStreamIds(
