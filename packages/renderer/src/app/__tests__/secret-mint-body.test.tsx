@@ -120,10 +120,19 @@ const testPageHeader: ComponentType<PageHeaderProps> = ({ title }) => (
 const testPrimitives = createStubPrimitives({
   Button: testButton,
   Banner: testBanner,
-  Field: ({ children, description }: { children?: ReactNode; description?: ReactNode }) => (
+  Field: ({
+    children,
+    description,
+    issues,
+  }: {
+    children?: ReactNode;
+    description?: ReactNode;
+    issues?: readonly { readonly i18nKey: string }[];
+  }) => (
     <div>
       {description}
       {children}
+      {issues?.map((issue) => issue.i18nKey)}
     </div>
   ),
   Input: testInput,
@@ -758,6 +767,22 @@ describe("SecretMintBody reveal.acknowledge gate", () => {
     expect(button.disabled).toBe(true);
     fireEvent.click(rtlScreen.getByTestId("input-secret-mint-acknowledge"));
     expect(button.disabled).toBe(false);
+  });
+
+  test("submitting without the tick keeps the secret and says what is missing", async () => {
+    await mintUntilReveal(gatedMintScreen, { token: "kpat_secret" });
+
+    const button = rtlScreen.getByTestId("kumiko-screen-secret-mint-confirm");
+    const form = button.closest("form");
+    if (form === null) throw new Error("the closing button is not inside a form");
+    fireEvent.submit(form);
+    expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull();
+    expect(rtlScreen.queryByText("kumiko.validation.required")).not.toBeNull();
+
+    fireEvent.click(rtlScreen.getByTestId("input-secret-mint-acknowledge"));
+    expect(rtlScreen.queryByText("kumiko.validation.required")).toBeNull();
+    await closeReveal();
+    await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).toBeNull());
   });
 
   test("the confirm submit is blocked until ticked, and the tick never reaches the payload", async () => {

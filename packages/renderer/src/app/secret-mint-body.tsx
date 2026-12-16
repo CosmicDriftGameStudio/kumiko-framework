@@ -40,6 +40,14 @@ export type SecretMintBodyProps = {
   readonly translate?: Translate;
 };
 
+const ACKNOWLEDGE_MISSING_ISSUES = [
+  {
+    path: "secret-mint-acknowledge",
+    code: "required",
+    i18nKey: "kumiko.validation.required",
+  },
+] as const;
+
 // The closing button appears where the mint button was: the second half of a double-click
 // must not close the only view of the secret.
 const CLOSE_GUARD_MS = 600;
@@ -167,6 +175,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
   const [revealed, setRevealed] = useState<Readonly<Record<string, unknown>> | null>(null);
   const [done, setDone] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [acknowledgeMissing, setAcknowledgeMissing] = useState(false);
   // The secret was minted server-side but none of the declared reveal fields
   // came back; the mint form must not return (a re-mint would invalidate it).
   const [revealMissing, setRevealMissing] = useState(false);
@@ -221,6 +230,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         return;
       }
       setAcknowledged(false);
+      setAcknowledgeMissing(false);
       setRevealed(values);
       carriedRef.current =
         confirm?.carry !== undefined ? extractCarriedValues(result.data, confirm.carry) : {};
@@ -350,6 +360,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
             label={effectiveTranslate(acknowledgeKey)}
             layout="inline"
             testId="secret-mint-acknowledge"
+            {...(acknowledgeMissing && !acknowledged && { issues: ACKNOWLEDGE_MISSING_ISSUES })}
           >
             <Input
               kind="boolean"
@@ -408,7 +419,9 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           {...(synthScreen.layout.width !== undefined && { width: synthScreen.layout.width })}
           testId="kumiko-screen-secret-mint-form"
           onSubmit={() => {
-            if (!closeBlocked) finishMint();
+            // Android draws this button in the header bar and never greys it out there.
+            if (acknowledgeBlocked) setAcknowledgeMissing(true);
+            else if (!closeBlocked) finishMint();
           }}
           actions={
             <Button
