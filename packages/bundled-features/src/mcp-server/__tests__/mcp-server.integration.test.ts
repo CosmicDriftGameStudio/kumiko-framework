@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
-import { fetchOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
+import { fetchOne, insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createDerivedField,
   createEntity,
@@ -16,6 +16,8 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
@@ -36,7 +38,7 @@ import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { hashPatToken } from "../../personal-access-tokens/hash.ts";
+import { hashPatToken, mintPatToken } from "../../personal-access-tokens/hash.ts";
 import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
@@ -274,6 +276,32 @@ async function mintWithId(
   return { ...res, actor };
 }
 
+// Create refuses an MCP token while the feature is off, so a token for the off tenant is stored directly.
+async function seedMcpTokenDirect(
+  helpers: typeof helpersA,
+  tenantId: TenantId,
+  email: string,
+  scopes: string[],
+): Promise<string> {
+  const { userId } = await helpers.seedUser(email, "pw");
+  const { raw, hash, prefix } = mintPatToken("mcp");
+  await insertOne(stack.db, apiTokenTable, {
+    id: generateId(),
+    userId,
+    tenantId,
+    name: "t",
+    tokenHash: hash,
+    prefix,
+    scopes: JSON.stringify(scopes),
+    createdAt: getTemporal().Now.instant(),
+    kind: "mcp",
+    expiresAt: getTemporal().Now.instant().add({ hours: 24 }),
+    revokedAt: null,
+    lastUsedAt: null,
+  });
+  return raw;
+}
+
 type RpcJson = {
   error: { code: number; message: string; data: { code: string } };
   result: {
@@ -427,9 +455,10 @@ beforeAll(async () => {
     .token;
   emptyToken = (await mint(helpersA, TENANT_A, "empty@a.test", ["nothing:read"])).token;
   tokenB = (await mint(helpersB, TENANT_B, "read@b.test", ["tickets:read"])).token;
-  offToken = (await mint(helpersOff, TENANT_OFF, "off@off.test", ["tickets:read"])).token;
-  noAuditToken = (await mint(helpersNoAudit, TENANT_NO_AUDIT, "noaudit@off.test", ["tickets:read"]))
-    .token;
+  offToken = await seedMcpTokenDirect(helpersOff, TENANT_OFF, "off@off.test", ["tickets:read"]);
+  noAuditToken = await seedMcpTokenDirect(helpersNoAudit, TENANT_NO_AUDIT, "noaudit@off.test", [
+    "tickets:read",
+  ]);
   apiToken = (await mint(helpersA, TENANT_A, "api@a.test", ["tickets:read"], "api")).token;
 });
 
@@ -450,6 +479,37 @@ describe("official SDK client", () => {
     const result = await client.callTool({ name: "list_ticket", arguments: {} });
     expect(result.isError).toBeFalsy();
     await client.close();
+  });
+});
+
+describe("creating a token where MCP is switched off", () => {
+  test("an mcp token is refused before the sign-in check, an api token still works", async () => {
+    const { userId } = await helpersOff.seedUser("create-off@off.test", "pw");
+    const actor: SessionUser = { id: userId, tenantId: TENANT_OFF, roles: ["User"] };
+    const refused = await stack.http.writeErr(
+      PatHandlers.create,
+      { name: "t", scopes: ["tickets:read"], kind: "mcp" },
+      actor,
+    );
+    expect(refused.httpStatus).toBe(422);
+    expect(refused.details).toMatchObject({ reason: "mcp_not_enabled" });
+    const api = await stack.http.writeOk<{ token: string }>(
+      PatHandlers.create,
+      { name: "t", scopes: ["tickets:read"], kind: "api" },
+      { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
+    );
+    expect(api.token.length).toBeGreaterThan(0);
+  });
+
+  test("an mcp token is refused as well where only audit is switched off", async () => {
+    const { userId } = await helpersNoAudit.seedUser("create-noaudit@off.test", "pw");
+    const refused = await stack.http.writeErr(
+      PatHandlers.create,
+      { name: "t", scopes: ["tickets:read"], kind: "mcp" },
+      { id: userId, tenantId: TENANT_NO_AUDIT, roles: ["User"] },
+    );
+    expect(refused.httpStatus).toBe(422);
+    expect(refused.details).toMatchObject({ reason: "mcp_not_enabled" });
   });
 });
 

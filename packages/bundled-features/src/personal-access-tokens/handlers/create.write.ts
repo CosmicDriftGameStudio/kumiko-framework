@@ -1,3 +1,4 @@
+import { MCP_FEATURE_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineWriteHandler,
@@ -12,10 +13,12 @@ import {
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { AUDIT_FEATURE } from "../../audit/index.ts";
 import {
   encryptForDirectWrite,
   freshSignInFailure,
   refuseTokenSession,
+  unprocessable,
 } from "../../shared/index.ts";
 import { isExpiredAt } from "../expiry.ts";
 import { mintPatToken } from "../hash.ts";
@@ -44,6 +47,16 @@ function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
       details: { kind, allowedKinds },
     }),
   );
+}
+
+function mcpNotEnabled() {
+  return unprocessable(PatErrors.mcpNotEnabled, "pat.errors.mcpNotEnabled");
+}
+
+// The route also refuses a tenant without audit, so both must be on. Not mounted counts as not off.
+async function isMcpOffForTenant(ctx: Pick<HandlerContext, "registry" | "hasFeature">) {
+  if (ctx.registry.getFeature(MCP_FEATURE_NAME) === undefined) return false;
+  return !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)));
 }
 
 // Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
@@ -126,6 +139,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
       // Every refusal that no new sign-in can fix comes before the freshness check.
       const kind = event.payload.kind ?? kinds[0] ?? "api";
       if (!kinds.includes(kind)) return kindNotAllowed(kind, kinds);
+      if (kind === "mcp" && (await isMcpOffForTenant(ctx))) return mcpNotEnabled();
       const lifetime =
         kind === "mcp"
           ? await mcpLifetimeDays(ctx.config, event.payload.expiresInDays)

@@ -864,7 +864,7 @@ type InputProps =
     fill?: InputFillAction;
     endAction?: InputEndAction;
     dataAttributes?: DataAttributes;
-    onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void; // Raw keydown access (e.g. Enter-to-submit at the field instead of the surrounding Form).
+    onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void; // Raw keydown access, e.g. Enter-to-submit at the field instead of the surrounding Form.
   }
   | {
     kind: "code"; // Fixed-length numeric one-time code.

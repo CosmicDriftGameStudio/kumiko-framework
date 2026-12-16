@@ -4208,6 +4208,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.admin.search": "Tokenname oder Präfix suchen",
   "pat.errors.mcpTokenLimitReached":
     "Du hast bereits {maxTokens} aktive MCP-Tokens. Widerrufe eines, bevor du ein neues anlegst.",
+  "pat.errors.mcpNotEnabled": "Für dein Konto ist MCP nicht freigeschaltet.",
   "pat.errors.kindNotAllowed": "Dieser Token-Typ wird in dieser App nicht angeboten.",
   "pat.errors.mcpLifetimeTooLong":
     "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wähle eine kürzere Laufzeit.",

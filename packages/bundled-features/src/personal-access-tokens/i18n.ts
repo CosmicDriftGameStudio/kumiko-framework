@@ -71,6 +71,7 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.errors.mcpTokenLimitReached": {
     en: "You already have {maxTokens} active MCP tokens. Revoke one before creating another.",
   },
+  "pat.errors.mcpNotEnabled": { en: "MCP is not enabled for your account." },
   "pat.errors.kindNotAllowed": {
     en: "This app does not offer tokens of this kind.",
   },

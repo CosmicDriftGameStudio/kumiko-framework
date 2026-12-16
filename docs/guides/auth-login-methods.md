@@ -55,7 +55,7 @@ With `factors` containing `"email"`, a user chooses between the authenticator ap
 
 The mail factor protects against a leaked password, not against a taken-over mailbox. It has no recovery codes, because whoever loses the mailbox cannot reset the password either. `loginMethods` with `"code"` together with the `"email"` factor is a boot error: both would rely on the same mailbox, which is one factor, not two.
 
-An account with the mail factor cannot create personal access tokens: confirming a token would need a mailed code, and tokens have no such step. The attempt with the right password is refused with `reauth_code_unsupported`. Adding a passkey does support the mailed code. A factor enrolled in any tenant of the user confirms a passkey registration, because a passkey signs in without a second factor.
+Creating a personal access token asks for no password or code of its own: it needs a sign-in from the last five minutes, and the normal sign-in (with this factor, or with a passkey) opens over the form when it is older. Adding a passkey supports the mailed code. A factor enrolled in any tenant of the user confirms a passkey registration, because a passkey signs in without a second factor.
 
 ## Passkeys
 
