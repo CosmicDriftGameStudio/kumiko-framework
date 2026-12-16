@@ -40,30 +40,40 @@ function BooleanSegment(props: PropsOfKind<"boolean">): ReactNode {
   );
 }
 
+// Radix renders a hidden, absolutely positioned bubble input next to a toggle inside a <form>;
+// the wrapper anchors it so it never stretches an ancestor scroll surface or the document.
+function ToggleAnchor({ children }: { readonly children: ReactNode }): ReactNode {
+  return <span className="relative inline-flex">{children}</span>;
+}
+
 export const renderBooleanKind: KindRenderer<"boolean"> = (props, { booleanLayout }) =>
   booleanLayout === "row" ? (
     <BooleanSegment {...props} />
   ) : booleanLayout === "inline" ? (
-    <Checkbox
-      id={props.id}
-      name={props.name}
-      disabled={props.disabled}
-      aria-required={props.required}
-      aria-invalid={props.hasError === true ? true : undefined}
-      checked={props.value}
-      onCheckedChange={(checked) => props.onChange(checked === true)}
-    />
+    <ToggleAnchor>
+      <Checkbox
+        id={props.id}
+        name={props.name}
+        disabled={props.disabled}
+        aria-required={props.required}
+        aria-invalid={props.hasError === true ? true : undefined}
+        checked={props.value}
+        onCheckedChange={(checked) => props.onChange(checked === true)}
+      />
+    </ToggleAnchor>
   ) : (
-    <Switch
-      id={props.id}
-      name={props.name}
-      disabled={props.disabled}
-      aria-required={props.required}
-      aria-invalid={props.hasError === true ? true : undefined}
-      checked={props.value}
-      onCheckedChange={(checked) => props.onChange(checked === true)}
-      className="aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40"
-    />
+    <ToggleAnchor>
+      <Switch
+        id={props.id}
+        name={props.name}
+        disabled={props.disabled}
+        aria-required={props.required}
+        aria-invalid={props.hasError === true ? true : undefined}
+        checked={props.value}
+        onCheckedChange={(checked) => props.onChange(checked === true)}
+        className="aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40"
+      />
+    </ToggleAnchor>
   );
 
 function normalizeSelectOptions(options: PropsOfKind<"select">["options"]) {
