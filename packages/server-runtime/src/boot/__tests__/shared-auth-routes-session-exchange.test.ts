@@ -67,6 +67,16 @@ describe("buildSharedAuthRoutes with sessionExchangeHandlers", () => {
       ).toThrow(/session-exchange handlers cannot enforce MFA yet/);
     });
 
+    test("a foreign handler under the login-link method still aborts boot with auth-mfa", () => {
+      expect(() =>
+        buildSharedAuthRoutes(
+          { sessionExchangeHandlers: { [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: handlers.code } },
+          true,
+          [],
+        ),
+      ).toThrow(/session-exchange handlers cannot enforce MFA yet/);
+    });
+
     test("nothing is wired without the option", () => {
       expect(buildSharedAuthRoutes({}, true, [])).not.toHaveProperty("loginLink");
     });
