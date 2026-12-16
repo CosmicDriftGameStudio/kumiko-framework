@@ -359,9 +359,12 @@ function contentStyleOf(
   inset: boolean,
   sliced: boolean,
   selecting: boolean,
+  hasNotice: boolean,
 ): StyleProp<ViewStyle> {
   const foot = selecting && Platform.OS === "ios" && styles.aboveToolbar;
-  const floating = Platform.OS === "android" && styles.belowFab;
+  // react-native-web has neither contentInset nor selection, so a floating notice needs padding there too.
+  const floating =
+    (Platform.OS === "android" || (Platform.OS === "web" && hasNotice)) && styles.belowFab;
   if (!inset) return [foot, floating];
   if (sliced) return [styles.sliced, foot, floating];
   return [styles.inset, foot, floating];
@@ -397,7 +400,13 @@ function sharedListPropsOf(args: {
     onScroll: collapsingTitle.onScroll,
     scrollEventThrottle: collapsingTitle.onScroll === undefined ? undefined : 16,
     contentInsetAdjustmentBehavior: "automatic",
-    contentContainerStyle: contentStyleOf(styles, args.inset, sliced, args.selecting),
+    contentContainerStyle: contentStyleOf(
+      styles,
+      args.inset,
+      sliced,
+      args.selecting,
+      isRenderedNode(props.toolbarNotice),
+    ),
     // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
     contentInset: !args.selecting && isRenderedNode(props.toolbarNotice) ? NOTICE_INSET : undefined,
     keyboardShouldPersistTaps: "handled",

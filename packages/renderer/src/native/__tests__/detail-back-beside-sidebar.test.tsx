@@ -289,6 +289,15 @@ describe("back arrow of the detail column", () => {
     await waitFor(() => expect(topOptions.headerBackVisible).toBe(false));
   });
 
+  test("a filtered version of a listed page keeps the back arrow", async () => {
+    setWindowWidth(WIDE);
+    render(shell());
+    await waitFor(() => screen.getByText("Ticket one"));
+    pushScreen("notes", undefined, { status: "open" });
+    await waitFor(() => screen.getByText("Note one"));
+    expect(topOptions.headerBackVisible).not.toBe(false);
+  });
+
   test("the narrow layout keeps the back arrow", async () => {
     setWindowWidth(NARROW);
     render(shell());

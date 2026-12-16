@@ -16,6 +16,7 @@ import {
   PrimitivesProvider,
 } from "../../index.ts";
 import {
+  act,
   cleanup,
   createMockDispatcher,
   fireEvent,
@@ -42,6 +43,13 @@ const { NativeThemeProvider } = await import("../theme.tsx");
 
 afterEach(cleanup);
 
+function isShown(element: HTMLElement): boolean {
+  for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
+    if (getComputedStyle(node).display === "none") return false;
+  }
+  return true;
+}
+
 function StubNotes({ entityId, initialValues }: ExtensionSectionProps): ReactNode {
   return <Text testID="stub-notes">{`${entityId}|${String(initialValues?.["email"])}`}</Text>;
 }
@@ -50,6 +58,13 @@ function QuietSection({ reportEmpty }: ExtensionSectionProps): ReactNode {
   useEffect(() => {
     reportEmpty?.(true);
   }, [reportEmpty]);
+  return <Text testID="quiet-body">quiet</Text>;
+}
+
+let reportQuietEmpty: ((empty: boolean) => void) | undefined;
+
+function RevivingSection({ reportEmpty }: ExtensionSectionProps): ReactNode {
+  reportQuietEmpty = reportEmpty;
   return <Text testID="quiet-body">quiet</Text>;
 }
 
@@ -703,8 +718,29 @@ describe("NativeProjectionDetail", () => {
     const card = await waitFor(() => screen.getByTestId("projection-detail-extension-Notes"));
     expect(within(card).getByRole("heading").textContent).toBe("Notes");
     expect(within(card).getByTestId("stub-notes").textContent).toBe("c-1|ada@example.com");
-    await waitFor(() => expect(screen.queryByText("Quiet")).toBeNull());
-    expect(screen.queryByTestId("quiet-body")).toBeNull();
+    await waitFor(() =>
+      expect(isShown(screen.getByTestId("projection-detail-extension-Quiet"))).toBe(false),
+    );
+    expect(isShown(screen.getByTestId("quiet-body"))).toBe(false);
+  });
+
+  test("an extension section that reported itself empty comes back when it reports content again", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    reportQuietEmpty = undefined;
+    render(
+      inNativeDetail(
+        calls,
+        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: RevivingSection }}>
+          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
+        </ExtensionSectionsProvider>,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("quiet-body"));
+    act(() => reportQuietEmpty?.(true));
+    expect(isShown(screen.getByTestId("quiet-body"))).toBe(false);
+    act(() => reportQuietEmpty?.(false));
+    expect(isShown(screen.getByTestId("quiet-body"))).toBe(true);
+    expect(isShown(screen.getByTestId("projection-detail-extension-Quiet"))).toBe(true);
   });
 
   test("a short read-only list stands on the page with its rows instead of behind a row", async () => {
