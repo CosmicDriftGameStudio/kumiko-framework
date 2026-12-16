@@ -17,7 +17,6 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.email.nativeHint": "You change your email address on the web.",
     "profile.email.current": "Current email",
     "profile.email.new": "New email",
-    "profile.email.currentPassword": "Current password",
     "profile.email.submit": "Change email",
     "profile.email.success": "Email changed. Please confirm your new address.",
 

@@ -128,7 +128,7 @@ describe("ChangeEmailSection", () => {
   // Security regression guard: mounted inside the real host <form> (as
   // RenderEdit does in production), a click on the submit button must still
   // reach the write dispatcher — not fall back to the host form's native
-  // GET submission, which would put currentPassword/newEmail in the URL.
+  // GET submission, which would put newEmail in the URL.
   test("mounted inside the host RenderEdit <form>, a click on the submit button dispatches change-email (no nested <form>, no native submit fallback)", async () => {
     const { view, writes } = renderInsideHostForm(
       <ChangeEmailSection
@@ -142,10 +142,8 @@ describe("ChangeEmailSection", () => {
     expect(view.container.querySelectorAll("form")).toHaveLength(1);
 
     const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-    const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-    if (!emailInput || !pwInput) throw new Error("email form inputs not found");
+    if (!emailInput) throw new Error("email form inputs not found");
     fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-    fireEvent.change(pwInput, { target: { value: "current-pw" } });
     fireEvent.click(view.getByTestId("profile-email-submit"));
 
     await waitFor(() => {
@@ -153,19 +151,17 @@ describe("ChangeEmailSection", () => {
     });
     expect(writes[0]).toEqual({
       type: "user-profile:write:change-email",
-      payload: { currentPassword: "current-pw", newEmail: "new@example.com" },
+      payload: { newEmail: "new@example.com" },
     });
   });
 
-  test("submits change-email with currentPassword + newEmail, patches the host's email on success", async () => {
+  test("submits change-email with the new address only, patches the host's email on success", async () => {
     const { view, writes, patchCalls } = renderChangeEmailSection("old@example.com");
     await waitForMount(view, "profile-email");
 
     const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-    const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-    if (!emailInput || !pwInput) throw new Error("email form inputs not found");
+    if (!emailInput) throw new Error("email form inputs not found");
     fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-    fireEvent.change(pwInput, { target: { value: "current-pw" } });
     fireEvent.click(view.getByTestId("profile-email-submit"));
 
     await waitFor(() => {
@@ -173,7 +169,7 @@ describe("ChangeEmailSection", () => {
     });
     expect(writes[0]).toEqual({
       type: "user-profile:write:change-email",
-      payload: { currentPassword: "current-pw", newEmail: "new@example.com" },
+      payload: { newEmail: "new@example.com" },
     });
     await waitFor(() => {
       if (patchCalls.length === 0) throw new Error("patch not called yet");
@@ -194,10 +190,8 @@ describe("ChangeEmailSection", () => {
       await waitForMount(view, "profile-email");
 
       const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-      const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-      if (!emailInput || !pwInput) throw new Error("email form inputs not found");
+      if (!emailInput) throw new Error("email form inputs not found");
       fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-      fireEvent.change(pwInput, { target: { value: "current-pw" } });
       fireEvent.click(view.getByTestId("profile-email-submit"));
 
       // De-swallow: the failed verification-mail send is logged.
@@ -231,10 +225,8 @@ describe("ChangeEmailSection", () => {
       await waitForMount(view, "profile-email");
 
       const emailInput = view.container.querySelector<HTMLInputElement>("#profile-new-email");
-      const pwInput = view.container.querySelector<HTMLInputElement>("#profile-email-password");
-      if (!emailInput || !pwInput) throw new Error("email form inputs not found");
+      if (!emailInput) throw new Error("email form inputs not found");
       fireEvent.change(emailInput, { target: { value: "new@example.com" } });
-      fireEvent.change(pwInput, { target: { value: "current-pw" } });
       fireEvent.click(view.getByTestId("profile-email-submit"));
 
       // The ok:false branch logs ITS OWN message ("could not be sent"),

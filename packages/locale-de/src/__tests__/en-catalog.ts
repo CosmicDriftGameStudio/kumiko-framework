@@ -689,7 +689,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Deletion date",
   "profile.danger.title": "Delete account",
   "profile.email.current": "Current email",
-  "profile.email.currentPassword": "Current password",
   "profile.email.new": "New email",
   "profile.email.submit": "Change email",
   "profile.email.success": "Email changed. Please confirm your new address.",

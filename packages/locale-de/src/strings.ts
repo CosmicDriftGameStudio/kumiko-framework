@@ -1592,7 +1592,6 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Löschdatum",
   "profile.danger.title": "Konto löschen",
   "profile.email.current": "Aktuelle E-Mail",
-  "profile.email.currentPassword": "Aktuelles Passwort",
   "profile.email.new": "Neue E-Mail",
   "profile.email.submit": "E-Mail ändern",
   "profile.email.success": "E-Mail geändert. Bitte bestätige deine neue Adresse.",

@@ -34,7 +34,7 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
     r.describe(
       "Self-service account page (fw#2312: declarative `projectionDetail` bound to " +
         "the signed-in user's own `me` row) plus its `change-email` write handler " +
-        "(re-auth via current password, uniqueness check, resets emailVerified and " +
+        "(needs a recent sign-in, uniqueness check, resets emailVerified and " +
         "expects the app to trigger the verification flow; opt out with " +
         "`allowEmailChange: false`, which drops handler and section). Change-password and " +
         "change-email stay custom `EditExtensionSection` components (re-auth flows a " +

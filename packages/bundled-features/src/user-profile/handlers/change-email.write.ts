@@ -3,31 +3,24 @@ import {
   defineWriteHandler,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import {
+  NotFoundError,
+  UnprocessableError,
+  writeFailure,
+} from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { AuthErrors } from "../../auth-email-password/index.ts";
-import { decryptStoredPii, unprocessable, verifyPassword } from "../../shared/index.ts";
+import { decryptStoredPii, freshSignInFailure } from "../../shared/index.ts";
 import { UserErrors, UserHandlers, UserQueries } from "../../user/index.ts";
 import { UserProfileErrors } from "../web/constants.ts";
 
-// Same failure shape as auth-email-password (anti-enumeration):
-// its errors.ts is not part of the feature barrel, but the reason code
-// and i18nKey are stable public API.
-function invalidCredentials() {
-  return unprocessable(AuthErrors.invalidCredentials, "auth.errors.invalidCredentials");
-}
-
-// Change-email — authenticated, self-only. The user confirms with their
-// current password (re-authentication as with change-password); the new
-// address is written through the user-update handler via ctx.dispatch.writeAs(system)
-// because `email` is field-level privileged and would otherwise be silently
-// stripped during self-updates. emailVerified is set to false — the app then
-// triggers the verification flow (request-email-verification is public; the
-// ProfileScreen calls it after success).
+// Self-only. The address receives reset links and e-mail codes, so the caller must have signed in
+// within the last minutes, second factor included; a password prompt of its own would skip that
+// factor and lock out users without a password. The write goes through user:update as system
+// because `email` is field-level privileged and would be stripped from a self-update.
+// emailVerified becomes false; the profile screen then requests the verification mail.
 export const changeEmailWrite = defineWriteHandler({
   name: "change-email",
   schema: z.object({
-    currentPassword: z.string().min(1),
     newEmail: z.email(),
   }),
   rateLimit: { per: "user+handler", limit: 5, windowSeconds: 300 },
@@ -35,34 +28,32 @@ export const changeEmailWrite = defineWriteHandler({
     openToAll: {
       reason:
         "self-service for any signed-in user, including tenant members whose only role is " +
-        "TenantAdmin; the handler only touches event.user.id and re-checks the caller's password",
+        "TenantAdmin; the handler only touches event.user.id and requires a recent sign-in",
     },
   },
   escapeHatch: {
     grants: ["systemIdentity"],
     reason:
-      "Reads the caller's own passwordHash via ctx.dispatch.queryAs(SYSTEM, user:findForAuth), checks " +
+      "Reads the caller's own row via ctx.dispatch.queryAs(SYSTEM, user:findForAuth), checks " +
       "email uniqueness the same way, and writes the new email via ctx.dispatch.writeAs(SYSTEM, " +
-      "user:update) — field-access on passwordHash/email is privileged-only.",
+      "user:update) — field-access on email is privileged-only.",
   },
-  // Payload carries the current password.
+  // Needs a recent interactive sign-in, which an agent cannot provide.
   agent: { expose: false },
   description:
-    "Replaces the signed-in caller's own email address after re-checking their current password, refusing an unchanged or already-taken address and clearing the verified flag so the app can re-run email verification.",
+    "Replaces the signed-in caller's own email address if they signed in within the last minutes, refusing an unchanged or already-taken address and clearing the verified flag so the app can re-run email verification.",
   handler: async (event, ctx) => {
+    const stale = freshSignInFailure(event.user);
+    if (stale !== null) return stale;
+
     const systemUser = createSystemUser(event.user.tenantId);
 
     const me = (await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
       id: event.user.id,
-    })) as { id: string; email: string; passwordHash: string | null; version: number } | null; // @cast-boundary db-runner
+    })) as { id: string; email: string; version: number } | null; // @cast-boundary db-runner
 
-    if (!me?.passwordHash) {
-      return invalidCredentials();
-    }
-
-    const passwordOk = await verifyPassword(me.passwordHash, event.payload.currentPassword);
-    if (!passwordOk) {
-      return invalidCredentials();
+    if (me === null) {
+      return writeFailure(new NotFoundError("user", event.user.id));
     }
 
     const newEmail = event.payload.newEmail.toLowerCase();

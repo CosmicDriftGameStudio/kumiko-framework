@@ -161,7 +161,6 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
   const { Field, Input, Button, Text } = usePrimitives();
   const dispatcher = useDispatcher();
   const [newEmail, setNewEmail] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
   const [status, setStatus] = useState<SectionStatus>({ kind: "idle" });
 
   const currentEmail = typeof values?.["email"] === "string" ? values["email"] : "";
@@ -169,10 +168,7 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
   const onSubmit = (): void => {
     void (async () => {
       setStatus({ kind: "submitting" });
-      const res = await dispatcher.write(UserProfileHandlers.changeEmail, {
-        currentPassword,
-        newEmail,
-      });
+      const res = await dispatcher.write(UserProfileHandlers.changeEmail, { newEmail });
       if (!res.isSuccess) {
         setStatus({ kind: "error", messageKey: failureKey(res.error) });
         return;
@@ -197,7 +193,6 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
       }
       patch?.({ email: newEmail });
       setNewEmail("");
-      setCurrentPassword("");
       setStatus({ kind: "success", messageKey: "profile.email.success" });
     })();
   };
@@ -218,18 +213,6 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
           disabled={submitting}
           required
           autoComplete="email"
-        />
-      </Field>
-      <Field id="profile-email-password" label={t("profile.email.currentPassword")} required>
-        <Input
-          kind="password"
-          id="profile-email-password"
-          name="profile-email-password"
-          value={currentPassword}
-          onChange={setCurrentPassword}
-          disabled={submitting}
-          required
-          autoComplete="current-password"
         />
       </Field>
       <StatusBanner status={status} />

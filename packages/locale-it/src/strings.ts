@@ -1584,7 +1584,6 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Data di eliminazione",
   "profile.danger.title": "Elimina l'account",
   "profile.email.current": "E-mail attuale",
-  "profile.email.currentPassword": "Password attuale",
   "profile.email.new": "Nuova e-mail",
   "profile.email.submit": "Cambia e-mail",
   "profile.email.success": "E-mail modificata. Conferma il tuo nuovo indirizzo.",

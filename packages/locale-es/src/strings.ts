@@ -1583,7 +1583,6 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "profile.danger.gracePeriodEnd": "Fecha de eliminación",
   "profile.danger.title": "Eliminar cuenta",
   "profile.email.current": "Correo actual",
-  "profile.email.currentPassword": "Contraseña actual",
   "profile.email.new": "Correo nuevo",
   "profile.email.submit": "Cambiar correo",
   "profile.email.success": "Correo cambiado. Confirma tu nueva dirección.",
