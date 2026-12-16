@@ -243,5 +243,54 @@ export const f = defineFeature("f", (r) => { r.translations({ keys: ${name} }); 
       });
       expect(keys).toEqual(["f:f.k"]);
     });
+
+    test("export * from forwards named exports", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./c.js";`, "K"),
+        "c.js": `export * from "./d.js";`,
+        "d.js": `export const K = ${def};`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("export * from does not forward the default export", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import K from "./c.js";`, "K"),
+        "c.js": `export * from "./d.js";`,
+        "d.js": `const K = ${def};\nexport default K;`,
+      });
+      expect(keys).toEqual([]);
+    });
+
+    test("export * as ns does not expose the names of the target", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./c.js";`, "K"),
+        "c.js": `export * as ns from "./d.js";`,
+        "d.js": `export const K = ${def};`,
+      });
+      expect(keys).toEqual([]);
+    });
+
+    test("a re-export chain of five levels resolves", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./a.js";`, "K"),
+        "a.js": `export { K } from "./b.js";`,
+        "b.js": `export { K } from "./c.js";`,
+        "c.js": `export { K } from "./d.js";`,
+        "d.js": `export { K } from "./e.js";`,
+        "e.js": `export { K } from "./g.js";`,
+        "g.js": `export const K = ${def};`,
+      });
+      expect(keys).toEqual(["f:f.k"]);
+    });
+
+    test("a re-export cycle ends without a result", () => {
+      const keys = keysOf({
+        "feature.js": feature(`import { K } from "./a.js";`, "K"),
+        "a.js": `export * from "./b.js";`,
+        "b.js": `export * from "./a.js";`,
+      });
+      expect(keys).toEqual([]);
+    });
   });
 });
