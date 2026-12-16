@@ -216,9 +216,8 @@ export function baselineRatchet(args: {
     opts?: {
       readonly formatDriftRemediation?: string;
       readonly resolveLine?: (file: string) => number;
-      // For callers that only ask "would this fail on new findings": no console output, and
-      // headroom in the baseline is not a violation.
-      readonly quiet?: boolean;
+      // No console output; the violations are the same as in a normal run.
+      readonly silent?: boolean;
     },
   ): GuardViolation[];
   handleCli(current: Readonly<Record<string, number>>): boolean;
@@ -271,9 +270,8 @@ export function baselineRatchet(args: {
     opts?: {
       readonly formatDriftRemediation?: string;
       readonly resolveLine?: (file: string) => number;
-      // For callers that only ask "would this fail on new findings": no console output, and
-      // headroom in the baseline is not a violation.
-      readonly quiet?: boolean;
+      // No console output; the violations are the same as in a normal run.
+      readonly silent?: boolean;
     },
   ): GuardViolation[] => {
     if (!existsSync(args.file)) {
@@ -300,13 +298,13 @@ export function baselineRatchet(args: {
         opts?.resolveLine,
       ),
       ...regressionViolations(
-        opts?.quiet ? [] : reductions,
+        reductions,
         (reduction) =>
           `${args.unit} under baseline: baseline=${reduction.baseline} current=${reduction.current}. The baseline ${basename(args.file)} has headroom that would let new findings in unnoticed; tighten it with \`--write-baseline\` and commit it.`,
         opts?.resolveLine,
       ),
     ];
-    if (violations.length === 0 && !opts?.quiet) {
+    if (violations.length === 0 && !opts?.silent) {
       const frozen = Object.values(baseline.perFile).reduce((sum, count) => sum + count, 0);
       const total = Object.values(current).reduce((sum, count) => sum + count, 0);
       console.log(`  ✓ Baseline (${frozen}) — current ${total}`);

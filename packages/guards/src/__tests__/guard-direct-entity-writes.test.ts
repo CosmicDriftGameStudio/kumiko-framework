@@ -1059,18 +1059,18 @@ describe("r.projection tables", () => {
 });
 
 describe("testing helper exclusion", () => {
-  test("framework package testing helpers are excluded", () => {
+  test("framework package testing helpers are excluded in the framework repo", () => {
     for (const file of [
       "/repo/packages/testing/src/seed.ts",
       "/repo/packages/bundled-features/src/user/testing.ts",
       "/repo/packages/framework/src/testing/db.ts",
       "/repo/packages/bundled-features/src/user/testing/fixtures.ts",
     ]) {
-      expect(isExcludedFromDirectWriteScan(file)).toBe(true);
+      expect(isExcludedFromDirectWriteScan(file, "framework")).toBe(true);
     }
   });
 
-  test("a testing folder or testing.ts in app code is scanned", () => {
+  test("a testing folder or testing.ts in app code is scanned, also under a packages/ layout", () => {
     for (const file of [
       "/repo/src/testing/seed.ts",
       "/repo/src/features/orders/testing.ts",
@@ -1078,8 +1078,16 @@ describe("testing helper exclusion", () => {
       "/repo/src/features/orders/not-testing.ts",
       "/repo/packages/bundled-features/src/user/contesting.ts",
     ]) {
-      expect(isExcludedFromDirectWriteScan(file)).toBe(false);
+      expect(isExcludedFromDirectWriteScan(file, "framework")).toBe(false);
     }
+    for (const file of [
+      "/repo/packages/app/src/testing/seed.ts",
+      "/repo/packages/app/src/testing.ts",
+      "/repo/packages/testing/src/seed.ts",
+    ]) {
+      expect(isExcludedFromDirectWriteScan(file, "app")).toBe(false);
+    }
+    expect(isExcludedFromDirectWriteScan("/repo/packages/app/src/seed.test.ts", "app")).toBe(true);
   });
 });
 
@@ -1159,8 +1167,8 @@ describe("scan scope", () => {
       const files = scanFiles(guard.scan, [root]).map((f) => relative(dir, f));
       expect(files).toContain("src/view.tsx");
       expect(files).toContain("seeds/s.tsx");
-      expect(isExcludedFromDirectWriteScan("/repo/src/view.test.tsx")).toBe(true);
-      expect(isExcludedFromDirectWriteScan("/repo/src/view.tsx")).toBe(false);
+      expect(isExcludedFromDirectWriteScan("/repo/src/view.test.tsx", "app")).toBe(true);
+      expect(isExcludedFromDirectWriteScan("/repo/src/view.tsx", "app")).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
