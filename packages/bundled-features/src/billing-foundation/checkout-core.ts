@@ -304,6 +304,19 @@ export type OpenCheckoutInput = {
   readonly trialEndsAtEpochMs?: number;
 };
 
+/** Whether a subscription checkout buys a plan of the catalog through one of its providers; only
+ *  then do the catalog's terms apply, not to a price or a provider the catalog does not sell. */
+export function isCatalogPlanPurchase(
+  ctx: HandlerContext,
+  catalog: BillingPlanCatalog,
+  providerName: string,
+  priceId: string,
+): boolean {
+  const provider = listCatalogProviders(ctx, catalog).find(({ name }) => name === providerName);
+  const tier = provider?.plugin.priceToTier?.[priceId];
+  return tier !== undefined && catalog.plans.includes(tier);
+}
+
 /** What the catalog dictates for every subscription purchase, whichever handler starts it: net
  *  prices need provider-computed tax, and a running app trial defers the first charge. */
 export async function catalogSubscriptionTerms(
