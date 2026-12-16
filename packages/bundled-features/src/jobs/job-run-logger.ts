@@ -41,6 +41,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/jobs";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import type { LiveSources } from "@cosmicdrift/kumiko-types/handlers";
 import { runCompletedSchema, runFailedSchema, runStartedSchema } from "./events.ts";
 import { parseJobInstant } from "./job-instant.ts";
 import { jobRunLogsTable, jobRunsTable } from "./job-run-table.ts";
@@ -67,10 +68,8 @@ import { tenantJobRunsTable } from "./tenant-job-run-table.ts";
 export type JobRunLoggerOptions = {
   readonly db: DbConnection;
   readonly registry: Registry;
-  // Announces a changed live source to one tenant's open clients. Called after the write is
-  // committed; a throw is logged and never fails the callback. Absent: the lists refresh on
-  // the next fetch only.
-  readonly signalSource?: (sourceName: string, tenantId: string) => Promise<void>;
+  // Must be allowed to signal every tenant. Absent: the run lists refresh on the next fetch only.
+  readonly liveSources?: LiveSources;
 };
 
 export type JobRunLoggerCallbacks = Pick<
@@ -527,18 +526,11 @@ async function isolateTenantFailureWrite(
 }
 
 export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallbacks {
-  const { db, signalSource } = opts;
+  const { db, liveSources } = opts;
 
   async function announce(sourceName: string, tenantId: string): Promise<void> {
-    if (signalSource === undefined) return;
-    try {
-      await signalSource(sourceName, tenantId);
-    } catch (e) {
-      log.warn("live source signal could not be pushed", {
-        sourceName,
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
+    const parsed = parseTenantId(tenantId);
+    if (parsed !== null) await liveSources?.changed(sourceName, parsed);
   }
 
   // A tenant write returns the tenant it changed; a failed or skipped write announces nothing.

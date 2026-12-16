@@ -24,10 +24,10 @@ export function createStaleRunSweepJob(
       "stale-run sweep marks stuck runs of every tenant as failed",
     ) as DbConnection; // @cast-boundary db-operator — DbRunner narrows to DbConnection, jobs never run inside a DbTx
     const result = await markStaleJobRunsFailed(db, timeoutHours, queuedRetentionDays);
-    const { changedTenantIds, ...counts } = result;
+    const { failedTenantIds, ...counts } = result;
     if (counts.runsMarkedFailed > 0)
       await ctx.services.liveSources?.changed(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
-    await signalTenants(ctx, TENANT_JOB_RUN_SOURCE, changedTenantIds);
+    await signalTenants(ctx, TENANT_JOB_RUN_SOURCE, failedTenantIds);
     ctx.obs.log?.info?.(`[jobs:stale-run-sweep] complete: ${JSON.stringify(counts)}`);
   };
 }

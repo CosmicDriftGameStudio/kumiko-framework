@@ -10,7 +10,7 @@ import type { ContextServices, JobObservability } from "../engine/types/index.ts
 import { createFallbackLogger } from "../logging/index.ts";
 import { createMetricsForFactory } from "../observability/index.ts";
 import { buildContextServices } from "../pipeline/context-services.ts";
-import { createLiveSources, isRegisteredLiveSource } from "../pipeline/live-sources.ts";
+import { createLiveSources } from "../pipeline/live-sources.ts";
 import { parseWriteOrigin } from "../pipeline/write-origin.ts";
 import { createJobAppendEvent } from "./job-append-event.ts";
 import { createJobLoadEvents } from "./job-load-events.ts";
@@ -133,14 +133,13 @@ function buildJobServices(
     // A job has no commit to wait for (its writes are already durable), so the frame goes out at
     // once; it may name any tenant whose rows it touched.
     ...(sseBroker && {
-      liveSources: createLiveSources(
+      liveSources: createLiveSources({
         sseBroker,
-        parseTenantId(tenantId) ?? SYSTEM_TENANT_ID,
-        (sourceName) => isRegisteredLiveSource(scope.registry, sourceName),
-        scope.context.log ?? createFallbackLogger("job-runner"),
-        undefined,
-        true,
-      ),
+        registry: scope.registry,
+        tenantId: parseTenantId(tenantId) ?? SYSTEM_TENANT_ID,
+        log: scope.context.log ?? createFallbackLogger("job-runner"),
+        allowOtherTenants: true,
+      }),
     }),
   });
 }

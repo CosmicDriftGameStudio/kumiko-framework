@@ -30,14 +30,21 @@ export function isRegisteredLiveSource(registry: Registry, sourceName: string): 
 // The tenant is fixed to the caller's own unless allowOtherTenants (jobs, which run for every
 // tenant and touch rows of many). In a write transaction the frame goes out after the
 // commit and a rollback discards it; without a commit sink it goes out at once.
-export function createLiveSources(
-  sseBroker: SseBroker,
-  tenantId: TenantId,
-  isKnownSource: (sourceName: string) => boolean,
-  log: Pick<Logger, "warn">,
-  scheduleAfterCommit?: (hook: AfterCommitHook) => void,
+export function createLiveSources({
+  sseBroker,
+  registry,
+  tenantId,
+  log,
+  scheduleAfterCommit,
   allowOtherTenants = false,
-): LiveSources {
+}: {
+  readonly sseBroker: SseBroker;
+  readonly registry: Registry;
+  readonly tenantId: TenantId;
+  readonly log: Pick<Logger, "warn">;
+  readonly scheduleAfterCommit?: ((hook: AfterCommitHook) => void) | undefined;
+  readonly allowOtherTenants?: boolean;
+}): LiveSources {
   const pushNow = async (sourceName: string, target: TenantId): Promise<void> => {
     try {
       await pushSourceChanged(sseBroker, target, sourceName);
@@ -47,7 +54,7 @@ export function createLiveSources(
   };
   return {
     async changed(sourceName, targetTenantId) {
-      if (!isKnownSource(sourceName)) {
+      if (!isRegisteredLiveSource(registry, sourceName)) {
         throw new Error(
           `liveSources.changed("${sourceName}"): no multi-stream projection or store table with that name is registered`,
         );

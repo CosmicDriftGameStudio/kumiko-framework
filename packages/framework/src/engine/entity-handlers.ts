@@ -42,7 +42,7 @@ import { isSystemIdentity } from "../pipeline/system-identity-switch.ts";
 import { assertUnreachable } from "../utils/index.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
 import { DEFINITION_HANDLER_RULES } from "./boot-validator/definition-handlers-rules.ts";
-import { PAGED_QUERY_HANDLER_BRAND } from "./define-handler.ts";
+import { markGeneratedEntityListFn, PAGED_QUERY_HANDLER_BRAND } from "./define-handler.ts";
 import { entityListRuntime, parentVisibilityFor } from "./entity-list-runtime-options.ts";
 import { assertReason } from "./escape-hatch-reason.ts";
 import { dropEmptyWriteOnlyValues } from "./field-access.ts";
@@ -738,6 +738,8 @@ export function defineEntityQueryHandler(
     default:
       assertUnreachable(verb, "query verb");
   }
+
+  if (verb === "list") markGeneratedEntityListFn(handler);
 
   // escapeHatch stays off the def: QueryHandlerDef.escapeHatch also grants unsafeRaw and identity switches.
   return {

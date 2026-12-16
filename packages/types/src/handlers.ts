@@ -1144,6 +1144,10 @@ export type QueryHandlerDef = {
    *  readable: a projection after its turn committed, a store table after the writer's commit.
    *  A source opens signals for roles that may call this query, never rows. */
   readonly liveSources?: readonly string[];
+  /** Entities and sources of features an app may leave out: a name counts like one in
+   *  `liveEntities`/`liveSources` when it is registered and is skipped when it is not. A typo
+   *  is skipped too, so use it only for names the feature cannot require. */
+  readonly liveIfMounted?: readonly string[];
   /** Publishes this query's answer to anonymous visitors: the server computes it once per change
    *  and process and pushes it on /api/sse (`?answers=<query>`), instead of every browser refetching.
    *  Set it only when the answer for payload `{}` is identical for every visitor of the tenant:

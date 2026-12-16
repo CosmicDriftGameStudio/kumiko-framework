@@ -133,6 +133,23 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
       : dispatcher.query(type, payload, { signal });
   }
 
+  function settleAnswer(entry: Entry, answer: unknown): void {
+    const { state } = entry;
+    // An unchanged answer keeps the old reference, so nobody redraws or reloads what depends on it.
+    const data = state.hasData ? shareStructure(state.data, answer) : answer;
+    entry.answerSeq += 1;
+    const unchanged =
+      state.hasData &&
+      state.data === data &&
+      state.error === null &&
+      !state.loading &&
+      state.settled;
+    if (!unchanged) {
+      setState(entry, { data, hasData: true, error: null, loading: false, settled: true });
+    }
+    for (const listener of [...entry.answerListeners]) listener();
+  }
+
   async function execute(entry: Entry, run: Run): Promise<void> {
     const { ctrl } = run;
     const { type, concurrency } = entry.request;
@@ -154,20 +171,7 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     // skip: a newer run already superseded this one, don't clobber its state
     if (ctrl.signal.aborted) return;
     if (result.isSuccess) {
-      const { state } = entry;
-      // An unchanged answer keeps the old reference, so nobody redraws or reloads what depends on it.
-      const data = state.hasData ? shareStructure(state.data, result.data) : result.data;
-      entry.answerSeq += 1;
-      const unchanged =
-        state.hasData &&
-        state.data === data &&
-        state.error === null &&
-        !state.loading &&
-        state.settled;
-      if (!unchanged) {
-        setState(entry, { data, hasData: true, error: null, loading: false, settled: true });
-      }
-      for (const listener of [...entry.answerListeners]) listener();
+      settleAnswer(entry, result.data);
       return;
     }
     // skip: a cancelled request, the newer run replaces this result

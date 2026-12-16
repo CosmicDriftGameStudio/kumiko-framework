@@ -8,7 +8,6 @@ import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import { createDerivativesContext } from "../derivatives/derivatives-context.ts";
 import { runsInLane } from "../engine/run-in.ts";
 import type { AppContext, Registry, TenantId } from "../engine/types/index.ts";
-
 import { makeUpcastCtx, upcastStoredEvent } from "../event-store/upcaster.ts";
 import { createTenantFileContext } from "../files/file-handle.ts";
 import type { Lifecycle } from "../lifecycle/index.ts";
@@ -41,6 +40,7 @@ import {
 import type { ResolvedCacheSyncBus } from "../redis/cache-sync-bus.ts";
 import { deriveSearchAdapterConfig } from "../search/derive-search-adapter-config.ts";
 import type { SearchAdapter } from "../search/types.ts";
+import { collectDeclaredLiveSources } from "./entity-read-access.ts";
 import type { RedisSseBroker } from "./redis-sse-broker.ts";
 import type { ServerOptions } from "./server.ts";
 import type { SseBroker } from "./sse-broker.ts";
@@ -236,20 +236,15 @@ function buildMultiStreamProjectionConsumers(
   const mspDefs = [...options.registry.getAllMultiStreamProjections().values()].filter((msp) =>
     runsInLane(msp.runIn, processLane),
   );
+  const declaredLiveSources = collectDeclaredLiveSources(options.registry);
   return mspDefs.map((msp) =>
     buildMultiStreamProjectionConsumer(msp, {
       registry: options.registry,
       mspJobs,
+      declaredLiveSources,
       ...deps,
     }),
   );
-}
-
-function isDeclaredLiveSource(registry: Registry, sourceName: string): boolean {
-  for (const handler of registry.getAllQueryHandlers().values()) {
-    if (handler.liveSources?.includes(sourceName)) return true;
-  }
-  return false;
 }
 
 function buildMultiStreamProjectionConsumer(
@@ -257,6 +252,7 @@ function buildMultiStreamProjectionConsumer(
   deps: {
     readonly registry: Registry;
     readonly mspJobs: MultiStreamApplyContext["jobs"] | undefined;
+    readonly declaredLiveSources: ReadonlySet<string>;
     readonly baseDb: DbConnection | undefined;
     readonly context: AppContext;
     readonly fileProviderResolver: AppContext["_fileProviderResolver"];
@@ -270,7 +266,7 @@ function buildMultiStreamProjectionConsumer(
   const reportForeignEvent =
     crossTenant && createCrossTenantApplyReporter(msp.name, crossTenant, context);
   // Only a projection some query lists in liveSources pays for the bookkeeping and the frame.
-  const announcesChanges = isDeclaredLiveSource(registry, msp.name);
+  const announcesChanges = deps.declaredLiveSources.has(msp.name);
   const tenantsChangedSinceSignal = new Set<TenantId>();
   const signalLog = context.log ?? createFallbackLogger("msp-live-source");
   return {

@@ -13,6 +13,7 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { requestContext } from "../api/request-context.ts";
 import { SSE_ROW_MAX_BYTES, SSE_ROW_MAX_IDS_PER_LOAD } from "../api/sse-row-source.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
+import { markGeneratedEntityListFn } from "../engine/define-handler.ts";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import {
   createEntity,
@@ -71,7 +72,21 @@ const bannerEntity = createEntity({
   fields: { title: createTextField(textOptions) },
 });
 
-const entities = [taskEntity, parcelEntity, memoEntity, hookedEntity, claimedEntity, bannerEntity];
+const wrappedEntity = createEntity({
+  name: "wrapped",
+  table: "rowframes_wrapped",
+  fields: { title: createTextField(textOptions) },
+});
+
+const entities = [
+  taskEntity,
+  parcelEntity,
+  memoEntity,
+  hookedEntity,
+  claimedEntity,
+  bannerEntity,
+  wrappedEntity,
+];
 const tables = entities.map((entity) => buildEntityTable(entity));
 
 const listRuns = new Map<string, number>();
@@ -94,21 +109,24 @@ const rowFeature = defineFeature("rowframes", (r) => {
             ? { roles: ["Admin", "Driver"] }
             : READERS;
     const generated = defineEntityQueryHandler(`${entity.name}:list`, entity, { access });
+    const observed: typeof generated.handler = async (query, ctx) => {
+      listRuns.set(entity.name, (listRuns.get(entity.name) ?? 0) + 1);
+      if (entity.name === "task" && failTaskList) throw new Error("list failed");
+      if (entity.name === "task") taskListScope = requestContext.get();
+      const page = await generated.handler(query, ctx);
+      if (entity.name === "task" && extraTaskRowFields !== undefined && isPlainObject(page)) {
+        const rows = Array.isArray(page["rows"]) ? page["rows"] : [];
+        return { ...page, rows: rows.map((row) => ({ ...row, ...extraTaskRowFields })) };
+      }
+      return page;
+    };
+    // The observer passes for the generated function; "wrapped" stays what an app's own wrapper is.
+    if (entity.name !== "wrapped") markGeneratedEntityListFn(observed);
     r.queryHandler({
       ...generated,
       // Anonymous connections get signals only for entities a query names itself.
       ...(entity.name === "banner" && { liveEntities: ["banner"] }),
-      handler: async (query, ctx) => {
-        listRuns.set(entity.name, (listRuns.get(entity.name) ?? 0) + 1);
-        if (entity.name === "task" && failTaskList) throw new Error("list failed");
-        if (entity.name === "task") taskListScope = requestContext.get();
-        const page = await generated.handler(query, ctx);
-        if (entity.name === "task" && extraTaskRowFields !== undefined && isPlainObject(page)) {
-          const rows = Array.isArray(page["rows"]) ? page["rows"] : [];
-          return { ...page, rows: rows.map((row) => ({ ...row, ...extraTaskRowFields })) };
-        }
-        return page;
-      },
+      handler: observed,
     });
   }
   r.hook({
@@ -295,6 +313,22 @@ describe("GET /api/sse row frames", () => {
     expect(member.rawBytes()).not.toContain("hooked-title");
   });
 
+  test("a list whose generated handler is wrapped by the app keeps the signal alone", async () => {
+    const member = await openAs(TestUsers.user);
+
+    await create("wrapped", { title: "wrapped-title" });
+    await create("task", { title: "sentinel", secret: SECRET });
+    await stack.eventDispatcher?.runOnce();
+    await member.readUntilFrames("task", 1);
+    await member.close();
+
+    const wrappedFrame = member.frames().find((frame) => frame.event === "wrapped");
+    expect(signalOf(wrappedFrame).id).toBeDefined();
+    expect(signalOf(wrappedFrame).row).toBeUndefined();
+    expect(listRuns.get("wrapped") ?? 0).toBe(0);
+    expect(member.rawBytes()).not.toContain("wrapped-title");
+  });
+
   test("a field readable through a claim rule keeps the signal alone for that role", async () => {
     const member = await openAs(TestUsers.user);
 
@@ -383,13 +417,14 @@ describe("GET /api/sse row frames", () => {
     const member = await openAs(TestUsers.user);
 
     await create("task", { title: "scoped", secret: SECRET });
+    const writerSignal = new AbortController().signal;
     await requestContext.run(
       {
         requestId: "writer-request",
         correlationId: "writer-request",
         ip: "203.0.113.7",
         patId: "writer-token",
-        signal: new AbortController().signal,
+        signal: writerSignal,
       },
       async () => {
         await stack.eventDispatcher?.runOnce();
@@ -400,7 +435,7 @@ describe("GET /api/sse row frames", () => {
 
     expect(taskListScope).toBeDefined();
     expect(taskListScope?.requestId).not.toBe("writer-request");
-    expect(taskListScope?.signal).toBeUndefined();
+    expect(taskListScope?.signal).not.toBe(writerSignal);
     expect(taskListScope?.patId).toBeUndefined();
     expect(taskListScope?.agentToolCall).toBeUndefined();
     expect(taskListScope?.entryHandler?.qn).toBe("rowframes:query:task:list");

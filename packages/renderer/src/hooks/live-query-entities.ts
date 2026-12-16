@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { toKebab } from "../app/qn.ts";
-import { rendererWarn } from "../dev-console.ts";
+import { isProductionBuild, rendererWarn } from "../dev-console.ts";
 import { isRecord } from "../headless/is-record.ts";
 import {
   type LiveEvent,
@@ -116,7 +116,7 @@ export function resetDeadLiveWarnings(): void {
 
 /** Development only, once per query type. Silent without an app schema (no AppFeaturesProvider): nothing to judge by. */
 export function warnDeadLiveQuery(type: string, features: readonly FeatureSchema[]): void {
-  if (typeof process === "undefined" || process.env.NODE_ENV === "production") return;
+  if (isProductionBuild()) return;
   if (features.length === 0 || warnedDeadLiveTypes.has(type)) return;
   const reason = deadLiveReason(type, features);
   if (reason === undefined) return;

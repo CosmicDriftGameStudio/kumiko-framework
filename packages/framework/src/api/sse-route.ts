@@ -18,7 +18,11 @@ import { getAuthTokenExpiry, getStaleCredentialCode, getUser } from "./auth-midd
 import { clearSessionCookies, getSessionCookies } from "./session-cookies.ts";
 import { accessInvalidationCredentialFor, type SseBroker, type SseEvent } from "./sse-broker.ts";
 import type { SseRowSource } from "./sse-row-source.ts";
-import { parseSharedAnswerRequest, type SharedAnswers } from "./sse-shared-answers.ts";
+import {
+  parseSharedAnswerRequest,
+  type SharedAnswers,
+  SSE_MAX_SHARED_ANSWERS_PER_CONNECTION,
+} from "./sse-shared-answers.ts";
 import { scheduleTokenExpiry } from "./token-expiry-timer.ts";
 import { createWebSocketConnectionLimiter } from "./websocket-route.ts";
 
@@ -227,7 +231,7 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
           error: {
             code: "sse_invalid_answers",
             httpStatus: 400,
-            message: "answers must name at most 5 queries that publish shared answers",
+            message: `answers must name at most ${SSE_MAX_SHARED_ANSWERS_PER_CONNECTION} queries that publish shared answers`,
           },
         },
         400,
@@ -332,10 +336,6 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
             emitFrame(frame.name, frame.data);
             return;
           }
-          const rowLoad =
-            frame.rowRequest !== undefined && rowSource !== undefined
-              ? rowSource.loadRow(user, frame.name, frame.rowRequest.id, frame.rowRequest.version)
-              : Promise.resolve(undefined);
           const entry = loading ?? { tail: Promise.resolve(), pending: 0 };
           loadingByEntity.set(frame.name, entry);
           if (entry.pending >= SSE_MAX_PENDING_WRITES_PER_CLIENT) {
@@ -343,6 +343,10 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
             stream.abort();
             return;
           }
+          const rowLoad =
+            frame.rowRequest !== undefined && rowSource !== undefined
+              ? rowSource.loadRow(user, frame.name, frame.rowRequest.id, frame.rowRequest.version)
+              : Promise.resolve(undefined);
           entry.pending += 1;
           entry.tail = entry.tail
             .then(() => rowLoad)

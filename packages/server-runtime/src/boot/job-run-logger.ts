@@ -1,13 +1,14 @@
 import { createJobRunLogger } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { parseTenantId, type Registry } from "@cosmicdrift/kumiko-framework/engine";
+import { type Registry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import type { AppContext, JobRunIn } from "@cosmicdrift/kumiko-framework/engine/types";
 import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import {
+  createLiveSources,
   type Dispatcher,
   dispatcherToWriteRef,
-  pushSourceChanged,
 } from "@cosmicdrift/kumiko-framework/pipeline";
 
 export function jobRunLoggerCallbacks(
@@ -20,10 +21,13 @@ export function jobRunLoggerCallbacks(
     db,
     registry,
     ...(sseBroker !== undefined && {
-      signalSource: async (sourceName, tenantId) => {
-        const parsed = parseTenantId(tenantId);
-        if (parsed !== null) await pushSourceChanged(sseBroker, parsed, sourceName);
-      },
+      liveSources: createLiveSources({
+        sseBroker,
+        registry,
+        tenantId: SYSTEM_TENANT_ID,
+        log: createFallbackLogger("job-run-logger"),
+        allowOtherTenants: true,
+      }),
     }),
   });
 }

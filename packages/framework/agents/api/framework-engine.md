@@ -1621,6 +1621,9 @@ type QueryHandlerDef = {
   additionalRateLimits?: PayloadRateLimitOption[]; // Per-payload-field limits, e.g. per case id and caller IP.
   outputSchema?: ZodType; // Zod schema of the handler's actual return value — the paged envelope `{ rows, nextCursor, total?
   liveEntities?: string[]; // Entities whose changes this query reflects.
+  liveSources?: string[]; // Multi-stream projections (qualified name as registered) or r.storeTable table names whose content this query reads.
+  liveIfMounted?: string[]; // Entities and sources of features an app may leave out: a name counts like one in `liveEntities`/`liveSources` when it is registered and is skipped when it is not.
+  sharedAnswer?: true; // Publishes this query's answer to anonymous visitors: the server computes it once per change and process and pushes it on /api/sse (`?answers=<query>`), instead of every browser refetching.
   resultEntity?: string; // The entity whose field read rules and writeOnly mask apply to this query's result (a row, an array of rows or `{ rows }`).
   unfilteredResult?: {
     reason: string;
@@ -1645,6 +1648,9 @@ type QueryHandlerDefinition<TName extends string = string, TSchema extends ZodTy
   handler: (query: QueryEvent<z.infer<TSchema>>, context: HandlerContext<TMap>) => Promise<TResult>;
   outputSchema?: ZodType; // Zod schema of `handler`'s actual return value — see QueryHandlerDef's doc (handlers.ts) for the boot-validator checks this unlocks.
   liveEntities?: string[]; // Entities whose changes this query reflects.
+  liveSources?: string[]; // Multi-stream projections (qualified name as registered) or r.storeTable table names whose content this query reads.
+  liveIfMounted?: string[]; // Entities and sources of features an app may leave out: a name counts like one in `liveEntities`/`liveSources` when it is registered and is skipped when it is not.
+  sharedAnswer?: true; // Publishes this query's answer to anonymous visitors: the server computes it once per change and process and pushes it on /api/sse (`?answers=<query>`), instead of every browser refetching.
   resultEntity?: string; // The entity whose field read rules and writeOnly mask apply to the result (a row, an array of rows or `{ rows }`).
   unfilteredResult?: {
     reason: string;

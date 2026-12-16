@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { AccessRule, RateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
+import type {
+  AccessRule,
+  PayloadRateLimitOption,
+  RateLimitOption,
+} from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
@@ -13,6 +17,7 @@ type Overrides = {
     readonly liveSources?: readonly string[];
   };
   readonly rateLimit?: RateLimitOption;
+  readonly additionalRateLimits?: readonly PayloadRateLimitOption[];
   readonly dispatchOnly?: true;
 };
 
@@ -33,6 +38,9 @@ function boot(overrides: Overrides = {}) {
         schema: overrides.schema ?? z.object({}),
         access: overrides.access ?? { roles: ["anonymous"] },
         rateLimit: overrides.rateLimit ?? IP_LIMIT,
+        ...(overrides.additionalRateLimits && {
+          additionalRateLimits: overrides.additionalRateLimits,
+        }),
         ...(overrides.live ?? { liveEntities: ["notice"] }),
         ...(overrides.dispatchOnly && { dispatchOnly: true }),
         sharedAnswer: true,
@@ -71,5 +79,13 @@ describe("sharedAnswer boot validation", () => {
     expect(() => boot({ rateLimit: { per: "tenant", limit: 60, windowSeconds: 60 } })).toThrow(
       'rateLimit that is not per "ip" or "ip+handler"',
     );
+  });
+
+  test("a limit per payload field is refused", () => {
+    expect(() =>
+      boot({
+        additionalRateLimits: [{ per: { payloadField: "id" }, limit: 60, windowSeconds: 60 }],
+      }),
+    ).toThrow("has additionalRateLimits");
   });
 });

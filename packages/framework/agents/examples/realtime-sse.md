@@ -16,6 +16,9 @@ Server-sent events — live updates without F5.
 - Client subscription shape for live lists
 - Menu counters as one request: many small live queries side by side (`useQuery(..., { batch: true })`) travel as one `POST /api/query-batch`; each is authorised on its own and a failing one leaves the others alone. The SSE signal stays the single live connection, a change refetches the batch
 - Presence: `createPresenceFeature({ entities: ["message"] })` answers who else has a message open; the heartbeat is a write, the others get an SSE frame addressed to their user id (no names inside)
+- Changed rows in the signal: a role that may read every row of an entity gets the changed row with the signal (only the fields it may read), so a list swaps it without a request. Guests and roles limited to some rows get the bare signal and refetch
+- A read model that fills later: `liveSources` names the projection, and its signal goes out after the projection committed
+- One answer for every visitor: `sharedAnswer: true` computes a public query once per change and pushes the result to `/api/sse?answers=<query>`
 
 ## Source
 
@@ -202,16 +205,71 @@ describe("Presence frames", () => {
 });
 ```
 
+### src/__tests__/shared-answer.integration.test.ts
+
+```ts
+// A public number over a projection: visitors get the finished answer on the stream and never ask.
+
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { chatActivityFeature, chatFeature } from "../feature";
+
+const POSTED_COUNT = "chat-activity:query:posted-count";
+
+let stack: TestStack;
+
+beforeAll(async () => {
+  stack = await setupTestStack({
+    features: [chatFeature, chatActivityFeature],
+    anonymousAccess: { defaultTenantId: TestUsers.admin.tenantId as TenantId },
+  });
+});
+
+afterAll(() => stack.cleanup());
+
+test("a visitor receives the new number once the projection has it", async () => {
+  const response = await stack.app.request(`/api/sse?answers=${POSTED_COUNT}`);
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("SSE response has no body");
+  const decoder = new TextDecoder();
+  let received = "";
+  const readUntil = async (text: string): Promise<void> => {
+    while (!received.includes(text)) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("SSE stream ended");
+      received += decoder.decode(value, { stream: true });
+    }
+  };
+  await readUntil("event: ping");
+
+  await stack.http.writeOk(
+    "chat:write:message:create",
+    { channel: "general", text: "not for visitors" },
+    TestUsers.admin,
+  );
+  await stack.eventDispatcher?.runOnce();
+  await readUntil(`event: answer:${POSTED_COUNT}`);
+  await readUntil(JSON.stringify({ query: POSTED_COUNT, data: { posted: 1 } }));
+  await reader.cancel();
+
+  expect(received).not.toContain("not for visitors");
+});
+```
+
 ### src/feature.ts
 
 ```ts
 import { createPresenceFeature } from "@cosmicdrift/kumiko-bundled-features/presence";
+import { insertOne, table, uuid } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createTextField,
   defineEntityDeleteHandler,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
 
 export const messageEntity = createEntity({
   name: "message",
@@ -243,5 +301,42 @@ export const chatFeature = defineFeature("chat", (r) => {
 export const presenceFeature = createPresenceFeature({
   entities: ["message"],
   roles: ["Admin", "User"],
+});
+
+export const postedMessagesTable = table("read_sample_posted_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  messageId: uuid("message_id").notNull(),
+});
+
+// A public counter over a projection. The projection runs after the write, so a signal of the
+// message itself would come too early: `liveSources` signals once the projection has committed.
+export const chatActivityFeature = defineFeature("chat-activity", (r) => {
+  r.requires({ features: ["chat"] });
+  r.multiStreamProjection({
+    name: "posted-messages",
+    table: postedMessagesTable,
+    apply: {
+      "message.created": async (event, tx) => {
+        await insertOne(tx, postedMessagesTable, {
+          tenantId: event.tenantId,
+          messageId: event.aggregateId,
+        });
+      },
+    },
+  });
+  // Every visitor gets the same number, so the server computes it once per change and pushes it
+  // to all connections of `/api/sse?answers=chat-activity:query:posted-count`.
+  r.queryHandler({
+    name: "posted-count",
+    schema: z.object({}),
+    access: { roles: ["anonymous", "Admin", "User"] },
+    rateLimit: { per: "ip", limit: 60, windowSeconds: 60 },
+    liveSources: ["chat-activity:projection:posted-messages"],
+    sharedAnswer: true,
+    handler: async (_query, ctx) => ({
+      posted: (await ctx.db.selectMany(postedMessagesTable)).length,
+    }),
+  });
 });
 ```

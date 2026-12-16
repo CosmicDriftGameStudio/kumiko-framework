@@ -357,6 +357,20 @@ export function takePushedRows(
   return { rows, remainingIds };
 }
 
+/** Takes the rows the server sent along and asks for the rest; null when the list has to reload. */
+async function changedRowsOf(
+  ctx: PatchContext,
+  entityName: string,
+  events: readonly LiveEvent[],
+  ids: readonly string[],
+): Promise<ChangedRows | null> {
+  const pushed = takePushedRows(ctx, entityName, events, ids);
+  if (pushed.remainingIds.length === 0) return { rows: pushed.rows, sortMovedIds: [] };
+  const fetched = await fetchChangedRows(ctx, pushed.remainingIds);
+  if (fetched === null) return null;
+  return { rows: [...pushed.rows, ...fetched.rows], sortMovedIds: fetched.sortMovedIds };
+}
+
 type PendingWork = {
   readonly events: readonly LiveEvent[];
   /** Judge the standing notice even without a new event. */
@@ -573,17 +587,13 @@ export function useChangedRowPatch({
       }
       let changed = NO_CHANGED_ROWS;
       if (plan.loadedChangedIds.length > 0) {
-        const pushed = takePushedRows(ctx, ctx.entityName, events, plan.loadedChangedIds);
-        const fetched =
-          pushed.remainingIds.length > 0
-            ? await fetchChangedRows(ctx, pushed.remainingIds)
-            : NO_CHANGED_ROWS;
+        const answered = await changedRowsOf(ctx, ctx.entityName, events, plan.loadedChangedIds);
         if (stale()) return;
-        if (fetched === null) {
+        if (answered === null) {
           await ctx.reloadFirstPage();
           return;
         }
-        changed = { rows: [...pushed.rows, ...fetched.rows], sortMovedIds: fetched.sortMovedIds };
+        changed = answered;
         setReplacementState((prev) => ({
           fieldsKey: ctx.fieldsKey,
           byId: mergeReplacements(

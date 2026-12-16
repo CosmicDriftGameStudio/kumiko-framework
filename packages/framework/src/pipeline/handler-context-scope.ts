@@ -24,7 +24,7 @@ import { resolveDbSource } from "./dispatch-context-helpers.ts";
 import type { DispatchContext, HandlerTransactionScope } from "./dispatch-shared.ts";
 import type { AfterCommitHook } from "./dispatcher-utils.ts";
 import { isEffectivelySystemScoped } from "./effective-system-scope.ts";
-import { createLiveSources, isRegisteredLiveSource } from "./live-sources.ts";
+import { createLiveSources } from "./live-sources.ts";
 import { createUserLiveSignals } from "./user-live-signals.ts";
 import type { WriteOrigin } from "./write-origin.ts";
 
@@ -160,13 +160,14 @@ export function buildRuntimeServices(
         scope.context.log ?? createFallbackLogger("dispatcher"),
         notifyCommitSink === undefined ? undefined : (hook) => notifyCommitSink.push(hook),
       ),
-      liveSources: createLiveSources(
+      liveSources: createLiveSources({
         sseBroker,
-        scope.user.tenantId,
-        (sourceName) => isRegisteredLiveSource(scope.registry, sourceName),
-        scope.context.log ?? createFallbackLogger("dispatcher"),
-        notifyCommitSink === undefined ? undefined : (hook) => notifyCommitSink.push(hook),
-      ),
+        registry: scope.registry,
+        tenantId: scope.user.tenantId,
+        log: scope.context.log ?? createFallbackLogger("dispatcher"),
+        scheduleAfterCommit:
+          notifyCommitSink === undefined ? undefined : (hook) => notifyCommitSink.push(hook),
+      }),
     }),
     // One resolver for the lifecycle pipeline, MSP runner and ctx.hasFeature.
     ...(effectiveFeatures && { effectiveFeatures }),

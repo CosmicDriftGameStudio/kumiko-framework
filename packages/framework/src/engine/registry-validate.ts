@@ -5,7 +5,7 @@ import {
   isDeclaredEntityVerb,
 } from "@cosmicdrift/kumiko-types/fields";
 import type { EventPiiFields, EventUpcastFn, NameOrRef } from "@cosmicdrift/kumiko-types/handlers";
-import { declaredRateLimitOptions, isRateLimitDisabled } from "@cosmicdrift/kumiko-types/handlers";
+import { isRateLimitDisabled } from "@cosmicdrift/kumiko-types/handlers";
 import { parseTenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
@@ -16,7 +16,6 @@ import { entityReadsSystemRows } from "../db/entity-table-meta.ts";
 import { type EntityLifecycleVerb, entityEventName } from "../db/event-store-executor-context.ts";
 import { tableNameOf } from "../db/table-introspection.ts";
 import { resolveMaxPerTenant } from "../jobs/max-per-tenant.ts";
-import { hasAccess } from "./access.ts";
 import { assertCrossTenantFilesCarryNoReadRule } from "./boot-validator/cross-tenant-file-read.ts";
 import { resolveName } from "./handler-helpers.ts";
 import { HookPhases } from "./hook-helpers.ts";
@@ -41,7 +40,6 @@ import {
   SOFT_DELETE_GRACE_DAYS_KEY,
   softDeleteGraceDaysConfig,
 } from "./soft-delete-cleanup.ts";
-import { ANONYMOUS_ROLE } from "./system-user.ts";
 import type { FeatureDefinition, ReferenceFieldDef } from "./types/index.ts";
 import { SYSTEM_TENANT_ID } from "./types/index.ts";
 
@@ -1002,51 +1000,6 @@ export function validateLiveEntities(state: RegistryState): void {
       throw new Error(
         `Query handler "${handlerQn}" declares liveEntities "${entityName}" but no entity with that name is registered`,
       );
-    }
-  }
-}
-
-export function validateLiveSources(state: RegistryState): void {
-  for (const [handlerQn, handler] of state.queryHandlerMap) {
-    for (const sourceName of handler.liveSources ?? []) {
-      if (state.multiStreamProjectionMap.has(sourceName) || state.storeTableMap.has(sourceName)) {
-        continue;
-      }
-      throw new Error(
-        `Query handler "${handlerQn}" declares liveSources "${sourceName}" but no multi-stream projection or store table with that name is registered`,
-      );
-    }
-  }
-}
-
-// The shared answer is computed outside any HTTP request, so a per-user, per-tenant or per-handler bucket
-// would be charged by the server (and shared by every visitor) instead of being skipped for want of an IP.
-const IP_ONLY_RATE_LIMIT_PERS: readonly string[] = ["ip", "ip+handler"];
-
-export function validateSharedAnswers(state: RegistryState): void {
-  for (const [handlerQn, handler] of state.queryHandlerMap) {
-    if (handler.sharedAnswer !== true) continue;
-    const reject = (reason: string): never => {
-      throw new Error(`Query handler "${handlerQn}" sets sharedAnswer but ${reason}`);
-    };
-    if (handler.dispatchOnly === true) reject("is dispatchOnly, so no visitor can ask for it");
-    if (!hasAccess({ roles: [ANONYMOUS_ROLE] }, handler.access)) {
-      reject('is not callable anonymously (access must include the "anonymous" role)');
-    }
-    if (!handler.schema.safeParse({}).success) {
-      reject("its schema does not accept the empty payload {} the shared answer is computed with");
-    }
-    if ((handler.liveEntities ?? []).length + (handler.liveSources ?? []).length === 0) {
-      reject(
-        "declares neither liveEntities nor liveSources, so nothing would trigger a new answer",
-      );
-    }
-    if (
-      declaredRateLimitOptions(handler.rateLimit).some(
-        (option) => !IP_ONLY_RATE_LIMIT_PERS.includes(option.per),
-      )
-    ) {
-      reject('has a rateLimit that is not per "ip" or "ip+handler"');
     }
   }
 }

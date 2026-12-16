@@ -31,7 +31,7 @@ export type StaleRunSweepResult = {
   readonly tenantRunsMarkedFailed: number;
   readonly tenantQueuedDropped: number;
   // Tenants whose tenant-visible run rows changed, for the live signal.
-  readonly changedTenantIds: readonly string[];
+  readonly failedTenantIds: readonly string[];
 };
 
 // A queued tenant row can legitimately wait much longer than a run takes (backlog, delay/backoff,
@@ -103,14 +103,7 @@ export async function markStaleJobRunsFailed(
     { status: "failed", finishedAt: now, updatedAt: now },
     { status: "running", startedAt: { lt: cutoff } },
   );
-  // deleteManyBatched reports a count only, so the tenants are read first.
   const queuedWhere = { status: "queued", updatedAt: { lt: queuedCutoff } };
-  const droppedTenants = await selectMany<{ tenantId: string }>(
-    db,
-    tenantJobRunsTable,
-    queuedWhere,
-    { distinctOn: ["tenantId"] },
-  );
   const tenantQueuedStale = await deleteManyBatched(db, tenantJobRunsTable, queuedWhere, {
     limit: STALE_DELETE_BATCH_SIZE,
   });
@@ -119,11 +112,6 @@ export async function markStaleJobRunsFailed(
     runsMarkedFailed,
     tenantRunsMarkedFailed: tenantRunsFailed.length,
     tenantQueuedDropped: tenantQueuedStale.deleted,
-    changedTenantIds: [
-      ...new Set([
-        ...tenantRunsFailed.map((row) => row.tenantId),
-        ...(tenantQueuedStale.deleted > 0 ? droppedTenants.map((row) => row.tenantId) : []),
-      ]),
-    ],
+    failedTenantIds: [...new Set(tenantRunsFailed.map((row) => row.tenantId))],
   };
 }

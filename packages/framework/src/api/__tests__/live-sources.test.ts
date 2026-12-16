@@ -25,6 +25,7 @@ type QueryDeclaration = {
   readonly name: string;
   readonly access: AccessRule;
   readonly liveSources?: readonly string[];
+  readonly liveIfMounted?: readonly string[];
   readonly dispatchOnly?: true;
 };
 
@@ -46,6 +47,7 @@ function registryWith(queries: readonly QueryDeclaration[]) {
         handler: async () => ({}),
         access: query.access,
         ...(query.liveSources && { liveSources: query.liveSources }),
+        ...(query.liveIfMounted && { liveIfMounted: query.liveIfMounted }),
         ...(query.dispatchOnly && { dispatchOnly: true }),
       });
     }
@@ -73,6 +75,20 @@ describe("liveSources boot validation", () => {
         { name: "total", access: { roles: ["Admin"] }, liveSources: ["summary-typo"] },
       ]),
     ).toThrow(/demo:query:total.*liveSources "summary-typo"/);
+  });
+
+  test("liveIfMounted counts registered names and skips the ones of a feature left out", () => {
+    const registry = registryWith([
+      {
+        name: "total",
+        access: { roles: ["Admin"] },
+        liveIfMounted: ["thing", SUMMARY_SOURCE, "ticket-of-another-feature"],
+      },
+    ]);
+    expect(projectQueryLiveEntities(registry, "demo")).toEqual({
+      "demo:query:total": ["thing", SUMMARY_SOURCE],
+    });
+    expect(collectEntityReadAccess(registry).get(SUMMARY_SOURCE)).toEqual([{ roles: ["Admin"] }]);
   });
 
   test("boot fails when a source name equals an entity name", () => {

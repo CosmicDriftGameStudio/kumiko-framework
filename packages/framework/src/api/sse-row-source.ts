@@ -8,7 +8,7 @@ import type { OwnershipMap } from "@cosmicdrift/kumiko-types/ownership";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { collectReferenceFields } from "../db/eagerload.ts";
 import { hasAccess } from "../engine/access.ts";
-import { isEntityConventionQueryHandler } from "../engine/define-handler.ts";
+import { isGeneratedEntityListFn } from "../engine/define-handler.ts";
 import { normalizeAccessEntry } from "../engine/ownership.ts";
 import { isAnonymousSessionUser } from "../engine/system-user.ts";
 import type { Registry, SessionUser } from "../engine/types/index.ts";
@@ -100,39 +100,52 @@ function collectEntityReadMaps(entity: EntityDefinition): OwnershipMap[] {
   return maps;
 }
 
+// The entity's own generated list query, when its answer depends on the caller's roles alone.
+function roleOnlyListHandler(registry: Registry, entityName: string) {
+  const listQueryName = ownListQueryName(registry, entityName);
+  const handler = listQueryName === undefined ? undefined : registry.getQueryHandler(listQueryName);
+  if (listQueryName === undefined || handler === undefined) return undefined;
+  const generatedForOneTenant =
+    isGeneratedEntityListFn(handler.handler) &&
+    handler[ENTITY_CONVENTION_CROSS_TENANT_BRAND] !== true &&
+    !registry.isHandlerSystemScoped(listQueryName);
+  const openToSignedInRoles =
+    "roles" in handler.access && handler.dispatchOnly !== true && handler.escapeHatch === undefined;
+  const rateLimited =
+    handler.rateLimit !== undefined || (handler.additionalRateLimits?.length ?? 0) > 0;
+  const rewritten = registry.getPostQueryHooks(listQueryName).length > 0;
+  if (!generatedForOneTenant || !openToSignedInRoles || rateLimited || rewritten) return undefined;
+  return { listQueryName, listAccess: handler.access };
+}
+
+// `_refs` on the row are resolved as the viewer, so each referenced entity must be uniform too.
+function referencedReadMaps(
+  registry: Registry,
+  entity: EntityDefinition,
+): readonly OwnershipMap[] | undefined {
+  const maps: OwnershipMap[] = [];
+  for (const { refEntityName } of collectReferenceFields(entity)) {
+    const target = registry.getEntity(refEntityName);
+    if (target === undefined || isGatedPerRow(target)) return undefined;
+    maps.push(...collectEntityReadMaps(target));
+  }
+  return maps;
+}
+
+const isGatedPerRow = (entity: EntityDefinition): boolean =>
+  entity.readGate !== undefined || entity.parentRef !== undefined;
+
 // Rows are shared across connections only for entities whose read result depends on roles alone.
 // Fail closed: anything not provably role-uniform keeps the signal-only frame.
 function planEntityRows(registry: Registry, entityName: string): EntityRowPlan | undefined {
   const entity = registry.getEntity(entityName);
-  if (entity === undefined) return undefined;
-  if (entity.tenancy === "global") return undefined;
-  if (entity.readGate !== undefined || entity.parentRef !== undefined) return undefined;
-  if (registry.getEntityPostQueryHooks(entityName).length > 0) return undefined;
-
-  const listQueryName = ownListQueryName(registry, entityName);
-  if (listQueryName === undefined) return undefined;
-  const handler = registry.getQueryHandler(listQueryName);
-  if (handler === undefined) return undefined;
-  if (!isEntityConventionQueryHandler(handler)) return undefined;
-  if (handler[ENTITY_CONVENTION_CROSS_TENANT_BRAND] === true) return undefined;
-  if (handler.dispatchOnly === true || handler.escapeHatch !== undefined) return undefined;
-  if (!("roles" in handler.access)) return undefined;
-  if (handler.rateLimit !== undefined) return undefined;
-  if (handler.additionalRateLimits !== undefined && handler.additionalRateLimits.length > 0) {
+  if (entity === undefined || entity.tenancy === "global" || isGatedPerRow(entity))
     return undefined;
-  }
-  if (registry.isHandlerSystemScoped(listQueryName)) return undefined;
-  if (registry.getPostQueryHooks(listQueryName).length > 0) return undefined;
-
-  const readMaps = collectEntityReadMaps(entity);
-  // `_refs` on the row are resolved as the viewer, so each referenced entity must be uniform too.
-  for (const { refEntityName } of collectReferenceFields(entity)) {
-    const target = registry.getEntity(refEntityName);
-    if (target === undefined) return undefined;
-    if (target.readGate !== undefined || target.parentRef !== undefined) return undefined;
-    readMaps.push(...collectEntityReadMaps(target));
-  }
-  return { listQueryName, listAccess: handler.access, readMaps };
+  if (registry.getEntityPostQueryHooks(entityName).length > 0) return undefined;
+  const list = roleOnlyListHandler(registry, entityName);
+  const refMaps = referencedReadMaps(registry, entity);
+  if (list === undefined || refMaps === undefined) return undefined;
+  return { ...list, readMaps: [...collectEntityReadMaps(entity), ...refMaps] };
 }
 
 // Exactly one generated "<entity>:list" handler must map to the entity; a hand-written query
@@ -213,9 +226,13 @@ export function createSseRowSource(options: SseRowSourceOptions): SseRowSource {
     const ids = [...group.ids];
     const loadRequestId = requestContext.generateId();
     const payload = { filters: [{ field: "id", op: "in", value: ids }], limit: ids.length };
+    const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), loadTimeoutMs);
+      timer = setTimeout(() => {
+        abort.abort();
+        resolve(undefined);
+      }, loadTimeoutMs);
     });
     const rowsById = new Map<string, SseRow>();
     try {
@@ -228,6 +245,7 @@ export function createSseRowSource(options: SseRowSourceOptions): SseRowSource {
             correlationId: loadRequestId,
             handler: SSE_ROW_LOAD_HANDLER,
             tenantId: group.user.tenantId,
+            signal: abort.signal,
           },
           () => options.query(group.plan.listQueryName, payload, group.user),
         ),

@@ -1436,6 +1436,7 @@ type JobRunnerOptions = {
   registry: Registry;
   context: AppContext;
   redisUrl: string;
+  sseBroker?: SseBroker | undefined;
   consumerLane?: JobRunIn | undefined;
   queueNamePrefix?: string | undefined;
   redisNamespace?: Pick<RedisNamespace, "keyPrefix" | "bullmqPrefix"> | undefined;
@@ -1593,6 +1594,7 @@ type EventConsumer = {
   name: string;
   handler: EventConsumerHandler;
   batchHandler?: EventConsumerBatchHandler;
+  afterTurnCommit?: () => Promise<void>;
   errorPolicy?: EventConsumerErrorPolicy;
   featureName?: string;
   delivery?: "shared" | "per-instance";
@@ -2718,6 +2720,14 @@ type DebouncedWriteResult = { // What a write must answer with; a dispatcher wri
 
 ```ts
 type ListSort = DataTableSort;
+```
+
+## packages/renderer/src/hooks/use-query.ts
+
+```ts
+type AnswerCount = {
+  answerSeq: number;
+};
 ```
 
 ## packages/renderer/src/live/live-event-channel.ts
@@ -4688,6 +4698,7 @@ type ContextServices = { // Infrastructure the app wired at boot, as the handler
   redis?: Redis;
   cacheSync?: CacheSyncBus;
   userLiveSignals?: UserLiveSignals;
+  liveSources?: LiveSources;
   jobRunner?: JobRunnerRef;
   searchAdapter?: SearchAdapter;
   secrets?: SecretsContext;
@@ -4719,6 +4730,9 @@ type HandlerTenants = {
   writeTarget?: (tenantId: TenantId) => TenantWriteTarget; // Write target for ANOTHER tenant: a tenant-mode db bound to it plus the `streamTenantId` to hand the executor, so the event actor stays the operator.
 };
 type JobLifecycle = Pick<HandlerLifecycle, "signal">;
+type LiveSources = { // Announces a changed data source (a liveSources name) to a tenant: the caller's own, or in a job any tenant it names.
+  changed(sourceName: string, tenantId?: TenantId): Promise<void>; // Tells the tenant's open clients that `sourceName` changed, so queries that list it in liveSources refetch.
+};
 type UserLiveSignals = { // Addressed live signal: the SSE frame reaches only the listed users of the caller's own tenant.
   push(userIds: string[], signal: { type: string; entity?: string; id?: string; }): Promise<void>;
 };
@@ -4972,6 +4986,7 @@ type SharedContextFields = {
   redis?: Redis;
   cacheSync?: CacheSyncBus;
   userLiveSignals?: UserLiveSignals;
+  liveSources?: LiveSources;
   jobRunner?: JobRunnerRef;
   configResolver?: ConfigResolver;
   config?: ConfigAccessor;

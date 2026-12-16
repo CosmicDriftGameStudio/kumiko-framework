@@ -41,7 +41,6 @@ import {
   validateJobBackoff,
   validateLifecycleHookTargets,
   validateLiveEntities,
-  validateLiveSources,
   validateMaxDefers,
   validateMaxPerTenant,
   validateNotificationRecordMappings,
@@ -50,8 +49,12 @@ import {
   validateProjectionApplyKeys,
   validateRelationTargetsExist,
   validateRequiredFeatures,
-  validateSharedAnswers,
 } from "./registry-validate.ts";
+import {
+  resolveLiveIfMounted,
+  validateLiveSources,
+  validateSharedAnswers,
+} from "./registry-validate-live.ts";
 import type { FeatureDefinition, Registry } from "./types/index.ts";
 
 // This is where the magic happens. By "magic" I mean: precomputed maps.
@@ -101,6 +104,7 @@ export function createRegistry(rawFeatures: readonly FeatureDefinition[]): Regis
   resolveJobTriggers(state);
   validateBootGates(state);
   validatePerTenantJobOptions(state);
+  resolveLiveIfMounted(state);
   validateLiveEntities(state);
   validateLiveSources(state);
   validateSharedAnswers(state);
