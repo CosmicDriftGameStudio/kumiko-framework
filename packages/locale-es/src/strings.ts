@@ -4230,6 +4230,12 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.successTitle": "Revisa tu bandeja de entrada",
   "auth.loginLink.successBody":
     "Si existe una cuenta para esta dirección, un nuevo enlace de acceso está en camino.",
+  "auth.loginLink.requestTitle": "Entrar con tu correo",
+  "auth.loginLink.requestIntro":
+    "Introduce tu correo electrónico y te enviaremos un enlace para entrar. Sin contraseña.",
+  "auth.loginLink.requestSubmit": "Enviar enlace",
+  "auth.loginLink.requestSuccessBody":
+    "Si existe una cuenta para esta dirección, el enlace de acceso está en camino.",
   "auth.loginLink.backToLogin": "Volver al inicio de sesión",
   "auth.loginLink.reason": "Has pulsado el enlace de acceso de tu correo.",
   "auth.loginLink.signingInAs": "Entras como {name}",

@@ -4284,6 +4284,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.successTitle": "Consultez votre boîte de réception",
   "auth.loginLink.successBody":
     "Si un compte existe pour cette adresse, un nouveau lien de connexion est en route.",
+  "auth.loginLink.requestTitle": "Se connecter par e-mail",
+  "auth.loginLink.requestIntro":
+    "Saisissez votre adresse e-mail et nous vous enverrons un lien de connexion. Aucun mot de passe nécessaire.",
+  "auth.loginLink.requestSubmit": "Envoyer le lien",
+  "auth.loginLink.requestSuccessBody":
+    "Si un compte existe pour cette adresse, le lien de connexion est en route.",
   "auth.loginLink.backToLogin": "Retour à la connexion",
   "auth.loginLink.reason": "Vous avez ouvert le lien de connexion de votre e-mail.",
   "auth.loginLink.signingInAs": "Vous vous connectez en tant que {name}",

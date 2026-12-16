@@ -193,18 +193,20 @@ function ExpiredLinkView({
     );
   }
 
+  // Without a token nobody followed a dead link: a mail or a page points here to sign in by email.
+  const hadLink = token !== "";
   return (
     <EmailRequestScreen
       loginHref={loginHref}
       fieldId="login-link-email"
       textKeys={{
-        title: "auth.loginLink.expiredTitle",
-        intro: "auth.loginLink.intro",
+        title: hadLink ? "auth.loginLink.expiredTitle" : "auth.loginLink.requestTitle",
+        intro: hadLink ? "auth.loginLink.intro" : "auth.loginLink.requestIntro",
         email: "auth.loginLink.email",
-        submit: "auth.loginLink.submit",
+        submit: hadLink ? "auth.loginLink.submit" : "auth.loginLink.requestSubmit",
         submitting: "auth.loginLink.submitting",
         successTitle: "auth.loginLink.successTitle",
-        successBody: "auth.loginLink.successBody",
+        successBody: hadLink ? "auth.loginLink.successBody" : "auth.loginLink.requestSuccessBody",
         backToLogin: "auth.loginLink.backToLogin",
         rateLimitedWithMinutes: "auth.errors.rateLimitedRetry",
       }}

@@ -4238,6 +4238,12 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.loginLink.successTitle": "Controlla la posta in arrivo",
   "auth.loginLink.successBody":
     "Se esiste un account per questo indirizzo, un nuovo link di accesso è in arrivo.",
+  "auth.loginLink.requestTitle": "Accedi via e-mail",
+  "auth.loginLink.requestIntro":
+    "Inserisci il tuo indirizzo e-mail e ti invieremo un link per accedere. Nessuna password necessaria.",
+  "auth.loginLink.requestSubmit": "Invia il link",
+  "auth.loginLink.requestSuccessBody":
+    "Se esiste un account per questo indirizzo, il link di accesso è in arrivo.",
   "auth.loginLink.backToLogin": "Torna all'accesso",
   "auth.loginLink.reason": "Hai aperto il link di accesso della tua e-mail.",
   "auth.loginLink.signingInAs": "Stai accedendo come {name}",
