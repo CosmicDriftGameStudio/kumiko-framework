@@ -273,7 +273,8 @@ function renderCardLead(
   lead: ListColumnViewModel | undefined,
 ): ReactNode {
   if (lead === undefined || isEmptyCellValue(row.values[lead.field])) return null;
-  const emphasized = lead.emphasis === true;
+  const emphasized =
+    lead.emphasis === true && m.rowMuted?.(row) !== true && m.rowStruck?.(row) !== true;
   const pill = (
     <CellPill row={row.values} pillField={lead.pillField} pillToneField={lead.pillToneField} />
   );

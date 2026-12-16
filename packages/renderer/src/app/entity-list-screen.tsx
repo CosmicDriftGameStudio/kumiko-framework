@@ -980,7 +980,7 @@ function EntityListBody({
         {...(bulk !== undefined && { bulk })}
         {...toolbarAndCreateProps}
         {...(listRows.liveNotices && {
-          newData: { count: listRows.newDataCount, show: listRows.showNewData },
+          newData: { ...listRows.waiting, show: listRows.showNewData },
         })}
         {...listRows.infinite}
         {...(translate !== undefined && { translate })}

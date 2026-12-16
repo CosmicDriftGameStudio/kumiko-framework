@@ -33,8 +33,15 @@ export type RenderListProps = {
   readonly onCreate?: () => void;
   /** Disables the create button (toolbar, header, floating button, empty state) and says why; `onCreate` stays set so the button is still shown. */
   readonly createDisabledReason?: string;
-  /** A list that can hold back changes: the button at the start of the toolbar's right group shows while `count` is above 0, and the list stays as it is until `show` runs. */
-  readonly newData?: { readonly count: number; readonly show: () => void };
+  /** A list that can hold back changes: the button at the start of the toolbar's right group shows while `count` is above 0 and names what a reload adds and drops, and the list stays as it is until `show` runs. */
+  readonly newData?: {
+    readonly added: number;
+    readonly removed: number;
+    readonly count: number;
+    /** Shown rows whose own change makes a reload drop them; they stand muted until then. A row merely pushed to the next page is not included. */
+    readonly removedIds: ReadonlySet<string>;
+    readonly show: () => void;
+  };
   /** Label for the + New button. Defaults to the i18n bundle key
    *  (`kumiko.actions.create`). The caller can override it. */
   readonly createLabel?: string;

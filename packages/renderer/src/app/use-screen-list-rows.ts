@@ -15,7 +15,11 @@ import { useQuery } from "../hooks/use-query.ts";
 import type { DataTableProps } from "../primitives.tsx";
 import { refetchAfterWrite } from "./row-actions.ts";
 import { type PagedRows, pageSizeOptionsFor } from "./screen-shared.tsx";
-import { useChangedRowPatch } from "./use-changed-row-patch.ts";
+import {
+  NOTHING_WAITING,
+  useChangedRowPatch,
+  type WaitingChanges,
+} from "./use-changed-row-patch.ts";
 import { useRowDecoration } from "./use-row-decoration.ts";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -99,8 +103,8 @@ export type ScreenListRows = {
     readonly hasMore: boolean;
   };
   readonly refreshAfterWrite: () => Promise<void>;
-  /** Changed entries only a reload shows; 0 without a notice. `showNewData` reloads. */
-  readonly newDataCount: number;
+  /** Changed entries only a reload shows; `count` is 0 without a notice. `showNewData` reloads. */
+  readonly waiting: WaitingChanges;
   /** The list holds back changes and can show the notice; false for grouped and searched lists. */
   readonly liveNotices: boolean;
   readonly showNewData: () => Promise<void>;
@@ -334,7 +338,7 @@ export function useScreenListRows({
       hasData: aggregates.serverGroups !== undefined,
       retry,
       refreshAfterWrite,
-      newDataCount: 0,
+      waiting: NOTHING_WAITING,
       liveNotices: false,
       showNewData: reloadAll,
     };
@@ -354,7 +358,7 @@ export function useScreenListRows({
       },
     }),
     refreshAfterWrite,
-    newDataCount: patch.newDataCount,
+    waiting: patch.waiting,
     liveNotices: patchesRows,
     showNewData: patch.showNewData,
   };

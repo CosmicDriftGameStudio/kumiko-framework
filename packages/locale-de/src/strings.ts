@@ -1123,6 +1123,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.list.createCapReached": "Grenze erreicht",
   "kumiko.list.newData.one": "1 Änderung anzeigen",
   "kumiko.list.newData.other": "{count} Änderungen anzeigen",
+  "kumiko.list.newData.added.one": "1 neuen Eintrag anzeigen",
+  "kumiko.list.newData.added.other": "{count} neue Einträge anzeigen",
+  "kumiko.list.newData.removed.one": "1 Eintrag weg, aktualisieren",
+  "kumiko.list.newData.removed.other": "{count} Einträge weg, aktualisieren",
+  "kumiko.list.newData.addedAndRemoved": "{added} neu, {removed} weg anzeigen",
+  "kumiko.list.newData.addedShort": "{count} neu",
+  "kumiko.list.newData.removedShort": "{count} weg",
   "kumiko.list.no-results": "Keine Ergebnisse für „{query}“",
   "kumiko.list.no-results.hint": "Prüfe die Schreibweise oder versuche einen anderen Begriff.",
   "kumiko.list.related-list-truncated":

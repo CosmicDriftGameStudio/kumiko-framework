@@ -10,8 +10,13 @@ export function rowToneFromField(field: string | undefined): DataTableProps["row
   };
 }
 
-/** Mutes a row whose `field` holds `true`. */
-export function rowMutedFromField(field: string | undefined): DataTableProps["rowMuted"] {
-  if (field === undefined) return undefined;
-  return (row) => row.values[field] === true;
+/** Mutes a row whose `field` holds `true` or whose id a reload would drop. */
+export function rowMutedFromField(
+  field: string | undefined,
+  droppedIds?: ReadonlySet<string>,
+): DataTableProps["rowMuted"] {
+  const hasDropped = droppedIds !== undefined && droppedIds.size > 0;
+  if (field === undefined && !hasDropped) return undefined;
+  return (row) =>
+    (field !== undefined && row.values[field] === true) || (hasDropped && droppedIds.has(row.id));
 }

@@ -71,8 +71,9 @@ const tableStyles = createThemedStyles((colors) => {
       overflow: "hidden",
     },
     // The slices carry the side margins and the card colour, so the large title above them stays on the page.
-    sliced: { marginBottom: 32 },
-    belowFab: { marginBottom: FAB_CLEARANCE },
+    // Padding, not margin: a scroll view leaves the content's bottom margin out of its scroll range.
+    sliced: { paddingBottom: 32 },
+    belowFab: { paddingBottom: FAB_CLEARANCE },
     aboveToolbar: { paddingBottom: SELECTION_TOOLBAR_SPACE },
     headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12 },
     toolbar: { padding: 12, gap: 8 },
@@ -346,6 +347,8 @@ function ListEmpty({
   );
 }
 
+const NOTICE_INSET = { bottom: FAB_CLEARANCE } as const;
+
 function contentStyleOf(
   styles: {
     readonly inset: object;
@@ -356,10 +359,9 @@ function contentStyleOf(
   inset: boolean,
   sliced: boolean,
   selecting: boolean,
-  hasNotice: boolean,
 ): StyleProp<ViewStyle> {
   const foot = selecting && Platform.OS === "ios" && styles.aboveToolbar;
-  const floating = (Platform.OS === "android" || hasNotice) && styles.belowFab;
+  const floating = Platform.OS === "android" && styles.belowFab;
   if (!inset) return [foot, floating];
   if (sliced) return [styles.sliced, foot, floating];
   return [styles.inset, foot, floating];
@@ -395,13 +397,9 @@ function sharedListPropsOf(args: {
     onScroll: collapsingTitle.onScroll,
     scrollEventThrottle: collapsingTitle.onScroll === undefined ? undefined : 16,
     contentInsetAdjustmentBehavior: "automatic",
-    contentContainerStyle: contentStyleOf(
-      styles,
-      args.inset,
-      sliced,
-      args.selecting,
-      isRenderedNode(props.toolbarNotice),
-    ),
+    contentContainerStyle: contentStyleOf(styles, args.inset, sliced, args.selecting),
+    // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
+    contentInset: !args.selecting && isRenderedNode(props.toolbarNotice) ? NOTICE_INSET : undefined,
     keyboardShouldPersistTaps: "handled",
     ListHeaderComponent: (
       <>

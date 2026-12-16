@@ -428,7 +428,7 @@ export function renderFlatDetailHeader(
       </FillContainer>
       {renderMobileSummary(model)}
       {renderDetailSummary(model)}
-      {renderDetailGuidance(model)}
+      {renderDetailGuidance(model, "pt-3")}
       {renderAboveTabsStepLists(model)}
       {pieces.actionErrorBanner !== false && pieces.actionErrorBanner !== null && (
         <FillContainer className="px-6 pt-3 max-sm:px-4">{pieces.actionErrorBanner}</FillContainer>

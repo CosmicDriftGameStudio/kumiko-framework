@@ -38,9 +38,111 @@ describe("DataTable rowStruck", () => {
           testId="t"
         />,
       );
-      expect(screen.getByText("Lost offer").closest(".line-through")).not.toBeNull();
-      expect(screen.getByText("Open offer").closest(".line-through")).toBeNull();
-      expect(screen.getByTestId("row-r1-card-buttons").closest(".line-through")).toBeNull();
+      expect(screen.getByText("Lost offer").closest("[class*='line-through']")).not.toBeNull();
+      expect(screen.getByText("Open offer").closest("[class*='line-through']")).toBeNull();
+      expect(
+        screen.getByTestId("row-r1-card-buttons").closest("[class*='line-through']"),
+      ).toBeNull();
+    });
+  });
+});
+
+describe("DataTable rowMuted", () => {
+  const muted = (
+    <DataTable
+      columns={[
+        { field: "name", label: "Name", type: "string", sortable: false },
+        { field: "car", label: "Car", type: "string", sortable: false },
+      ]}
+      rows={[
+        { id: "r1", values: { name: "Gone offer", car: "Opel", gone: true } },
+        { id: "r2", values: { name: "Open offer", car: "Skoda", gone: false } },
+      ]}
+      rowMuted={(row) => row.values["gone"] === true}
+      testId="t"
+    />
+  );
+
+  test("on cards the whole text of a muted row is grey, the other card is not", () => {
+    atViewportWidth(500, () => {
+      render(muted);
+      const greyed = "[class*='[&_.text-foreground]:text-muted-foreground']";
+      expect(screen.getByText("Gone offer").closest(greyed)).not.toBeNull();
+      expect(screen.getByText("Open offer").closest(greyed)).toBeNull();
+    });
+  });
+
+  test("the emphasized lead sentence of a muted card loses its accent colour", () => {
+    atViewportWidth(500, () => {
+      render(
+        <DataTable
+          columns={[
+            { field: "name", label: "Name", type: "string", sortable: false },
+            {
+              field: "todo",
+              label: "To do",
+              type: "string",
+              sortable: false,
+              emphasis: true,
+            },
+          ]}
+          rows={[
+            { id: "r1", values: { name: "Gone offer", todo: "Call back", gone: true } },
+            { id: "r2", values: { name: "Open offer", todo: "Send", gone: false } },
+          ]}
+          rowMuted={(row) => row.values["gone"] === true}
+          testId="t"
+        />,
+      );
+      expect(screen.getByTestId("cell-r1-todo").className).not.toContain("text-primary");
+      expect(screen.getByTestId("cell-r2-todo").className).toContain("text-primary");
+    });
+  });
+
+  test("a muted card without further values gets no extra line, so its title does not move", () => {
+    atViewportWidth(500, () => {
+      render(
+        <DataTable
+          columns={[{ field: "name", label: "Name", type: "string", sortable: false }]}
+          rows={[
+            { id: "r1", values: { name: "Gone offer", gone: true } },
+            { id: "r2", values: { name: "Open offer", gone: false } },
+          ]}
+          rowActions={[{ id: "undo", label: "Undo", onTrigger: () => {} }]}
+          rowMuted={(row) => row.values["gone"] === true}
+          testId="t"
+        />,
+      );
+      expect(screen.getByTestId("row-r1").childElementCount).toBe(
+        screen.getByTestId("row-r2").childElementCount,
+      );
+    });
+  });
+
+  test("the picture of a muted or struck card stays beside its text", () => {
+    const imageCard = (look: "rowMuted" | "rowStruck") => (
+      <DataTable
+        columns={[
+          { field: "name", label: "Name", type: "string", sortable: false },
+          {
+            field: "photo",
+            label: "Photo",
+            type: "file",
+            sortable: false,
+            fileDisplay: { kind: "image" },
+          },
+        ]}
+        rows={[{ id: "r1", values: { name: "Gone offer", photo: "f1" } }]}
+        {...{ [look]: () => true }}
+        testId="t"
+      />
+    );
+    atViewportWidth(500, () => {
+      const { unmount } = render(imageCard("rowMuted"));
+      expect(screen.getByTestId("card-image-r1").parentElement?.className).toContain("contents");
+      unmount();
+      render(imageCard("rowStruck"));
+      expect(screen.getByTestId("card-image-r1").parentElement?.className).toContain("contents");
     });
   });
 });

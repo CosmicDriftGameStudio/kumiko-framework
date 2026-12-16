@@ -117,7 +117,11 @@ export function DefaultButton({
     loading === true ? (
       <Loader2 className="size-4 animate-spin" aria-hidden="true" />
     ) : IconStart !== undefined ? (
-      <IconStart className="size-4" aria-hidden="true" />
+      <IconStart
+        // A collapsed label needs the room on the narrowest phones; its words say enough.
+        className={cn("size-4", collapsedLabel !== undefined && "max-[399px]:hidden")}
+        aria-hidden="true"
+      />
     ) : null;
   const button = (
     <UiButton

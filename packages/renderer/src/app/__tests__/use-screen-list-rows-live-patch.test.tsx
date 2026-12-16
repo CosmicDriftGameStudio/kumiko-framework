@@ -206,7 +206,7 @@ describe("useScreenListRows live row patch", () => {
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b changed", "c"]);
     expect(hook.result.current.rows[0]).toBe(before[0]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
     expect(server.state.calls).toHaveLength(2);
     expect(server.state.calls[1]).toEqual({
       limit: 1,
@@ -224,7 +224,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("n");
     await settle();
 
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
+    expect(hook.result.current.waiting).toMatchObject({ added: 1, removed: 0, count: 1 });
     expect(hook.result.current.rows).toBe(before);
     expect(hook.result.current.page?.total).toBe(2);
     expect(server.state.calls[1]).toEqual({
@@ -237,7 +237,7 @@ describe("useScreenListRows live row patch", () => {
     });
     await advance(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["n", "a", "b"]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
     expect(hook.result.current.page?.total).toBe(3);
   });
 
@@ -251,13 +251,14 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
+    expect(hook.result.current.waiting).toMatchObject({ added: 0, removed: 1, count: 1 });
+    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
     await act(async () => {
       await hook.result.current.showNewData();
     });
     await advance(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["a"]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("E4 changes to entries that are not shown leave the view alone and raise no notice", async () => {
@@ -270,7 +271,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(hook.result.current.rows).toBe(before);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
     expect(server.state.calls).toHaveLength(2);
     expect(server.state.calls[1]?.["fields"]).toEqual(["id"]);
   });
@@ -290,7 +291,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b");
     feed.emit("n");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b edited", "n"]);
   });
 
@@ -305,7 +306,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["first"]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("E7 a resync after a hidden tab or lost connection reloads once", async () => {
@@ -363,7 +364,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b2"]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
     expect(server.state.calls.at(-1)).toEqual(BASE_PAYLOAD);
   });
 
@@ -412,7 +413,7 @@ describe("useScreenListRows live row patch", () => {
     await advance(0);
 
     expect(namesOf(gated.result.current.rows)).toEqual(["z"]);
-    expect(gated.result.current.newDataCount).toBe(0);
+    expect(gated.result.current.waiting.count).toBe(0);
   });
 
   test("an older replacement loses against a newer loaded row", async () => {
@@ -448,7 +449,7 @@ describe("useScreenListRows live row patch", () => {
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
     expect(server.state.calls).toHaveLength(callsBefore + 1);
     expect(server.state.calls.at(-1)?.["cursor"]).toBeUndefined();
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("page mode: a new entry behind the full page raises the total silently", async () => {
@@ -463,7 +464,7 @@ describe("useScreenListRows live row patch", () => {
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
     expect(hook.result.current.page?.total).toBe(3);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("infinite: a new entry behind the last loaded row raises the notice", async () => {
@@ -480,7 +481,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
+    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
   });
 
   test("infinite: a new entry in the middle of page 2 raises the notice", async () => {
@@ -497,7 +498,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
+    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
   });
 
   test("a changed sort field that pushes the row off the page raises the notice", async () => {
@@ -510,7 +511,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "zzz"]);
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
+    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
   });
 
   test("a changed sort field that only reorders the same page gives no notice", async () => {
@@ -522,7 +523,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b");
     await settle();
 
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("an automatic reload of an infinite list with two pages sends exactly one query", async () => {
@@ -549,24 +550,24 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("a"), row("b"), row("c")];
     feed.emit("c", "created");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
 
     server.state.rows = [row("a"), row("b"), row("c"), row("d")];
     feed.emit("d", "created");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(2);
+    expect(hook.result.current.waiting.count).toBe(2);
 
     server.state.rows = [row("a"), row("b"), row("c")];
     feed.emit("d", "deleted");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
 
     server.state.rows = [row("a"), row("b")];
     feed.emit("c", "deleted");
     // The fourth run of a stream waits out the scheduler's growing gap.
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("a deleted visible row counts once and a returning row takes it back", async () => {
@@ -578,12 +579,54 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("b", "deleted");
     await settle();
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b"]);
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
+    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
 
     server.state.rows = [row("a"), row("b", 2, "b2")];
     feed.emit("b");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
+    expect(hook.result.current.waiting.removedIds.size).toBe(0);
+  });
+
+  test("new and gone entries are counted apart", async () => {
+    const server = createServer([row("a"), row("b"), row("c")]);
+    const { hook, feed } = setup(server);
+    await advance(0);
+
+    server.state.rows = [row("a"), row("n"), row("c")];
+    feed.emit("n", "created");
+    feed.emit("b", "deleted");
+    await settle();
+
+    expect(hook.result.current.waiting).toMatchObject({ added: 1, removed: 1, count: 2 });
+    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
+  });
+
+  test("a changed row that left the probed range counts as gone, not as new", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("c"), row("b", 2, "zz")];
+    feed.emit("b");
+    await settle();
+
+    expect(hook.result.current.waiting).toMatchObject({ added: 0, removed: 1, count: 1 });
+    expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
+  });
+
+  test("a row a new entry pushes to the next page is neither grey nor counted as gone", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("n"), row("b")];
+    feed.emit("n", "created");
+    await settle();
+
+    expect(hook.result.current.waiting).toMatchObject({ added: 1, removed: 0, count: 1 });
+    expect(hook.result.current.waiting.removedIds.size).toBe(0);
   });
 
   test("a row that only moved up shows the notice with at least one change", async () => {
@@ -595,7 +638,7 @@ describe("useScreenListRows live row patch", () => {
     feed.emit("unrelated");
     await settle();
 
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting).toMatchObject({ added: 0, removed: 0, count: 1 });
   });
 
   test("the notice survives a re-mixed first page while page 2 is still old", async () => {
@@ -610,13 +653,13 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("a"), row("b"), row("c"), row("d"), row("e")];
     feed.emit("e", "created");
     await settle();
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
+    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
 
     feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d"]);
-    expect(hook.result.current.newDataCount).toBeGreaterThan(0);
+    expect(hook.result.current.waiting.count).toBeGreaterThan(0);
   });
 
   test("an event during a page request is judged after the answer, which may hold the old row", async () => {
@@ -637,7 +680,7 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("a"), row("b"), row("c", 2, "c2"), row("d")];
     feed.emit("c");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
 
     server.state.hold = undefined;
     await act(async () => {
@@ -646,7 +689,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("an event during the running id query is not lost to a stale read of the notice", async () => {
@@ -668,7 +711,7 @@ describe("useScreenListRows live row patch", () => {
     });
     await settle();
 
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
   });
 
   test("an event while all loaded pages reload is judged after that answer", async () => {
@@ -690,7 +733,7 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("e"), row("a"), row("b"), row("c"), row("d")];
     feed.emit("e", "created");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
 
     server.state.hold = undefined;
     await act(async () => {
@@ -698,7 +741,7 @@ describe("useScreenListRows live row patch", () => {
     });
     await settle();
 
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
   });
 
   test("infinite: the notice is gone after switching the filter away and back", async () => {
@@ -708,7 +751,7 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("a"), row("b"), row("c")];
     feed.emit("c", "created");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
 
     hook.rerender({ payload: { ...BASE_PAYLOAD, limit: 19 } });
     await advance(0);
@@ -716,7 +759,7 @@ describe("useScreenListRows live row patch", () => {
     await advance(0);
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c"]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("infinite: a click while the next page loads reloads every page after its answer", async () => {
@@ -733,7 +776,7 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = ["a", "b", "c", "d", "e", "f", "g"].map((id) => row(id));
     feed.emit("c", "created");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
 
     let release: () => void = () => {};
     server.state.hold = new Promise<void>((resolve) => {
@@ -752,7 +795,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c", "d", "e", "f"]);
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("infinite: a change on page 2 survives a foreign event in the same batch", async () => {
@@ -776,7 +819,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
     const settledCalls = server.state.calls.length;
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
@@ -795,7 +838,7 @@ describe("useScreenListRows live row patch", () => {
     server.state.rows = [row("n"), row("a"), row("b"), row("c"), row("d")];
     feed.emit("n", "created");
     await settle();
-    expect(hook.result.current.newDataCount).toBe(1);
+    expect(hook.result.current.waiting.count).toBe(1);
 
     feed.emit("x", "updated", FOREIGN_ENTITY);
     await settle();
@@ -803,7 +846,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toContain("n");
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
     const settledCalls = server.state.calls.length;
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
@@ -826,7 +869,7 @@ describe("useScreenListRows live row patch", () => {
     await settle();
 
     expect(namesOf(hook.result.current.rows)).toContain("zzz");
-    expect(hook.result.current.newDataCount).toBe(0);
+    expect(hook.result.current.waiting.count).toBe(0);
   });
 
   test("a swapped value does not jump back while the next page is loading", async () => {

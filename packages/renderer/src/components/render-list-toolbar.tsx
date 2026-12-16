@@ -38,6 +38,39 @@ export function createIconOf(screen: Pick<EntityListScreenDefinition, "createIco
   return screen.createIcon ?? "plus";
 }
 
+type NewDataNotice = NonNullable<RenderListProps["newData"]>;
+
+function newDataLabel(translate: Translate, { added, removed, count }: NewDataNotice): string {
+  if (added > 0 && removed > 0) {
+    return translate("kumiko.list.newData.addedAndRemoved", {
+      added: added.toLocaleString(),
+      removed: removed.toLocaleString(),
+    });
+  }
+  const base =
+    added > 0
+      ? "kumiko.list.newData.added"
+      : removed > 0
+        ? "kumiko.list.newData.removed"
+        : "kumiko.list.newData";
+  const shown = added > 0 ? added : removed > 0 ? removed : count;
+  return translate(pluralKey(base, shown), { count: shown.toLocaleString() });
+}
+
+function collapsedNewDataLabel(
+  translate: Translate,
+  { added, removed, count }: NewDataNotice,
+): string {
+  const parts: string[] = [];
+  if (added > 0) {
+    parts.push(translate("kumiko.list.newData.addedShort", { count: added.toLocaleString() }));
+  }
+  if (removed > 0) {
+    parts.push(translate("kumiko.list.newData.removedShort", { count: removed.toLocaleString() }));
+  }
+  return parts.length > 0 ? parts.join(", ") : count.toLocaleString();
+}
+
 export function newDataNoticeProps(
   Button: Primitives["Button"],
   translate: Translate,
@@ -46,9 +79,7 @@ export function newDataNoticeProps(
   if (newData === undefined) return {};
   const { count, show } = newData;
   if (count === 0) return { noticeAnnouncement: "" };
-  const label = translate(pluralKey("kumiko.list.newData", count), {
-    count: count.toLocaleString(),
-  });
+  const label = newDataLabel(translate, newData);
   return {
     noticeAnnouncement: label,
     toolbarNotice: (
@@ -56,7 +87,7 @@ export function newDataNoticeProps(
         variant="primary"
         icon="refresh"
         collapseLabel
-        collapsedLabel={count.toLocaleString()}
+        collapsedLabel={collapsedNewDataLabel(translate, newData)}
         onClick={show}
         testId="render-list-new-data"
       >
