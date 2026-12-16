@@ -108,9 +108,14 @@ type ResetTarget =
       readonly passkeys: AdminResetCredentialCount;
     };
 
-function passkeysOutcome(passkeys: AdminResetCredentialCount): PasskeysOutcome {
-  if (passkeys.removable > 0) return "removed";
-  return passkeys.kept > 0 ? "kept" : "none";
+// `removedPasskeys` is what the provider reported, not the earlier count: a passkey the provider
+// kept (the member joined another tenant meanwhile) must not be announced as removed.
+function passkeysOutcome(
+  passkeys: AdminResetCredentialCount,
+  removedPasskeys: number,
+): PasskeysOutcome {
+  if (removedPasskeys > 0) return "removed";
+  return passkeys.kept > 0 || passkeys.removable > 0 ? "kept" : "none";
 }
 
 async function findTargetFactors(
@@ -167,21 +172,28 @@ async function loadResetTarget(
 }
 
 // Sessions first: if they cannot be ended nothing is half-reset (the member keeps the factor); tokens likewise before the factor row goes.
+// Always done for this tenant, also when passkeys are to go: the count taken earlier can be stale (the
+// member may have joined another tenant since), and then the provider removes nothing and revokes nothing.
 // Removable passkeys are global, so removing them signs the member out of every tenant, as a passkey
-// change does; the provider only allows that for a member of no other tenant.
+// change does; the provider only allows that for a member of no other tenant. Returns how many were removed.
 async function revokeTargetCredentials(
   ctx: HandlerContext,
   tenantId: string,
   targetUserId: string,
   removePasskeys: boolean,
-): Promise<WriteFailure | undefined> {
-  // The provider revokes the member's credentials in every tenant before removing the passkeys.
-  if (removePasskeys) {
-    return removeAdminResetCredentials(ctx.registry, ctx.dispatch, tenantId, targetUserId);
-  }
+): Promise<WriteFailure | { readonly removedPasskeys: number }> {
   const sessionFailure = await revokeMemberSessions(ctx, tenantId, targetUserId);
   if (sessionFailure !== undefined) return sessionFailure;
-  return revokeMemberAccessTokens(ctx, tenantId, targetUserId);
+  const tokenFailure = await revokeMemberAccessTokens(ctx, tenantId, targetUserId);
+  if (tokenFailure !== undefined) return tokenFailure;
+  if (!removePasskeys) return { removedPasskeys: 0 };
+  const removal = await removeAdminResetCredentials(
+    ctx.registry,
+    ctx.dispatch,
+    tenantId,
+    targetUserId,
+  );
+  return "removed" in removal ? { removedPasskeys: removal.removed } : removal;
 }
 
 async function deleteTargetFactors(
@@ -233,15 +245,15 @@ export function createAdminResetHandler(opts: AdminResetOptions) {
       const target = await loadResetTarget(ctx, event.user, targetUserId);
       if ("failure" in target) return target.failure;
       const { targetUser, factors, passkeys } = target;
-      const passkeyOutcome = passkeysOutcome(passkeys);
 
-      const revokeFailure = await revokeTargetCredentials(
+      const revoked = await revokeTargetCredentials(
         ctx,
         tenantId,
         targetUserId,
         passkeys.removable > 0,
       );
-      if (revokeFailure !== undefined) return revokeFailure;
+      if ("isSuccess" in revoked) return revoked;
+      const passkeyOutcome = passkeysOutcome(passkeys, revoked.removedPasskeys);
 
       const deleteFailure = await deleteTargetFactors(ctx, event.user, factors);
       if (deleteFailure !== undefined) return deleteFailure;
