@@ -261,6 +261,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
             userId,
             invitation.tenantId,
             mergedRoles,
+            opts.passwordless === true ? "code" : "password",
           );
           if (mfaGate !== undefined) {
             return { isSuccess: true, data: mfaGate };

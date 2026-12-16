@@ -246,23 +246,23 @@ describe("switch-tenant runs the login's MFA gate", () => {
   });
 });
 
-describe("enrolling a factor on the way in", () => {
-  async function enroll(preauthSetupToken: string): Promise<Record<string, unknown>> {
-    const started = await stack.http.raw("POST", "/api/auth/mfa/preauth-enable-start", {
-      preauthSetupToken,
-      accountLabel: "me",
-    });
-    expect(started.status).toBe(200);
-    const { setupToken, otpauthUri } = await started.json();
-    const secret = new URL(otpauthUri).searchParams.get("secret") ?? "";
-    const confirmed = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
-      setupToken,
-      code: currentTotpCode(base32Decode(secret)),
-    });
-    expect(confirmed.status).toBe(200);
-    return { ...(await stack.jwt.verify((await confirmed.json()).token)) };
-  }
+async function enroll(preauthSetupToken: string): Promise<Record<string, unknown>> {
+  const started = await stack.http.raw("POST", "/api/auth/mfa/preauth-enable-start", {
+    preauthSetupToken,
+    accountLabel: "me",
+  });
+  expect(started.status).toBe(200);
+  const { setupToken, otpauthUri } = await started.json();
+  const secret = new URL(otpauthUri).searchParams.get("secret") ?? "";
+  const confirmed = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+    setupToken,
+    code: currentTotpCode(base32Decode(secret)),
+  });
+  expect(confirmed.status).toBe(200);
+  return { ...(await stack.jwt.verify((await confirmed.json()).token)) };
+}
 
+describe("enrolling a factor on the way in", () => {
   test("after a tenant switch the new session does not count as freshly signed in", async () => {
     const id = await seedMemberInAAdminInB("switch-enroll@example.com");
     const switched = await authedRaw(
@@ -372,6 +372,25 @@ describe("invite-signup-complete runs the login's MFA gate", () => {
     expect(await selectMany(stack.db, userTable, { email: "new-admin@example.com" })).toHaveLength(
       1,
     );
+  });
+
+  test("accepting with the password and enrolling a factor counts as a fresh sign-in", async () => {
+    const email = "existing-invitee@example.com";
+    await seedUser(stack.db, {
+      email,
+      displayName: "Invitee",
+      passwordHash: await hashPassword(PASSWORD),
+      emailVerified: true,
+    });
+    const accepted = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
+      token: await inviteToken(email, "Admin"),
+      password: PASSWORD,
+    });
+
+    const claims = await enroll((await accepted.json()).preauthSetupToken);
+
+    expect(Number(claims["auth_time"])).toBeGreaterThan(Date.now() / 1000 - 60);
+    expect(claims["sign_in_method"]).toBe("password");
   });
 
   test("a throwing MFA check leaves the invite link retryable", async () => {
