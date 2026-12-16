@@ -76,14 +76,11 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "pat.create.description.both":
     "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
   "pat.create.help.name": "So you recognise it later, e.g. “n8n weekly report”.",
-  "pat.create.help.kind":
-    "AI tools only get approved data, without personal data, and for 90 days at most.",
+  "pat.create.help.kind": "AI tools only get approved data, without personal data.",
   "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
-  "pat.create.help.expiresInDays.mcp":
-    "At most 90 days. After that the token stops working and you create a new one.",
   "pat.create.scope.readOnly": "Read only, nothing can be changed.",
   "pat.created.hint.mcp":
-    "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
+    "Copy the token now, you cannot see it again later. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
   "pat.created.dismiss": "Done",
   "pat.created.hint":
     "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",

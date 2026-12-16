@@ -1,8 +1,10 @@
+import { SIGN_IN_METHODS, type SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { parseTenantId } from "@cosmicdrift/kumiko-types/identifiers";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as jose from "jose";
 import type { DbRow } from "../db/connection.ts";
 import { stripReservedTokenRoles } from "../engine/membership-roles.ts";
-import type { SessionUser, SignInMethod, TenantId } from "../engine/types/index.ts";
+import type { SessionUser, TenantId } from "../engine/types/index.ts";
 
 import { InternalError } from "../errors/index.ts";
 
@@ -78,10 +80,6 @@ function normalizeKeyring(secretOrKeyring: string | JwtKeyring): NormalizedKeyri
 
 const JWT_ALGORITHMS = ["HS256"];
 
-function isSignInMethod(value: unknown): value is SignInMethod {
-  return value === "password" || value === "passkey" || value === "code";
-}
-
 function readSignInClaims(
   payload: jose.JWTPayload,
 ): Pick<JwtPayload, "auth_time" | "sign_in_method"> {
@@ -89,7 +87,7 @@ function readSignInClaims(
   const signInMethod = payload["sign_in_method"];
   return {
     ...(typeof authTime === "number" && Number.isFinite(authTime) && { auth_time: authTime }),
-    ...(isSignInMethod(signInMethod) && { sign_in_method: signInMethod }),
+    ...(isOneOf(SIGN_IN_METHODS, signInMethod) && { sign_in_method: signInMethod }),
   };
 }
 

@@ -17,7 +17,8 @@ import {
 } from "@cosmicdrift/kumiko-renderer";
 import { readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
 import { clearNavCollapseState, clearRememberedListState } from "@cosmicdrift/kumiko-renderer/web";
-import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import { SIGN_IN_METHODS, type SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   createContext,
   type ReactNode,
@@ -196,10 +197,6 @@ export function keepsAppMountedAfterLogin(
   return session.inputKeptOnSessionEnd === true || session.confirmingSignIn === true;
 }
 
-function isSignInMethod(value: string | undefined): value is SignInMethod {
-  return value === "password" || value === "passkey" || value === "code";
-}
-
 type SessionIdentity = {
   readonly userId: string | null;
   readonly activeTenantId: string | null;
@@ -315,7 +312,7 @@ export function SessionProvider({
       ...prev,
       confirmingSignIn: true,
       confirmSignInFailed: false,
-      confirmSignInMethod: isSignInMethod(signInMethod) ? signInMethod : undefined,
+      confirmSignInMethod: isOneOf(SIGN_IN_METHODS, signInMethod) ? signInMethod : undefined,
     }));
     return new Promise<boolean>((resolve) => {
       settleConfirmationRef.current = resolve;

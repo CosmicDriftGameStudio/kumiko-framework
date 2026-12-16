@@ -46,7 +46,7 @@ function FailureNotice({
 
 function ConfirmWithPasskey(): ReactNode {
   const t = useTranslation();
-  const { Button } = usePrimitives();
+  const { Button, Text } = usePrimitives();
   const { refresh } = useSession();
   const [error, setError] = useState<LoginFailure | null>(null);
   const { signInWithButton } = usePasskeyLogin({
@@ -63,6 +63,7 @@ function ConfirmWithPasskey(): ReactNode {
   useOnKeyChange("prompt", prompt);
   return (
     <>
+      <Text variant="muted">{t("auth.confirm.passkeyHint")}</Text>
       <Button onClick={prompt}>{t("auth.confirm.passkey")}</Button>
       {error !== null && <FailureNotice error={error} fallbackKey="auth.login.passkeyFailed" />}
     </>

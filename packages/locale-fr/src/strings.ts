@@ -142,7 +142,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.useOtherAccount": "Se connecter avec un autre compte",
   "auth.confirm.title": "Confirmez que c’est bien vous",
   "auth.confirm.subtitle":
-    "Connecté en tant que {email}. L’enregistrement se poursuit ensuite automatiquement.",
+    "Votre dernière connexion remonte à un moment. Connecté en tant que {email}, l’enregistrement se poursuit ensuite automatiquement.",
+  "auth.confirm.passkeyHint":
+    "Votre appareil demande votre empreinte, votre visage ou votre code PIN.",
   "auth.confirm.submit": "Confirmer",
   "auth.confirm.passkey": "Confirmer avec une clé d’accès",
   "auth.confirm.otherWay": "Se connecter autrement",
@@ -1557,14 +1559,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Un jeton est une clé secrète pour un outil d'IA ou pour vos propres programmes. Il ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
   "pat.create.help.name": "Pour le reconnaître plus tard, par ex. « Rapport hebdo n8n ».",
   "pat.create.help.kind":
-    "Les outils d'IA reçoivent uniquement des données autorisées, sans données personnelles, et pendant 90 jours au maximum.",
+    "Les outils d'IA reçoivent uniquement des données autorisées, sans données personnelles.",
   "pat.create.help.expiresInDays":
     "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
-  "pat.create.help.expiresInDays.mcp":
-    "90 jours au maximum. Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
   "pat.create.scope.readOnly": "Lecture seule, rien ne peut être modifié.",
   "pat.created.hint.mcp":
-    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
+    "Copiez le jeton maintenant, vous ne pourrez plus le voir ensuite. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe : transmettez-le en personne ou via un gestionnaire de mots de passe, pas par e-mail ni par messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
   "pat.created.dismiss": "Terminé",
   "pat.created.hint":
     "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",

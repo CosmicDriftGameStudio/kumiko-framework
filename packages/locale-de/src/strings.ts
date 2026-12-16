@@ -142,7 +142,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.toggleNew": "Ich habe noch kein Konto",
   "auth.inviteAccept.useOtherAccount": "Mit anderem Konto anmelden",
   "auth.confirm.title": "Kurz bestätigen, dass du es bist",
-  "auth.confirm.subtitle": "Angemeldet als {email}. Danach wird automatisch gespeichert.",
+  "auth.confirm.subtitle":
+    "Deine letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
+  "auth.confirm.passkeyHint": "Dein Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
   "auth.confirm.submit": "Bestätigen",
   "auth.confirm.passkey": "Mit Passkey bestätigen",
   "auth.confirm.otherWay": "Andere Anmeldung wählen",
@@ -1543,14 +1545,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für deine eigenen Programme. Er kann nur tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
   "pat.create.help.name": "Daran erkennst du ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.kind":
-    "KI-Werkzeuge bekommen nur freigegebene Daten, ohne personenbezogene Daten, und höchstens 90 Tage lang.",
+    "KI-Werkzeuge bekommen nur freigegebene Daten, ohne personenbezogene Daten.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
-  "pat.create.help.expiresInDays.mcp":
-    "Höchstens 90 Tage. Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
   "pat.create.scope.readOnly": "Nur lesen, es kann nichts geändert werden.",
   "pat.created.hint.mcp":
-    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
+    "Kopiere den Token jetzt, später siehst du ihn nicht mehr. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort: Gib ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
   "pat.created.dismiss": "Fertig",
   "pat.created.hint":
     "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",

@@ -180,7 +180,8 @@ export {
 // background read (ctx.dispatch.queryAsMember) — such a principal never carries `sid`.
 export type SessionUserOrigin = "member-resolution";
 
-export type SignInMethod = "password" | "passkey" | "code";
+export const SIGN_IN_METHODS = ["password", "passkey", "code"] as const;
+export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 
 export type SessionUser = {
   // UUID-string so user.id threads through the event-store (aggregate-id) and

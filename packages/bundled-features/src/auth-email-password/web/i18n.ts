@@ -58,7 +58,9 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.codeSubmit": "Sign in",
     "auth.login.codeOtherEmail": "Use a different address",
     "auth.confirm.title": "Confirm it is you",
-    "auth.confirm.subtitle": "Signed in as {email}. Saving continues by itself afterwards.",
+    "auth.confirm.subtitle":
+      "Your last sign-in was a while ago. Signed in as {email}, saving continues by itself afterwards.",
+    "auth.confirm.passkeyHint": "Your device asks for your fingerprint, face or PIN.",
     "auth.confirm.submit": "Confirm",
     "auth.confirm.passkey": "Confirm with passkey",
     "auth.confirm.otherWay": "Sign in another way",

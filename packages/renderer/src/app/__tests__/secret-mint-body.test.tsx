@@ -285,6 +285,26 @@ describe("SecretMintBody", () => {
     expect(reveal.textContent).not.toContain("Absent");
   });
 
+  test("an unreadable date is shown as it came and never hides the secret", async () => {
+    const { dispatcher } = stubDispatcher({ token: "kpat_secret", until: "soon" });
+    renderMintScreen(dispatcher, {
+      ...mintScreen,
+      reveal: {
+        fields: [
+          { field: "token", label: "Token" },
+          { field: "until", label: "Valid until", display: "date" },
+        ],
+      },
+    });
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+
+    const reveal = await rtlScreen.findByTestId("kumiko-screen-secret-mint-reveal");
+    expect(reveal.textContent).toContain("kpat_secret");
+    expect(reveal.textContent).toContain("soon");
+  });
+
   test("confirming the reveal clears the secret from the DOM", async () => {
     const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
     renderMintScreen(dispatcher);

@@ -139,7 +139,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.inviteAccept.toggleNew": "Non ho ancora un account",
   "auth.inviteAccept.useOtherAccount": "Accedi con un altro account",
   "auth.confirm.title": "Conferma che sei tu",
-  "auth.confirm.subtitle": "Accesso come {email}. Poi il salvataggio prosegue automaticamente.",
+  "auth.confirm.subtitle":
+    "L'ultimo accesso risale a un po' di tempo fa. Accesso come {email}, poi il salvataggio prosegue automaticamente.",
+  "auth.confirm.passkeyHint": "Il dispositivo ti chiederà l'impronta, il volto o il PIN.",
   "auth.confirm.submit": "Conferma",
   "auth.confirm.passkey": "Conferma con passkey",
   "auth.confirm.otherWay": "Accedi in un altro modo",
@@ -1536,14 +1538,12 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Un token è una chiave segreta per uno strumento di IA o per i tuoi programmi. Può fare solo ciò che selezioni qui sotto. Puoi revocarlo in qualsiasi momento.",
   "pat.create.help.name": "Per riconoscerlo in seguito, ad es. «Report settimanale n8n».",
   "pat.create.help.kind":
-    "Gli strumenti di IA ricevono solo dati autorizzati, senza dati personali e per 90 giorni al massimo.",
+    "Gli strumenti di IA ricevono solo dati autorizzati, senza dati personali.",
   "pat.create.help.expiresInDays":
     "Dopo questo periodo il token smette di funzionare e ne crei uno nuovo.",
-  "pat.create.help.expiresInDays.mcp":
-    "Al massimo 90 giorni. Dopo questo periodo il token smette di funzionare e ne crei uno nuovo.",
   "pat.create.scope.readOnly": "Solo lettura, nulla può essere modificato.",
   "pat.created.hint.mcp":
-    "Copia ora il token, viene mostrato una sola volta. Inserisci l'indirizzo e il token nel tuo strumento di IA; se chiede il tipo di autenticazione, scegli «Bearer». Tratta il token come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
+    "Copia ora il token, dopo non potrai più vederlo. Inserisci l'indirizzo e il token nel tuo strumento di IA; se chiede il tipo di autenticazione, scegli «Bearer». Tratta il token come una password: consegnalo di persona o con un gestore di password, non per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
   "pat.created.dismiss": "Fatto",
   "pat.created.hint":
     "Copia ora il token, viene mostrato una sola volta. Trattalo come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",

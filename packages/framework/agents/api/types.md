@@ -4928,6 +4928,7 @@ type ReservationHandle = { // A reservation that also settles inside the handler
   confirmInTransaction: (confirm: ReservationConfirmContext) => Promise<void>;
 };
 type ReservationRelease = () => Promise<void>; // Undoes a reservation made before the handler transaction.
+const SIGN_IN_METHODS: ["password", "passkey", "code"];
 type SessionUserOrigin = "member-resolution";
 type SharedContextFields = {
   redis?: Redis;
@@ -4966,7 +4967,7 @@ type SharedContextFields = {
   scheduleAfterCommit?: (hook: () => Promise<void>) => void; // Becomes `ctx.lifecycle.afterCommit`.
   scheduleAfterRollback?: (hook: () => Promise<void>) => void; // Becomes `ctx.lifecycle.afterRollback`.
 };
-type SignInMethod = "password" | "passkey" | "code";
+type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 type StreamHandlerFn<TPayload = unknown, TChunk = unknown> = (query: QueryEvent<TPayload>, context: HandlerContext) => AsyncGenerator<TChunk>;
 type WriteHandlerTransactionMode = "perCommand"; // `perCommand`: the handler runs without a transaction of its own.
 ```

@@ -75,6 +75,14 @@ function isBlank(value: unknown): boolean {
 // scan the code, then enter one) works the same way for its own carried
 // mint-payload fields — those live only in `carriedRef`, never in React state
 // that gets rendered, never in the confirm form's own values.
+// The secret is shown only once, so a malformed side value must never throw here.
+function formatRevealDate(raw: string, locale: string): string {
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime())
+    ? raw
+    : cachedDateTimeFormat(locale, { dateStyle: "long" }).format(date);
+}
+
 export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProps): ReactNode {
   const nav = useNav();
   const returnTarget = useReturnTarget(screen.id);
@@ -271,7 +279,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         display === "list" && Array.isArray(raw)
           ? raw.map((v) => String(v)).join("\n")
           : display === "date"
-            ? cachedDateTimeFormat(locale, { dateStyle: "long" }).format(new Date(String(raw)))
+            ? formatRevealDate(String(raw), locale)
             : String(raw);
       return [
         {

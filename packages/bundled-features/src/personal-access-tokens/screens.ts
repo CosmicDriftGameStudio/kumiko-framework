@@ -171,9 +171,7 @@ export function createPatMintScreen(
     fieldDescriptions: {
       name: "pat.create.help.name",
       ...(offersKindChoice && { kind: "pat.create.help.kind" }),
-      expiresInDays: mcpOnly
-        ? "pat.create.help.expiresInDays.mcp"
-        : "pat.create.help.expiresInDays",
+      expiresInDays: "pat.create.help.expiresInDays",
     },
     fields: {
       name: { type: "text", required: true, maxLength: 120 },

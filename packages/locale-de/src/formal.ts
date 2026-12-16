@@ -399,10 +399,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.create.help.name": "Daran erkennen Sie ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
-  "pat.create.help.expiresInDays.mcp":
-    "Höchstens 90 Tage. Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
   "pat.created.hint.mcp":
-    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Tragen Sie Adresse und Token in Ihrem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wählen Sie „Bearer“. Behandeln Sie den Token wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
+    "Kopieren Sie den Token jetzt, später sehen Sie ihn nicht mehr. Tragen Sie Adresse und Token in Ihrem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wählen Sie „Bearer“. Behandeln Sie den Token wie ein Passwort: Geben Sie ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",
   "kumiko.list.no-results.hint":
     "Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Begriff.",
@@ -579,6 +577,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Den Datenexport beantragen und laden Sie im Web herunter.",
   "errors.freshSignInRequired": "Bitte melden Sie sich zur Sicherheit noch einmal an.",
   "auth.confirm.title": "Kurz bestätigen, dass Sie es sind",
+  "auth.confirm.subtitle":
+    "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
+  "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {
