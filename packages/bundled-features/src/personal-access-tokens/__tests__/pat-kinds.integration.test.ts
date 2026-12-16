@@ -124,6 +124,16 @@ describe("personal-access-tokens kinds", () => {
 
     const open = await createPatResolver(deps)(raw);
     expect(open?.pat?.kind).toBe("api");
-    expect(await createPatResolver({ ...deps, kinds: ["mcp"] })(raw)).toBeNull();
+    const refusals: { tokenId: string; reason: string }[] = [];
+    const narrowed = createPatResolver({
+      ...deps,
+      kinds: ["mcp"],
+      onTokenRefused: (info) => {
+        refusals.push({ tokenId: info.tokenId, reason: info.reason });
+      },
+    });
+    expect(await narrowed(raw)).toBeNull();
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]?.reason).toBe("kind_not_allowed");
   });
 });

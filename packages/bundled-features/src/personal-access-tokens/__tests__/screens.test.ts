@@ -9,7 +9,7 @@ import {
 } from "../i18n.ts";
 import { createPatMintScreen, patListScreen } from "../screens.ts";
 import { MCP_TOKEN_MAX_DAYS_CEILING, PatQueries } from "../web/constants.ts";
-import type { PatScopeConfig } from "../web/scopes.ts";
+import type { PatScopeConfig, PatScopeDef } from "../web/scopes.ts";
 
 const PAT_STATUSES = ["active", "revoked", "expired"] as const;
 
@@ -87,6 +87,7 @@ describe("PAT list create entry and empty state", () => {
 });
 
 describe("PAT mint screen form", () => {
+  const reports: PatScopeDef = { label: "Reports", read: ["reports:read"] };
   const scopes: PatScopeConfig = {
     ledger: {
       label: "Billing",
@@ -94,7 +95,7 @@ describe("PAT mint screen form", () => {
       read: ["ledger:read"],
       write: ["ledger:write"],
     },
-    reports: { label: "Reports", read: ["reports:read"] },
+    reports,
   };
   const fieldSections = (screen: ReturnType<typeof createPatMintScreen>) =>
     screen.layout.sections.filter(isFieldsEditSection).map(sectionFieldSpecs);
@@ -149,7 +150,7 @@ describe("PAT mint screen form", () => {
   });
 
   test("a single scope option is preselected, several are not", () => {
-    const single = createPatMintScreen({ reports: scopes["reports"] as never });
+    const single = createPatMintScreen({ reports });
     expect(single.fields["scopes"]).toMatchObject({ default: ["reports:read"] });
     expect(createPatMintScreen(scopes).fields["scopes"]).not.toHaveProperty("default");
   });

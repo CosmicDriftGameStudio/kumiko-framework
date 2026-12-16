@@ -51,7 +51,7 @@ export type TokenRefusal = {
   readonly tenantId: TenantId;
   readonly userId: string;
   readonly tokenId: string;
-  readonly reason: "revoked" | "expired";
+  readonly reason: "revoked" | "expired" | "kind_not_allowed";
 };
 
 /** How to recognize this provider's tokens by looking at the raw bearer value. */

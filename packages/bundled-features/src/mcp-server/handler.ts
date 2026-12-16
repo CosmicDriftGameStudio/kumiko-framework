@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   assertPayloadDepthAllowed,
   isOriginAllowed,
-  MCP_FEATURE_NAME,
   type McpRouteDeps,
   type McpRouteHandler,
   normalizeOrigin,
@@ -22,7 +21,7 @@ import {
   type ToolDefinition,
   type ToolDispatchDescriptor,
 } from "../agent-tools/index.ts";
-import { AUDIT_FEATURE, createTokenAudit, type RowReservation } from "../audit/index.ts";
+import { createTokenAudit, type RowReservation } from "../audit/index.ts";
 import { allRolesOf, buildFullMcpCatalog, buildMcpManifest, restrictToMcp } from "./catalog.ts";
 import {
   DATA_NOT_INSTRUCTIONS_NOTICE,
@@ -39,6 +38,7 @@ import {
 import type { McpServerOptions } from "./options.ts";
 import { collectPiiFieldNames, stripPii } from "./pii.ts";
 import { isInTokenScope, qnsOfTool } from "./policy.ts";
+import { isMcpEnabledFor } from "./required-features.ts";
 
 const log = createFallbackLogger("mcp-server");
 
@@ -374,7 +374,15 @@ export function createMcpRouteHandler(
     const restricted = restrictedFor(user, full);
     const descriptor = restricted.dispatchTable.get(name);
     if (descriptor === undefined) {
-      const hidden = full.dispatchTable.has(name);
+      // Only a tool the app exposes over MCP but the token scope leaves out is a scope denial; a tool
+      // the app keeps off MCP (e.g. generatedTools: false) is plain unknown.
+      const hidden = restrictToMcp(
+        registry,
+        full,
+        writeAllowlist,
+        undefined,
+        options.generatedTools,
+      ).dispatchTable.has(name);
       if (hidden) await reject(user, "scope", name);
       return rpcFailure(
         id,
@@ -669,13 +677,13 @@ export function createMcpRouteHandler(
     );
   }
 
-  // MCP never runs without its log: a tenant without audit is refused like one without mcp-server.
   async function refuseDisabledFeature(user: SessionUser): Promise<Handled | null> {
     const { effectiveFeatures } = deps;
     if (effectiveFeatures === undefined) return null;
-    const enabled = async (feature: string) =>
-      isFeatureEnabledForTenant(effectiveFeatures, user.tenantId, feature);
-    if ((await enabled(MCP_FEATURE_NAME)) && (await enabled(AUDIT_FEATURE))) return null;
+    const mcpEnabled = await isMcpEnabledFor((feature) =>
+      isFeatureEnabledForTenant(effectiveFeatures, user.tenantId, feature),
+    );
+    if (mcpEnabled) return null;
     await reject(user, "feature_disabled");
     return fail(
       403,

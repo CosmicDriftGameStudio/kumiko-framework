@@ -311,12 +311,12 @@ export function createTokenAudit({ db, redis, meter, config }: TokenAuditDeps) {
     });
   }
 
-  // Value for `onTokenRefused` of the token verifier: calls with a revoked or expired token.
+  // Value for `onTokenRefused` of the token verifier: calls with a revoked, expired or no longer allowed token.
   async function logTokenRefusal(info: {
     readonly tenantId: TenantId;
     readonly userId: string;
     readonly tokenId: string;
-    readonly reason: "revoked" | "expired";
+    readonly reason: "revoked" | "expired" | "kind_not_allowed";
   }): Promise<void> {
     await recordTokenRejection(info);
   }
