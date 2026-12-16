@@ -755,6 +755,34 @@ describe("useScreenListRows live row patch", () => {
     expect(hook.result.current.newDataCount).toBe(0);
   });
 
+  test("infinite: a change on page 2 survives a foreign event in the same batch", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
+    const { hook, feed } = setup(server, {
+      infinite: true,
+      payload: { ...BASE_PAYLOAD, sort: "id" },
+    });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b"), row("c", 2, "c2")];
+    feed.emit("c");
+    feed.emit("d", "deleted");
+    feed.emit("x", "updated", FOREIGN_ENTITY);
+    await settle();
+    await advance(LIVE_REFETCH_MAX_GAP_MS);
+    await settle();
+
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b", "c2", "d"]);
+    expect(hook.result.current.newDataCount).toBe(1);
+    const settledCalls = server.state.calls.length;
+    await advance(LIVE_REFETCH_MAX_GAP_MS);
+    await settle();
+    expect(server.state.calls).toHaveLength(settledCalls);
+  });
+
   test("a sort change beyond the probe cap is no false alarm", async () => {
     const many = Array.from({ length: 300 }, (_, i) => row(`r${String(i).padStart(3, "0")}`));
     const server = createServer(many, 150);

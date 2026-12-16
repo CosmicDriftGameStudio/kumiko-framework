@@ -92,6 +92,11 @@ export type PatchPlan =
       readonly unloadedChangedIds: readonly string[];
     };
 
+function changedIdOf(event: LiveEvent, ownEntityNames: ReadonlySet<string>): string | undefined {
+  const { id, eventType, aggregateType } = event.data;
+  return eventType !== LIVE_RESYNC_EVENT_TYPE && ownEntityNames.has(aggregateType) ? id : undefined;
+}
+
 export function planPatch(args: {
   readonly events: readonly LiveEvent[];
   readonly loadedRows: readonly Row[];
@@ -102,15 +107,10 @@ export function planPatch(args: {
   const { events, loadedRows, ownEntityNames, standingIds } = args;
   if (loadedRows.length === 0) return { kind: "reload" };
   const changedIds = new Set<string>(standingIds);
-  for (const { data } of events) {
-    if (
-      data.id === undefined ||
-      data.eventType === LIVE_RESYNC_EVENT_TYPE ||
-      !ownEntityNames.has(data.aggregateType)
-    ) {
-      return { kind: "reload" };
-    }
-    changedIds.add(data.id);
+  for (const event of events) {
+    const id = changedIdOf(event, ownEntityNames);
+    if (id === undefined) return { kind: "reload" };
+    changedIds.add(id);
   }
   const loadedById = new Map(loadedRows.map((row) => [row["id"], row]));
   const loadedChangedIds = [...changedIds].filter((id) => loadedById.has(id));
@@ -218,6 +218,23 @@ async function fetchChangedRows(
       .map((row) => String(row["id"])),
   };
 }
+
+// An automatic reload covers the first page only: own changes that shared a batch with a foreign
+// event are judged again for the later pages. A batch of own events alone never comes back, so no loop.
+function eventsBeyondFirstPage(
+  ctx: PatchContext,
+  events: readonly LiveEvent[],
+  ownEntityNames: ReadonlySet<string>,
+): readonly LiveEvent[] {
+  const own = events.filter((event) => changedIdOf(event, ownEntityNames) !== undefined);
+  return ctx.infinite && own.length < events.length ? own : [];
+}
+
+const needsProbe = (
+  plan: RowsToPatch,
+  changed: ChangedRows,
+  standing: NewDataState | null,
+): boolean => standing !== null || plan.unloadedChangedIds.length + changed.sortMovedIds.length > 0;
 
 async function probeIds(ctx: PatchContext): Promise<PagedRows | null> {
   const probe = await ctx.dispatcher.query<PagedRows>(
@@ -371,6 +388,13 @@ export function useChangedRowPatch({
     if (!enabled || liveEntities.length === 0) return;
     let disposed = false;
 
+    const enqueue = (events: readonly LiveEvent[]): void => {
+      // skip: nothing to judge
+      if (events.length === 0) return;
+      pendingEvents.current.push(...events);
+      triggerRef.current?.();
+    };
+
     const run = async (): Promise<void> => {
       const ctx = latestRef.current;
       // An answer still on its way may predate these events: they wait for it.
@@ -379,14 +403,16 @@ export function useChangedRowPatch({
       if (events.length === 0) return;
       const stale = (): boolean => disposed || latestRef.current.resetKey !== ctx.resetKey;
       const standingNow = stillCurrent(newDataRef.current, ctx);
+      const ownEntityNames = new Set([ctx.entityName, toKebab(ctx.entityName)]);
       const plan = planPatch({
         events,
         loadedRows: ctx.rows,
-        ownEntityNames: new Set([ctx.entityName, toKebab(ctx.entityName)]),
+        ownEntityNames,
         standingIds: standingNow?.ids,
       });
       if (plan.kind === "reload") {
         await ctx.reloadFirstPage();
+        if (!stale()) enqueue(eventsBeyondFirstPage(ctx, events, ownEntityNames));
         return;
       }
       let changed = NO_CHANGED_ROWS;
@@ -408,8 +434,7 @@ export function useChangedRowPatch({
       }
 
       let probe: PagedRows | null = null;
-      const unexplainedCount = plan.unloadedChangedIds.length + changed.sortMovedIds.length;
-      if (unexplainedCount > 0 || standingNow !== null) {
+      if (needsProbe(plan, changed, standingNow)) {
         probe = await probeIds(ctx);
         if (stale()) return;
         if (probe === null) {
@@ -433,8 +458,7 @@ export function useChangedRowPatch({
     const scheduler = createLiveRefetchScheduler(run);
     triggerRef.current = scheduler.trigger;
     const unsubscribe = subscribeToEntities(subscribeLive, liveEntities, (event) => {
-      pendingEvents.current.push(event);
-      scheduler.trigger();
+      enqueue([event]);
     });
     return () => {
       disposed = true;
