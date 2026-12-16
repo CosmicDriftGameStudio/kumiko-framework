@@ -105,6 +105,10 @@ export type SubscriptionStripeOptions = {
    *  mode:"subscription" — Stripe rejects invoice_creation there; the
    *  subscription's own invoicing covers it. */
   readonly paymentInvoiceCreation?: boolean;
+  /** Makes company name and full billing address mandatory in every checkout of
+   *  this app, so each invoice carries both. For apps that sell to businesses
+   *  only: a private customer has no company name to enter. Default false. */
+  readonly requireCompanyDetails?: boolean;
   /** Shows Stripe's promotion-code field in every checkout of this app.
    *  Default false, because the field shows even when no code exists. Codes
    *  and coupons are created in the Stripe dashboard, not in the app. The
@@ -234,6 +238,9 @@ export function createSubscriptionStripeFeature(
         }),
         ...(options.allowPromotionCodes !== undefined && {
           allowPromotionCodes: options.allowPromotionCodes,
+        }),
+        ...(options.requireCompanyDetails !== undefined && {
+          requireCompanyDetails: options.requireCompanyDetails,
         }),
       }),
       createPortalSession: createStripePortalSession(runtimes.ctx),

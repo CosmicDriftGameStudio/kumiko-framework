@@ -37,6 +37,7 @@ export type BillingBootOption = {
     readonly quantityPriceIds?: SubscriptionStripeOptions["quantityPriceIds"];
     readonly paymentInvoiceCreation?: boolean;
     readonly allowPromotionCodes?: SubscriptionStripeOptions["allowPromotionCodes"];
+    readonly requireCompanyDetails?: SubscriptionStripeOptions["requireCompanyDetails"];
     readonly clientConfig?: SubscriptionStripeOptions["clientConfig"];
   };
   readonly paddle?: {
@@ -96,6 +97,9 @@ function providerFeatures(
         }),
         ...(stripe.allowPromotionCodes !== undefined && {
           allowPromotionCodes: stripe.allowPromotionCodes,
+        }),
+        ...(stripe.requireCompanyDetails !== undefined && {
+          requireCompanyDetails: stripe.requireCompanyDetails,
         }),
         ...(stripe.clientConfig && { clientConfig: stripe.clientConfig }),
         ...bridgeCredentials(envSource, "STRIPE_API_KEY", "STRIPE_WEBHOOK_SECRET"),

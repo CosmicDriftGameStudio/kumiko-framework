@@ -308,6 +308,39 @@ describe("createStripeCheckoutSession", () => {
     expect(createMock.mock.calls[0]?.[0]).not.toHaveProperty("allow_promotion_codes");
   });
 
+  test("requireCompanyDetails: company name and full address are mandatory, an existing customer is updated", async () => {
+    const stripe = buildStripe();
+    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
+      stripeMockResult<Stripe.Checkout.Session>({ url: "https://checkout.stripe.com/c/pay/biz" }),
+    );
+    const options = {
+      priceId: "price_team",
+      tenantId: "tenant-005",
+      successUrl: "https://example.com/success",
+      cancelUrl: "https://example.com/cancel",
+    };
+
+    const checkout = createStripeCheckoutSession(ctxRuntime(stripe), {
+      requireCompanyDetails: true,
+    });
+    await checkout(stubCtx, options);
+    await checkout(stubCtx, { ...options, providerCustomerId: "cus_existing" });
+    await createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, options);
+
+    const companyFields = {
+      billing_address_collection: "required",
+      name_collection: { business: { enabled: true, optional: false } },
+    };
+    expect(createMock.mock.calls[0]?.[0]).toMatchObject(companyFields);
+    expect(createMock.mock.calls[0]?.[0]).not.toHaveProperty("customer_update");
+    expect(createMock.mock.calls[1]?.[0]).toMatchObject({
+      ...companyFields,
+      customer_update: { address: "auto", name: "auto" },
+    });
+    expect(createMock.mock.calls[2]?.[0]).not.toHaveProperty("billing_address_collection");
+    expect(createMock.mock.calls[2]?.[0]).not.toHaveProperty("name_collection");
+  });
+
   test("mode='payment' + paymentInvoiceCreation:false: invoice_creation.enabled is false", async () => {
     const stripe = buildStripe();
     const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(

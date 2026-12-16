@@ -47,6 +47,8 @@ export type StripeCheckoutSessionRuntimeOptions = {
   readonly paymentInvoiceCreation?: boolean;
   /** Shows Stripe's promotion-code field in checkout. Default false. */
   readonly allowPromotionCodes?: boolean;
+  /** Requires company name and full billing address in checkout. Default false. */
+  readonly requireCompanyDetails?: boolean;
   /** Clock for the trial-end floor. Default `Date.now`. */
   readonly now?: () => number;
 };
@@ -129,6 +131,7 @@ export function createStripeCheckoutSession(
   {
     paymentInvoiceCreation = true,
     allowPromotionCodes = false,
+    requireCompanyDetails = false,
     now = () => Date.now(),
   }: StripeCheckoutSessionRuntimeOptions = {},
 ) {
@@ -162,13 +165,20 @@ export function createStripeCheckoutSession(
       // Stripe rejects submit_type in subscription mode; the button reads "Subscribe" there anyway.
       ...(mode === "payment" && { submit_type: "pay" as const }),
       ...(allowPromotionCodes && { allow_promotion_codes: true }),
-      // Checkout carries the tax setting over to the subscription it creates. Stripe needs the
-      // existing customer's address and name updatable for tax and tax-id collection.
+      // Checkout carries the tax setting over to the subscription it creates. An existing
+      // customer's address and name must be updatable for tax, tax-id and company collection.
       ...(options.automaticTax === true && {
         automatic_tax: { enabled: true },
         tax_id_collection: { enabled: true },
-        ...(providerCustomerId && { customer_update: { address: "auto", name: "auto" } }),
       }),
+      ...(requireCompanyDetails && {
+        billing_address_collection: "required" as const,
+        name_collection: { business: { enabled: true, optional: false } },
+      }),
+      ...(providerCustomerId &&
+        (options.automaticTax === true || requireCompanyDetails) && {
+          customer_update: { address: "auto" as const, name: "auto" as const },
+        }),
       ...(options.locale && { locale: mapAppLocaleToStripeLocale(options.locale) }),
       ...(options.submitMessage && {
         custom_text: {
