@@ -1,6 +1,7 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import type { DbConnection } from "../db/connection.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
+import type { IsTenantlessAnonymousHandler } from "../engine/tenantless-anonymous.ts";
 import type { Registry } from "../engine/types/index.ts";
 import type { ObservabilityProvider } from "../observability/index.ts";
 import { resolveTenantLifecyclePlugin } from "../pipeline/active-membership.ts";
@@ -8,7 +9,6 @@ import { authEndpointRateLimit, globalIpRateLimit } from "../rate-limit/index.ts
 import { SESSION_MINTING_PUBLIC_API_PATHS } from "./api-constants.ts";
 import {
   authMiddleware,
-  type IsTenantlessAnonymousHandler,
   type TenantLifecycleStatusResolver,
   tokenClaimsMiddleware,
 } from "./auth-middleware.ts";
