@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { NavigationHelpers, ParamListBase } from "@react-navigation/native";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { act } from "@testing-library/react";
-import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
@@ -26,47 +25,35 @@ import {
   deactivateNativeStack,
   mockNativeStack,
 } from "../test-setup/native-stack-fake.ts";
+import {
+  forgetRoutedNavigation,
+  observeRoutedTopOptions,
+  RoutedNavigator,
+  routedNavigation,
+} from "../test-setup/routed-navigator-fake.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
-type ScreenElementProps = { readonly name: string } & Record<string, unknown>;
-
 await import("../test-setup/react-native-web-alias.ts");
-const { createNavigatorFactory, StackActions, StackRouter, useNavigationBuilder } = await import(
-  "@react-navigation/native"
-);
-
-const screenOptions: NativeStackNavigationOptions = {};
-let activeNavigation: NavigationHelpers<ParamListBase> | undefined;
+const { StackActions } = await import("@react-navigation/native");
 let topOptions: NativeStackNavigationOptions = {};
-
-// A real stack router (so initial state, keys and back work) that shows only the top page, like the native stack's visible page.
-const { Screen: RoutedScreen } = createNavigatorFactory(RoutedNavigator)();
-function RoutedNavigator({ children }: { readonly children: ReactNode }): ReactNode {
-  const screens = Children.toArray(children)
-    .filter((child): child is ReactElement<ScreenElementProps> => isValidElement(child))
-    .map((child) => createElement(RoutedScreen, { ...child.props, key: child.props.name }));
-  const { state, descriptors, navigation, NavigationContent } = useNavigationBuilder(StackRouter, {
-    children: screens,
-    screenOptions,
-  });
-  activeNavigation = navigation;
-  const top = state.routes[state.index];
-  topOptions = top === undefined ? {} : (descriptors[top.key]?.options ?? {});
-  return (
-    <NavigationContent>
-      {top === undefined ? null : descriptors[top.key]?.render()}
-    </NavigationContent>
-  );
-}
+const navigation = routedNavigation;
 
 function FakeStackScreen(): ReactNode {
   return null;
 }
 mockNativeStack();
-beforeAll(() => activateNativeStack({ Navigator: RoutedNavigator, Screen: FakeStackScreen }));
-afterAll(deactivateNativeStack);
+beforeAll(() => {
+  observeRoutedTopOptions((options) => {
+    topOptions = options;
+  });
+  activateNativeStack({ Navigator: RoutedNavigator, Screen: FakeStackScreen });
+});
+afterAll(() => {
+  observeRoutedTopOptions(undefined);
+  deactivateNativeStack();
+});
 
 const { NativeShell } = await import("../native-shell.tsx");
 const { GapBoardContext } = await import("../shell-shared.ts");
@@ -92,7 +79,7 @@ function setWindowWidth(width: number): void {
 
 afterEach(() => {
   cleanup();
-  activeNavigation = undefined;
+  forgetRoutedNavigation();
   topOptions = {};
   if (originalVisualViewport === undefined) {
     Reflect.deleteProperty(window, "visualViewport");
@@ -185,11 +172,6 @@ function shell(
   );
 }
 
-function navigation(): NavigationHelpers<ParamListBase> {
-  if (activeNavigation === undefined) throw new Error("no navigation mounted");
-  return activeNavigation;
-}
-
 function pushScreen(
   screenId: string,
   entityId?: string,
@@ -262,8 +244,9 @@ describe("back arrow of the detail column", () => {
     fireEvent.click(screen.getByTestId("account-row"));
     fireEvent.click(await waitFor(() => screen.getByTestId("account-change-password")));
     await waitFor(() => screen.getByTestId("change-password-page"));
-    const headerBack = topOptions.headerBackVisible !== false && navigation().canGoBack();
-    expect(headerBack || screen.queryByTestId("change-password-back") !== null).toBe(true);
+    fireEvent.click(screen.getByTestId("change-password-back"));
+    await waitFor(() => screen.getByTestId("account-change-password"));
+    expect(screen.queryByTestId("change-password-page")).toBeNull();
   });
 
   test("the password page above a page below relies on the header arrow alone", async () => {

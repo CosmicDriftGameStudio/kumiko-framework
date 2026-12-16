@@ -1038,6 +1038,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-input.summary-rows": "{name}: {count} righe di dati",
   "kumiko.field.file-input.not-utf8":
     "{name} non è un file di testo UTF-8 e non è stato letto. Salva il file come UTF-8 (ad esempio CSV UTF-8) e sceglilo di nuovo.",
+  "kumiko.field.file-input.unreadable":
+    "{name} non è stato possibile leggerlo: il file supera i 5 MB o non si è potuto aprire. Scegli un file più piccolo.",
   "kumiko.field.file-upload.attached": "File allegato",
   "kumiko.field.file-upload.change": "Cambia",
   "kumiko.field.file-upload.remove": "Rimuovi",
@@ -1359,6 +1361,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.submit": "Invia link",
   "kumiko.native.emailRequest.sent":
     "Se è tutto corretto, un'e-mail è in arrivo a {email}. Il link apre il sito web; l'accesso continua poi qui nell'app.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Se è tutto corretto, un'e-mail è in arrivo a {email}. Il link apre il sito web, dove si imposta la nuova password.",
   "kumiko.native.emailRequest.resend": "Invia di nuovo",
   "kumiko.native.emailRequest.back": "Torna all'accesso",
   "kumiko.native.emailRequest.unexpected": "Non ha funzionato. Riprova più tardi.",

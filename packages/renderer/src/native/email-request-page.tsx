@@ -86,6 +86,7 @@ export function EmailRequestPage({
   onSignIn = onBack,
   arrowLabelKey = "kumiko.native.emailRequest.back",
   backLabelKey,
+  sentKey = "kumiko.native.emailRequest.sent",
   links = [],
   offerMarketingConsent = false,
 }: {
@@ -100,6 +101,8 @@ export function EmailRequestPage({
   readonly arrowLabelKey?: string;
   /** Set under a screen header, which already holds an arrow: the way back is then a link with this text. Default: an arrow at the top. */
   readonly backLabelKey?: string;
+  /** Text after sending; the default says the sign-in continues in the app, so pass another for a signed-in user. */
+  readonly sentKey?: string;
   /** Legal pages under the form, already reduced to the ones the app may open. */
   readonly links?: readonly AppLink[];
   /** Sign-up only: shows the unticked "tips and offers by email" switch. Default: off. */
@@ -172,7 +175,7 @@ export function EmailRequestPage({
         footer={<SignInLinks links={links} />}
         notice={{
           testId: "email-request-sent",
-          text: t("kumiko.native.emailRequest.sent", { email: sentTo }),
+          text: t(sentKey, { email: sentTo }),
         }}
         error={error}
         back={backArrow}

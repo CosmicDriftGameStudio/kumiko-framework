@@ -9,8 +9,6 @@ import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
-// Icon width plus the row gap: where a resting label starts beside the icon.
-
 const frameStyles = createThemedStyles((colors) =>
   StyleSheet.create({
     row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },

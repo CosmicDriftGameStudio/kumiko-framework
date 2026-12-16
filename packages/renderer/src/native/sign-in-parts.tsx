@@ -116,8 +116,7 @@ const brandedStyles = StyleSheet.create({
     justifyContent: "center",
     gap: TWO_PANE_GAP,
   },
-  // Reversed rather than reordered: the form shows first in portrait while the tree (and a focused input) stays put on rotation.
-  layoutColumn: { flexDirection: "column-reverse", gap: 20 },
+  layoutColumn: { flexDirection: "column", gap: 20 },
   asideStacked: { width: "100%" },
   main: { width: "100%", gap: 20 },
   backRow: { alignSelf: "flex-start" },
@@ -365,7 +364,26 @@ function BrandedSignInFrame({
   const wide = useIsWideLayout();
   const { twoPane, stackedAside, contentWidth, asideWidth, mainWidth, bodyStyle, groupStyle } =
     signInLayoutOf({ hasAside: isRenderedNode(look.aside), wide, width, height });
-  // One tree for every width, only styles and the aside slot change: the card (and a focused input) must survive a resize.
+  const asidePane = (
+    <View
+      key="aside"
+      testID="sign-in-aside"
+      style={twoPane ? { width: asideWidth } : brandedStyles.asideStacked}
+    >
+      {look.aside}
+    </View>
+  );
+  const mainPane = (
+    <View key="main" style={[brandedStyles.main, twoPane && { width: mainWidth }]}>
+      {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
+      <BrandedCard title={title} notice={notice} error={error}>
+        {children}
+      </BrandedCard>
+      {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
+    </View>
+  );
+  const panes = stackedAside ? [mainPane, asidePane] : twoPane ? [asidePane, mainPane] : [mainPane];
+  // Keyed panes in one array (static JSX slots would remount on reorder): the card (and a focused input) survives a resize or rotation; reading order follows the visual order (form first when stacked).
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
       {look.backdrop}
@@ -384,26 +402,7 @@ function BrandedSignInFrame({
       >
         {back === undefined ? null : <BackArrow back={back} />}
         <View testID="sign-in-body" style={bodyStyle}>
-          <View style={groupStyle}>
-            {twoPane || stackedAside ? (
-              <View
-                key="aside"
-                testID="sign-in-aside"
-                style={twoPane ? { width: asideWidth } : brandedStyles.asideStacked}
-              >
-                {look.aside}
-              </View>
-            ) : null}
-            <View key="main" style={[brandedStyles.main, twoPane && { width: mainWidth }]}>
-              {look.brand === null ? null : (
-                <View style={brandedStyles.brandSlot}>{look.brand}</View>
-              )}
-              <BrandedCard title={title} notice={notice} error={error}>
-                {children}
-              </BrandedCard>
-              {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
-            </View>
-          </View>
+          <View style={groupStyle}>{panes}</View>
         </View>
       </ScrollView>
     </View>

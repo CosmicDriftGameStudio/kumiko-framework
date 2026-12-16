@@ -46,6 +46,31 @@ export function visibleChipsOf(
   return facet.chips.filter((chip) => chip === pressed || chip.count !== 0);
 }
 
+// Full-width scripts (CJK, Hangul, kana, fullwidth forms) and emoji take about two Latin characters of room.
+const WIDE_CODE_POINT_RANGES: readonly (readonly [number, number])[] = [
+  [0x1100, 0x115f],
+  [0x2e80, 0xa4cf],
+  [0xac00, 0xd7a3],
+  [0xf900, 0xfaff],
+  [0xfe30, 0xfe4f],
+  [0xff00, 0xff60],
+  [0xffe0, 0xffe6],
+  [0x1f300, 0x1faff],
+  [0x20000, 0x3fffd],
+];
+
+/** Label width in Latin-character units: one per code point, two for wide scripts and emoji. */
+export function labelWidthOf(label: string): number {
+  let width = 0;
+  for (const character of label) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    width += WIDE_CODE_POINT_RANGES.some(([from, to]) => codePoint >= from && codePoint <= to)
+      ? 2
+      : 1;
+  }
+  return width;
+}
+
 export function chipLabelOf(chip: DataTableFacetChip, showCounts: boolean | undefined): string {
   return showCounts === true && chip.count !== undefined
     ? `${chip.label} (${chip.count})`
@@ -65,7 +90,7 @@ export function chipLookOf(args: {
   const room =
     Math.floor(SEGMENT_ROW_CHARS / visible.length) -
     (facet.showCounts === true ? SEGMENT_COUNT_CHARS : 0);
-  const labelsFit = visible.every((chip) => chip.label.length <= room);
+  const labelsFit = visible.every((chip) => labelWidthOf(chip.label) <= room);
   return labelsFit ? "segment" : "chips";
 }
 

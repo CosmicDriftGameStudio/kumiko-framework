@@ -80,10 +80,9 @@ describe("branded sign-in on wide windows", () => {
     const aside = screen.getByTestId("sign-in-aside");
     const card = screen.getByText("Card body");
     expect(aside.parentElement?.contains(card)).toBe(true);
-    // The tree keeps the aside first so rotation moves nothing; the reversed column draws the form on top.
-    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe(
-      "column-reverse",
-    );
+    // Reading order (VoiceOver, tab order) must match what is drawn: the form comes first in the tree too.
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
+    expect(card.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(getComputedStyle(aside).width).toBe("100%");
   });
 
@@ -91,9 +90,7 @@ describe("branded sign-in on wide windows", () => {
     setWindowWidth(1032, 1376);
     renderFrame();
     const aside = screen.getByTestId("sign-in-aside");
-    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe(
-      "column-reverse",
-    );
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
   });
 
   test("a portrait tablet starts at the top, about 8 percent of the window height down", () => {
@@ -163,6 +160,32 @@ describe("branded sign-in on wide windows", () => {
         for (const handler of handlers) handler({ window });
       });
       screen.getByTestId("sign-in-aside");
+      expect(screen.getByTestId("field")).toBe(before);
+    } finally {
+      listen.mockRestore();
+    }
+  });
+});
+
+describe("rotation", () => {
+  test("rotating a tablet from portrait to landscape keeps the same input node", () => {
+    setWindowWidth(820, 1180);
+    const handlers: Array<(change: { window: ScaledSize }) => void> = [];
+    const listen = spyOn(Dimensions, "addEventListener").mockImplementation((_type, handler) => {
+      handlers.push((change) => handler(change));
+      return { remove: () => {} };
+    });
+    try {
+      render(frame());
+      const before = screen.getByTestId("field");
+      setWindowWidth(1180, 820);
+      act(() => {
+        for (const handler of handlers) {
+          handler({ window: { width: 1180, height: 820, scale: 2, fontScale: 1 } });
+        }
+      });
+      const aside = screen.getByTestId("sign-in-aside");
+      expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("row");
       expect(screen.getByTestId("field")).toBe(before);
     } finally {
       listen.mockRestore();

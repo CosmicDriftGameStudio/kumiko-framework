@@ -31,6 +31,13 @@ describe("withoutHiddenScreens", () => {
     ]);
   });
 
+  test("keeps a node with a visible screen of its own when all its children are hidden", () => {
+    const withOwnScreen = [node("reports", "reports", [node("invoices", "billing")])];
+    expect(labels(withoutHiddenScreens(withOwnScreen, ["ps:screen:billing"]))).toEqual([
+      "reports[]",
+    ]);
+  });
+
   test("keeps everything without a list", () => {
     expect(withoutHiddenScreens(menu, undefined)).toBe(menu);
     expect(withoutHiddenScreens(menu, [])).toBe(menu);
