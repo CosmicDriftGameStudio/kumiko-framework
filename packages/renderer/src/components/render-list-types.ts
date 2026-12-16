@@ -33,8 +33,8 @@ export type RenderListProps = {
   readonly onCreate?: () => void;
   /** Disables the create button (toolbar, header, floating button, empty state) and says why; `onCreate` stays set so the button is still shown. */
   readonly createDisabledReason?: string;
-  /** Shows a "new data" button at the start of the toolbar's right group; the list stays as it is until it is clicked. */
-  readonly onShowNewData?: () => void;
+  /** A list that can hold back changes: the button at the start of the toolbar's right group shows while `count` is above 0, and the list stays as it is until `show` runs. */
+  readonly newData?: { readonly count: number; readonly show: () => void };
   /** Label for the + New button. Defaults to the i18n bundle key
    *  (`kumiko.actions.create`). The caller can override it. */
   readonly createLabel?: string;

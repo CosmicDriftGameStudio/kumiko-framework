@@ -979,7 +979,9 @@ function EntityListBody({
         {...(screen.rowActionMode !== undefined && { rowActionMode: screen.rowActionMode })}
         {...(bulk !== undefined && { bulk })}
         {...toolbarAndCreateProps}
-        {...(listRows.hasNewData && { onShowNewData: listRows.showNewData })}
+        {...(listRows.liveNotices && {
+          newData: { count: listRows.newDataCount, show: listRows.showNewData },
+        })}
         {...listRows.infinite}
         {...(translate !== undefined && { translate })}
         {...(wrappedOnRowClick !== undefined && { onRowClick: wrappedOnRowClick })}

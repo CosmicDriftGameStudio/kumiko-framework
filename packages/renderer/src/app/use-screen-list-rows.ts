@@ -26,6 +26,8 @@ type InfiniteState = {
   readonly resetKey: string;
   readonly rows: readonly Row[];
   readonly firstPageIds: ReadonlySet<unknown>;
+  /** Counts the answers that replaced every loaded page; a re-mixed first page does not count. */
+  readonly completeAnswers: number;
   readonly laterPagesLoaded: boolean;
   readonly nextCursor: string | null;
   readonly loadingMore: boolean;
@@ -37,6 +39,7 @@ function freshInfiniteState(resetKey: string): InfiniteState {
     resetKey,
     rows: [],
     firstPageIds: new Set(),
+    completeAnswers: 0,
     laterPagesLoaded: false,
     nextCursor: null,
     loadingMore: false,
@@ -95,6 +98,10 @@ export type ScreenListRows = {
   readonly refreshAfterWrite: () => Promise<void>;
   /** A reload would show other rows than the list holds; `showNewData` reloads. */
   readonly hasNewData: boolean;
+  /** Changed entries a reload would show; 0 without a notice. */
+  readonly newDataCount: number;
+  /** The list holds back changes and can show the notice; false for grouped and searched lists. */
+  readonly liveNotices: boolean;
   readonly showNewData: () => Promise<void>;
 };
 
@@ -153,6 +160,7 @@ export function useScreenListRows({
           ...current,
           rows: data.rows,
           firstPageIds: rowIdSet(data.rows, rowIdOfListRow),
+          completeAnswers: current.completeAnswers + 1,
           nextCursor: data.nextCursor,
         };
       }
@@ -223,6 +231,7 @@ export function useScreenListRows({
           ...current,
           rows: reloaded.rows,
           firstPageIds: reloaded.firstPageIds,
+          completeAnswers: current.completeAnswers + 1,
           nextCursor: reloaded.nextCursor,
           laterPagesLoaded: reloaded.laterPagesLoaded,
           loadMoreError: null,
@@ -267,7 +276,8 @@ export function useScreenListRows({
     payload,
     resetKey,
     rows: answeredRows,
-    answerToken: infinite ? state.firstPageIds : data,
+    answerToken: infinite ? state.completeAnswers : data,
+    pageLoading: loading || state.loadingMore,
     entityName: patchEntityName,
     enabled: patchesRows,
     infinite,
@@ -294,6 +304,8 @@ export function useScreenListRows({
       retry,
       refreshAfterWrite,
       hasNewData: false,
+      newDataCount: 0,
+      liveNotices: false,
       showNewData: reloadAll,
     };
   }
@@ -313,6 +325,8 @@ export function useScreenListRows({
     }),
     refreshAfterWrite,
     hasNewData: patch.hasNewData,
+    newDataCount: patch.newDataCount,
+    liveNotices: patchesRows,
     showNewData: patch.showNewData,
   };
 }

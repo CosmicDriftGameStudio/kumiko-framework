@@ -158,6 +158,8 @@ type ButtonBaseProps = {
   readonly disabledReason?: string;
   /** Below the `sm` breakpoint only the icon shows (in a square), the label stays the accessible name. */
   readonly collapseLabel?: boolean;
+  /** With `collapseLabel`: a short text that stays beside the icon below `sm` (aria-hidden, the full label remains the accessible name). Web only; native shows the full label. */
+  readonly collapsedLabel?: string;
   /** Toggle state for toggle buttons — web sets `aria-pressed`; leave unset for plain buttons. */
   readonly pressed?: boolean;
   /** Disclosure state for buttons that open a menu or panel — web sets `aria-expanded`. */

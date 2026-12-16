@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Platform,
   SectionList,
@@ -251,6 +252,10 @@ function useScreenListHeader(
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
   const { toolbarStart, toolbarNotice } = props;
+  const { noticeAnnouncement } = props;
+  useEffect(() => {
+    if (noticeAnnouncement) AccessibilityInfo.announceForAccessibility(noticeAnnouncement);
+  }, [noticeAnnouncement]);
   const toolbarEnd =
     toolbarNotice === undefined ? (
       props.toolbarEnd

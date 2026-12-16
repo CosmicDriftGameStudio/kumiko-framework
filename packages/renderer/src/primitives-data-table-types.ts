@@ -63,6 +63,8 @@ export type DataTableProps = {
   readonly toolbarEnd?: ReactNode;
   /** A notice that leads the right-hand toolbar group, before the view menu, export and `toolbarEnd`, so it appears without moving any other control. */
   readonly toolbarNotice?: ReactNode;
+  /** Screen-reader text for `toolbarNotice`. Setting it (even to "") keeps a hidden status region mounted, which is what makes a later text get read; web only, native announces the text. */
+  readonly noticeAnnouncement?: string;
   /** The list header slot, kept out of `toolbarEnd`: every DataTable renders it itself (web leads the toolbar end with it, native draws its own block above the rows). */
   readonly headerSlot?: ReactNode;
   /** Faceted filter dropdowns for select/boolean fields beside the search input; empty or undefined renders none. */

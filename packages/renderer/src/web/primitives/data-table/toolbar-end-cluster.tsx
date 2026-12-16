@@ -36,7 +36,7 @@ export function ToolbarEndCluster({
   return (
     <div className="flex flex-wrap items-center gap-2 ml-auto">
       {/* Column picker and export are desktop tools; a phone list shows the cards as they are. */}
-      {notice !== undefined && <div role="status">{notice}</div>}
+      {notice}
       {showsViewMenu && (
         <div className="max-sm:hidden">
           <ViewMenu view={view} columnLabels={columnLabels} />

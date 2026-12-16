@@ -15,6 +15,15 @@ function describeButtonContract(name: string, Button: ComponentType<ButtonProps>
       screen.getByText("Save");
     });
 
+    test("a collapsed label never changes the accessible name", () => {
+      render(
+        <Button collapseLabel collapsedLabel="3">
+          Show 3 changes
+        </Button>,
+      );
+      screen.getByRole("button", { name: "Show 3 changes" });
+    });
+
     test("click calls onClick exactly once", () => {
       const onClick = mock(() => {});
       render(<Button onClick={onClick}>Save</Button>);

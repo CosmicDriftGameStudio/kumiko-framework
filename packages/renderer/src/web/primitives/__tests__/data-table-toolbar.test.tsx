@@ -77,7 +77,7 @@ describe("DataTable toolbarNotice", () => {
     const action = screen.getByTestId("tbl-action");
     expect(position(notice, exportButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(position(exportButton, action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(notice.closest("[role=status]")).not.toBeNull();
+    expect(notice.closest("[role=status]")).toBeNull();
   });
 
   test("keeps the order of the other controls without a notice", () => {
@@ -94,6 +94,36 @@ describe("DataTable toolbarNotice", () => {
     const action = screen.getByTestId("tbl-action");
     expect(position(exportButton, action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("a requested announcement keeps an empty hidden status region and fills it later", () => {
+    const { rerender } = render(
+      <DataTable columns={[]} rows={[]} testId="tbl" noticeAnnouncement="" />,
+    );
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    expect(region.className).toContain("sr-only");
+    rerender(<DataTable columns={[]} rows={[]} testId="tbl" noticeAnnouncement="Show 2 changes" />);
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toBe("Show 2 changes");
+  });
+
+  test("without a request there is no status region", () => {
+    render(<DataTable columns={[]} rows={[]} testId="tbl" />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("below sm the icon stays beside a short hidden-from-readers text, the full label is the name", () => {
+    render(
+      <Button collapseLabel collapsedLabel="3" icon="refresh" testId="short">
+        Show 3 changes
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Show 3 changes" });
+    const short = within(button).getByText("3");
+    expect(short.getAttribute("aria-hidden")).toBe("true");
+    expect(short.className).toContain("sm:hidden");
+    expect(within(button).getByText("Show 3 changes").className).toContain("max-sm:sr-only");
   });
 
   test("a notice alone is enough to show the toolbar", () => {

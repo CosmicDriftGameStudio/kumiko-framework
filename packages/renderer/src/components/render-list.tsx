@@ -74,7 +74,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     onCreate,
     createDisabledReason,
     createLabel,
-    onShowNewData,
+    newData,
     searchable = false,
     searchPlaceholder,
     description,
@@ -211,16 +211,23 @@ export function RenderList(props: RenderListProps): ReactNode {
     appFeatures,
   });
   const headerActions = renderHeaderActions(toolbarModel, createButton);
+  const newDataLabel =
+    newData === undefined || newData.count === 0
+      ? undefined
+      : newData.count === 1
+        ? translate("kumiko.list.newData.one")
+        : translate("kumiko.list.newData.other", { count: newData.count.toLocaleString() });
   const newDataButton =
-    onShowNewData === undefined ? undefined : (
+    newData === undefined || newDataLabel === undefined ? undefined : (
       <Button
         variant="primary"
         icon="refresh"
         collapseLabel
-        onClick={onShowNewData}
+        collapsedLabel={newData.count.toLocaleString()}
+        onClick={newData.show}
         testId="render-list-new-data"
       >
-        {translate("kumiko.list.newData")}
+        {newDataLabel}
       </Button>
     );
   const toolbarEnd = renderToolbarEnd(toolbarModel, createButton);
@@ -263,6 +270,7 @@ export function RenderList(props: RenderListProps): ReactNode {
         rows={enrichedVm.rows}
         toolbarTitle={toolbarTitle}
         headerSlot={headerSlotRegistered ? <ListHeaderSlotMount screen={screen} /> : undefined}
+        {...(newData !== undefined && { noticeAnnouncement: newDataLabel ?? "" })}
         {...tableChromeProps({
           onRowClick,
           composedEmptyState,

@@ -133,7 +133,7 @@ describe("entityList new-data button", () => {
     });
 
     const button = await waitFor(() => screen.getByTestId("render-list-new-data"));
-    expect(button.textContent).toBe("Show new data");
+    expect(button.textContent).toBe("Show 1 change");
     expect(screen.queryByText("new")).toBeNull();
     expect(fullLoads).toBe(loadsBefore);
 
