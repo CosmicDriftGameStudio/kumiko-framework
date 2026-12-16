@@ -62,6 +62,11 @@ describe("authMailLocalizedTemplate", () => {
     for (const entry of Object.values(template)) {
       expect(entry.meta.category).toBe("transactional");
       expect(entry.meta.subject.length).toBeGreaterThan(0);
+      // The notice to the old address carries no link at all, so there is nothing to imitate.
+      if (kind === "emailChanged") {
+        expect(entry.body).not.toContain("actionUrl");
+        continue;
+      }
       expect(entry.body).toContain('<a data-button href="{{actionUrl}}">');
       expect(entry.body).toContain('<span data-variable="validFor"></span>');
       // The activation link states only its duration, not a deadline.
