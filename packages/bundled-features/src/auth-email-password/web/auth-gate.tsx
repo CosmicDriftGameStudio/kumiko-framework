@@ -8,7 +8,13 @@
 // prop). This lets the sample configure a custom login screen without
 // replacing the gate.
 
-import { stripBasePath, useBasePath, useLocale } from "@cosmicdrift/kumiko-renderer";
+import {
+  type FreshSignInHandler,
+  stripBasePath,
+  useBasePath,
+  useFreshSignInHandler,
+  useLocale,
+} from "@cosmicdrift/kumiko-renderer";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { DEFAULT_LOGIN_PATH } from "./auth-paths.ts";
 import { assertNavigableUrl, buildLoginRedirectUrl, followAfterLogin } from "./auth-redirect.ts";
@@ -216,6 +222,8 @@ export function resolveLoginRedirect(
 
 // A throwing loginUrl builder must not take the whole app tree down in render;
 // null falls through to the built-in login screen.
+const declineFreshSignIn: FreshSignInHandler = () => Promise.resolve(false);
+
 function resolveLoginRedirectOrNull(
   loginUrl: string | LoginUrlBuilder,
   locale: string,
@@ -265,9 +273,12 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
       inputKeptOnSessionEnd,
       confirmingSignIn,
       confirmSignInMethod,
+      confirmSignInFailed,
       user,
       cancelSignInConfirmation,
+      confirmSignIn,
     } = useSession();
+    useFreshSignInHandler(confirmSignIn ?? declineFreshSignIn);
     const loginOverApp = status === "unauthenticated" && inputKeptOnSessionEnd === true;
     const locale = useLocale().locale();
     const { origin, pathname, search, hash } = window.location;
@@ -306,6 +317,7 @@ export function makeAuthGate(opts: AuthGateOptions = {}): ComponentType<{
             <SignInConfirmation
               email={user.email}
               method={confirmSignInMethod}
+              failed={confirmSignInFailed === true}
               onCancel={() => cancelSignInConfirmation?.()}
               LoginRoute={ConfirmLoginRoute}
             />

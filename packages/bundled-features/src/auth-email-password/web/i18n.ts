@@ -62,6 +62,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.confirm.submit": "Confirm",
     "auth.confirm.passkey": "Confirm with passkey",
     "auth.confirm.otherWay": "Sign in another way",
+    "auth.confirm.failed": "That did not work. Please try again.",
     "auth.login.codeUsePassword": "Sign in with password instead",
     "auth.login.passkeyHint":
       "Fingerprint, face or device PIN. No passkey yet? Sign in another way first, then create one in your account under Security.",

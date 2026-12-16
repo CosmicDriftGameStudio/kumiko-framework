@@ -140,7 +140,11 @@ describe("login: mfa-setup-required carries a verifiable preauthSetupToken", () 
     const verified = verifyMfaPreauthSetupToken(body.preauthSetupToken, CHALLENGE_TOKEN_SECRET);
     expect(verified.ok).toBe(true);
     if (verified.ok) {
-      expect(verified.payload).toEqual({ userId: created.id, tenantId: TENANT_ID });
+      expect(verified.payload).toEqual({
+        userId: created.id,
+        tenantId: TENANT_ID,
+        signInMethod: "password",
+      });
     }
   });
 

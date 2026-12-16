@@ -1,4 +1,5 @@
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { hmacSignatureMatches, signHmacSha256Base64Url } from "../shared/index.ts";
@@ -18,6 +19,9 @@ export type UserTenantPayload = {
   readonly userId: string;
   readonly tenantId: TenantId;
   readonly claimId?: string;
+  // How the person signed in right before this step. Absent when no sign-in came before it, as for
+  // a tenant switch: finishing the second factor then does not count as a fresh sign-in.
+  readonly signInMethod?: SignInMethod;
 };
 
 export function isUserTenantPayload(value: unknown): value is UserTenantPayload {

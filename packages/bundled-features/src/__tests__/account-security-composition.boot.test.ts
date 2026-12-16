@@ -27,7 +27,6 @@ import { createUserFeature } from "../user/feature.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
 
 function bootFeatures() {
-  const authMfa = createAuthMfaFeature(testAuthMfaOptions);
   return [
     createConfigFeature(),
     createUserFeature(),
@@ -35,7 +34,7 @@ function bootFeatures() {
     createAuthFoundationFeature(),
     createPersonalAccessTokensFeature({ scopes: {} }),
     createSessionsFeature(),
-    authMfa,
+    createAuthMfaFeature(testAuthMfaOptions),
   ];
 }
 

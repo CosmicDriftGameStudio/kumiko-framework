@@ -89,7 +89,6 @@ async function tenantIdsVisibleToTenantA(tableName: string): Promise<readonly st
 }
 
 beforeAll(async () => {
-  const authMfa = createAuthMfaFeature(testAuthMfaOptions);
   stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -98,7 +97,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      authMfa,
+      createAuthMfaFeature(testAuthMfaOptions),
       createPersonalAccessTokensFeature({ scopes: {} }),
     ],
   });

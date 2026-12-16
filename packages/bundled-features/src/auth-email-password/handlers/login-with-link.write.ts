@@ -113,7 +113,7 @@ export function createLoginWithLinkHandler(opts: LoginWithLinkOptions = {}) {
         // The claim revokes credentials itself; only a revoke from someone else may refuse this login.
         startedAtMs = Date.now();
       }
-      const login = await completeLoginAfterCredentials(ctx, opts, found, startedAtMs);
+      const login = await completeLoginAfterCredentials(ctx, opts, found, startedAtMs, undefined);
       return login.isSuccess && login.data.kind === "auth-session"
         ? { isSuccess: true as const, data: login.data }
         : invalidLoginLink();

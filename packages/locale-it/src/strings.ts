@@ -143,6 +143,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.confirm.submit": "Conferma",
   "auth.confirm.passkey": "Conferma con passkey",
   "auth.confirm.otherWay": "Accedi in un altro modo",
+  "auth.confirm.failed": "Non ha funzionato. Riprova.",
   "auth.login.email": "E-mail",
   "auth.login.forgotPassword": "Hai dimenticato la password?",
   "auth.login.password": "Password",

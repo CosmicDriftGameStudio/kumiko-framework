@@ -77,7 +77,7 @@ export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
       // A claim revokes credentials itself; only a revoke from someone else must refuse this login.
       if (found.emailVerified !== true) loginStartedAtMs = Date.now();
 
-      return completeLoginAfterCredentials(ctx, opts, found, loginStartedAtMs);
+      return completeLoginAfterCredentials(ctx, opts, found, loginStartedAtMs, "code");
     },
   });
 }

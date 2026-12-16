@@ -96,6 +96,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.confirm.submit": "Confirm",
   "auth.confirm.passkey": "Confirm with passkey",
   "auth.confirm.otherWay": "Sign in another way",
+  "auth.confirm.failed": "That did not work. Please try again.",
   "auth.login.email": "Email",
   "auth.login.forgotPassword": "Forgot password?",
   "auth.login.password": "Password",

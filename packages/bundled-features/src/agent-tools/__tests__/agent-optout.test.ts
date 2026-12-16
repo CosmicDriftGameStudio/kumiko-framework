@@ -46,17 +46,16 @@ const SECRETS_HANDLING_FEATURE_QNS = [
 // five QNs are openToAll or role-reachable by at least one of ["User"], ["TenantAdmin"],
 // ["SystemAdmin"], so their absence does.
 function buildSecretHandlingFeatures() {
-  const authMfa = createAuthMfaFeature({
-    setupTokenSecret: "test-mfa-setup-secret-at-least-32-bytes!!",
-    issuer: "Kumiko Test",
-    challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
-  });
   return [
     createConfigFeature(),
     createUserFeature(),
     createTenantFeature(),
     createAuthFoundationFeature(),
-    authMfa,
+    createAuthMfaFeature({
+      setupTokenSecret: "test-mfa-setup-secret-at-least-32-bytes!!",
+      issuer: "Kumiko Test",
+      challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
+    }),
     createPersonalAccessTokensFeature({ scopes: {} }),
     createCryptoShreddingFeature(),
     createSecretsFeature(),

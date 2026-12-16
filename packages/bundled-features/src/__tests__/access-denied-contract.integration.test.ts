@@ -34,7 +34,6 @@ import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
 let stack: TestStack;
 
 beforeAll(async () => {
-  const authMfa = createAuthMfaFeature(testAuthMfaOptions);
   stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -43,7 +42,7 @@ beforeAll(async () => {
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      authMfa,
+      createAuthMfaFeature(testAuthMfaOptions),
       createAccountSecurityFeature(),
       createAuditFeature(),
       createTenantLifecycleFeature(),

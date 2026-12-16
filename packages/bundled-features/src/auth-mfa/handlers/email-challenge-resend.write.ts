@@ -54,7 +54,7 @@ export function createEmailChallengeResendHandler(
       ) {
         return invalidChallengeToken();
       }
-      const { userId, tenantId, method, requestId } = verified.payload;
+      const { userId, tenantId, method, requestId, signInMethod } = verified.payload;
       if (method !== "email" || requestId === undefined) return invalidChallengeToken();
 
       if (!ctx.services.redis) {
@@ -98,7 +98,14 @@ export function createEmailChallengeResendHandler(
 
       const maskedEmail = maskEmailAddress(target.email);
       const { token } = signMfaChallengeToken(
-        { userId, tenantId, method: "email", requestId: issued.requestId, maskedEmail },
+        {
+          userId,
+          tenantId,
+          method: "email",
+          requestId: issued.requestId,
+          maskedEmail,
+          ...(signInMethod !== undefined && { signInMethod }),
+        },
         MFA_CHALLENGE_TOKEN_TTL_MINUTES,
         opts.challengeTokenSecret,
       );

@@ -7,6 +7,7 @@
 // regenerate it, not to hide it.
 //
 // Wire format and signing live in hmac-token-codec.ts.
+import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { createHmacTokenCodec, type HmacTokenVerifyResult } from "./hmac-token-codec.ts";
@@ -21,6 +22,7 @@ export type MfaSetupPayload = {
   // to fall back on, so this is the only source of which tenant to scope to.
   readonly tenantId?: string;
   readonly claimId?: string;
+  readonly signInMethod?: SignInMethod;
 };
 
 function isMfaSetupPayload(value: unknown): value is MfaSetupPayload {

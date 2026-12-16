@@ -9,7 +9,7 @@ import {
   useUnsavedInputSource,
 } from "@cosmicdrift/kumiko-renderer";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { type AuthGateOptions, type MfaVerifyComponentProps, makeAuthGate } from "../auth-gate.tsx";
 import { defaultTranslations } from "../i18n.ts";
@@ -70,13 +70,26 @@ function SecondFactor({ onSuccess }: MfaVerifyComponentProps): ReactNode {
   );
 }
 
-function mockBackend(userIdAfterLogin = "u1"): void {
+function mockBackend(
+  userIdAfterLogin = "u1",
+  opts: { readonly tenantIdAfterLogin?: string; readonly failReadsAfterLogin?: number } = {},
+): void {
   let currentUserId = "u1";
+  let activeTenantId = "t1";
+  let readsToFail = 0;
   globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.toString();
     requestedUrls.push(url);
     if (url === "/api/auth/tenants") {
-      return new Response(JSON.stringify({ tenants: [], activeTenantId: "t1" }), { status: 200 });
+      if (readsToFail > 0) {
+        readsToFail--;
+        return new Response(null, { status: 503 });
+      }
+      return new Response(JSON.stringify({ tenants: [], activeTenantId }), { status: 200 });
+    }
+    if (url === "/api/auth/switch-tenant") {
+      activeTenantId = JSON.parse(String(init?.body ?? "{}")).tenantId;
+      return new Response(JSON.stringify({ isSuccess: true, token: "t" }), { status: 200 });
     }
     if (url === "/api/query") {
       return new Response(
@@ -89,6 +102,8 @@ function mockBackend(userIdAfterLogin = "u1"): void {
     if (url === "/api/auth/login") {
       loginBody = JSON.parse(String(init?.body ?? "{}"));
       currentUserId = userIdAfterLogin;
+      activeTenantId = opts.tenantIdAfterLogin ?? activeTenantId;
+      readsToFail = opts.failReadsAfterLogin ?? 0;
       setCsrfCookie("confirmed-token");
       return new Response(JSON.stringify({ isSuccess: true, token: "t", ...loginResult }), {
         status: 200,
@@ -266,7 +281,10 @@ describe("sign-in confirmation window", () => {
 
     screen.getByLabelText(/^Password/);
     fireEvent.click(screen.getByRole("button", { name: "Sign in another way" }));
-    expect(screen.queryByLabelText(/^Password/)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in code" }));
+
+    await screen.findByLabelText(/^Code/);
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
   });
 
   test("a different user after the confirmation reloads the page", async () => {
@@ -281,6 +299,60 @@ describe("sign-in confirmation window", () => {
     await waitFor(() => expect(reloadMock).toHaveBeenCalledTimes(1));
   });
 
+  async function confirmWithPassword(): Promise<void> {
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw-1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  }
+
+  test("a login that lands in another tenant goes back to the tenant of the open page", async () => {
+    lastSignInMethod = "password";
+    mockBackend("u1", { tenantIdAfterLogin: "t2" });
+    const answers: boolean[] = [];
+    renderApp({}, answers);
+    await openConfirmation();
+
+    await confirmWithPassword();
+
+    await waitFor(() => expect(answers).toEqual([true]));
+    expect(requestedUrls).toContain("/api/auth/switch-tenant");
+    expect(draftValue()).toBe("half typed");
+    expect(reloadMock).not.toHaveBeenCalled();
+  });
+
+  test("an unreadable new session is said in the window, the next try goes through", async () => {
+    lastSignInMethod = "password";
+    mockBackend("u1", { failReadsAfterLogin: 1 });
+    const answers: boolean[] = [];
+    renderApp({}, answers);
+    await openConfirmation();
+
+    await confirmWithPassword();
+    await screen.findByText("That did not work. Please try again.");
+    expect(answers).toEqual([]);
+
+    mockBackend();
+    await confirmWithPassword();
+
+    await waitFor(() => expect(answers).toEqual([true]));
+    expect(draftValue()).toBe("half typed");
+  });
+
+  test("without a gate nobody can ask, so the refused write fails instead of hanging", async () => {
+    mockBackend();
+    const answers: boolean[] = [];
+    render(
+      <FreshSignInChannelProvider channel={createFreshSignInChannel()}>
+        <SessionProvider>
+          <WriteButton onAnswer={(confirmed) => answers.push(confirmed)} />
+        </SessionProvider>
+      </FreshSignInChannelProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => expect(answers).toEqual([false]));
+  });
+
   test("with an external loginUrl the built-in window still opens and nothing redirects", async () => {
     lastSignInMethod = "password";
     mockBackend();
@@ -290,6 +362,5 @@ describe("sign-in confirmation window", () => {
 
     screen.getByLabelText(/^Password/);
     expect(replaceMock).not.toHaveBeenCalled();
-    act(() => {});
   });
 });

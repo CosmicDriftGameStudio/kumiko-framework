@@ -146,6 +146,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.confirm.submit": "Confirmar",
   "auth.confirm.passkey": "Confirmar con passkey",
   "auth.confirm.otherWay": "Iniciar sesión de otra forma",
+  "auth.confirm.failed": "No ha funcionado. Inténtalo de nuevo.",
   "auth.login.email": "Correo electrónico",
   "auth.login.forgotPassword": "¿Olvidaste tu contraseña?",
   "auth.login.password": "Contraseña",

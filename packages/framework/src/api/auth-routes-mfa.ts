@@ -1,18 +1,28 @@
 import * as z from "zod";
 import { hashOpaqueTokenSync } from "../crypto/opaque-token-hash.ts";
-import type { SessionUser } from "../engine/types/index.ts";
+import type { SessionUser, SignInMethod } from "../engine/types/index.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
-import type { AuthRouteContext } from "./auth-routes-context.ts";
+import {
+  type AuthRouteContext,
+  type MintSessionOptions,
+  withoutSignedInAt,
+} from "./auth-routes-context.ts";
 import { requireWriteContract, runAnonymousWrite } from "./auth-routes-shared.ts";
 
-type MfaVerifySuccess = { readonly kind: "mfa-verify-success"; readonly session: SessionUser };
+// The sign-in that came before the second factor. Without it (a tenant switch asked for the factor)
+// the new session must not look freshly signed in, or an old cookie could renew itself.
+type SignInBeforeSecondFactor = { readonly signInMethod?: SignInMethod };
+type MfaVerifySuccess = SignInBeforeSecondFactor & {
+  readonly kind: "mfa-verify-success";
+  readonly session: SessionUser;
+};
 type MfaPreauthEnableStartSuccess = {
   readonly setupToken: string;
   readonly otpauthUri: string;
   readonly recoveryCodes: readonly string[];
 };
-type MfaPreauthConfirmSuccess = {
+type MfaPreauthConfirmSuccess = SignInBeforeSecondFactor & {
   readonly kind: "mfa-preauth-confirm-success";
   readonly session: SessionUser;
 };
@@ -53,6 +63,10 @@ const MfaPreauthConfirmBody = z.object({
 // even when the IP-based bucket is bypassed via header rotation.
 function preauthTokenKeyOf(token: string): string {
   return `preauth-token:${hashOpaqueTokenSync(token)}`;
+}
+
+function signInOptions(signInMethod: SignInMethod | undefined): MintSessionOptions {
+  return signInMethod === undefined ? {} : { signedInNow: true, signInMethod };
 }
 
 export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
@@ -104,7 +118,11 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
-      const token = await mintSessionAndRespond(c, data.session, { signedInNow: true });
+      const token = await mintSessionAndRespond(
+        c,
+        withoutSignedInAt(data.session),
+        signInOptions(data.signInMethod),
+      );
       const landingPath = landingPathFragment({
         flow: "login",
         roles: data.session.roles,
@@ -242,7 +260,11 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
-      const token = await mintSessionAndRespond(c, data.session, { signedInNow: true });
+      const token = await mintSessionAndRespond(
+        c,
+        withoutSignedInAt(data.session),
+        signInOptions(data.signInMethod),
+      );
       const landingPath = landingPathFragment({
         flow: "login",
         roles: data.session.roles,

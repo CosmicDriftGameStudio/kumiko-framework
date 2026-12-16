@@ -90,7 +90,8 @@ export type AuthRoutesConfig = {
   // TOTP/recovery-code) login. When set, POST /auth/mfa/verify dispatches
   // { challengeToken, code } to this handler with a guest identity. On
   // success the handler must return { kind: "mfa-verify-success", session:
-  // SessionUser } and the route mints a JWT exactly like /auth/login.
+  // SessionUser, signInMethod? } and the route mints a JWT exactly like /auth/login.
+  // Without signInMethod (no sign-in came right before) the session does not count as fresh.
   // Everything MFA-specific (challenge-token format, TOTP/recovery check,
   // the per-account brute-force cap) is owned by the handler — the
   // framework stays as agnostic about it as it is about password hashing.

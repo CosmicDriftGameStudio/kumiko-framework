@@ -11,8 +11,8 @@
 import {
   type CurrentUser,
   CurrentUserProvider,
+  type FreshSignInHandler,
   hasUnsavedInput,
-  useFreshSignInHandler,
   useSessionEndedSignal,
 } from "@cosmicdrift/kumiko-renderer";
 import { readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
@@ -76,6 +76,8 @@ export type SessionState = {
   readonly confirmingSignIn?: boolean;
   /** The way the person last signed in with, as the server reported it with the refusal. */
   readonly confirmSignInMethod?: SignInMethod | undefined;
+  /** The person signed in again, but the new session could not be read; the window says so. */
+  readonly confirmSignInFailed?: boolean;
 };
 
 export type SessionApi = SessionState & {
@@ -88,6 +90,9 @@ export type SessionApi = SessionState & {
   readonly refresh: () => Promise<void>;
   /** Closes the sign-in confirmation without signing in; the refused write then fails as before. */
   readonly cancelSignInConfirmation?: () => void;
+  /** Asks the person to sign in again over the kept app. Whoever renders the window registers it
+   *  with useFreshSignInHandler; without a window nobody could answer. */
+  readonly confirmSignIn?: FreshSignInHandler;
 };
 
 // Exported so screens that render on BOTH authenticated and anonymous public
@@ -208,6 +213,22 @@ function isSameIdentity(state: SessionState, identity: SessionIdentity): boolean
   return state.user?.id === identity.userId && state.activeTenantId === identity.activeTenantId;
 }
 
+// A login picks the tenant itself, so the same person can come back in another one, e.g. the
+// tenant last used on a second device. The open page belongs to the tenant it was opened in.
+async function refreshInTenantOf(identity: SessionIdentity): Promise<SessionState> {
+  const next = await refresh();
+  if (
+    next.status !== "authenticated" ||
+    identity.activeTenantId === null ||
+    next.user?.id !== identity.userId ||
+    next.activeTenantId === identity.activeTenantId
+  ) {
+    return next;
+  }
+  await switchTenantApi(identity.activeTenantId);
+  return refresh();
+}
+
 export function SessionProvider({
   children,
   postLogoutUrl,
@@ -223,18 +244,23 @@ export function SessionProvider({
     readonly identity: SessionIdentity;
     readonly settle: (confirmed: boolean) => void;
   } | null>(null);
-  const confirmationPromiseRef = useRef<Promise<boolean> | null>(null);
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
 
   // Never rejects, so bootstrap can't strand the UI on "loading" forever.
   const doRefresh = useCallback(async () => {
     try {
-      const next = await refresh();
       const confirmation = confirmationRef.current;
+      const next =
+        confirmation === null ? await refresh() : await refreshInTenantOf(confirmation.identity);
       if (confirmation !== null) {
+        // Closed while the session was being read.
+        if (confirmationRef.current !== confirmation) return;
         // Anything but a signed-in session leaves the window open: replacing the state would unmount the form.
-        if (next.status !== "authenticated") return;
+        if (next.status !== "authenticated") {
+          setState((prev) => ({ ...prev, confirmSignInFailed: true }));
+          return;
+        }
         if (!isSameIdentity(next, confirmation.identity) && typeof window !== "undefined") {
           window.location.reload();
           return;
@@ -255,7 +281,10 @@ export function SessionProvider({
       }
       setState(next);
     } catch (err) {
-      if (confirmationRef.current !== null) return;
+      if (confirmationRef.current !== null) {
+        setState((prev) => ({ ...prev, confirmSignInFailed: true }));
+        return;
+      }
       setState({ ...UNAUTHENTICATED, status: "error", bootstrapFailure: toBootstrapFailure(err) });
     }
   }, []);
@@ -274,35 +303,31 @@ export function SessionProvider({
   }, []);
 
   const confirmSignIn = useCallback((signInMethod: string | undefined): Promise<boolean> => {
-    if (confirmationPromiseRef.current !== null) return confirmationPromiseRef.current;
     const current = latestStateRef.current;
     // Without an address the confirmation could not tell which account to ask for.
     if (current.status !== "authenticated" || current.user?.email === undefined) {
       return Promise.resolve(false);
     }
     const pending = new Promise<boolean>((resolve) => {
-      confirmationRef.current = {
-        identity: identityOf(current),
-        settle: (confirmed) => {
-          confirmationPromiseRef.current = null;
-          resolve(confirmed);
-        },
-      };
+      confirmationRef.current = { identity: identityOf(current), settle: resolve };
     });
-    confirmationPromiseRef.current = pending;
     setState((prev) => ({
       ...prev,
       confirmingSignIn: true,
+      confirmSignInFailed: false,
       confirmSignInMethod: isSignInMethod(signInMethod) ? signInMethod : undefined,
     }));
     return pending;
   }, []);
-  useFreshSignInHandler(confirmSignIn);
 
-  const cancelSignInConfirmation = useCallback(
-    () => endSignInConfirmation(false),
-    [endSignInConfirmation],
-  );
+  const cancelSignInConfirmation = useCallback(() => {
+    endSignInConfirmation(false);
+    // The cookie was already replaced by a session this page could not read, so it may belong to
+    // another tenant than the one on screen.
+    if (latestStateRef.current.confirmSignInFailed === true && typeof window !== "undefined") {
+      window.location.reload();
+    }
+  }, [endSignInConfirmation]);
 
   const sessionEndedSignal = useSessionEndedSignal();
   // Only an authenticated session can "end": an anonymous 401 on a public
@@ -328,6 +353,9 @@ export function SessionProvider({
 
   const login = useCallback<SessionApi["login"]>(
     async (req) => {
+      if (confirmationRef.current !== null) {
+        setState((prev) => ({ ...prev, confirmSignInFailed: false }));
+      }
       const res = await loginApi(req);
       if (res.kind === "success") {
         await doRefresh();
@@ -373,6 +401,7 @@ export function SessionProvider({
     switchTenant,
     refresh: doRefresh,
     cancelSignInConfirmation,
+    confirmSignIn,
   };
   // Keyed on the primitives, not the profile object: every refresh (tenant
   // switch, session bootstrap retry) builds a new profile object, and a new
