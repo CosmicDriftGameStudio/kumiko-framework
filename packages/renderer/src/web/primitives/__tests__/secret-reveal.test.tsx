@@ -11,7 +11,7 @@ describe("DefaultSecretReveal", () => {
   test("without qr, renders the value as monospaced text", () => {
     render(
       <SecretReveal
-        values={[{ label: "Token", value: "kpat_secret", copyable: true, multiline: false }]}
+        values={[{ label: "Token", value: "kpat_secret", copyable: false, multiline: false }]}
         copyLabel="Copy"
         copiedLabel="Copied"
         testId="reveal"

@@ -79,11 +79,12 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "pat.create.help.kind": "AI tools only get approved data, without personal data.",
   "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
   "pat.create.scope.readOnly": "Read only, nothing can be changed.",
-  "pat.created.hint.mcp":
-    "Copy the token now, you cannot see it again later. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
   "pat.created.dismiss": "Done",
-  "pat.created.hint":
-    "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.created.hint": "Copy the token now, you cannot see it again later.",
+  "pat.created.help.token":
+    "Treat it like a password: hand it over in person or through a password manager, not by e-mail or chat. You can revoke it at any time under “My tokens”.",
+  "pat.created.help.address":
+    "Enter this address and the token in your AI tool. If it asks how to sign in, choose “Bearer”.",
   "pat.created.validUntil": "Valid until",
   "pat.created.address": "Address for the AI tool",
   "pat.created.title": "Token created",

@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 /** One revealed value on a `secretMint` screen's confirm phase. */
 export type SecretRevealValue = {
   readonly label: string;
+  /** Help text below the value, like a form field's description. */
+  readonly description?: string;
   readonly value: string;
   readonly copyable: boolean;
   readonly multiline: boolean;

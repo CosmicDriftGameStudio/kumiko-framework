@@ -160,8 +160,14 @@ describe("PAT mint screen form", () => {
     expect(screen.layout.sections).toHaveLength(1);
   });
 
-  test("the hint after creation names where the token goes: MCP variant only for MCP-only apps", () => {
-    expect(createPatMintScreen(scopes, ["mcp"]).reveal?.warning).toBe("pat.created.hint.mcp");
-    expect(createPatMintScreen(scopes, ["api", "mcp"]).reveal?.warning).toBe("pat.created.hint");
+  test("after creation the token and the address each carry their own help text", () => {
+    const descriptions = Object.fromEntries(
+      createPatMintScreen(scopes, ["mcp"]).reveal.fields.map((f) => [f.field, f.description]),
+    );
+    expect(descriptions).toEqual({
+      token: "pat.created.help.token",
+      mcpPath: "pat.created.help.address",
+      expiresAt: undefined,
+    });
   });
 });

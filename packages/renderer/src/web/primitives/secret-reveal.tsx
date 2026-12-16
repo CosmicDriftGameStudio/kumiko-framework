@@ -1,7 +1,8 @@
 /// <reference path="../qrcode-browser.d.ts" />
 import { type ReactNode, useEffect, useState } from "react";
-import type { SecretRevealProps } from "../../index.ts";
-import { Button as UiButton } from "../ui/button.tsx";
+import { withOccurrenceKeys } from "../../app/occurrence-keys.ts";
+import type { SecretRevealProps, SecretRevealValue } from "../../index.ts";
+import { CopyButton } from "./share-actions.tsx";
 import "../react-css-custom-properties.ts";
 
 // otpauth:// enrollment URI → scannable QR (errorCorrectionLevel "H", ~30%
@@ -34,11 +35,7 @@ function QrSecretValue({ value }: { readonly value: string }): ReactNode {
     };
   }, [value]);
   if (failed) {
-    return (
-      <code className="flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
-        {value}
-      </code>
-    );
+    return <code className={VALUE_BOX_CLASS}>{value}</code>;
   }
   if (svg === null) return null;
   return (
@@ -51,10 +48,19 @@ function QrSecretValue({ value }: { readonly value: string }): ReactNode {
   );
 }
 
-// One-time secret reveal (secretMint confirm phase) — monospaced
-// per-value display with a copy button that flips to `copiedLabel` on
-// success. Silent-catch on clipboard error mirrors the copy-link pattern in
-// create-app.tsx.
+// Looks like a read-only form field.
+const VALUE_BOX_CLASS =
+  "min-h-[38px] min-w-0 flex-1 whitespace-pre-wrap break-all rounded-[7px] border-[1.5px] border-border bg-muted/50 px-3 py-2 font-mono text-sm";
+
+function RevealedValue({ entry }: { readonly entry: SecretRevealValue }): ReactNode {
+  if (entry.qr === true) return <QrSecretValue value={entry.value} />;
+  if (entry.open === "text") return <span className="text-sm">{entry.value}</span>;
+  if (entry.multiline) return <pre className={VALUE_BOX_CLASS}>{entry.value}</pre>;
+  return <code className={VALUE_BOX_CLASS}>{entry.value}</code>;
+}
+
+/** One-time secret reveal (secretMint): each value laid out like a form field,
+ *  with a copy button of the same width in every row. */
 export function DefaultSecretReveal({
   values: declaredValues,
   copyLabel,
@@ -66,51 +72,27 @@ export function DefaultSecretReveal({
       ? { ...entry, value: new URL(entry.value, window.location.origin).href }
       : entry,
   );
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  // Labels are not unique per reveal; suffix repeats so React keys stay distinct.
-  const seenLabels = new Map<string, number>();
-  const rowKeys = values.map((v) => {
-    const occurrence = seenLabels.get(v.label) ?? 0;
-    seenLabels.set(v.label, occurrence + 1);
-    return `${v.label}#${occurrence}`;
-  });
   return (
-    <div data-testid={testId} className="flex flex-col gap-3">
-      {values.map((v, i) => (
-        <div key={rowKeys[i]} className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-muted-foreground">{v.label}</span>
+    <div data-testid={testId} className="flex flex-col gap-5">
+      {withOccurrenceKeys(values, (entry) => entry.label).map(({ entry, key }) => (
+        <div key={key} className="flex max-w-[40rem] flex-col gap-1.5">
+          <span className="text-[13px] leading-snug font-medium text-foreground">
+            {entry.label}
+          </span>
           <div className="flex items-start gap-2">
-            {v.qr === true ? (
-              <QrSecretValue value={v.value} />
-            ) : v.open === "text" ? (
-              <span className="text-sm">{v.value}</span>
-            ) : v.multiline ? (
-              <pre className="flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
-                {v.value}
-              </pre>
-            ) : (
-              <code className="flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
-                {v.value}
-              </code>
-            )}
-            {v.copyable && (
-              <UiButton
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(v.value);
-                    setCopiedIndex(i);
-                  } catch {
-                    // clipboard blocked (non-secure context) — no fallback UI needed here
-                  }
-                }}
-              >
-                {copiedIndex === i ? copiedLabel : copyLabel}
-              </UiButton>
+            <RevealedValue entry={entry} />
+            {entry.copyable && (
+              <CopyButton
+                text={entry.value}
+                label={copyLabel}
+                copiedLabel={copiedLabel}
+                className="h-[38px] min-h-[38px] min-w-28 shrink-0 max-md:min-h-11"
+              />
             )}
           </div>
+          {entry.description !== undefined && (
+            <div className="text-[13px] text-muted-foreground">{entry.description}</div>
+          )}
         </div>
       ))}
     </div>

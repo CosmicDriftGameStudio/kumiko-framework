@@ -63,6 +63,41 @@ describe("KumikoScreen / secretMint reveal phase with confirm (web primitives)",
   });
 });
 
+describe("KumikoScreen / secretMint reveal phase without confirm (web primitives)", () => {
+  test("is laid out like the mint form: values in the form column, the closing button in the footer bar", async () => {
+    const { confirm: _confirm, ...withoutConfirm } = mintScreen;
+    const plain: SecretMintScreenDefinition = {
+      ...withoutConfirm,
+      reveal: {
+        title: "Token created",
+        fields: [{ field: "token", label: "Token", description: "Treat it like a password" }],
+      },
+    };
+    render(
+      <DispatcherProvider
+        dispatcher={createMockDispatcher({
+          write: async () => ({ isSuccess: true, data: { token: "kpat_secret" } }),
+        })}
+      >
+        <KumikoScreen schema={{ ...schema, screens: [plain] }} qn="shop:screen:mint-token" />
+      </DispatcherProvider>,
+    );
+    fireEvent.change(screen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(screen.getByTestId("render-edit-submit"));
+    const reveal = await screen.findByTestId("kumiko-screen-secret-mint-reveal");
+
+    const column = screen.getByTestId("kumiko-screen-secret-mint-form-scroll");
+    const footer = screen.getByTestId("kumiko-screen-secret-mint-form-actions");
+    const done = screen.getByTestId("kumiko-screen-secret-mint-confirm");
+    expect(column.contains(reveal)).toBe(true);
+    expect(footer.contains(done)).toBe(true);
+    expect(column.contains(done)).toBe(false);
+    expect(reveal.textContent).toContain("Treat it like a password");
+    expect(screen.getByText("Token created")).toBeTruthy();
+    expect(document.querySelector("[data-slot=card]")).toBeNull();
+  });
+});
+
 describe("KumikoScreen / secretMint submitStyle (web primitives)", () => {
   function mintButtonVariant(submitStyle: "secondary" | undefined): string | null {
     const styled: SecretMintScreenDefinition = {

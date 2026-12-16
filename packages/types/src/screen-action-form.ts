@@ -441,6 +441,8 @@ export type SecretRevealField = {
   readonly field: string;
   /** i18n key for this value's label. */
   readonly label: string;
+  /** i18n key for the help text below this value, like a form field's. */
+  readonly description?: string;
   /** "code" (default) renders one monospaced value; "list" renders a
    *  string-array payload one value per line (recovery codes); "qr" renders
    *  the value as a scannable QR code (otpauth://-style enrollment URI) —

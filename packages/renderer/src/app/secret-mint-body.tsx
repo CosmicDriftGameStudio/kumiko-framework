@@ -1,11 +1,13 @@
 import type { SecretMintScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { FormScreenLayout } from "../components/form-screen-layout.tsx";
 import { RenderEdit } from "../components/render-edit.tsx";
 import { rendererError } from "../dev-console.ts";
 import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { SubmitResult, Translate } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
+import { usePageHeaderSlotAvailable } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import {
   synthesizeActionFormEntity,
@@ -86,7 +88,8 @@ function formatRevealDate(raw: string, locale: string): string {
 export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProps): ReactNode {
   const nav = useNav();
   const returnTarget = useReturnTarget(screen.id);
-  const { Card, Heading, Banner, Button, Section, SecretReveal, Field, Input } = usePrimitives();
+  const { Card, Banner, Button, Section, SecretReveal, Field, Input, PageHeader } = usePrimitives();
+  const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
   const t = useTranslation();
   const locale = useLocale().locale();
   const effectiveTranslate = translate ?? t;
@@ -285,6 +288,9 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         {
           label: effectiveTranslate(revealField.label),
           value,
+          ...(revealField.description !== undefined && {
+            description: effectiveTranslate(revealField.description),
+          }),
           copyable: revealField.copyable ?? true,
           multiline: display === "list",
           ...(display === "qr" && { qr: true }),
@@ -293,19 +299,21 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         },
       ];
     });
+    const revealTitle = effectiveTranslate(screen.reveal.title ?? "kumiko.secretMint.title");
     const acknowledgeKey = screen.reveal.acknowledge;
     const acknowledgeBlocked = acknowledgeKey !== undefined && !acknowledged;
     const revealContent = (
       <>
-        <Heading variant="section">
-          {effectiveTranslate(screen.reveal.title ?? "kumiko.secretMint.title")}
-        </Heading>
         {screen.reveal.hint !== undefined ? (
-          <Banner variant="info" testId="kumiko-screen-secret-mint-hint">
+          <Banner variant="primary" icon="info" testId="kumiko-screen-secret-mint-hint">
             {effectiveTranslate(screen.reveal.hint)}
           </Banner>
         ) : (
-          <Banner variant="warning" testId="kumiko-screen-secret-mint-warning">
+          <Banner
+            variant="warning"
+            icon="alert-triangle"
+            testId="kumiko-screen-secret-mint-warning"
+          >
             {effectiveTranslate(screen.reveal.warning ?? "kumiko.secretMint.warning")}
           </Banner>
         )}
@@ -358,25 +366,44 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           onCancel={handleCancel ?? restartMint}
           fillScreenHeight
           submitBlocked={acknowledgeBlocked}
-          leadContent={<Section testId="kumiko-screen-secret-mint-card">{revealContent}</Section>}
+          leadContent={
+            <Section title={revealTitle} testId="kumiko-screen-secret-mint-card">
+              {revealContent}
+            </Section>
+          }
           {...(translate !== undefined && { translate })}
           {...(confirm.submitLabel !== undefined && { submitLabel: confirm.submitLabel })}
         />
       );
     }
     return (
-      <Card options={{ screenBody: true }} testId="kumiko-screen-secret-mint-card">
-        {revealContent}
-        <Button
-          type="button"
-          variant="primary"
-          onClick={finishMint}
-          disabled={acknowledgeBlocked}
-          testId="kumiko-screen-secret-mint-confirm"
+      <>
+        {pageHeaderSlotAvailable && <PageHeader title={revealTitle} />}
+        <FormScreenLayout
+          {...(synthScreen.layout.width !== undefined && { width: synthScreen.layout.width })}
+          testId="kumiko-screen-secret-mint-form"
+          onSubmit={() => {
+            if (!acknowledgeBlocked) finishMint();
+          }}
+          actions={
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={acknowledgeBlocked}
+              testId="kumiko-screen-secret-mint-confirm"
+            >
+              {effectiveTranslate(screen.reveal.confirmLabel ?? "kumiko.secretMint.confirm")}
+            </Button>
+          }
         >
-          {effectiveTranslate(screen.reveal.confirmLabel ?? "kumiko.secretMint.confirm")}
-        </Button>
-      </Card>
+          <Section
+            {...(!pageHeaderSlotAvailable && { title: revealTitle })}
+            testId="kumiko-screen-secret-mint-card"
+          >
+            {revealContent}
+          </Section>
+        </FormScreenLayout>
+      </>
     );
   }
 

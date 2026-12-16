@@ -208,11 +208,22 @@ export function createPatMintScreen(
     submitLabel: i18nKey("pat.create.submit"),
     reveal: {
       title: i18nKey("pat.created.title"),
-      warning: i18nKey(mcpOnly ? "pat.created.hint.mcp" : "pat.created.hint"),
+      warning: i18nKey("pat.created.hint"),
       confirmLabel: i18nKey("pat.created.dismiss"),
       fields: [
-        { field: "token", label: i18nKey("pat.created.token"), display: "code", copyable: true },
-        { field: "mcpPath", label: i18nKey("pat.created.address"), display: "appUrl" },
+        {
+          field: "token",
+          label: i18nKey("pat.created.token"),
+          description: i18nKey("pat.created.help.token"),
+          display: "code",
+          copyable: true,
+        },
+        {
+          field: "mcpPath",
+          label: i18nKey("pat.created.address"),
+          description: i18nKey("pat.created.help.address"),
+          display: "appUrl",
+        },
         {
           field: "expiresAt",
           label: i18nKey("pat.created.validUntil"),

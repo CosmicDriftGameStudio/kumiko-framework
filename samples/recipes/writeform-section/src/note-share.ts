@@ -19,6 +19,7 @@ export const noteShareFeature = defineFeature("note-share", (r) => {
       "note-share:share.days.help": { en: "After that the link stops working." },
       "note-share:share.part.comments": { en: "Everybody with the link reads them." },
       "note-share:share.link": { en: "Link" },
+      "note-share:share.link.help": { en: "Anyone with this link can read the note." },
       "note-share:share.until": { en: "Valid until" },
       "note-share:entity:__action-form__:field:parts": { en: "What is shared?" },
       "note-share:entity:__action-form__:field:parts:option:body": { en: "Text" },
@@ -87,7 +88,12 @@ export const noteShareFeature = defineFeature("note-share", (r) => {
     },
     reveal: {
       fields: [
-        { field: "path", label: "note-share:share.link", display: "appUrl" },
+        {
+          field: "path",
+          label: "note-share:share.link",
+          description: "note-share:share.link.help",
+          display: "appUrl",
+        },
         {
           field: "validUntil",
           label: "note-share:share.until",

@@ -328,7 +328,7 @@ describe("SecretMintBody", () => {
     expect(queryCalls.length).toBe(0);
   });
 
-  test("the reveal and done phases render as the screen body, not as a raw card", async () => {
+  test("the reveal is a form screen without a card, the done phase is the screen body", async () => {
     cardOptionsSeen.length = 0;
     const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
     renderMintScreen(dispatcher);
@@ -336,9 +336,8 @@ describe("SecretMintBody", () => {
     fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
-    expect(cardOptionsSeen.at(-1)).toEqual({ screenBody: true });
+    expect(cardOptionsSeen).toEqual([]);
 
-    cardOptionsSeen.length = 0;
     fireEvent.click(rtlScreen.getByTestId("kumiko-screen-secret-mint-confirm"));
     await waitFor(() =>
       expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-done")).not.toBeNull(),
@@ -389,7 +388,7 @@ describe("SecretMintBody", () => {
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
 
     const hint = await rtlScreen.findByTestId("kumiko-screen-secret-mint-hint");
-    expect(hint.getAttribute("data-variant")).toBe("info");
+    expect(hint.getAttribute("data-variant")).toBe("primary");
     expect(hint.textContent).toBe("We sent a code");
     expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-warning")).toBeNull();
   });

@@ -388,8 +388,11 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die Person bekommt eine Mail mit einem Download-Link zu allen Daten, die die App über sie gespeichert hat. Sie selbst sehen die Daten nicht.",
   "userDataRights.members.restrict.confirm":
     "Die Person wird abgemeldet und kann sich nicht mehr anmelden; ihre Daten werden nicht mehr verarbeitet oder geändert, bis Sie die Einschränkung aufheben.",
-  "pat.created.hint":
-    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandeln Sie ihn wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
+  "pat.created.hint": "Kopieren Sie den Token jetzt, später sehen Sie ihn nicht mehr.",
+  "pat.created.help.token":
+    "Behandeln Sie ihn wie ein Passwort: Geben Sie ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
+  "pat.created.help.address":
+    "Tragen Sie diese Adresse und den Token in Ihrem KI-Werkzeug ein. Fragt es nach der Art der Anmeldung, wählen Sie „Bearer“.",
   "pat.create.description.mcp":
     "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug nur das tun, was Sie unten ankreuzen. Sie können ihn jederzeit widerrufen.",
   "pat.create.description.api":
@@ -399,8 +402,6 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.create.help.name": "Daran erkennen Sie ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
-  "pat.created.hint.mcp":
-    "Kopieren Sie den Token jetzt, später sehen Sie ihn nicht mehr. Tragen Sie Adresse und Token in Ihrem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wählen Sie „Bearer“. Behandeln Sie den Token wie ein Passwort: Geben Sie ihn persönlich oder über einen Passwortmanager weiter, nicht per Mail oder Chat. Widerrufen können Sie ihn jederzeit unter „Meine Tokens“.",
   "kumiko.list.empty.hint": "Legen Sie den ersten an, um loszulegen.",
   "kumiko.list.no-results.hint":
     "Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Begriff.",
