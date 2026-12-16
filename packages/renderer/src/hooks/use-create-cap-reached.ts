@@ -7,8 +7,8 @@ import { useRefetchEvents } from "./use-refetch-events.ts";
 import { useReloadQueries } from "./use-reload-queries.ts";
 
 // bundled-features depends on the renderer, so importing CapOverviewQueries.capsUsage
-// from there would be a package cycle; the query name is repeated here.
-const CAPS_USAGE_QUERY = "cap-overview:query:caps:usage";
+// from there would be a package cycle; the query name is repeated here and pinned by a test there.
+export const CAPS_USAGE_QUERY = "cap-overview:query:caps:usage";
 const CAPS_USAGE_KEY = queryHubKey(CAPS_USAGE_QUERY, JSON.stringify({}));
 
 type CapUsageRow = {
@@ -50,12 +50,14 @@ export function useCapUsage(
     .sort((left, right) => left.localeCompare(right))
     .join("\n");
   const hub = useQueryHub();
+  // A member without read access gets a 403 on every reload; one answer is enough for this view.
+  const denied = usage.error?.httpStatus === 403;
   useEffect(() => {
-    // skip: no cap to keep fresh
-    if (!enabled || entitiesKey === "") return;
+    // skip: no cap to keep fresh, or the usage is not readable for this user
+    if (!enabled || denied || entitiesKey === "") return;
     // The hub entry is shared by every view of this query: one reload per burst, however many watch.
     return hub.watchLive(CAPS_USAGE_KEY, subscribe, entitiesKey.split("\n"));
-  }, [enabled, entitiesKey, subscribe, hub]);
+  }, [enabled, denied, entitiesKey, subscribe, hub]);
   // A failed reload must not keep the last answer: a stale "full" would lock Create for good.
   return enabled && usage.error === null ? (usage.data?.rows ?? NO_ROWS) : NO_ROWS;
 }

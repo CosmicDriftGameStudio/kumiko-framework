@@ -94,7 +94,6 @@ function noticeOf(state: {
   return state.branded ? { testId: "login-intro", key: "kumiko.native.signIn.intro" } : undefined;
 }
 
-// The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 function initialSignInStep(startOnSignUp: boolean, signUpEnabled: boolean): Step {
   return startOnSignUp && signUpEnabled
     ? { kind: "email-request", flow: "sign-up", direct: true }
@@ -123,6 +122,7 @@ function backKeyTarget(
   return restart;
 }
 
+// The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 export function SignInPage({
   serverUrl,
   webUrl = serverUrl,

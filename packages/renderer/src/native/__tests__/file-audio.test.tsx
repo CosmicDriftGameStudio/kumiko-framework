@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeFileValueList } = await import("../file-display.tsx");
@@ -33,7 +40,10 @@ function serverFor(fileName: string, mimeType: string): FileServer {
   };
 }
 
-type FakePlayer = Player & { emit: (state: PlayerState) => void };
+type FakePlayer = Player & {
+  readonly subscribe: ReturnType<typeof mock<Player["subscribe"]>>;
+  emit: (state: PlayerState) => void;
+};
 
 function fakePlayer(initial: PlayerState): FakePlayer {
   let listener: ((state: PlayerState) => void) | undefined;
@@ -42,13 +52,13 @@ function fakePlayer(initial: PlayerState): FakePlayer {
     pause: mock(() => {}),
     seekTo: mock((_seconds: number) => {}),
     release: mock(() => {}),
-    subscribe: (next) => {
+    subscribe: mock((next: (state: PlayerState) => void) => {
       listener = next;
       next(initial);
       return () => {
         listener = undefined;
       };
-    },
+    }),
     emit: (state) => listener?.(state),
   };
 }
@@ -161,7 +171,7 @@ describe("audio in a file row", () => {
         <NativeFileValueList fileIds={["a1"]} testId="files" />
       </Wrapped>,
     );
-    await screen.findByTestId("files-a1-play");
+    await waitFor(() => expect(player.subscribe).toHaveBeenCalled());
     expect(screen.getByTestId("files-a1-duration").textContent).toBe("–");
     expect(screen.queryByTestId("files-a1-track")).toBeNull();
   });

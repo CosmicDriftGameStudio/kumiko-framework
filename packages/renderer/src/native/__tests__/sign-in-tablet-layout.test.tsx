@@ -198,8 +198,34 @@ describe("two-column widths", () => {
     setWindowWidth(1180);
     renderFrame();
     const aside = screen.getByTestId("sign-in-aside");
-    const main = aside.nextElementSibling as HTMLElement;
+    const main = screen.getByTestId("sign-in-main");
     expect(getComputedStyle(aside).width).toBe("440px");
     expect(getComputedStyle(main).width).toBe("560px");
+  });
+
+  test("below the capped width the panes split the window minus padding and gap", () => {
+    setWindowWidth(1000);
+    renderFrame();
+    const aside = getComputedStyle(screen.getByTestId("sign-in-aside")).width;
+    const main = getComputedStyle(screen.getByTestId("sign-in-main")).width;
+    const body = screen.getByTestId("sign-in-body").parentElement as HTMLElement;
+    expect(getComputedStyle(body).width).toBe("1000px");
+    expect(Number.parseFloat(aside) + Number.parseFloat(main)).toBe(1000 - 2 * 20 - 48);
+    expect(aside).toBe("401px");
+    expect(main).toBe("511px");
+  });
+
+  test("one column is as wide as a narrow window", () => {
+    setWindowWidth(400);
+    renderFrame();
+    const body = screen.getByTestId("sign-in-body").parentElement as HTMLElement;
+    expect(getComputedStyle(body).width).toBe("400px");
+  });
+
+  test("one column is capped at the page width on a wide window without an aside", () => {
+    setWindowWidth(900);
+    renderFrame(false);
+    const body = screen.getByTestId("sign-in-body").parentElement as HTMLElement;
+    expect(getComputedStyle(body).width).toBe("560px");
   });
 });

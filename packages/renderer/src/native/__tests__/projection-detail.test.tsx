@@ -603,7 +603,7 @@ describe("NativeProjectionDetail", () => {
             schema={schema}
             screen={phasedScreen}
             entityId="c-1"
-            sectionId="contacts:query:task:list|||"
+            sectionId="contacts:query:task:list||||Tasks"
           />,
         )}
       </PrimitivesProvider>,
@@ -622,7 +622,7 @@ describe("NativeProjectionDetail", () => {
             schema={schema}
             screen={phasedScreen}
             entityId="c-1"
-            sectionId="contacts:query:draft:list|||"
+            sectionId="contacts:query:draft:list||||Drafts"
           />,
         )}
       </PrimitivesProvider>,

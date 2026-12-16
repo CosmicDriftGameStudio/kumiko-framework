@@ -226,6 +226,7 @@ export type {
   UseCompletionResult,
 } from "./hooks/use-ai-text.ts";
 export { AI_TEXT_RUN_QN, useAiTextAction, useCompletion } from "./hooks/use-ai-text.ts";
+export { CAPS_USAGE_QUERY } from "./hooks/use-create-cap-reached.ts";
 export { useDebouncedValue } from "./hooks/use-debounced-value.ts";
 export type { DebouncedWrite, DebouncedWriteResult } from "./hooks/use-debounced-write.ts";
 export { useDebouncedWrite } from "./hooks/use-debounced-write.ts";

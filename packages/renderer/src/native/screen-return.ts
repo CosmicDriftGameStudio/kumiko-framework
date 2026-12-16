@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 
 type SubscribeToReturn = (onReturn: () => void) => () => void;
 
@@ -32,11 +32,14 @@ export function returnSubscriptionOf(navigation: FocusEvents): SubscribeToReturn
 // A page stays mounted below the one it opened, so what was changed there (a form sheet) is not on it yet.
 export function useReloadOnReturn(reload: () => Promise<unknown>): void {
   const subscribe = useContext(ScreenReturnContext);
+  // A ref, not a dependency: a new subscription would forget that the page was covered.
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
   useEffect(
     () =>
       subscribe?.(() => {
-        void reload();
+        void reloadRef.current();
       }),
-    [subscribe, reload],
+    [subscribe],
   );
 }
