@@ -12,7 +12,7 @@ import {
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { isMcpEnabledFor } from "../../mcp-server/index.ts";
+import { isMcpEnabledFor } from "../../audit/index.ts";
 import {
   encryptForDirectWrite,
   freshSignInFailure,

@@ -22,7 +22,7 @@ import {
   type ToolDefinition,
   type ToolDispatchDescriptor,
 } from "../agent-tools/index.ts";
-import { createTokenAudit, type RowReservation } from "../audit/index.ts";
+import { createTokenAudit, isMcpEnabledFor, type RowReservation } from "../audit/index.ts";
 import { allRolesOf, buildFullMcpCatalog, buildMcpManifest, restrictToMcp } from "./catalog.ts";
 import {
   DATA_NOT_INSTRUCTIONS_NOTICE,
@@ -39,7 +39,6 @@ import {
 import type { McpServerOptions } from "./options.ts";
 import { collectPiiFieldNames, stripPii } from "./pii.ts";
 import { isInTokenScope, qnsOfTool } from "./policy.ts";
-import { isMcpEnabledFor } from "./required-features.ts";
 
 const log = createFallbackLogger("mcp-server");
 
