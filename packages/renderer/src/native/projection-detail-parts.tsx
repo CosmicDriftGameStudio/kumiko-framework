@@ -17,6 +17,7 @@ import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-
 import type { ReturnHost } from "../app/return-to.tsx";
 import { resolveRecordTitle } from "../components/render-edit-helpers.tsx";
 import { readOnlyDisplayText } from "../components/render-field-read-only.tsx";
+import { useReferenceParts } from "../components/render-field-reference.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
 import {
   applyFormatSpec,
@@ -88,6 +89,7 @@ const partStyles = createThemedStyles((colors) => {
     sectionCount: { fontSize: 17, color: colors.mutedForeground, ...font },
     fillSection: { flex: 1 },
     sectionRowEnd: { flexDirection: "row", alignItems: "center", gap: 8 },
+    linkValue: { color: colors.primary },
   });
 });
 
@@ -281,13 +283,33 @@ export function ValueRow({
   label,
   value,
   testId,
+  onPress,
 }: {
   readonly label: string;
   readonly value: string;
   readonly testId: string;
+  /** Makes the row a link to the value's own record. */
+  readonly onPress?: (() => void) | undefined;
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
   const styles = useThemedStyles(partStyles);
+  if (onPress !== undefined) {
+    return (
+      <Pressable
+        role="link"
+        accessibilityLabel={`${label}, ${value}`}
+        testID={testId}
+        style={base.row}
+        onPress={onPress}
+      >
+        <Text style={base.label}>{label}</Text>
+        <View style={[base.value, styles.sectionRowEnd]}>
+          <Text style={[base.valueText, styles.linkValue]}>{value}</Text>
+          {Platform.OS === "android" ? null : <DisclosureChevron />}
+        </View>
+      </Pressable>
+    );
+  }
   // A long or multi-line value gets the full width under its label, like a note in Contacts.
   const stacked = value.includes("\n") || value.length > MULTI_LINE_THRESHOLD;
   if (stacked) {
@@ -322,20 +344,24 @@ export function MetricsGroup({
   readonly locale: string;
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
-  const shown = metrics.filter((metric) => metric.hideOnNarrow !== true);
+  // A metric without a value says nothing on the phone; its label alone would read as a dash.
+  const shown = metrics.flatMap((metric) => {
+    if (metric.hideOnNarrow === true) return [];
+    const value = formatOrRaw(metric.format, record[metric.field], translate, locale);
+    const subField = metric.subFieldNarrow ?? metric.subField;
+    const sub = subField === undefined ? undefined : record[subField];
+    return value === "" && isEmptyCellValue(sub) ? [] : [{ metric, value }];
+  });
   if (shown.length === 0) return null;
   return (
     <View style={base.group} testID="projection-detail-metrics">
       <RuledRows>
-        {shown.map((metric) => (
+        {shown.map(({ metric, value }) => (
           <ValueRow
             key={metric.field}
             testId={`projection-detail-metric-${metric.field}`}
             label={metricLabel(metric, record, translate)}
-            value={
-              formatOrRaw(metric.format, record[metric.field], translate, locale) ||
-              EMPTY_VALUE_PLACEHOLDER
-            }
+            value={value || EMPTY_VALUE_PLACEHOLDER}
           />
         ))}
       </RuledRows>
@@ -354,6 +380,9 @@ export function FieldValueRow({
   readonly translate: Translate;
 }): ReactNode {
   const testId = `projection-detail-field-${field.field}`;
+  if (field.type === "reference" && field.refEntity !== undefined) {
+    return <ReferenceValueRow field={field} testId={testId} />;
+  }
   const display = deriveNativeFileDisplay(field.renderer);
   if (display === undefined) {
     return (
@@ -377,6 +406,28 @@ export function FieldValueRow({
     />
   ) : (
     <FileFieldRow testId={testId} label={field.label} fileIds={fileIds} />
+  );
+}
+
+/** A reference shows its record's name, never the raw id; with one linked record the row opens it. */
+function ReferenceValueRow({
+  field,
+  testId,
+}: {
+  readonly field: EditFieldViewModel;
+  readonly testId: string;
+}): ReactNode {
+  const named = useReferenceParts(field, field.refFeature ?? "").filter(
+    (part) => part.label !== undefined,
+  );
+  const [only, ...more] = named;
+  return (
+    <ValueRow
+      testId={testId}
+      label={field.label}
+      value={named.map((part) => part.label).join(", ") || EMPTY_VALUE_PLACEHOLDER}
+      onPress={more.length === 0 ? only?.link?.onPress : undefined}
+    />
   );
 }
 

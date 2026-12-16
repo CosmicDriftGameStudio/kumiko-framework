@@ -91,6 +91,7 @@ export {
   ExtensionSectionsProvider,
   extensionSectionName,
   useExtensionSectionComponent,
+  useExtensionSectionName,
 } from "./app/extension-sections.tsx";
 export type {
   AppSchema,

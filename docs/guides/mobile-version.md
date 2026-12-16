@@ -104,11 +104,14 @@ The bundled notes history ships a read-only native section: mount `NativeNotesSe
   ```
 - `links`, `appVersion`: legal pages (https only) and the version on the sign-in and the account page.
 - `hiddenScreens`: qualified screen names left out of menu, search and plus menu. Display only, no access rule.
-- `visibleScreens`: an allow list of qualified screen names; when set, only these stay in menu, search and plus menu, and `hiddenScreens` still removes on top. Display only, no access rule.
+- `visibleScreens`: an allow list of qualified screen names; when set, only these stay in menu, search and plus menu, and `hiddenScreens` still removes on top. Display only, no access rule. A workspace whose menu both leave empty drops out of the workspace choice on the account page; with one workspace left the choice disappears.
+- `homeCreateEntries`: the start page's plus (iOS header button, Android floating button) as a list of `{ screenId, label, iconKey? }`, by short screen id, also of an `appScreens` page; `label` is an i18n key or plain text. Set, it replaces the entries derived from the lists: an empty list shows no plus, a single entry opens on the first tap without a menu. Unset, the plus stays as before.
 - Dashboard panels take `hideOnNarrow: "web"` to hide on a narrow web window only; the native start page still shows them. `true` hides on both.
 - Hand-built screens reach the device through `useSystemControls`, `useNativeFileServer` and `AudioRecorderSheet` from `@cosmicdrift/kumiko-renderer/native`: camera and library (`pickImage`), recording (`startAudioRecording`) and upload with the session token (`useNativeFileServer().upload`).
 - `biometrics`, `network` and `fileStore` (optional, in `NativeSystemControls`): biometric confirmation with the device passcode as fallback, online state with a change listener, and private app storage that survives a restart and stays out of device backups. The binding supplies them; without one the entry is missing and the app has to cope.
 - Two-factor sign-in: the shell asks for the code and offers the recovery code. Setting up the second factor is web only; the shell shows a page with "Set up on the web".
+
+A query (`/api/query`, `/api/query-batch`) the server leaves unanswered for 20 seconds ends as a network error, so the list or detail page shows its error text and "Try again" instead of loading forever. Writes, `/api/batch`, file transfers and the live stream have no time limit: a write may have arrived.
 
 ## Staying signed in and app lock
 

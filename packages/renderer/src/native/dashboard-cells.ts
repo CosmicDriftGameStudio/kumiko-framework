@@ -56,3 +56,66 @@ export function panelTimeText(
   const text = timeText({ id: "", values }, viewColumnOf(column, raw, t), locale, t, nowMs);
   return text === "" ? undefined : text;
 }
+
+const nonEmptyString = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined;
+
+const isBadgeColumn = (column: PanelColumn): boolean => column.display === "badge";
+
+const isActionColumn = (column: PanelColumn): boolean =>
+  column.display === "button" || column.linkScreenField !== undefined;
+
+/** How a native panel row splits its columns: one title, badges, tappable actions, muted lines. */
+export type PanelRowLayout = {
+  readonly title: PanelColumn | undefined;
+  readonly badges: readonly PanelColumn[];
+  readonly actions: readonly PanelColumn[];
+  readonly lines: readonly PanelColumn[];
+};
+
+export function panelRowLayoutOf(columns: readonly PanelColumn[]): PanelRowLayout {
+  const title =
+    columns.find((column) => column.cardTitle === true) ??
+    columns.find((column) => !isBadgeColumn(column) && !isActionColumn(column));
+  const rest = columns.filter((column) => column !== title);
+  return {
+    title,
+    badges: rest.filter(isBadgeColumn),
+    actions: rest.filter((column) => !isBadgeColumn(column) && isActionColumn(column)),
+    lines: rest.filter((column) => !isBadgeColumn(column) && !isActionColumn(column)),
+  };
+}
+
+/** The row's title: a `cardTitle` column wins; otherwise the phone card's `narrow.titleField`, like the web card. */
+export function panelTitleText(
+  panel: Pick<DashboardListPanel, "narrow">,
+  title: PanelColumn | undefined,
+  values: Readonly<Record<string, unknown>>,
+  locale: string,
+  t: Translate,
+): string {
+  const { narrow } = panel;
+  if (
+    title?.cardTitle !== true &&
+    narrow?.titleField !== undefined &&
+    (narrow.layout ?? "cards") === "cards"
+  ) {
+    const override = nonEmptyString(values[narrow.titleField]);
+    if (override !== undefined) return override;
+  }
+  return title === undefined ? "" : panelCellText(title, values, locale, t);
+}
+
+/** The muted detail line of a hint column, preferring its shorter phone variant like the web card. */
+export function panelDetailText(
+  columns: readonly PanelColumn[],
+  values: Readonly<Record<string, unknown>>,
+): string | undefined {
+  for (const { hint } of columns) {
+    if (hint === undefined) continue;
+    const field = hint.narrowDetailField ?? hint.detailField;
+    const text = field === undefined ? undefined : nonEmptyString(values[field]);
+    if (text !== undefined) return text;
+  }
+  return undefined;
+}

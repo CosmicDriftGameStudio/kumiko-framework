@@ -4,7 +4,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { Fragment, type ReactNode } from "react";
 import { useReferenceLinkResolver } from "../app/reference-link.ts";
-import { type EditFieldViewModel, EMPTY_VALUE_PLACEHOLDER } from "../headless/index.ts";
+import {
+  type CellLink,
+  type EditFieldViewModel,
+  EMPTY_VALUE_PLACEHOLDER,
+} from "../headless/index.ts";
 import { REFERENCE_COMBOBOX_LIMIT } from "../hooks/reference-limits.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import {
@@ -118,17 +122,18 @@ export function ReferenceInput({
   );
 }
 
-// Read-only text for `type: "reference"` — resolves the referenced row's
-// label via the same lookup query as ReferenceInput's combobox, but shows
-// plain text instead of mounting an (unusable, disabled) combobox.
-export function ReadOnlyReferenceValue({
-  field,
-  featureName,
-}: {
-  readonly field: EditFieldViewModel;
-  readonly featureName: string;
-}): ReactNode {
-  const { Text, Link } = usePrimitives();
+/** One referenced record of a read-only reference field; `label` stays undefined until its row resolves. */
+export type ReferencePart = {
+  readonly id: string;
+  readonly label: string | undefined;
+  readonly link: CellLink | undefined;
+};
+
+// Resolves the referenced rows' labels via the same lookup query as ReferenceInput's combobox.
+export function useReferenceParts(
+  field: EditFieldViewModel,
+  featureName: string,
+): readonly ReferencePart[] {
   const t = useTranslation();
   const resolveReferenceLink = useReferenceLinkResolver();
   const refEntity = field.refEntity ?? "";
@@ -152,8 +157,6 @@ export function ReadOnlyReferenceValue({
     storedReferenceRowsPayload(field, ids, REFERENCE_COMBOBOX_LIMIT),
     { enabled: field.refOptionsQuery !== undefined && ids.length > 0 },
   );
-  if (ids.length === 0)
-    return <Text testId={`field-value-${field.field}`}>{EMPTY_VALUE_PLACEHOLDER}</Text>;
   const rows = withUnlistedSelectedRows(
     queryResult.data?.rows ?? [],
     storedResult.data?.rows ?? [],
@@ -163,7 +166,7 @@ export function ReadOnlyReferenceValue({
   // reference field showing one on the detail path also gets a label
   // instead of the raw id.
   const systemLabel = SYSTEM_REFERENCE_LABELS[`${refFeature}:${refEntity}`];
-  const parts = ids.map((id) => {
+  return ids.map((id) => {
     if (systemLabel !== undefined && (id === systemLabel.id || systemLabel.aliases?.includes(id))) {
       return { id, label: t(systemLabel.labelKey), link: undefined };
     }
@@ -176,25 +179,45 @@ export function ReadOnlyReferenceValue({
         queryResult.error === null &&
         isCompleteRowPage(queryResult.data)
           ? t(unknownKey)
-          : id;
+          : undefined;
       return { id, label, link: undefined };
     }
-    return { id, label: String(row[labelKey] ?? id), link: resolveReferenceLink(refEntity, id) };
+    const rowLabel = row[labelKey];
+    return {
+      id,
+      label: rowLabel === undefined || rowLabel === null ? undefined : String(rowLabel),
+      link: resolveReferenceLink(refEntity, id),
+    };
   });
+}
+
+// Read-only text for `type: "reference"`: plain text instead of mounting an
+// (unusable, disabled) combobox. An unresolved row shows its id here.
+export function ReadOnlyReferenceValue({
+  field,
+  featureName,
+}: {
+  readonly field: EditFieldViewModel;
+  readonly featureName: string;
+}): ReactNode {
+  const { Text, Link } = usePrimitives();
+  const parts = useReferenceParts(field, featureName);
+  if (parts.length === 0)
+    return <Text testId={`field-value-${field.field}`}>{EMPTY_VALUE_PLACEHOLDER}</Text>;
   return (
     <Text testId={`field-value-${field.field}`}>
       {parts.map(({ id, label, link }, index) => (
         <Fragment key={id}>
           {index > 0 && ", "}
           {link === undefined ? (
-            label
+            (label ?? id)
           ) : (
             <Link
               href={link.href}
               onPress={link.onPress}
               testId={`field-link-${field.field}-${id}`}
             >
-              {label}
+              {label ?? id}
             </Link>
           )}
         </Fragment>

@@ -7,6 +7,7 @@ await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { initialsOf } = await import("../row-initials.ts");
+const { rowPreviewOf } = await import("../list-row.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
@@ -96,5 +97,17 @@ describe("the card above a row's hold menu", () => {
 
   test("Android has no such card", () => {
     expect(previewsOf("android").filter((candidate) => candidate !== undefined)).toEqual([]);
+  });
+});
+
+describe("rowPreviewOf", () => {
+  test("a value that is only a dash is no preview line", () => {
+    const preview = rowPreviewOf("Roof", [
+      { field: "todo", label: "To do", value: "\u2014", tone: undefined },
+      { field: "due", label: "Due", value: " \u2013 ", tone: undefined },
+      { field: "note", label: "Note", value: "-", tone: undefined },
+      { field: "unit", label: "Unit", value: "4B", tone: undefined },
+    ]);
+    expect(preview?.rows).toEqual([{ label: "Unit", value: "4B" }]);
   });
 });

@@ -3,7 +3,7 @@ import type {
   DashboardListPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
 import {
   labelParamsFrom,
@@ -16,12 +16,20 @@ import { useNav } from "../app/nav.tsx";
 import { withOccurrenceKeys } from "../app/occurrence-keys.ts";
 import { useScreenLinkResolver } from "../app/reference-link.ts";
 import { namedFilterNavigateAllows, navigateTargetAllows } from "../app/screen-access.ts";
+import { screenLinkFor } from "../components/use-render-list-columns.ts";
 import type { Translate } from "../headless/index.ts";
 import { isRecord } from "../headless/is-record.ts";
 import { useLocale } from "../i18n.tsx";
 import { dispatcherErrorText, useAppFeatures, useTranslation, useUserRoles } from "../index.ts";
 import { serverNowMs } from "../server-clock.ts";
-import { panelCellText, panelColumnsOf, panelTimeText } from "./dashboard-cells.ts";
+import {
+  panelCellText,
+  panelColumnsOf,
+  panelDetailText,
+  panelRowLayoutOf,
+  panelTimeText,
+  panelTitleText,
+} from "./dashboard-cells.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
@@ -33,6 +41,7 @@ import {
   iosSectionHeading,
   sectionHeadingStyle,
 } from "./section-heading.ts";
+import { NativeStatusBadge } from "./status-badge.tsx";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneFill, toneNameOf } from "./tone-colors.ts";
@@ -49,9 +58,8 @@ const rowStyles = createThemedStyles((colors) => {
     },
     headingAndroid: androidSectionHeading(colors),
     headingBrand: brandSectionHeading(colors, { paddingHorizontal: 20, paddingBottom: 10 }),
-    headingRow: { flexDirection: "row", alignItems: "flex-end" },
-    headingAfterIcon: { paddingLeft: 6 },
-    headingIcon: { paddingLeft: 32, paddingBottom: 6 },
+    headingRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    headingTextInRow: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
     group: {
       marginHorizontal: 16,
       backgroundColor: colors.card,
@@ -80,6 +88,9 @@ const rowStyles = createThemedStyles((colors) => {
     line: { fontSize: 13, color: colors.mutedForeground, ...font },
     time: { fontSize: 13, color: colors.mutedForeground, ...font },
     action: { fontSize: 17, color: colors.primary, ...font },
+    badges: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
+    rowAction: { minHeight: 44, justifyContent: "center" },
     error: { fontSize: 13, color: colors.statusBad, ...font },
   });
 });
@@ -98,12 +109,20 @@ export function GroupHeading({
     styles.headingBrand,
   ];
   if (iconKey === undefined) return <Text style={headingStyle}>{title}</Text>;
+  // The row takes the heading's insets so the symbol centers on the text instead of on the padded text box.
+  const flatHeading: TextStyle = StyleSheet.flatten(headingStyle) ?? {};
+  const { paddingHorizontal, paddingTop, paddingBottom, fontSize } = flatHeading;
   return (
-    <View testID="group-heading-icon-row" style={styles.headingRow}>
-      <View style={styles.headingIcon}>
-        <ControlSymbol name={iconKey} size={14} color={theme.mutedForeground} />
-      </View>
-      <Text style={[headingStyle, styles.headingAfterIcon]}>{title}</Text>
+    <View
+      testID="group-heading-icon-row"
+      style={[styles.headingRow, { paddingHorizontal, paddingTop, paddingBottom }]}
+    >
+      <ControlSymbol
+        name={iconKey}
+        size={typeof fontSize === "number" ? fontSize : 14}
+        color={theme.mutedForeground}
+      />
+      <Text style={[headingStyle, styles.headingTextInRow]}>{title}</Text>
     </View>
   );
 }
@@ -230,8 +249,9 @@ export function ListPanel({
     );
   }
   if (data === null) return null;
-  const rows = data.rows ?? [];
-  const [first, ...others] = panelColumnsOf(panel);
+  const rows = (data.rows ?? []).slice(0, panel.narrow?.limit);
+  const columns = panelColumnsOf(panel);
+  const layout = panelRowLayoutOf(columns);
   if (rows.length === 0) {
     if (panel.emptyLabel === undefined) return null;
     return (
@@ -248,13 +268,35 @@ export function ListPanel({
   return (
     <DashboardGroup title={title} iconKey={panel.iconKey} testId={`dashboard-panel-${panel.id}`}>
       {withOccurrenceKeys(rows, (row) => JSON.stringify(row)).map(({ entry: row, key }, index) => {
-        const timeColumn = others.find(
+        const timeColumn = layout.lines.find(
           (column) => panelTimeText(column, row, locale, translate, nowMs) !== undefined,
         );
-        const lines = others
-          .filter((column) => column !== timeColumn)
-          .map((column) => panelCellText(column, row, locale, translate))
-          .filter((text) => text !== "");
+        const detail = panelDetailText(columns, row);
+        const lines = [
+          ...layout.lines
+            .filter((column) => column !== timeColumn)
+            .map((column) => panelCellText(column, row, locale, translate)),
+          ...(detail === undefined ? [] : [detail]),
+        ].filter((text) => text !== "");
+        const badges = layout.badges.flatMap((column) => {
+          const text = panelCellText(column, row, locale, translate);
+          const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
+          return text === ""
+            ? []
+            : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
+        });
+        const actions = layout.actions.flatMap((column) => {
+          const text = panelCellText(column, row, locale, translate);
+          const link =
+            column.linkScreenField === undefined
+              ? undefined
+              : screenLinkFor(
+                  resolveScreenLink,
+                  column.linkScreenField,
+                  column.linkParamsField,
+                )(undefined, row);
+          return text === "" || link === undefined ? [] : [{ column, text, onPress: link.onPress }];
+        });
         const toneWord = panel.rowToneField === undefined ? undefined : row[panel.rowToneField];
         const tone = typeof toneWord === "string" ? toneNameOf(toneWord) : undefined;
         const press = linkFor?.(row)?.onPress;
@@ -271,14 +313,42 @@ export function ListPanel({
               </View>
             )}
             <View style={styles.texts}>
-              <Text style={styles.title} numberOfLines={1}>
-                {first === undefined ? "" : panelCellText(first, row, locale, translate)}
+              <Text style={styles.title} numberOfLines={2}>
+                {panelTitleText(panel, layout.title, row, locale, translate)}
               </Text>
+              {badges.length === 0 ? null : (
+                <View style={styles.badges}>
+                  {badges.map((badge) => (
+                    <NativeStatusBadge
+                      key={badge.column.field}
+                      value={badge.text}
+                      tone={badge.tone}
+                      testId={`dashboard-panel-${panel.id}-row-${index}-badge-${badge.column.field}`}
+                    />
+                  ))}
+                </View>
+              )}
               {withOccurrenceKeys(lines, (line) => line).map(({ entry: line, key: lineKey }) => (
                 <Text key={lineKey} style={styles.line} numberOfLines={2}>
                   {line}
                 </Text>
               ))}
+              {actions.length === 0 ? null : (
+                <View style={styles.actions}>
+                  {actions.map((action) => (
+                    <Pressable
+                      key={action.column.field}
+                      role="button"
+                      accessibilityLabel={action.text}
+                      testID={`dashboard-panel-${panel.id}-row-${index}-action-${action.column.field}`}
+                      style={styles.rowAction}
+                      onPress={action.onPress}
+                    >
+                      <Text style={styles.action}>{action.text}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
             </View>
             {timeColumn === undefined ? null : (
               <Text style={styles.time}>

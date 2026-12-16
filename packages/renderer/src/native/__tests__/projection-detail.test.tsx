@@ -220,10 +220,26 @@ const usageScreen: ProjectionDetailScreenDefinition = {
   },
 };
 
+const ownedScreen: ProjectionDetailScreenDefinition = {
+  id: "owned-detail",
+  type: "projectionDetail",
+  query: "contacts:query:owned:detail",
+  idParam: "id",
+  metrics: [
+    { field: "total", label: "Total" },
+    { field: "unpaid", label: "Unpaid" },
+  ],
+  layout: {
+    sections: [
+      { fields: [{ field: "accountId", refEntity: "contacts:account", refLabelField: "name" }] },
+    ],
+  },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen],
+  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen, ownedScreen],
 };
 
 let changedStatus: string | undefined;
@@ -243,6 +259,15 @@ const dispatcher: Dispatcher = createMockDispatcher({
       return {
         isSuccess: true,
         data: { rows: [{ id: "t-1", name: "Call back" }], nextCursor: null, total: 1 },
+      };
+    }
+    if (qn === "contacts:query:owned:detail") {
+      return { isSuccess: true, data: { id: "o-1", accountId: "acc-7", total: 3, unpaid: null } };
+    }
+    if (qn === "contacts:query:account:list") {
+      return {
+        isSuccess: true,
+        data: { rows: [{ id: "acc-7", name: "Harbour Lofts" }], nextCursor: null },
       };
     }
     if (qn === "contacts:query:phased:detail") {
@@ -702,5 +727,22 @@ describe("NativeProjectionDetail", () => {
     expect(screen.queryByText("No steps")).toBeNull();
     fireEvent.click(screen.getByText("Change size"));
     expect(calls.navigations).toHaveLength(1);
+  });
+});
+
+describe("NativeProjectionDetail reference fields and metrics", () => {
+  test("a reference shows the name, never the stored id, and an empty metric is left out", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={ownedScreen} entityId="o-1" />,
+      ),
+    );
+    const reference = await waitFor(() => screen.getByTestId("projection-detail-field-accountId"));
+    expect(reference.textContent).not.toContain("acc-7");
+    await waitFor(() => expect(reference.textContent).toContain("Harbour Lofts"));
+    screen.getByTestId("projection-detail-metric-total");
+    expect(screen.queryByTestId("projection-detail-metric-unpaid")).toBeNull();
   });
 });

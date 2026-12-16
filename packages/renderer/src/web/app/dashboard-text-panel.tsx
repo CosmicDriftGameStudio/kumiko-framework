@@ -13,10 +13,10 @@ import { withOccurrenceKeys } from "../../app/occurrence-keys.ts";
 import { navigateTargetAllows } from "../../app/screen-access.ts";
 import type { Translate } from "../../headless/index.ts";
 import {
-  extensionSectionName,
   lastSegment,
   useAppFeatures,
   useExtensionSectionComponent,
+  useExtensionSectionName,
   useNav,
   usePrimitives,
   useUserRoles,
@@ -206,9 +206,7 @@ function TextPanelFrame({
   readonly children: ReactNode;
 }): ReactNode {
   const testId = `dashboard-panel-${panel.id}`;
-  const Icon = useExtensionSectionComponent(
-    panel.icon !== undefined ? extensionSectionName(panel.icon) : undefined,
-  );
+  const Icon = useExtensionSectionComponent(useExtensionSectionName(panel.icon));
   const content =
     Icon === undefined ? (
       children

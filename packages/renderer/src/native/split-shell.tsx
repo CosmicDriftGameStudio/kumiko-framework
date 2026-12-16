@@ -5,6 +5,7 @@ import type { AppSchema } from "../app/feature-schema.ts";
 import type { NavRoute } from "../app/nav.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { useTranslation } from "../index.ts";
+import type { HomeCreateEntry } from "./home-create-menu.ts";
 import type { HomeDashboard } from "./home-groups.ts";
 import { HomeList } from "./native-home.tsx";
 import { NativeNavigation } from "./navigation.tsx";
@@ -85,6 +86,7 @@ export function SplitShell({
   features,
   nodes,
   homeDashboard,
+  homeCreateEntries,
   title,
   selection,
   markedScreenId,
@@ -94,6 +96,7 @@ export function SplitShell({
   readonly features: AppSchema["features"];
   readonly nodes: readonly NavNode[];
   readonly homeDashboard: HomeDashboard | undefined;
+  readonly homeCreateEntries?: readonly HomeCreateEntry[] | undefined;
   readonly title: string;
   readonly selection: SplitSelection;
   /** The sidebar entry shown as selected: the detail stack's top page when it is a menu entry, else the picked one. */
@@ -115,6 +118,7 @@ export function SplitShell({
           nodes={nodes}
           features={features}
           homeDashboard={homeDashboard}
+          createEntries={homeCreateEntries}
           sidebar={{
             selectedScreenId: markedScreenId,
             onSelect,

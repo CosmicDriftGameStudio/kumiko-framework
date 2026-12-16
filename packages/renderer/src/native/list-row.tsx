@@ -334,6 +334,8 @@ export function detailEntriesOf(
 }
 
 const PREVIEW_ROWS = 5;
+// Formats draw an empty value as one dash or another (placeholder, en dash, hyphen); none of them is worth a preview line.
+const DASH_ONLY = /^[\s\u2014\u2013-]*$/;
 
 /** The card above the row's hold menu: its title and the first filled columns, which the row itself cuts off. */
 export function rowPreviewOf(
@@ -341,7 +343,7 @@ export function rowPreviewOf(
   entries: readonly RowDetailEntry[],
 ): SystemMenuPreview | undefined {
   const rows = entries
-    .filter((entry) => entry.fileIds === undefined && entry.value !== EMPTY_VALUE_PLACEHOLDER)
+    .filter((entry) => entry.fileIds === undefined && !DASH_ONLY.test(entry.value))
     .slice(0, PREVIEW_ROWS)
     .map(({ label, value }) => ({ label, value }));
   return rows.length === 0 ? undefined : { title, rows };

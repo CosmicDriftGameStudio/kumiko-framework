@@ -20,18 +20,28 @@ import {
   useContext,
 } from "react";
 
-/** Extracts the `__component` name from a PlatformComponent. Reads the
- *  react and native branches (the app author registers both under the same
- *  name); returns the first string found. Pure narrowing via `in` — no cast
- *  or assertion. */
-export function extensionSectionName(component: PlatformComponent): string | undefined {
+function declaredSectionNames(component: PlatformComponent): readonly string[] {
+  const names: string[] = [];
   for (const branch of [component.react, component.native]) {
     if (branch !== null && typeof branch === "object" && "__component" in branch) {
       const candidate = branch.__component;
-      if (typeof candidate === "string") return candidate;
+      if (typeof candidate === "string") names.push(candidate);
     }
   }
-  return undefined;
+  return names;
+}
+
+/** The `__component` name to mount: react and native may name different components, so with a `registered` map the
+ *  first declared name (react, then native) that map knows wins; otherwise the first declared name, which error
+ *  messages report. */
+export function extensionSectionName(
+  component: PlatformComponent,
+  registered?: ExtensionSectionsMap,
+): string | undefined {
+  const names = declaredSectionNames(component);
+  const known =
+    registered === undefined ? undefined : names.find((name) => registered[name] !== undefined);
+  return known ?? names[0];
 }
 
 /** The i18n key of a `native: { hint }` branch, which stands in for a native component. */
@@ -144,6 +154,14 @@ export function useExtensionSectionComponent(name?: string): ExtensionSectionCom
   return map[name];
 }
 
+/** {@link extensionSectionName} against the components registered on this platform. */
+export function useExtensionSectionName(
+  component: PlatformComponent | undefined,
+): string | undefined {
+  const map = useContext(ExtensionSectionsContext);
+  return component === undefined ? undefined : extensionSectionName(component, map);
+}
+
 /** Shown for a section whose name no map entry resolves; the web shell provides none, native provides a notice. */
 export const ExtensionSectionFallbackContext = createContext<ExtensionSectionComponent | undefined>(
   undefined,
@@ -176,7 +194,7 @@ export function useMountableSlot(component: PlatformComponent | undefined): {
   readonly Component: ExtensionSectionComponent | undefined;
   readonly hint: string | undefined;
 } {
-  const name = component === undefined ? undefined : extensionSectionName(component);
+  const name = useExtensionSectionName(component);
   const registered = useExtensionSectionComponent(name);
   const fallback = useContext(ExtensionSectionFallbackContext);
   const hint =

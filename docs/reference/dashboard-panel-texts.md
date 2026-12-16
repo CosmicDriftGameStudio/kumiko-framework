@@ -142,6 +142,8 @@ Below `lg` the columns stack; below `sm` the order follows `narrowOrder`. Panel 
 
 A list column with `display: "button"` draws its screen link as an outline button; `variant: "primary"` fills it. The variant needs `display: "button"` and applies to dashboard list panels only.
 
+In the native app a list panel row takes its title from the `cardTitle` column, else from `narrow.titleField` (layout `"cards"`), else from the first column that is neither badge nor button, on at most two lines. A `display: "badge"` column becomes a small tinted badge (tone from `badgeToneField`), a `display: "button"` or `linkScreenField` column a tappable text action under the row; an action whose screen does not resolve or whose text is empty is left out. The hint's `narrowDetailField ?? detailField` is a muted line, `narrow.limit` caps the rows, and a timestamp column stays on the right.
+
 ## Stat groups: `subtitle`, `span` and strip icons
 
 A labeled `stat-group` takes an optional `subtitle` (i18n key) shown next to its title. The boot validator rejects a `subtitle` without `label`. An unlabeled group renders as a KPI strip; each child keeps its `icon` and `accentColor` there too, as a small chip before the label.

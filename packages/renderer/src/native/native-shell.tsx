@@ -22,6 +22,7 @@ import { AndroidDialogHost } from "./android-dialog.tsx";
 import { type AppLink, openableLinks } from "./app-links.tsx";
 import { GapFooter } from "./gap-footer.tsx";
 import { withoutHiddenScreens } from "./hidden-screens.ts";
+import type { HomeCreateEntry } from "./home-create-menu.ts";
 import { homeDashboardOf, startEntryOf } from "./home-groups.ts";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
@@ -62,13 +63,30 @@ function isActionFormScreen(app: AppSchema, screenId: string): boolean {
 function useWorkspaceNavigation(
   app: AppSchema,
   user: NativeAppUser,
+  hiddenScreens: readonly string[] | undefined,
+  visibleScreens: readonly string[] | undefined,
 ): {
   readonly nodes: readonly NavNode[];
   readonly choice: WorkspaceChoice | undefined;
   /** Undefined when the app declares no workspaces, so web addresses carry none. */
   readonly activeWorkspaceId: string | undefined;
 } {
-  const visible = useMemo(() => filterByAccess(app.workspaces ?? [], user.roles), [app, user]);
+  const visible = useMemo(() => {
+    const permitted = filterByAccess(app.workspaces ?? [], user.roles);
+    // A workspace whose menu the app hides entirely would open onto an empty start page.
+    const withMenu = permitted.filter(
+      (workspace) =>
+        withoutHiddenScreens(
+          resolveNavigation({
+            source: buildNavRegistrySliceForApp(app, allowedNavQnsFor(app, workspace)),
+            user,
+          }),
+          hiddenScreens,
+          visibleScreens,
+        ).length > 0,
+    );
+    return withMenu.length > 0 ? withMenu : permitted;
+  }, [app, user, hiddenScreens, visibleScreens]);
   const [chosenId, setChosenId] = useState<string | undefined>(undefined);
   const activeId = resolveActiveWorkspaceId(visible, chosenId, undefined);
   const nodes = useMemo(() => {
@@ -106,6 +124,7 @@ export function NativeShell({
   appVersion,
   hiddenScreens,
   visibleScreens,
+  homeCreateEntries,
   accountActions,
   serverUrl,
   onSignOut,
@@ -126,13 +145,20 @@ export function NativeShell({
   readonly hiddenScreens?: readonly string[];
   /** Allow list of qualified screen names; when set, only these stay in menu, search and plus menu. */
   readonly visibleScreens?: readonly string[];
+  /** The start page's plus entries; set, they replace the ones derived from the lists. */
+  readonly homeCreateEntries?: readonly HomeCreateEntry[];
   readonly accountActions?: SignInAccountActions;
   readonly serverUrl?: string;
   readonly onSignOut: () => void;
   readonly onPasswordChanged?: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(app, user);
+  const { nodes, choice, activeWorkspaceId } = useWorkspaceNavigation(
+    app,
+    user,
+    hiddenScreens,
+    visibleScreens,
+  );
   // Titles and icons come from all nodes: a hidden screen opened by link keeps its menu name.
   const menuNodes = useMemo(
     () => withoutHiddenScreens(nodes, hiddenScreens, visibleScreens),
@@ -223,7 +249,12 @@ export function NativeShell({
       presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
-          <HomeList nodes={menuNodes} features={app.features} homeDashboard={homeDashboard} />
+          <HomeList
+            nodes={menuNodes}
+            features={app.features}
+            homeDashboard={homeDashboard}
+            createEntries={homeCreateEntries}
+          />
         ) : route.screenId === ACCOUNT_SCREEN_ID ? (
           <AccountPage />
         ) : (
@@ -265,6 +296,7 @@ export function NativeShell({
                     features={app.features}
                     nodes={menuNodes}
                     homeDashboard={homeDashboard}
+                    homeCreateEntries={homeCreateEntries}
                     title={title}
                     selection={selection}
                     markedScreenId={

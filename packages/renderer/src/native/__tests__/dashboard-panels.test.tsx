@@ -324,3 +324,97 @@ describe("status cell of a list panel", () => {
     expect(panelCellText(column, { status: "parked" }, "de", translate)).toBe("parked");
   });
 });
+
+describe("list panel row like the web card", () => {
+  const casesPanel: DashboardPanelDefinition = {
+    kind: "list",
+    id: "cases",
+    label: "Cases",
+    query: "demo:query:cases",
+    columns: [
+      { field: "urgency", display: "badge", badgeToneField: "urgencyTone" },
+      { field: "matter", cardTitle: true },
+      { field: "note" },
+      { field: "open", display: "button", linkScreenField: "openScreen" },
+    ],
+  };
+
+  function renderCases(rows: readonly Readonly<Record<string, unknown>>[], navigations: unknown[]) {
+    render(
+      inDashboard([casesPanel], {
+        navigations,
+        dispatcher: dispatcherAnswering({
+          "demo:query:cases": { isSuccess: true, data: { rows } },
+        }),
+      }),
+    );
+  }
+
+  test("the cardTitle column is the heading, shown once, the badge carries its text", async () => {
+    renderCases(
+      [{ urgency: "Urgent", urgencyTone: "bad", matter: "Leaking roof", note: "Unit 4" }],
+      [],
+    );
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-cases-row-0"));
+    expect(row.textContent?.split("Leaking roof")).toHaveLength(2);
+    expect(screen.getByTestId("dashboard-panel-cases-row-0-badge-urgency").textContent).toBe(
+      "Urgent",
+    );
+    expect(row.textContent).toContain("Unit 4");
+  });
+
+  test("a button column is a tappable action that opens the screen the row names", async () => {
+    const navigations: unknown[] = [];
+    renderCases(
+      [{ matter: "Leaking roof", open: "Open case", openScreen: "demo:screen:case" }],
+      navigations,
+    );
+    const action = await waitFor(() =>
+      screen.getByTestId("dashboard-panel-cases-row-0-action-open"),
+    );
+    expect(action.textContent).toBe("Open case");
+    fireEvent.click(action);
+    expect(navigations).toEqual([{ screenId: "case" }]);
+  });
+
+  test("a button without a target screen is left out", async () => {
+    renderCases([{ matter: "Leaking roof", open: "Open case" }], []);
+    await waitFor(() => screen.getByTestId("dashboard-panel-cases-row-0"));
+    expect(screen.queryByTestId("dashboard-panel-cases-row-0-action-open")).toBeNull();
+  });
+
+  test("narrow.titleField replaces the first text column and narrow.limit caps the rows", async () => {
+    render(
+      inDashboard(
+        [
+          {
+            kind: "list",
+            id: "tasks",
+            label: "Tasks",
+            query: "demo:query:tasks",
+            columns: [{ field: "sentence", hint: { detailField: "due" } }],
+            narrow: { limit: 1, titleField: "short" },
+          },
+        ],
+        {
+          dispatcher: dispatcherAnswering({
+            "demo:query:tasks": {
+              isSuccess: true,
+              data: {
+                rows: [
+                  { sentence: "A long sentence", short: "Short", due: "in 2 days" },
+                  { sentence: "Second", short: "Second short", due: "today" },
+                ],
+              },
+            },
+          }),
+        },
+      ),
+    );
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-tasks-row-0"));
+    expect(row.textContent).toContain("Short");
+    expect(row.textContent).not.toContain("A long sentence");
+    expect(row.textContent).toContain("in 2 days");
+    expect(screen.queryByTestId("dashboard-panel-tasks-row-1")).toBeNull();
+  });
+});

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { createFabTargetsOf, createMenuButtonOf } from "../home-create-menu.ts";
+import {
+  createButtonFromEntries,
+  createFabTargetsOf,
+  createMenuButtonOf,
+} from "../home-create-menu.ts";
 import type { HomeListTarget } from "../home-lists.ts";
 
 function target(name: string, screenId: string, label: string, createCap?: string): HomeListTarget {
@@ -70,5 +74,47 @@ describe("createMenuButtonOf with caps", () => {
       ["New note", undefined, undefined],
     ]);
     expect(createFabTargetsOf(button).map((fab) => fab.disabled)).toEqual([true, undefined]);
+  });
+});
+
+describe("createButtonFromEntries", () => {
+  const translate = (key: string): string => `t:${key}`;
+
+  test("an empty list shows no plus", () => {
+    expect(createButtonFromEntries([], translate, "New", () => {})).toBeUndefined();
+  });
+
+  test("one entry opens its screen on the first tap, in the header and the floating button", () => {
+    const opened: string[] = [];
+    const button = createButtonFromEntries(
+      [{ screenId: "new-report", label: "report.new" }],
+      translate,
+      "New",
+      (screenId) => opened.push(screenId),
+    );
+    expect(button?.menu).toBeUndefined();
+    expect(button?.label).toBe("t:report.new");
+    button?.onPress();
+    const [only, ...rest] = createFabTargetsOf(button);
+    expect(rest).toHaveLength(0);
+    only?.onPress();
+    expect(opened).toEqual(["new-report", "new-report"]);
+  });
+
+  test("several entries become a menu in the given order", () => {
+    const opened: string[] = [];
+    const button = createButtonFromEntries(
+      [
+        { screenId: "a", label: "A", iconKey: "camera" },
+        { screenId: "b", label: "B" },
+      ],
+      translate,
+      "New",
+      (screenId) => opened.push(screenId),
+    );
+    expect(button?.menu?.map((entry) => entry.label)).toEqual(["t:A", "t:B"]);
+    expect(button?.menu?.[0]?.iconKey).toBe("camera");
+    button?.menu?.[1]?.onPress();
+    expect(opened).toEqual(["b"]);
   });
 });

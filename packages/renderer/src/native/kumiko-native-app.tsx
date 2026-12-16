@@ -46,6 +46,7 @@ import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
 import { createRenewingFetch, type RenewOutcome } from "./device-session.ts";
 import { createNativeFileServer, NativeFileServerContext } from "./file-server.ts";
 import { createGapBoard, formatGapLine, type GapBoard, isDevelopmentBuild } from "./gaps.ts";
+import type { HomeCreateEntry } from "./home-create-menu.ts";
 import { createNativeLiveEvents } from "./live-events.ts";
 import { NativeActionNotifier } from "./native-action-notifier.tsx";
 import type { NativeAppUser } from "./native-session.ts";
@@ -55,6 +56,7 @@ import type { OutboxSender } from "./outbox/outbox-runner.ts";
 import { WebOnlySection } from "./placeholders.tsx";
 import { createNativePrimitives } from "./primitives.tsx";
 import { NativePushRegistration } from "./push.tsx";
+import { withQueryTimeout } from "./query-timeout.ts";
 import { createBearerFetch, loadNativeAppSchema, removeCachedAppSchema } from "./server-access.ts";
 import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
@@ -104,6 +106,8 @@ export type KumikoNativeAppProps = {
   readonly hiddenScreens?: readonly string[];
   /** Allow list of qualified screen names: when set, only these stay in the start page menu, the search and the plus menu; `hiddenScreens` still removes on top. Display only, not an access rule. */
   readonly visibleScreens?: readonly string[];
+  /** The start page's plus entries (iOS header, Android button), by short screen id, also of `appScreens`; set, they replace the ones derived from the lists. Empty: no plus; one entry: a tap opens it directly. */
+  readonly homeCreateEntries?: readonly HomeCreateEntry[];
   /** With `resetPassword` the account page offers "Change password": the mailed reset link, opened on the web. */
   readonly accountActions?: SignInAccountActions;
   /** Native implementations of extension sections by `__component` name. */
@@ -399,7 +403,7 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   const dispatcher = useMemo(
     () =>
       withSessionEndedDetection(
-        createLiveDispatcher({ baseUrl: serverUrl, fetch: fetchWithToken }),
+        createLiveDispatcher({ baseUrl: serverUrl, fetch: withQueryTimeout(fetchWithToken) }),
         sessionSignal,
       ),
     [serverUrl, fetchWithToken, sessionSignal],

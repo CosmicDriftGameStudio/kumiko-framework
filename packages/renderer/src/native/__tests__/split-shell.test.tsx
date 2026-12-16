@@ -443,6 +443,37 @@ describe("one declared workspace", () => {
   });
 });
 
+describe("workspaces the app hides entirely", () => {
+  const twoAreas: AppSchema = {
+    features: [feature],
+    workspaces: [
+      { definition: { id: "desk", label: "Desk" }, navMembers: ["ops:nav:notes"] },
+      { definition: { id: "field", label: "Field" }, navMembers: ["ops:nav:tickets"] },
+    ],
+  };
+
+  async function openAccount(): Promise<void> {
+    fireEvent.click(screen.getByTestId("account-row"));
+    await waitFor(() => screen.getByTestId("account-page"));
+  }
+
+  test("an area whose whole menu is hidden is no choice, so the choice disappears", async () => {
+    setWindowWidth(WIDE);
+    render(shell({}, () => {}, twoAreas, ["admin"], ["ops:screen:notes"]));
+    await openAccount();
+    expect(screen.queryByTestId("workspace-list")).toBeNull();
+    screen.getByTestId("nav-ops:nav:tickets");
+  });
+
+  test("with both areas showing something, both stay a choice", async () => {
+    setWindowWidth(WIDE);
+    render(shell({}, () => {}, twoAreas));
+    await openAccount();
+    screen.getByTestId("workspace-desk");
+    screen.getByTestId("workspace-field");
+  });
+});
+
 describe("narrow window", () => {
   test("stays the start page: the menu with the dashboard above, no sidebar", async () => {
     setWindowWidth(NARROW);

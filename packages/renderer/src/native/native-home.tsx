@@ -25,7 +25,12 @@ import { AccountRow } from "./account-row.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
-import { createFabTargetsOf, createMenuButtonOf } from "./home-create-menu.ts";
+import {
+  createButtonFromEntries,
+  createFabTargetsOf,
+  createMenuButtonOf,
+  type HomeCreateEntry,
+} from "./home-create-menu.ts";
 import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
 import { type HomeListTarget, homeListTargetOf } from "./home-lists.ts";
 import { homeStyles, RevealRowContext, SidebarLookContext } from "./home-parts.tsx";
@@ -217,11 +222,14 @@ export function HomeList({
   features,
   homeDashboard,
   sidebar,
+  createEntries,
 }: {
   readonly nodes: readonly NavNode[];
   readonly features: AppSchema["features"];
   /** Set when the start page is a dashboard: drawn above the menu, its entry left out of the groups. */
   readonly homeDashboard: HomeDashboard | undefined;
+  /** The app's own plus entries; set, they replace the ones derived from the lists. */
+  readonly createEntries?: readonly HomeCreateEntry[] | undefined;
   /** Set in the sidebar: the home dashboard is the first entry instead of a card above the menu. */
   readonly sidebar?: SidebarSelection | undefined;
 }): ReactNode {
@@ -247,15 +255,23 @@ export function HomeList({
   const capReachedLabel = t("kumiko.list.createCapReached");
   const createButton = useMemo(
     () =>
-      createMenuButtonOf(
-        lists,
-        t,
-        t("kumiko.native.home.create"),
-        openScreen,
-        sfSymbolFor,
-        (cap) => (isCapReached(capUsage, cap) ? capReachedLabel : undefined),
-      ),
-    [lists, t, openScreen, sfSymbolFor, capUsage, capReachedLabel],
+      createEntries === undefined
+        ? createMenuButtonOf(
+            lists,
+            t,
+            t("kumiko.native.home.create"),
+            openScreen,
+            sfSymbolFor,
+            (cap) => (isCapReached(capUsage, cap) ? capReachedLabel : undefined),
+          )
+        : createButtonFromEntries(
+            createEntries,
+            t,
+            t("kumiko.native.home.create"),
+            openScreen,
+            sfSymbolFor,
+          ),
+    [createEntries, lists, t, openScreen, sfSymbolFor, capUsage, capReachedLabel],
   );
   const collapsingTitle = useCollapsingTitle(!inSidebar);
   const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
