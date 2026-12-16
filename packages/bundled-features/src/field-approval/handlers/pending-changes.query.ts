@@ -19,6 +19,7 @@ import type * as z from "zod";
 import { visibleParentRowIds } from "../../shared/index.ts";
 import { resolveUserDisplayNames, USER_FEATURE } from "../../user/index.ts";
 import { FieldChangeStatus } from "../constants.ts";
+import { fieldChangeRequestEntity } from "../entity.ts";
 import type { fieldChangeRequestExecutor } from "../executor.ts";
 import { pendingFieldChangesQuerySchema } from "../schemas.ts";
 import { openRequestedValue } from "../stored-value.ts";
@@ -223,6 +224,7 @@ export function createPendingChangesQuery(
     name: "pending-changes",
     schema: pendingFieldChangesQuerySchema,
     access,
+    liveEntities: [fieldChangeRequestEntity.name],
     description:
       "Lists open field change requests the caller may decide or has filed, with the requested value. With an entityId, a writer who must request a field also gets a row without value or requester for another person's open request on it. With an entityType it also returns gatedFields: the fields of that entity the caller may write but must request (a form shows them read-only with a request action). entityId null answers for a record not created yet: no rows, only gatedFields.",
     unfilteredResult: {

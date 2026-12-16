@@ -27,5 +27,5 @@ detail: Lists with a search term, server groups, projections or restricted row a
 feature: live-updates
 type: improvement
 title: Tags, notes, folders, timelines, sub-lists and linked names are live
-detail: The sections of a detail page refetch in one batch with the rest of the page when their data changes, and a half-typed note stays. A renamed customer, property or other linked record shows its new name in lists and reference fields without a reload.
+detail: The sections of a detail page refetch in one batch with the rest of the page when their data changes, and a half-typed note stays. A renamed customer, property or other linked record shows its new name in lists and reference fields without a reload. The list of open field approvals and a record's letter drafts are live as well.
 -->
