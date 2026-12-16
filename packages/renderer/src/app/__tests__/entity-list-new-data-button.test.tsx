@@ -170,7 +170,7 @@ describe("entityList new-data button", () => {
 
     const button = await waitFor(() => screen.getByTestId("render-list-new-data"));
     expect(button.textContent).toBe("Show 1 new entry");
-    expect(button.getAttribute("data-collapsed")).toBe("+1");
+    expect(button.getAttribute("data-collapsed")).toBe("1 new");
     expect(screen.queryByText("new")).toBeNull();
     expect(server.fullLoads).toBe(loadsBefore);
 
@@ -189,7 +189,7 @@ describe("entityList new-data button", () => {
 
     const button = await waitFor(() => screen.getByTestId("render-list-new-data"));
     expect(button.textContent).toBe("1 entry gone, refresh");
-    expect(button.getAttribute("data-collapsed")).toBe("\u22121");
+    expect(button.getAttribute("data-collapsed")).toBe("1 gone");
     expect(isMuted("unit-2")).toBe(true);
     expect(isMuted("unit-1")).toBe(false);
 
@@ -212,7 +212,7 @@ describe("entityList new-data button", () => {
     expect(isMuted("unit-2")).toBe(false);
   });
 
-  test('new and gone together read "Show 1 new, 1 gone" and collapse to "+1 \u22121"', async () => {
+  test('new and gone together read "Show 1 new, 1 gone" and collapse to "1 new, 1 gone"', async () => {
     const { server, change } = mountList([serverRow("unit-1"), serverRow("unit-2")]);
     await waitFor(() => screen.getByText("unit-2"));
 
@@ -225,7 +225,7 @@ describe("entityList new-data button", () => {
       expect(found.textContent).toBe("Show 1 new, 1 gone");
       return found;
     });
-    expect(button.getAttribute("data-collapsed")).toBe("+1 \u22121");
+    expect(button.getAttribute("data-collapsed")).toBe("1 new, 1 gone");
     expect(isMuted("unit-2")).toBe(true);
   });
 

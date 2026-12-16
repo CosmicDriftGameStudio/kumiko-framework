@@ -616,6 +616,19 @@ describe("useScreenListRows live row patch", () => {
     expect([...hook.result.current.waiting.removedIds]).toEqual(["b"]);
   });
 
+  test("a row a new entry pushes to the next page is neither grey nor counted as gone", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });
+    await advance(0);
+
+    server.state.rows = [row("a"), row("n"), row("b")];
+    feed.emit("n", "created");
+    await settle();
+
+    expect(hook.result.current.waiting).toMatchObject({ added: 1, removed: 0, count: 1 });
+    expect(hook.result.current.waiting.removedIds.size).toBe(0);
+  });
+
   test("a row that only moved up shows the notice with at least one change", async () => {
     const server = createServer([row("a"), row("b")]);
     const { hook, feed } = setup(server, { payload: { ...BASE_PAYLOAD, limit: 2 } });

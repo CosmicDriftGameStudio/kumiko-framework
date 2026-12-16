@@ -38,7 +38,7 @@ export type RenderListProps = {
     readonly added: number;
     readonly removed: number;
     readonly count: number;
-    /** Shown rows a reload would drop; they stand muted until then. */
+    /** Shown rows whose own change makes a reload drop them; they stand muted until then. A row merely pushed to the next page is not included. */
     readonly removedIds: ReadonlySet<string>;
     readonly show: () => void;
   };

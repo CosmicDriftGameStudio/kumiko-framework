@@ -1128,6 +1128,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.removed.one": "1 Eintrag weg, aktualisieren",
   "kumiko.list.newData.removed.other": "{count} Einträge weg, aktualisieren",
   "kumiko.list.newData.addedAndRemoved": "{added} neu, {removed} weg anzeigen",
+  "kumiko.list.newData.addedShort": "{count} neu",
+  "kumiko.list.newData.removedShort": "{count} weg",
   "kumiko.list.no-results": "Keine Ergebnisse für „{query}“",
   "kumiko.list.no-results.hint": "Prüfe die Schreibweise oder versuche einen anderen Begriff.",
   "kumiko.list.related-list-truncated":

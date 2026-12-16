@@ -169,7 +169,7 @@ export type WaitingChanges = {
   readonly removed: number;
   /** Entries behind the notice; 0 without one. */
   readonly count: number;
-  /** Shown rows a reload would drop. */
+  /** Shown rows whose own change makes a reload drop them, not rows merely pushed to the next page. */
   readonly removedIds: ReadonlySet<string>;
 };
 

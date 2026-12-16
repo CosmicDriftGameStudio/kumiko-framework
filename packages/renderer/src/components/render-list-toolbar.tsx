@@ -57,12 +57,18 @@ function newDataLabel(translate: Translate, { added, removed, count }: NewDataNo
   return translate(pluralKey(base, shown), { count: shown.toLocaleString() });
 }
 
-function collapsedNewDataLabel({ added, removed, count }: NewDataNotice): string {
-  const parts = [
-    added > 0 ? `+${added.toLocaleString()}` : "",
-    removed > 0 ? `\u2212${removed.toLocaleString()}` : "",
-  ].filter((part) => part !== "");
-  return parts.length > 0 ? parts.join(" ") : count.toLocaleString();
+function collapsedNewDataLabel(
+  translate: Translate,
+  { added, removed, count }: NewDataNotice,
+): string {
+  const parts: string[] = [];
+  if (added > 0) {
+    parts.push(translate("kumiko.list.newData.addedShort", { count: added.toLocaleString() }));
+  }
+  if (removed > 0) {
+    parts.push(translate("kumiko.list.newData.removedShort", { count: removed.toLocaleString() }));
+  }
+  return parts.length > 0 ? parts.join(", ") : count.toLocaleString();
 }
 
 export function newDataNoticeProps(
@@ -81,7 +87,7 @@ export function newDataNoticeProps(
         variant="primary"
         icon="refresh"
         collapseLabel
-        collapsedLabel={collapsedNewDataLabel(newData)}
+        collapsedLabel={collapsedNewDataLabel(translate, newData)}
         onClick={show}
         testId="render-list-new-data"
       >
