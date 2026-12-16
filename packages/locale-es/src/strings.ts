@@ -217,6 +217,17 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "te han invitado a un espacio de trabajo como {role}. Haz clic en el siguiente enlace para aceptar:",
   "auth.mail.invite.subject": "Invitación al espacio de trabajo",
+  "auth.mail.emailChange.button": "Usar esta dirección",
+  "auth.mail.emailChange.expiry":
+    "El enlace es válido durante {duration} (hasta {when}). Hasta que lo abras, se sigue usando la dirección anterior.",
+  "auth.mail.emailChange.footer":
+    "Recibes este correo porque esta dirección se ha indicado como nueva dirección de una cuenta.",
+  "auth.mail.emailChange.greeting": "Hola,",
+  "auth.mail.emailChange.ignore":
+    "Si no has pedido este cambio, no abras el enlace. Así no cambiará nada.",
+  "auth.mail.emailChange.intro":
+    "esta dirección se ha indicado como nueva dirección de correo de una cuenta. Haz clic en el enlace para usarla a partir de ahora:",
+  "auth.mail.emailChange.subject": "Confirma tu nueva dirección de correo",
   "auth.mail.reset.button": "Restablecer contraseña",
   "auth.mail.reset.expiry": "El enlace es válido durante {duration} (hasta {when}).",
   "auth.mail.reset.greeting": "Hola,",
@@ -1585,9 +1596,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "profile.email.current": "Correo actual",
   "profile.email.new": "Correo nuevo",
   "profile.email.submit": "Cambiar correo",
-  "profile.email.success": "Correo cambiado. Confirma tu nueva dirección.",
+  "profile.email.success":
+    "Te hemos enviado un correo a la nueva dirección. Haz clic en el enlace y empezará a usarse.",
   "profile.email.nativeHint": "Cambias tu dirección de correo en la web.",
   "profile.email.title": "Dirección de correo",
+  "profile.errors.emailChangeUnavailable": "Aquí no se puede cambiar la dirección de correo.",
   "profile.errors.emailUnchanged": "Ese ya es tu correo actual.",
   "profile.errors.generic": "Algo ha salido mal.",
   "profile.password.confirm": "Confirmar contraseña nueva",

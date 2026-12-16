@@ -691,9 +691,11 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "profile.email.current": "Current email",
   "profile.email.new": "New email",
   "profile.email.submit": "Change email",
-  "profile.email.success": "Email changed. Please confirm your new address.",
+  "profile.email.success":
+    "We sent an email to the new address. Click the link in it, then the new address applies.",
   "profile.email.nativeHint": "You change your email address on the web.",
   "profile.email.title": "Email address",
+  "profile.errors.emailChangeUnavailable": "The email address cannot be changed here.",
   "profile.errors.emailUnchanged": "That is already your email address.",
   "profile.errors.generic": "Something went wrong.",
   "profile.password.confirm": "Confirm new password",

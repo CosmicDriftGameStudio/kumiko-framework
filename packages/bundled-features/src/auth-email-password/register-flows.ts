@@ -19,6 +19,7 @@ import { createLoginWithLinkHandler } from "./handlers/login-with-link.write.ts"
 import { logoutWrite } from "./handlers/logout.write.ts";
 import { createRecordSignupConsentHandler } from "./handlers/record-signup-consent.write.ts";
 import { createRequestAccountUnlockHandler } from "./handlers/request-account-unlock.write.ts";
+import { createRequestEmailChangeHandler } from "./handlers/request-email-change.write.ts";
 import { createRequestEmailVerificationHandler } from "./handlers/request-email-verification.write.ts";
 import { createRequestInitialPasswordHandler } from "./handlers/request-initial-password.write.ts";
 import { createRequestLoginCodeHandler } from "./handlers/request-login-code.write.ts";
@@ -89,6 +90,7 @@ export function registerTokenFlows(r: AuthRegistrar, opts: AuthEmailPasswordOpti
   if (opts.emailVerification) {
     r.writeHandler(createRequestEmailVerificationHandler(opts.emailVerification));
     r.writeHandler(createVerifyEmailHandler(opts.emailVerification));
+    r.writeHandler(createRequestEmailChangeHandler(opts.emailVerification));
   }
 }
 

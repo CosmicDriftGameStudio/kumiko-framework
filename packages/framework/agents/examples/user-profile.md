@@ -9,7 +9,7 @@ user-profile bundled feature — Self-Service-Kontoseite (Passwort/E-Mail änder
 # user-profile
 
 Self-service account page as a bundled feature: change password, change email
-(with re-auth + verification reset), and request or cancel account deletion
+(recent sign-in, then a confirmation link to the new address), and request or cancel account deletion
 (with grace period from `user-data-rights`).
 
 The bundled feature ships the `profile` screen itself (a declarative
@@ -20,8 +20,12 @@ express) — this recipe shows the wiring.
 
 ## What it shows
 
-- **`user-profile:write:change-email`** — re-authenticated email change;
-  resets `emailVerified` until the user confirms the new address.
+- **`user-profile:write:change-email`** — mails a confirmation link to the new
+  address; the account keeps the old one until that link is opened. Needs the
+  `emailVerification` option of `auth-email-password` (with
+  `mode: "off"` if sign-in must not depend on a confirmed address); without it
+  the section is hidden and the handler answers `email_change_unavailable`.
+  This recipe leaves the option out, so it shows password and deletion only.
 - **`auth-email-password:write:change-password`** — used from the same
   screen; lives on `auth-email-password`, not duplicated in user-profile.
 - **Account deletion** — `user-data-rights` handlers for request / cancel
@@ -67,7 +71,9 @@ createKumikoApp({
 1. User opens the profile nav entry → renderer loads the declarative `profile`
    screen.
 2. Password change dispatches `auth-email-password:write:change-password`.
-3. Email change dispatches `user-profile:write:change-email` (re-auth required).
+3. Email change dispatches `user-profile:write:change-email` (sign-in from the last
+   five minutes required); the link in the mail opens `/verify-email`, which moves
+   the account to the new address.
 4. Delete account dispatches `user-data-rights:write:request-deletion`; cancel
    uses the matching cancel handler during the grace window.
 

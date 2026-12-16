@@ -32,10 +32,18 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import type { Redis } from "ioredis";
-import { burnToken, unburnToken } from "../../shared/index.ts";
+import {
+  burnToken,
+  decryptStoredUserEmail,
+  normalizeEmail,
+  type PendingEmailChange,
+  recipientDigestOf,
+  unburnToken,
+} from "../../shared/index.ts";
 import { UserHandlers, UserQueries } from "../../user/index.ts";
 import type { AuthUserRow } from "../auth-user-row.ts";
 import { parseAuthUserRow } from "../auth-user-row.ts";
+import { gateEnforceAccountStatus } from "./login.write.ts";
 
 export type ConfirmTokenFlowSpec<TSuccessData> = {
   // Short purpose-tag used in the burn-store key. Must NOT overlap with
@@ -123,6 +131,42 @@ export async function runConfirmTokenFlow<TSuccessData>(
       await unburnToken(redis, spec.purpose, userId, expiresAtMs);
     }
   }
+}
+
+/** Moves the account to the address whose mailed link was just redeemed, and marks it confirmed. */
+export async function applyConfirmedEmailChange<TSuccessData>(
+  ctx: HandlerContext,
+  change: PendingEmailChange,
+  spec: Pick<ConfirmTokenFlowSpec<TSuccessData>, "invalidToken" | "successData">,
+): Promise<WriteResult<TSuccessData>> {
+  declareEscapeHatch({
+    reason:
+      "reads and updates the row of the account behind a redeemed address-change link as SYSTEM; the link holder is anonymous and the calling handler declares its own escapeHatch",
+    grants: ["systemIdentity"],
+  });
+  const systemUser = createSystemUser(SYSTEM_TENANT_ID);
+  const owner = await loadValidatedUser(ctx, systemUser, change.userId);
+  if (!owner?.email || !gateEnforceAccountStatus(owner).ok) return spec.invalidToken();
+
+  const currentEmail = await decryptStoredUserEmail(owner.email, "verify-email");
+  const addressStillCurrent =
+    currentEmail !== null &&
+    recipientDigestOf(normalizeEmail(currentEmail)) === change.currentAddressDigest;
+  if (!addressStillCurrent) return spec.invalidToken();
+
+  // Somebody may have signed up with the address since the request.
+  const addressOwner = await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
+    email: change.newEmail,
+  });
+  if (addressOwner !== null) return spec.invalidToken();
+
+  const written = await ctx.dispatch.writeAs(systemUser, UserHandlers.update, {
+    id: owner.id,
+    version: owner.version,
+    changes: { email: change.newEmail, emailVerified: true },
+  });
+  if (written.isSuccess) return { isSuccess: true, data: spec.successData };
+  return written.error.code === VERSION_CONFLICT_CODE ? spec.invalidToken() : written;
 }
 
 // Fetches the user row via the privileged findForAuth query and validates

@@ -1,12 +1,20 @@
 // @runtime test
-// Changing the own email address as a person sees it: the form asks for the new address only, and
-// the usual sign-in opens over it when the last one is older than five minutes.
+// Changing the own email address as a person sees it: the form asks for the new address only, the
+// usual sign-in opens over it when the last one is older than five minutes, and the new address
+// applies once the link mailed to it is opened.
 
-import { E2E_TIMEOUT_MS, expect, test } from "@cosmicdrift/kumiko-testing/e2e";
+import {
+  E2E_TIMEOUT_MS,
+  expect,
+  extractMailLink,
+  mailCapture,
+  test,
+} from "@cosmicdrift/kumiko-testing/e2e";
 import type { Page } from "@playwright/test";
 import { ageSignIn } from "./_helpers/age-sign-in";
 
-const CHANGED = "Email changed. Please confirm your new address.";
+const SENT =
+  "We sent an email to the new address. Click the link in it, then the new address applies.";
 
 async function changeEmail(page: Page, newEmail: string): Promise<void> {
   const section = page.getByTestId("profile-email");
@@ -16,8 +24,9 @@ async function changeEmail(page: Page, newEmail: string): Promise<void> {
   await section.getByRole("button", { name: "Change email" }).click();
 }
 
-test("right after signing in the address changes without another question", async ({
+test("the new address applies after the click on the link in the mail", async ({
   page,
+  request,
   seedTenant,
 }) => {
   const tenant = await seedTenant();
@@ -25,32 +34,19 @@ test("right after signing in the address changes without another question", asyn
   await page.goto("/tenant-admin/profile");
   const newEmail = `new-${tenant.admin.email}`;
   await changeEmail(page, newEmail);
-  await expect(page.getByText(CHANGED)).toBeVisible();
+  await expect(page.getByText(SENT)).toBeVisible();
+  await expect(page.getByTestId("profile-email-current")).toContainText(`: ${tenant.admin.email}`);
+
+  const mail = await mailCapture(request, newEmail);
+  const link = new URL(extractMailLink(mail, "/verify-email"));
+  await page.goto(`${link.pathname}${link.search}`);
+  await expect(page.getByText("Email verified")).toBeVisible();
+
+  await page.goto("/tenant-admin/profile");
   await expect(page.getByTestId("profile-email-current")).toContainText(newEmail);
 });
 
-test("a mistyped address can be corrected later without reloading the page", async ({
-  page,
-  seedTenant,
-}) => {
-  const tenant = await seedTenant();
-  await tenant.loginAs(page, tenant.admin);
-  await page.goto("/tenant-admin/profile");
-  const mistyped = `typo-${tenant.admin.email}`;
-  await changeEmail(page, mistyped);
-  await expect(page.getByTestId("profile-email-current")).toContainText(mistyped);
-  await ageSignIn(page.context());
-
-  const corrected = `right-${tenant.admin.email}`;
-  await changeEmail(page, corrected);
-  const confirmation = page.getByTestId("sign-in-confirmation");
-  await expect(confirmation).toContainText(mistyped);
-  await confirmation.getByLabel("Password").fill(tenant.admin.password);
-  await confirmation.getByRole("button", { name: "Confirm" }).click();
-  await expect(page.getByTestId("profile-email-current")).toContainText(corrected);
-});
-
-test("later the password is asked first; cancelling changes nothing", async ({
+test("later the password is asked first; cancelling sends nothing", async ({
   page,
   seedTenant,
 }) => {
@@ -64,13 +60,11 @@ test("later the password is asked first; cancelling changes nothing", async ({
   await changeEmail(page, newEmail);
   await confirmation.getByRole("button", { name: "Close" }).click();
   await expect(confirmation).toHaveCount(0);
-  await expect(page.getByTestId("profile-email-current")).toContainText(tenant.admin.email);
-  await expect(page.getByText(CHANGED)).toHaveCount(0);
+  await expect(page.getByText(SENT)).toHaveCount(0);
   await expect(page.getByTestId("profile-email").getByLabel("New email")).toHaveValue(newEmail);
 
   await changeEmail(page, newEmail);
   await confirmation.getByLabel("Password").fill(tenant.admin.password);
   await confirmation.getByRole("button", { name: "Confirm" }).click();
-  await expect(page.getByText(CHANGED)).toBeVisible();
-  await expect(page.getByTestId("profile-email-current")).toContainText(newEmail);
+  await expect(page.getByText(SENT)).toBeVisible();
 });

@@ -140,6 +140,12 @@ export {
   type PostalPdfRejectionReason,
 } from "./pdf-postal.ts";
 export {
+  consumePendingEmailChange,
+  deletePendingEmailChange,
+  type PendingEmailChange,
+  storePendingEmailChange,
+} from "./pending-email-change-store.ts";
+export {
   type PriceEnvProvider,
   type PriceEnvShape,
   priceEnvSchema,

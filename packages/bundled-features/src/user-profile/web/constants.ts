@@ -36,4 +36,5 @@ export const UserDataRightsHandlers = {
 
 export const UserProfileErrors = {
   emailUnchanged: "email_unchanged",
+  emailChangeUnavailable: "email_change_unavailable",
 } as const;

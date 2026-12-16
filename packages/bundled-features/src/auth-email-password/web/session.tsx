@@ -94,9 +94,6 @@ export type SessionApi = SessionState & {
   /** Asks the person to sign in again over the kept app. Whoever renders the window registers it
    *  with useFreshSignInHandler; without a window nobody could answer. */
   readonly confirmSignIn?: FreshSignInHandler;
-  /** Takes over the address the person just changed: the sign-in confirmation signs in with it,
-   *  and the old one no longer works. */
-  readonly ownEmailChanged?: (email: string) => void;
 };
 
 // Exported so screens that render on BOTH authenticated and anonymous public
@@ -328,10 +325,6 @@ export function SessionProvider({
     });
   }, []);
 
-  const ownEmailChanged = useCallback((email: string) => {
-    setState((prev) => (prev.user === null ? prev : { ...prev, user: { ...prev.user, email } }));
-  }, []);
-
   const cancelSignInConfirmation = useCallback(() => {
     endSignInConfirmation(false);
     // The cookie may belong to another tenant than the one on screen.
@@ -415,7 +408,6 @@ export function SessionProvider({
     refresh: doRefresh,
     cancelSignInConfirmation,
     confirmSignIn,
-    ownEmailChanged,
   };
   // Keyed on the primitives, not the profile object: every refresh (tenant
   // switch, session bootstrap retry) builds a new profile object, and a new

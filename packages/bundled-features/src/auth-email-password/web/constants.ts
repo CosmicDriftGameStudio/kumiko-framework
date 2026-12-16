@@ -18,6 +18,8 @@ export const AuthHandlers = {
   resetPassword: "auth-email-password:write:reset-password",
   requestEmailVerification: "auth-email-password:write:request-email-verification",
   verifyEmail: "auth-email-password:write:verify-email",
+  // System-only: mails the link that moves an account to a new address; verify-email redeems it.
+  requestEmailChange: "auth-email-password:write:request-email-change",
   // Account-Unlock Magic-Link (fixes the lockout-DoS where the monotonic
   // failure-counter re-locks immediately after expiry). Mirrors
   // reset: request mints an HMAC token + mails it, confirm clears the

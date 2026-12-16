@@ -38,6 +38,11 @@ export function registerAuthNotifications(
     localizedTemplate: authMailLocalizedTemplate("emailVerification"),
   });
   r.notification({
+    name: "email-change",
+    variables: AUTH_MAIL_VARIABLES,
+    localizedTemplate: authMailLocalizedTemplate("emailChange"),
+  });
+  r.notification({
     name: "signup-activation",
     variables: SIGNUP_ACTIVATION_MAIL_VARIABLES,
     localizedTemplate: passwordless

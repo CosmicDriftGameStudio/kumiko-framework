@@ -7,6 +7,7 @@ export type LoginOptions = {
   readonly accountUnlock: boolean;
   readonly loginMethods?: readonly LoginMethod[];
   readonly passkey?: boolean;
+  readonly emailChange?: boolean;
 };
 
 // Unknown methods (no dispatcher, failed query) count as "password": that is the default and the safe fallback.

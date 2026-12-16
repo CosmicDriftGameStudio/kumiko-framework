@@ -220,6 +220,17 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.mail.invite.intro":
     "vous avez été invité à un espace de travail en tant que {role}. Cliquez sur le lien ci-dessous pour accepter :",
   "auth.mail.invite.subject": "Invitation à l'espace de travail",
+  "auth.mail.emailChange.button": "Utiliser cette adresse",
+  "auth.mail.emailChange.expiry":
+    "Le lien est valable {duration} (jusqu'au {when}). Tant que vous ne l'ouvrez pas, l'ancienne adresse reste utilisée.",
+  "auth.mail.emailChange.footer":
+    "Vous recevez cet e-mail parce que cette adresse a été indiquée comme nouvelle adresse d'un compte.",
+  "auth.mail.emailChange.greeting": "Bonjour,",
+  "auth.mail.emailChange.ignore":
+    "Si vous n'avez pas demandé cette modification, n'ouvrez pas le lien. Rien ne changera.",
+  "auth.mail.emailChange.intro":
+    "cette adresse a été indiquée comme nouvelle adresse e-mail d'un compte. Cliquez sur le lien pour l'utiliser dès maintenant :",
+  "auth.mail.emailChange.subject": "Confirmez votre nouvelle adresse e-mail",
   "auth.mail.reset.button": "Réinitialiser le mot de passe",
   "auth.mail.reset.expiry": "Le lien est valable {duration} (jusqu'au {when}).",
   "auth.mail.reset.greeting": "Bonjour,",
@@ -1607,9 +1618,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "profile.email.current": "E-mail actuel",
   "profile.email.new": "Nouvel e-mail",
   "profile.email.submit": "Modifier l'e-mail",
-  "profile.email.success": "E-mail modifié. Veuillez confirmer votre nouvelle adresse.",
+  "profile.email.success":
+    "Nous avons envoyé un e-mail à la nouvelle adresse. Cliquez sur le lien qu'il contient pour l'activer.",
   "profile.email.nativeHint": "Vous modifiez votre adresse e-mail sur le web.",
   "profile.email.title": "Adresse e-mail",
+  "profile.errors.emailChangeUnavailable": "L'adresse e-mail ne peut pas être modifiée ici.",
   "profile.errors.emailUnchanged": "Il s'agit déjà de votre adresse e-mail.",
   "profile.errors.generic": "Une erreur s'est produite.",
   "profile.password.confirm": "Confirmer le nouveau mot de passe",
