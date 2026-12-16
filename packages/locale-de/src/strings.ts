@@ -4199,7 +4199,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Alle aktiven Tokens dieses Betriebs widerrufen? Sie funktionieren sofort nicht mehr, und jede Automatisierung, die eines nutzt, bleibt stehen. Das ist endgültig.",
   "pat.admin.log": "Protokoll",
   "pat.admin.revoke.confirm":
-    "Token „{name}“ ({prefix}) von {owner} widerrufen? Das ist endgültig: Das Token funktioniert sofort nicht mehr und lässt sich nicht wieder aktivieren. Alles, was dieses Token nutzt (z. B. Automationen von {owner}), funktioniert danach nicht mehr. Ein neues Token legt {owner} im eigenen Konto unter „API-Tokens“ an.",
+    "Token „{name}“ ({prefix}) von {owner} widerrufen? Das ist endgültig: Das Token funktioniert sofort nicht mehr und lässt sich nicht wieder aktivieren. Alles, was dieses Token nutzt (z. B. Automationen von {owner}), funktioniert danach nicht mehr. Ein neues Token legt {owner} im eigenen Konto unter „Meine Tokens“ an.",
   "pat.admin.revoke.done":
     "„{name}“ widerrufen. Wird es weiter gebraucht, lege ein neues Token an.",
   "pat.admin.revoke": "Token widerrufen",

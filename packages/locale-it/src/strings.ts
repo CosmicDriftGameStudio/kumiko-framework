@@ -4194,7 +4194,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Revocare tutti i token attivi di questa attività? Smettono subito di funzionare e ogni automazione che ne usa uno si ferma. È definitivo.",
   "pat.admin.log": "Registro",
   "pat.admin.revoke.confirm":
-    "Revocare il token «{name}» ({prefix}) di {owner}? È definitivo: il token smette subito di funzionare e non può essere riattivato. Tutto ciò che usa questo token (ad es. le automazioni di {owner}) smetterà di funzionare. Un nuovo token lo crea {owner} nel proprio account, sotto «API-Tokens».",
+    "Revocare il token «{name}» ({prefix}) di {owner}? È definitivo: il token smette subito di funzionare e non può essere riattivato. Tutto ciò che usa questo token (ad es. le automazioni di {owner}) smetterà di funzionare. Un nuovo token lo crea {owner} nel proprio account, sotto «I miei token».",
   "pat.admin.revoke.done": "«{name}» revocato. Se serve ancora, crea un nuovo token.",
   "pat.admin.revoke": "Revoca token",
   "audit.token.manage": "Gestisci token",

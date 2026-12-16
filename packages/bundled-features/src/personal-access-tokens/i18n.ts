@@ -59,7 +59,7 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "pat.admin.log": { en: "Log" },
   "pat.admin.revoke.confirm": {
-    en: 'Revoke the token "{name}" ({prefix}) of {owner}? This is final: the token stops working immediately and cannot be reactivated. Everything that uses this token (e.g. automations of {owner}) stops working. {owner} creates a new token in their own account under "API-Tokens".',
+    en: 'Revoke the token "{name}" ({prefix}) of {owner}? This is final: the token stops working immediately and cannot be reactivated. Everything that uses this token (e.g. automations of {owner}) stops working. {owner} creates a new token in their own account under "My tokens".',
   },
   "pat.admin.revoke.done": {
     en: '"{name}" revoked. If it is still needed, create a new token.',

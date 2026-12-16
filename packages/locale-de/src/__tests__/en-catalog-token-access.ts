@@ -49,7 +49,7 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
     "Revoke all active tokens of this business? They stop working immediately and every automation using one stops. This is final.",
   "pat.admin.log": "Log",
   "pat.admin.revoke.confirm":
-    'Revoke the token "{name}" ({prefix}) of {owner}? This is final: the token stops working immediately and cannot be reactivated. Everything that uses this token (e.g. automations of {owner}) stops working. {owner} creates a new token in their own account under "API-Tokens".',
+    'Revoke the token "{name}" ({prefix}) of {owner}? This is final: the token stops working immediately and cannot be reactivated. Everything that uses this token (e.g. automations of {owner}) stops working. {owner} creates a new token in their own account under "My tokens".',
   "pat.admin.revoke.done": '"{name}" revoked. If it is still needed, create a new token.',
   "pat.admin.revoke": "Revoke token",
   "audit.token.manage": "Manage token",
