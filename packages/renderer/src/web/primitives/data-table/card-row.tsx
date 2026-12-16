@@ -167,9 +167,13 @@ function renderCardContent(
 // The title and emphasized lines set their own colour, so a wrapper colour alone does not reach them.
 const CARD_MUTED_TEXT = "text-muted-foreground [&_.text-foreground]:text-muted-foreground";
 
-function cardTextLook(m: DataTableModel, row: ListRowViewModel): string | undefined {
-  if (m.rowStruck?.(row) === true) return `${CARD_MUTED_TEXT} line-through`;
-  return m.rowMuted?.(row) === true ? CARD_MUTED_TEXT : undefined;
+// The wrapper must not move anything: a muted one has no box at all, a struck one needs a box for
+// its line and lays its children out like the opener around it.
+function cardTextLook(m: DataTableModel, row: ListRowViewModel, grow: boolean): string | undefined {
+  if (m.rowStruck?.(row) === true) {
+    return cn(CARD_MUTED_TEXT, "min-w-0 line-through", grow && "flex flex-1 items-center gap-2");
+  }
+  return m.rowMuted?.(row) === true ? cn("contents", CARD_MUTED_TEXT) : undefined;
 }
 
 type CardSectionsInput = {
@@ -190,15 +194,12 @@ function cardSections(
   const { bodyRoles, openRow, buttonActions, linkColumns } = input;
   const withOpener = (body: ReactNode): ReactNode =>
     openRow !== undefined ? renderCardOpenButton(openRow, body) : body;
-  const textLook = cardTextLook(m, row);
   // Only the card text changes its look; the actions stay readable, so they are never wrapped.
-  const withLook = (body: ReactNode, grow: boolean): ReactNode =>
+  const withLook = (body: ReactNode, grow: boolean): ReactNode => {
+    const look = cardTextLook(m, row, grow);
     // An empty part stays empty: a wrapper around it would open an extra line.
-    textLook === undefined || body === null ? (
-      body
-    ) : (
-      <div className={cn("min-w-0", textLook, grow && "flex-1")}>{body}</div>
-    );
+    return look === undefined || body === null ? body : <div className={look}>{body}</div>;
+  };
   if (!input.menuBesideTitle) {
     const main = withOpener(withLook(renderCardBody(m, row, bodyRoles), true));
     return {

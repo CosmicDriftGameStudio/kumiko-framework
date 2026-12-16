@@ -89,6 +89,33 @@ describe("DataTable rowMuted", () => {
       );
     });
   });
+
+  test("the picture of a muted or struck card stays beside its text", () => {
+    const imageCard = (look: "rowMuted" | "rowStruck") => (
+      <DataTable
+        columns={[
+          { field: "name", label: "Name", type: "string", sortable: false },
+          {
+            field: "photo",
+            label: "Photo",
+            type: "file",
+            sortable: false,
+            fileDisplay: { kind: "image" },
+          },
+        ]}
+        rows={[{ id: "r1", values: { name: "Gone offer", photo: "f1" } }]}
+        {...{ [look]: () => true }}
+        testId="t"
+      />
+    );
+    atViewportWidth(500, () => {
+      const { unmount } = render(imageCard("rowMuted"));
+      expect(screen.getByTestId("card-image-r1").parentElement?.className).toContain("contents");
+      unmount();
+      render(imageCard("rowStruck"));
+      expect(screen.getByTestId("card-image-r1").parentElement?.className).toContain("flex flex-1");
+    });
+  });
 });
 
 describe("DataTable cellEditor", () => {
