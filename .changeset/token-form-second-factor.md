@@ -16,4 +16,4 @@ detail: The form states what the token is for, what it may read (and that it can
 migration: When auth-mfa is mounted, pass `mfaVerifier: mfaVerifierFromFeature(authMfa)` to `createPersonalAccessTokensFeature`. Apps with their own translations: add the new `pat.create.*`, `pat.created.hint.mcp`, `pat.errors.codeInvalid` and `pat.mail.code.*` keys; the scope option label no longer ends in "(read)" for read-only scopes and "(read & write)" became "(read and change)".
 -->
 
-After creating an MCP token the form shows the address for the AI tool with its own copy button, and every token shows until when it is valid.
+After creating an MCP token the form shows the address for the AI tool with its own copy button, and every token shows until when it is valid. The three token menu entries are now called "My tokens", "All tokens" and "Token log".

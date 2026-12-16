@@ -23,7 +23,7 @@ const patRevokeKey = (suffix: string): string => `${PatHandlers.revoke}:${suffix
 type LocalizedString = { readonly en: string };
 
 export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
-  "screen:api-tokens.title": { en: "Personal Access Tokens" },
+  "screen:api-tokens.title": { en: "My tokens" },
   "screen:api-token-create.title": { en: "Create a new token" },
 
   "pat.list.col.name": { en: "Name" },
@@ -40,8 +40,8 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   [patRevokeKey("title")]: { en: "Revoke token" },
   [patRevokeKey("field:id")]: { en: "Token" },
 
-  "screen:api-tokens-admin.title": { en: "All access tokens" },
-  "personal-access-tokens:nav.admin": { en: "Access tokens" },
+  "screen:api-tokens-admin.title": { en: "All tokens" },
+  "personal-access-tokens:nav.admin": { en: "All tokens" },
   "pat.admin.description": {
     en: "Every access token of this organization, with its owner and when it was last used. Revoke all if a token may have leaked.",
   },
@@ -118,10 +118,10 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.created.title": { en: "Token created" },
   "pat.created.token": { en: "Your new token" },
   "pat.created.hint": {
-    en: "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
+    en: "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
   },
   "pat.created.hint.mcp": {
-    en: "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
+    en: "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
   },
   "pat.created.address": { en: "Address for the AI tool" },
   "pat.created.validUntil": { en: "Valid until" },

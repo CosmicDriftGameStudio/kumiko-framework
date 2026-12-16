@@ -23,7 +23,7 @@ features: [createAgentToolsFeature(), createAuditFeature(), createMcpServerFeatu
 
 ## Create a token
 
-Mint a token of kind `mcp` (screen "Access tokens", or `personal-access-tokens:write:create` with `kind: "mcp"`). An MCP token works only on `/api/mcp`; every other token is refused there with 403 `pat_not_mcp`, and an MCP token on `/api/query` or `/api/write` gets 403 `pat_mcp_only`. Cookie sessions never reach the route.
+Mint a token of kind `mcp` (screen "My tokens", or `personal-access-tokens:write:create` with `kind: "mcp"`). An MCP token works only on `/api/mcp`; every other token is refused there with 403 `pat_not_mcp`, and an MCP token on `/api/query` or `/api/write` gets 403 `pat_mcp_only`. Cookie sessions never reach the route.
 
 An `api` token reads over `/api/query` past every MCP protection (risk filter, PII stripping, the entry in the token access log, the row budget, the 90-day limit). An app that only offers MCP mounts `createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] })`: the form then has no kind choice, `create` refuses other kinds with 422 `kind_not_allowed`, and existing tokens of another kind stop resolving. With both kinds the first one in `kinds` is preselected, so `kinds: ["mcp", "api"]` preselects `mcp`.
 

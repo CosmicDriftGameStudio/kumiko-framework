@@ -1568,7 +1568,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Confirmez d’abord votre adresse e-mail, nous pourrons ensuite vous envoyer un code.",
   "pat.created.hint.mcp":
-    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans la liste des jetons.",
+    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code reçu par e-mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId":
     "Demande du code par e-mail",
@@ -1585,7 +1585,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vous recevez cet e-mail parce qu'un code pour créer un jeton d'accès a été demandé pour cette adresse.",
   "pat.created.dismiss": "Terminé",
   "pat.created.hint":
-    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans la liste des jetons.",
+    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans « Mes jetons ».",
   "pat.created.validUntil": "Valable jusqu'au",
   "pat.created.address": "Adresse pour l'outil d'IA",
   "pat.created.title": "Jeton créé",
@@ -1641,7 +1641,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "secrets.errors.writeDenied": "Vous n'êtes pas autorisé à modifier ce secret.",
   "secrets.errors.invalidValue": "Cette valeur n'est pas valide pour ce secret.",
   "screen:api-token-create.title": "Créer un nouveau jeton",
-  "screen:api-tokens.title": "Jetons d'accès personnels",
+  "screen:api-tokens.title": "Mes jetons",
   "screen:audit-log-all-tenants-detail.title": "Événement",
   "screen:audit-log-all-tenants.title": "Journal d'audit (tous les locataires)",
   "screen:audit-log-detail.title": "Événement",
@@ -4212,7 +4212,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vos clés d'accès sont conservées car vous appartenez à d'autres organisations. Si vous avez perdu un appareil, supprimez vous-même sa clé d'accès sous Compte et sécurité.",
   "auth-mfa.mail.adminReset.notYou":
     "Si vous ne vous y attendiez pas, contactez immédiatement les administrateurs de votre organisation.",
-  "audit:nav.tokenAccess": "Accès des jetons",
+  "audit:nav.tokenAccess": "Journal des jetons",
   "screen:token-access.title": "Quel jeton a lu quoi",
   "audit.token.description":
     "Chaque appel d'un jeton d'accès, avec l'outil utilisé, le nombre de lignes lues et son éventuel refus. Les valeurs des arguments ne sont jamais enregistrées. L'origine d'un appel (IP) n'est pas enregistrée. Nombre : ce refus et ceux depuis la ligne précédente.",
@@ -4243,8 +4243,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.token.empty.hint":
     "Les appels effectués avec un jeton d'accès via MCP apparaissent ici dès qu'ils ont lieu.",
   "audit.token.search": "Rechercher le nom ou le préfixe du jeton",
-  "screen:api-tokens-admin.title": "Tous les jetons d'accès",
-  "personal-access-tokens:nav.admin": "Jetons d'accès",
+  "screen:api-tokens-admin.title": "Tous les jetons",
+  "personal-access-tokens:nav.admin": "Tous les jetons",
   "pat.admin.description":
     "Tous les jetons d'accès de cette organisation, avec leur titulaire et leur dernière utilisation. Révoquez-les tous si un jeton a pu fuiter.",
   "pat.admin.col.owner": "Titulaire",

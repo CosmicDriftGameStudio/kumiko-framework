@@ -696,7 +696,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "pat.errors.codeInvalid": "The code is wrong or has expired. Request a new one.",
   "pat.errors.emailNotVerified": "Confirm your e-mail address first, then we can send you a code.",
   "pat.created.hint.mcp":
-    "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
+    "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code from the e-mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId": "E-mail code request",
   "personal-access-tokens:entity:__action-form__:field:asksMfaCode":
@@ -712,7 +712,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "You are getting this e-mail because a code for creating an access token was requested for this address.",
   "pat.created.dismiss": "Done",
   "pat.created.hint":
-    "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
+    "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time under “My tokens”.",
   "pat.created.validUntil": "Valid until",
   "pat.created.address": "Address for the AI tool",
   "pat.created.title": "Token created",

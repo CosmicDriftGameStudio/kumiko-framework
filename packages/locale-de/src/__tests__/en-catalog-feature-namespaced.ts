@@ -133,7 +133,7 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "personal-access-tokens:entity:__action-form__:field:scopes": "What may it access?",
   "screen:waitlist-list.title": "Waitlist",
   "screen:api-token-create.title": "Create a new token",
-  "screen:api-tokens.title": "Personal Access Tokens",
+  "screen:api-tokens.title": "My tokens",
   "screen:audit-log-all-tenants-detail.title": "Event",
   "screen:audit-log-all-tenants.title": "Audit log (all tenants)",
   "screen:audit-log-detail.title": "Event",

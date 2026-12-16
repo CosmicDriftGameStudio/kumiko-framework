@@ -89,13 +89,17 @@ describe("createPersonalAccessTokensFeature — declarative screens", () => {
     expect(revoke).toMatchObject({ handler: PatHandlers.revoke, kind: "writeHandler" });
   });
 
-  test('mint screen is a secretMint on PatHandlers.create whose reveal.fields is exactly ["token"]', () => {
+  test("mint screen is a secretMint on PatHandlers.create that reveals the token, the MCP address and the end date, nothing else", () => {
     const feature = createPersonalAccessTokensFeature({ scopes: {} });
     const mint = feature.screens[PAT_MINT_SCREEN_ID];
     expect(mint?.type).toBe("secretMint");
     if (mint?.type !== "secretMint") throw new Error("expected a secretMint screen");
     expect(mint.handler).toBe(PatHandlers.create);
-    expect(mint.reveal.fields.map((field) => field.field)).toEqual(["token"]);
+    expect(mint.reveal.fields.map((field) => field.field)).toEqual([
+      "token",
+      "mcpPath",
+      "expiresAt",
+    ]);
   });
 });
 

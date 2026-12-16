@@ -1548,7 +1548,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Conferma prima il tuo indirizzo e-mail, poi potremo inviarti un codice.",
   "pat.created.hint.mcp":
-    "Copia ora il token, viene mostrato una sola volta. Inserisci l'indirizzo e il token nel tuo strumento di IA; se chiede il tipo di autenticazione, scegli «Bearer». Tratta il token come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento nell'elenco dei token.",
+    "Copia ora il token, viene mostrato una sola volta. Inserisci l'indirizzo e il token nel tuo strumento di IA; se chiede il tipo di autenticazione, scegli «Bearer». Tratta il token come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Codice dell'e-mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId":
     "Richiesta del codice via e-mail",
@@ -1566,7 +1566,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Ricevi questa e-mail perché è stato richiesto un codice per creare un token di accesso per questo indirizzo.",
   "pat.created.dismiss": "Fatto",
   "pat.created.hint":
-    "Copia ora il token, viene mostrato una sola volta. Trattalo come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento nell'elenco dei token.",
+    "Copia ora il token, viene mostrato una sola volta. Trattalo come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento in «I miei token».",
   "pat.created.validUntil": "Valido fino al",
   "pat.created.address": "Indirizzo per lo strumento di IA",
   "pat.created.title": "Token creato",
@@ -1622,7 +1622,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "secrets.errors.writeDenied": "Non hai il permesso di modificare questo segreto.",
   "secrets.errors.invalidValue": "Questo valore non è valido per questo segreto.",
   "screen:api-token-create.title": "Crea un nuovo token",
-  "screen:api-tokens.title": "Token di accesso personali",
+  "screen:api-tokens.title": "I miei token",
   "screen:audit-log-all-tenants-detail.title": "Evento",
   "screen:audit-log-all-tenants.title": "Registro di audit (tutte le organizzazioni)",
   "screen:audit-log-detail.title": "Evento",
@@ -4169,7 +4169,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Le tue passkey restano perché appartieni ad altre organizzazioni. Se hai perso un dispositivo, rimuovi tu stesso la sua passkey in Account e sicurezza.",
   "auth-mfa.mail.adminReset.notYou":
     "Se non te lo aspettavi, contatta subito gli amministratori della tua organizzazione.",
-  "audit:nav.tokenAccess": "Accessi dei token",
+  "audit:nav.tokenAccess": "Registro dei token",
   "screen:token-access.title": "Quale token ha letto cosa",
   "audit.token.description":
     "Ogni chiamata di un token di accesso, con lo strumento usato, quante righe ha letto e se è stata rifiutata. I valori degli argomenti non vengono mai salvati. Da dove arriva una chiamata (IP) non viene salvato. Numero: questo rifiuto e quelli dalla riga precedente.",
@@ -4200,8 +4200,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.token.empty.hint":
     "Le chiamate effettuate con un token di accesso tramite MCP compaiono qui non appena avvengono.",
   "audit.token.search": "Cerca nome o prefisso del token",
-  "screen:api-tokens-admin.title": "Tutti i token di accesso",
-  "personal-access-tokens:nav.admin": "Token di accesso",
+  "screen:api-tokens-admin.title": "Tutti i token",
+  "personal-access-tokens:nav.admin": "Tutti i token",
   "pat.admin.description":
     "Tutti i token di accesso di questa organizzazione, con il titolare e l'ultimo utilizzo. Revocali tutti se un token potrebbe essere stato divulgato.",
   "pat.admin.col.owner": "Titolare",

@@ -1,7 +1,7 @@
 // English copy of the token access screen and the token admin screen.
 
 export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
-  "audit:nav.tokenAccess": "Token access",
+  "audit:nav.tokenAccess": "Token log",
   "screen:token-access.title": "Which token read what",
   "audit.token.description":
     "Every call an access token made, with the tool it used, how many rows it read and whether it was refused. Argument values are never stored. Where a call came from (IP address) is not stored. Count: this refusal and the ones since the previous row.",
@@ -32,8 +32,8 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
   "audit.token.empty.hint":
     "Calls made with an access token over MCP show up here as soon as they happen.",
   "audit.token.search": "Search token name or prefix",
-  "screen:api-tokens-admin.title": "All access tokens",
-  "personal-access-tokens:nav.admin": "Access tokens",
+  "screen:api-tokens-admin.title": "All tokens",
+  "personal-access-tokens:nav.admin": "All tokens",
   "pat.admin.description":
     "Every access token of this organization, with its owner and when it was last used. Revoke all if a token may have leaked.",
   "pat.admin.col.owner": "Owner",

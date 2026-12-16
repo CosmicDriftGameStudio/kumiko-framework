@@ -1556,7 +1556,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Bestätige zuerst deine E-Mail-Adresse, dann können wir dir einen Code schicken.",
   "pat.created.hint.mcp":
-    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit in der Token-Liste.",
+    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code aus der E-Mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId":
     "Anforderung des E-Mail-Codes",
@@ -1574,7 +1574,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Du bekommst diese E-Mail, weil für diese Adresse ein Code zum Erstellen eines Zugriffstokens angefordert wurde.",
   "pat.created.dismiss": "Fertig",
   "pat.created.hint":
-    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit in der Token-Liste.",
+    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit unter „Meine Tokens“.",
   "pat.created.validUntil": "Gültig bis",
   "pat.created.address": "Adresse für das KI-Werkzeug",
   "pat.created.title": "Token erstellt",
@@ -1630,7 +1630,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "secrets.errors.writeDenied": "Dieses Geheimnis darf nicht geändert werden.",
   "secrets.errors.invalidValue": "Dieser Wert ist für dieses Geheimnis nicht gültig.",
   "screen:api-token-create.title": "Neuen Token erstellen",
-  "screen:api-tokens.title": "API-Tokens",
+  "screen:api-tokens.title": "Meine Tokens",
   "screen:audit-log-all-tenants-detail.title": "Ereignis",
   "screen:audit-log-all-tenants.title": "Ereignisprotokoll (alle Mandanten)",
   "screen:audit-log-detail.title": "Ereignis",
@@ -4175,7 +4175,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth-mfa:entity:__action-form__:field:currentPassword": "Dein Passwort",
   "auth-mfa:entity:__action-form__:field:mfaCode": "Dein Code aus der Authenticator-App",
   "auth-mfa:entity:__action-form__:field:userId": "Person",
-  "audit:nav.tokenAccess": "Token-Zugriffe",
+  "audit:nav.tokenAccess": "Token-Protokoll",
   "screen:token-access.title": "Welcher Token hat was gelesen",
   "audit.token.description":
     "Jeder Aufruf eines Zugriffstokens, mit dem genutzten Werkzeug, der Zahl gelesener Zeilen und ob er abgelehnt wurde. Werte der Argumente werden nie gespeichert. Woher ein Aufruf kam (IP), wird nicht gespeichert. Anzahl: diese Ablehnung und die seit der letzten Zeile.",
@@ -4206,8 +4206,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.token.empty.hint":
     "Aufrufe mit einem Zugriffstoken über MCP erscheinen hier, sobald sie stattfinden.",
   "audit.token.search": "Tokenname oder Präfix suchen",
-  "screen:api-tokens-admin.title": "Alle Zugriffstokens",
-  "personal-access-tokens:nav.admin": "Zugriffstokens",
+  "screen:api-tokens-admin.title": "Alle Tokens",
+  "personal-access-tokens:nav.admin": "Alle Tokens",
   "pat.admin.description":
     "Alle Zugriffstokens dieses Mandanten, mit Inhaber und letzter Nutzung. Widerrufe alle, falls ein Token abgeflossen sein könnte.",
   "pat.admin.col.owner": "Inhaber",
