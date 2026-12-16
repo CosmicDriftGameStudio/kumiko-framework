@@ -68,10 +68,17 @@ export function createLifecycleMailsFeature(options: LifecycleMailsOptions): Fea
         });
       }
       for (const { id, notificationType } of announcements) {
-        if (registered.get(notificationType)?.requiresOptIn !== true) continue;
-        throw bootRuleError(LIFECYCLE_MAILS_BOOT_RULES.announcementRequiresOptIn, {
-          message: `[lifecycle-mails] announcement "${id}" uses notification type "${notificationType}" with requiresOptIn; owners without consent would never get it.`,
-        });
+        const notification = registered.get(notificationType);
+        if (notification?.requiresOptIn === true) {
+          throw bootRuleError(LIFECYCLE_MAILS_BOOT_RULES.announcementRequiresOptIn, {
+            message: `[lifecycle-mails] announcement "${id}" uses notification type "${notificationType}" with requiresOptIn; owners without consent would never get it.`,
+          });
+        }
+        if (notification?.unsubscribe === true) {
+          throw bootRuleError(LIFECYCLE_MAILS_BOOT_RULES.announcementUnsubscribable, {
+            message: `[lifecycle-mails] announcement "${id}" uses notification type "${notificationType}" with unsubscribe; owners who unsubscribed would never get it.`,
+          });
+        }
       }
     });
 
