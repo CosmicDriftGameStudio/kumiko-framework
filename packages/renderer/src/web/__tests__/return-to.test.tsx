@@ -325,7 +325,7 @@ describe("returnTo", () => {
     await user.click(submitBtn);
 
     await waitFor(() => screen.getByTestId("kumiko-screen-secret-mint-reveal"));
-    await user.click(screen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    await user.click(await waitForEnabled("kumiko-screen-secret-mint-confirm"));
 
     expect(window.location.pathname).toBe("/settings");
   });
@@ -473,7 +473,7 @@ describe("returnTo", () => {
     await user.click(submitBtn);
 
     await waitFor(() => screen.getByTestId("kumiko-screen-secret-mint-reveal"));
-    await user.click(screen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    await user.click(await waitForEnabled("kumiko-screen-secret-mint-confirm"));
 
     expect(window.location.pathname).toBe("/token-list");
   });
@@ -638,7 +638,7 @@ describe("returnTo", () => {
     fireEvent.change(input, { target: { value: "My token" } });
     await user.click(await waitForEnabled("render-edit-submit"));
     await waitFor(() => screen.getByTestId("kumiko-screen-secret-mint-reveal"));
-    await user.click(screen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    await user.click(await waitForEnabled("kumiko-screen-secret-mint-confirm"));
 
     await waitFor(() => expect(window.location.pathname).toBe("/token-tabs-mint/tok-1"));
     const restored = new URLSearchParams(window.location.search);

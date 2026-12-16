@@ -1,8 +1,9 @@
 import type { SecretMintScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormScreenLayout } from "../components/form-screen-layout.tsx";
 import { RenderEdit } from "../components/render-edit.tsx";
+import { useIsEmbeddedScreen } from "../context/embedded-screen-context.tsx";
 import { rendererError } from "../dev-console.ts";
 import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { SubmitResult, Translate } from "../headless/index.ts";
@@ -38,6 +39,23 @@ export type SecretMintBodyProps = {
   readonly screen: SecretMintScreenDefinition;
   readonly translate?: Translate;
 };
+
+// The closing button appears where the mint button was: the second half of a double-click
+// must not close the only view of the secret.
+const CLOSE_GUARD_MS = 600;
+
+function useCloseGuard(revealed: boolean): boolean {
+  const [elapsed, setElapsed] = useState(false);
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = setTimeout(() => setElapsed(true), CLOSE_GUARD_MS);
+    return () => {
+      clearTimeout(timer);
+      setElapsed(false);
+    };
+  }, [revealed]);
+  return !elapsed;
+}
 
 function extractRevealValue(data: unknown, field: string): unknown {
   if (typeof data !== "object" || data === null) return undefined;
@@ -90,6 +108,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
   const returnTarget = useReturnTarget(screen.id);
   const { Card, Banner, Button, Section, SecretReveal, Field, Input, PageHeader } = usePrimitives();
   const pageHeaderSlotAvailable = usePageHeaderSlotAvailable();
+  const isEmbedded = useIsEmbeddedScreen();
   const t = useTranslation();
   const locale = useLocale().locale();
   const effectiveTranslate = translate ?? t;
@@ -253,6 +272,8 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
     [finishMint],
   );
 
+  const closeGuarded = useCloseGuard(revealed !== null);
+
   if (done) {
     return (
       <Card options={{ screenBody: true }}>
@@ -367,7 +388,10 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           fillScreenHeight
           submitBlocked={acknowledgeBlocked}
           leadContent={
-            <Section title={revealTitle} testId="kumiko-screen-secret-mint-card">
+            <Section
+              {...(!isEmbedded && { title: revealTitle })}
+              testId="kumiko-screen-secret-mint-card"
+            >
               {revealContent}
             </Section>
           }
@@ -376,6 +400,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         />
       );
     }
+    const closeBlocked = acknowledgeKey !== undefined ? !acknowledged : closeGuarded;
     return (
       <>
         {pageHeaderSlotAvailable && <PageHeader title={revealTitle} />}
@@ -383,13 +408,13 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           {...(synthScreen.layout.width !== undefined && { width: synthScreen.layout.width })}
           testId="kumiko-screen-secret-mint-form"
           onSubmit={() => {
-            if (!acknowledgeBlocked) finishMint();
+            if (!closeBlocked) finishMint();
           }}
           actions={
             <Button
               type="submit"
               variant="primary"
-              disabled={acknowledgeBlocked}
+              disabled={closeBlocked}
               testId="kumiko-screen-secret-mint-confirm"
             >
               {effectiveTranslate(screen.reveal.confirmLabel ?? "kumiko.secretMint.confirm")}
@@ -397,7 +422,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           }
         >
           <Section
-            {...(!pageHeaderSlotAvailable && { title: revealTitle })}
+            {...(!pageHeaderSlotAvailable && !isEmbedded && { title: revealTitle })}
             testId="kumiko-screen-secret-mint-card"
           >
             {revealContent}

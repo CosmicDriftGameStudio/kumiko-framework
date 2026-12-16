@@ -240,6 +240,12 @@ function renderMintScreen(
   );
 }
 
+async function closeReveal(): Promise<void> {
+  const button = rtlScreen.getByTestId<HTMLButtonElement>("kumiko-screen-secret-mint-confirm");
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+}
+
 describe("SecretMintBody", () => {
   test("before submit: the secret is not in the DOM", () => {
     const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
@@ -313,8 +319,38 @@ describe("SecretMintBody", () => {
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
 
-    fireEvent.click(rtlScreen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    await closeReveal();
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).toBeNull());
+  });
+
+  test("the second half of a double-click on the mint button does not close the reveal", async () => {
+    const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
+    renderMintScreen(dispatcher);
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+    await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
+
+    fireEvent.click(rtlScreen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull();
+    expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-done")).toBeNull();
+    await closeReveal();
+    await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).toBeNull());
+  });
+
+  test("the app shell shows the reveal title in the page header", async () => {
+    const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
+    renderMintScreen(
+      dispatcher,
+      { ...mintScreen, reveal: { ...mintScreen.reveal, title: "shop:token.created" } },
+      () => {},
+      { translations: { en: { "shop:token.created": "Token created" } } },
+    );
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+    await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
+    expect(rtlScreen.getByTestId("test-page-header-title").textContent).toBe("Token created");
   });
 
   test("the secret is never fetched via a query — it only ever comes from the write result", async () => {
@@ -338,7 +374,7 @@ describe("SecretMintBody", () => {
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
     expect(cardOptionsSeen).toEqual([]);
 
-    fireEvent.click(rtlScreen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    await closeReveal();
     await waitFor(() =>
       expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-done")).not.toBeNull(),
     );
@@ -353,7 +389,7 @@ describe("SecretMintBody", () => {
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
 
-    fireEvent.click(rtlScreen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    await closeReveal();
     await waitFor(() =>
       expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-done")).not.toBeNull(),
     );
@@ -370,7 +406,7 @@ describe("SecretMintBody", () => {
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
 
-    fireEvent.click(rtlScreen.getByTestId("kumiko-screen-secret-mint-confirm"));
+    await closeReveal();
     await waitFor(() => expect(navigateCalls.length).toBe(1));
     expect(navigateCalls[0]).toEqual({ screenId: "after-mint" });
     expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-done")).toBeNull();

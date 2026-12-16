@@ -15,7 +15,7 @@ The page shown after creating a token (and every other `secretMint` reveal) is l
 feature: renderer
 type: improvement
 title: secretMint reveal looks like the form before it
-detail: The reveal uses the form screen layout instead of a bare card. Its title sits in the page header, each value looks like a read-only field with an equally wide copy button, and the closing button stands in the footer bar. `reveal.fields[]` takes an optional `description`, shown as help text below the value. A reveal `hint` renders as a `primary` banner with an info icon.
+detail: The reveal uses the form screen layout instead of a bare card. Its title sits in the page header, each value looks like a read-only field with an equally wide copy button, and the closing button stands in the footer bar. `reveal.fields[]` takes an optional `description`, shown as help text below the value. A reveal `hint` renders as a `primary` banner with an info icon. The closing button unlocks after 600 ms, so a double-click on the submit button cannot close the only view of the secret; a test that clicks it right away has to wait until it is enabled. In a dashboard panel the reveal title is left out, the panel already has one.
 -->
 
 <!-- kumiko-changes
