@@ -10,6 +10,9 @@ const { NativeDataTable } = await import("../data-table.tsx");
 const { RowSelectionContext } = await import("../row-selection.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+const { NativeButton } = await import("../button.tsx");
+const { newDataNoticeProps } = await import("../../components/render-list-toolbar.tsx");
+const { rowMutedFromField } = await import("../../components/render-list-row-tone.ts");
 
 afterEach(cleanup);
 
@@ -24,6 +27,33 @@ function titleStyle(name: string): CSSStyleDeclaration {
 function rowBackground(id: string): string {
   return getComputedStyle(screen.getByTestId(`row-${id}`)).backgroundColor;
 }
+
+describe("a list with entries a reload would add and drop", () => {
+  test("the notice names both counts and the dropped row stands grey but stays in the list", () => {
+    const translate = (key: string, params?: Readonly<Record<string, unknown>>): string =>
+      key === "kumiko.list.newData.addedAndRemoved"
+        ? `Show ${String(params?.["added"])} new, ${String(params?.["removed"])} gone`
+        : key;
+    const { toolbarNotice, noticeAnnouncement } = newDataNoticeProps(NativeButton, translate, {
+      added: 2,
+      removed: 1,
+      count: 3,
+      removedIds: new Set(["l2"]),
+      show: () => {},
+    });
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        rowMuted={rowMutedFromField(undefined, new Set(["l2"]))}
+        toolbarNotice={toolbarNotice}
+      />,
+    );
+    expect(noticeAnnouncement).toBe("Show 2 new, 1 gone");
+    screen.getByRole("button", { name: "Show 2 new, 1 gone" });
+    expect(titleStyle("Jonas Weber").color).not.toBe(titleStyle("Anna Becker").color);
+  });
+});
 
 describe("a muted, struck or filled row", () => {
   test("a muted row greys its title and a struck row also strikes it", () => {

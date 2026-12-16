@@ -150,18 +150,44 @@ function pruneReplacements(
 type NewDataState = {
   readonly resetKey: string;
   readonly answerToken: unknown;
-  /** Changed entries a reload would show: gone, filtered out, newly in range or sorted out of it. */
-  readonly ids: ReadonlySet<string>;
+  /** Unloaded changed entries a reload would show. */
+  readonly addedIds: ReadonlySet<string>;
+  /** Loaded entries a reload would drop: gone, filtered out or sorted out of the shown range. */
+  readonly removedIds: ReadonlySet<string>;
   /** The probe holds an unloaded entry no changed id explains (a row only moved up). */
   readonly extra: boolean;
 };
 
-const countOf = (state: NewDataState): number => Math.max(state.ids.size, state.extra ? 1 : 0);
+const countOf = (state: NewDataState): number =>
+  Math.max(state.addedIds.size + state.removedIds.size, state.extra ? 1 : 0);
+
+export type WaitingChanges = {
+  readonly added: number;
+  readonly removed: number;
+  /** Entries behind the notice; 0 without one. */
+  readonly count: number;
+  /** Shown rows a reload would drop. */
+  readonly removedIds: ReadonlySet<string>;
+};
+
+export const NOTHING_WAITING: WaitingChanges = {
+  added: 0,
+  removed: 0,
+  count: 0,
+  removedIds: new Set(),
+};
+
+const waitingOf = (state: NewDataState): WaitingChanges => ({
+  added: state.addedIds.size,
+  removed: state.removedIds.size,
+  count: countOf(state),
+  removedIds: state.removedIds,
+});
 
 export type ChangedRowPatch = {
   readonly rows: readonly Row[];
-  /** Changed entries waiting behind the notice; 0 without one. */
-  readonly newDataCount: number;
+  /** Changed entries waiting behind the notice; `count` is 0 without one. */
+  readonly waiting: WaitingChanges;
   readonly showNewData: () => Promise<void>;
   /** Total of the newest probe answer, until the next complete answer or payload change. */
   readonly total: number | undefined;
@@ -286,7 +312,8 @@ function waitingChanges(
   probe: PagedRows | null,
 ): NewDataState | null {
   const returnedIds = new Set(changed.rows.map((row) => row["id"]));
-  const ids = new Set(plan.loadedChangedIds.filter((id) => !returnedIds.has(id)));
+  const removedIds = new Set(plan.loadedChangedIds.filter((id) => !returnedIds.has(id)));
+  const addedIds = new Set<string>();
   let extra = false;
   if (probe !== null) {
     const probed = new Set(probe.rows.map((row) => String(row["id"])));
@@ -294,14 +321,15 @@ function waitingChanges(
       ...ctx.rows.map((row) => String(row["id"])),
       ...plan.unloadedChangedIds,
     ]);
-    for (const id of plan.unloadedChangedIds) if (probed.has(id)) ids.add(id);
+    for (const id of plan.unloadedChangedIds) if (probed.has(id)) addedIds.add(id);
     // Past MAX_PATCHED_ROWS the probe stops short of the loaded range: a missing id proves nothing.
     const probeCoversRange = !ctx.infinite || ctx.rows.length <= MAX_PATCHED_ROWS;
-    if (probeCoversRange) for (const id of changed.sortMovedIds) if (!probed.has(id)) ids.add(id);
+    if (probeCoversRange)
+      for (const id of changed.sortMovedIds) if (!probed.has(id)) removedIds.add(id);
     extra = [...probed].some((id) => !explained.has(id));
   }
-  if (ids.size === 0 && !extra) return null;
-  return { resetKey: ctx.resetKey, answerToken: ctx.answerToken, ids, extra };
+  if (addedIds.size === 0 && removedIds.size === 0 && !extra) return null;
+  return { resetKey: ctx.resetKey, answerToken: ctx.answerToken, addedIds, removedIds, extra };
 }
 
 /**
@@ -373,7 +401,10 @@ export function useChangedRowPatch({
   const pending = useRef<PendingWork>(NO_WORK);
 
   const standing = stillCurrent(newData, latest);
-  const newDataCount = standing === null ? 0 : countOf(standing);
+  const waiting = useMemo(
+    () => (standing === null ? NOTHING_WAITING : waitingOf(standing)),
+    [standing],
+  );
   // Written by `run` itself: a follow-up run starts in a microtask, before any render shows its predecessor's result.
   const newDataRef = useRef<NewDataState | null>(null);
   const triggerRef = useRef<(() => void) | null>(null);
@@ -421,7 +452,10 @@ export function useChangedRowPatch({
         events,
         loadedRows: ctx.rows,
         ownEntityNames,
-        standingIds: standingNow?.ids,
+        standingIds:
+          standingNow === null
+            ? undefined
+            : new Set([...standingNow.addedIds, ...standingNow.removedIds]),
       });
       if (plan.kind === "reload") {
         await ctx.reloadFirstPage();
@@ -456,13 +490,13 @@ export function useChangedRowPatch({
         }
       }
 
-      const waiting = waitingChanges(ctx, plan, changed, probe);
+      const waitingNow = waitingChanges(ctx, plan, changed, probe);
       // skip: a complete answer arrived meanwhile and cleared the notice
       if (latestRef.current.answerToken === ctx.answerToken) {
-        newDataRef.current = waiting;
-        setNewData(waiting);
+        newDataRef.current = waitingNow;
+        setNewData(waitingNow);
       }
-      const total = totalToShow(ctx, waiting, probe);
+      const total = totalToShow(ctx, waitingNow, probe);
       if (total !== undefined) {
         setTotalState({ resetKey: ctx.resetKey, answerToken: ctx.answerToken, total });
       }
@@ -484,5 +518,5 @@ export function useChangedRowPatch({
 
   const total = stillCurrent(totalState, latest)?.total;
 
-  return { rows: patchedRows, newDataCount, showNewData: reload, total };
+  return { rows: patchedRows, waiting, showNewData: reload, total };
 }

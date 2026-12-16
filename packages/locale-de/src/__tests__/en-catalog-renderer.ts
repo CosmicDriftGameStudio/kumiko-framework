@@ -301,6 +301,11 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.createCapReached": "Limit reached",
   "kumiko.list.newData.one": "Show 1 change",
   "kumiko.list.newData.other": "Show {count} changes",
+  "kumiko.list.newData.added.one": "Show 1 new entry",
+  "kumiko.list.newData.added.other": "Show {count} new entries",
+  "kumiko.list.newData.removed.one": "1 entry gone, refresh",
+  "kumiko.list.newData.removed.other": "{count} entries gone, refresh",
+  "kumiko.list.newData.addedAndRemoved": "Show {added} new, {removed} gone",
   "kumiko.list.no-results": "No results for “{query}”",
   "kumiko.list.no-results.hint": "Check the spelling or try another term.",
   "kumiko.list.related-list-truncated":

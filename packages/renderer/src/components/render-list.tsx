@@ -146,7 +146,11 @@ export function RenderList(props: RenderListProps): ReactNode {
     () => rowTone ?? rowToneFromField(screen.rowToneField),
     [rowTone, screen.rowToneField],
   );
-  const rowMuted = useMemo(() => rowMutedFromField(screen.mutedRowField), [screen.mutedRowField]);
+  const droppedIds = newData?.removedIds;
+  const rowMuted = useMemo(
+    () => rowMutedFromField(screen.mutedRowField, droppedIds),
+    [screen.mutedRowField, droppedIds],
+  );
   const { localQ, setLocalQ } = useRenderListSearch(searchValue, onSearchChange);
   const { referenceRequests, handleLookupMap, enrichedVm } = useRenderListColumns({
     screen,
