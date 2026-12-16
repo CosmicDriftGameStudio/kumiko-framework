@@ -11,6 +11,5 @@ feature: renderer
 type: improvement
 title: A projectionList row opens the screen its own fields name
 detail: `rowLink` on a `projectionList` takes `screenField` (row field holding the qualified screen name) and an optional `paramsField` (row field holding the params object, `entityId` opens that record). A click on the row in the browser and a tap on the row in the native list open that screen through the same resolver as `linkScreenField`. It beats the app-wide `onRowClick`; a row without a screen does nothing. Boot fails when `rowLink` is combined with a row action marked `rowClick: true`, when a field name is empty or missing, or when a named field is not in the query output.
-affects: rowLink, projectionList, screenField, paramsField
 migration: None.
 -->

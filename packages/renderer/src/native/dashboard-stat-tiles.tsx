@@ -334,7 +334,10 @@ export function StatTileGrid({
   const wide = useIsWideLayout();
   const navigateAllowed = useStatNavigateAllowed();
   const shown = stats.filter(
-    (stat) => navigateAllowed(stat) && (wide || stat.hideOnNarrow !== true),
+    (stat) =>
+      stat.hideInNativeApp !== true &&
+      navigateAllowed(stat) &&
+      (wide || stat.hideOnNarrow !== true),
   );
   const perRow = wide ? (columns ?? Math.min(shown.length, MAX_WIDE_COLUMNS)) : PHONE_COLUMNS;
   return (
