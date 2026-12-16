@@ -38,6 +38,34 @@ function deviceSessionOf(value: unknown): DeviceSession | undefined {
   return { sessionId, deviceSecret, user, expiresAt };
 }
 
+/** Runs one storage call at a time, in call order: a write still under way never lands after a later removal or write. */
+export function storageInCallOrder(storage: NativeSecureStorage): NativeSecureStorage {
+  let last: Promise<unknown> = Promise.resolve();
+  function enqueue<T>(run: () => Promise<T>): Promise<T> {
+    const result = last.then(run);
+    last = result.catch(() => undefined);
+    return result;
+  }
+  return {
+    getItem: (key) => enqueue(() => storage.getItem(key)),
+    setItem: (key, value) => enqueue(() => storage.setItem(key, value)),
+    removeItem: (key) => enqueue(() => storage.removeItem(key)),
+  };
+}
+
+/** Drops the writes of a session that is over, so they cannot replace the entries of the next one. */
+export function storageWritingWhile(
+  storage: NativeSecureStorage,
+  isCurrent: () => boolean,
+): NativeSecureStorage {
+  return {
+    ...storage,
+    setItem: async (key, value) => {
+      if (isCurrent()) await storage.setItem(key, value);
+    },
+  };
+}
+
 export async function saveStoredToken(
   storage: NativeSecureStorage,
   serverUrl: string,
@@ -136,8 +164,11 @@ export async function clearStoredSession(
   storage: NativeSecureStorage,
   serverUrl: string,
 ): Promise<void> {
-  await removeEntry(storage, tokenKeyOf(serverUrl));
-  await removeEntry(storage, deviceKeyOf(serverUrl));
+  // Both at once: a sign-in that follows must not get its entry removed by the second call.
+  await Promise.all([
+    removeEntry(storage, tokenKeyOf(serverUrl)),
+    removeEntry(storage, deviceKeyOf(serverUrl)),
+  ]);
 }
 
 export type RestoredSession =

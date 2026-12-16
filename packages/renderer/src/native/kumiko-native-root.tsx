@@ -50,6 +50,8 @@ import {
   saveRenewedSession,
   saveStoredDeviceSession,
   saveStoredToken,
+  storageInCallOrder,
+  storageWritingWhile,
 } from "./stored-session.ts";
 import { type NativeSystemControls, SystemControlsContext } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -258,7 +260,12 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   const deviceRef = useRef<DeviceSession | undefined>(undefined);
   // Opened from the stored user without the server; the first answer brings the current roles.
   const userRefreshPending = useRef(false);
-  const { secureStorage, network, fileStore } = controls;
+  const { network, fileStore } = controls;
+  const secureStorage = useMemo(
+    () =>
+      controls.secureStorage === undefined ? undefined : storageInCallOrder(controls.secureStorage),
+    [controls.secureStorage],
+  );
   const user = session?.user;
   const [restoring, setRestoring] = useState(secureStorage !== undefined);
   const [endReason, setEndReason] = useState<SessionEndReason | undefined>(undefined);
@@ -285,11 +292,6 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
     },
     [secureStorage, serverUrl],
   );
-  // Signed out during a write: the entries just written must go as well, but never those of a person signed in since.
-  const clearWhenSignedOut = useCallback(async (): Promise<void> => {
-    if (secureStorage === undefined || tokenRef.current !== undefined) return;
-    await clearStoredSession(secureStorage, serverUrl);
-  }, [secureStorage, serverUrl]);
   const renewSession = useMemo(
     () =>
       singleFlight(async (): Promise<RenewOutcome> => {
@@ -307,17 +309,20 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
         const kept =
           secureStorage === undefined
             ? result.device
-            : await saveRenewedSession(secureStorage, serverUrl, result, device);
-        if (sessionEpoch.current !== startedIn) {
-          await clearWhenSignedOut();
-          return "no-device-session";
-        }
+            : await saveRenewedSession(
+                storageWritingWhile(secureStorage, () => sessionEpoch.current === startedIn),
+                serverUrl,
+                result,
+                device,
+              );
+        // skip: the session ended during the write, and its end removed the entries
+        if (sessionEpoch.current !== startedIn) return "no-device-session";
         deviceRef.current = kept;
         tokenRef.current = result.token;
         setSession({ token: result.token, user: kept.user });
         return "renewed";
       }),
-    [serverUrl, secureStorage, endSession, clearWhenSignedOut],
+    [serverUrl, secureStorage, endSession],
   );
   const bearerFetch = useMemo(() => createBearerFetch(getToken), [getToken]);
   const renewingFetch = useMemo(
@@ -336,25 +341,25 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       setLockedAtStart(false);
       setSession(next);
       if (secureStorage === undefined) return;
+      const storage = storageWritingWhile(secureStorage, () => sessionEpoch.current === startedIn);
       void (async () => {
         // First, so the secret of the previous sign-in never lies beside the new token.
         await removeStoredDeviceSession(secureStorage, serverUrl);
+        await saveStoredToken(storage, serverUrl, next.token);
         // skip: the session already ended
         if (sessionEpoch.current !== startedIn) return;
-        await saveStoredToken(secureStorage, serverUrl, next.token);
         const device = await registerDeviceSession({
           serverUrl,
           token: next.token,
           user: next.user,
         });
-        if (device !== undefined && sessionEpoch.current === startedIn) {
-          deviceRef.current = device;
-          await saveStoredDeviceSession(secureStorage, serverUrl, device);
-        }
-        if (sessionEpoch.current !== startedIn) await clearWhenSignedOut();
+        // skip: no device sessions on this server, or the session already ended
+        if (device === undefined || sessionEpoch.current !== startedIn) return;
+        deviceRef.current = device;
+        await saveStoredDeviceSession(storage, serverUrl, device);
       })();
     },
-    [secureStorage, serverUrl, clearWhenSignedOut],
+    [secureStorage, serverUrl],
   );
   // Token and secret are taken at the call, so ending the session right after cannot drop them.
   const revokeSession = useCallback((): Promise<void> => {

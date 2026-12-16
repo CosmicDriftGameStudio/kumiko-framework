@@ -83,6 +83,8 @@ type Answers = {
   readonly renew?: number;
   /** Holds the renewal answer back until it resolves. */
   readonly renewAfter?: Promise<void>;
+  /** Session ids of the sign-ins in order; the last one repeats. */
+  readonly loginSessions?: readonly string[];
   readonly loginUser?: { readonly id: string; readonly roles: readonly string[] };
   /** "old-token": refused for the signed-in token, answered for the renewed one. */
   readonly logout?: "old-token";
@@ -149,10 +151,12 @@ function serverAnswering(answers: Answers): {
       return new Response("{}", { status: refused ? 401 : 200 });
     }
     if (path === "/api/auth/login") {
+      const sessions = answers.loginSessions ?? [];
+      const session = sessions[calls.filter((call) => call === path).length - 1] ?? sessions.at(-1);
       return new Response(
         JSON.stringify({
           isSuccess: true,
-          token: SIGNED_IN_TOKEN,
+          token: session === undefined ? SIGNED_IN_TOKEN : jwt({ jti: session, exp: FUTURE_EXP }),
           user: answers.loginUser ?? SESSION_USER,
         }),
         { status: 200 },
@@ -367,6 +371,39 @@ describe("device session", () => {
     await waitFor(() =>
       expect(JSON.parse(disk.files.get("outbox-item-item-1.json") ?? "{}").state).toBe("waiting"),
     );
+  });
+
+  test("a slow write of the previous session never replaces the entries of the next sign-in", async () => {
+    serverAnswering({ loginSessions: ["sid-a", "sid-b"] });
+    const storage = memoryStorage();
+    const { secureStorage } = storage.controls;
+    if (secureStorage === undefined) throw new Error("no storage");
+    let finishWrite: () => void = () => {};
+    const slow = new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
+    let writes = 0;
+    const controls: Controls = {
+      secureStorage: {
+        ...secureStorage,
+        setItem: async (key, value) => {
+          writes += 1;
+          if (writes === 1) await slow;
+          await secureStorage.setItem(key, value);
+        },
+      },
+    };
+    render(<KumikoNativeRoot serverUrl={SERVER} systemControls={controls} />);
+    await signInThroughThePage();
+    await userEvent.setup().click(await screen.findByTestId("status-sign-out"));
+    await signInThroughThePage();
+    await screen.findByTestId("shell-status");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finishWrite();
+    await waitFor(() =>
+      expect(JSON.parse(storage.entries.get(DEVICE_KEY) ?? "{}").sessionId).toBe("sid-b"),
+    );
+    expect(storage.entries.get(TOKEN_KEY)).toBe(jwt({ jti: "sid-b", exp: FUTURE_EXP }));
   });
 
   test("signing out deletes token and secret and tells the app", async () => {
