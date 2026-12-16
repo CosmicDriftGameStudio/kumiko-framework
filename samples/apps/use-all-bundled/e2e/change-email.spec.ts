@@ -29,6 +29,27 @@ test("right after signing in the address changes without another question", asyn
   await expect(page.getByTestId("profile-email-current")).toContainText(newEmail);
 });
 
+test("a mistyped address can be corrected later without reloading the page", async ({
+  page,
+  seedTenant,
+}) => {
+  const tenant = await seedTenant();
+  await tenant.loginAs(page, tenant.admin);
+  await page.goto("/tenant-admin/profile");
+  const mistyped = `typo-${tenant.admin.email}`;
+  await changeEmail(page, mistyped);
+  await expect(page.getByTestId("profile-email-current")).toContainText(mistyped);
+  await ageSignIn(page.context());
+
+  const corrected = `right-${tenant.admin.email}`;
+  await changeEmail(page, corrected);
+  const confirmation = page.getByTestId("sign-in-confirmation");
+  await expect(confirmation).toContainText(mistyped);
+  await confirmation.getByLabel("Password").fill(tenant.admin.password);
+  await confirmation.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByTestId("profile-email-current")).toContainText(corrected);
+});
+
 test("later the password is asked first; cancelling changes nothing", async ({
   page,
   seedTenant,

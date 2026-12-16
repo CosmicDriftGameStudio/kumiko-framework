@@ -14,11 +14,12 @@ import {
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import {
   AuthHandlers,
   isPasswordlessApp,
   requestEmailVerification,
+  SessionContext,
   WithLoginOptions,
 } from "../../auth-email-password/web/index.ts";
 import { type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
@@ -157,6 +158,7 @@ function EmptySection({
 // pushes the new address back into the host form via `patch` instead of
 // relying on a full-screen refetch to un-stale the "current email" line.
 export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): ReactNode {
+  const session = useContext(SessionContext);
   const t = useTranslation();
   const { Field, Input, Button, Text } = usePrimitives();
   const dispatcher = useDispatcher();
@@ -194,6 +196,8 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
       patch?.({ email: newEmail });
       setNewEmail("");
       setStatus({ kind: "success", messageKey: "profile.email.success" });
+      // The sign-in confirmation signs in with the session's address; the old one no longer works.
+      void session?.refresh();
     })();
   };
 
