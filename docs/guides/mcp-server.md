@@ -37,7 +37,7 @@ The token screen "My tokens" has no menu entry of its own. Place it from one of 
 r.nav({ id: "api-tokens", label: "my-app:nav:api-tokens", screen: "personal-access-tokens:screen:api-tokens" });
 ```
 
-If your app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP. The recipe `samples/recipes/api-docs` is a complete app with MCP.
+If your app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP.
 
 ### 2. Create a token
 
@@ -76,6 +76,23 @@ curl -s https://<your-app>/api/mcp -H "Authorization: Bearer <token>" -H "Conten
 | 403 `pat_not_mcp` | The token is not of kind `mcp` |
 | 403 `feature_disabled` | `mcp-server` or `audit` is switched off for the tenant (tier or toggle) |
 | An empty tool list | No low-risk query is covered by both the scopes and the roles of the token's owner, or `generatedTools` is `false` and the allowlists are empty |
+
+## Try it in the sample app
+
+The sample app `samples/apps/use-all-bundled` in the framework repository has MCP switched on, with a `ledger` scope. In a checkout of the repository:
+
+```bash
+bun install
+docker compose up -d postgres redis
+cd samples/apps/use-all-bundled
+export DATABASE_URL=postgresql://kumiko:kumiko@localhost:15432/kumiko_dev
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:15432/kumiko_test
+export REDIS_URL=redis://localhost:16379
+export JWT_SECRET=$(openssl rand -base64 48) KUMIKO_SECRETS_MASTER_KEY_V1=$(openssl rand -base64 32)
+bun run dev
+```
+
+Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then continue with step 2. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
 
 ## What a token sees
 
