@@ -4,7 +4,7 @@
 
 import type { Redis } from "ioredis";
 import * as z from "zod";
-import { hashSingleUseToken } from "../shared/index.ts";
+import { hashSingleUseToken, parseStoredJson } from "../shared/index.ts";
 
 export const SIGNUP_CONSENT_DEFAULT_LABEL_KEY = "auth.signup.marketingConsent";
 
@@ -68,16 +68,7 @@ export async function getPendingSignupConsent(
   redis: Redis,
   token: string,
 ): Promise<PendingSignupConsent | null> {
-  const raw = await redis.get(consentKey(token));
-  if (raw === null) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const parsed = pendingConsentSchema.safeParse(json);
-  return parsed.success ? parsed.data : null;
+  return parseStoredJson(await redis.get(consentKey(token)), pendingConsentSchema);
 }
 
 export async function deletePendingSignupConsent(redis: Redis, token: string): Promise<void> {
