@@ -1,8 +1,14 @@
-import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  DashboardStatGroupLink,
+  DashboardStatPanel,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useEffect } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { countedLabelOf } from "../app/counted-label.ts";
-import { dashboardNavigationParts } from "../app/dashboard-navigation-target.ts";
+import {
+  type DashboardNavigationTarget,
+  dashboardNavigationParts,
+} from "../app/dashboard-navigation-target.ts";
 import type { ScreenParams } from "../app/dashboard-panel-payload.ts";
 import { panelPayload } from "../app/dashboard-panel-payload.ts";
 import { statToneOf } from "../app/dashboard-stat-tone.ts";
@@ -127,7 +133,23 @@ function activeToneOf(
     : undefined;
 }
 
-function openStatTarget(nav: NavApi, target: NonNullable<DashboardStatPanel["navigate"]>): void {
+/** The tile's own target, else the group's link when the viewer may open it. */
+export function useStatTargetOf(
+  groupLink: DashboardStatGroupLink | undefined,
+): (stat: DashboardStatPanel | undefined) => DashboardNavigationTarget | undefined {
+  const appFeatures = useAppFeatures();
+  const userRoles = useUserRoles();
+  return (stat) => {
+    if (stat?.navigate !== undefined) return stat.navigate;
+    return stat !== undefined &&
+      groupLink !== undefined &&
+      navigateTargetAllows({ screen: groupLink.screen }, appFeatures, userRoles)
+      ? groupLink
+      : undefined;
+  };
+}
+
+export function openStatTarget(nav: NavApi, target: DashboardNavigationTarget): void {
   const { target: screenTarget, options } = dashboardNavigationParts(target);
   nav.navigate(screenTarget, options);
 }
@@ -185,16 +207,19 @@ function StatCard({
 
 function StatTile({
   stat,
+  groupLink,
   screenParams,
   translate,
   wide,
 }: {
   readonly stat: DashboardStatPanel;
+  readonly groupLink: DashboardStatGroupLink | undefined;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
   readonly wide: boolean;
 }): ReactNode {
   const styles = useThemedStyles(tileStyles);
+  const target = useStatTargetOf(groupLink)(stat);
   const theme = useNativeTheme();
   const nav = useNav();
   const formats = useNativeDashboardFormats();
@@ -219,7 +244,6 @@ function StatTile({
   const subText = resolveDashboardText(sub, translate, formats);
   const fillTone = activeToneOf(tone, numeric) ?? "muted";
   const fill = toneFill(theme, fillTone);
-  const target = stat.navigate;
   const body = (
     <StatCard
       stat={stat}
@@ -258,11 +282,13 @@ function tileWidthOf(index: number, count: number, perRow: number, wide: boolean
 // Registers the stat while its gate is still loading, so the status card cannot call "all clear" before a gated alarm tile answered; a gate that says "hidden" lets go.
 function GatedStatTile({
   stat,
+  groupLink,
   screenParams,
   translate,
   wide,
 }: {
   readonly stat: DashboardStatPanel;
+  readonly groupLink: DashboardStatGroupLink | undefined;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
   readonly wide: boolean;
@@ -280,18 +306,26 @@ function GatedStatTile({
   );
   return (
     <VisibleWhenGate panel={stat} screenParams={screenParams} onVerdict={onVerdict}>
-      <StatTile stat={stat} screenParams={screenParams} translate={translate} wide={wide} />
+      <StatTile
+        stat={stat}
+        groupLink={groupLink}
+        screenParams={screenParams}
+        translate={translate}
+        wide={wide}
+      />
     </VisibleWhenGate>
   );
 }
 
 export function StatTileGrid({
   stats,
+  groupLink,
   columns,
   screenParams,
   translate,
 }: {
   readonly stats: readonly DashboardStatPanel[];
+  readonly groupLink?: DashboardStatGroupLink | undefined;
   readonly columns: number | undefined;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
@@ -312,6 +346,7 @@ export function StatTileGrid({
         >
           <GatedStatTile
             stat={stat}
+            groupLink={groupLink}
             screenParams={screenParams}
             translate={translate}
             wide={wide}

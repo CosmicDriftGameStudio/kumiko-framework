@@ -553,6 +553,15 @@ describe("list-controls-model", () => {
     expect(model.chipLookOf({ ...base, android: true, visible: four })).toBe("chips");
   });
 
+  test("chips with labels too long for a segment scroll as chips instead of being cut", () => {
+    if (!model.isChipFacet(chipFacet)) return;
+    const long = [
+      { id: "a", label: "Energy certificate missing", values: ["a"] },
+      { id: "b", label: "Shares not yet complete", values: ["b"] },
+    ];
+    expect(model.chipLookOf({ facet: chipFacet, android: false, visible: long })).toBe("chips");
+  });
+
   test("menu entries group by consecutive section", () => {
     const groups = model.menuGroupsOf([
       { id: "a", title: "A", section: "Type" },
@@ -615,7 +624,7 @@ describe("Material chips on Android", () => {
   });
 
   test("a long chip label is drawn whole as a Material chip", () => {
-    const longLabel = "WEG-Anteile unvollständig";
+    const longLabel = "Shares not yet complete";
     const facet: DataTableFacet = {
       ...STATUS_FACET,
       chips: [

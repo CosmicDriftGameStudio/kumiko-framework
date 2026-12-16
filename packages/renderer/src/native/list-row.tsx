@@ -305,8 +305,15 @@ export function detailEntriesOf(
 ): readonly RowDetailEntry[] {
   const titleField = (cardColumnRoles(props.columns).title ?? props.columns[0])?.field;
   // The title is the page's large title, so it gets no line of its own.
+  // A narrow-only column is the card's short form of a full column; the page has room for the full ones.
+  const hasFullForm = props.columns.some((col) => col.hideOnNarrow === true);
   return props.columns
-    .filter((col) => col.field !== titleField && !isUndrawableCell(row, col))
+    .filter(
+      (col) =>
+        col.field !== titleField &&
+        !(hasFullForm && col.showOnNarrowOnly === true) &&
+        !isUndrawableCell(row, col),
+    )
     .map((col) => {
       const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
       return {

@@ -12,6 +12,8 @@ import type { SystemMenuAction } from "./system-controls.ts";
 
 /** The system segmented control stays readable up to this many segments (Mail, Reminders). */
 export const MAX_SEGMENTS = 3;
+/** The system segmented control cuts a longer label ("Energy certificate m..."); such a facet scrolls as chips instead. */
+export const MAX_SEGMENT_LABEL = 14;
 
 export type FilterValues = Readonly<Record<string, readonly string[]>>;
 export type ChipFacet = DataTableFacet & { readonly chips: readonly DataTableFacetChip[] };
@@ -57,7 +59,11 @@ export function chipLookOf(args: {
   if (android) return facet.display === "select" ? "menu" : "chips";
   // With no chip pressed the segments show none selected, like the web's unselected filter.
   const fitsSegments = visible.length >= 2 && visible.length <= MAX_SEGMENTS;
-  return fitsSegments && facet.display !== "select" ? "segment" : "menu";
+  if (!fitsSegments || facet.display === "select") return "menu";
+  const labelsFit = visible.every(
+    (chip) => chipLabelOf(chip, facet.showCounts).length <= MAX_SEGMENT_LABEL,
+  );
+  return labelsFit ? "segment" : "chips";
 }
 
 /** What a tap on a chip sets: a pressed chip clears the facet only when the facet has no "all" chip to return to. */

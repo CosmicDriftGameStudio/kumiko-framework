@@ -372,6 +372,42 @@ describe("NativeDashboardBody", () => {
       [{ screenId: "jobs" }, { searchParams: { "jobs.filter": "failed" } }],
     ]);
   });
+  test("tiles and the status card without a target of their own open the group's link", async () => {
+    const linked: DashboardScreenDefinition = {
+      id: "ops-linked",
+      type: "dashboard",
+      panels: [
+        {
+          kind: "stat-group",
+          id: "inbox",
+          link: { label: "ops.inbox", screen: "ops:screen:inbox" },
+          stats: [
+            {
+              kind: "stat",
+              id: "waiting",
+              label: "Waiting",
+              query: "ops:query:failed",
+              valueField: "count",
+              tone: "negative",
+            },
+          ],
+        },
+      ],
+    };
+    const navigations: unknown[][] = [];
+    render(inNativeDashboard(navigations, createGapCollector(), true, dispatcher, linked));
+
+    const tile = await waitFor(() => screen.getByTestId("dashboard-stat-waiting"));
+    await waitFor(() => expect(tile.textContent).toContain("2"));
+    fireEvent.click(tile);
+    const status = await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    fireEvent.click(status);
+
+    expect(navigations).toEqual([
+      [{ screenId: "inbox" }, undefined],
+      [{ screenId: "inbox" }, undefined],
+    ]);
+  });
 });
 
 const stat = (id: string) =>

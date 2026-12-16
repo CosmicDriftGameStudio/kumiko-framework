@@ -1,0 +1,36 @@
+import { describe, expect, test } from "bun:test";
+import type { ListColumnViewModel } from "../../headless/index.ts";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { detailEntriesOf } = await import("../list-row.tsx");
+
+const column = (patch: Partial<ListColumnViewModel> & Pick<ListColumnViewModel, "field">) =>
+  ({ label: patch.field, type: "text", ...patch }) as ListColumnViewModel;
+
+const row = { id: "r1", values: { name: "Lease A", rentShort: "1,450 base", rent: "1,450" } };
+const t = (key: string) => key;
+
+function entriesFor(columns: readonly ListColumnViewModel[]): readonly string[] {
+  return detailEntriesOf({ columns, rows: [row] } as never, row, "en-US", t as never, 0).map(
+    (entry) => entry.field,
+  );
+}
+
+describe("the detail page entries of a list row", () => {
+  test("a short form for the card is left out when the list has the full column", () => {
+    const fields = entriesFor([
+      column({ field: "name" }),
+      column({ field: "rentShort", showOnNarrowOnly: true }),
+      column({ field: "rent", hideOnNarrow: true }),
+    ]);
+    expect(fields).toEqual(["rent"]);
+  });
+
+  test("a narrow-only column stays when no column has a full form", () => {
+    const fields = entriesFor([
+      column({ field: "name" }),
+      column({ field: "rentShort", showOnNarrowOnly: true }),
+    ]);
+    expect(fields).toEqual(["rentShort"]);
+  });
+});

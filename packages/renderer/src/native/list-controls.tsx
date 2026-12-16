@@ -140,7 +140,6 @@ function DrawnChips({
                 <ControlSymbol name="check" size={14} color={theme.onSecondaryContainer} />
               ) : null}
               <Text
-                numberOfLines={1}
                 style={[
                   styles.chipLabel,
                   on && !onPage ? styles.chipLabelOn : undefined,

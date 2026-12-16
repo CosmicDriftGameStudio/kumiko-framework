@@ -137,6 +137,9 @@ export function readOnlyDisplayText(
   if (isEmptyCellValue(value)) return EMPTY_VALUE_PLACEHOLDER;
   if (type === "text" && field.writeOnly === true) return t("kumiko.field.writeOnly.set");
   if (type === "text" && field.format === "password") return "••••••••";
+  // A projection detail types every field "text", so the boolean value itself decides.
+  // The bare boolean format draws a tick or nothing, which would leave "false" blank.
+  if (typeof value === "boolean") return t(value ? "kumiko.boolean.yes" : "kumiko.boolean.no");
   const toText = DISPLAY_TEXT_BY_TYPE.get(type) ?? defaultDisplayText;
   return toText(field, value, appLocale);
 }

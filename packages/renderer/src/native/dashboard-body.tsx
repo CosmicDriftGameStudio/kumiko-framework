@@ -158,13 +158,18 @@ function BlockView({
   }
   const grid = (
     <View testID={`dashboard-panel-${block.id}`}>
-      {withStatus && statusLeads ? <HomeStatusCard stats={statusStats} /> : null}
+      {withStatus && statusLeads ? (
+        <HomeStatusCard stats={statusStats} groupLink={block.link} />
+      ) : null}
       {block.label === undefined ? null : (
         <GroupHeading title={translate(block.label)} iconKey={block.iconKey} />
       )}
-      {withStatus && !statusLeads ? <HomeStatusCard stats={statusStats} /> : null}
+      {withStatus && !statusLeads ? (
+        <HomeStatusCard stats={statusStats} groupLink={block.link} />
+      ) : null}
       <StatTileGrid
         stats={block.stats}
+        groupLink={block.link}
         columns={block.columns}
         screenParams={screenParams}
         translate={translate}
