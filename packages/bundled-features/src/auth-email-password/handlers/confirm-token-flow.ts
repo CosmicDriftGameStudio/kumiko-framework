@@ -178,7 +178,12 @@ export async function applyConfirmedEmailChange(
     AuthMailNotificationTypes.emailChanged,
     resolveHandlerMailLocale(ctx, mail.locale) ?? "en",
   );
-  await ctx.notify?.(AuthMailNotificationTypes.emailChanged, {
+  if (!ctx.notify) {
+    throw new InternalError({
+      message: "confirm-email-change: ctx.notify unavailable, mount the delivery feature",
+    });
+  }
+  await ctx.notify(AuthMailNotificationTypes.emailChanged, {
     route: { email: currentEmail },
     data: { ...(mail.appName !== undefined && { appName: mail.appName }) },
     locale,
