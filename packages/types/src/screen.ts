@@ -279,6 +279,7 @@ export type {
   SecretMintScreenDefinition,
   SecretReveal,
   SecretRevealField,
+  SecretRevealText,
 } from "./screen-action-form.ts";
 export type {
   ConfigEditAction,

@@ -436,7 +436,7 @@ export type ActionFormSuccessLink = Omit<ActionFormRedirect, "idFrom" | "searchP
 
 /** Author-declared field shown once after a mint-form submit — API token,
  *  recovery codes, similar one-time secrets. */
-export type SecretRevealValueField = {
+export type SecretRevealField = {
   /** Flat field name in the handler's success payload. */
   readonly field: string;
   /** i18n key for this value's label. */
@@ -451,9 +451,9 @@ export type SecretRevealValueField = {
   readonly copyable?: boolean;
 };
 
-/** A fixed value shown next to the minted secret, e.g. the address the secret
+/** A fixed value shown before the minted fields, e.g. the address the secret
  *  has to be entered at. Not read from the handler's payload. */
-export type SecretRevealFixedText = {
+export type SecretRevealText = {
   /** i18n key of the shown value. */
   readonly text: string;
   /** i18n key for this value's label. */
@@ -461,8 +461,6 @@ export type SecretRevealFixedText = {
   /** Default true — offer a copy-to-clipboard control next to the value. */
   readonly copyable?: boolean;
 };
-
-export type SecretRevealField = SecretRevealValueField | SecretRevealFixedText;
 
 /** Post-reveal proof-of-receipt step. A mint whose effect is only armed once
  *  the user proves they received the secret (TOTP enrollment: scan the code,
@@ -485,6 +483,9 @@ export type SecretMintConfirmStep = {
 
 export type SecretReveal = {
   readonly fields: readonly SecretRevealField[];
+  /** Fixed values shown before `fields`. They are no part of the handler's
+   *  payload, so a missing secret still shows the error instead of the reveal. */
+  readonly texts?: readonly SecretRevealText[];
   /** i18n key. Default "kumiko.secretMint.title". */
   readonly title?: string;
   /** i18n key for the "this is the only time you see it" warning.

@@ -8,5 +8,5 @@ A personal access token now reads the same rows as its owner in the UI, also whe
 feature: personal-access-tokens
 type: fix
 title: Tokens resolve the owner's auth claims, so ownership rules over claims return the owner's rows
-detail: Login and tenant switch put the r.authClaims results into the JWT, but a token request carried none, so an ownership rule over a claim returned empty lists over /api/query and /api/mcp. The middleware now resolves the claims live on every token request (no cache), after the tenant state check, unless the token verifier already returned claims. A group change or a revoked membership shows on the next request. Requests without a token are unaffected.
+detail: Login and tenant switch put the r.authClaims results into the JWT, but a token request carried none, so an ownership rule over a claim returned empty lists over /api/query and /api/mcp. A middleware now resolves the claims live on every token request (no cache), after the tenant state check, the route scoping and the rate limit, so a rejected request costs no hook run, unless the token verifier already returned claims. A group change or a revoked membership shows on the next request. Requests without a token are unaffected.
 -->

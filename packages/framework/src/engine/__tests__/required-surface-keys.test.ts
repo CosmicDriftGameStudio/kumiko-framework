@@ -396,7 +396,7 @@ describe("requiredKeysFromScreen reads section.groups", () => {
     expect(keys).toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "ack"));
   });
 
-  test("secretMint: a fixed reveal text and its label are required keys", () => {
+  test("secretMint: reveal.texts text and label are required keys", () => {
     const keys = requiredKeysFromScreen("publicstatus", {
       id: "token-mint",
       type: "secretMint",
@@ -404,10 +404,8 @@ describe("requiredKeysFromScreen reads section.groups", () => {
       fields: {},
       layout: { sections: [] },
       reveal: {
-        fields: [
-          { text: "publicstatus:reveal.address", label: "publicstatus:reveal.addressLabel" },
-          { field: "token", label: "publicstatus:reveal.token" },
-        ],
+        texts: [{ text: "publicstatus:reveal.address", label: "publicstatus:reveal.addressLabel" }],
+        fields: [{ field: "token", label: "publicstatus:reveal.token" }],
       },
     });
     expect(keys).toContain("publicstatus:reveal.address");

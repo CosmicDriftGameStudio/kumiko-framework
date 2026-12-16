@@ -20,11 +20,11 @@ describe("secretMint screen", () => {
     }>;
     readonly reveal?: {
       readonly fields: ReadonlyArray<{
-        readonly field?: string;
-        readonly text?: string;
+        readonly field: string;
         readonly label: string;
         readonly display?: "code" | "list";
       }>;
+      readonly texts?: ReadonlyArray<{ readonly text: string; readonly label: string }>;
     };
     readonly redirect?: string;
     readonly extraScreens?: readonly string[];
@@ -164,79 +164,49 @@ describe("secretMint screen", () => {
     ).toThrow(/reveal\.fields has a duplicate field "token"/);
   });
 
-  test("reveal.fields entry with an empty label → throws", () => {
-    expect(() =>
-      validateBoot([makeFeature({ reveal: { fields: [{ field: "token", label: "" }] } })]),
-    ).toThrow(/reveal\.fields entry "token" has an empty or non-string "label"/);
-  });
-
-  test("a fixed text entry next to a field entry → no throw", () => {
+  test("reveal.texts with text and label → no throw", () => {
     expect(() =>
       validateBoot([
         makeFeature({
           reveal: {
-            fields: [
-              { text: "shop:reveal.address", label: "shop:reveal.addressLabel" },
-              { field: "token", label: "shop:reveal.token" },
-            ],
+            texts: [{ text: "shop:reveal.address", label: "shop:reveal.addressLabel" }],
+            fields: [{ field: "token", label: "shop:reveal:token" }],
           },
         }),
       ]),
     ).not.toThrow();
   });
 
-  test("a reveal entry with both field and text → throws", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({
-          reveal: { fields: [{ field: "token", text: "shop:reveal.address", label: "a" }] },
-        }),
-      ]),
-    ).toThrow(/with both "field" and "text"/);
-  });
-
-  test("a reveal entry with neither field nor text → throws", () => {
-    expect(() => validateBoot([makeFeature({ reveal: { fields: [{ label: "a" }] } })])).toThrow(
-      /with neither "field" nor "text"/,
-    );
-  });
-
-  test("only fixed text entries (no field) → throws", () => {
-    expect(() =>
-      validateBoot([
-        makeFeature({ reveal: { fields: [{ text: "shop:reveal.address", label: "a" }] } }),
-      ]),
-    ).toThrow(/only fixed "text" entries/);
-  });
-
-  test("a fixed text entry with an empty text → throws", () => {
+  test("reveal.texts entry with an empty text → throws", () => {
     expect(() =>
       validateBoot([
         makeFeature({
           reveal: {
-            fields: [
-              { text: " ", label: "a" },
-              { field: "token", label: "b" },
-            ],
+            texts: [{ text: " ", label: "shop:reveal.addressLabel" }],
+            fields: [{ field: "token", label: "shop:reveal:token" }],
           },
         }),
       ]),
-    ).toThrow(/empty or non-string "text"/);
+    ).toThrow(/reveal\.texts entry with an empty or non-string "text" or "label"/);
   });
 
-  test("a fixed text entry with an empty label → throws", () => {
+  test("reveal.texts entry with an empty label → throws", () => {
     expect(() =>
       validateBoot([
         makeFeature({
           reveal: {
-            fields: [
-              { text: "shop:reveal.address", label: "" },
-              { field: "token", label: "b" },
-            ],
+            texts: [{ text: "shop:reveal.address", label: "" }],
+            fields: [{ field: "token", label: "shop:reveal:token" }],
           },
         }),
       ]),
-    ).toThrow(/reveal\.fields entry "shop:reveal\.address" has an empty or non-string "label"/);
+    ).toThrow(/reveal\.texts entry with an empty or non-string "text" or "label"/);
+  });
+
+  test("reveal.fields entry with an empty label → throws", () => {
+    expect(() =>
+      validateBoot([makeFeature({ reveal: { fields: [{ field: "token", label: "" }] } })]),
+    ).toThrow(/reveal\.fields entry "token" has an empty or non-string "label"/);
   });
 
   // --- input-less mint: fields: {} + layout.sections: [] is the

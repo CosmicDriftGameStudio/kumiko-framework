@@ -7,9 +7,9 @@ import { resolveTenantLifecyclePlugin } from "../pipeline/active-membership.ts";
 import { authEndpointRateLimit, globalIpRateLimit } from "../rate-limit/index.ts";
 import { SESSION_MINTING_PUBLIC_API_PATHS } from "./api-constants.ts";
 import {
-  type AuthClaimsResolver,
   authMiddleware,
   type TenantLifecycleStatusResolver,
+  tokenClaimsMiddleware,
 } from "./auth-middleware.ts";
 import { assertSessionCallbacksPaired } from "./auth-routes.ts";
 import { csrfMiddleware } from "./csrf-middleware.ts";
@@ -146,7 +146,7 @@ export function installAuthGuardChain(
   },
 ): AuthGuardChain {
   const { options, jwt, baseDb, dispatcher } = wiring;
-  const resolveAuthClaims: AuthClaimsResolver = (user) => dispatcher.resolveAuthClaims(user);
+  const tokenClaimsGuard = tokenClaimsMiddleware((user) => dispatcher.resolveAuthClaims(user));
   const { isPublicApiRequest, globalRateLimitGuard } = scope;
   // Auth middleware skips public paths (login, health) — those routes need
   // to be callable without a valid JWT. Every other /api/* request requires
@@ -170,7 +170,6 @@ export function installAuthGuardChain(
     jwt,
     tenantLifecycleResolver,
     normalizedForeignCookieOrigins,
-    resolveAuthClaims,
   );
   useOnProtectedApiPaths(app, isPublicApiRequest, jwtGuard);
 
@@ -189,12 +188,7 @@ export function installAuthGuardChain(
   useOnProtectedApiPaths(app, isPublicApiRequest, patRouteGuardMiddleware);
 
   // Without anonymousAccess a missing token 401s instead of falling through as anonymous.
-  const sessionOnlyGuard = buildSessionOnlyGuard(
-    options,
-    jwt,
-    tenantLifecycleResolver,
-    resolveAuthClaims,
-  );
+  const sessionOnlyGuard = buildSessionOnlyGuard(options, jwt, tenantLifecycleResolver);
 
   // PAT rate limiting — runs AFTER the auth guard so the resolved principal is
   // available. Only PAT-authenticated requests are counted (keyed by token id);
@@ -208,6 +202,11 @@ export function installAuthGuardChain(
   if (patRateLimitGuard) {
     useOnProtectedApiPaths(app, isPublicApiRequest, patRateLimitGuard);
   }
+
+  // Claims for token requests: only now, so a request rejected above (tenant state, route
+  // scoping, rate limit) never runs the claim hooks. Nothing between the auth guard and here
+  // reads user.claims.
+  useOnProtectedApiPaths(app, isPublicApiRequest, tokenClaimsGuard);
 
   // Origin-allowlist guard — additional CSRF-hardening for deployments that
   // widen the auth cookie across subdomains (auth.cookieDomain). Registered
@@ -256,6 +255,7 @@ export function installAuthGuardChain(
     piiCiphertextResponseGuard(),
     sessionOnlyGuard,
     patRouteGuardMiddleware,
+    tokenClaimsGuard,
     ...(originGuard ? [originGuard] : []),
     csrfGuard,
   ];
@@ -286,7 +286,6 @@ function buildJwtGuard(
   jwt: JwtHelper,
   tenantLifecycleResolver: TenantLifecycleStatusResolver | undefined,
   normalizedForeignCookieOrigins: ReadonlySet<string> | undefined,
-  resolveAuthClaims: AuthClaimsResolver,
 ): MiddlewareHandler {
   const tenantlessAnonymousQns = {
     write: collectTenantlessAnonymousQns(options.registry.getAllWriteHandlers()),
@@ -302,9 +301,7 @@ function buildJwtGuard(
         }
       : {}),
     ...(options.auth?.sessionChecker ? { sessionChecker: options.auth.sessionChecker } : {}),
-    ...(options.auth?.tokenVerifier
-      ? { tokenVerifier: options.auth.tokenVerifier, resolveAuthClaims }
-      : {}),
+    ...(options.auth?.tokenVerifier ? { tokenVerifier: options.auth.tokenVerifier } : {}),
     ...(tenantLifecycleResolver ? { resolveTenantLifecycleStatus: tenantLifecycleResolver } : {}),
     ...(options.anonymousAccess ? { anonymousAccess: options.anonymousAccess } : {}),
     ...(normalizedForeignCookieOrigins
@@ -317,13 +314,10 @@ function buildSessionOnlyGuard(
   options: Pick<ServerOptions, "auth">,
   jwt: JwtHelper,
   tenantLifecycleResolver: TenantLifecycleStatusResolver | undefined,
-  resolveAuthClaims: AuthClaimsResolver,
 ): MiddlewareHandler {
   return authMiddleware(jwt, {
     ...(options.auth?.sessionChecker ? { sessionChecker: options.auth.sessionChecker } : {}),
-    ...(options.auth?.tokenVerifier
-      ? { tokenVerifier: options.auth.tokenVerifier, resolveAuthClaims }
-      : {}),
+    ...(options.auth?.tokenVerifier ? { tokenVerifier: options.auth.tokenVerifier } : {}),
     ...(tenantLifecycleResolver ? { resolveTenantLifecycleStatus: tenantLifecycleResolver } : {}),
   });
 }

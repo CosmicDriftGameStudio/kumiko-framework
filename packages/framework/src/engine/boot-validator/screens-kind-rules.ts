@@ -150,15 +150,10 @@ export const SCREEN_KIND_RULES = {
     summary: "Every reveal.fields entry has a non-empty string field.",
     fix: "Set field to a non-empty string.",
   },
-  secretMintRevealEntryShapeInvalid: {
-    id: "secret-mint/reveal-entry-shape-invalid",
-    summary: "Every reveal.fields entry sets exactly one of field and text.",
-    fix: "Use field for a value from the handler result, or text for a fixed i18n value.",
-  },
-  secretMintRevealTextEmpty: {
-    id: "secret-mint/reveal-text-empty",
-    summary: "A fixed reveal entry has a non-empty text key.",
-    fix: "Set text to a non-empty i18n key.",
+  secretMintRevealTextInvalid: {
+    id: "secret-mint/reveal-text-invalid",
+    summary: "Every reveal.texts entry has a non-empty text and label.",
+    fix: "Set text and label to non-empty i18n keys.",
   },
   secretMintRevealFieldDuplicate: {
     id: "secret-mint/reveal-field-duplicate",

@@ -151,18 +151,16 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
     (result: SubmitResult<unknown>) => {
       if (!result.isSuccess) return;
       const values: Record<string, unknown> = {};
-      // Fixed `text` entries are not part of the payload and must not count as a returned value.
-      const payloadFieldNames = screen.reveal.fields.flatMap((revealField) =>
-        "field" in revealField ? [revealField.field] : [],
-      );
-      for (const fieldName of payloadFieldNames) {
-        const value = extractRevealValue(result.data, fieldName);
+      for (const revealField of screen.reveal.fields) {
+        const value = extractRevealValue(result.data, revealField.field);
         if (value === undefined) continue;
-        values[fieldName] = value;
+        values[revealField.field] = value;
       }
       if (Object.values(values).every(isBlank)) {
         rendererError(
-          `secretMint "${screen.id}": write result carried no value for reveal fields [${payloadFieldNames.join(", ")}]`,
+          `secretMint "${screen.id}": write result carried no value for reveal fields [${screen.reveal.fields
+            .map((revealField) => revealField.field)
+            .join(", ")}]`,
         );
         setRevealMissing(true);
         return;
@@ -240,17 +238,13 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
   }
 
   if (revealed !== null) {
-    const values = screen.reveal.fields.flatMap((revealField) => {
-      if ("text" in revealField) {
-        return [
-          {
-            label: effectiveTranslate(revealField.label),
-            value: effectiveTranslate(revealField.text),
-            copyable: revealField.copyable ?? true,
-            multiline: false,
-          },
-        ];
-      }
+    const textValues = (screen.reveal.texts ?? []).map((revealText) => ({
+      label: effectiveTranslate(revealText.label),
+      value: effectiveTranslate(revealText.text),
+      copyable: revealText.copyable ?? true,
+      multiline: false,
+    }));
+    const fieldValues = screen.reveal.fields.flatMap((revealField) => {
       const raw = revealed[revealField.field];
       if (isBlank(raw)) return [];
       const display = revealField.display ?? "code";
@@ -268,6 +262,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         },
       ];
     });
+    const values = [...textValues, ...fieldValues];
     const acknowledgeKey = screen.reveal.acknowledge;
     const acknowledgeBlocked = acknowledgeKey !== undefined && !acknowledged;
     const revealContent = (

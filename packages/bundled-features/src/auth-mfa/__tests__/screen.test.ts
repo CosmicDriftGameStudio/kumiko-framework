@@ -20,15 +20,13 @@ describe("auth-mfa enable screen — declarative secretMint", () => {
   });
 
   test("reveal.fields is exactly otpauthUri, totpSecret, recoveryCodes — never setupToken", () => {
-    const fields = mfaEnableScreen.reveal.fields.flatMap((f) => ("field" in f ? [f.field] : []));
+    const fields = mfaEnableScreen.reveal.fields.map((f) => f.field);
     expect(fields).toEqual(["otpauthUri", "totpSecret", "recoveryCodes"]);
     expect(fields).not.toContain("setupToken");
   });
 
   test("otpauthUri renders as a QR code and is not copyable; secret and codes are copyable", () => {
-    const byField = Object.fromEntries(
-      mfaEnableScreen.reveal.fields.flatMap((f) => ("field" in f ? [[f.field, f]] : [])),
-    );
+    const byField = Object.fromEntries(mfaEnableScreen.reveal.fields.map((f) => [f.field, f]));
     expect(byField["otpauthUri"]).toMatchObject({ display: "qr", copyable: false });
     expect(byField["totpSecret"]).toMatchObject({ display: "code", copyable: true });
     expect(byField["recoveryCodes"]).toMatchObject({ display: "list", copyable: true });

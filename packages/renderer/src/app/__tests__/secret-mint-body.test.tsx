@@ -253,49 +253,24 @@ describe("SecretMintBody", () => {
     expect(rtlScreen.queryByText("x")).toBeNull();
   });
 
-  test("a fixed text entry is shown next to the secret, in list order", async () => {
-    const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
-    const screenWithAddress: SecretMintScreenDefinition = {
+  test("reveal.texts show translated and in front of the secret", async () => {
+    const { dispatcher } = stubDispatcher({ token: "kpat_secret" });
+    renderMintScreen(dispatcher, {
       ...mintScreen,
       reveal: {
-        fields: [
-          { text: "shop:reveal.address", label: "shop:reveal.addressLabel" },
-          { field: "token", label: "shop:reveal.token" },
-        ],
+        texts: [{ text: "Enter it at https://example.test/mcp", label: "Address" }],
+        fields: [{ field: "token", label: "Token" }],
       },
-    };
-    renderMintScreen(dispatcher, screenWithAddress);
-
+    });
     fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
     fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
 
     await waitFor(() => expect(rtlScreen.queryByText("kpat_secret")).not.toBeNull());
-    const shown = rtlScreen.getByTestId("kumiko-screen-secret-mint-reveal").children;
-    expect(shown).toHaveLength(2);
-    expect(shown[0]?.textContent).toContain("reveal.address");
-    expect(shown[1]?.textContent).toBe("kpat_secret");
-  });
-
-  test("a fixed text entry does not hide a missing secret", async () => {
-    const { dispatcher } = stubDispatcher({ id: "x" });
-    const screenWithAddress: SecretMintScreenDefinition = {
-      ...mintScreen,
-      reveal: {
-        fields: [
-          { text: "shop:reveal.address", label: "shop:reveal.addressLabel" },
-          { field: "token", label: "shop:reveal.token" },
-        ],
-      },
-    };
-    renderMintScreen(dispatcher, screenWithAddress);
-
-    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
-    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
-
-    await waitFor(() =>
-      expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-missing")).not.toBeNull(),
-    );
-    expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-reveal")).toBeNull();
+    const shown = rtlScreen.getAllByTestId(/^secret-value-/);
+    expect(shown.map((node) => node.textContent)).toEqual([
+      "Enter it at https://example.test/mcp",
+      "kpat_secret",
+    ]);
   });
 
   test("confirming the reveal clears the secret from the DOM", async () => {
@@ -486,6 +461,33 @@ describe("SecretMintBody missing reveal fields", () => {
     expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-card")).toBeNull();
     expect(rtlScreen.queryByTestId("render-edit-submit")).toBeNull();
     expect(String(loggedErrors[0]?.[0])).toContain("token");
+  });
+});
+
+describe("SecretMintBody reveal.texts without a secret", () => {
+  test("a write result without the secret shows the error, not the texts", async () => {
+    const { dispatcher } = stubDispatcher({ id: "x" });
+    // biome-ignore lint/suspicious/noConsole: silencing the expected diagnostic
+    const originalConsoleError = console.error;
+    console.error = () => {};
+    try {
+      renderMintScreen(dispatcher, {
+        ...mintScreen,
+        reveal: {
+          texts: [{ text: "Enter it at https://example.test/mcp", label: "Address" }],
+          fields: [{ field: "token", label: "Token" }],
+        },
+      });
+      fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+      fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+      await waitFor(() =>
+        expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-missing")).not.toBeNull(),
+      );
+    } finally {
+      console.error = originalConsoleError;
+    }
+    expect(rtlScreen.queryByTestId("kumiko-screen-secret-mint-reveal")).toBeNull();
+    expect(rtlScreen.queryByText("Enter it at https://example.test/mcp")).toBeNull();
   });
 });
 
