@@ -175,6 +175,7 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
         setStatus({ kind: "error", messageKey: failureKey(res.error) });
         return;
       }
+      session?.ownEmailChanged?.(newEmail);
       // Verification mail to the new address. The change is already
       // persisted → a send failure must not reverse the success, but it is
       // NOT swallowed (otherwise the user waits for a mail that never
@@ -196,8 +197,6 @@ export function ChangeEmailSection({ values, patch }: ExtensionSectionProps): Re
       patch?.({ email: newEmail });
       setNewEmail("");
       setStatus({ kind: "success", messageKey: "profile.email.success" });
-      // The sign-in confirmation signs in with the session's address; the old one no longer works.
-      void session?.refresh();
     })();
   };
 
