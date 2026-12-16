@@ -20,6 +20,7 @@ import {
   defineFeature,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { tierTenantRestrictionsFromFeature } from "../tier-engine/index.ts";
 import { resolveCapUsageRoles } from "./access.ts";
 import { CAP_OVERVIEW_BOOT_RULES } from "./boot-rules.ts";
 import { createCapsUsageQuery } from "./handlers/caps-usage.query.ts";
@@ -83,6 +84,19 @@ export function createCapOverviewFeature(opts: CreateCapOverviewOptions): Featur
     r.requires({ features: ["tenant"] });
     r.requires({ features: ["tier-engine"] });
     r.requires({ features: ["billing-foundation"] });
+
+    // Without the binding a tenant holding a reserved tier would keep its limits here while the feature gate already refuses it.
+    r.bootCheck(({ features }) => {
+      const tierEngine = features.find((feature) => feature.name === "tier-engine");
+      const restricted =
+        tierEngine !== undefined && tierTenantRestrictionsFromFeature(tierEngine) !== undefined;
+      if (restricted && opts.tierBinding === undefined) {
+        throw bootRuleError(CAP_OVERVIEW_BOOT_RULES.tierBindingMissing, {
+          message:
+            "cap-overview is mounted next to a tier-engine with tierTenantRestrictions but without a tierBinding, so it would show and limit reserved tiers for tenants that may not hold them.",
+        });
+      }
+    });
 
     r.queryHandler(createTenantCapsListQuery(opts.caps, listCaps, opts.tierBinding));
     r.queryHandler(createCapsUsageQuery(opts.caps, usageRoles, opts.tierBinding));
