@@ -683,8 +683,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
     "A token is a secret key for an AI tool or for your own programs. It can only do what you tick below. You can revoke it at any time.",
   "pat.create.help.name": "So you recognise it later, e.g. “n8n weekly report”.",
   "pat.create.help.kind":
-    "AI tools only read approved data, without personal data, and for a limited time.",
+    "AI tools only read approved data, without personal data, and for 90 days at most.",
   "pat.create.help.expiresInDays": "After that the token stops working and you create a new one.",
+  "pat.create.help.expiresInDays.mcp":
+    "At most 90 days. After that the token stops working and you create a new one.",
   "pat.create.help.currentPassword": "The password you sign in with here.",
   "pat.create.scope.readOnly": "Read only, nothing can be changed.",
   "pat.create.reauth.description":
@@ -694,7 +696,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "pat.errors.codeInvalid": "The code is wrong or has expired. Request a new one.",
   "pat.errors.emailNotVerified": "Confirm your e-mail address first, then we can send you a code.",
   "pat.created.hint.mcp":
-    "Copy the token now, it is shown only this once. Paste it into your AI tool where it asks for a token or key. The server address is the address of this app followed by /api/mcp. Treat the token like a password.",
+    "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code from the e-mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId": "E-mail code request",
   "personal-access-tokens:entity:__action-form__:field:asksMfaCode":
@@ -709,7 +711,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "pat.mail.code.footer":
     "You are getting this e-mail because a code for creating an access token was requested for this address.",
   "pat.created.dismiss": "Done",
-  "pat.created.hint": "Copy the token now, it is shown only this once. Treat it like a password.",
+  "pat.created.hint":
+    "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
+  "pat.created.validUntil": "Valid until",
+  "pat.created.address": "Address for the AI tool",
   "pat.created.title": "Token created",
   "pat.created.token": "Your new token",
   "pat.list.col.created": "Created",

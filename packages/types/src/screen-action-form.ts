@@ -445,8 +445,10 @@ export type SecretRevealField = {
    *  string-array payload one value per line (recovery codes); "qr" renders
    *  the value as a scannable QR code (otpauth://-style enrollment URI) —
    *  platforms without a QR-capable SecretReveal primitive fall back to the
-   *  monospaced text display. */
-  readonly display?: "code" | "list" | "qr";
+   *  monospaced text display; "appUrl" renders a path of this app ("/api/…")
+   *  as the full address the user is on; "date" renders an instant as a date.
+   *  The last two are not secret, so no platform masks them. */
+  readonly display?: "code" | "list" | "qr" | "appUrl" | "date";
   /** Default true — offer a copy-to-clipboard control next to the value. */
   readonly copyable?: boolean;
 };

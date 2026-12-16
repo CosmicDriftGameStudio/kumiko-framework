@@ -1541,9 +1541,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug oder für deine eigenen Programme. Er kann nur tun, was du unten ankreuzt. Du kannst ihn jederzeit widerrufen.",
   "pat.create.help.name": "Daran erkennst du ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.kind":
-    "KI-Werkzeuge lesen nur freigegebene Daten, ohne personenbezogene Daten, und nur für begrenzte Zeit.",
+    "KI-Werkzeuge lesen nur freigegebene Daten, ohne personenbezogene Daten, und höchstens 90 Tage lang.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
+  "pat.create.help.expiresInDays.mcp":
+    "Höchstens 90 Tage. Danach funktioniert der Token nicht mehr und du erstellst einen neuen.",
   "pat.create.help.currentPassword": "Das Passwort, mit dem du dich hier anmeldest.",
   "pat.create.scope.readOnly": "Nur lesen, es kann nichts geändert werden.",
   "pat.create.reauth.description":
@@ -1554,7 +1556,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Bestätige zuerst deine E-Mail-Adresse, dann können wir dir einen Code schicken.",
   "pat.created.hint.mcp":
-    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Füge ihn in deinem KI-Werkzeug dort ein, wo es nach einem Token oder Schlüssel fragt. Die Serveradresse ist die Adresse dieser App, gefolgt von /api/mcp. Behandle den Token wie ein Passwort.",
+    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Trag Adresse und Token in deinem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wähle „Bearer“. Behandle den Token wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit in der Token-Liste.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code aus der E-Mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId":
     "Anforderung des E-Mail-Codes",
@@ -1572,7 +1574,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Du bekommst diese E-Mail, weil für diese Adresse ein Code zum Erstellen eines Zugriffstokens angefordert wurde.",
   "pat.created.dismiss": "Fertig",
   "pat.created.hint":
-    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort.",
+    "Kopiere den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandle ihn wie ein Passwort und schick ihn nicht offen per Mail oder Chat. Widerrufen kannst du ihn jederzeit in der Token-Liste.",
+  "pat.created.validUntil": "Gültig bis",
+  "pat.created.address": "Adresse für das KI-Werkzeug",
   "pat.created.title": "Token erstellt",
   "pat.created.token": "Neuer Token",
   "pat.list.col.created": "Erstellt",

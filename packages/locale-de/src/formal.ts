@@ -390,7 +390,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.errors.reauthCodeUnsupported":
     "Für ein Konto, dessen zweiter Faktor ein Code per E-Mail ist, können keine Tokens erstellt werden. Verwenden Sie stattdessen eine Authenticator-App.",
   "pat.created.hint":
-    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandeln Sie ihn wie ein Passwort.",
+    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Behandeln Sie ihn wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit in der Token-Liste.",
   "pat.create.description.mcp":
     "Ein Token ist ein geheimer Schlüssel für ein KI-Werkzeug wie Claude oder n8n. Damit kann das Werkzeug lesen, was Sie unten ankreuzen, und sonst nichts. Sie können ihn jederzeit widerrufen.",
   "pat.create.description.api":
@@ -402,6 +402,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.create.help.name": "Daran erkennen Sie ihn später wieder, zum Beispiel „n8n Wochenbericht“.",
   "pat.create.help.expiresInDays":
     "Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
+  "pat.create.help.expiresInDays.mcp":
+    "Höchstens 90 Tage. Danach funktioniert der Token nicht mehr und Sie erstellen einen neuen.",
   "pat.create.help.currentPassword": "Das Passwort, mit dem Sie sich hier anmelden.",
   "pat.create.reauth": "Bestätigen Sie, dass Sie es sind",
   "pat.create.reauth.description":
@@ -411,7 +413,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Bestätigen Sie zuerst Ihre E-Mail-Adresse, dann können wir Ihnen einen Code schicken.",
   "pat.created.hint.mcp":
-    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Fügen Sie ihn in Ihrem KI-Werkzeug dort ein, wo es nach einem Token oder Schlüssel fragt. Die Serveradresse ist die Adresse dieser App, gefolgt von /api/mcp. Behandeln Sie den Token wie ein Passwort.",
+    "Kopieren Sie den Token jetzt, er wird nur dieses eine Mal angezeigt. Tragen Sie Adresse und Token in Ihrem KI-Werkzeug ein; fragt es nach der Art der Anmeldung, wählen Sie „Bearer“. Behandeln Sie den Token wie ein Passwort und schicken Sie ihn nicht offen per Mail oder Chat. Widerrufen können Sie ihn jederzeit in der Token-Liste.",
   "personal-access-tokens:entity:__action-form__:field:currentPassword": "Ihr Passwort",
   "personal-access-tokens:entity:__action-form__:field:mfaCode": "Code aus Ihrer Authenticator-App",
   "pat.mail.code.subject": "{code} ist Ihr Code für den Zugriffstoken",

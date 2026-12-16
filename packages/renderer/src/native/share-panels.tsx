@@ -8,6 +8,7 @@ import type {
   SecretRevealProps,
   SecretRevealValue,
 } from "../primitives-share-types.ts";
+import { useAccount } from "./account-context.ts";
 import { NativeButton } from "./button.tsx";
 import { CopyIconButton } from "./copy-share.tsx";
 import { RowRule } from "./layout-helpers.tsx";
@@ -66,30 +67,35 @@ function SecretValueRow({
   const styles = useThemedStyles(sharePanelStyles);
   const t = useTranslation();
   const [shown, setShown] = useState(false);
-  const text = shown ? entry.value : MASK;
+  const serverUrl = useAccount()?.serverUrl ?? "";
+  const value = entry.open === "appUrl" ? `${serverUrl}${entry.value}` : entry.value;
+  const readable = shown || entry.open !== undefined;
+  const text = readable ? value : MASK;
   const toggleLabel = t(shown ? "kumiko.secretMint.hide" : "kumiko.secretMint.show");
   return (
     <View testID={`secret-reveal-${entry.label}`} style={styles.secretRow}>
       {ruled ? <RowRule /> : null}
       <View style={styles.secretHeader}>
         <Text style={styles.secretLabel}>{entry.label}</Text>
-        <Pressable
-          role="button"
-          accessibilityLabel={`${toggleLabel}: ${entry.label}`}
-          accessibilityState={{ expanded: shown }}
-          onPress={() => setShown((current) => !current)}
-          style={styles.toggle}
-        >
-          <Text style={styles.toggleLabel}>{toggleLabel}</Text>
-        </Pressable>
+        {entry.open === undefined ? (
+          <Pressable
+            role="button"
+            accessibilityLabel={`${toggleLabel}: ${entry.label}`}
+            accessibilityState={{ expanded: shown }}
+            onPress={() => setShown((current) => !current)}
+            style={styles.toggle}
+          >
+            <Text style={styles.toggleLabel}>{toggleLabel}</Text>
+          </Pressable>
+        ) : null}
       </View>
       <View style={styles.secretValueRow}>
-        <Text selectable={shown} style={styles.secretValue}>
+        <Text selectable={readable} style={styles.secretValue}>
           {text}
         </Text>
         {entry.copyable ? (
           <CopyIconButton
-            text={entry.value}
+            text={value}
             label={`${copyLabel}: ${entry.label}`}
             copiedLabel={`${copiedLabel}: ${entry.label}`}
           />

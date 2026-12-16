@@ -258,6 +258,33 @@ describe("SecretMintBody", () => {
     expect(rtlScreen.queryByText("x")).toBeNull();
   });
 
+  test("an app path reaches the reveal, an instant is shown as a date; a missing one leaves no row", async () => {
+    const { dispatcher } = stubDispatcher({
+      token: "kpat_secret",
+      path: "/api/mcp",
+      until: "2027-03-16T09:00:00Z",
+    });
+    renderMintScreen(dispatcher, {
+      ...mintScreen,
+      reveal: {
+        fields: [
+          { field: "token", label: "Token" },
+          { field: "path", label: "Address", display: "appUrl" },
+          { field: "until", label: "Valid until", display: "date", copyable: false },
+          { field: "absent", label: "Absent", display: "appUrl" },
+        ],
+      },
+    });
+
+    fireEvent.change(rtlScreen.getByLabelText(/label/i), { target: { value: "My token" } });
+    fireEvent.click(rtlScreen.getByTestId("render-edit-submit"));
+
+    const reveal = await rtlScreen.findByTestId("kumiko-screen-secret-mint-reveal");
+    expect(reveal.textContent).toContain("/api/mcp");
+    expect(reveal.textContent).toContain("March 16, 2027");
+    expect(reveal.textContent).not.toContain("Absent");
+  });
+
   test("confirming the reveal clears the secret from the DOM", async () => {
     const { dispatcher } = stubDispatcher({ token: "kpat_secret", id: "x" });
     renderMintScreen(dispatcher);

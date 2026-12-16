@@ -39,6 +39,9 @@ export const PAT_LAST_USED_RESOLUTION_MS = 5 * 60 * 1000;
 // expiresInDays default when omitted at mint time. A silent "never expires"
 // default is a standing-credential risk; the existing 3650-day cap still
 // lets callers who genuinely want a long-lived token pass it explicitly.
+// Where an MCP client connects; the framework mounts the route here.
+export const MCP_PATH = "/api/mcp";
+
 export const PAT_DEFAULT_EXPIRES_IN_DAYS = 90;
 export const PAT_MAX_EXPIRES_IN_DAYS = 3650;
 

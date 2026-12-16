@@ -3,8 +3,9 @@ import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { RenderEdit } from "../components/render-edit.tsx";
 import { rendererError } from "../dev-console.ts";
+import { cachedDateTimeFormat } from "../headless/format/number-format-cache.ts";
 import type { SubmitResult, Translate } from "../headless/index.ts";
-import { useTranslation } from "../i18n.tsx";
+import { useLocale, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import {
   synthesizeActionFormEntity,
@@ -79,6 +80,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
   const returnTarget = useReturnTarget(screen.id);
   const { Card, Heading, Banner, Button, Section, SecretReveal, Field, Input } = usePrimitives();
   const t = useTranslation();
+  const locale = useLocale().locale();
   const effectiveTranslate = translate ?? t;
   const synthEntity = useMemo(() => synthesizeActionFormEntity(screen.fields), [screen.fields]);
   const synthScreen = useMemo(() => synthesizeActionFormScreen(screen), [screen]);
@@ -268,7 +270,9 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
       const value =
         display === "list" && Array.isArray(raw)
           ? raw.map((v) => String(v)).join("\n")
-          : String(raw);
+          : display === "date"
+            ? cachedDateTimeFormat(locale, { dateStyle: "long" }).format(new Date(String(raw)))
+            : String(raw);
       return [
         {
           label: effectiveTranslate(revealField.label),
@@ -276,6 +280,8 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
           copyable: revealField.copyable ?? true,
           multiline: display === "list",
           ...(display === "qr" && { qr: true }),
+          ...(display === "appUrl" && { open: "appUrl" as const }),
+          ...(display === "date" && { open: "text" as const }),
         },
       ];
     });

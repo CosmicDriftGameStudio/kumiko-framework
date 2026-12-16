@@ -24,6 +24,7 @@ import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_ENTITY_NAME,
   DEFAULT_MCP_TOKENS_PER_USER,
+  MCP_PATH,
   MCP_TOKENS_PER_USER_KEY,
   PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
@@ -183,6 +184,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
 
       const { raw, hash, prefix } = mintPatToken(kind);
       const now = Temporal.Now.instant();
+      const expiresAt = now.add({ hours: 24 * expiresInDays });
       const id = generateId();
       const row = await encryptForDirectWrite(
         apiTokenEntity,
@@ -197,14 +199,23 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
           scopes: JSON.stringify(event.payload.scopes),
           createdAt: now,
           kind,
-          expiresAt: now.add({ hours: 24 * expiresInDays }),
+          expiresAt,
           revokedAt: null,
           lastUsedAt: null,
         },
         "pat:create",
       );
       await insertOne(ctx.db, apiTokenTable, row);
-      return { isSuccess: true, data: { id, token: raw, prefix } };
+      return {
+        isSuccess: true,
+        data: {
+          id,
+          token: raw,
+          prefix,
+          expiresAt: expiresAt.toString(),
+          ...(kind === "mcp" && { mcpPath: MCP_PATH }),
+        },
+      };
     },
   });
 }

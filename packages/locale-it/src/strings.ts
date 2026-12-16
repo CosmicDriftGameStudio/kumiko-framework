@@ -1533,9 +1533,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Un token è una chiave segreta per uno strumento di IA o per i tuoi programmi. Può fare solo ciò che selezioni qui sotto. Puoi revocarlo in qualsiasi momento.",
   "pat.create.help.name": "Per riconoscerlo in seguito, ad es. «Report settimanale n8n».",
   "pat.create.help.kind":
-    "Gli strumenti di IA leggono solo dati autorizzati, senza dati personali e per un tempo limitato.",
+    "Gli strumenti di IA leggono solo dati autorizzati, senza dati personali e per 90 giorni al massimo.",
   "pat.create.help.expiresInDays":
     "Dopo questo periodo il token smette di funzionare e ne crei uno nuovo.",
+  "pat.create.help.expiresInDays.mcp":
+    "Al massimo 90 giorni. Dopo questo periodo il token smette di funzionare e ne crei uno nuovo.",
   "pat.create.help.currentPassword": "La password con cui accedi qui.",
   "pat.create.scope.readOnly": "Solo lettura, nulla può essere modificato.",
   "pat.create.reauth.description":
@@ -1546,7 +1548,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Conferma prima il tuo indirizzo e-mail, poi potremo inviarti un codice.",
   "pat.created.hint.mcp":
-    "Copia ora il token, viene mostrato una sola volta. Incollalo nel tuo strumento di IA dove chiede un token o una chiave. L'indirizzo del server è l'indirizzo di questa app seguito da /api/mcp. Tratta il token come una password.",
+    "Copia ora il token, viene mostrato una sola volta. Inserisci l'indirizzo e il token nel tuo strumento di IA; se chiede il tipo di autenticazione, scegli «Bearer». Tratta il token come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento nell'elenco dei token.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Codice dell'e-mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId":
     "Richiesta del codice via e-mail",
@@ -1564,7 +1566,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Ricevi questa e-mail perché è stato richiesto un codice per creare un token di accesso per questo indirizzo.",
   "pat.created.dismiss": "Fatto",
   "pat.created.hint":
-    "Copia ora il token, viene mostrato una sola volta. Trattalo come una password.",
+    "Copia ora il token, viene mostrato una sola volta. Trattalo come una password e non inviarlo in chiaro per e-mail o chat. Puoi revocarlo in qualsiasi momento nell'elenco dei token.",
+  "pat.created.validUntil": "Valido fino al",
+  "pat.created.address": "Indirizzo per lo strumento di IA",
   "pat.created.title": "Token creato",
   "pat.created.token": "Il tuo nuovo token",
   "pat.list.col.created": "Creato",

@@ -13,3 +13,5 @@ title: Help text, loaded start values and a send-code button on token forms
 detail: `SecretMintScreenDefinition.fieldDescriptions` works like the actionForm option. `SecretMintScreenDefinition.load` runs a query without parameters on open; its result, cut down to the declared fields, replaces the field defaults, and the form only shows once it has arrived. `EditFieldSpec.optionDescriptions` puts a text under each option of a multiSelect with `display: "checkboxes"`. `EditFieldSpec.codeRequest` adds a button beside a single-line text field that calls a write handler with an empty payload, writes `result[resultField]` into `targetField` and shows `sentText`. Boot rejects a misplaced optionDescriptions or codeRequest.
 migration: None.
 -->
+
+A `secretMint` reveal field can show non-secret values next to the secret: `display: "appUrl"` turns a path of the app into the full address, `display: "date"` formats an instant.

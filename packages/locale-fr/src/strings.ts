@@ -1553,9 +1553,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Un jeton est une clé secrète pour un outil d'IA ou pour vos propres programmes. Il ne peut faire que ce que vous cochez ci-dessous. Vous pouvez le révoquer à tout moment.",
   "pat.create.help.name": "Pour le reconnaître plus tard, par ex. « Rapport hebdo n8n ».",
   "pat.create.help.kind":
-    "Les outils d'IA lisent uniquement des données autorisées, sans données personnelles, et pour une durée limitée.",
+    "Les outils d'IA lisent uniquement des données autorisées, sans données personnelles, et pendant 90 jours au maximum.",
   "pat.create.help.expiresInDays":
     "Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
+  "pat.create.help.expiresInDays.mcp":
+    "90 jours au maximum. Ensuite, le jeton cesse de fonctionner et vous en créez un nouveau.",
   "pat.create.help.currentPassword": "Le mot de passe avec lequel vous vous connectez ici.",
   "pat.create.scope.readOnly": "Lecture seule, rien ne peut être modifié.",
   "pat.create.reauth.description":
@@ -1566,7 +1568,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Confirmez d’abord votre adresse e-mail, nous pourrons ensuite vous envoyer un code.",
   "pat.created.hint.mcp":
-    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Collez-le dans votre outil d'IA là où il demande un jeton ou une clé. L'adresse du serveur est l'adresse de cette application suivie de /api/mcp. Traitez le jeton comme un mot de passe.",
+    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Saisissez l'adresse et le jeton dans votre outil d'IA ; s'il demande le type d'authentification, choisissez « Bearer ». Traitez le jeton comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans la liste des jetons.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Code reçu par e-mail",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId":
     "Demande du code par e-mail",
@@ -1583,7 +1585,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vous recevez cet e-mail parce qu'un code pour créer un jeton d'accès a été demandé pour cette adresse.",
   "pat.created.dismiss": "Terminé",
   "pat.created.hint":
-    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe.",
+    "Copiez le jeton maintenant, il n'est affiché qu'une seule fois. Traitez-le comme un mot de passe et ne l'envoyez pas en clair par e-mail ou messagerie. Vous pouvez le révoquer à tout moment dans la liste des jetons.",
+  "pat.created.validUntil": "Valable jusqu'au",
+  "pat.created.address": "Adresse pour l'outil d'IA",
   "pat.created.title": "Jeton créé",
   "pat.created.token": "Votre nouveau jeton",
   "pat.list.col.created": "Créé",

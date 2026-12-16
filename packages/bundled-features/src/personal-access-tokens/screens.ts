@@ -168,7 +168,9 @@ export function createPatMintScreen(
     fieldDescriptions: {
       name: "pat.create.help.name",
       ...(offersKindChoice && { kind: "pat.create.help.kind" }),
-      expiresInDays: "pat.create.help.expiresInDays",
+      expiresInDays: mcpOnly
+        ? "pat.create.help.expiresInDays.mcp"
+        : "pat.create.help.expiresInDays",
       currentPassword: "pat.create.help.currentPassword",
     },
     fields: {
@@ -241,6 +243,13 @@ export function createPatMintScreen(
       confirmLabel: i18nKey("pat.created.dismiss"),
       fields: [
         { field: "token", label: i18nKey("pat.created.token"), display: "code", copyable: true },
+        { field: "mcpPath", label: i18nKey("pat.created.address"), display: "appUrl" },
+        {
+          field: "expiresAt",
+          label: i18nKey("pat.created.validUntil"),
+          display: "date",
+          copyable: false,
+        },
       ],
     },
     redirect: PAT_SCREEN_ID,

@@ -1533,8 +1533,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Un token es una clave secreta para una herramienta de IA o para tus propios programas. Solo puede hacer lo que marques abajo. Puedes revocarlo en cualquier momento.",
   "pat.create.help.name": "Para reconocerlo más tarde, p. ej. «Informe semanal de n8n».",
   "pat.create.help.kind":
-    "Las herramientas de IA solo leen datos autorizados, sin datos personales y por un tiempo limitado.",
+    "Las herramientas de IA solo leen datos autorizados, sin datos personales y durante 90 días como máximo.",
   "pat.create.help.expiresInDays": "Después, el token deja de funcionar y creas uno nuevo.",
+  "pat.create.help.expiresInDays.mcp":
+    "Como máximo 90 días. Después, el token deja de funcionar y creas uno nuevo.",
   "pat.create.help.currentPassword": "La contraseña con la que inicias sesión aquí.",
   "pat.create.scope.readOnly": "Solo lectura, no se puede cambiar nada.",
   "pat.create.reauth.description":
@@ -1545,7 +1547,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "pat.errors.emailNotVerified":
     "Confirma primero tu dirección de correo electrónico; después podremos enviarte un código.",
   "pat.created.hint.mcp":
-    "Copia el token ahora, solo se muestra esta vez. Pégalo en tu herramienta de IA donde pida un token o una clave. La dirección del servidor es la dirección de esta app seguida de /api/mcp. Trata el token como una contraseña.",
+    "Copia el token ahora, solo se muestra esta vez. Introduce la dirección y el token en tu herramienta de IA; si pregunta por el tipo de autenticación, elige «Bearer». Trata el token como una contraseña y no lo envíes abiertamente por correo o chat. Puedes revocarlo en cualquier momento en la lista de tokens.",
   "personal-access-tokens:entity:__action-form__:field:emailCode": "Código del correo",
   "personal-access-tokens:entity:__action-form__:field:emailRequestId":
     "Solicitud del código por correo",
@@ -1562,7 +1564,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Recibes este correo porque se ha solicitado un código para crear un token de acceso para esta dirección.",
   "pat.created.dismiss": "Listo",
   "pat.created.hint":
-    "Copia el token ahora, solo se muestra esta vez. Trátalo como una contraseña.",
+    "Copia el token ahora, solo se muestra esta vez. Trátalo como una contraseña y no lo envíes abiertamente por correo o chat. Puedes revocarlo en cualquier momento en la lista de tokens.",
+  "pat.created.validUntil": "Válido hasta",
+  "pat.created.address": "Dirección para la herramienta de IA",
   "pat.created.title": "Token creado",
   "pat.created.token": "Tu nuevo token",
   "pat.list.col.created": "Creado",

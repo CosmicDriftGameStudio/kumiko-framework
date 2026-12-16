@@ -91,10 +91,13 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "pat.create.help.name": { en: "So you recognise it later, e.g. \u201Cn8n weekly report\u201D." },
   "pat.create.help.kind": {
-    en: "AI tools only read approved data, without personal data, and for a limited time.",
+    en: "AI tools only read approved data, without personal data, and for 90 days at most.",
   },
   "pat.create.help.expiresInDays": {
     en: "After that the token stops working and you create a new one.",
+  },
+  "pat.create.help.expiresInDays.mcp": {
+    en: "At most 90 days. After that the token stops working and you create a new one.",
   },
   "pat.create.help.currentPassword": { en: "The password you sign in with here." },
   "pat.create.scope.readOnly": { en: "Read only, nothing can be changed." },
@@ -115,11 +118,13 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.created.title": { en: "Token created" },
   "pat.created.token": { en: "Your new token" },
   "pat.created.hint": {
-    en: "Copy the token now, it is shown only this once. Treat it like a password.",
+    en: "Copy the token now, it is shown only this once. Treat it like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
   },
   "pat.created.hint.mcp": {
-    en: "Copy the token now, it is shown only this once. Paste it into your AI tool where it asks for a token or key. The server address is the address of this app followed by /api/mcp. Treat the token like a password.",
+    en: "Copy the token now, it is shown only this once. Enter the address and the token in your AI tool; if it asks how to sign in, choose “Bearer”. Treat the token like a password and do not send it openly by e-mail or chat. You can revoke it at any time in the token list.",
   },
+  "pat.created.address": { en: "Address for the AI tool" },
+  "pat.created.validUntil": { en: "Valid until" },
   "pat.created.dismiss": { en: "Done" },
 
   // Field labels for the secretMint's synthesized pseudo-entity

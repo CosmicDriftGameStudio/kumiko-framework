@@ -73,6 +73,22 @@ describe("DefaultSecretReveal", () => {
     }
   });
 
+  test("a path of this app is shown as the full address", () => {
+    render(
+      <SecretReveal
+        values={[
+          { label: "Address", value: "/api/mcp", copyable: true, multiline: false, open: "appUrl" },
+        ]}
+        copyLabel="Copy"
+        copiedLabel="Copied"
+        testId="reveal"
+      />,
+    );
+    expect(screen.getByTestId("reveal").textContent).toContain(
+      new URL("/api/mcp", window.location.href).href,
+    );
+  });
+
   test("two values sharing a label render separately without a duplicate-key warning", () => {
     const spy = spyOn(console, "error").mockImplementation(() => {});
     try {
