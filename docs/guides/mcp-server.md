@@ -41,7 +41,7 @@ If your app has tiers, add `mcp-server` and `audit` to the tiers that may use MC
 
 ### 2. Create a token
 
-Open the screen "My tokens", choose MCP and the scopes, and copy the token. It starts with `kmcp_` and is shown once. A token reads what its owner may read, so use an account that has only the rights the client needs.
+Open the screen "My tokens" and press "Create a new token". Choose "AI tools such as Claude or n8n (MCP)" and the scopes, then copy the token. It starts with `kmcp_` and is shown once. A token reads what its owner may read, so use an account that has only the rights the client needs.
 
 ### 3. Connect a client
 
@@ -92,7 +92,7 @@ export JWT_SECRET=$(openssl rand -base64 48) KUMIKO_SECRETS_MASTER_KEY_V1=$(open
 bun run dev
 ```
 
-Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then continue with step 2. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
+Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then continue with step 2: "My tokens" is in the menu under Administration, the scope is "Ledger (read)". The ledger starts empty, so a first question is answered with "no transactions"; the client still lists and calls the tools. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
 
 ## What a token sees
 
