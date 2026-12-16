@@ -564,7 +564,7 @@ function createTenantDbReads(
   | "databaseNow"
   | "aggregate"
 > {
-  const { db, tenantId, withDbSpan } = scope;
+  const { db, mode, tenantId, withDbSpan } = scope;
   const { readWhere } = checks;
   return {
     selectMany<T = Record<string, unknown>>(
@@ -594,6 +594,15 @@ function createTenantDbReads(
     },
 
     advisoryXactLockByKey(namespace: number, key: string): Promise<void> {
+      if (mode === "tenant" && !key.startsWith(`${tenantId}:`)) {
+        return Promise.reject(
+          new AccessDeniedError({
+            message:
+              `advisoryXactLockByKey: a tenant-mode handle for "${tenantId}" may only lock keys of its own tenant; ` +
+              "a lock shared with another tenant needs a system-mode handle (ctx.systemDb).",
+          }),
+        );
+      }
       return acquireNamespacedAdvisoryLock(db, namespace, key);
     },
 
