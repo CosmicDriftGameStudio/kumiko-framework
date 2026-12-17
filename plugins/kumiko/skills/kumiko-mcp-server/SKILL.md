@@ -28,7 +28,7 @@ features: [
 ]
 ```
 
-A scope names the handlers a token may reach; replace `tasks` with the app's feature. Add a nav entry for the screen `personal-access-tokens:screen:api-tokens` from one of the app's own features, because it has no menu entry by itself. Mounting bundled features adds tables: run `bun run schema:generate add-mcp` and `bun run schema:apply`.
+A scope names the handlers a token may reach; replace `tasks` with the app's feature. If `personal-access-tokens` is already mounted, add `"mcp"` to its existing `kinds` (for example `["mcp", "api"]`) instead of replacing them: `kinds: ["mcp"]` alone stops every existing `api` token from working. Add a nav entry for the screen `personal-access-tokens:screen:api-tokens` from one of the app's own features, because it has no menu entry by itself. Mounting bundled features adds tables: run `bun run schema:generate add-mcp` and `bun run schema:apply`. If the app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP; otherwise calls end in 403 `feature_disabled`.
 
 ## 2. Create a token
 
