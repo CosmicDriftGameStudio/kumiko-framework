@@ -1405,6 +1405,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.reference.system-tenant": "Sistema",
   "kumiko.reference.system-user": "Sistema",
   "kumiko.reference.unknown-user": "Sconosciuto",
+  "kumiko.reference.unknown": "Non disponibile",
   "kumiko.rowAction.failed": "Azione non riuscita",
   "kumiko.rowAction.deleted": "Eliminato",
   "kumiko.rowAction.deletedNamed": "«{label}» eliminato",

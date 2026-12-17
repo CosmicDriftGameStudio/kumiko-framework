@@ -211,6 +211,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.reference.system-tenant": "System",
     "kumiko.reference.system-user": "System",
     "kumiko.reference.unknown-user": "Unknown",
+    "kumiko.reference.unknown": "Not available",
 
     "kumiko.pager.status": "{from}–{to} of {total}",
     "kumiko.pager.statusEmpty": "0 of 0",

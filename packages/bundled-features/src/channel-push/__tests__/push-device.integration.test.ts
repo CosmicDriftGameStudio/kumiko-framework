@@ -57,7 +57,7 @@ import { pushDeviceEntity } from "../entity.ts";
 import { pushDeviceTable } from "../executor.ts";
 import { createChannelPushFeature } from "../feature.ts";
 import { createPushChannel } from "../push-channel.ts";
-import { tenantHasPushDevices } from "../tenant-devices.ts";
+import { pushDeviceUserIds, tenantHasPushDevices } from "../tenant-devices.ts";
 import { pushTokenHashOf } from "../token-hash.ts";
 import { createInMemoryPushTransport, type PushMessage, PushPermanentError } from "../types.ts";
 
@@ -645,5 +645,19 @@ describe("channel-push devices", () => {
     const otherTenant = testTenantId(2);
     const otherDb = createTenantDb({ db: stack.db, tenantId: otherTenant, mode: "tenant" });
     expect(await tenantHasPushDevices(otherDb, otherTenant)).toBe(false);
+  });
+
+  test("pushDeviceUserIds names each member with a device once, and only of that tenant", async () => {
+    const { userId } = await h.seedUser("device-owner@example.com", PASSWORD);
+    await h.seedUser("no-device@example.com", PASSWORD);
+    const phone = await h.login("device-owner@example.com", PASSWORD);
+    const tablet = await h.login("device-owner@example.com", PASSWORD);
+    await registerDevice(phone.token, "ios", "token-phone");
+    await registerDevice(tablet.token, "ios", "token-tablet");
+    const db = createTenantDb({ db: stack.db, tenantId: TENANT, mode: "tenant" });
+    expect([...(await pushDeviceUserIds(db, TENANT))]).toEqual([userId]);
+    const otherTenant = testTenantId(2);
+    const otherDb = createTenantDb({ db: stack.db, tenantId: otherTenant, mode: "tenant" });
+    expect((await pushDeviceUserIds(otherDb, otherTenant)).size).toBe(0);
   });
 });

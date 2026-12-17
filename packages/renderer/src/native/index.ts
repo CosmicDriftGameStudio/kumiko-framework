@@ -13,6 +13,7 @@ export type { EmailRequestFlow } from "./email-request.ts";
 export { type NativeFileServer, useNativeFileServer } from "./file-server.ts";
 export type { GapBoard, GapCollector } from "./gaps.ts";
 export { createGapBoard, createGapCollector, formatGapLine, GAP_LOG_MARKER } from "./gaps.ts";
+export type { HomeCreateEntry } from "./home-create-menu.ts";
 export {
   KumikoNativeApp,
   type KumikoNativeAppProps,

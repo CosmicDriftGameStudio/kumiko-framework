@@ -19,6 +19,7 @@ import {
   screen,
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
+import type { HomeCreateEntry } from "../home-create-menu.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
@@ -86,10 +87,16 @@ const ticketEdit: EntityEditScreenDefinition = {
   layout: { sections: [{ columns: 1, fields: ["title"] }] },
 };
 
+const auditEdit: EntityEditScreenDefinition = {
+  ...ticketEdit,
+  id: "audit-edit",
+  access: { roles: ["Auditor"] },
+};
+
 const feature: FeatureSchema = {
   featureName: "ops",
   entities: {},
-  screens: [dashboard, tickets, notes, ticketEdit],
+  screens: [dashboard, tickets, notes, ticketEdit, auditEdit],
   navs: [
     { id: "overview", label: "Overview", screen: "overview", home: true, order: 1 },
     { id: "tickets", label: "Tickets", screen: "tickets", order: 2 },
@@ -163,6 +170,7 @@ function startPage(
   specs: Specs,
   withDashboard: boolean,
   menuNodes: readonly NavNode[] = nodes,
+  createEntries?: readonly HomeCreateEntry[],
 ): ReactElement {
   const nav: NavApi = {
     route: undefined,
@@ -191,6 +199,7 @@ function startPage(
                 <HomeList
                   nodes={menuNodes}
                   features={app.features}
+                  {...(createEntries !== undefined && { createEntries })}
                   homeDashboard={
                     withDashboard ? homeDashboardOf(nodes, app, (label) => label) : undefined
                   }
@@ -284,6 +293,20 @@ describe("HomeList start page", () => {
         { key: "create:note-edit", label: "New note" },
       ],
     });
+  });
+
+  test("the app's own plus entries leave out a screen that does not exist or the user may not open", () => {
+    const specs: Specs = [];
+    render(
+      startPage([], specs, true, nodes, [
+        { screenId: "ticket-edit", label: "Report damage" },
+        { screenId: "no-such-screen", label: "Typo" },
+        { screenId: "audit-edit", label: "Audit" },
+      ]),
+    );
+    const button = specs.at(-1)?.buttons?.[0];
+    expect(button).toMatchObject({ key: "create:ticket-edit", label: "Report damage" });
+    expect(button).not.toHaveProperty("menu");
   });
 
   test("searching shows hits grouped by list, opens a hit, and says so when nothing matches", async () => {

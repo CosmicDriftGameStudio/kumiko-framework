@@ -3,6 +3,7 @@ import type {
   DashboardPanelDefinition,
   DashboardScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ExtensionSectionFallbackContext } from "../../app/extension-sections.tsx";
 import type { Dispatcher, DispatcherError } from "../../headless/index.ts";
@@ -27,7 +28,27 @@ const { panelCellText } = await import("../dashboard-cells.ts");
 const { GapCollectorProvider, WebOnlySection } = await import("../placeholders.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 
-afterEach(cleanup);
+// react-native-web reads the window size from the visual viewport and re-reads it on a resize event.
+const originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
+function setWindowWidth(width: number): void {
+  Object.defineProperty(window, "visualViewport", {
+    configurable: true,
+    value: { width, height: 800, scale: 1 },
+  });
+  act(() => {
+    window.dispatchEvent(new Event("resize"));
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  if (originalVisualViewport === undefined) {
+    Reflect.deleteProperty(window, "visualViewport");
+  } else {
+    Object.defineProperty(window, "visualViewport", originalVisualViewport);
+  }
+  window.dispatchEvent(new Event("resize"));
+});
 
 type Answer = { readonly isSuccess: true; readonly data: unknown } | { readonly isSuccess: false };
 
@@ -322,5 +343,112 @@ describe("status cell of a list panel", () => {
 
   test("keeps the stored value of an option without a label", () => {
     expect(panelCellText(column, { status: "parked" }, "de", translate)).toBe("parked");
+  });
+});
+
+describe("list panel row like the web card", () => {
+  const casesPanel: DashboardPanelDefinition = {
+    kind: "list",
+    id: "cases",
+    label: "Cases",
+    query: "demo:query:cases",
+    columns: [
+      { field: "urgency", display: "badge", badgeToneField: "urgencyTone" },
+      { field: "matter", cardTitle: true },
+      { field: "note" },
+      { field: "open", display: "button", linkScreenField: "openScreen" },
+    ],
+  };
+
+  function renderCases(rows: readonly Readonly<Record<string, unknown>>[], navigations: unknown[]) {
+    render(
+      inDashboard([casesPanel], {
+        navigations,
+        dispatcher: dispatcherAnswering({
+          "demo:query:cases": { isSuccess: true, data: { rows } },
+        }),
+      }),
+    );
+  }
+
+  test("the cardTitle column is the heading, shown once, the badge carries its text", async () => {
+    renderCases(
+      [{ urgency: "Urgent", urgencyTone: "bad", matter: "Leaking roof", note: "Unit 4" }],
+      [],
+    );
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-cases-row-0"));
+    expect(row.textContent?.split("Leaking roof")).toHaveLength(2);
+    expect(screen.getByTestId("dashboard-panel-cases-row-0-badge-urgency").textContent).toBe(
+      "Urgent",
+    );
+    expect(row.textContent).toContain("Unit 4");
+  });
+
+  test("a button column is a tappable action that opens the screen the row names", async () => {
+    const navigations: unknown[] = [];
+    renderCases(
+      [{ matter: "Leaking roof", open: "Open case", openScreen: "demo:screen:case" }],
+      navigations,
+    );
+    const action = await waitFor(() =>
+      screen.getByTestId("dashboard-panel-cases-row-0-action-open"),
+    );
+    expect(action.textContent).toBe("Open case");
+    fireEvent.click(action);
+    expect(navigations).toEqual([{ screenId: "case" }]);
+  });
+
+  test("a button without a target screen is left out", async () => {
+    renderCases([{ matter: "Leaking roof", open: "Open case" }], []);
+    await waitFor(() => screen.getByTestId("dashboard-panel-cases-row-0"));
+    expect(screen.queryByTestId("dashboard-panel-cases-row-0-action-open")).toBeNull();
+  });
+
+  const taskDashboard = (): ReactElement =>
+    inDashboard(
+      [
+        {
+          kind: "list",
+          id: "tasks",
+          label: "Tasks",
+          query: "demo:query:tasks",
+          columns: [
+            { field: "sentence", hint: { detailField: "due", narrowDetailField: "dueShort" } },
+          ],
+          narrow: { limit: 1, titleField: "short" },
+        },
+      ],
+      {
+        dispatcher: dispatcherAnswering({
+          "demo:query:tasks": {
+            isSuccess: true,
+            data: {
+              rows: [
+                { sentence: "A long sentence", short: "Short", due: "in 2 days", dueShort: "2 d" },
+                { sentence: "Second", short: "Second short", due: "today", dueShort: "0 d" },
+              ],
+            },
+          },
+        }),
+      },
+    );
+
+  test("on a phone narrow.titleField and the short detail show and narrow.limit caps the rows", async () => {
+    setWindowWidth(400);
+    render(taskDashboard());
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-tasks-row-0"));
+    expect(row.textContent).toContain("Short");
+    expect(row.textContent).not.toContain("A long sentence");
+    expect(row.textContent).toContain("2 d");
+    expect(screen.queryByTestId("dashboard-panel-tasks-row-1")).toBeNull();
+  });
+
+  test("a tablet shows every row with the full title and detail", async () => {
+    setWindowWidth(1024);
+    render(taskDashboard());
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-tasks-row-0"));
+    expect(row.textContent).toContain("A long sentence");
+    expect(row.textContent).toContain("in 2 days");
+    screen.getByTestId("dashboard-panel-tasks-row-1");
   });
 });

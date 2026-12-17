@@ -9,9 +9,9 @@ import { useNav } from "../../app/nav.tsx";
 import { navigateTargetAllows } from "../../app/screen-access.ts";
 import type { Translate } from "../../headless/index.ts";
 import {
-  extensionSectionName,
   useAppFeatures,
   useExtensionSectionComponent,
+  useExtensionSectionName,
   usePrimitives,
   useUserRoles,
 } from "../../index.ts";
@@ -179,9 +179,7 @@ function PhoneStripIcon({
   screenId,
   screenParams,
 }: Pick<StatGroupProps, "panel" | "screenId" | "screenParams">): ReactNode {
-  const Icon = useExtensionSectionComponent(
-    panel.icon !== undefined ? extensionSectionName(panel.icon) : undefined,
-  );
+  const Icon = useExtensionSectionComponent(useExtensionSectionName(panel.icon));
   const { iconKey } = panel;
   if (Icon === undefined && iconKey === undefined) return null;
   return (

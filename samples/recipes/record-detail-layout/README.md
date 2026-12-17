@@ -62,7 +62,8 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
   - `order-remind` (actionForm): a `preview` with `display: "list"`, `placement: "beforeFields"`,
     `titleField`, `assistField` and `submitLabelField`, answered by `order:remind-preview`; the
     `note` field takes its `fieldLabels` and `fieldDescriptions` from `{ byField: "channel", keys, otherwise }`
-  - `orders-by-chip`: `namedFilterFacet.allChip: true` with chips (no `defaultNamedFilter`)
+  - `orders-by-chip`: `namedFilterFacet.allChip: true` with chips (no `defaultNamedFilter`) and `rowLink: { screenField, paramsField }`:
+    a tap or click anywhere on a row opens the screen the row names (an order without a next step names none and does nothing)
   - payments chart section: `actions` in the card title row and `chart.yMax`
   - `order-detail`: `showOnTabs` on the `itemCount` metric and on `summary`,
     `metricsPlacement.wide: "after-guidance"`, banner `layout: "stacked"` with a `busy` notice (from

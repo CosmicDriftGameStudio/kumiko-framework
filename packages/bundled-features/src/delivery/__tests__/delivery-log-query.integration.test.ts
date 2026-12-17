@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { encodeCursor } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
 import {
@@ -233,5 +234,40 @@ describe("delivery:query:log — error masking", () => {
     expect(byType.get("logtest:legacy")).toBe("channel_error");
     expect(byType.get("logtest:coded")).toBe("http_500");
     expect(JSON.stringify(result)).not.toContain("SECRET123");
+  });
+});
+
+describe("delivery:query:attempts-by-keys", () => {
+  const rowsOfCaller = async (caller: typeof systemAdmin): Promise<readonly unknown[]> => {
+    // In-process: JWT verification strips the system role, so a job identity cannot come over HTTP.
+    const answer = await stack.dispatcher.query(
+      DeliveryQueries.attemptsByKeys,
+      { keys: ["once:1"] },
+      caller,
+    );
+    return (answer as { rows: { status: string }[] }).rows.map((row) => row.status);
+  };
+
+  test("a job reads the attempts of its own tenant, also skipped ones; a SystemAdmin reads all", async () => {
+    const attempt = {
+      notificationType: "logtest:keyed",
+      channel: "inApp",
+      idempotencyKey: "once:1",
+    };
+    await seedRows(stack.db, deliveryAttemptsTable, [
+      { ...attempt, id: crypto.randomUUID(), tenantId, status: "skipped" },
+      { ...attempt, id: crypto.randomUUID(), tenantId: otherTenantId, status: "sent" },
+    ]);
+    expect(await rowsOfCaller(createSystemUser(tenantId))).toEqual(["skipped"]);
+    expect([...(await rowsOfCaller(systemAdmin))].sort()).toEqual(["sent", "skipped"]);
+  });
+
+  test("a TenantAdmin is refused", async () => {
+    const error = await stack.http.queryErr(
+      DeliveryQueries.attemptsByKeys,
+      { keys: ["once:1"] },
+      admin,
+    );
+    expect(error.httpStatus).toBe(403);
   });
 });

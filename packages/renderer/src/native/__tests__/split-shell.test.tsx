@@ -24,6 +24,7 @@ import {
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
 import type { NativeFileServer } from "../file-server.ts";
+import type { HomeCreateEntry } from "../home-create-menu.ts";
 import type { NativeSystemControls } from "../system-controls.ts";
 import {
   activateNativeStack,
@@ -184,6 +185,7 @@ function shell(
   visibleScreens?: readonly string[],
   customScreens: Readonly<Record<string, () => ReactNode>> = {},
   fileServer?: NativeFileServer,
+  homeCreateEntries?: readonly HomeCreateEntry[],
 ): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
@@ -208,6 +210,7 @@ function shell(
                           appName="Ops"
                           {...(hiddenScreens !== undefined && { hiddenScreens })}
                           {...(visibleScreens !== undefined && { visibleScreens })}
+                          {...(homeCreateEntries !== undefined && { homeCreateEntries })}
                           onSignOut={onSignOut}
                         />
                       </DashboardBodyProvider>
@@ -312,6 +315,27 @@ describe("wide window", () => {
     const probe = await waitFor(() => screen.getByTestId("probe"));
     expect(probe.getAttribute("data-file-server")).toBe("true");
     expect(probe.getAttribute("data-controls")).toBe("true");
+  });
+
+  test("a single own plus entry opens its screen on the first tap, without a menu", async () => {
+    setWindowWidth(WIDE);
+    render(
+      shell(
+        { Split: RecordingSplit },
+        () => {},
+        { features: [feature] },
+        ["admin"],
+        undefined,
+        undefined,
+        {},
+        undefined,
+        [{ screenId: "notes", label: "Write a note" }],
+      ),
+    );
+    const plus = screen.getByTestId("sidebar-create");
+    expect(plus.getAttribute("aria-label")).toBe("Write a note");
+    fireEvent.click(plus);
+    await waitFor(() => expect(isSelected("nav-ops:nav:notes")).toBe(true));
   });
 
   test("picking an entry replaces the detail; the sidebar stays and marks the pick", async () => {
@@ -440,6 +464,37 @@ describe("one declared workspace", () => {
     render(shell({}, undefined, adminOnly, ["Admin"]));
     screen.getByTestId("nav-ops:nav:tickets");
     expect(screen.queryByTestId("nav-ops:nav:notes")).toBeNull();
+  });
+});
+
+describe("workspaces the app hides entirely", () => {
+  const twoAreas: AppSchema = {
+    features: [feature],
+    workspaces: [
+      { definition: { id: "desk", label: "Desk" }, navMembers: ["ops:nav:notes"] },
+      { definition: { id: "field", label: "Field" }, navMembers: ["ops:nav:tickets"] },
+    ],
+  };
+
+  async function openAccount(): Promise<void> {
+    fireEvent.click(screen.getByTestId("account-row"));
+    await waitFor(() => screen.getByTestId("account-page"));
+  }
+
+  test("an area whose whole menu is hidden is no choice, so the choice disappears", async () => {
+    setWindowWidth(WIDE);
+    render(shell({}, () => {}, twoAreas, ["admin"], ["ops:screen:notes"]));
+    await openAccount();
+    expect(screen.queryByTestId("workspace-list")).toBeNull();
+    screen.getByTestId("nav-ops:nav:tickets");
+  });
+
+  test("with both areas showing something, both stay a choice", async () => {
+    setWindowWidth(WIDE);
+    render(shell({}, () => {}, twoAreas));
+    await openAccount();
+    screen.getByTestId("workspace-desk");
+    screen.getByTestId("workspace-field");
   });
 });
 

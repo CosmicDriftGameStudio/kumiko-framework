@@ -26,6 +26,7 @@ import {
 import { resolveWrappedRowClick } from "./projection-list-row-click.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
 import { ReferenceFacetBridges } from "./reference-facet-bridge.tsx";
+import { useScreenLinkResolver } from "./reference-link.ts";
 import { useReturnHost } from "./return-to.tsx";
 import { useProjectionListActions } from "./use-projection-list-actions.ts";
 import { useProjectionListData } from "./use-projection-list-data.ts";
@@ -74,6 +75,7 @@ function ProjectionListContent({
   const effectiveTranslate = translate ?? t;
   const userRoles = useUserRoles();
   const appFeatures = useAppFeatures();
+  const resolveScreenLink = useScreenLinkResolver();
   const drawer = useDrawerAction(schema);
   const { openDrawer } = drawer;
   const definitions = useProjectionListDefinitions(screen, appFeatures, userRoles);
@@ -147,6 +149,7 @@ function ProjectionListContent({
     entityName: definitions.listScreen.entity,
     openDrawer,
     runNavigate: actions.runNavigate,
+    resolveScreenLink,
   });
 
   // Same pager-construction as EntityListBody: no Pager UI until the

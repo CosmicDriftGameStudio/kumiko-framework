@@ -157,10 +157,12 @@ export function CardContent({ children }: { readonly children: ReactNode }): Rea
 /** The visible value rows of a fields section inside its card. */
 export function CardFieldRows({
   fields,
+  featureName,
   locale,
   translate,
 }: {
   readonly fields: readonly EditFieldViewModel[];
+  readonly featureName: string;
   readonly locale: string;
   readonly translate: Translate;
 }): ReactNode {
@@ -169,7 +171,13 @@ export function CardFieldRows({
   return (
     <RuledRows>
       {visible.map((field) => (
-        <FieldValueRow key={field.field} field={field} locale={locale} translate={translate} />
+        <FieldValueRow
+          key={field.field}
+          field={field}
+          featureName={featureName}
+          locale={locale}
+          translate={translate}
+        />
       ))}
     </RuledRows>
   );

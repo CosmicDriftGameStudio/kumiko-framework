@@ -142,7 +142,17 @@ export function SidebarSearchRow({
           returnKeyType="search"
         />
       )}
-      {createButton === undefined || Menu === undefined ? null : (
+      {createButton !== undefined && entries === undefined ? (
+        <Pressable
+          role="button"
+          testID="sidebar-create"
+          accessibilityLabel={createButton.label}
+          style={styles.plus}
+          onPress={createButton.onPress}
+        >
+          <ControlSymbol name="plus" size={20} color={theme.primary} />
+        </Pressable>
+      ) : createButton === undefined || Menu === undefined ? null : (
         <Menu actions={actions} onPick={pick}>
           <Pressable
             role="button"

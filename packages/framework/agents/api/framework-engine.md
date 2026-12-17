@@ -1575,6 +1575,7 @@ type ProjectionListScreenDefinition = {
   rowDecoration?: ListRowDecoration; // Computed row fields from an app query, merged into the query rows; see `ListRowDecoration`.
   rowRenderer?: PlatformComponent;
   rowActions?: ListRowAction[];
+  rowLink?: Pick<Extract<DashboardListRowLink, { screenField: string; }>, "screenField" | "paramsField">; // A tap or click anywhere on a row opens the screen the row names in `screenField` (qualified screen name), parametrized by the row's `paramsField` object like a column's `linkScreenField`.
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   toolbarActions?: ToolbarAction[];

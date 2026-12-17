@@ -35,6 +35,7 @@ import {
   singleFlight,
   tokenNeedsRenewal,
 } from "./device-session.ts";
+import type { HomeCreateEntry } from "./home-create-menu.ts";
 import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
 import type { DeviceSession, NativeSession } from "./native-session.ts";
 import type { OutboxSender } from "./outbox/outbox-runner.ts";
@@ -89,6 +90,8 @@ export type KumikoNativeRootProps = {
   readonly hiddenScreens?: readonly string[];
   /** Allow list of qualified screen names: when set, only these stay in the start page menu, the search and the plus menu; `hiddenScreens` still removes on top. Display only, not an access rule. */
   readonly visibleScreens?: readonly string[];
+  /** The start page's plus entries (iOS header, Android button), by short screen id, also of `appScreens`; set, they replace the ones derived from the lists. Empty: no plus; one entry: a tap opens it directly. An entry whose screen does not exist or the user may not open is left out; `hiddenScreens`/`visibleScreens` do not apply, the app names these on purpose. */
+  readonly homeCreateEntries?: readonly HomeCreateEntry[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
   /** A logo or wordmark above the sign-in. When set, the sign-in, sign-up, password link and second factor show the brand card look. */

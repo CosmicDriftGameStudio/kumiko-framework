@@ -84,8 +84,15 @@ export const LIST_ROW_GUIDANCE_RULES = {
   },
   guidanceFieldEmpty: {
     id: "list/guidance-field-empty",
-    summary: "rowToneField, linkParamsField and the hint field names are non-empty strings.",
+    summary:
+      "rowToneField, linkParamsField, rowLink.screenField, rowLink.paramsField and the hint field names are non-empty strings.",
     fix: "Name a row field or remove the option.",
+  },
+  rowLinkWithRowClickAction: {
+    id: "list/row-link-with-row-click-action",
+    summary:
+      "rowLink and a rowAction with rowClick: true both claim the click on the row body, so a list sets only one.",
+    fix: "Remove rowLink or the rowClick flag of the row action.",
   },
   rowDecorationQueryEmpty: {
     id: "list/row-decoration-query-empty",

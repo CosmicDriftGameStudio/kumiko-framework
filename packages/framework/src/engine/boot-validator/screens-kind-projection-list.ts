@@ -1,12 +1,15 @@
 import { normalizeListColumn } from "../screen-helpers.ts";
 import type { ProjectionListScreenDefinition } from "../types/screen.ts";
+import { bootRuleError } from "./boot-rule.ts";
 import { validateCardRoleColumns } from "./card-roles.ts";
 import { validateListBulkActions } from "./list-bulk-actions.ts";
 import { validateListRowGuidance } from "./list-row-guidance.ts";
+import { LIST_ROW_GUIDANCE_RULES } from "./list-row-guidance-rules.ts";
 import { validateListTableOptions } from "./list-table-options.ts";
 import { validateListToolbarOptions } from "./list-toolbar-options.ts";
 import {
   assertWriteHandlerRegistered,
+  isRowClickAction,
   resolveRowActionNavigateTarget,
   validateActionIntent,
   validateAtMostOneRowClick,
@@ -93,6 +96,25 @@ function validateProjectionListToolbarActions(
   }
 }
 
+function validateProjectionListRowLink(
+  where: string,
+  screen: ProjectionListScreenDefinition,
+): void {
+  const { rowLink } = screen;
+  if (rowLink === undefined) return;
+  if (screen.rowActions?.some(isRowClickAction) === true) {
+    throw bootRuleError(LIST_ROW_GUIDANCE_RULES.rowLinkWithRowClickAction, {
+      message: `${where} sets rowLink together with a rowAction marked rowClick: true — both claim the click on the row body. Remove rowLink or the rowClick flag.`,
+    });
+  }
+  // An empty name is caught with the other row-guidance fields (listGuidanceFieldRefs).
+  if (typeof rowLink.screenField !== "string") {
+    throw bootRuleError(LIST_ROW_GUIDANCE_RULES.guidanceFieldEmpty, {
+      message: `${where} sets rowLink.screenField to nothing. Name the row field holding the value (rowLink needs screenField) or remove rowLink.`,
+    });
+  }
+}
+
 // Query-driven, no entity, so only query + columns are checked (the column
 // fields cannot be checked against an entity; they resolve against the
 // projection rows at render time).
@@ -115,6 +137,10 @@ export function validateProjectionListScreen(
     validateActionIntent(`[Feature ${featureName}] Screen "${screenId}" (projectionList)`, action);
   }
   validateListRowGuidance(featureName, screenId, "projectionList", screen);
+  validateProjectionListRowLink(
+    `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
+    screen,
+  );
   validateListTableOptions(
     `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
     screen.table,

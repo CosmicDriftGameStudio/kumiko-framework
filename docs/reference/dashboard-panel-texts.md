@@ -138,9 +138,11 @@ Below `lg` the columns stack; below `sm` the order follows `narrowOrder`. Panel 
 ] }
 ```
 
-`narrowOrder` (integer, 0 or more) sorts panels below `sm` like CSS `order`; equal values keep the declared order and desktop keeps the declared order. `hideOnNarrow: true` leaves a panel out below `sm`; `hideOnNarrow: "web"` does so on a narrow web window only, the native start page still shows the panel. On a stat-group child it drops that stat from the group on a phone and unmounts it; the boot validator rejects a group whose children all hide.
+`narrowOrder` (integer, 0 or more) sorts panels below `sm` like CSS `order`; equal values keep the declared order and desktop keeps the declared order. `hideOnNarrow: true` leaves a panel out below `sm`; `hideOnNarrow: "web"` does so on a narrow web window only, the native start page still shows the panel. `hideInNativeApp: true` is the opposite: the native app leaves the panel out at every width, the browser shows it. On a stat-group child `hideOnNarrow` drops that stat from the group on a phone and unmounts it; the boot validator rejects a group whose children all hide.
 
 A list column with `display: "button"` draws its screen link as an outline button; `variant: "primary"` fills it. The variant needs `display: "button"` and applies to dashboard list panels only.
+
+In the native app a list panel row takes its title from the `cardTitle` column, else on a phone from `narrow.titleField` (layout `"cards"`), else from the first column that is neither badge nor button nor link column (`linkScreenField`), on at most two lines. A `display: "badge"` column becomes a small tinted badge (tone from `badgeToneField`), a `display: "button"` or `linkScreenField` column a tappable text action under the row; an action whose screen does not resolve or whose text is empty is left out. The hint's detail is a muted line (`narrowDetailField ?? detailField` on a phone), `narrow.limit` caps the rows on a phone, and a timestamp column stays on the right.
 
 ## Stat groups: `subtitle`, `span` and strip icons
 

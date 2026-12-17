@@ -36,10 +36,15 @@ export function detailGuidanceFieldRefs(
 }
 
 export function listGuidanceFieldRefs(
-  screen: Pick<ProjectionListScreenDefinition, "columns" | "rowToneField">,
+  screen: Pick<ProjectionListScreenDefinition, "columns" | "rowToneField"> & {
+    // Structural: dashboard list panels and projection lists name the same two row fields.
+    readonly rowLink?: { readonly screenField?: string; readonly paramsField?: string };
+  },
 ): readonly GuidanceFieldRef[] {
   return definedRefs([
     { option: "rowToneField", field: screen.rowToneField },
+    { option: "rowLink.screenField", field: screen.rowLink?.screenField },
+    { option: "rowLink.paramsField", field: screen.rowLink?.paramsField },
     ...screen.columns.flatMap((col) => {
       const column = normalizeListColumn(col);
       const hint = column.hint;

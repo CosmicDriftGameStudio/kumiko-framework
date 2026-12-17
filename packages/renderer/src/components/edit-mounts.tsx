@@ -1,9 +1,9 @@
 import type { PlatformComponent } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
-  extensionSectionName,
   UnregisteredSlotGap,
   useExtensionSectionHint,
+  useExtensionSectionName,
   useExtensionSectionOrFallback,
   useMountableSlot,
 } from "../app/extension-sections.tsx";
@@ -52,7 +52,7 @@ export function ExtensionSectionMount({
 }): ReactNode {
   const { Banner, FillContainer, Section, Text } = usePrimitives();
   const [empty, setEmpty] = useState(false);
-  const name = extensionSectionName(section.component);
+  const name = useExtensionSectionName(section.component);
   const Component = useExtensionSectionOrFallback(name);
   const hint = useExtensionSectionHint(name, section.component);
   const reportStepComplete = useCallback(
@@ -162,7 +162,7 @@ export function EditSlotMount({
   readonly wizardStep?: { readonly index: number; readonly isLast: boolean };
   readonly activeTabId?: string;
 } & StickyPrimaryActionMarker): ReactNode {
-  const name = extensionSectionName(slot);
+  const name = useExtensionSectionName(slot);
   const { Component, hint } = useMountableSlot(slot);
   useEffect(() => {
     if (name !== undefined && Component === undefined) {

@@ -15,9 +15,9 @@ import { screenLinkFor } from "../../components/use-render-list-columns.ts";
 import { applyFormatSpec, type Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
 import {
-  extensionSectionName,
   useAppFeatures,
   useExtensionSectionComponent,
+  useExtensionSectionName,
   useLocale,
   usePrimitives,
   useUserRoles,
@@ -196,9 +196,7 @@ function ListLineIcon({
   readonly screenId: string;
   readonly screenParams: ScreenParams;
 }): ReactNode {
-  const Icon = useExtensionSectionComponent(
-    panel.icon !== undefined ? extensionSectionName(panel.icon) : undefined,
-  );
+  const Icon = useExtensionSectionComponent(useExtensionSectionName(panel.icon));
   if (Icon === undefined && panel.iconKey === undefined) return null;
   return (
     <span className="flex shrink-0 items-center">

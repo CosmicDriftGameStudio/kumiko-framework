@@ -70,7 +70,8 @@ header, a metrics band, and a tabbed layout instead of one long stacked form.
   - `order-remind` (actionForm): a `preview` with `display: "list"`, `placement: "beforeFields"`,
     `titleField`, `assistField` and `submitLabelField`, answered by `order:remind-preview`; the
     `note` field takes its `fieldLabels` and `fieldDescriptions` from `{ byField: "channel", keys, otherwise }`
-  - `orders-by-chip`: `namedFilterFacet.allChip: true` with chips (no `defaultNamedFilter`)
+  - `orders-by-chip`: `namedFilterFacet.allChip: true` with chips (no `defaultNamedFilter`) and `rowLink: { screenField, paramsField }`:
+    a tap or click anywhere on a row opens the screen the row names (an order without a next step names none and does nothing)
   - payments chart section: `actions` in the card title row and `chart.yMax`
   - `order-detail`: `showOnTabs` on the `itemCount` metric and on `summary`,
     `metricsPlacement.wide: "after-guidance"`, banner `layout: "stacked"` with a `busy` notice (from
@@ -1699,6 +1700,15 @@ describe("record-detail-layout showcase — boot-validator catches author mistak
     expect(() => validateBoot([broken])).toThrow(/tabs need at least 2 sections/);
   });
 });
+
+describe("record-detail-layout showcase — row link", () => {
+  test("the chip list opens the screen each row names, without a rowClick action", () => {
+    const screen = registry.getScreen("order-desk:screen:orders-by-chip");
+    if (screen?.type !== "projectionList") throw new Error("expected projectionList");
+    expect(screen.rowLink).toEqual({ screenField: "actionScreen", paramsField: "actionParams" });
+    expect(screen.rowActions).toBeUndefined();
+  });
+});
 ```
 
 ### src/__tests__/next-reminder.integration.test.ts
@@ -2946,6 +2956,8 @@ export const ordersByChipScreen: ScreenDefinition = {
     { field: "openAmount", label: "order-desk.col.open-amount" },
     { field: "status", label: "order-desk.col.status" },
   ],
+  // A tap or click anywhere on a row opens the screen the row names; an order without a next step names none and stays inert.
+  rowLink: { screenField: "actionScreen", paramsField: "actionParams" },
   namedFilters: [
     { id: "action-needed", label: "order-desk.filter.action-needed" },
     { id: "reminder-due", label: "order-desk.filter.reminder-due" },

@@ -111,3 +111,26 @@ describe("extension section that reports itself empty", () => {
     expect(screen.queryByText("Hinweisband")).toBeNull();
   });
 });
+
+describe("extension section naming different react and native components", () => {
+  const twoNames = {
+    ...section,
+    component: { react: { __component: "WebOnly" }, native: { __component: "PhoneOnly" } },
+  };
+
+  test("mounts the native name when only that one is registered", () => {
+    render(
+      <PrimitivesProvider value={createNativePrimitives()}>
+        <ExtensionSectionsProvider value={{ PhoneOnly: StubSection }}>
+          <ExtensionSectionMount section={twoNames} entityName="incident" entityId={null} />
+        </ExtensionSectionsProvider>
+      </PrimitivesProvider>,
+    );
+    screen.getByText("Stub-Inhalt");
+  });
+
+  test("with neither registered the hint names the react component", () => {
+    render(<ExtensionSectionMount section={twoNames} entityName="incident" entityId={null} />);
+    screen.getByText(/WebOnly/);
+  });
+});

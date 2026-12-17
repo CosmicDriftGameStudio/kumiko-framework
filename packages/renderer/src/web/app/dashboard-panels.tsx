@@ -27,9 +27,9 @@ import { rendererWarn } from "../../dev-console.ts";
 import { EMPTY_VALUE_PLACEHOLDER, type Translate } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
 import {
-  extensionSectionName,
   useAppFeatures,
   useExtensionSectionComponent,
+  useExtensionSectionName,
   useNav,
   useTranslation,
   useUserRoles,
@@ -147,7 +147,7 @@ function StatPanelContent({
   // when the icon name isn't registered. StatCard gates its accent chip on
   // `icon !== undefined`, so a resolved-but-hidden element used to leave a
   // stray accent-colored chip next to the label.
-  const iconName = panel.icon !== undefined ? extensionSectionName(panel.icon) : undefined;
+  const iconName = useExtensionSectionName(panel.icon);
   const Icon = useExtensionSectionComponent(iconName);
   useEffect(() => {
     if (panel.icon !== undefined && iconName !== undefined && Icon === undefined) {
@@ -919,7 +919,7 @@ export function CustomPanelBody({
   readonly screenId: string;
   readonly filterParams: Readonly<Record<string, unknown>>;
 }): ReactNode {
-  const name = extensionSectionName(panel.component);
+  const name = useExtensionSectionName(panel.component);
   const Component = useExtensionSectionComponent(name);
   useEffect(() => {
     if (name !== undefined && Component === undefined) {

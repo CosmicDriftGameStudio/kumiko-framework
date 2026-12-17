@@ -101,6 +101,8 @@ export type DashboardPanelGate = {
 export type DashboardPanelNarrow = {
   /** Leaves the panel out below the `sm` breakpoint (phone). `"web"` does so on a narrow web window only; the native start page still shows the panel. On a stat-group child it drops that stat from the group on a phone; not every child may hide. */
   readonly hideOnNarrow?: true | "web";
+  /** Leaves the panel out in the native app at every width and runs no query there; the browser still shows it, also on a phone. For content the app must not or need not show, such as a plan notice with a price or a setup checklist. On a stat-group child it drops that stat from the group. */
+  readonly hideInNativeApp?: true;
   /** Position below `sm`, like CSS `order`: panels are laid out by ascending value, a panel without one counts as 0, equal values keep the declared order. Integer ≥ 0. Desktop keeps the declared order. */
   readonly narrowOrder?: number;
   /** "side" puts the panel in the narrow right column of a `layout: "main-side"` dashboard, "top" in a full-width block above both columns; panels without it fill the main column. Not valid on a stat-group child or without that layout. */

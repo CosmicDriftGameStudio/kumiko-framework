@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import {
-  extensionSectionName,
   useExtensionSectionHint,
+  useExtensionSectionName,
   useExtensionSectionOrFallback,
 } from "../app/extension-sections.tsx";
 import type { EditSectionViewModel } from "../headless/index.ts";
@@ -22,7 +22,7 @@ export function DetailExtensionSection({
   readonly record: Readonly<Record<string, unknown>>;
 }): ReactNode {
   const [empty, setEmpty] = useState(false);
-  const name = extensionSectionName(section.component);
+  const name = useExtensionSectionName(section.component);
   const Component = useExtensionSectionOrFallback(name);
   const hint = useExtensionSectionHint(name, section.component);
   const recordId = record["id"];
