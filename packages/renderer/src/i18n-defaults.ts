@@ -568,7 +568,9 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.notifications.mailGroup": "By email",
     "kumiko.native.notifications.rings": "With sound.",
     "kumiko.native.notifications.quiet": "Quiet.",
-    "kumiko.native.notifications.choice.differsHead": "Right now different per administration:",
+    "kumiko.native.notifications.choice.differsHead": "Applies right now",
+    "kumiko.native.notifications.choice.nowSetBy": "{mode}, set by {person}",
+    "kumiko.native.notifications.choice.nowFixed": "{mode}, fixed for everyone",
     "kumiko.native.notifications.choice.appliesToAll":
       "Your choice here applies to all administrations.",
     "kumiko.native.notifications.choice.fixedStays": "What is fixed stays.",

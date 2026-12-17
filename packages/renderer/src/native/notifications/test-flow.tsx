@@ -21,6 +21,7 @@ import { Group, Row } from "../home-parts.tsx";
 import { useNativeToast } from "../toast.tsx";
 import { RequestHelpContext } from "./app-name.tsx";
 import {
+  ANSWERS,
   isRateLimited,
   MY_DEVICES_SCREEN_ID,
   PUSH_HANDLER_ANSWER_TEST,
@@ -46,8 +47,6 @@ type Phase =
   | { readonly kind: "asking"; readonly plan: SendTestResult }
   | { readonly kind: "declined"; readonly outcome: "rejected" | "too_late" }
   | { readonly kind: "answered"; readonly result: TestAnswer };
-
-const ANSWERS: readonly TestAnswer[] = ["rang", "silent", "nothing"];
 
 export function TestAlarmFlow({
   appName,

@@ -4,6 +4,7 @@ import type {
   CellEntry,
   DeliveryMode,
   DeviceRow,
+  TestAnswer,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 
 export const DELIVERY_HANDLER_SET_PREFERENCE = "delivery:write:set-preference";
@@ -17,6 +18,9 @@ export const NOTIFICATION_SETTINGS_SCREEN_ID = "notification-settings";
 export const MY_DEVICES_SCREEN_ID = "my-devices";
 /** Search parameter that opens the settings screen straight on the test alarm. */
 export const START_TEST_PARAM = "test";
+
+/** The answers to "did it ring?", in the order they are offered. */
+export const ANSWERS: readonly TestAnswer[] = ["rang", "silent", "nothing"];
 
 export const CHANNEL_EMAIL = "email";
 export const CHANNEL_PUSH = "push";

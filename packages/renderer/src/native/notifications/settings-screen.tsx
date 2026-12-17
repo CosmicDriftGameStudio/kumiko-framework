@@ -248,11 +248,6 @@ function MailRows({
             key={category.category}
             testID={`notification-${category.category}-email`}
             label={t(category.labelKey)}
-            hint={
-              mail.view.mode === null
-                ? differenceLinesOf(mail.entries, modeLabel, t).join("\n")
-                : undefined
-            }
             trailing={
               <ValueText>
                 {mail.view.mode === null

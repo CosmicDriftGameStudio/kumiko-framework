@@ -24,7 +24,9 @@ export const notificationsNativeEs: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.mailGroup": "Por correo electrónico",
   "kumiko.native.notifications.rings": "Con sonido.",
   "kumiko.native.notifications.quiet": "Silencioso.",
-  "kumiko.native.notifications.choice.differsHead": "Ahora mismo distinto en cada administración:",
+  "kumiko.native.notifications.choice.differsHead": "Vale ahora mismo",
+  "kumiko.native.notifications.choice.nowSetBy": "{mode}, fijado por {person}",
+  "kumiko.native.notifications.choice.nowFixed": "{mode}, fijado para todos",
   "kumiko.native.notifications.choice.appliesToAll":
     "Tu elección aquí vale para todas las administraciones.",
   "kumiko.native.notifications.choice.fixedStays": "Lo que está fijado se mantiene.",

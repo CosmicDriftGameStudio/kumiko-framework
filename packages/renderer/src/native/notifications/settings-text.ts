@@ -34,6 +34,20 @@ export function differenceLinesOf(
   });
 }
 
+/** The value of one administration and, for a fixed default, who set it; the administration is named beside it. */
+export function currentValueOf(
+  state: CellEntry["state"],
+  label: (mode: DeliveryMode) => string,
+  t: Translate,
+): string {
+  const mode = label(state.effective);
+  if (!state.locked) return mode;
+  const person = personOf(state.lockedBy);
+  return person === undefined
+    ? t("kumiko.native.notifications.choice.nowFixed", { mode })
+    : t("kumiko.native.notifications.choice.nowSetBy", { mode, person });
+}
+
 /** Who fixed the value when all administrations agree; with one administration also what happens when it is lifted. */
 export function lockNoteOf(
   entries: readonly CellEntry[],

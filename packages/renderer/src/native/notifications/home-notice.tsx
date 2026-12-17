@@ -10,10 +10,13 @@ import {
 } from "../../index.ts";
 import { NativeBanner } from "../banner.tsx";
 import { NativeButton } from "../button.tsx";
+import { ChoiceList } from "../choice-list.tsx";
+import { Group } from "../home-parts.tsx";
 import { onDeviceReported } from "../push.tsx";
 import { useSystemControls } from "../system-controls.ts";
 import { useNativeToast } from "../toast.tsx";
 import {
+  ANSWERS,
   currentDeviceOf,
   NOTIFICATION_SETTINGS_SCREEN_ID,
   openQuestionOf,
@@ -22,7 +25,7 @@ import {
   START_TEST_PARAM,
 } from "./model.ts";
 import { openAppNotificationSettings } from "./open-app-settings.ts";
-import { platformOf } from "./parts.tsx";
+import { Note, platformOf } from "./parts.tsx";
 
 type Permission = "unknown" | "granted" | "denied";
 
@@ -177,26 +180,21 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
       });
   };
   return (
-    <NativeBanner
-      padded
-      actionsPlacement="below"
-      variant="primary"
-      title={t("kumiko.native.notifications.question.homeTitle")}
-      actions={
-        <>
-          <NativeButton variant="secondary" onClick={() => answer("rang")}>
-            {t(`kumiko.native.notifications.answer.${variant}.rang`)}
-          </NativeButton>
-          <NativeButton variant="secondary" onClick={() => answer("silent")}>
-            {t(`kumiko.native.notifications.answer.${variant}.silent`)}
-          </NativeButton>
-          <NativeButton variant="secondary" onClick={() => answer("nothing")}>
-            {t(`kumiko.native.notifications.answer.${variant}.nothing`)}
-          </NativeButton>
-        </>
-      }
-    >
-      {t("kumiko.native.notifications.question.homeLead")}
-    </NativeBanner>
+    <>
+      <Group title={t("kumiko.native.notifications.question.homeTitle")}>
+        <ChoiceList
+          options={ANSWERS.map((value) => ({
+            value,
+            label: t(`kumiko.native.notifications.answer.${variant}.${value}`),
+          }))}
+          isSelected={() => false}
+          onPick={(option) => {
+            const picked = ANSWERS.find((value) => value === option.value);
+            if (picked !== undefined) answer(picked);
+          }}
+        />
+      </Group>
+      <Note>{t("kumiko.native.notifications.question.homeLead")}</Note>
+    </>
   );
 }

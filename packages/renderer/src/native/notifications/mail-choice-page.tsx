@@ -14,8 +14,8 @@ import { useTranslation } from "../../index.ts";
 import { ChoiceList } from "../choice-list.tsx";
 import { Group } from "../home-parts.tsx";
 import { CHANNEL_EMAIL } from "./model.ts";
-import { Note } from "./parts.tsx";
-import { differenceLinesOf, lockNoteOf } from "./settings-text.ts";
+import { Note, PlainLine } from "./parts.tsx";
+import { currentValueOf, lockNoteOf } from "./settings-text.ts";
 
 export type PushState = "off" | "on" | "none";
 
@@ -68,16 +68,17 @@ export function MailChoicePage({
   return (
     <ScrollView testID="notification-mail-choice" contentInsetAdjustmentBehavior="automatic">
       {view.mode === null ? (
-        <Note testID="notification-mail-differs">
-          {[
-            t("kumiko.native.notifications.choice.differsHead"),
-            ...differenceLinesOf(entries, modeLabel, t),
-            t("kumiko.native.notifications.choice.appliesToAll"),
-            ...(entries.some((entry) => entry.state.locked)
-              ? [t("kumiko.native.notifications.choice.fixedStays")]
-              : []),
-          ].join("\n")}
-        </Note>
+        <Group title={t("kumiko.native.notifications.choice.differsHead")}>
+          {entries.map((entry, index) => (
+            <PlainLine
+              key={entry.tenant.tenantId}
+              testID={`notification-mail-now-${entry.tenant.tenantId}`}
+              name={entry.tenant.tenantName}
+              subtitle={currentValueOf(entry.state, modeLabel, t)}
+              ruled={index > 0}
+            />
+          ))}
+        </Group>
       ) : null}
       <Group title={t("kumiko.native.notifications.mailGroup")}>
         <ChoiceList
@@ -89,6 +90,16 @@ export function MailChoicePage({
           }}
         />
       </Group>
+      {view.mode === null ? (
+        <Note testID="notification-mail-scope">
+          {[
+            t("kumiko.native.notifications.choice.appliesToAll"),
+            ...(entries.some((entry) => entry.state.locked)
+              ? [t("kumiko.native.notifications.choice.fixedStays")]
+              : []),
+          ].join(" ")}
+        </Note>
+      ) : null}
       {lock === null ? null : <Note testID="notification-mail-lock">{lock}</Note>}
     </ScrollView>
   );
