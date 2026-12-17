@@ -112,7 +112,7 @@ a.button{text-decoration:none}
 .band a{color:#4a515e}
 .footer{padding:20px 24px 0;text-align:center;font-size:12px;color:#5a6170}
 .footer a{color:#5a6170}
-@media (max-width:480px){.page{padding:24px 12px}.brand{padding:24px 20px 0}.content{padding:20px 20px 28px}.band{padding:14px 20px}h1{font-size:20px}.button{width:100%}}`;
+@media (max-width:480px){.page{padding:24px 12px}.brand{padding:24px 20px 0}.content{padding:20px 20px 28px}.band{padding:14px 20px}h1{font-size:20px}.button{width:100%;text-align:center}.actions{flex-direction:column;align-items:stretch}}`;
 }
 
 function brandRowHtml(chrome: MailChrome): string {
