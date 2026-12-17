@@ -555,6 +555,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.reference.system-tenant": "System",
   "kumiko.reference.system-user": "System",
   "kumiko.reference.unknown-user": "Unknown",
+  "kumiko.reference.unknown": "Not available",
   "kumiko.rowAction.failed": "Action failed",
   "kumiko.rowAction.deleted": "Deleted",
   "kumiko.rowAction.deletedNamed": "“{label}” deleted",
