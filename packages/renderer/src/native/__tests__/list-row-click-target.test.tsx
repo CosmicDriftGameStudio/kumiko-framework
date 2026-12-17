@@ -1,6 +1,10 @@
 // A list action marked `rowClick` on the phone: the tap goes straight to its detail page.
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type {
+  EntityListScreenDefinition,
+  ProjectionListScreenDefinition,
+  RowAction,
+} from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
@@ -27,32 +31,52 @@ const { createGapBoard } = await import("../gaps.ts");
 
 afterEach(cleanup);
 
-const listOpening = (target: string): ProjectionListScreenDefinition => ({
+const editAction: RowAction = {
+  kind: "navigate",
+  id: "edit",
+  label: "Edit",
+  screen: "task-form",
+  entityId: "id",
+};
+
+const openScreen = (screenId: string): RowAction => ({
+  kind: "navigate",
+  id: "open",
+  label: "Open",
+  screen: screenId,
+  entityId: "id",
+  rowClick: true,
+});
+
+const listWith = (rowActions: readonly RowAction[]): ProjectionListScreenDefinition => ({
   id: "task-list",
   type: "projectionList",
   query: "tasks:query:task:overview",
   columns: ["title"],
-  rowActions: [
-    {
-      kind: "navigate",
-      id: "open",
-      label: "Open file",
-      screen: target,
-      entityId: "id",
-      rowClick: true,
-    },
-    { kind: "navigate", id: "edit", label: "Edit", screen: "task-form", entityId: "id" },
-  ],
+  rowActions,
 });
 
-const schemaWith = (listScreen: ProjectionListScreenDefinition): FeatureSchema => ({
+const entityListWithoutRowClick: EntityListScreenDefinition = {
+  id: "task-list",
+  type: "entityList",
+  entity: "task",
+  columns: ["title"],
+  rowActions: [editAction],
+};
+
+const schemaWith = (
+  listScreen: ProjectionListScreenDefinition | EntityListScreenDefinition,
+): FeatureSchema => ({
   featureName: "tasks",
-  entities: {},
+  entities: {
+    task: { fields: { title: { type: "text" } } },
+  },
   screens: [
     listScreen,
     {
       id: "task-file",
       type: "projectionDetail",
+      detailFor: "task",
       query: "tasks:query:task:detail",
       layout: { sections: [] },
     },
@@ -62,8 +86,8 @@ const schemaWith = (listScreen: ProjectionListScreenDefinition): FeatureSchema =
 
 const rows = [{ id: "t1", title: "Pay rent" }];
 
-function renderList(target: string) {
-  const schema = schemaWith(listOpening(target));
+function renderList(listScreen: ProjectionListScreenDefinition | EntityListScreenDefinition) {
+  const schema = schemaWith(listScreen);
   const navigations: unknown[] = [];
   const drawnPages: string[] = [];
   const nav: NavApi = {
@@ -100,17 +124,58 @@ function renderList(target: string) {
   return { navigations, drawnPages };
 }
 
-describe("native list rowClick action", () => {
-  test("a tap opens the detail page the action names, without a page drawn from the row", async () => {
-    const { navigations, drawnPages } = renderList("task-file");
-    await userEvent.click(await screen.findByText("Pay rent"));
+async function tapRow(listScreen: ProjectionListScreenDefinition | EntityListScreenDefinition) {
+  const result = renderList(listScreen);
+  await userEvent.click(await screen.findByText("Pay rent"));
+  return result;
+}
+
+describe("native list row tap", () => {
+  test("a rowClick action naming a detail screen opens that page, not one drawn from the row", async () => {
+    const { navigations, drawnPages } = await tapRow(
+      listWith([openScreen("task-file"), editAction]),
+    );
     expect(navigations).toMatchObject([{ screenId: "task-file", entityId: "t1" }]);
     expect(drawnPages).toEqual([]);
   });
 
-  test("a form behind the row stays an action of the page drawn from the row", async () => {
-    const { navigations, drawnPages } = renderList("task-form");
-    await userEvent.click(await screen.findByText("Pay rent"));
+  test("a rowClick action naming an entity opens the detail page of that entity", async () => {
+    const open: RowAction = {
+      kind: "navigate",
+      id: "open",
+      label: "Open",
+      entity: "task",
+      entityId: "id",
+      rowClick: true,
+    };
+    const { navigations, drawnPages } = await tapRow(listWith([open, editAction]));
+    expect(navigations).toMatchObject([{ entity: "task", id: "t1" }]);
+    expect(drawnPages).toEqual([]);
+  });
+
+  test("an entityList without a rowClick action opens the detail page of its entity", async () => {
+    const { navigations, drawnPages } = await tapRow(entityListWithoutRowClick);
+    expect(navigations).toMatchObject([{ entity: "task", id: "t1" }]);
+    expect(drawnPages).toEqual([]);
+  });
+
+  test("a rowClick action naming a form stays an action of the page drawn from the row", async () => {
+    const { navigations, drawnPages } = await tapRow(
+      listWith([openScreen("task-form"), editAction]),
+    );
+    expect(navigations).toEqual([]);
+    expect(drawnPages).toEqual(["Pay rent"]);
+  });
+
+  test("a rowClick drawer stays an action of the page drawn from the row", async () => {
+    const drawer: RowAction = {
+      kind: "drawer",
+      id: "peek",
+      label: "Peek",
+      screen: "task-file",
+      rowClick: true,
+    };
+    const { navigations, drawnPages } = await tapRow(listWith([drawer, editAction]));
     expect(navigations).toEqual([]);
     expect(drawnPages).toEqual(["Pay rent"]);
   });
