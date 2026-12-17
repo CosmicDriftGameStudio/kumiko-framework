@@ -177,11 +177,15 @@ function isSessionWithoutOwnIdentity(user: SessionUser): boolean {
   return isAnonymousSessionUser(user) || user.pat !== undefined || user.origin !== undefined;
 }
 
+function sortedRolesOf(user: SessionUser): readonly string[] {
+  return [...user.roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
 function groupKeyOf(user: SessionUser, aggregateType: string): string {
   return JSON.stringify([
     user.tenantId,
     aggregateType,
-    [...user.roles].sort(),
+    sortedRolesOf(user),
     user.locale ?? null,
     user.timezone ?? null,
   ]);
@@ -214,7 +218,7 @@ export function createSseRowSource(options: SseRowSourceOptions): SseRowSource {
   const openGroups = new Map<string, RowGroup>();
 
   const isUniformFor = (aggregateType: string, plan: EntityRowPlan, user: SessionUser): boolean => {
-    const cacheKey = JSON.stringify([aggregateType, [...user.roles].sort()]);
+    const cacheKey = JSON.stringify([aggregateType, sortedRolesOf(user)]);
     const cached = uniformByRoles.get(cacheKey);
     if (cached !== undefined) return cached;
     const uniform = plan.readMaps.every((map) => mapIsUniformForRoles(map, user.roles));
