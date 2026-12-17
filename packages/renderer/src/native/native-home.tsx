@@ -24,6 +24,7 @@ import { isCapReached, useCapUsage } from "../hooks/use-create-cap-reached.ts";
 import { useTranslation } from "../index.ts";
 import { AccountRow } from "./account-row.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
+import { OfflineNoticeProvider } from "./dashboard-offline-notice.tsx";
 import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
 import {
@@ -328,33 +329,37 @@ export function HomeList({
                 contentInsetAdjustmentBehavior="automatic"
                 keyboardShouldPersistTaps="handled"
               >
-                {collapsingTitle.largeTitle}
-                {HomeNotice === undefined ? null : <HomeNotice />}
-                {searchInList ? (
-                  <SidebarSearchRow
-                    placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
-                    onChangeText={setListQuery}
-                    createButton={createButton}
-                    onOpen={openSearchPage}
+                <OfflineNoticeProvider>
+                  {collapsingTitle.largeTitle}
+                  {HomeNotice === undefined ? null : <HomeNotice />}
+                  {searchInList ? (
+                    <SidebarSearchRow
+                      placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
+                      onChangeText={setListQuery}
+                      createButton={createButton}
+                      onOpen={openSearchPage}
+                    />
+                  ) : null}
+                  {(searching && inSidebar) || accountLast ? null : (
+                    <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
+                  )}
+                  <HomeSections
+                    dashboard={searching || inSidebar ? undefined : homeDashboard}
+                    groups={groups}
+                    targets={targets}
+                    sidebar={sidebar}
                   />
-                ) : null}
-                {(searching && inSidebar) || accountLast ? null : (
-                  <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
-                )}
-                <HomeSections
-                  dashboard={searching || inSidebar ? undefined : homeDashboard}
-                  groups={groups}
-                  targets={targets}
-                  sidebar={sidebar}
-                />
-                {searching ? (
-                  <SearchResults hits={hits} features={features} onOpen={openTarget} />
-                ) : null}
-                {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
-                {accountLast && !searching ? (
-                  <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
-                ) : null}
-                <View style={home.bottom} />
+                  {searching ? (
+                    <SearchResults hits={hits} features={features} onOpen={openTarget} />
+                  ) : null}
+                  {nothingFound ? (
+                    <SearchEmpty label={t("kumiko.native.home.searchEmpty")} />
+                  ) : null}
+                  {accountLast && !searching ? (
+                    <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
+                  ) : null}
+                  <View style={home.bottom} />
+                </OfflineNoticeProvider>
               </ScrollView>
               <HomeSearchPage
                 open={searchPageOpen}

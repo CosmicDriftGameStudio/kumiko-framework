@@ -101,7 +101,7 @@ function statLabelOf(
 // The tile is on the board while mounted; its figure is reported once the query answered.
 function useStatReport(
   stat: DashboardStatPanel,
-  answered: boolean,
+  answeredAt: number | null,
   numeric: number | undefined,
   tone: ReturnType<typeof statToneOf>,
   translate: Translate,
@@ -117,10 +117,10 @@ function useStatReport(
     return () => forget(stat.id);
   }, [stat.id, register, forget]);
   useEffect(() => {
-    if (answered) {
-      report(stat.id, { value: numeric, tone, label, labelHasCount, answeredAtMs: Date.now() });
+    if (answeredAt !== null) {
+      report(stat.id, { value: numeric, tone, label, labelHasCount, answeredAtMs: answeredAt });
     }
-  }, [answered, stat.id, numeric, tone, label, labelHasCount, report]);
+  }, [answeredAt, stat.id, numeric, tone, label, labelHasCount, report]);
 }
 
 // A tone lights the symbol only while there is something to count.
@@ -223,7 +223,7 @@ function StatTile({
   const theme = useNativeTheme();
   const nav = useNav();
   const formats = useNativeDashboardFormats();
-  const { data, error, refetch } = useDashboardQuery<Readonly<Record<string, unknown>>>(
+  const { data, error, refetch, answeredAt } = useDashboardQuery<Readonly<Record<string, unknown>>>(
     stat.query,
     // A navigate tile counts exactly what its target list can reproduce from the URL.
     stat.navigate === undefined ? panelPayload(stat, screenParams) : (stat.params ?? {}),
@@ -234,7 +234,7 @@ function StatTile({
   const numeric = typeof rawValue === "number" ? rawValue : undefined;
   const tone = statToneOf(stat, record);
   const label = statLabelOf(stat, record, numeric, wide, translate);
-  useStatReport(stat, data !== null, numeric, tone, translate);
+  useStatReport(stat, answeredAt, numeric, tone, translate);
 
   const valueText =
     numeric !== undefined

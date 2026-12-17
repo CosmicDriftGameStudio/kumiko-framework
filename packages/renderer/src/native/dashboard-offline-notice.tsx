@@ -28,6 +28,7 @@ export const OfflineBoardContext = createContext<OfflineBoard | undefined>(undef
 /** Collects the queries of a screen that lost the network while their last answer is on screen, and shows one line for all of them. */
 export function OfflineNoticeProvider({ children }: { readonly children: ReactNode }): ReactNode {
   const t = useTranslation();
+  const outer = useContext(OfflineBoardContext);
   const [reports, setReports] = useState<ReadonlyMap<string, OfflineReport>>(new Map());
   const report = useCallback((queryId: string, next: OfflineReport | undefined) => {
     setReports((prev) => {
@@ -44,6 +45,8 @@ export function OfflineNoticeProvider({ children }: { readonly children: ReactNo
     (found, next) => (found === undefined || next.answeredAt < found.answeredAt ? next : found),
     undefined,
   );
+  // A host screen (the start page) already speaks for all its queries, a dashboard inside it adds none.
+  if (outer !== undefined) return children;
   return (
     <OfflineBoardContext value={board}>
       {oldest === undefined ? null : (

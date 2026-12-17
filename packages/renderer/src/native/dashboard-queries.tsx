@@ -31,7 +31,7 @@ export function useDashboardQuery<TData>(
   type: string,
   payload: Readonly<Record<string, unknown>>,
   options: { readonly resultField?: string } = {},
-): UseQueryResult<TData> {
+): UseQueryResult<TData> & { readonly answeredAt: number | null } {
   const refreshIntervalMs = useContext(RefreshIntervalContext);
   const result = useQuery<TData>(type, payload, {
     live: true,

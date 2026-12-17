@@ -276,14 +276,14 @@ describe("reloading the start page", () => {
     const visibility = visibilityStore();
     render(hostedHome(network, visibility, { current: undefined }));
     await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
-    act(() => visibility.set("hidden"));
     network.asked.length = 0;
+    act(() => visibility.set("hidden"));
     expect(network.asked).toHaveLength(0);
 
     network.answer = { isSuccess: false, error: NETWORK_ERROR };
     act(() => visibility.set("visible"));
 
     await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
-    expect([...new Set(network.asked)].sort()).toEqual(["demo:query:late", "demo:query:open"]);
+    expect([...network.asked].sort()).toEqual(["demo:query:late", "demo:query:open"]);
   });
 });
