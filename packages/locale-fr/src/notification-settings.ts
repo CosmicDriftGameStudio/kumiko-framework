@@ -1,3 +1,4 @@
+// @runtime client
 // Notification settings screens (what reaches the phone and by email), team defaults and the saved/undo messages.
 
 export const notificationSettingsFr: Readonly<Record<string, string>> = {

@@ -86,6 +86,8 @@ export const notificationPreferenceEntity = createEntity({
     channel: createTextField({ required: true, personal: false, reason: "technical_reference" }), // "inApp", "email", a chat channel, or "*"
     enabled: createBooleanField({ default: true }),
     onlyUnread: createBooleanField({ default: false }),
+    // The person took their choice back: the row stays, but the team default and the catalog decide.
+    followsDefault: createBooleanField({ default: false }),
   },
 });
 
@@ -130,6 +132,7 @@ export const notificationPreferencesTable = pgTable(
     channel: text("channel").notNull(),
     enabled: boolean("enabled").default(true).notNull(),
     onlyUnread: boolean("only_unread").default(false).notNull(),
+    followsDefault: boolean("follows_default").default(false).notNull(),
   },
   (table) => [
     uniqueIndex("read_notification_preferences_unique").on(

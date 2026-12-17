@@ -42,7 +42,10 @@ function pushBinding(overrides: Partial<Push> = {}): Push {
   };
 }
 
-function registered(push: Push): {
+function registered(
+  push: Push,
+  refuses: () => boolean = () => false,
+): {
   readonly writes: { readonly type: string; readonly payload: unknown }[];
   readonly mount: () => void;
 } {
@@ -50,6 +53,17 @@ function registered(push: Push): {
   const dispatcher = createMockDispatcher({
     write: (type, payload) => {
       writes.push({ type, payload });
+      if (refuses()) {
+        return {
+          isSuccess: false,
+          error: {
+            code: "internal_error",
+            httpStatus: 503,
+            i18nKey: "errors.internal",
+            message: "busy",
+          },
+        };
+      }
       return { isSuccess: true, data: {} };
     },
   });
@@ -152,6 +166,27 @@ describe("push registration", () => {
       ),
     ).not.toThrow();
     await act(async () => {});
+  });
+
+  test("a registration the server refused is sent again for the same token", async () => {
+    let listener: ((device: { platform: "ios" | "android"; token: string }) => void) | undefined;
+    let refused = 1;
+    const { writes, mount } = registered(
+      pushBinding({
+        subscribeTokenChanged: (next) => {
+          listener = next;
+          return () => {};
+        },
+      }),
+      () => refused-- > 0,
+    );
+    mount();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const same = { platform: "ios", token: "apns-token" } as const;
+    await act(async () => listener?.(same));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    await act(async () => listener?.(same));
+    expect(writes).toHaveLength(2);
   });
 
   test("a token the OS issues while the app runs is registered again, and listening stops on unmount", async () => {

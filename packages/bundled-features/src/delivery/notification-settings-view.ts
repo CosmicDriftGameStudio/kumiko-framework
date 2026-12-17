@@ -77,6 +77,21 @@ export function ownCategoryMode(
   return row === undefined ? null : modeOfPreference(row);
 }
 
+// Looks at the single notifications too: a choice from before the categories still counts.
+export function hasOwnCategoryChoice(
+  registry: Registry,
+  info: CatalogCategoryInfo,
+  rows: readonly NotificationPreferenceRow[],
+  channel: string,
+): boolean {
+  if (ownCategoryMode(rows, info.category, channel) !== null) return true;
+  const names = info.notifications.flatMap(({ name }) => notificationTypeNames(registry, name));
+  return rows.some(
+    (row) =>
+      names.includes(row.notificationType) && (row.channel === channel || row.channel === "*"),
+  );
+}
+
 // The category's mode on one channel is the weakest of its notifications that may use the channel.
 export function effectiveCategoryMode(args: {
   readonly registry: Registry;

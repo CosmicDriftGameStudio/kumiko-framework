@@ -10,6 +10,9 @@ export type NotificationPreferenceRow = {
   readonly onlyUnread: boolean;
 };
 
+// Part of every read of own choices: a choice the person took back does not count.
+export const STANDING_CHOICE = { followsDefault: false } as const;
+
 export async function selectNotificationPreferencesForUsers(
   db: DbConnection,
   tenantId: TenantId,
@@ -23,6 +26,7 @@ export async function selectNotificationPreferencesForUsers(
      FROM read_notification_preferences
      WHERE tenant_id = $1
        AND user_id = ANY($2::text[])
+       AND follows_default = false
        AND (notification_type = ANY($3::text[]) OR notification_type = '*')`,
     [tenantId, toPostgresArrayLiteral(userIds), toPostgresArrayLiteral(notificationTypeNames)],
   );

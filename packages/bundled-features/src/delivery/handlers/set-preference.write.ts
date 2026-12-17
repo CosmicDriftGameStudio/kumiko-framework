@@ -5,6 +5,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   DELIVERY_MODES,
+  FOLLOW_DEFAULT,
   type PreferenceTenantResult,
   type SetPreferenceResult,
 } from "@cosmicdrift/kumiko-types/notification-settings";
@@ -75,9 +76,10 @@ export const setPreferenceWrite = defineWriteHandler({
   schema: z.object({
     notificationType: z.string(), // qualified name, "*" or "category:<id>"
     channel: z.string(), // "inApp", "email", etc. or "*"
-    // Either enabled or mode; mode adds "when-unread" to on and off.
+    // Either enabled or mode; mode adds "when-unread" to on and off, and "default" takes the own
+    // choice back so the team default applies again.
     enabled: z.boolean().optional(),
-    mode: z.enum(DELIVERY_MODES).optional(),
+    mode: z.enum([...DELIVERY_MODES, FOLLOW_DEFAULT]).optional(),
     // "all-memberships" writes into every tenant the signed-in person belongs to; tenants whose
     // locked team default is stronger are skipped and named in the result.
     scope: z.enum(["current", "all-memberships"]).default("current"),
@@ -112,11 +114,12 @@ export const setPreferenceWrite = defineWriteHandler({
     // is guaranteed there. No client-supplied userId exists on this payload;
     // scopedTo is the enforcement path that keeps it that way.
     const db = ctx.systemDb.scopedTo(tenantId);
-    const { enabled } = preferenceFieldsOfMode(prepared.mode);
     const summary = {
       notificationType: prepared.notificationType,
       channel: prepared.channel,
-      enabled,
+      ...(prepared.mode !== FOLLOW_DEFAULT && {
+        enabled: preferenceFieldsOfMode(prepared.mode).enabled,
+      }),
       mode: prepared.mode,
     };
     const writeHere = () =>

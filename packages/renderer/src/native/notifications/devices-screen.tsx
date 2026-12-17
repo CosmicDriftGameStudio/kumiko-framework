@@ -6,6 +6,7 @@ import {
   formatTime,
   isToday,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ReactNode, useContext } from "react";
 import { ActivityIndicator, ScrollView } from "react-native";
 import {

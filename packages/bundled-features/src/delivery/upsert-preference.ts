@@ -37,6 +37,7 @@ type PreferenceLookupRow = {
   readonly version: number;
   readonly enabled: boolean;
   readonly onlyUnread: boolean;
+  readonly followsDefault: boolean;
 };
 
 async function lookup(
@@ -54,11 +55,14 @@ async function lookup(
   });
 }
 
-export type UpsertPreferenceInput = {
+export type PreferenceKey = {
   readonly tenantId: TenantId;
   readonly userId: string;
   readonly notificationType: string;
   readonly channel: string;
+};
+
+export type UpsertPreferenceInput = PreferenceKey & {
   readonly enabled: boolean;
   // Only meaningful together with enabled; absent means false.
   readonly onlyUnread?: boolean;
@@ -79,15 +83,27 @@ function preferenceAggregateId(
   );
 }
 
+function changesOf(input: UpsertPreferenceInput) {
+  return {
+    enabled: input.enabled,
+    onlyUnread: input.onlyUnread ?? false,
+    followsDefault: false,
+  };
+}
+
+function isUnchanged(existing: PreferenceLookupRow, input: UpsertPreferenceInput): boolean {
+  return (
+    !existing.followsDefault &&
+    existing.enabled === input.enabled &&
+    existing.onlyUnread === (input.onlyUnread ?? false)
+  );
+}
+
 /**
  * Idempotent "set-this-preference-to-enabled-state" against the preferences
  * aggregate stream. Emits either `.created` (first time) or `.updated`
  * (subsequent) and converges a concurrent create-race onto the winner's row.
  */
-function isUnchanged(existing: PreferenceLookupRow, input: UpsertPreferenceInput): boolean {
-  return existing.enabled === input.enabled && existing.onlyUnread === (input.onlyUnread ?? false);
-}
-
 export async function upsertPreference(
   db: TenantDb,
   actor: SessionUser,
@@ -107,7 +123,7 @@ export async function upsertPreference(
       {
         id: existing.id,
         version: existing.version,
-        changes: { enabled: input.enabled, onlyUnread: input.onlyUnread ?? false },
+        changes: changesOf(input),
       },
       actor,
       db,
@@ -154,11 +170,28 @@ export async function upsertPreference(
     {
       id: afterRace.id,
       version: afterRace.version,
-      changes: { enabled: input.enabled, onlyUnread: input.onlyUnread ?? false },
+      changes: changesOf(input),
     },
     actor,
     db,
   );
   if (!result.isSuccess) return result;
   return { isSuccess: true, data: input };
+}
+
+/** Takes a person's own choice back, so the team default and the catalog decide again. */
+export async function clearPreference(
+  db: TenantDb,
+  actor: SessionUser,
+  key: PreferenceKey,
+): Promise<WriteResult<PreferenceKey>> {
+  const existing = await lookup(db, key.tenantId, key.userId, key.notificationType, key.channel);
+  if (!existing || existing.followsDefault) return { isSuccess: true, data: key };
+  const result = await executor.update(
+    { id: existing.id, version: existing.version, changes: { followsDefault: true } },
+    actor,
+    db,
+  );
+  if (!result.isSuccess) return result;
+  return { isSuccess: true, data: key };
 }

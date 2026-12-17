@@ -11,6 +11,7 @@ import {
   entriesOf,
   groupByPreviousMode,
   preferencePayload,
+  type RequestedMode,
   restoreModes,
   type SetPreferenceResult,
   type SettingsCategory,
@@ -55,7 +56,7 @@ export function useNotificationPreferenceSave({
   const write = (
     category: string,
     channel: string,
-    mode: DeliveryMode,
+    mode: RequestedMode,
     tenantIds: readonly string[] | null,
   ) =>
     dispatcher.write<SetPreferenceResult>(
@@ -67,7 +68,7 @@ export function useNotificationPreferenceSave({
     (
       category: SettingsCategory,
       channel: string,
-      previous: ReadonlyMap<DeliveryMode, readonly string[]>,
+      previous: ReadonlyMap<RequestedMode, readonly string[]>,
     ) =>
     async (): Promise<void> => {
       const restored = await restoreModes(previous, (mode, tenantIds) =>

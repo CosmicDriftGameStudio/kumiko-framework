@@ -382,6 +382,29 @@ describe("the link switches off the whole topic", () => {
     expect(states.map((state) => state.effective)).toEqual(["immediate", "immediate"]);
   });
 
+  test("after an undo a person without an own choice follows the team default again, and can switch off again", async () => {
+    const anna = await person("Anna Folgt", [tenantB]);
+    const thomas = await person("Thomas Nord", [tenantB], ["TenantAdmin"]);
+    const teamDefault = (mode: "immediate" | "never") =>
+      stack.http.writeOk(
+        "delivery:write:set-policy",
+        { category: "deadlines", channel: "email", mode, locked: false },
+        createTestUser({ id: thomas.id, tenantId: tenantB, roles: ["TenantAdmin"] }),
+      );
+    const emailNow = async () => (await emailStateOf(anna.id, tenantB))[0];
+    const switchOff = async () => (await confirmForm(await tokenFor(anna.id, tenantB))).text();
+    await teamDefault("immediate");
+
+    await undo(undoTokenOf(await switchOff()) ?? "");
+    expect(await emailNow()).toMatchObject({ own: null, effective: "immediate" });
+    await teamDefault("never");
+    expect(await emailNow()).toMatchObject({ own: null, effective: "never" });
+
+    await teamDefault("immediate");
+    await switchOff();
+    expect(await emailNow()).toMatchObject({ own: "never", effective: "never" });
+  });
+
   test("an old undo token without restore keeps the old single-notification behaviour", async () => {
     const anna = await person("Anna Alttoken", [tenantA]);
     await setMail(anna.id, tenantA, PLAIN, "never");

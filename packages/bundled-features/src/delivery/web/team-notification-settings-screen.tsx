@@ -1,8 +1,7 @@
 import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
-import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { type DeliveryMode, isDeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useState } from "react";
-import { isDeliveryMode } from "../effective-delivery-mode.ts";
 import { DeliveryQueries } from "./public-names.ts";
 import { useModeLabel } from "./settings-controls.tsx";
 import { TableRow, TableSection } from "./settings-table.tsx";

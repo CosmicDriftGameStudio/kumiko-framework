@@ -177,7 +177,7 @@ const setPolicy = (
 const setOwn = (
   actor: ReturnType<typeof asUser>,
   notificationType: string,
-  mode: Mode,
+  mode: Mode | "default",
   extra: Record<string, unknown> = {},
 ) =>
   stack.http.writeOk<SetPreferenceResult>(
@@ -232,6 +232,32 @@ describe("own overview across administrations", () => {
       lockedBy: { kind: "person", displayName: "Thomas Berger" },
     });
     expect(emailIn(tenantB)).toMatchObject({ own: null, locked: false, lockedBy: null });
+  });
+
+  test("taking the own choice back follows the team default again, in every administration", async () => {
+    const thomas = await person("Thomas Vorgabe", [tenantA], ["TenantAdmin"]);
+    const anna = await person("Anna Vorgabe", [tenantA, tenantB]);
+    const asAnna = asUser(anna, tenantA);
+    const everywhere = { scope: "all-memberships" };
+    await setPolicy(asUser(thomas, tenantA, ["TenantAdmin"]), "updates", "when-unread", true);
+    const emailStates = async () =>
+      (await overview(asAnna)).categories
+        .find((c) => c.category === "updates")
+        ?.perTenant.map((t) => t.channels.find((c) => c.channel === "email"));
+
+    await setOwn(asAnna, "category:updates", "immediate", everywhere);
+    expect((await emailStates())?.map((s) => [s?.own, s?.hasOwnChoice])).toEqual([
+      ["immediate", true],
+      ["immediate", true],
+    ]);
+
+    const result = await setOwn(asAnna, "category:updates", "default", everywhere);
+    expect(result.results?.map((entry) => entry.status)).toEqual(["written", "written"]);
+    expect((await emailStates())?.map((s) => [s?.own, s?.hasOwnChoice])).toEqual([
+      [null, false],
+      [null, false],
+    ]);
+    expect((await emailStates())?.[0]?.effective).toBe("when-unread");
   });
 
   test("a category says whether it rings: with a sound notification yes, without no", async () => {

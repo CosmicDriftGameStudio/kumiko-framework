@@ -1,3 +1,4 @@
+// @runtime client
 // Notification masks of the native app (settings, test alarm, devices, home notice).
 
 export const notificationsNativeDe: Readonly<Record<string, string>> = {

@@ -4,6 +4,7 @@ import {
   type CellView,
   DELIVERY_MODES,
   type DeliveryMode,
+  isDeliveryMode,
   isOn,
   isWeaker,
   leavesStrongerChoice,
@@ -11,7 +12,6 @@ import {
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { ReactNode } from "react";
-import { isDeliveryMode } from "../effective-delivery-mode.ts";
 import { setterIsPerson } from "./settings-model.ts";
 
 const MIXED_VALUE = "mixed";

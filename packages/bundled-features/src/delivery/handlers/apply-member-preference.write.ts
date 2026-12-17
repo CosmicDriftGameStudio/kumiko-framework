@@ -1,6 +1,10 @@
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
-import { DELIVERY_MODES, type PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
+import {
+  DELIVERY_MODES,
+  FOLLOW_DEFAULT,
+  type PolicySetter,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import {
   isPreparedPreference,
@@ -15,7 +19,7 @@ export const applyMemberPreferenceWrite = defineWriteHandler({
     userId: z.string().min(1),
     notificationType: z.string().min(1),
     channel: z.string().min(1),
-    mode: z.enum(DELIVERY_MODES),
+    mode: z.enum([...DELIVERY_MODES, FOLLOW_DEFAULT]),
   }),
   access: { roles: [SYSTEM_ROLE] },
   // Only reachable from setPreference with scope "all-memberships", which takes the userId

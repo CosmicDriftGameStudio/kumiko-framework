@@ -2,8 +2,18 @@
 // server handlers, the web masks and the native masks all read them from here, so a rule
 // changes in exactly one place.
 
+import { Temporal } from "./temporal.ts";
+
 export const DELIVERY_MODES = ["immediate", "when-unread", "never"] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
+
+export function isDeliveryMode(value: unknown): value is DeliveryMode {
+  return DELIVERY_MODES.some((mode) => mode === value);
+}
+
+/** Takes the person's own choice back, so later changes of the team default reach them again. */
+export const FOLLOW_DEFAULT = "default";
+export type RequestedMode = DeliveryMode | typeof FOLLOW_DEFAULT;
 
 /** How long an app notice may stay unread before "only if unread" sends the mail. */
 export const WHEN_UNREAD_WAIT_MINUTES = 15;
@@ -45,6 +55,8 @@ export type SettingsChannelState = {
   readonly channel: string;
   /** The person's own choice for the whole category on this channel, null when they never chose. */
   readonly own: DeliveryMode | null;
+  /** True when the person chose the category or one of its single notifications on this channel. */
+  readonly hasOwnChoice: boolean;
   /** What actually happens: own choice, team default and catalog default combined. */
   readonly effective: DeliveryMode;
   readonly teamDefault: DeliveryMode | null;
@@ -102,8 +114,9 @@ export type PreferenceTenantResult = TenantRef & {
 export type SetPreferenceResult = {
   readonly notificationType: string;
   readonly channel: string;
-  readonly enabled: boolean;
-  readonly mode: DeliveryMode;
+  /** Absent when the own choice was taken back. */
+  readonly enabled?: boolean;
+  readonly mode: RequestedMode;
   readonly results?: readonly PreferenceTenantResult[];
 };
 
@@ -184,8 +197,8 @@ export function writeStatusOf(
 export function groupByPreviousMode(
   entries: readonly CellEntry[],
   only: ReadonlySet<string>,
-): ReadonlyMap<DeliveryMode, readonly string[]> {
-  const groups = new Map<DeliveryMode, string[]>();
+): ReadonlyMap<RequestedMode, readonly string[]> {
+  const groups = new Map<RequestedMode, string[]>();
   for (const { tenant, state } of entries) {
     if (!only.has(tenant.tenantId)) continue;
     // An own choice under a fixed default never applied; what was in force then is the value to restore.
@@ -194,7 +207,8 @@ export function groupByPreviousMode(
       state.locked &&
       state.teamDefault !== null &&
       isWeaker(state.own, state.teamDefault);
-    const previous = state.own === null || belowFixedDefault ? state.effective : state.own;
+    const ownValue = state.own === null || belowFixedDefault ? state.effective : state.own;
+    const previous = state.hasOwnChoice ? ownValue : FOLLOW_DEFAULT;
     groups.set(previous, [...(groups.get(previous) ?? []), tenant.tenantId]);
   }
   return groups;
@@ -320,7 +334,7 @@ export function preferencePayload({
 }: {
   readonly category: string;
   readonly channel: string;
-  readonly mode: DeliveryMode;
+  readonly mode: RequestedMode;
   readonly severalTenants: boolean;
   /** Null: every membership. */
   readonly tenantIds: readonly string[] | null;
@@ -364,9 +378,9 @@ export function savedText(affected: readonly TenantRef[], t: Translate): string 
 
 /** Writes the previous values back, one write per value; stops at the first refused write. */
 export async function restoreModes<WriteError>(
-  previous: ReadonlyMap<DeliveryMode, readonly string[]>,
+  previous: ReadonlyMap<RequestedMode, readonly string[]>,
   write: (
-    mode: DeliveryMode,
+    mode: RequestedMode,
     tenantIds: readonly string[],
   ) => Promise<
     | { readonly isSuccess: true; readonly data: SetPreferenceResult }

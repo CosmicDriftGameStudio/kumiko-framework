@@ -14,7 +14,7 @@ import {
   formatTime,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useState } from "react";
-import { PushDeviceHandlers, PushDeviceQueries } from "../constants.ts";
+import { PushDeviceHandlers, PushDeviceQueries } from "./constants.ts";
 import {
   hasActivity,
   isActiveNow,

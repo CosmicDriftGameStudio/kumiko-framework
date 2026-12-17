@@ -52,6 +52,7 @@ const mine = { tenantId: "t-1", tenantName: "Alpha" };
 const state = (own: "immediate" | "never" | null, effective: "immediate" | "never") => ({
   channel: "push",
   own,
+  hasOwnChoice: own !== null,
   effective,
   teamDefault: null,
   locked: false,

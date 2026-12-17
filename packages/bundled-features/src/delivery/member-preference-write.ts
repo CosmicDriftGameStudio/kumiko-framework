@@ -1,10 +1,14 @@
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry, SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
-import { type DeliveryMode, strongerMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import {
+  FOLLOW_DEFAULT,
+  type RequestedMode,
+  strongerMode,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 import { unprocessable } from "../shared/index.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
-import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
+import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
 import {
   catalogEntryOf,
   categoryOfPreferenceType,
@@ -23,19 +27,19 @@ export type PreferenceChoice = {
   readonly notificationType: string;
   readonly channel: string;
   readonly enabled?: boolean | undefined;
-  readonly mode?: DeliveryMode | undefined;
+  readonly mode?: RequestedMode | undefined;
 };
 
 export type PreparedPreference = {
   readonly notificationType: string;
   readonly channel: string;
-  readonly mode: DeliveryMode;
+  readonly mode: RequestedMode;
 };
 
 export function requestedModeOf(payload: {
   readonly enabled?: boolean | undefined;
-  readonly mode?: DeliveryMode | undefined;
-}): DeliveryMode | undefined {
+  readonly mode?: RequestedMode | undefined;
+}): RequestedMode | undefined {
   if (payload.mode !== undefined) return payload.enabled === undefined ? payload.mode : undefined;
   if (payload.enabled === undefined) return undefined;
   return payload.enabled ? "immediate" : "never";
@@ -113,6 +117,8 @@ export async function lockedPolicyAbove(
   tenantId: TenantId,
   prepared: PreparedPreference,
 ): Promise<NotificationPolicyRow | undefined> {
+  // skip: without an own choice the team default applies by itself
+  if (prepared.mode === FOLLOW_DEFAULT) return undefined;
   const entries = catalogEntriesOf(registry, prepared.notificationType);
   // skip: no catalog entry, no team default to respect
   if (entries.length === 0) return undefined;
@@ -139,7 +145,7 @@ async function singleRowsToAlign(args: {
   readonly actor: SessionUser;
   readonly userId: string;
   readonly prepared: PreparedPreference;
-}): Promise<readonly { readonly notificationType: string; readonly mode: DeliveryMode }[]> {
+}): Promise<readonly { readonly notificationType: string; readonly mode: RequestedMode }[]> {
   const { db, registry, actor, userId, prepared } = args;
   const category = categoryOfPreferenceType(prepared.notificationType);
   if (category === undefined) return [];
@@ -148,6 +154,7 @@ async function singleRowsToAlign(args: {
     userId,
     notificationType: [...namesInCategory(registry, category)],
     channel: [prepared.channel, "*"],
+    ...STANDING_CHOICE,
   });
   return [...new Set(rows.map((row) => row.notificationType))].map((notificationType) => ({
     notificationType,

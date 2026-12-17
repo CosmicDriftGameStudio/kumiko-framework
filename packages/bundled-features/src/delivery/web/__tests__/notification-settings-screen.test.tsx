@@ -13,6 +13,7 @@ import {
   type NotificationSettingsResult,
   type PolicySetter,
   type PreferenceTenantResult,
+  type RequestedMode,
   type SettingsCategory,
   strongerMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
@@ -91,6 +92,7 @@ function fakeServer(options: {
         return {
           channel,
           own: cell.own ?? null,
+          hasOwnChoice: (cell.own ?? null) !== null,
           effective: cell.effective,
           teamDefault: cell.teamDefault ?? null,
           locked: cell.locked ?? false,
@@ -138,7 +140,7 @@ function fakeServer(options: {
     }
     const id = String(payload["notificationType"]).replace("category:", "");
     const channel = String(payload["channel"]);
-    const mode = payload["mode"] as DeliveryMode;
+    const mode = payload["mode"] as RequestedMode;
     const allMemberships = payload["scope"] === "all-memberships";
     const requested = payload["tenantIds"];
     const targets = allMemberships
@@ -148,6 +150,11 @@ function fakeServer(options: {
       : [BERGER];
     const results: PreferenceTenantResult[] = targets.map((tenant) => {
       const cell = cellOf(tenant.tenantId, id, channel);
+      const key = `${tenant.tenantId}|${id}|${channel}`;
+      if (mode === "default") {
+        cells.set(key, { ...cell, own: null, effective: cell.teamDefault ?? "never" });
+        return { ...tenant, status: "written" };
+      }
       const floor = cell.locked === true ? cell.teamDefault : null;
       if (floor !== null && floor !== undefined && strongerMode(floor, mode) !== mode) {
         return {
@@ -156,7 +163,7 @@ function fakeServer(options: {
           ...(cell.lockedBy ? { lockedBy: cell.lockedBy } : {}),
         };
       }
-      cells.set(`${tenant.tenantId}|${id}|${channel}`, { ...cell, own: mode, effective: mode });
+      cells.set(key, { ...cell, own: mode, effective: mode });
       return { ...tenant, status: "written" };
     });
     return {
@@ -348,7 +355,7 @@ describe("NotificationSettingsScreen", () => {
     const server = fakeServer({
       tenants: twoTenants,
       seeds: {
-        "t1|action|email": { effective: "when-unread" },
+        "t1|action|email": { teamDefault: "when-unread", effective: "when-unread" },
         "t2|action|email": { own: "never", effective: "never" },
       },
     });
@@ -369,7 +376,7 @@ describe("NotificationSettingsScreen", () => {
     const undo = server.writes.slice(1);
     expect(undo).toHaveLength(2);
     expect(undo.map((call) => [call.payload["mode"], call.payload["tenantIds"]])).toEqual([
-      ["when-unread", ["t1"]],
+      ["default", ["t1"]],
       ["never", ["t2"]],
     ]);
     expect(server.cells.get("t1|action|email")?.effective).toBe("when-unread");
@@ -403,7 +410,7 @@ describe("NotificationSettingsScreen", () => {
       tenants: twoTenants,
       seeds: {
         "t1|action|email": { effective: "when-unread" },
-        "t2|action|email": { effective: "when-unread" },
+        "t2|action|email": { own: "when-unread", effective: "when-unread" },
       },
     });
     const user = mount(server);
@@ -447,7 +454,7 @@ describe("NotificationSettingsScreen", () => {
     const undo = server.writes.slice(1);
     expect(undo.map((call) => [call.payload["mode"], call.payload["tenantIds"]])).toEqual([
       ["when-unread", ["t1"]],
-      ["never", ["t2"]],
+      ["default", ["t2"]],
     ]);
   });
 

@@ -35,10 +35,10 @@ export function NativePushRegistration(): ReactNode {
       const key = JSON.stringify(body);
       if (key === reported) return;
       try {
-        await dispatcherRef.current.write(REGISTER_DEVICE_HANDLER, body);
-        reported = key;
+        const result = await dispatcherRef.current.write(REGISTER_DEVICE_HANDLER, body);
+        if (result.isSuccess) reported = key;
       } catch {
-        // No push is no reason to stop the app; the next start tries again.
+        // No push is no reason to stop the app; the next foreground tries again.
       }
     };
     const register = (device: NativeDeviceToken): Promise<void> =>

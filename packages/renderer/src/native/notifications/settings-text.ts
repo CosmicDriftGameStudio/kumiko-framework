@@ -8,6 +8,7 @@ import {
   leavesStrongerChoice,
   type PolicySetter,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { useLocale, useTranslation } from "../../index.ts";
 import { latestTestOf } from "./model.ts";
 

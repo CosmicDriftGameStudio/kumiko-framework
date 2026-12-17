@@ -6,7 +6,7 @@ import type {
   SettingsChannelState,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
-import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
+import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import {
   readOwnMemberships,
   readPoliciesByTenant,
@@ -18,6 +18,7 @@ import {
   categoryTeamDefault,
   effectiveCategoryMode,
   hasChoiceBeyondInApp,
+  hasOwnCategoryChoice,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
 import { notificationPreferencesTable } from "../tables.ts";
@@ -52,7 +53,7 @@ export const notificationSettingsQuery = defineQueryHandler({
     const allRows = await selectMany<NotificationPreferenceRow & { tenantId: string }>(
       prefDb,
       notificationPreferencesTable,
-      { userId, tenantId: tenantIds },
+      { userId, tenantId: tenantIds, ...STANDING_CHOICE },
     );
     const setterIds = [...policiesByTenant.values()].flatMap((policies) =>
       policies.map((row) => row.setByUserId),
@@ -87,6 +88,7 @@ export const notificationSettingsQuery = defineQueryHandler({
               return {
                 channel,
                 own: ownCategoryMode(rows, info.category, channel),
+                hasOwnChoice: hasOwnCategoryChoice(ctx.registry, info, rows, channel),
                 effective: effectiveCategoryMode({
                   registry: ctx.registry,
                   info,

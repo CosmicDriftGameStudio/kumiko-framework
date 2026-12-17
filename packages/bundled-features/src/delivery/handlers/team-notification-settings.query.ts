@@ -4,7 +4,7 @@ import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "../db/queries/policies.ts";
-import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
+import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import { readOwnMemberships, resolvePersonNames, setterOf } from "../member-settings-data.ts";
 import {
   catalogCategories,
@@ -48,6 +48,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
     const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
       tenantId,
       channel: EMAIL_CHANNEL_NAME,
+      ...STANDING_CHOICE,
     });
     const rowsByMember = new Map<string, NotificationPreferenceRow[]>();
     for (const row of rows) {

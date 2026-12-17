@@ -3,6 +3,10 @@
   "perFile": {
     "packages/bundled-features/src/auth-email-password/web/tenant-switcher.tsx": 2,
     "packages/bundled-features/src/auth-email-password/web/user-menu.tsx": 1,
+    "packages/bundled-features/src/delivery/web/settings-controls.tsx": 3,
+    "packages/bundled-features/src/delivery/web/settings-sections.tsx": 6,
+    "packages/bundled-features/src/delivery/web/team-explainer.tsx": 3,
+    "packages/bundled-features/src/delivery/web/team-notification-settings-screen.tsx": 2,
     "packages/bundled-features/src/folders/web/folder-manager.tsx": 2,
     "packages/bundled-features/src/notes-history/web/notes-section.tsx": 1,
     "packages/bundled-features/src/user-data-rights/web/request-deletion-screen.tsx": 1

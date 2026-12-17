@@ -1,3 +1,4 @@
+// @runtime client
 // Signed-in devices screen and the device summary card (channel-push).
 
 export const deviceListFr: Readonly<Record<string, string>> = {

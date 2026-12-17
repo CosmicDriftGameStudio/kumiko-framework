@@ -15,6 +15,7 @@ function entry(tenantId: string, state: Partial<SettingsChannelState>): CellEntr
     state: {
       channel: "email",
       own: null,
+      hasOwnChoice: (state.own ?? null) !== null,
       effective: "immediate",
       teamDefault: null,
       locked: false,
@@ -58,6 +59,19 @@ describe("cell of several workspaces", () => {
       new Set(["a", "b"]),
     );
     expect(groups.get("immediate")).toEqual(["a"]);
+    expect(groups.get("never")).toEqual(["b"]);
+  });
+
+  test("without an own choice the undo goes back to following the default", () => {
+    const groups = groupByPreviousMode(
+      [
+        entry("a", { teamDefault: "when-unread", effective: "when-unread" }),
+        // A choice for a single notification from before the categories.
+        entry("b", { hasOwnChoice: true, effective: "never" }),
+      ],
+      new Set(["a", "b"]),
+    );
+    expect(groups.get("default")).toEqual(["a"]);
     expect(groups.get("never")).toEqual(["b"]);
   });
 });

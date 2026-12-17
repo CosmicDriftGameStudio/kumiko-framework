@@ -22,7 +22,7 @@ const payloadSchema = z.object({
 });
 
 const CROSS_TENANT_REASON =
-  "the test alarm job runs without a tenant of its own; it reads only the devices of the one person named by the handler that scheduled it, in every tenant they are an active member of";
+  "the test alarm job runs without a tenant of its own; it reads only the devices of the one person named by the handler that scheduled it, in every tenant where that device is still signed in";
 
 const TEST_TIME_TO_LIVE_SECONDS = 60;
 

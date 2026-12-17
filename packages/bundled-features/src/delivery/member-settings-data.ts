@@ -5,7 +5,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
-import type { PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
+import { isDeliveryMode, type PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../shared/index.ts";
 import { activeMembershipsOf } from "../tenant/index.ts";
 import {
@@ -15,7 +15,6 @@ import {
   userTable,
 } from "../user/index.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
-import { isDeliveryMode } from "./effective-delivery-mode.ts";
 import { notificationPoliciesTable } from "./tables.ts";
 
 export type OwnMembership = { readonly tenantId: TenantId; readonly tenantName: string };

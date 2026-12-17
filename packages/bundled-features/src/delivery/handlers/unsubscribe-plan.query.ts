@@ -4,7 +4,7 @@ import { createDeclaredI18n, resolveMailLocale } from "@cosmicdrift/kumiko-frame
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
-import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
+import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import {
   readOwnMemberships,
   readPoliciesByTenant,
@@ -73,7 +73,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     const rows = await selectMany<NotificationPreferenceRow & { tenantId: string }>(
       db,
       notificationPreferencesTable,
-      { userId, tenantId: tenantIds },
+      { userId, tenantId: tenantIds, ...STANDING_CHOICE },
     );
     const lockers = [...policiesByTenant.values()].flatMap((policies) =>
       policies.map((policy) => policy.setByUserId),

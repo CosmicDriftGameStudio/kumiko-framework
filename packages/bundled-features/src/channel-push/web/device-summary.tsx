@@ -1,7 +1,7 @@
 import { usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { DevicesData } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { ReactNode } from "react";
-import { PushDeviceQueries } from "../constants.ts";
+import { PushDeviceQueries } from "./constants.ts";
 import { summaryFactsOf } from "./device-view.ts";
 
 // Last card of the notification settings screen (w3): title, one or two honest sentences on the

@@ -1,5 +1,4 @@
 import {
-  DELIVERY_MODES,
   type DeliveryMode,
   isWeaker,
   strongerMode,
@@ -7,10 +6,6 @@ import {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 
 export const WHEN_UNREAD_WAIT_MS = WHEN_UNREAD_WAIT_MINUTES * 60_000;
-
-export function isDeliveryMode(value: unknown): value is DeliveryMode {
-  return DELIVERY_MODES.some((mode) => mode === value);
-}
 
 export function weakestMode(modes: readonly DeliveryMode[]): DeliveryMode | undefined {
   let weakest: DeliveryMode | undefined;
