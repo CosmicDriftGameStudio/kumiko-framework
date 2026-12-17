@@ -3072,6 +3072,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.event.custom-field-cleared": "Valore del campo personalizzato cancellato",
   "audit.log.event.field-definition-deleted": "Campo personalizzato eliminato",
   "audit.log.event.secret-read": "Segreto letto",
+  "audit.log.event.mail-address-looked-up": "E-mail di un indirizzo consultate",
   "audit.log.event.session-revoked": "Sessione terminata",
   "audit.log.event.member-signed-out": "Sessioni terminate",
   "audit.log.event.subject-forgotten": "Persona dimenticata (dati cancellati)",

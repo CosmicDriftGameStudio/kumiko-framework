@@ -3095,6 +3095,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.event.custom-field-cleared": "Benutzerdefiniertes Feld geleert",
   "audit.log.event.field-definition-deleted": "Benutzerdefiniertes Feld gelöscht",
   "audit.log.event.secret-read": "Geheimnis gelesen",
+  "audit.log.event.mail-address-looked-up": "Mails einer Adresse nachgesehen",
   "audit.log.event.session-revoked": "Sitzung beendet",
   "audit.log.event.member-signed-out": "Sitzungen beendet",
   "audit.log.event.subject-forgotten": "Person vergessen (Daten gelöscht)",

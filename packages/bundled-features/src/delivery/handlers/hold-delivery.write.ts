@@ -4,6 +4,7 @@ import {
   createSystemUser,
   defineWriteHandler,
   parseTenantId,
+  type Registry,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ValidationError } from "@cosmicdrift/kumiko-framework/errors";
@@ -30,10 +31,43 @@ const holdPayloadSchema = z.object({
   reason: z.string().trim().min(3).max(200),
 });
 
-const EVERYTHING: Pick<
-  z.infer<typeof holdPayloadSchema>,
-  "heldTenantId" | "channel" | "notificationType"
-> = {};
+type HoldPayload = z.infer<typeof holdPayloadSchema>;
+type HoldScope = Pick<HoldPayload, "heldTenantId" | "channel" | "notificationType">;
+
+// The form still sends a choice made before "everything" was switched on; everything wins.
+// undefined: neither a scope nor everything was asked for.
+function requestedScope(payload: HoldPayload): HoldScope | undefined {
+  if (payload.everything === true) return {};
+  const { heldTenantId, channel, notificationType } = payload;
+  const named = heldTenantId ?? channel ?? notificationType;
+  return named === undefined ? undefined : { heldTenantId, channel, notificationType };
+}
+
+// A mistyped target would pause nothing and still look like a hold that waits for mail.
+function assertTargetsCanBeHeld(registry: Registry, scope: HoldScope): void {
+  const { heldTenantId, channel, notificationType } = scope;
+  const unknownTargets: string[] = [];
+  if (heldTenantId !== undefined && parseTenantId(heldTenantId) === null) {
+    unknownTargets.push("heldTenantId");
+  }
+  if (channel !== undefined && !queuedChannelNames(registry).has(channel)) {
+    unknownTargets.push("channel");
+  }
+  if (
+    notificationType !== undefined &&
+    !holdableNotificationTypes(registry).includes(notificationType)
+  ) {
+    unknownTargets.push("notificationType");
+  }
+  if (unknownTargets.length === 0) return;
+  throw new ValidationError({
+    fields: unknownTargets.map((path) => ({
+      path,
+      code: "invalid_value",
+      i18nKey: "errors.validation.invalid_value",
+    })),
+  });
+}
 
 export const holdDeliveryWrite = defineWriteHandler({
   name: "holdDelivery",
@@ -44,44 +78,20 @@ export const holdDeliveryWrite = defineWriteHandler({
     "Pauses queued mails for one tenant, channel or notification type (or everything when everything is true); security mails and in-app messages keep going. Returns the hold id and how many queued messages wait.",
   systemScope: true,
   handler: async (event, ctx) => {
-    const { everything, reason } = event.payload;
-    // The form still sends a choice made before "everything" was switched on; everything wins.
-    const { heldTenantId, channel, notificationType } =
-      everything === true ? EVERYTHING : event.payload;
-    if (
-      heldTenantId === undefined &&
-      channel === undefined &&
-      notificationType === undefined &&
-      everything !== true
-    ) {
+    const scope = requestedScope(event.payload);
+    if (scope === undefined) {
       return unprocessable(DeliveryErrors.holdNeedsScope, "delivery.errors.holdNeedsScope");
     }
-    // A mistyped target would pause nothing and still look like a hold that waits for mail.
-    const unknownTargets = [
-      heldTenantId !== undefined && parseTenantId(heldTenantId) === null && "heldTenantId",
-      channel !== undefined && !queuedChannelNames(ctx.registry).has(channel) && "channel",
-      notificationType !== undefined &&
-        !holdableNotificationTypes(ctx.registry).includes(notificationType) &&
-        "notificationType",
-    ].filter((path) => path !== false);
-    if (unknownTargets.length > 0) {
-      throw new ValidationError({
-        fields: unknownTargets.map((path) => ({
-          path,
-          code: "invalid_value",
-          i18nKey: "errors.validation.invalid_value",
-        })),
-      });
-    }
+    assertTargetsCanBeHeld(ctx.registry, scope);
     const db = ctx.systemDb.acknowledgeCrossTenant(HOLD_CROSS_TENANT_REASON);
     const id = generateId();
     const created = await holdExecutor.create(
       {
         id,
-        heldTenantId: heldTenantId ?? null,
-        channel: channel ?? null,
-        notificationType: notificationType ?? null,
-        reason,
+        heldTenantId: scope.heldTenantId ?? null,
+        channel: scope.channel ?? null,
+        notificationType: scope.notificationType ?? null,
+        reason: event.payload.reason,
         status: "active",
         releaseMode: null,
         releasedAt: null,

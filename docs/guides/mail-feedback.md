@@ -16,7 +16,7 @@ Scaleway Transactional Email reports what happened to each mail through "Topics 
 
 ## What goes into the app
 
-```ts
+```ts illustration
 extraRoutes: createScalewayMailFeedbackRoutes({
   topicArns: ["arn:scw:sns:fr-par:<project>:<topic>"],
 });

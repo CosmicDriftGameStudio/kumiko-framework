@@ -16,8 +16,6 @@ type AdminScreenOptions = {
   readonly adminArea: AdminNavArea | undefined;
 };
 
-const LOG_NAV = "delivery:nav:delivery-log";
-
 const LIFT_ACTION = {
   kind: "writeHandler",
   id: "lift",
@@ -347,8 +345,8 @@ export function registerDeliveryAdminScreens(
     id: "delivery-blocked",
     label: "delivery:nav.blockedAddresses",
     icon: "list",
-    screen: `delivery:screen:${DeliveryScreens.blockedAddresses}`,
-    parent: LOG_NAV,
+    screen: "delivery:screen:delivery-blocked-addresses",
+    parent: "delivery:nav:delivery-log",
     order: 41,
     adminArea: options.adminArea,
   });
@@ -356,8 +354,8 @@ export function registerDeliveryAdminScreens(
     id: "delivery-holds",
     label: "delivery:nav.holds",
     icon: "clipboard-list",
-    screen: `delivery:screen:${DeliveryScreens.holds}`,
-    parent: LOG_NAV,
+    screen: "delivery:screen:delivery-holds",
+    parent: "delivery:nav:delivery-log",
     order: 42,
     adminArea: options.adminArea,
   });

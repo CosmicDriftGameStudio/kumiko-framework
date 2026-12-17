@@ -3066,6 +3066,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.event.custom-field-cleared": "Valor de campo personalizado borrado",
   "audit.log.event.field-definition-deleted": "Campo personalizado eliminado",
   "audit.log.event.secret-read": "Secreto leído",
+  "audit.log.event.mail-address-looked-up": "Correos de una dirección consultados",
   "audit.log.event.session-revoked": "Sesión finalizada",
   "audit.log.event.member-signed-out": "Sesiones cerradas",
   "audit.log.event.subject-forgotten": "Persona olvidada (datos borrados)",

@@ -80,6 +80,7 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.event.custom-field-cleared": { en: "Custom field value cleared" },
   "audit.log.event.field-definition-deleted": { en: "Custom field deleted" },
   "audit.log.event.secret-read": { en: "Secret read" },
+  "audit.log.event.mail-address-looked-up": { en: "Mails of an address looked up" },
   "audit.log.event.session-revoked": { en: "Session ended" },
   "audit.log.event.member-signed-out": { en: "Member's sessions ended" },
   "audit.log.event.subject-forgotten": { en: "Person forgotten (data erased)" },
