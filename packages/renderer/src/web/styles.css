@@ -283,10 +283,10 @@
 /* Grey diagonal stripes behind a row that is about to leave the list. Sticky cells are opaque and
    paint the pattern themselves; anchored at the right edge it lines up with the row's own. The
    stripe colour is opaque, so painting it twice does not darken it. */
-@utility row-hatch {
-  &,
-  & > td:last-child,
-  & > td[style*="sticky"] {
+@layer utilities {
+  .row-hatch,
+  .row-hatch > td:last-child,
+  .row-hatch > td[style*="sticky"] {
     --hatch: color-mix(in srgb, var(--color-border) 65%, var(--color-card));
     background-image: linear-gradient(
       135deg,
