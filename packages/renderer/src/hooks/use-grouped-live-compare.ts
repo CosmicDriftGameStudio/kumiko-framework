@@ -82,6 +82,7 @@ type GroupsFacts = {
 type Tally = {
   added: number;
   removed: number;
+  readonly addedIds: Set<string>;
   readonly removedIds: Set<string>;
   readonly swaps: Map<unknown, RowSwap>;
   readonly heldFirstPages: Map<string, readonly Row[]>;
@@ -108,6 +109,7 @@ function tallyTarget(
   tally.heldFirstPages.set(target.groupKey, target.firstPageRows);
   tally.added += comparison.addedIds.size;
   tally.removed += comparison.removedIds.size;
+  for (const id of comparison.addedIds) tally.addedIds.add(id);
   for (const id of comparison.removedIds) tally.removedIds.add(id);
   // Entries beyond the loaded rows only show in the group's count.
   const countDiff = counts.fresh - counts.base;
@@ -128,6 +130,7 @@ function compareOpenGroups(
   const tally: Tally = {
     added: 0,
     removed: 0,
+    addedIds: new Set(),
     removedIds: new Set(),
     swaps: new Map(),
     heldFirstPages: new Map(),
@@ -260,7 +263,13 @@ export function useGroupedLiveCompare(args: {
         waiting:
           count === 0
             ? NOTHING_WAITING
-            : { added: tally.added, removed: tally.removed, count, removedIds: tally.removedIds },
+            : {
+                added: tally.added,
+                removed: tally.removed,
+                count,
+                addedIds: tally.addedIds,
+                removedIds: tally.removedIds,
+              },
         totals: count === 0 ? totals : undefined,
       });
     };

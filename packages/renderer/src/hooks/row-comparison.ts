@@ -8,6 +8,8 @@ export type WaitingChanges = {
   readonly removed: number;
   /** Entries behind the notice; 0 without one. */
   readonly count: number;
+  /** New entries by id; fewer than `added` when only a count is known. */
+  readonly addedIds: ReadonlySet<string>;
   /** Shown rows whose own change makes a reload drop them, not rows merely pushed to the next page. */
   readonly removedIds: ReadonlySet<string>;
 };
@@ -16,6 +18,7 @@ export const NOTHING_WAITING: WaitingChanges = {
   added: 0,
   removed: 0,
   count: 0,
+  addedIds: new Set(),
   removedIds: new Set(),
 };
 

@@ -222,6 +222,7 @@ const waitingOf = (state: NewDataState): WaitingChanges => ({
   added: state.addedIds.size,
   removed: state.removedIds.size,
   count: countOf(state),
+  addedIds: state.addedIds,
   removedIds: state.removedIds,
 });
 

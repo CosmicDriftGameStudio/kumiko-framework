@@ -10,6 +10,7 @@ import {
 } from "../hooks/infinite-rows.ts";
 import type { ListAggregates } from "../hooks/use-list-aggregates.ts";
 import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
+import { useOwnChangesShown } from "../hooks/use-own-changes-shown.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import type { DataTableProps } from "../primitives.tsx";
 import type { ReferenceLink } from "./list-reference-links.ts";
@@ -367,6 +368,12 @@ export function useScreenListRows({
   const answerToken = grouped ? aggregates.groupPages.refreshNonce : loadedRows;
   const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey, !grouped);
 
+  const showNewData = grouped ? (aggregates.calm?.show ?? reloadAll) : patch.showNewData;
+  const waiting = useOwnChangesShown(
+    grouped ? (aggregates.calm?.waiting ?? NOTHING_WAITING) : patch.waiting,
+    showNewData,
+  );
+
   if (grouped) {
     return {
       rows,
@@ -376,9 +383,9 @@ export function useScreenListRows({
       hasData: aggregates.serverGroups !== undefined,
       retry,
       refreshAfterWrite,
-      waiting: aggregates.calm?.waiting ?? NOTHING_WAITING,
+      waiting,
       liveNotices: aggregates.calm !== undefined,
-      showNewData: aggregates.calm?.show ?? reloadAll,
+      showNewData,
     };
   }
   return {
@@ -396,9 +403,9 @@ export function useScreenListRows({
       },
     }),
     refreshAfterWrite,
-    waiting: patch.waiting,
+    waiting,
     liveNotices: patchesRows,
-    showNewData: patch.showNewData,
+    showNewData,
   };
 }
 

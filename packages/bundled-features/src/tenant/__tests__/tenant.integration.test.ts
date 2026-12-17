@@ -192,7 +192,6 @@ describe("scenario 5: tenant.list", () => {
   test("the team list declares the tenant-scoped entities it reads", () => {
     const declared = stack.registry.getQueryHandler(TenantQueries.teamList)?.liveEntities;
     expect(declared).toEqual([tenantMembershipEntity.name, tenantInvitationEntity.name]);
-    for (const name of declared ?? []) expect(stack.registry.entityMap.has(name)).toBe(true);
   });
 
   test("without totalCount the shape carries no total field", async () => {

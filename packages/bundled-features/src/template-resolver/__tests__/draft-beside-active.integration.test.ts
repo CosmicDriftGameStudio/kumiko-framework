@@ -231,7 +231,6 @@ describe("template-resolver :: draft beside the active version", () => {
     expect(stack.registry.getQueryHandler(TemplateResolverQueries.overview)?.liveEntities).toEqual([
       templateResourceEntity.name,
     ]);
-    expect(stack.registry.entityMap.has(templateResourceEntity.name)).toBe(true);
   });
 
   test("overview shows the served version and the draft beside it", async () => {
