@@ -258,6 +258,27 @@ describe("TeamNotificationSettingsScreen", () => {
     await screen.findAllByText("Undone");
   });
 
+  test("a row stays locked while it is taken back, so a click cannot bring the taken-back value in again", async () => {
+    let finishRead: () => void = () => {};
+    let held: Promise<void> = Promise.resolve();
+    const { writes, user } = mount([category("digest")], undefined, 8, () => held);
+    await screen.findByText("Weekly summary");
+    await user.click(screen.getByTestId("combobox-team-digest-email"));
+    await user.click(await screen.findByTestId("combobox-team-digest-email-option-immediate"));
+    const [undo] = await screen.findAllByRole("button", { name: "Undo" });
+    held = new Promise((resolve) => {
+      finishRead = resolve;
+    });
+    await user.click(undo as HTMLElement);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    const lock = () =>
+      screen.getByRole("switch", { name: "Weekly summary: Everyone may change it" });
+    await user.click(lock());
+    expect(writes).toHaveLength(2);
+    finishRead();
+    await waitFor(() => expect(lock().hasAttribute("disabled")).toBe(false));
+  });
+
   test("taking back restores the former default together with its lock", async () => {
     const { writes, user } = mount([
       category("digest", {

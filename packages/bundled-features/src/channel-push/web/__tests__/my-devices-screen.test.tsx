@@ -201,11 +201,16 @@ describe("my devices screen: honest wording", () => {
   };
 
   test("with an app name the texts use it, without one they stay neutral", async () => {
-    const named = mount([own, tablet], 1, [], screenOf(channelPushClient({ appName: "Veridom" })));
+    const named = mount(
+      [own, tablet],
+      1,
+      [],
+      screenOf(channelPushClient({ appName: "Hausblick" })),
+    );
     await screen.findByText("Galaxy Tab A9");
-    within(rowOf("Laptop")).getByText("Only in Veridom itself");
-    within(rowOf("Galaxy Tab A9")).getByText(/^Veridom app · signed in since/);
-    within(rowOf("Galaxy Tab A9")).getByText(/Settings, Apps, Veridom, Notifications/);
+    within(rowOf("Laptop")).getByText("Only in Hausblick itself");
+    within(rowOf("Galaxy Tab A9")).getByText(/^Hausblick app · signed in since/);
+    within(rowOf("Galaxy Tab A9")).getByText(/Settings, Apps, Hausblick, Notifications/);
     named.unmount();
     mount([own, tablet], 1, [], screenOf(channelPushClient()));
     await screen.findByText("Galaxy Tab A9");
@@ -230,11 +235,11 @@ describe("my devices screen: honest wording", () => {
       [own, tablet, iphone, unknown],
       1,
       [],
-      screenOf(channelPushClient({ appName: "Veridom" })),
+      screenOf(channelPushClient({ appName: "Hausblick" })),
     );
     await screen.findByText("iPhone 12");
-    within(rowOf("Galaxy Tab A9")).getByText(/Settings, Apps, Veridom, Notifications/);
-    within(rowOf("iPhone 12")).getByText(/Settings, Apps, Veridom, Notifications/);
+    within(rowOf("Galaxy Tab A9")).getByText(/Settings, Apps, Hausblick, Notifications/);
+    within(rowOf("iPhone 12")).getByText(/Settings, Apps, Hausblick, Notifications/);
     const neutral = within(rowOf("Mystery phone")).getByText(
       "Switching on only works on the device, in its settings.",
     );

@@ -36,9 +36,29 @@ export function useTeamPolicySave({
       locked,
     });
 
+  // The row stays locked until it shows the stored value; a click before that would write the old one back.
+  const writeLocked = async (
+    category: string,
+    mode: DeliveryMode | null,
+    locked: boolean,
+  ): ReturnType<typeof write> => {
+    setBusy((current) => new Set([...current, category]));
+    try {
+      const result = await write(category, mode, locked);
+      if (result.isSuccess) await refetch();
+      return result;
+    } finally {
+      setBusy((current) => new Set([...current].filter((entry) => entry !== category)));
+    }
+  };
+
   const undo = async (category: TeamSettingsCategory): Promise<void> => {
     const former = category.policy;
-    const result = await write(category.category, former?.mode ?? null, former?.locked ?? false);
+    const result = await writeLocked(
+      category.category,
+      former?.mode ?? null,
+      former?.locked ?? false,
+    );
     if (!result.isSuccess) {
       toast({
         title: t("delivery.settings.undoFailedTitle"),
@@ -47,22 +67,16 @@ export function useTeamPolicySave({
       });
       return;
     }
-    await refetch();
     toast({ title: t("delivery.settings.undone") });
   };
-
-  const release = (category: string): void =>
-    setBusy((current) => new Set([...current].filter((entry) => entry !== category)));
 
   const save = async (
     category: TeamSettingsCategory,
     mode: DeliveryMode,
     locked: boolean,
   ): Promise<boolean> => {
-    setBusy((current) => new Set([...current, category.category]));
-    const result = await write(category.category, mode, locked);
+    const result = await writeLocked(category.category, mode, locked);
     if (!result.isSuccess) {
-      release(category.category);
       toast({
         title: t("delivery.settings.saveFailedTitle"),
         description: dispatcherErrorText(result.error, t),
@@ -70,9 +84,6 @@ export function useTeamPolicySave({
       });
       return false;
     }
-    // The row stays locked until it shows the saved value; a click before that would write the old one back.
-    await refetch();
-    release(category.category);
     toast({
       title: locked
         ? t("delivery.team.savedLocked", {

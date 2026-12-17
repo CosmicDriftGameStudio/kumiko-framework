@@ -5,7 +5,7 @@ import { MY_DEVICES_I18N } from "./devices-i18n.ts";
 import { MyDevicesScreen } from "./my-devices-screen.tsx";
 
 export type ChannelPushClientOptions = {
-  // The name people know the app by ("Veridom"); without it the texts say "the app".
+  // The name people know the app by ("Hausblick"); without it the texts say "the app".
   readonly appName?: string;
 };
 
