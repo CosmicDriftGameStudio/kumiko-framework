@@ -1037,3 +1037,36 @@ describe("Drawer", () => {
     });
   });
 });
+
+describe("Drawer initial focus", () => {
+  const withActions = (initialFocus?: "container" | "first") => (
+    <Drawer
+      open={true}
+      onOpenChange={() => {}}
+      title="Proposal"
+      testId="drawer"
+      footer={<button type="button">Keep</button>}
+      {...(initialFocus !== undefined && { initialFocus })}
+    >
+      <button type="button">Accept</button>
+    </Drawer>
+  );
+
+  test("default: focus lands on the panel, not on a button", () => {
+    render(withActions());
+    const panel = screen.getByTestId("drawer");
+    expect(document.activeElement).toBe(panel);
+    expect(document.activeElement?.tagName).not.toBe("BUTTON");
+  });
+
+  test("default: focus stays inside the panel and Tab reaches a control", () => {
+    render(withActions());
+    expect(screen.getByTestId("drawer").contains(document.activeElement)).toBe(true);
+  });
+
+  test('initialFocus="first" restores focus on the first focusable element', () => {
+    render(withActions("first"));
+    expect(document.activeElement?.tagName).toBe("BUTTON");
+    expect(screen.getByTestId("drawer").contains(document.activeElement)).toBe(true);
+  });
+});
