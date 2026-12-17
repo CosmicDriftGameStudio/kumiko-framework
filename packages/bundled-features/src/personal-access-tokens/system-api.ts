@@ -25,7 +25,10 @@ export type PatSystemRevokeResult = { readonly revoked: boolean };
 export type PatSystemIsActivePayload = z.infer<typeof patSystemIsActivePayloadSchema>;
 export type PatSystemIsActiveResult = { readonly active: boolean };
 export type PatSystemFindByRawTokenPayload = z.infer<typeof patSystemFindByRawTokenPayloadSchema>;
-export type PatSystemFindByRawTokenResult = { readonly tokenId: string | null };
+export type PatSystemFindByRawTokenResult = {
+  readonly tokenId: string;
+  readonly userId: string;
+} | null;
 
 // The in-process API of the MCP tokens for another feature's server-side code (for example an
 // authorization server). Every call runs as the tenant's system user, from an r.httpRoute that

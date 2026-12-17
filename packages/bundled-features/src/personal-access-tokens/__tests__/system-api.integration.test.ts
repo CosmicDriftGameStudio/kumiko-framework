@@ -212,9 +212,10 @@ function callMcp(token: string): Promise<Response> {
   );
 }
 
-async function isActive(tokenId: string): Promise<boolean> {
+async function isActive(tokenId: string, userId: string): Promise<boolean> {
   const result = await probeQuery<{ active: boolean }>(PatSystemApi.isActive.qualifiedName, {
     tokenId,
+    userId,
   });
   return result.active;
 }
@@ -277,6 +278,7 @@ describe("system API: issue", () => {
 
     const revoked = await probeWrite(PatSystemApi.revoke.qualifiedName, {
       tokenId: first.tokenId,
+      userId: actor.id,
     });
     expect(revoked.data).toEqual({ revoked: true });
     expect((await issue(actor.id)).isSuccess).toBe(true);
@@ -289,6 +291,7 @@ describe("system API: rekey, revoke, lookup", () => {
     const issued = await issueOk(actor.id);
     const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
+      userId: actor.id,
       ttlSeconds: 7200,
     });
     expect(rekeyed.isSuccess).toBe(true);
@@ -318,6 +321,7 @@ describe("system API: rekey, revoke, lookup", () => {
     expect((await callMcp(issued.rawToken)).status).toBe(401);
     const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
+      userId: actor.id,
       ttlSeconds: 3600,
     });
     expect(rekeyed.isSuccess).toBe(true);
@@ -331,7 +335,11 @@ describe("system API: rekey, revoke, lookup", () => {
     const issued = await issueOk(actor.id);
     const results = await Promise.all(
       [1, 2].map(() =>
-        probeWrite(PatSystemApi.rekey.qualifiedName, { tokenId: issued.tokenId, ttlSeconds: 3600 }),
+        probeWrite(PatSystemApi.rekey.qualifiedName, {
+          tokenId: issued.tokenId,
+          userId: actor.id,
+          ttlSeconds: 3600,
+        }),
       ),
     );
     expect(results.filter((r) => r.isSuccess)).toHaveLength(1);
@@ -340,15 +348,39 @@ describe("system API: rekey, revoke, lookup", () => {
   test("revoke takes effect at once; rekey of a revoked token is refused", async () => {
     const actor = await newUser("revoke@example.com");
     const issued = await issueOk(actor.id);
-    expect(await isActive(issued.tokenId)).toBe(true);
-    await probeWrite(PatSystemApi.revoke.qualifiedName, { tokenId: issued.tokenId });
+    expect(await isActive(issued.tokenId, actor.id)).toBe(true);
+    await probeWrite(PatSystemApi.revoke.qualifiedName, {
+      tokenId: issued.tokenId,
+      userId: actor.id,
+    });
     expect((await callMcp(issued.rawToken)).status).toBe(401);
-    expect(await isActive(issued.tokenId)).toBe(false);
+    expect(await isActive(issued.tokenId, actor.id)).toBe(false);
     const again = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
+      userId: actor.id,
       ttlSeconds: 60,
     });
     expect(again.error?.details?.reason).toBe(PatErrors.tokenNotActive);
+  });
+
+  test("rekey and revoke with another user's id leave the token alone", async () => {
+    const owner = await newUser("owner@example.com");
+    const other = await newUser("other@example.com");
+    const issued = await issueOk(owner.id);
+    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
+      tokenId: issued.tokenId,
+      userId: other.id,
+      ttlSeconds: 3600,
+    });
+    expect(rekeyed.error?.details?.reason).toBe(PatErrors.tokenNotActive);
+    const revoked = await probeWrite(PatSystemApi.revoke.qualifiedName, {
+      tokenId: issued.tokenId,
+      userId: other.id,
+    });
+    expect(revoked.data).toEqual({ revoked: false });
+    expect(await isActive(issued.tokenId, other.id)).toBe(false);
+    expect(await isActive(issued.tokenId, owner.id)).toBe(true);
+    expect((await callMcp(issued.rawToken)).status).toBe(200);
   });
 
   test("rekey is refused once the member is no longer active in the tenant", async () => {
@@ -357,6 +389,7 @@ describe("system API: rekey, revoke, lookup", () => {
     await sessions.setUserStatus(actor.id, USER_STATUS.Restricted);
     const result = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
+      userId: actor.id,
       ttlSeconds: 60,
     });
     expect(result.error?.details?.reason).toBe(PatErrors.notAMember);
@@ -379,7 +412,10 @@ describe("system API: rekey, revoke, lookup", () => {
       revokedAt: null,
       lastUsedAt: null,
     });
-    const result = await probeWrite(PatSystemApi.revoke.qualifiedName, { tokenId: apiTokenId });
+    const result = await probeWrite(PatSystemApi.revoke.qualifiedName, {
+      tokenId: apiTokenId,
+      userId: actor.id,
+    });
     expect(result.data).toEqual({ revoked: false });
     const [row] = await selectMany<{ revokedAt: unknown }>(stack.db, apiTokenTable, {
       id: apiTokenId,
@@ -393,11 +429,14 @@ describe("system API: rekey, revoke, lookup", () => {
     const found = await probeQuery<unknown>(PatSystemApi.findByRawToken.qualifiedName, {
       rawToken: issued.rawToken,
     });
-    expect(found).toEqual({ tokenId: issued.tokenId });
+    expect(found).toEqual({
+      tokenId: issued.tokenId,
+      userId: actor.id,
+    });
     const unknown = await probeQuery<unknown>(PatSystemApi.findByRawToken.qualifiedName, {
       rawToken: mintPatToken("mcp").raw,
     });
-    expect(unknown).toEqual({ tokenId: null });
+    expect(unknown).toBeNull();
   });
 });
 
