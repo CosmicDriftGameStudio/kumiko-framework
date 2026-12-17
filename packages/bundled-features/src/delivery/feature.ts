@@ -5,24 +5,40 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
-import type * as z from "zod";
-import { projectedAttemptAddress, rememberConnectionNameChannel } from "./attempt-log.ts";
+import { registerDeliveryAdminScreens } from "./admin-screens.ts";
+import { rememberConnectionNameChannel } from "./attempt-log.ts";
+import { attemptRowWrite, feedbackRowChange } from "./attempt-log-projection.ts";
 import { resolveAttemptLogRetentionDays, runAttemptLogRetention } from "./attempt-log-retention.ts";
 import {
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
   DELIVERY_ATTEMPT_EVENT,
+  DELIVERY_ATTEMPT_FEEDBACK_EVENT,
   DELIVERY_CHANNEL_EXTENSION,
-  DELIVERY_LOG_SCREEN_ID,
   DeliveryJobNames,
-  DeliveryQueries,
 } from "./constants.ts";
-import { deliveryAttemptAddressErasedSchema, deliveryAttemptSchema } from "./events.ts";
+import {
+  addressLookedUpSchema,
+  type DeliveryAttemptPayload,
+  deliveryAttemptAddressErasedSchema,
+  deliveryAttemptFeedbackSchema,
+  deliveryAttemptSchema,
+} from "./events.ts";
+import { addressBlocksQuery } from "./handlers/address-blocks.query.ts";
+import { createAddressHistoryQuery } from "./handlers/address-history.query.ts";
+import { applyAttemptFeedbackWrite } from "./handlers/apply-attempt-feedback.write.ts";
 import { applyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
 import { attemptsByKeysQuery } from "./handlers/attempts-by-keys.query.ts";
+import { holdDeliveryWrite } from "./handlers/hold-delivery.write.ts";
+import { holdOptionsQuery } from "./handlers/hold-options.query.ts";
+import { holdsQuery } from "./handlers/holds.query.ts";
+import { liftAddressBlockWrite } from "./handlers/lift-address-block.write.ts";
 import { logQuery } from "./handlers/log.query.ts";
+import { createLookUpAddressWrite } from "./handlers/look-up-address.write.ts";
 import { notificationSettingsQuery } from "./handlers/notification-settings.query.ts";
 import { optedInUserIdsQuery } from "./handlers/opted-in-user-ids.query.ts";
 import { preferencesQuery } from "./handlers/preferences.query.ts";
+import { recordMailFeedbackWrite } from "./handlers/record-mail-feedback.write.ts";
+import { releaseHoldWrite } from "./handlers/release-hold.write.ts";
 import { resubscribeAddressWrite } from "./handlers/resubscribe-address.write.ts";
 import { resubscribeUserWrite } from "./handlers/resubscribe-user.write.ts";
 import { setPolicyWrite } from "./handlers/set-policy.write.ts";
@@ -37,12 +53,15 @@ import { unsubscribePlanQuery } from "./handlers/unsubscribe-plan.query.ts";
 import { unsubscribeUserWrite } from "./handlers/unsubscribe-user.write.ts";
 import { DELIVERY_I18N } from "./i18n.ts";
 import { deliveryRenderJob, deliverySendJob } from "./jobs.ts";
-import { DELIVERY_LOG_COLUMNS } from "./log-columns.ts";
 import type { DeliveryFeatureOptions } from "./options.ts";
 import { notificationSettingsScreen, teamNotificationSettingsScreen } from "./screens.ts";
 import {
   deliveryAttemptsTable,
   deliveryAttemptsTableMeta,
+  deliveryHoldEntity,
+  deliveryHoldsTable,
+  notificationAddressBlockEntity,
+  notificationAddressBlocksTable,
   notificationAddressOptOutEntity,
   notificationAddressOptOutsTable,
   notificationPoliciesTable,
@@ -79,6 +98,8 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     // (tenant,addressHash,type,channel) uniqueIndex lives only on the
     // physical table.
     r.entity({ ...notificationAddressOptOutEntity, backingTable: notificationAddressOptOutsTable });
+    r.entity({ ...notificationAddressBlockEntity, backingTable: notificationAddressBlocksTable });
+    r.entity({ ...deliveryHoldEntity, backingTable: deliveryHoldsTable });
     // Projection of the deliveryAttempt stream without r.entity, hence storeTable instead of a read_ entity table.
     r.storeTable(deliveryAttemptsTableMeta, {
       reason: "read_side.delivery_attempt_log_entityless_projection",
@@ -106,6 +127,9 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       piiFields: "none",
     });
 
+    r.defineEvent("attempt-feedback", deliveryAttemptFeedbackSchema, { piiFields: "none" });
+    r.defineEvent("address-looked-up", addressLookedUpSchema, { piiFields: "none" });
+
     // addressHash is the blind-index hash, never the plaintext address, so the payload carries no PII.
     r.defineEvent("address-unsubscribed", unsubscribeAddressPayloadSchema, {
       piiFields: "none",
@@ -124,41 +148,27 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       table: deliveryAttemptsTable,
       apply: {
         [DELIVERY_ATTEMPT_EVENT]: async (event, tx) => {
-          const p = event.payload as z.infer<typeof deliveryAttemptSchema>; // @cast-boundary engine-payload
-          // Events written before write-time masking carry the full address; mask on rebuild.
-          const projectedAddress = projectedAttemptAddress(
+          const { insert, update } = attemptRowWrite(
             connectionNameChannels,
-            p.channel,
-            p.recipientAddress,
+            event.payload as DeliveryAttemptPayload, // @cast-boundary engine-payload
           );
-          // PK = aggregateId. An async attempt accrues multiple events on one
-          // stream (queued → sent/failed): the first INSERTs, later events
-          // UPDATE the same row. Events arrive in version order, so the last
-          // status wins; replays stay idempotent (same row, same values).
           await upsertByPk(
             tx,
             deliveryAttemptsTable,
             {
+              ...insert,
               id: event.aggregateId,
               tenantId: event.tenantId,
-              notificationType: p.notificationType,
-              channel: p.channel,
-              recipientId: p.recipientId,
-              recipientAddress: projectedAddress,
-              status: p.status,
-              error: p.error,
-              priority: p.priority,
-              confirmed: p.confirmed ?? null,
-              idempotencyKey: p.idempotencyKey ?? null,
               createdAt: event.createdAt,
             },
-            {
-              status: p.status,
-              error: p.error,
-              recipientAddress: projectedAddress,
-              confirmed: p.confirmed ?? null,
-            },
+            update,
           );
+        },
+        [DELIVERY_ATTEMPT_FEEDBACK_EVENT]: async (event, tx) => {
+          const { outcome } = deliveryAttemptFeedbackSchema.parse(event.payload);
+          await updateMany(tx, deliveryAttemptsTable, feedbackRowChange(outcome), {
+            id: event.aggregateId,
+          });
         },
         [DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT]: async (event, tx) => {
           await updateMany(
@@ -191,6 +201,8 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     r.job({
       name: DeliveryJobNames.send,
       trigger: { manual: true },
+      // A hold defers the job every 10 minutes: 1100 deferrals cover about 7 days.
+      maxDefers: 1100,
       retries: 3,
       backoff: "exponential",
       handler: deliverySendJob,
@@ -227,6 +239,12 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       unsubscribeUser: r.writeHandler(unsubscribeUserWrite),
       resubscribeAddress: r.writeHandler(resubscribeAddressWrite),
       resubscribeUser: r.writeHandler(resubscribeUserWrite),
+      recordMailFeedback: r.writeHandler(recordMailFeedbackWrite),
+      applyAttemptFeedback: r.writeHandler(applyAttemptFeedbackWrite),
+      liftAddressBlock: r.writeHandler(liftAddressBlockWrite),
+      lookUpAddress: r.writeHandler(createLookUpAddressWrite(resolvedAccess)),
+      holdDelivery: r.writeHandler(holdDeliveryWrite),
+      releaseHold: r.writeHandler(releaseHoldWrite),
     };
     const queries = {
       log: r.queryHandler({ ...logQuery, access: { roles: resolvedAccess } }),
@@ -237,31 +255,15 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       optedInUserIds: r.queryHandler(optedInUserIdsQuery),
       unsubscribePageChrome: r.queryHandler(unsubscribePageChromeQuery),
       unsubscribePlan: r.queryHandler(unsubscribePlanQuery),
+      addressBlocks: r.queryHandler(addressBlocksQuery),
+      holds: r.queryHandler(holdsQuery),
+      addressHistory: r.queryHandler(createAddressHistoryQuery(resolvedAccess)),
+      holdOptions: r.queryHandler(holdOptionsQuery),
     };
 
-    r.screen({
-      id: DELIVERY_LOG_SCREEN_ID,
-      type: "projectionList",
-      query: DeliveryQueries.log,
-      columns: DELIVERY_LOG_COLUMNS,
-      // Cursor-based paging: deliveryAttemptsTable's id is an event-stream
-      // aggregate id (not a sequential PK), so the "pages" default (offset +
-      // COUNT(*)) has no cheap query-side implementation here — "infinite"
-      // matches what log.query.ts's cursor/limit/sort schema actually supports.
-      pagination: "infinite",
-      defaultSort: { field: "createdAt", dir: "desc" },
-      access: { roles: resolvedAccess },
-    });
     r.screen(notificationSettingsScreen);
     r.screen(teamNotificationSettingsScreen);
-    r.nav({
-      id: "delivery-log",
-      label: "delivery:nav.deliveryLog",
-      icon: "send",
-      screen: "delivery:screen:delivery-log",
-      order: 40,
-      adminArea: deliveryLogAdminArea,
-    });
+    registerDeliveryAdminScreens(r, { access: resolvedAccess, adminArea: deliveryLogAdminArea });
 
     r.translations({ keys: DELIVERY_I18N });
 

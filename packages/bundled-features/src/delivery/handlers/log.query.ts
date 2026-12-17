@@ -22,9 +22,10 @@ import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { resolveUserDisplayNames, USER_FEATURE } from "../../user/index.ts";
 import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, type DeliveryStatusValue } from "../constants.ts";
+import { createNotificationLabeller } from "../notification-label.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 
-type DeliveryLogRow = {
+export type DeliveryLogRow = {
   id: string;
   tenantId: string;
   notificationType: string;
@@ -92,7 +93,7 @@ function decodeSortCursor(column: DeliveryLogSortColumn, cursor: string): Decode
 
 // One batched name lookup for the whole page. Only when the user feature is
 // mounted: delivery does not require it, and a direct-address send has no user.
-async function loadDisplayNames(
+export async function loadDisplayNames(
   db: TenantDb,
   registry: Registry,
   rows: readonly DeliveryLogRow[],
@@ -110,7 +111,11 @@ async function loadDisplayNames(
 }
 
 // recipientLabel: display name, else the decrypted address, else the id.
-async function toClientRow(row: DeliveryLogRow, displayNames: ReadonlyMap<string, string>) {
+export async function toClientRow(
+  row: DeliveryLogRow,
+  displayNames: ReadonlyMap<string, string>,
+  typeLabel: (type: string) => string = (type) => type,
+) {
   const address =
     row.recipientAddress !== null
       ? await decryptStoredPii(row.recipientAddress, "recipientAddress", "delivery-log")
@@ -121,6 +126,7 @@ async function toClientRow(row: DeliveryLogRow, displayNames: ReadonlyMap<string
     tenantId: row.tenantId,
     recipientId: row.recipientId,
     type: row.notificationType,
+    typeLabel: typeLabel(row.notificationType),
     channel: row.channel,
     recipient: address,
     recipientLabel: name ?? address ?? row.recipientId,
@@ -132,6 +138,40 @@ async function toClientRow(row: DeliveryLogRow, displayNames: ReadonlyMap<string
   };
 }
 
+function parseInstantFilter(path: string, value: string): Temporal.Instant {
+  try {
+    return Temporal.Instant.from(value);
+  } catch {
+    throw new ValidationError({
+      fields: [{ path, code: "invalid_type", i18nKey: "errors.validation.invalid_type" }],
+    });
+  }
+}
+
+type LogFilterPayload = {
+  readonly addressHash?: string | undefined;
+  readonly channel?: string | undefined;
+  readonly recipientId?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+};
+
+function logFilters(payload: LogFilterPayload, tenantId: string | undefined) {
+  const { addressHash, channel, recipientId, from, to } = payload;
+  const createdAtRange = {
+    ...(from !== undefined && { gte: parseInstantFilter("from", from) }),
+    ...(to !== undefined && { lte: parseInstantFilter("to", to) }),
+  };
+  const where: WhereObject = {
+    ...(tenantId !== undefined && { tenantId }),
+    ...(addressHash !== undefined && { addressHash }),
+    ...(channel !== undefined && { channel }),
+    ...(recipientId !== undefined && { recipientId }),
+    ...((from !== undefined || to !== undefined) && { createdAt: createdAtRange }),
+  };
+  return { where, createdAtRange };
+}
+
 export const logQuery = definePagedQueryHandler({
   name: "log",
   schema: z.object({
@@ -139,6 +179,11 @@ export const logQuery = definePagedQueryHandler({
     limit: z.number().int().min(1).max(MAX_LIST_LIMIT).default(50),
     sort: z.string().optional(),
     sortDirection: z.enum(["asc", "desc"]).optional(),
+    addressHash: z.string().min(1).optional(),
+    channel: z.string().min(1).optional(),
+    recipientId: z.string().min(1).optional(),
+    from: z.string().optional(),
+    to: z.string().optional(),
   }),
   access: { roles: access.admin },
   liveSources: [DELIVERY_ATTEMPT_AGGREGATE_TYPE],
@@ -166,7 +211,10 @@ export const logQuery = definePagedQueryHandler({
 
     // TenantAdmin/Admin stay strictly tenant-scoped; SystemAdmin sees every
     // tenant's attempts (platform waitlist confirmations live on SYSTEM_TENANT_ID).
-    const baseWhere: WhereObject = isSystemAdmin ? {} : { tenantId: query.user.tenantId };
+    const { where: baseWhere, createdAtRange } = logFilters(
+      query.payload,
+      isSystemAdmin ? undefined : query.user.tenantId,
+    );
     const limit = query.payload.limit;
     const cursor = query.payload.cursor
       ? decodeSortCursor(sortColumn, query.payload.cursor)
@@ -191,7 +239,14 @@ export const logQuery = definePagedQueryHandler({
             db,
             deliveryAttemptsTable,
             cursor
-              ? { ...baseWhere, [sortColumn]: { [beyondSortValue]: cursor.sortValue } }
+              ? {
+                  ...baseWhere,
+                  // A createdAt range and the createdAt cursor bound share one key.
+                  [sortColumn]: {
+                    ...(sortColumn === "createdAt" && createdAtRange),
+                    [beyondSortValue]: cursor.sortValue,
+                  },
+                }
               : baseWhere,
             {
               orderBy: [
@@ -215,8 +270,9 @@ export const logQuery = definePagedQueryHandler({
     // derive a field-mapping from, so the row shape the query returns is the
     // shape the declarative columns read directly.
     const displayNames = await loadDisplayNames(db, ctx.registry, rows);
+    const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
     return {
-      rows: await Promise.all(rows.map((row) => toClientRow(row, displayNames))),
+      rows: await Promise.all(rows.map((row) => toClientRow(row, displayNames, typeLabel))),
       nextCursor,
     };
   },

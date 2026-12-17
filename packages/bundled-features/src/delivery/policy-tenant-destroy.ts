@@ -6,11 +6,21 @@ import {
   archiveAndDeleteTenantRowsInBatches,
   archiveOutcomeToHookResult,
 } from "../shared/index.ts";
-import { notificationPoliciesTable } from "./tables.ts";
+import {
+  notificationAddressBlocksTable,
+  notificationAddressOptOutsTable,
+  notificationPoliciesTable,
+} from "./tables.ts";
 import { DELIVERY_FEATURE } from "./web/public-names.ts";
 
 export const DELIVERY_TENANT_DESTROY_ARCHIVE_REASON =
-  "tenant-destroy archives each team default's event-stream before the projection rows are deleted";
+  "tenant-destroy archives each team default's, address block's and address opt-out's event-stream before the projection rows are deleted";
+
+const TENANT_ROWS = [
+  { table: notificationPoliciesTable, aggregateType: "notification-policy" },
+  { table: notificationAddressBlocksTable, aggregateType: "notification-address-block" },
+  { table: notificationAddressOptOutsTable, aggregateType: "notification-address-opt-out" },
+] as const;
 
 // Registered by tenant-lifecycle (delivery cannot require it), so a tenant without delivery must no-op.
 export async function notificationPolicyTenantDestroyHook(
@@ -18,12 +28,17 @@ export async function notificationPolicyTenantDestroyHook(
 ): Promise<TenantDestroyHookResult> {
   // skip: delivery is optional for tenant-lifecycle, without it the table does not exist
   if (!ctx.registry.getFeature(DELIVERY_FEATURE)) return { done: true };
-  return archiveOutcomeToHookResult(
-    await archiveAndDeleteTenantRowsInBatches(
+  const ids: string[] = [];
+  for (const { table, aggregateType } of TENANT_ROWS) {
+    const outcome = await archiveAndDeleteTenantRowsInBatches(
       ctx,
-      notificationPoliciesTable,
-      "notification-policy",
+      table,
+      aggregateType,
       DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
-    ),
-  );
+    );
+    ids.push(...outcome.ids);
+    // Resume next tick before touching the next table, so one deadline covers one table at a time.
+    if (!outcome.done) return archiveOutcomeToHookResult({ ids, done: false });
+  }
+  return archiveOutcomeToHookResult({ ids, done: true });
 }

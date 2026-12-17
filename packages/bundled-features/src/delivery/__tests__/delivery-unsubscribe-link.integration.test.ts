@@ -204,7 +204,7 @@ describe("framework-signed unsubscribe links", () => {
       tenantId,
     );
     expect(mailsTo(address)).toHaveLength(1);
-    expect(mailsTo(address)[0]?.headers).toBeUndefined();
+    expect(mailsTo(address)[0]?.headers?.["List-Unsubscribe"]).toBeUndefined();
   });
 
   test("without unsubscribeLinks configured the mail is sent without a link", async () => {
@@ -221,7 +221,7 @@ describe("framework-signed unsubscribe links", () => {
       tenantId,
     );
     expect(mailsTo(address)).toHaveLength(1);
-    expect(mailsTo(address)[0]?.headers).toBeUndefined();
+    expect(mailsTo(address)[0]?.headers?.["List-Unsubscribe"]).toBeUndefined();
   });
 
   test("an address recipient without a blind-index key is still mailed, without a link", async () => {
@@ -235,7 +235,7 @@ describe("framework-signed unsubscribe links", () => {
         tenantId,
       );
       expect(mailsTo(address)).toHaveLength(1);
-      expect(mailsTo(address)[0]?.headers).toBeUndefined();
+      expect(mailsTo(address)[0]?.headers?.["List-Unsubscribe"]).toBeUndefined();
     } finally {
       configureBlindIndexKey(BIDX_KEY);
     }

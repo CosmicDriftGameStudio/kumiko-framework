@@ -53,6 +53,7 @@ export type { DeliveryStatusValue } from "./constants.ts";
 export {
   DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT,
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
+  DELIVERY_ATTEMPT_HEADER,
   DELIVERY_CHANNEL_EXTENSION,
   DELIVERY_FEATURE,
   DELIVERY_LOG_SCREEN_ID,
@@ -71,6 +72,7 @@ export {
   type DeliveryServiceOptions,
   type KillSwitchResolver,
 } from "./delivery-service.ts";
+export type { FeedbackOutcome } from "./events.ts";
 export { createDeliveryFeature } from "./feature.ts";
 export {
   type UnsubscribeAddressPayload,

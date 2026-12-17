@@ -1,0 +1,78 @@
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
+import * as z from "zod";
+import { setAddressBlock } from "../address-block.ts";
+import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, DELIVERY_ATTEMPT_FEEDBACK_EVENT } from "../constants.ts";
+import { deliveryAttemptFeedbackSchema, FEEDBACK_OUTCOMES } from "../events.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
+
+export const attemptFeedbackPayloadSchema = z.object({
+  deliveryAttemptId: z.string().uuid(),
+  outcome: z.enum(FEEDBACK_OUTCOMES),
+  blocksAddress: z.boolean(),
+  providerEventId: z.string().min(1).max(200),
+});
+
+export const attemptFeedbackResultSchema = z.object({
+  outcome: z.enum(["recorded", "duplicate", "unknown_attempt"]),
+});
+export type AttemptFeedbackResult = z.infer<typeof attemptFeedbackResultSchema>;
+
+// Runs in the attempt's own tenant, so the event lands on the attempt's stream and the block on
+// that tenant only.
+export const applyAttemptFeedbackWrite = defineWriteHandler<
+  "applyAttemptFeedback",
+  typeof attemptFeedbackPayloadSchema,
+  AttemptFeedbackResult
+>({
+  name: "applyAttemptFeedback",
+  schema: attemptFeedbackPayloadSchema,
+  access: { roles: [SYSTEM_ROLE] },
+  agent: { expose: false },
+  description:
+    "Writes a mail provider's report onto a delivery attempt of the tenant it runs in and blocks or unblocks the address; dispatched by recordMailFeedback, not meant for UI callers.",
+  systemScope: true,
+  handler: async (event, ctx) => {
+    const { deliveryAttemptId, outcome, blocksAddress, providerEventId } = event.payload;
+    const { tenantId } = event.user;
+    const stream = await ctx.events.fetchForWriting({
+      aggregateId: deliveryAttemptId,
+      aggregateType: DELIVERY_ATTEMPT_AGGREGATE_TYPE,
+    });
+    const earlier = stream.events
+      .filter((stored) => stored.type === DELIVERY_ATTEMPT_FEEDBACK_EVENT)
+      .flatMap((stored) => {
+        const parsed = deliveryAttemptFeedbackSchema.safeParse(stored.payload);
+        return parsed.success ? [parsed.data] : [];
+      });
+    // A provider repeats reports; the same id or the same result twice is one event.
+    if (earlier.some((f) => f.providerEventId === providerEventId || f.outcome === outcome)) {
+      return { isSuccess: true, data: { outcome: "duplicate" } };
+    }
+    await stream.appendOne({
+      type: DELIVERY_ATTEMPT_FEEDBACK_EVENT,
+      payload: { outcome, providerEventId },
+    });
+
+    const db = ctx.systemDb.scopedTo(tenantId);
+    const row = await fetchOne<{ addressHash: string | null }>(db, deliveryAttemptsTable, {
+      id: deliveryAttemptId,
+    });
+    const addressHash = row?.addressHash;
+    if (addressHash === null || addressHash === undefined) {
+      return { isSuccess: true, data: { outcome: "recorded" } };
+    }
+    // delivered lifts a block only when this very mail did not bounce first.
+    const lifts = outcome === "delivered" && earlier.every((f) => f.outcome === "delivered");
+    if ((outcome === "undeliverable" && blocksAddress) || lifts) {
+      const result = await setAddressBlock(db, {
+        tenantId,
+        addressHash,
+        active: !lifts,
+        liftedBy: lifts ? event.user.id : null,
+      });
+      if (!result.isSuccess) return result;
+    }
+    return { isSuccess: true, data: { outcome: "recorded" } };
+  },
+});

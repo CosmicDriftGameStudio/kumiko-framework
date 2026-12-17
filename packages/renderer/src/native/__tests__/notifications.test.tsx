@@ -26,6 +26,7 @@ afterEach(cleanup);
 const featureTexts = {
   "delivery.settings.undo": "Undo",
   "delivery.settings.savedSingle": "Saved",
+  "delivery.settings.emailBlockedIn": "Mails to your address come back ({names}).",
   "delivery.settings.mode.immediate": "Right away",
   "delivery.settings.mode.whenUnread": "Only if unread",
   "delivery.settings.mode.never": "Never",
@@ -75,6 +76,7 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
         rings,
         perTenant: tenants.map((tenant) => ({
           tenantId: tenant.tenantId,
+          emailBlocked: false,
           channels: [state(null, effective), { ...state(null, "immediate"), channel: "email" }],
         })),
       },
@@ -586,6 +588,29 @@ function noticeSettings(): ReturnType<typeof settings> {
   if (category === undefined) throw new Error("category missing");
   return { ...base, categories: [{ ...category, kind: "notice" }] };
 }
+
+describe("own address that mails came back from", () => {
+  test("names the administration it is about, and is silent otherwise", async () => {
+    const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
+    const blockedInBeta = {
+      ...base,
+      categories: base.categories.map((category) => ({
+        ...category,
+        perTenant: category.perTenant.map((entry) => ({
+          ...entry,
+          emailBlocked: entry.tenantId === "t-2",
+        })),
+      })),
+    };
+    mount(<SettingsScreen />, { settings: blockedInBeta });
+    const note = await screen.findByTestId("notification-mail-blocked-note");
+    expect(note.textContent).toContain("Beta");
+    cleanup();
+    mount(<SettingsScreen />, { settings: base });
+    await screen.findByTestId("notification-settings-page");
+    expect(screen.queryByTestId("notification-mail-blocked-note")).toBeNull();
+  });
+});
 
 describe("texts that only the app can promise", () => {
   test("the lock screen sentence is the app's own and absent without it", async () => {

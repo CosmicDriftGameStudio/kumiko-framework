@@ -8,6 +8,7 @@ import {
   type ChannelContext,
   type ChannelMessage,
   currentNotificationType,
+  DELIVERY_ATTEMPT_HEADER,
   DELIVERY_UNSUBSCRIBE_ONE_CLICK_HEADER_VALUE,
   DELIVERY_UNSUBSCRIBE_PATH,
   type DeliveryChannel,
@@ -65,6 +66,17 @@ function listUnsubscribeHeaders(
   };
 }
 
+// The attempt id ties a provider report to its attempt; caller data must not be able to forge it.
+function withoutAttemptHeader(
+  headers: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> | undefined {
+  if (headers === undefined) return undefined;
+  const kept = Object.entries(headers).filter(
+    ([name]) => name.toLowerCase() !== DELIVERY_ATTEMPT_HEADER.toLowerCase(),
+  );
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+
 function emailEnvelopeFrom(data: Readonly<Record<string, unknown>> | undefined): {
   from?: string;
   fromName?: string;
@@ -76,7 +88,7 @@ function emailEnvelopeFrom(data: Readonly<Record<string, unknown>> | undefined):
   const fromName = typeof data["fromName"] === "string" ? data["fromName"] : undefined;
   const replyTo = typeof data["replyTo"] === "string" ? data["replyTo"] : undefined;
   const autoHeaders = listUnsubscribeHeaders(data);
-  const explicitHeaders = stringHeaders(data["headers"]);
+  const explicitHeaders = withoutAttemptHeader(stringHeaders(data["headers"]));
   // Header names are case-insensitive, and the auto pair only works together:
   // an explicit override of either half must drop both, or a mail client would
   // one-click POST to a URL that cannot handle it.
@@ -241,10 +253,17 @@ export function createEmailChannel(options: EmailChannelOptions): DeliveryChanne
   async function transportFor(
     message: ChannelMessage,
     ctx: ChannelContext,
-  ): Promise<EmailTransport | undefined> {
-    if (tenantTransport === undefined) return transport;
-    if (!isTenantTransportNotification(ctx, message.notificationType)) return transport;
-    return (await tenantTransport(ctx)) ?? transport;
+  ): Promise<{ readonly transport: EmailTransport | undefined; readonly isAppTransport: boolean }> {
+    if (
+      tenantTransport === undefined ||
+      !isTenantTransportNotification(ctx, message.notificationType)
+    ) {
+      return { transport, isAppTransport: true };
+    }
+    const own = await tenantTransport(ctx);
+    return own === null
+      ? { transport, isAppTransport: true }
+      : { transport: own, isAppTransport: false };
   }
 
   return {
@@ -291,7 +310,7 @@ export function createEmailChannel(options: EmailChannelOptions): DeliveryChanne
         return { status: "failed", error: "send_failed", address };
       }
       const resolvedAttachments = resolution.attachments;
-      const sendTransport = await transportFor(message, ctx);
+      const { transport: sendTransport, isAppTransport } = await transportFor(message, ctx);
       if (sendTransport === undefined) {
         // Configuration, not a transient error: a retry cannot conjure a transport.
         createFallbackLogger("delivery").warn("no mail transport for this mail, send failed", {
@@ -307,6 +326,11 @@ export function createEmailChannel(options: EmailChannelOptions): DeliveryChanne
           html,
           ...(text !== undefined && { text }),
           ...envelope,
+          // Only the app provider reports back to us; a tenant's own provider never would.
+          ...(isAppTransport &&
+            ctx.deliveryAttemptId !== undefined && {
+              headers: { ...envelope.headers, [DELIVERY_ATTEMPT_HEADER]: ctx.deliveryAttemptId },
+            }),
           ...(resolvedAttachments.length > 0 && { attachments: resolvedAttachments }),
         }),
       );

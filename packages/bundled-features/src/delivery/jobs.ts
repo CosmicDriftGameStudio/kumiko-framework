@@ -27,6 +27,7 @@ import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import { USER_STATUS, userTable } from "../user/index.ts";
+import { isSecurityMail, mailAddressHash, selectBlockedAddressHashes } from "./address-block.ts";
 import {
   emailAttachmentRefSchema,
   MAX_EMAIL_ATTACHMENTS,
@@ -41,6 +42,7 @@ import {
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import { selectNotificationPolicies } from "./db/queries/policies.ts";
+import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
 import { collectChannels } from "./delivery-service.ts";
 import { WHEN_UNREAD_WAIT_MS } from "./effective-delivery-mode.ts";
 import {
@@ -69,6 +71,7 @@ import {
   type RecipientAddressField,
   recipientAddressFieldSchema,
 } from "./recipient-address-seal.ts";
+import { deliveryAttemptsTable } from "./tables.ts";
 import type {
   ChannelMessage,
   DeliveryChannel,
@@ -323,10 +326,19 @@ async function isRecipientDeleted(
 
 type SendSkipReason = Extract<
   DeliveryErrorCode,
-  "expired" | "recipient_deleted" | "not_a_member" | "preference_disabled" | "already_read"
+  | "expired"
+  | "recipient_deleted"
+  | "not_a_member"
+  | "preference_disabled"
+  | "already_read"
+  | "held"
+  | "address_blocked"
 >;
 
-type SendGate = SendSkipReason | { readonly waitMs: number } | undefined;
+// `held` marks a wait caused by an operator hold, which the log shows as "On hold".
+type SendGate = SendSkipReason | { readonly waitMs: number; readonly held?: true } | undefined;
+
+const HOLD_RECHECK_MS = 10 * 60 * 1000;
 
 // A message with no in-app counterpart (channel not mounted, skipped or failed) counts as unread:
 // a notification must never be lost.
@@ -392,6 +404,43 @@ async function preferenceGate(
   return (await wasReadInApp(db, registry, p, tenantId, recipientId)) ? "already_read" : undefined;
 }
 
+// An operator hold keeps the mail waiting, but never longer than its own lifetime: the expiry
+// check above then ends the wait.
+async function holdGate(
+  p: JobBase,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  entry: NotificationCatalogEntry | undefined,
+  canWait: boolean,
+): Promise<SendGate> {
+  // skip: a code or link of one person is never held
+  if (entry !== undefined && overridesOptOut(entry)) return undefined;
+  const message = { tenantId, channel: p.channelName, notificationType: p.notificationType };
+  if (
+    p.queuedAt !== undefined &&
+    (await wasDiscardedByRelease(db, registry, message, p.queuedAt))
+  ) {
+    return "held";
+  }
+  if (!(await isHeldNow(db, registry, message))) return undefined;
+  if (!canWait) return "held";
+  const remainingMs =
+    entry !== undefined && p.queuedAt !== undefined
+      ? p.queuedAt + entry.timeToLiveMinutes * 60_000 - Date.now()
+      : HOLD_RECHECK_MS;
+  return { waitMs: Math.max(1000, Math.min(HOLD_RECHECK_MS, remainingMs)), held: true };
+}
+
+// The first wait shows "On hold" in the log; later rechecks write nothing.
+async function markHeldOnce(db: DbConnection, registry: Registry, p: JobBase): Promise<void> {
+  const row = await fetchOne<{ error: string | null }>(db, deliveryAttemptsTable, {
+    id: p.deliveryAttemptId,
+  });
+  if (row?.error === "held") return;
+  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "queued", "held", null));
+}
+
 // Time, membership and preferences change between queueing and sending; the same gate as at
 // queueing decides again, before the sealed content is opened.
 async function reasonToSkipBeforeSend(
@@ -402,15 +451,56 @@ async function reasonToSkipBeforeSend(
   canWait: boolean,
 ): Promise<SendGate> {
   const entry = catalogEntryOf(registry, p.notificationType);
-  // skip: no catalog entry, nothing to re-check
+  if (entry !== undefined && p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) {
+    return "expired";
+  }
+  const held = await holdGate(p, db, registry, tenantId, entry, canWait);
+  if (held !== undefined) return held;
+  // skip: no catalog entry, nothing more to re-check
   if (entry === undefined) return undefined;
-  if (p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) return "expired";
   // skip: no user recipient (route address) or payload from before the re-check
   if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
 
   const blocked = await recipientBlockReason(db, registry, tenantId, p.recipientId, entry);
   if (blocked !== undefined) return blocked;
   return preferenceGate(p, db, registry, tenantId, p.recipientId, entry, canWait);
+}
+
+// The block gate at queueing already let security mails through and counted them; here only the
+// block itself is checked again, because the address may have bounced while the job waited.
+async function skipBlockedAddress(
+  p: JobBase,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  address: string,
+): Promise<boolean> {
+  if (isSecurityMail(registry, p.notificationType, p.priority)) return false;
+  const addressHash = mailAddressHash(p.channelName, address);
+  if (addressHash === undefined) return false;
+  const blocked = await selectBlockedAddressHashes(db, tenantId, [addressHash]);
+  if (!blocked.has(addressHash)) return false;
+  await appendAttemptEvent(db, registry, p.deliveryAttemptId, {
+    ...entryFor(p, "skipped", "address_blocked", null),
+    addressHash,
+  });
+  return true;
+}
+
+// Either waits and comes back, or ends the job as done: a retry would only reach the same verdict.
+async function stopAtGate(
+  p: JobBase,
+  ctx: JobContext,
+  db: DbConnection,
+  registry: Registry,
+  gate: NonNullable<SendGate>,
+): Promise<JobDeferral | undefined> {
+  if (typeof gate === "object") {
+    if (gate.held) await markHeldOnce(db, registry, p);
+    return ctx.defer(gate.waitMs);
+  }
+  await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "skipped", gate, null));
+  return undefined;
 }
 
 async function sendStep(
@@ -420,18 +510,7 @@ async function sendStep(
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
   const gate = await reasonToSkipBeforeSend(p, db, registry, tenantId, ctx.canDefer);
-  if (typeof gate === "object") return ctx.defer(gate.waitMs);
-  const skipReason = gate;
-  if (skipReason !== undefined) {
-    // Ends the job as done: a retry would only reach the same verdict.
-    await appendAttemptEvent(
-      db,
-      registry,
-      p.deliveryAttemptId,
-      entryFor(p, "skipped", skipReason, null),
-    );
-    return undefined;
-  }
+  if (gate !== undefined) return stopAtGate(p, ctx, db, registry, gate);
   const channel = resolveChannel(registry, p.channelName);
   const tenantCtx = buildChannelContext(
     db,
@@ -447,6 +526,7 @@ async function sendStep(
   const channelCtx = {
     ...withSystemDbFor(tenantCtx, db, p.channelName),
     ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
+    deliveryAttemptId: p.deliveryAttemptId,
   };
 
   // A missing or rotated key must not hide the original failure, so the log row just omits the address.
@@ -457,6 +537,7 @@ async function sendStep(
     return failAttempt(ctx, db, registry, p, null, "send_failed", err);
   }
   const { content } = opened;
+  if (await skipBlockedAddress(p, db, registry, tenantId, content.address)) return undefined;
   const message = await withCatalogFooterNote(toMessage(content.message), p, ctx, tenantId);
 
   let rendered: RenderedMessage | undefined = opened.rendered;

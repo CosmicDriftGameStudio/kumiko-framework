@@ -147,6 +147,7 @@
     "./channel-teams": "./src/channel-teams/index.ts",
     "./channel-whatsapp": "./src/channel-whatsapp/index.ts",
     "./channel-whatsapp/testing": "./src/channel-whatsapp/testing.ts",
+    "./mail-feedback-scaleway": "./src/mail-feedback-scaleway/index.ts",
     "./channel-telegram": "./src/channel-telegram/index.ts",
     "./renderer-pdf": "./src/renderer-pdf/index.ts",
     "./rate-limiting": "./src/rate-limiting/index.ts",
@@ -749,6 +750,10 @@
       "./channel-whatsapp/testing": {
         "types": "./dist/channel-whatsapp/testing.d.ts",
         "default": "./dist/channel-whatsapp/testing.js"
+      },
+      "./mail-feedback-scaleway": {
+        "types": "./dist/mail-feedback-scaleway/index.d.ts",
+        "default": "./dist/mail-feedback-scaleway/index.js"
       },
       "./renderer-pdf": {
         "types": "./dist/renderer-pdf/index.d.ts",

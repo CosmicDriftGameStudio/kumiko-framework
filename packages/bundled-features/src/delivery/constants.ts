@@ -8,13 +8,18 @@ export const DELIVERY_CHANNEL_EXTENSION = "deliveryChannel" as const;
 
 export const EMAIL_CHANNEL_NAME = "email" as const;
 
+// Mail header that carries the attempt id, so a provider's bounce report finds its attempt.
+export const DELIVERY_ATTEMPT_HEADER = "X-Kumiko-Attempt" as const;
+
 // Every attempt is an event of this stream; the delivery log is its projection and listens to it.
 export const DELIVERY_ATTEMPT_AGGREGATE_TYPE = "deliveryAttempt" as const;
 
 export {
+  DELIVERY_ADDRESS_LOOKED_UP_EVENT,
   DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT,
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
   DELIVERY_ATTEMPT_EVENT,
+  DELIVERY_ATTEMPT_FEEDBACK_EVENT,
   DELIVERY_CHANNEL_CELL_COMPONENT,
   DELIVERY_ERROR_CELL_COMPONENT,
   DELIVERY_FEATURE,
@@ -28,6 +33,7 @@ export {
   DeliveryHandlers,
   DeliveryJobNames,
   DeliveryQueries,
+  DeliveryScreens,
   DeliveryStatus,
   type DeliveryStatusValue,
 } from "./web/public-names.ts";

@@ -1,0 +1,93 @@
+// English copy of the delivery admin screens: address search and history, blocked addresses, held deliveries.
+
+type LocalizedString = { readonly en: string };
+
+export const DELIVERY_ADMIN_I18N: Readonly<Record<string, LocalizedString>> = {
+  "delivery.status.delivered": { en: "Delivered" },
+  "delivery.status.held": { en: "On hold" },
+  "delivery.status.undeliverable": { en: "Undeliverable" },
+  "screen:delivery-address-search.title": { en: "Search by address" },
+  "screen:delivery-address-history.title": { en: "History of this address" },
+  "screen:delivery-blocked-addresses.title": { en: "Blocked addresses" },
+  "screen:delivery-holds.title": { en: "Held deliveries" },
+  "screen:delivery-hold-form.title": { en: "Hold sending" },
+  "delivery:nav.blockedAddresses": { en: "Blocked addresses" },
+  "delivery:nav.holds": { en: "Held deliveries" },
+  "delivery.log.searchByAddress": { en: "Search by address" },
+  "delivery.search.field.address": { en: "Email address" },
+  "delivery.search.field.reason": { en: "Reason" },
+  "delivery.search.help.reason": {
+    en: "Appears with your name in the audit trail, for example: phone call, mail did not arrive.",
+  },
+  "delivery.search.submit": { en: "Search" },
+  "delivery.address.state.reachable": { en: "Reachable" },
+  "delivery.address.state.blocked": { en: "Blocked because emails came back" },
+  "delivery.address.blocks.title": { en: "Block" },
+  "delivery.address.blocks.since": { en: "Blocked since" },
+  "delivery.address.attempts.title": { en: "Messages to this address" },
+  "delivery.address.attempts.empty": {
+    en: "There is no message to this address in the last 90 days. Check the spelling.",
+  },
+  "delivery.address.lift": { en: "Lift block" },
+  "delivery.address.lift.confirm": {
+    en: "Check first whether the address is right. Afterwards emails from {workspace} go to this address again. Missed ones are not sent later. If the mailbox still does not exist, the block comes back.",
+  },
+  "delivery.address.lift.done": { en: "The block is lifted." },
+  "delivery.blocked.col.recipient": { en: "Recipient" },
+  "delivery.blocked.col.address": { en: "Address (shortened)" },
+  "delivery.blocked.col.since": { en: "Blocked since" },
+  "delivery.blocked.open": { en: "Show history" },
+  "delivery.blocked.empty.title": { en: "No address is blocked." },
+  "delivery.blocked.empty.hint": { en: "An address is blocked when emails to it come back." },
+  "delivery.holds.notice": {
+    en: "Login codes and security emails always go out. In the app, messages keep appearing.",
+  },
+  "delivery.holds.col.what": { en: "Message" },
+  "delivery.holds.col.where": { en: "Where" },
+  "delivery.holdForm.unrestricted": { en: "Not narrowed down" },
+  "delivery.blocked.notice": {
+    en: "These mailboxes do not exist or accept nothing, so no more emails go there. Clarify the right address first, then lift the block.",
+  },
+  "delivery.holds.col.reason": { en: "Reason and by whom" },
+  "delivery.holds.col.since": { en: "Held on" },
+  "delivery.holds.col.waiting": { en: "Waiting now" },
+  "delivery.holds.col.state": { en: "State" },
+  "delivery.hold.state.active": { en: "On hold" },
+  "delivery.hold.state.released-send": { en: "Running again" },
+  "delivery.hold.state.released-discard": { en: "Waiting discarded" },
+  "delivery.holds.hold": { en: "Hold sending" },
+  "delivery.holds.send": { en: "Resume sending" },
+  "delivery.holds.send.confirm": {
+    en: '{what}, {where}. Waiting messages: {waiting}. Each goes out once in the next 10 minutes, with its content unchanged. If an amount in it is wrong, choose "Discard" instead.',
+  },
+  "delivery.holds.discard": { en: "Discard" },
+  "delivery.holds.discard.confirm": {
+    en: "{what}, {where}. Waiting messages: {waiting}. None of them will be sent. This cannot be undone.",
+  },
+  "delivery.holds.empty.title": { en: "Nothing is on hold." },
+  "delivery.holds.empty.hint": {
+    en: 'With "Hold sending" you stop waiting messages, for example when a mail has wrong content.',
+  },
+  "delivery.holdForm.field.everything": { en: "Hold everything" },
+  "delivery.holdForm.help.everything": {
+    en: "Or narrow it down below: choose a workspace, a channel or a message. Login codes and security emails always go out.",
+  },
+  "delivery.holdForm.field.heldTenantId": { en: "Workspace" },
+  "delivery.holdForm.field.channel": { en: "Channel" },
+  "delivery.holdForm.field.notificationType": { en: "Message" },
+  "delivery.holdForm.field.reason": { en: "Reason" },
+  "delivery.holdForm.help.reason": { en: "Shown in the list so everyone knows why." },
+  "delivery.holdForm.submit": { en: "Hold sending" },
+  "delivery.holdForm.done": { en: "Held. Waiting messages: {waiting}." },
+  "delivery.settings.emailBlocked": {
+    en: "Emails to your address come back. Check the address in your account.",
+  },
+  "delivery.holds.waiting": { en: "{waiting} waiting" },
+  "delivery.holdForm.all.tenant": { en: "All workspaces" },
+  "delivery.holdForm.all.channel": { en: "All channels" },
+  "delivery.holdForm.all.message": { en: "All messages" },
+  "delivery.settings.emailBlockedIn": {
+    en: "Emails to your address come back ({names}). Check the address in your account.",
+  },
+  "delivery.error.noDevice": { en: "No device signed in" },
+};

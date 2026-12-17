@@ -688,6 +688,22 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "delivery.settings.lockedLifted": "Wird das aufgehoben, gilt wieder Ihre Wahl „{mode}“.",
   "delivery.settings.marketingNote": "Gilt für Ihr ganzes Konto.",
   "delivery.settings.alwaysIntro": "Das schützt Ihr Konto und lässt sich deshalb nicht abschalten.",
+  "delivery.settings.emailBlocked":
+    "E-Mails an Ihre Adresse kommen zurück. Prüfen Sie die Adresse in Ihrem Konto.",
+  "delivery.settings.emailBlockedIn":
+    "E-Mails an Ihre Adresse kommen zurück ({names}). Prüfen Sie die Adresse in Ihrem Konto.",
+  "delivery.search.help.reason":
+    "Steht mit Ihrem Namen im Prüfprotokoll, zum Beispiel: Anruf, Mail nicht angekommen.",
+  "delivery.address.attempts.empty":
+    "Zu dieser Adresse gibt es in den letzten 90 Tagen keine Nachricht. Prüfen Sie die Schreibweise.",
+  "delivery.holds.empty.hint":
+    "Mit „Versand anhalten“ stoppen Sie wartende Nachrichten, zum Beispiel wenn eine Mail falschen Inhalt hat.",
+  "delivery.holdForm.help.everything":
+    "Oder unten eingrenzen: Wählen Sie eine Verwaltung, einen Kanal oder eine Nachricht. Anmeldecodes und Sicherheitsmails gehen immer raus.",
+  "delivery.holds.send.confirm":
+    "{what}, {where}. Wartende Nachrichten: {waiting}. Jede geht in den nächsten 10 Minuten einmal raus, mit unverändertem Inhalt. Steht ein falscher Betrag drin, nehmen Sie stattdessen „Verwerfen“.",
+  "delivery.errors.holdNeedsScope":
+    "Wählen Sie eine Verwaltung, einen Kanal oder eine Nachricht aus, oder halten Sie alles an",
   "delivery.team.intro":
     "So sind Mitteilungen für alle bei {workspace} voreingestellt. Neue Mitarbeitende starten damit. Wer selbst etwas gewählt hat, behält es, solange Sie das Ändern erlauben.",
   "channel-push.devices.leadOne":

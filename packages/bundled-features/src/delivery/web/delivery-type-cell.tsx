@@ -12,6 +12,9 @@ const NOTIFICATION_QN_PATTERN = /^([^:]+):notify:(.+)$/;
 export function DeliveryTypeCell({ row }: ColumnRendererProps): ReactNode {
   const t = useTranslation();
   const type = typeof row["type"] === "string" ? row["type"] : "";
+  // The query resolves the catalog name in the caller's language; the QN fallback keeps rows from older answers readable.
+  const label = row["typeLabel"];
+  if (typeof label === "string" && label !== "") return label;
   const match = NOTIFICATION_QN_PATTERN.exec(type);
   if (!match) return type;
   const [, scope, name] = match;

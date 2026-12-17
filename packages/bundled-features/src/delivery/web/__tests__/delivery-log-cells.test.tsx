@@ -77,27 +77,27 @@ describe("delivery log cells", () => {
     screen.getByText("weird");
   });
 
-  test("status: sent without provider confirmation reads Sent (unconfirmed)", () => {
-    render(
-      <Wrapper>
-        <DeliveryStatusCell
-          value="sent"
-          row={{ status: "sent", confirmed: false }}
-          column={{ field: "status" }}
-        />
-      </Wrapper>,
-    );
-    screen.getByText("Sent (unconfirmed)");
-    render(
-      <Wrapper>
-        <DeliveryStatusCell
-          value="sent"
-          row={{ status: "sent", confirmed: null }}
-          column={{ field: "status" }}
-        />
-      </Wrapper>,
-    );
-    screen.getByText("Sent");
+  test("status: one plain word from status, confirmation and error", () => {
+    const words: ReadonlyArray<[Record<string, unknown>, string]> = [
+      [{ status: "sent", confirmed: true }, "Delivered"],
+      [{ status: "sent", confirmed: null }, "Sent"],
+      [{ status: "queued", error: null }, "Waiting"],
+      [{ status: "queued", error: "held" }, "On hold"],
+      [{ status: "skipped", error: "held" }, "On hold"],
+      [{ status: "skipped", error: "opted_out" }, "Not sent"],
+      [{ status: "failed", confirmed: true, error: "send_failed" }, "Undeliverable"],
+      [{ status: "failed", error: "undeliverable" }, "Undeliverable"],
+      [{ status: "failed", error: "send_failed" }, "Failed"],
+    ];
+    for (const [row, label] of words) {
+      const view = render(
+        <Wrapper>
+          <DeliveryStatusCell value={row["status"]} row={row} column={{ field: "status" }} />
+        </Wrapper>,
+      );
+      screen.getByText(label);
+      view.unmount();
+    }
   });
 
   test("error: code label, http status parameter, raw unknown, empty for null", () => {
@@ -107,6 +107,16 @@ describe("delivery log cells", () => {
     screen.getByText("HTTP 503");
     render(cell(DeliveryErrorCell, "error", "legacy text"));
     screen.getByText("legacy text");
+    render(
+      <Wrapper>
+        <DeliveryErrorCell
+          value="no_address"
+          row={{ error: "no_address", channel: "push" }}
+          column={{ field: "error" }}
+        />
+      </Wrapper>,
+    );
+    screen.getByText("No device signed in");
     const empty = render(cell(DeliveryErrorCell, "error", null));
     expect(empty.container.textContent).toBe("");
   });

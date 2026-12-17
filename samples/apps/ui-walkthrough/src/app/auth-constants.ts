@@ -125,3 +125,11 @@ export const LIVE_CLERK = {
   email: "j.brandt@lindner-hausverwaltung.de",
   name: "Jens Brandt",
 } as const;
+
+// Seeblick Hausverwaltung: the tenant of the delivery admin walk-through. Every mail of the sample
+// goes to one address (see run-config), so the address blocked here is blocked for this tenant only.
+export const DELIVERY_ADMIN_TENANT = {
+  tenantId: "00000000-0000-4000-8000-000000000041",
+  tenantKey: "seeblick",
+  tenantName: "Seeblick Hausverwaltung",
+} as const;

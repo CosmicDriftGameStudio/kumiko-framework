@@ -15,6 +15,7 @@ import {
   createBooleanField,
   createEntity,
   createTextField,
+  createTimestampField,
 } from "@cosmicdrift/kumiko-framework/engine";
 
 // Delivery-log is an append-only stream of per-attempt records. The stream
@@ -30,6 +31,7 @@ import {
 // its event stream 1:1 — same convention as jobRunsTable + tenantSecretsTable.
 // Event replays stay idempotent (primary-key conflict instead of duplicate rows).
 const DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX = "store_delivery_attempts_tenant_id_created_at_idx";
+const DELIVERY_ATTEMPTS_TENANT_ADDRESS_INDEX = "store_delivery_attempts_tenant_id_address_hash_idx";
 const DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX =
   "store_delivery_attempts_tenant_id_idempotency_key_idx";
 
@@ -45,7 +47,7 @@ export const deliveryAttemptsTable = pgTable(
     recipientAddress: text("recipient_address"),
     status: text("status").notNull().$type<"queued" | "sent" | "failed" | "skipped">(),
     error: text("error"),
-    // false = provider accepted but did not confirm; null = confirmed or not applicable.
+    // true = confirmed by the provider; false = accepted without confirmation; null = unknown.
     confirmed: boolean("confirmed"),
     // Default covers rows that predate the column; new rows always carry the
     // notify() priority from the event payload.
@@ -53,9 +55,12 @@ export const deliveryAttemptsTable = pgTable(
     createdAt: instant("created_at").default(sql`now()`).notNull(),
     // Null for attempts of notify() calls without an idempotencyKey and for rows that predate the column.
     idempotencyKey: text("idempotency_key"),
+    // Blind-index hash of the full address; null without a blind-index key and for rows that predate the column.
+    addressHash: text("address_hash"),
   },
   (t) => [
     index(DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX).on(t.tenantId, t.createdAt),
+    index(DELIVERY_ATTEMPTS_TENANT_ADDRESS_INDEX).on(t.tenantId, t.addressHash, t.createdAt),
     index(DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX).on(t.tenantId, t.idempotencyKey),
   ],
 );
@@ -184,3 +189,61 @@ export const notificationAddressOptOutsTable = pgTable(
     ),
   ],
 );
+
+// A mail address whose mails came back: nothing but security mails goes to it in this tenant.
+// The row is never deleted, only switched off, so one address has one stream for good.
+export const notificationAddressBlockEntity = createEntity({
+  name: "notification-address-block",
+  table: "read_notification_address_blocks",
+  fields: {
+    addressHash: createTextField({ required: true, personal: false, reason: "keyed_hash" }),
+    reason: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    active: createBooleanField({ default: true }),
+    liftedBy: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+  },
+});
+
+export const notificationAddressBlocksTable = pgTable(
+  "read_notification_address_blocks",
+  {
+    ...buildBaseColumns(false, "uuid"),
+    addressHash: text("address_hash").notNull(),
+    reason: text("reason").notNull(),
+    active: boolean("active").default(true).notNull(),
+    liftedBy: text("lifted_by"),
+  },
+  (table) => [
+    uniqueIndex("read_notification_address_blocks_unique").on(table.tenantId, table.addressHash),
+  ],
+);
+
+// A pause of queued mails for one tenant, channel or notification type (null = all). It lives on
+// the system tenant: only the operator sets it.
+export const deliveryHoldEntity = createEntity({
+  name: "delivery-hold",
+  table: "read_delivery_holds",
+  systemStream: true,
+  tenancy: "global",
+  fields: {
+    heldTenantId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+    channel: createTextField({ personal: false, reason: "technical_reference" }),
+    notificationType: createTextField({ personal: false, reason: "technical_reference" }),
+    reason: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    status: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    releaseMode: createTextField({ personal: false, reason: "technical_reference" }),
+    releasedAt: createTimestampField(),
+    setByUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+  },
+});
+
+export const deliveryHoldsTable = pgTable("read_delivery_holds", {
+  ...buildBaseColumns(false, "uuid"),
+  heldTenantId: text("held_tenant_id"),
+  channel: text("channel"),
+  notificationType: text("notification_type"),
+  reason: text("reason").notNull(),
+  status: text("status").notNull().$type<"active" | "released">(),
+  releaseMode: text("release_mode").$type<"send" | "discard">(),
+  releasedAt: instant("released_at"),
+  setByUserId: text("set_by_user_id"),
+});
