@@ -9,6 +9,7 @@ import { useTranslation } from "../i18n.tsx";
 import { STICKY_PRIMARY_ACTION_PROP, usePrimitives } from "../primitives.tsx";
 import { QueryErrorBanner, QueryLoadingBanner } from "./query-state-banners.tsx";
 import { screenAccessAllows } from "./screen-access.ts";
+import { ScreenStateFrame } from "./screen-state-frame.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type SecretListRow = {
@@ -128,11 +129,13 @@ export function SecretsEditBody({ screen, translate }: SecretsEditBodyProps): Re
   if (listQuery.loading && listQuery.data === null) return <QueryLoadingBanner />;
   if (listQuery.error) {
     return (
-      <QueryErrorBanner
-        error={listQuery.error}
-        translate={effectiveTranslate}
-        onRetry={listQuery.refetch}
-      />
+      <ScreenStateFrame>
+        <QueryErrorBanner
+          error={listQuery.error}
+          translate={effectiveTranslate}
+          onRetry={listQuery.refetch}
+        />
+      </ScreenStateFrame>
     );
   }
 

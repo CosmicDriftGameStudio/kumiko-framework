@@ -50,6 +50,7 @@ import type { FeatureSchema } from "./feature-schema.ts";
 import { layoutEditFields } from "./layout-fields.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { QueryErrorBanner, QueryLoadingBanner } from "./query-state-banners.tsx";
+import { ScreenStateFrame } from "./screen-state-frame.tsx";
 
 // ---- config-edit ----
 //
@@ -522,11 +523,13 @@ export function ConfigEditBody({
       : null;
   if (failedQuery?.error && failedQuery.data === null) {
     return (
-      <QueryErrorBanner
-        error={failedQuery.error}
-        translate={effectiveTranslate}
-        onRetry={failedQuery.refetch}
-      />
+      <ScreenStateFrame>
+        <QueryErrorBanner
+          error={failedQuery.error}
+          translate={effectiveTranslate}
+          onRetry={failedQuery.refetch}
+        />
+      </ScreenStateFrame>
     );
   }
   // A failed refetch keeps the last good values on screen; only a first load without data blocks the form.

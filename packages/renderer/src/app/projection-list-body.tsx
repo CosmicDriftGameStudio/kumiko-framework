@@ -28,6 +28,11 @@ import { QueryLoadingBanner } from "./query-state-banners.tsx";
 import { ReferenceFacetBridges } from "./reference-facet-bridge.tsx";
 import { useScreenLinkResolver } from "./reference-link.ts";
 import { useReturnHost } from "./return-to.tsx";
+import {
+  placeListNotices,
+  ScreenStateFrame,
+  useNoticesInListHeader,
+} from "./screen-state-frame.tsx";
 import { useProjectionListActions } from "./use-projection-list-actions.ts";
 import { useProjectionListData } from "./use-projection-list-data.ts";
 import { useProjectionListDefinitions } from "./use-projection-list-definitions.ts";
@@ -66,6 +71,7 @@ function ProjectionListContent({
   onRowClick,
 }: ProjectionListBodyProps): ReactNode {
   const isEmbeddedScreen = useIsEmbeddedScreen();
+  const noticesInListHeader = useNoticesInListHeader();
   const { Banner, Text } = usePrimitives();
   const t = useTranslation();
   const nav = useNav();
@@ -121,20 +127,32 @@ function ProjectionListContent({
   }
   if (listRows.error && !listRows.hasData) {
     return (
-      <>
+      <ScreenStateFrame>
         {renderQueryRetryBanner(listRows, listRows.error, effectiveTranslate)}
         <NamedFilterRemove
           active={query.urlState.namedFilter !== undefined}
           translate={effectiveTranslate}
           onRemove={() => query.urlState.setNamedFilter(undefined)}
         />
-      </>
+      </ScreenStateFrame>
     );
   }
   // A failed refetch keeps the last good data on screen.
   const refetchErrorBanner = listRows.error
-    ? renderQueryRetryBanner(listRows, listRows.error, effectiveTranslate)
+    ? renderQueryRetryBanner(listRows, listRows.error, effectiveTranslate, !noticesInListHeader)
     : null;
+  const notices = placeListNotices({
+    inHeader: noticesInListHeader,
+    error: refetchErrorBanner,
+    notice: (
+      <ListNoticeBanner
+        notice={screen.notice}
+        translate={effectiveTranslate}
+        padded={!noticesInListHeader}
+      />
+    ),
+    hasNotice: screen.notice !== undefined,
+  });
 
   // listRows.page is typed as PagedRows but the query handler is free to
   // return anything at runtime (a bare array silently rendered an empty
@@ -164,7 +182,7 @@ function ProjectionListContent({
 
   return (
     <>
-      {refetchErrorBanner}
+      {notices.errorAbove}
       {actions.toolbarGateQueries}
       <ListGroupPageBridges {...data.listTable.aggregates.groupPages} />
       <ReferenceFacetBridges
@@ -178,8 +196,9 @@ function ProjectionListContent({
         onCount={data.handleFacetCount}
         refreshNonce={data.countRefreshNonce}
       />
-      <ListNoticeBanner notice={screen.notice} translate={effectiveTranslate} />
+      {notices.noticeAbove}
       {renderProjectionList({
+        notices: notices.header,
         schema,
         screen,
         translate,

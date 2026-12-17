@@ -42,6 +42,8 @@ export type RenderListProps = {
     readonly removedIds: ReadonlySet<string>;
     readonly show: () => void;
   };
+  /** Notices that lead the scrolling list, below the page title, instead of standing above it (a native list that is the whole screen). */
+  readonly notices?: ReactNode;
   /** Label for the + New button. Defaults to the i18n bundle key
    *  (`kumiko.actions.create`). The caller can override it. */
   readonly createLabel?: string;
