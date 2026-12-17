@@ -257,6 +257,16 @@ describe("TeamNotificationSettingsScreen", () => {
     });
   });
 
+  test("under a fixed default the count says they chose more, not just something else", async () => {
+    mount([
+      category("action", {
+        policy: { mode: "when-unread", locked: true, setBy: { kind: "removed" } },
+        deviating: { total: 2, people: [person(0), person(1)] },
+      }),
+    ]);
+    await screen.findByRole("button", { name: "2 of 8 have chosen more" });
+  });
+
   test("lists who chose themselves, with 'and N more' beyond the shown people", async () => {
     const { user } = mount(
       [

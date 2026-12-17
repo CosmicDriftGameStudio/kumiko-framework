@@ -22,6 +22,7 @@ export type CatalogCategoryInfo = {
   }[];
   readonly channels: readonly string[];
   readonly whenUnreadChannels: readonly string[];
+  readonly rings: boolean;
 };
 
 // Categories in the order the catalog registered them; one category belongs to one kind.
@@ -48,6 +49,7 @@ export function catalogCategories(registry: Registry): readonly CatalogCategoryI
         whenUnreadChannels: channels.filter((channel) =>
           notifications.every(({ entry }) => supportsWhenUnread(entry, channel)),
         ),
+        rings: notifications.some(({ entry }) => entry.sound === true),
       },
     ];
   });

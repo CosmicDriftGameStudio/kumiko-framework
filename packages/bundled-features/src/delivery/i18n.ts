@@ -158,6 +158,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.lockedRemoved": {
     en: "Fixed for everyone. Ask someone with admin rights if you do not want this.",
   },
+  "delivery.settings.lockedUpwards": { en: "You can choose more, but not less." },
   "delivery.settings.lockedLifted": {
     en: "If this is lifted, your own choice “{mode}” applies again.",
   },
@@ -188,6 +189,8 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.team.columnCanChange": { en: "Everyone may change it" },
   "delivery.team.canChangeYes": { en: "Yes" },
   "delivery.team.canChangeNo": { en: "No, not less" },
+  "delivery.team.choseMoreOne": { en: "{count} of {total} has chosen more" },
+  "delivery.team.choseMoreMany": { en: "{count} of {total} have chosen more" },
   "delivery.team.changedByOne": { en: "{count} of {total} has changed it themselves" },
   "delivery.team.changedByMany": { en: "{count} of {total} have changed it themselves" },
   "delivery.team.choseThemselves": { en: "Changed by themselves: {people}" },

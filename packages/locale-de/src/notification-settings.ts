@@ -39,6 +39,7 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.lockedBy": "Festgelegt von {person}. Frag {person}, wenn du das nicht willst.",
   "delivery.settings.lockedRemoved":
     "Für alle fest vorgegeben. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
+  "delivery.settings.lockedUpwards": "Mehr kannst du wählen, weniger nicht.",
   "delivery.settings.lockedLifted": "Wird das aufgehoben, gilt wieder deine Wahl „{mode}“.",
   "delivery.settings.lockedLine": "{workspace}: festgelegt von {person}",
   "delivery.settings.lockedLineFixed": "{workspace}: für alle fest vorgegeben",
@@ -65,6 +66,8 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.team.columnCanChange": "Darf jeder selbst ändern",
   "delivery.team.canChangeYes": "Ja",
   "delivery.team.canChangeNo": "Nein, nicht weniger",
+  "delivery.team.choseMoreOne": "{count} von {total} hat mehr gewählt",
+  "delivery.team.choseMoreMany": "{count} von {total} haben mehr gewählt",
   "delivery.team.changedByOne": "{count} von {total} hat selbst etwas geändert",
   "delivery.team.changedByMany": "{count} von {total} haben selbst etwas geändert",
   "delivery.team.choseThemselves": "Selbst geändert: {people}",

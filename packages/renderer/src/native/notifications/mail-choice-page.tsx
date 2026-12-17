@@ -67,7 +67,14 @@ export function MailChoicePage({
     <ScrollView testID="notification-mail-choice" contentInsetAdjustmentBehavior="automatic">
       {view.mode === null ? (
         <Note testID="notification-mail-differs">
-          {[t("delivery.settings.differs"), ...differenceLinesOf(entries, modeLabel, t)].join("\n")}
+          {[
+            t("kumiko.native.notifications.choice.differsHead"),
+            ...differenceLinesOf(entries, modeLabel, t),
+            t("kumiko.native.notifications.choice.appliesToAll"),
+            ...(entries.some((entry) => entry.state.locked)
+              ? [t("kumiko.native.notifications.choice.fixedStays")]
+              : []),
+          ].join("\n")}
         </Note>
       ) : null}
       <Group title={t("kumiko.native.notifications.mailGroup")}>

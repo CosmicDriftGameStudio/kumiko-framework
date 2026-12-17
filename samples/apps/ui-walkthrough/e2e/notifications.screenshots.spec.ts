@@ -226,7 +226,7 @@ test("team default: empty, then fixed for everyone", async ({ browser }) => {
 
   await page.reload();
   await expect(emailChoice).toBeVisible();
-  const whoChanged = page.getByRole("button", { name: /selbst etwas geändert/ });
+  const whoChanged = page.getByRole("button", { name: /selbst etwas geändert|mehr gewählt/ });
   for (const button of await whoChanged.all()) await button.click();
   await expect(page.getByText(/Selbst geändert:/).first()).toBeVisible();
   await shot(page, "t2-namen");
@@ -241,6 +241,9 @@ test("the fixed default shows in Anna's settings", async ({ page }) => {
   await page.getByRole("option", { name: new RegExp(`Nur ${berger.tenantName}`) }).click();
   await expect(page.getByText(/Festgelegt von Thomas Berger/).first()).toBeVisible();
   await shot(page, "t3");
+  await page.locator("#notification-action-required-email").click();
+  await expect(page.getByRole("option", { name: /^Nie/ })).toHaveAttribute("aria-disabled", "true");
+  await shot(page, "t3-auswahl");
 });
 
 test("devices: three, one signed out", async ({ page, browser }) => {
@@ -265,7 +268,22 @@ test("devices: three, one signed out", async ({ page, browser }) => {
 test("the mail's unsubscribe page", async ({ browser }) => {
   const { berger, nord } = NOTICES_TENANTS;
   const context = await browser.newContext({ locale: "de-DE", viewport: DESKTOP });
-  const { userId } = await login(context.request, NOTICES_PEOPLE.anna.email);
+  const { userId, csrf } = await login(context.request, NOTICES_PEOPLE.anna.email);
+  // The undo button names the value from before, so the mail under test is an "only if unread" one.
+  const preference = await context.request.post("/api/write", {
+    headers: { "x-csrf-token": csrf },
+    data: {
+      type: "delivery:write:set-preference",
+      payload: {
+        notificationType: "category:action-required",
+        channel: "email",
+        mode: "when-unread",
+        scope: "all-memberships",
+        tenantIds: [nord.tenantId],
+      },
+    },
+  });
+  expect(preference.ok()).toBe(true);
   const link = (tenantId: string, notificationType: string): string =>
     `/api/delivery/unsubscribe?token=${encodeURIComponent(
       signUnsubscribeLinkToken({ locale: "de", subscriber: userId, tenantId, notificationType }),

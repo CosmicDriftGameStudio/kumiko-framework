@@ -9,6 +9,7 @@ import { ActivityIndicator, AppState, ScrollView } from "react-native";
 import {
   dispatcherErrorText,
   useDispatcher,
+  useLocale,
   useNav,
   useQuery,
   useTranslation,
@@ -221,6 +222,7 @@ function PlanView({
   const t = useTranslation();
   const nav = useNav();
   const nameOf = useDeviceName();
+  const locale = useLocale().locale();
   const now = Temporal.Now.instant();
   const goes = plan.goesTo;
   const variant = hasAlarm ? "alarm" : "notice";
@@ -229,7 +231,7 @@ function PlanView({
     const row = known.find((candidate) => candidate.sessionId === device.sessionId);
     return row === undefined || row.lastActiveAt === null
       ? ""
-      : t("channel-push.devices.lastActive", { ago: agoText(row.lastActiveAt, now, t) });
+      : t("channel-push.devices.lastActive", { ago: agoText(row.lastActiveAt, now, t, locale) });
   };
   // Browsers never ring, so they are no device the person has to do something about.
   const skipped = plan.notSent.filter((device) => device.reason !== "browser");

@@ -566,6 +566,12 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
       "Rings like a real alarm, on all your devices",
     "kumiko.native.notifications.testRow.notice.title": "Send test notification",
     "kumiko.native.notifications.mailGroup": "By email",
+    "kumiko.native.notifications.rings": "With sound.",
+    "kumiko.native.notifications.quiet": "Quiet.",
+    "kumiko.native.notifications.choice.differsHead": "Right now different per administration:",
+    "kumiko.native.notifications.choice.appliesToAll":
+      "Your choice here applies to all administrations.",
+    "kumiko.native.notifications.choice.fixedStays": "What is fixed stays.",
     "kumiko.native.notifications.mailAlways":
       "Emails about your access and contract always come through.",
     "kumiko.native.notifications.scopeTwo":
@@ -597,7 +603,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.notifications.rang.lead": "Notifications reach this device.",
     "kumiko.native.notifications.silent.ios.step1.title": "Silent switch off",
     "kumiko.native.notifications.silent.ios.step1.text":
-      "On the left of the iPhone, or the bell in Control Center.",
+      "On the left of the iPhone, or the bell in Control Center. And turn the volume up.",
     "kumiko.native.notifications.silent.ios.step2.title": "Sleep Focus",
     "kumiko.native.notifications.silent.ios.step2.text":
       "Settings, Focus, Sleep, Apps: add {app} and allow urgent notifications.",

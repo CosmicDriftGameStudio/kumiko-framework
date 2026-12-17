@@ -83,6 +83,7 @@ function fakeServer(options: {
     hintKey: `cat.${id}.hint`,
     channels,
     whenUnreadChannels: whenUnread,
+    rings: kind === "alarm",
     perTenant: options.tenants.map((tenant) => ({
       tenantId: tenant.tenantId,
       channels: channels.map((channel) => {
@@ -280,6 +281,24 @@ describe("NotificationSettingsScreen", () => {
     expect(screen.queryByText(/If this is lifted/)).toBeNull();
   });
 
+  test("a default fixed at the strongest choice does not promise a stronger one", async () => {
+    mount(
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": {
+            effective: "immediate",
+            teamDefault: "immediate",
+            locked: true,
+            lockedBy: THOMAS,
+          },
+        },
+      }),
+    );
+    await screen.findByText(/^Set by Thomas Berger/);
+    expect(screen.queryByText("You can choose more, but not less.")).toBeNull();
+  });
+
   test("with one workspace a fixed default offers nothing below it and says what happens when lifted", async () => {
     const server = fakeServer({
       tenants: [BERGER],
@@ -295,6 +314,7 @@ describe("NotificationSettingsScreen", () => {
     });
     const user = mount(server);
     await screen.findByText("Set by Thomas Berger. Ask Thomas Berger if you do not want this.");
+    screen.getByText("You can choose more, but not less.");
     screen.getByText("If this is lifted, your own choice “Never” applies again.");
     await user.click(screen.getByTestId("combobox-notification-action-email"));
     const never = await screen.findByTestId("combobox-notification-action-email-option-never");

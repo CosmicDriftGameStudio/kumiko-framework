@@ -125,7 +125,7 @@ function DeviceRowView({
     appName === undefined
       ? t("channel-push.devices.kindApp")
       : t("channel-push.devices.kindAppNamed", { app: appName });
-  const ago = hasActivity(row) ? agoText(row.lastActiveAt, now, t) : "";
+  const ago = hasActivity(row) ? agoText(row.lastActiveAt, now, t, locale) : "";
   const activity = isActiveNow(row, now)
     ? t("channel-push.devices.activeNow")
     : ago === ""

@@ -58,7 +58,7 @@ const state = (own: "immediate" | "never" | null, effective: "immediate" | "neve
   lockedBy: null,
 });
 
-function settings(tenants = [mine], effective: "immediate" | "never" = "immediate") {
+function settings(tenants = [mine], effective: "immediate" | "never" = "immediate", rings = true) {
   return {
     currentTenantId: "t-1",
     tenants,
@@ -70,6 +70,7 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
         hintKey: "outage.hint",
         channels: ["push", "email"],
         whenUnreadChannels: ["email"],
+        rings,
         perTenant: tenants.map((tenant) => ({
           tenantId: tenant.tenantId,
           channels: [state(null, effective), { ...state(null, "immediate"), channel: "email" }],
@@ -238,12 +239,51 @@ describe("notification settings", () => {
     await screen.findByText("1 of 2 without alarms");
   });
 
+  test("an app with alarms says per topic whether it rings, an app without does not", async () => {
+    mount(<SettingsScreen />);
+    const ringing = await screen.findByTestId("notification-outage-push");
+    expect(ringing.textContent).toContain("With sound. outage.hint");
+    cleanup();
+    mount(<SettingsScreen />, { settings: settings([mine], "immediate", false) });
+    expect((await screen.findByTestId("notification-outage-push")).textContent).toContain(
+      "Quiet. outage.hint",
+    );
+    cleanup();
+    mount(<SettingsScreen hasAlarms={false} />, { settings: noticeSettings() });
+    const plain = (await screen.findByTestId("notification-outage-push")).textContent ?? "";
+    expect(plain).toContain("outage.hint");
+    expect(plain).not.toMatch(/With sound|Quiet/);
+  });
+
   test("the mail row opens the choice page with the three options", async () => {
     mount(<SettingsScreen />);
     fireEvent.click(await screen.findByTestId("notification-outage-email"));
     await screen.findByTestId("notification-mail-choice");
     screen.getByText("Right away");
     screen.getByText("Never");
+  });
+});
+
+describe("mail choice page head", () => {
+  test("says why no option is ticked and for whom the choice counts", async () => {
+    mount(<SettingsScreen />, { settings: mailDiffersInBeta(false) });
+    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    const head = (await screen.findByTestId("notification-mail-differs")).textContent ?? "";
+    expect(head).toContain("Right now different per administration:");
+    expect(head.split("\n").filter((line) => line === "delivery.settings.differLine")).toHaveLength(
+      2,
+    );
+    expect(head).toContain("Your choice here applies to all administrations.");
+    expect(head).not.toContain("What is fixed stays.");
+    expect(head).not.toMatch(/^Different/);
+  });
+
+  test("adds that fixed values stay when an administration has one", async () => {
+    mount(<SettingsScreen />, { settings: mailDiffersInBeta(true) });
+    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    const head = (await screen.findByTestId("notification-mail-differs")).textContent ?? "";
+    expect(head).toContain("Your choice here applies to all administrations.");
+    expect(head).toContain("What is fixed stays.");
   });
 });
 
@@ -428,6 +468,32 @@ describe("account hint", () => {
     );
   });
 });
+
+function mailDiffersInBeta(locked: boolean): ReturnType<typeof settings> {
+  const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
+  return {
+    ...base,
+    categories: base.categories.map((category) => ({
+      ...category,
+      perTenant: category.perTenant.map((entry) =>
+        entry.tenantId === "t-2"
+          ? {
+              ...entry,
+              channels: entry.channels.map((channel) =>
+                channel.channel === "email"
+                  ? {
+                      ...channel,
+                      effective: "never" as const,
+                      ...(locked && { teamDefault: "never" as never, locked }),
+                    }
+                  : channel,
+              ),
+            }
+          : entry,
+      ),
+    })),
+  };
+}
 
 function noticeSettings(): ReturnType<typeof settings> {
   const base = settings();

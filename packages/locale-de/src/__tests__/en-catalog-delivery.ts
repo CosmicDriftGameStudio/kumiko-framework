@@ -124,6 +124,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.lockedBy": "Set by {person}. Ask {person} if you do not want this.",
   "delivery.settings.lockedRemoved":
     "Fixed for everyone. Ask someone with admin rights if you do not want this.",
+  "delivery.settings.lockedUpwards": "You can choose more, but not less.",
   "delivery.settings.lockedLifted": "If this is lifted, your own choice “{mode}” applies again.",
   "delivery.settings.lockedLine": "{workspace}: set by {person}",
   "delivery.settings.lockedLineFixed": "{workspace}: fixed for everyone",
@@ -149,6 +150,8 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.team.columnCanChange": "Everyone may change it",
   "delivery.team.canChangeYes": "Yes",
   "delivery.team.canChangeNo": "No, not less",
+  "delivery.team.choseMoreOne": "{count} of {total} has chosen more",
+  "delivery.team.choseMoreMany": "{count} of {total} have chosen more",
   "delivery.team.changedByOne": "{count} of {total} has changed it themselves",
   "delivery.team.changedByMany": "{count} of {total} have changed it themselves",
   "delivery.team.choseThemselves": "Changed by themselves: {people}",

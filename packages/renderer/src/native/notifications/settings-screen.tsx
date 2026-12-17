@@ -174,10 +174,12 @@ type Save = (category: SettingsCategory, channel: string, mode: DeliveryMode) =>
 
 function PushSwitches({
   categories,
+  hasAlarm,
   cell,
   save,
 }: {
   readonly categories: readonly SettingsCategory[];
+  readonly hasAlarm: boolean;
   readonly cell: CellOf;
   readonly save: Save;
 }): ReactNode {
@@ -200,7 +202,12 @@ function PushSwitches({
                     t("delivery.settings.differs"),
                     ...differenceLinesOf(push.entries, onOffLabel, t),
                   ].join("\n")
-                : [t(category.hintKey), lockNoteOf(push.entries, onOffLabel, t)]
+                : [
+                    hasAlarm
+                      ? `${t(category.rings ? "kumiko.native.notifications.rings" : "kumiko.native.notifications.quiet")} ${t(category.hintKey)}`
+                      : t(category.hintKey),
+                    lockNoteOf(push.entries, onOffLabel, t),
+                  ]
                     .filter((line) => line !== null)
                     .join("\n")
             }
@@ -320,7 +327,7 @@ function PushGroup({
           : "kumiko.native.notifications.pushGroup",
       )}
     >
-      <PushSwitches categories={categories} cell={cell} save={save} />
+      <PushSwitches categories={categories} hasAlarm={hasAlarm} cell={cell} save={save} />
       {devices === null || phoneRows.length === 0 ? null : (
         <Row
           testID="notification-devices-row"

@@ -21,6 +21,12 @@ export const notificationsNativeEs: Readonly<Record<string, string>> = {
     "Suena como una alarma real, en todos tus dispositivos",
   "kumiko.native.notifications.testRow.notice.title": "Enviar notificación de prueba",
   "kumiko.native.notifications.mailGroup": "Por correo electrónico",
+  "kumiko.native.notifications.rings": "Con sonido.",
+  "kumiko.native.notifications.quiet": "Silencioso.",
+  "kumiko.native.notifications.choice.differsHead": "Ahora mismo distinto en cada administración:",
+  "kumiko.native.notifications.choice.appliesToAll":
+    "Tu elección aquí vale para todas las administraciones.",
+  "kumiko.native.notifications.choice.fixedStays": "Lo que está fijado se mantiene.",
   "kumiko.native.notifications.mailAlways":
     "Los correos sobre tu acceso y contrato siempre te llegan.",
   "kumiko.native.notifications.scopeTwo":
@@ -53,7 +59,7 @@ export const notificationsNativeEs: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.rang.lead": "Las notificaciones llegan a este dispositivo.",
   "kumiko.native.notifications.silent.ios.step1.title": "Interruptor de silencio apagado",
   "kumiko.native.notifications.silent.ios.step1.text":
-    "En el lateral izquierdo del iPhone, o la campana en el Centro de control.",
+    "En el lateral izquierdo del iPhone, o la campana en el Centro de control. Y sube el volumen.",
   "kumiko.native.notifications.silent.ios.step2.title": "Concentración Dormir",
   "kumiko.native.notifications.silent.ios.step2.text":
     "Ajustes, Concentración, Dormir, Apps: añade {app} y permite las notificaciones urgentes.",

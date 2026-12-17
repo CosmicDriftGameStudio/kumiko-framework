@@ -97,6 +97,7 @@ export function NotificationHomeNotice({
       {permission === "denied" && refusedOnServer ? (
         <NativeBanner
           padded
+          actionsPlacement="below"
           variant="error"
           title={t(`kumiko.native.notifications.denied.${variant}.title`, {
             device: t(`kumiko.native.notifications.deviceWord.${platform}`),
@@ -113,6 +114,7 @@ export function NotificationHomeNotice({
       {permission === "granted" && wasDenied && !welcomeDismissed ? (
         <NativeBanner
           padded
+          actionsPlacement="below"
           variant="ok"
           title={t(`kumiko.native.notifications.allowed.${variant}.title`)}
           actions={
@@ -172,11 +174,12 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
   return (
     <NativeBanner
       padded
+      actionsPlacement="below"
       variant="primary"
       title={t("kumiko.native.notifications.question.homeTitle")}
       actions={
         <>
-          <NativeButton variant="primary" onClick={() => answer("rang")}>
+          <NativeButton variant="secondary" onClick={() => answer("rang")}>
             {t(`kumiko.native.notifications.answer.${variant}.rang`)}
           </NativeButton>
           <NativeButton variant="secondary" onClick={() => answer("silent")}>

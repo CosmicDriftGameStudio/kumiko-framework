@@ -92,7 +92,7 @@ export function MyDevicesScreen(): ReactNode {
     if (row.current) return t("channel-push.devices.thisDevice");
     return row.lastActiveAt === null
       ? undefined
-      : t("channel-push.devices.lastActive", { ago: agoText(row.lastActiveAt, now, t) });
+      : t("channel-push.devices.lastActive", { ago: agoText(row.lastActiveAt, now, t, locale) });
   };
   const lastTestOf = (row: DeviceRow): string | undefined => {
     if (row.lastTest?.at == null) return undefined;

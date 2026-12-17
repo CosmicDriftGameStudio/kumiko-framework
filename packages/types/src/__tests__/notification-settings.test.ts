@@ -63,26 +63,42 @@ describe("cell of several workspaces", () => {
 });
 
 describe("agoText", () => {
-  const now = Temporal.Instant.from("2026-12-17T12:00:00Z");
+  // Built in the zone the code reads, so the expectations hold wherever the test runs.
+  const at = (local: string): string =>
+    Temporal.PlainDateTime.from(local)
+      .toZonedDateTime(Temporal.Now.timeZoneId())
+      .toInstant()
+      .toString();
+  const now = Temporal.Instant.from(at("2026-12-17T08:00"));
   const say = (key: string, params: { readonly count: number }): string => `${key}:${params.count}`;
+  const agoOf = (value: string | null): string => agoText(value, now, say, "en-GB");
 
-  test("picks today, yesterday or the day count by whole days and never reads Intl", () => {
+  test("names today and yesterday with the time and never reads Intl.RelativeTimeFormat", () => {
     const original = Intl.RelativeTimeFormat;
     Reflect.deleteProperty(Intl, "RelativeTimeFormat");
     try {
-      expect(agoText("2026-12-17T08:00:00Z", now, say)).toBe("channel-push.devices.ago.today:0");
-      expect(agoText("2026-12-16T11:00:00Z", now, say)).toBe(
-        "channel-push.devices.ago.yesterday:1",
-      );
-      expect(agoText("2026-12-08T11:00:00Z", now, say)).toBe("channel-push.devices.ago.days:9");
-      expect(agoText("2026-12-18T11:00:00Z", now, say)).toBe("channel-push.devices.ago.today:0");
+      expect(agoOf(at("2026-12-17T07:12"))).toBe("channel-push.devices.ago.today:0, 07:12");
+      expect(agoOf(at("2026-12-16T17:40"))).toBe("channel-push.devices.ago.yesterday:1, 17:40");
     } finally {
       Reflect.set(Intl, "RelativeTimeFormat", original);
     }
   });
 
+  test("counts calendar days of the device: yesterday 23:00 is still yesterday at 08:00", () => {
+    expect(agoOf(at("2026-12-16T23:00"))).toBe("channel-push.devices.ago.yesterday:1, 23:00");
+  });
+
+  test("from two days on it names the day count without a time", () => {
+    expect(agoOf(at("2026-12-08T12:00"))).toBe("channel-push.devices.ago.days:9");
+    expect(agoOf(at("2026-12-15T23:30"))).toBe("channel-push.devices.ago.days:2");
+  });
+
+  test("a moment in the future counts as today", () => {
+    expect(agoOf(at("2026-12-18T12:00"))).toBe("channel-push.devices.ago.today:0, 12:00");
+  });
+
   test("is empty without a moment", () => {
-    expect(agoText(null, now, say)).toBe("");
-    expect(agoText("not a date", now, say)).toBe("");
+    expect(agoOf(null)).toBe("");
+    expect(agoOf("not a date")).toBe("");
   });
 });

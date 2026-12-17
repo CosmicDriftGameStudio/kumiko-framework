@@ -221,11 +221,21 @@ function DeviatingPeople({
     t("delivery.team.personChoice", { name: person.displayName, mode: modeLabel(person.ownMode) }),
   );
   const more = total - people.length;
+  // Under a fixed default only stronger choices still count, so the number drops; the words say why.
+  const isFixed = category.policy?.locked === true;
+  const countKey =
+    total === 1
+      ? isFixed
+        ? "delivery.team.choseMoreOne"
+        : "delivery.team.changedByOne"
+      : isFixed
+        ? "delivery.team.choseMoreMany"
+        : "delivery.team.changedByMany";
   const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(listed);
   return (
     <>
       <Button variant="link" size="sm" expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {t(total === 1 ? "delivery.team.changedByOne" : "delivery.team.changedByMany", {
+        {t(countKey, {
           count: total,
           total: memberCount,
         })}{" "}

@@ -5,6 +5,7 @@ import {
   formatDate,
   formatTime,
   isToday,
+  leavesStrongerChoice,
   type PolicySetter,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { useLocale, useTranslation } from "../../index.ts";
@@ -40,6 +41,7 @@ export function lockNoteOf(
 ): string | null {
   const locked = entries.filter((entry) => entry.state.locked);
   if (locked.length === 0) return null;
+  const stronger = leavesStrongerChoice(entries) ? [t("delivery.settings.lockedUpwards")] : [];
   const [only] = entries;
   if (entries.length === 1 && only !== undefined) {
     const person = personOf(only.state.lockedBy);
@@ -48,17 +50,20 @@ export function lockNoteOf(
         ? t("delivery.settings.lockedRemoved")
         : t("delivery.settings.lockedBy", { person });
     return only.state.own === null || only.state.own === only.state.effective
-      ? who
-      : `${who} ${t("delivery.settings.lockedLifted", { mode: label(only.state.own) })}`;
+      ? [who, ...stronger].join(" ")
+      : [
+          who,
+          ...stronger,
+          t("delivery.settings.lockedLifted", { mode: label(only.state.own) }),
+        ].join(" ");
   }
-  return locked
-    .map(({ tenant, state }) => {
-      const person = personOf(state.lockedBy);
-      return person === undefined
-        ? t("delivery.settings.lockedLineFixed", { workspace: tenant.tenantName })
-        : t("delivery.settings.lockedLine", { workspace: tenant.tenantName, person });
-    })
-    .join("\n");
+  const lines = locked.map(({ tenant, state }) => {
+    const person = personOf(state.lockedBy);
+    return person === undefined
+      ? t("delivery.settings.lockedLineFixed", { workspace: tenant.tenantName })
+      : t("delivery.settings.lockedLine", { workspace: tenant.tenantName, person });
+  });
+  return [...lines, ...stronger].join("\n");
 }
 
 export function testResultOf(

@@ -69,6 +69,8 @@ export type SettingsCategory = {
   readonly channels: readonly string[];
   /** Channels on which "only if unread" is possible. */
   readonly whenUnreadChannels: readonly string[];
+  /** At least one notification of the category rings (sound) on the phone. */
+  readonly rings: boolean;
   /** One entry per own tenant, in the order of `tenants`; the mask derives "Verschieden" by comparing. */
   readonly perTenant: readonly SettingsTenantState[];
 };
@@ -159,6 +161,11 @@ export function viewOfCell(entries: readonly CellEntry[]): CellView {
       }, null)
     : null;
   return { mode, floor };
+}
+
+/** A fixed default below "immediate" still leaves a stronger choice open, so the mask has to say which way is locked. */
+export function leavesStrongerChoice(entries: readonly CellEntry[]): boolean {
+  return entries.some(({ state }) => state.locked && state.teamDefault === "when-unread");
 }
 
 export function isOn(mode: DeliveryMode | null): boolean {
@@ -278,20 +285,28 @@ export function formatDate(value: string | null, locale: string): string {
 }
 
 /**
- * "today", "yesterday" or "{count} days ago" as the person's own translation, empty without a
- * moment. Whole days, because the list answers "how long unused". The words come from translations
- * and not from Intl.RelativeTimeFormat, which Hermes (the phone apps' JS engine) does not have.
+ * "today, 08:12", "yesterday, 17:40" or "{count} days ago" as the person's own translation, empty
+ * without a moment. Counted in the device's calendar days, because the list answers "how long
+ * unused". The words come from translations and not from Intl.RelativeTimeFormat, which Hermes
+ * (the phone apps' JS engine) does not have.
  */
 export function agoText(
   value: string | null,
   now: Temporal.Instant,
   t: (key: string, params: { readonly count: number }) => string,
+  locale: string,
 ): string {
   const at = instantOf(value);
   if (at === null) return "";
-  const days = Math.max(0, Math.floor((now.epochMilliseconds - at.epochMilliseconds) / 86_400_000));
-  const key = days === 0 ? "today" : days === 1 ? "yesterday" : "days";
-  return t(`channel-push.devices.ago.${key}`, { count: days });
+  const days = Math.max(0, localDay(now).since(localDay(at), { largestUnit: "days" }).days);
+  if (days >= 2) return t("channel-push.devices.ago.days", { count: days });
+  const word = t(
+    days === 0 ? "channel-push.devices.ago.today" : "channel-push.devices.ago.yesterday",
+    {
+      count: days,
+    },
+  );
+  return `${word}, ${formatTime(value, locale)}`;
 }
 
 type Translate = (key: string, params?: Readonly<Record<string, string | number>>) => string;

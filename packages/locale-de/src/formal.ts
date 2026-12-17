@@ -675,6 +675,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Festgelegt von {person}. Fragen Sie {person}, wenn Sie das nicht möchten.",
   "delivery.settings.lockedRemoved":
     "Für alle fest vorgegeben. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+  "delivery.settings.lockedUpwards": "Mehr können Sie wählen, weniger nicht.",
   "delivery.settings.lockedLifted": "Wird das aufgehoben, gilt wieder Ihre Wahl „{mode}“.",
   "delivery.settings.marketingNote": "Gilt für Ihr ganzes Konto.",
   "delivery.settings.alwaysIntro": "Das schützt Ihr Konto und lässt sich deshalb nicht abschalten.",
@@ -712,6 +713,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Damit Sie ein Alarm nachts weckt: Gerät nicht lautlos stellen und bei „Nicht stören“ Ausnahmen erlauben.",
   "kumiko.native.notifications.intro":
     "In {app} sehen Sie immer alles. Hier legen Sie fest, was zusätzlich kommt.",
+  "kumiko.native.notifications.choice.appliesToAll": "Ihre Wahl hier gilt für alle Verwaltungen.",
+  "kumiko.native.notifications.silent.ios.step1.text":
+    "Am iPhone links, oder im Kontrollzentrum die Glocke. Und stellen Sie die Lautstärke hoch.",
   "kumiko.native.notifications.scopeTwo":
     "Gilt für beide Verwaltungen, einzeln stellen Sie sie am Computer ein.",
   "kumiko.native.notifications.scopeMany":

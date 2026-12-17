@@ -78,6 +78,7 @@ export const notificationSettingsQuery = defineQueryHandler({
           hintKey,
           channels: info.channels,
           whenUnreadChannels: info.whenUnreadChannels,
+          rings: info.rings,
           perTenant: memberships.map(({ tenantId }) => {
             const rows = allRows.filter((row) => row.tenantId === tenantId);
             const policies = policiesByTenant.get(tenantId) ?? [];

@@ -6,6 +6,7 @@ import {
   type DeliveryMode,
   isOn,
   isWeaker,
+  leavesStrongerChoice,
   MODE_LABEL_KEYS,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
@@ -71,6 +72,9 @@ function LockNotes({
   const { Text } = usePrimitives();
   const locked = entries.filter((entry) => entry.state.locked);
   if (locked.length === 0) return null;
+  const strongerNote = leavesStrongerChoice(entries) ? (
+    <Text variant="small">{t("delivery.settings.lockedUpwards")}</Text>
+  ) : null;
   const [only] = entries;
   if (entries.length === 1 && only !== undefined) {
     const { lockedBy, own, effective } = only.state;
@@ -81,6 +85,7 @@ function LockNotes({
             ? t("delivery.settings.lockedBy", { person: lockedBy.displayName })
             : t("delivery.settings.lockedRemoved")}
         </Text>
+        {strongerNote}
         {own !== null && own !== effective && (
           <Text variant="small">{t("delivery.settings.lockedLifted", { mode: label(own) })}</Text>
         )}
@@ -88,20 +93,23 @@ function LockNotes({
     );
   }
   return (
-    <ul className="flex flex-col gap-0.5">
-      {locked.map(({ tenant, state }) => (
-        <li key={tenant.tenantId}>
-          <Text variant="small">
-            {setterIsPerson(state.lockedBy)
-              ? t("delivery.settings.lockedLine", {
-                  workspace: tenant.tenantName,
-                  person: state.lockedBy.displayName,
-                })
-              : t("delivery.settings.lockedLineFixed", { workspace: tenant.tenantName })}
-          </Text>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="flex flex-col gap-0.5">
+        {locked.map(({ tenant, state }) => (
+          <li key={tenant.tenantId}>
+            <Text variant="small">
+              {setterIsPerson(state.lockedBy)
+                ? t("delivery.settings.lockedLine", {
+                    workspace: tenant.tenantName,
+                    person: state.lockedBy.displayName,
+                  })
+                : t("delivery.settings.lockedLineFixed", { workspace: tenant.tenantName })}
+            </Text>
+          </li>
+        ))}
+      </ul>
+      {strongerNote}
+    </>
   );
 }
 

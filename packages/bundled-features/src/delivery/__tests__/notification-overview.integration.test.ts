@@ -49,6 +49,8 @@ const probe = defineFeature("ovw", (r) => {
       "delivery.category.updates.hint": { en: "Deadlines and approvals." },
       "delivery.category.alerts.label": { en: "Alerts" },
       "delivery.category.alerts.hint": { en: "Things that need action." },
+      "delivery.category.sirens.label": { en: "Sirens" },
+      "delivery.category.sirens.hint": { en: "Wake me up." },
       "delivery.category.appalerts.label": { en: "App alerts" },
       "delivery.category.appalerts.hint": { en: "Only in the app." },
       "delivery.category.account.label": { en: "Account" },
@@ -71,6 +73,16 @@ const probe = defineFeature("ovw", (r) => {
       category: "alerts",
       channels: { inApp: "on", email: "on" },
       timeToLiveMinutes: 24 * 60,
+    },
+  });
+  r.notification({
+    name: "siren-a",
+    catalog: {
+      kind: "alarm",
+      category: "sirens",
+      channels: { inApp: "on", push: "on" },
+      timeToLiveMinutes: 30,
+      sound: true,
     },
   });
   r.notification({
@@ -220,6 +232,13 @@ describe("own overview across administrations", () => {
       lockedBy: { kind: "person", displayName: "Thomas Berger" },
     });
     expect(emailIn(tenantB)).toMatchObject({ own: null, locked: false, lockedBy: null });
+  });
+
+  test("a category says whether it rings: with a sound notification yes, without no", async () => {
+    const anna = await person("Anna Klingel", [tenantA]);
+    const result = await overview(asUser(anna, tenantA));
+    expect(result.categories.find((c) => c.category === "sirens")?.rings).toBe(true);
+    expect(result.categories.find((c) => c.category === "alerts")?.rings).toBe(false);
   });
 
   test("a category that exists only in the app offers nothing to choose and stays out of the list", async () => {

@@ -21,6 +21,11 @@ export const notificationsNativeDe: Readonly<Record<string, string>> = {
     "Klingelt wie ein echter Alarm, auf allen Geräten",
   "kumiko.native.notifications.testRow.notice.title": "Testmitteilung schicken",
   "kumiko.native.notifications.mailGroup": "Per E-Mail",
+  "kumiko.native.notifications.rings": "Mit Ton.",
+  "kumiko.native.notifications.quiet": "Leise.",
+  "kumiko.native.notifications.choice.differsHead": "Im Moment je Verwaltung verschieden:",
+  "kumiko.native.notifications.choice.appliesToAll": "Deine Wahl hier gilt für alle Verwaltungen.",
+  "kumiko.native.notifications.choice.fixedStays": "Was festgelegt ist, bleibt.",
   "kumiko.native.notifications.mailAlways": "E-Mails zu deinem Zugang und Vertrag kommen immer.",
   "kumiko.native.notifications.scopeTwo":
     "Gilt für beide Verwaltungen, einzeln stellst du sie am Computer ein.",
@@ -52,7 +57,7 @@ export const notificationsNativeDe: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.rang.lead": "Mitteilungen erreichen dieses Gerät.",
   "kumiko.native.notifications.silent.ios.step1.title": "Stummschalter aus",
   "kumiko.native.notifications.silent.ios.step1.text":
-    "Am iPhone links, oder im Kontrollzentrum die Glocke.",
+    "Am iPhone links, oder im Kontrollzentrum die Glocke. Und stell die Lautstärke hoch.",
   "kumiko.native.notifications.silent.ios.step2.title": "Schlaf-Fokus",
   "kumiko.native.notifications.silent.ios.step2.text":
     "Einstellungen, Fokus, Schlafen, Apps: {app} hinzufügen und dringliche Mitteilungen erlauben.",

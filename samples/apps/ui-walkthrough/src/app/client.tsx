@@ -9,6 +9,7 @@ import { textBlocksClient } from "@cosmicdrift/kumiko-bundled-features/template-
 import { documentDesignerClient } from "@cosmicdrift/kumiko-document-designer/web";
 import { localeDeClient } from "@cosmicdrift/kumiko-locale-de/web";
 import { createKumikoApp } from "@cosmicdrift/kumiko-renderer/web";
+import { alarmsClient } from "../features/alarms/web";
 import { billingClient } from "../features/billing/web";
 import { NoticesDevicesSummary, noticesClient } from "../features/notices/web";
 import { rentalClient } from "../features/rental/web";
@@ -26,6 +27,7 @@ createKumikoApp({
     vehiclesClient,
     billingClient,
     noticesClient,
+    alarmsClient,
     deliveryClient({
       devicesSummary: NoticesDevicesSummary,
       recommendedTeamCategories: ["action-required"],
