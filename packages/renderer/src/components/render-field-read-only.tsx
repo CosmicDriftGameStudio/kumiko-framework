@@ -37,6 +37,19 @@ export function FieldRendererOutput({
       ? extensionSectionName(renderer)
       : undefined;
   const Component = useColumnRenderer(componentName);
+  // A React cell that is not registered on this platform (the phone registers none) yields to the
+  // `native` branch when that names a format, e.g. `native: { format: "file" }`.
+  const nativeFormat = propertyOf(renderer, "native");
+  if (componentName !== undefined && Component === undefined && isFormatSpec(nativeFormat)) {
+    return (
+      <FieldRendererOutput
+        field={field}
+        renderer={nativeFormat}
+        appLocale={appLocale}
+        {...(row !== undefined && { row })}
+      />
+    );
+  }
   if (isFormatSpec(renderer)) {
     // format:"json" wants the raw value: JsonView stringifies and highlights itself.
     if (renderer.format === "json") {
