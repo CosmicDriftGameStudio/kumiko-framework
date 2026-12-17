@@ -12,8 +12,9 @@
 // feature (e.g. platform-specific static-serving logic).
 
 import type { Context } from "hono";
-import type { ContractQuery } from "./handler-contract.ts";
+import type { ContractQuery, ContractWrite } from "./handler-contract.ts";
 import type { RateLimitOption } from "./handlers.ts";
+import type { TenantId } from "./identifiers.ts";
 
 /** Subset of HTTP methods actively supported. Hono supports all methods,
  *  but these are the only ones a feature author is expected to declare. */
@@ -47,6 +48,10 @@ export type HttpRouteHandlerDeps = {
    *  from an external client and gets rejected by resolverTrust:
    *  "authoritative" anonymousAccess configs (see auth-middleware.ts). */
   readonly systemQuery: ContractQuery<[tenantId: import("./identifiers.ts").TenantId]>;
+  /** Write or query a handler in-process as the tenant's system user or as the request's
+   *  session user; see {@link HttpRouteDispatch}. Unlike `systemQuery` the system caller
+   *  carries the "system" role, so only handlers that grant it are reachable. */
+  readonly dispatch: HttpRouteDispatch;
   /** The tenant the server's own anonymous host resolution maps this request to:
    *  `anonymousAccess.defaultTenantId`, else the registered tenant resolver (e.g.
    *  host-routing) checked against `tenantExists`; null when it maps to none.
@@ -59,6 +64,22 @@ export type HttpRouteHandlerDeps = {
    *  this instead of parsing X-Forwarded-For itself, which trusts
    *  whichever hop count the deployment actually has in front of it. */
   readonly clientIp: string;
+};
+
+/** Who an in-process `deps.dispatch` call runs as. `system` is the tenant's system user
+ *  (the "system" role only, no admin roles): it reaches exactly the handlers whose access
+ *  names that role, which keeps them off HTTP (`dispatchOnly`). `session` is the signed-in
+ *  user of this request and exists only on a route with `anonymous: false`. */
+export type HttpRouteCaller =
+  { readonly as: "system"; readonly tenantId: TenantId } | { readonly as: "session" };
+
+/** Runs a handler in-process through the same pipeline as `/api/write` and `/api/query`
+ *  (access check, validation, rate limits, one transaction, events, audit) without an HTTP
+ *  round trip. The handler's own access rule decides; a caller without access gets the
+ *  same refusal an HTTP caller would. */
+export type HttpRouteDispatch = {
+  readonly write: ContractWrite<[caller: HttpRouteCaller]>;
+  readonly query: ContractQuery<[caller: HttpRouteCaller]>;
 };
 
 export type HttpRouteHandler = (

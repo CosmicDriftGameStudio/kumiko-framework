@@ -16,6 +16,12 @@ export const PatErrors = {
   mcpTokenLimitReached: "mcp_token_limit_reached",
   // mcp-server is mounted but it or audit is switched off for this tenant (toggle or tier): the token would only get 403.
   mcpNotEnabled: "mcp_not_enabled",
+  // Server-side minting: the named user holds no membership in the tenant.
+  notAMember: "not_a_member",
+  // Server-side minting: a scope that is not "<domain>:read|write" of the app's catalog.
+  unknownScope: "unknown_scope",
+  // Re-keying needs a token that is still valid; a revoked, expired or unknown one is not.
+  tokenNotActive: "token_not_active",
 } as const;
 
 export const PAT_KINDS = ["api", "mcp"] as const;
@@ -56,6 +62,19 @@ export const PatHandlers = {
   revoke: "personal-access-tokens:write:revoke",
   adminRevokeAll: "personal-access-tokens:write:admin-revoke-all",
   adminRevoke: "personal-access-tokens:write:admin-revoke",
+} as const;
+
+// Server-side API for another feature's code (an authorization server): reachable only in-process
+// as the tenant's system user, never over /api/write or /api/query.
+export const PatSystemHandlers = {
+  issue: "personal-access-tokens:write:system-issue",
+  rekey: "personal-access-tokens:write:system-rekey",
+  revoke: "personal-access-tokens:write:system-revoke",
+} as const;
+
+export const PatSystemQueries = {
+  isActive: "personal-access-tokens:query:system-is-active",
+  findByRawToken: "personal-access-tokens:query:system-find-by-raw-token",
 } as const;
 
 export const PatQueries = {

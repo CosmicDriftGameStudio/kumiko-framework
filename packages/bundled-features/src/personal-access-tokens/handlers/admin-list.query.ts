@@ -21,6 +21,7 @@ type AdminTokenRow = {
   userId: string;
   name: string;
   prefix: string;
+  meta: string | null;
   kind: string;
   scopes: string;
   createdAt: unknown;
@@ -160,6 +161,7 @@ export const adminListPatQuery = defineQueryHandler({
       ownerName: ownerNames.get(r.userId) ?? r.userId,
       name,
       prefix: r.prefix,
+      meta: r.meta,
       kind: r.kind,
       scopes: parseScopeNames(r.scopes),
       status: statusOf(r),

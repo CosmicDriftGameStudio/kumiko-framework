@@ -1,17 +1,20 @@
 import type { ContractQuery } from "@cosmicdrift/kumiko-types/handler-contract";
+import type { SessionUser } from "@cosmicdrift/kumiko-types/handlers";
 import type {
+  HttpRouteCaller,
   HttpRouteDefinition,
+  HttpRouteDispatch,
   HttpRouteMethod,
   HttpRouteRateLimit,
 } from "@cosmicdrift/kumiko-types/http-route";
 import type { Context, Hono, MiddlewareHandler } from "hono";
-import { createAnonymousUser } from "../engine/system-user.ts";
+import { createAnonymousUser, createSystemUser } from "../engine/system-user.ts";
 import type { TenantId } from "../engine/types/index.ts";
-import { bindContractQuery } from "../pipeline/contract-dispatch.ts";
+import { bindContractQuery, bindContractWrite } from "../pipeline/contract-dispatch.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { httpRouteRateLimit } from "../rate-limit/index.ts";
 import { assertUnreachable } from "../utils/index.ts";
-import type { AnonymousAccessResolved } from "./auth-middleware.ts";
+import { type AnonymousAccessResolved, getUser } from "./auth-middleware.ts";
 import { type ClientIpResolver, clientIpSourceFromHonoContext } from "./client-ip.ts";
 import { requestContext } from "./request-context.ts";
 import { buildRequestContextData } from "./request-id-middleware.ts";
@@ -65,6 +68,7 @@ function mountFeatureHttpRoute(
       // comes from bypassing the HTTP layer entirely; no elevated
       // role is needed or wanted on top of that.
       systemQuery: makeSystemQuery(c, dispatcher, clientIpResolver),
+      dispatch: makeHttpRouteDispatch(c, dispatcher, clientIpResolver, route.anonymous),
       hostTenantId: makeHostTenantId(c, wiring.options.anonymousAccess),
       clientIp: clientIpResolver.resolve(clientIpSourceFromHonoContext(c)),
     });
@@ -163,6 +167,40 @@ export function makeSystemQuery(
       dispatcher.query(type, payload, createAnonymousUser(tenantId)),
     ),
   );
+}
+
+function callerUser(c: Context, caller: HttpRouteCaller, routeIsAnonymous: boolean): SessionUser {
+  if (caller.as === "system") return createSystemUser(caller.tenantId);
+  const user = routeIsAnonymous ? undefined : getUser(c);
+  if (user === undefined) {
+    throw new Error(
+      '[kumiko] r.httpRoute: dispatch as "session" needs a route with anonymous: false',
+    );
+  }
+  return user;
+}
+
+// Same request-context wrap as makeSystemQuery, so per-IP rate limits on the dispatched handler count.
+export function makeHttpRouteDispatch(
+  c: Context,
+  dispatcher: Dispatcher,
+  clientIpResolver: ClientIpResolver | undefined,
+  routeIsAnonymous: boolean,
+): HttpRouteDispatch {
+  const inRequestContext = <T>(run: () => Promise<T>): Promise<T> =>
+    requestContext.run(requestContext.get() ?? buildRequestContextData(c, clientIpResolver), run);
+  return {
+    write: bindContractWrite<[caller: HttpRouteCaller]>((type, payload, caller) =>
+      inRequestContext(() =>
+        dispatcher.write(type, payload, callerUser(c, caller, routeIsAnonymous)),
+      ),
+    ),
+    query: bindContractQuery<[caller: HttpRouteCaller]>((type, payload, caller) =>
+      inRequestContext(() =>
+        dispatcher.query(type, payload, callerUser(c, caller, routeIsAnonymous)),
+      ),
+    ),
+  };
 }
 
 // Header and cookie stay out: on a public page the visitor must not choose the tenant.
