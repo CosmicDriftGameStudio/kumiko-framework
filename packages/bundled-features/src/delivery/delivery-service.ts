@@ -14,6 +14,7 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { assertNotificationVariables } from "@cosmicdrift/kumiko-framework/engine";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import type { FileContext } from "@cosmicdrift/kumiko-framework/files";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { assertNotifyTargetsOwnTenant } from "@cosmicdrift/kumiko-framework/pipeline";
@@ -43,6 +44,7 @@ import {
   registerDeliveryRateLimitScript,
 } from "./delivery-rate-limit.ts";
 import { sealJobContent } from "./job-content-seal.ts";
+import { withoutFooterKeys } from "./mail-footer-note.ts";
 import { createMailLinks } from "./mail-links.ts";
 import {
   catalogEntryOf,
@@ -261,8 +263,11 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       priority,
       recipientIsUser,
     } = args;
-    // Checked by the caller; narrowed again here for the type system.
-    if (!run.jobDispatcher || !addressCipher) return;
+    if (!run.jobDispatcher || !addressCipher) {
+      throw new InternalError({
+        message: "delivery: queued send without job dispatcher or cipher",
+      });
+    }
     // Async hand-off: record the attempt as queued, then dispatch the send
     // job — the terminal sent/failed event is appended by the job, not here.
     const queuedEntry = withIdempotencyKey(run, {
@@ -434,7 +439,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         notificationType,
         title: (channelData["title"] as string) ?? (data["title"] as string) ?? notificationType,
         body: channelData["body"] as string | undefined,
-        data: channelData,
+        data: withoutFooterKeys(channelData),
         locale,
       };
     }
@@ -444,7 +449,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       notificationType,
       title: (data?.["title"] as string) ?? notificationType,
       body: data?.["body"] as string | undefined,
-      data,
+      data: withoutFooterKeys(data),
       locale,
     };
   }

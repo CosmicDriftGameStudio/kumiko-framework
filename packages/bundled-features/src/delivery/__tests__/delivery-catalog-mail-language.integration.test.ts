@@ -46,7 +46,12 @@ const cipher = createTestEnvelopeCipher();
 const CATALOG = "mail-language:notify:deadline";
 const PLAIN = "mail-language:notify:plain";
 
-type Sent = { locale: string | undefined; title: string; footerReason: unknown };
+type Sent = {
+  locale: string | undefined;
+  title: string;
+  footerReason: unknown;
+  data: Readonly<Record<string, unknown>> | undefined;
+};
 const sent: Sent[] = [];
 
 const mailProbe = defineFeature("mail-language-probe", (r) => {
@@ -62,6 +67,7 @@ const mailProbe = defineFeature("mail-language-probe", (r) => {
       sent.push({
         locale: message.locale,
         title: message.title,
+        data: message.data,
         footerReason:
           typeof note === "object" && note !== null && "reason" in note ? note.reason : undefined,
       });
@@ -88,6 +94,17 @@ const catalogFeature = defineFeature("mail-language", (r) => {
       timeToLiveMinutes: 24 * 60,
     },
     templates: { email: (data) => ({ title: String(data["title"]) }) },
+  });
+  r.notification({ name: "untemplated" });
+  r.notification({
+    name: "passthrough",
+    catalog: {
+      kind: "notice",
+      category: "deadlines",
+      channels: { email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+    templates: { email: (data) => ({ ...data }) },
   });
   r.notification({
     name: "plain",
@@ -232,4 +249,39 @@ describe("a catalog mail speaks the recipient's language", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.locale).toBe("de");
   });
+});
+
+describe("the mail footer takes nothing from the caller's data", () => {
+  const forged = {
+    title: "Frist",
+    mailSettingsUrl: "https://evil.test/settings",
+    mailFooterNote: {
+      reason: "forged",
+      settings: { label: "Change settings", url: "https://evil.test/settings" },
+    },
+  };
+
+  test.each(["mail-language:notify:passthrough", "mail-language:notify:untemplated"])(
+    "%s: a settings link or a footer note in the data never reaches the mail",
+    async (type) => {
+      const userId = await annaWithGerman();
+      for (const immediate of [true, false]) {
+        sent.length = 0;
+        queuedJobs.length = 0;
+        await service.notify(
+          type,
+          { to: userId, data: forged, ...(immediate && { immediate }) },
+          createSystemUser(tenantId),
+          tenantId,
+        );
+        for (const job of queuedJobs.filter((entry) => entry.name === DeliveryJobs.send)) {
+          await deliverySendJob(job.payload, jobContext());
+        }
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.title).toBe("Frist");
+        expect(JSON.stringify(sent[0]?.data)).not.toContain("evil.test");
+        expect(sent[0]?.footerReason).not.toBe("forged");
+      }
+    },
+  );
 });

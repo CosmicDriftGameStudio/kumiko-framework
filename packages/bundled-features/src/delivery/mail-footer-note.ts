@@ -31,6 +31,16 @@ type NoteReason = Extract<keyof typeof UNSUBSCRIBE_PAGE_EN, `mail.footerNote.rea
 // an import cycle between the delivery and the mail renderer features.
 const FOOTER_NOTE_KEY: typeof MAIL_FOOTER_NOTE_VARIABLE = "mailFooterNote";
 
+// The mail renderer trusts these keys: left in a caller's data, they would put a foreign link into
+// the footer of a system mail.
+export function withoutFooterKeys(
+  data: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  if (data === undefined) return undefined;
+  const { [MAIL_SETTINGS_URL_DATA_KEY]: _settingsUrl, [FOOTER_NOTE_KEY]: _note, ...rest } = data;
+  return rest;
+}
+
 type Params = Record<string, string>;
 
 async function lockedReason(args: {
