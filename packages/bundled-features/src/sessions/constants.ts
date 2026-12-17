@@ -2,6 +2,8 @@ import { SESSIONS_FEATURE } from "./web/constants.ts";
 
 export { SESSIONS_FEATURE };
 export const USER_SESSION_ENTITY_NAME = "user-session" as const;
+// Store table the admin session queries read; the revoke handlers signal it by this name.
+export const USER_SESSION_SOURCE = "store_user_sessions" as const;
 
 // Qualified write handler names — entity prefix is "userSession", snake_case
 // "user_session" on the wire.

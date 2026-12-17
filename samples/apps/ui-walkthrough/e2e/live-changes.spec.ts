@@ -20,6 +20,8 @@ const PHONE = { width: 390, height: 844 } as const;
 const SHOTS_DIR = process.env["LIVE_SHOTS_DIR"];
 
 test.use({ locale: "de-DE", viewport: DESKTOP });
+// All tests change the leases of one tenant, and each one would see the others' rows come and go.
+test.describe.configure({ mode: "default" });
 
 type LeaseInput = {
   readonly mieter: string;
@@ -32,7 +34,7 @@ type LeaseInput = {
   readonly ende?: string;
 };
 
-const savedRecordSchema = z.object({ data: z.object({ id: z.string(), version: z.number() }) });
+const savedRecordSchema = z.object({ data: z.object({ id: z.string() }) });
 const leaseSchema = z.object({
   data: z.object({
     version: z.number(),
@@ -239,7 +241,12 @@ test("form: a field both changed keeps the input, shows the other value and must
       "Meinen behalten",
     );
     await shot(page, "04-konflikt-nachher.png");
-    await shotOnPhone(page, "05-konflikt-nachher-mobil.png");
+    if (SHOTS_DIR !== undefined) {
+      await page.setViewportSize(PHONE);
+      await page.getByTestId("render-edit-live-keep-kuendigungsfrist").scrollIntoViewIfNeeded();
+      await shot(page, "05-konflikt-nachher-mobil.png");
+      await page.setViewportSize(DESKTOP);
+    }
     await expect(notice).toBeInViewport();
 
     await page.getByTestId("render-edit-submit").click();
@@ -248,10 +255,11 @@ test("form: a field both changed keeps the input, shows the other value and must
     );
     expect((await clerk.readLease(id)).kuendigungsfrist).toBe("1 Monat");
     await expect(frist).toHaveValue("6 Monate");
+    await shot(page, "06-konflikt-speichern-haelt-an.png");
 
     await page.getByTestId("render-edit-live-keep-kuendigungsfrist").click();
     await expect(page.getByTestId("render-edit-live-theirs-kuendigungsfrist")).toHaveCount(0);
-    await shot(page, "06-konflikt-entschieden.png");
+    await shot(page, "06b-konflikt-entschieden.png");
 
     await page.getByTestId("render-edit-submit").click();
     await expect(page.getByTestId("render-list-table")).toBeVisible();
@@ -439,6 +447,7 @@ test("detail page: parties and notes of someone else arrive by themselves, a hal
     await page.getByRole("tab", { name: /Vertragsparteien/ }).click();
     await clerk.addParty(id, "Mehmet Schmitt", "Hauptmieter");
     await expect(page.getByText("Mehmet Schmitt")).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Vertragsparteien/ })).toContainText("1");
 
     await page.getByRole("tab", { name: "Notizverlauf" }).click();
     const draft = page.locator("#notes-section-draft");

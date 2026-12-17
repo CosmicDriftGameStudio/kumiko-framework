@@ -29,3 +29,10 @@ type: improvement
 title: Tags, notes, folders, timelines, sub-lists and linked names are live
 detail: The sections of a detail page refetch in one batch with the rest of the page when their data changes, and a half-typed note stays. A renamed customer, property or other linked record shows its new name in lists and reference fields without a reload. The list of open field approvals and a record's letter drafts are live as well.
 -->
+
+<!-- kumiko-changes
+feature: bundled-features
+type: improvement
+title: Member list, sessions, tokens, delivery log and template overview refresh by themselves
+detail: A team admin with the member list, the session list, the API token list, the delivery log or the template overview open sees someone else's change within about a second, without a reload. Revoking a session or token and every delivery attempt announce themselves to the tenant. The "my sessions" and "my tokens" lists stay without live updates, since announcing them would tell every member when others sign in or revoke.
+-->

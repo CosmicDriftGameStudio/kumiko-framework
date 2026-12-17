@@ -3,7 +3,7 @@ import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/
 import * as z from "zod";
 import { refuseTokenSession } from "../../shared/index.ts";
 import { revokePatTokenOfTenantInHandler } from "../revoke-for-tenant.ts";
-import { API_TOKEN_ENTITY_NAME, PatErrors } from "../web/constants.ts";
+import { API_TOKEN_ENTITY_NAME, API_TOKEN_SOURCE, PatErrors } from "../web/constants.ts";
 
 export const adminRevokePatWrite = defineWriteHandler({
   name: "admin-revoke",
@@ -20,7 +20,10 @@ export const adminRevokePatWrite = defineWriteHandler({
       event.payload.id,
       event.user.id,
     );
-    if (revoked) return { isSuccess: true as const, data: { id: event.payload.id } };
+    if (revoked) {
+      await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
+      return { isSuccess: true as const, data: { id: event.payload.id } };
+    }
     return writeFailure(
       new UnprocessableError(PatErrors.ownershipDenied, {
         i18nKey: "errors.ownershipDenied",

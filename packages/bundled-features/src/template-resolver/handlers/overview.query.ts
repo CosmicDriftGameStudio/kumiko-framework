@@ -2,7 +2,11 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { createI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
-import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
+import {
+  type TemplateResourceRow,
+  templateResourceEntity,
+  templateResourcesTable,
+} from "../table.ts";
 import {
   deliveryPolicyOf,
   isTenantOverrideServed,
@@ -491,6 +495,7 @@ export function makeOverviewQuery(policy: TemplateEditPolicy) {
       totalCount: z.boolean().optional(),
     }),
     access: templateEditAccess(policy.tenantEditable),
+    liveEntities: [templateResourceEntity.name],
     description:
       "Lists mail, PDF and layout templates as one row per slug and kind for the caller's tenant (optionally only the mails and PDFs using one layout slug): where the effective version comes from (own override or system), its locales, status and version (the served one; `draftVersion` is set when an unpublished draft waits beside it, `activeSince` says since when the served version applies), the system version it overrides, the layout it uses and which notifications or templates use it; templates of notifications registered with `systemOnly` are listed for SystemAdmins only, and a TenantAdmin sees only the templates the app lists in tenantEditable; a tenant override of a template that is not listed is not delivered, so the row shows the system version with `lockedOverride` true (SystemAdmin only); use it to browse and filter all templates at a glance.",
     handler: async (query, ctx) => {

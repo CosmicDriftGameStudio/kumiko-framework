@@ -21,7 +21,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { resolveUserDisplayNames, USER_FEATURE } from "../../user/index.ts";
-import type { DeliveryStatusValue } from "../constants.ts";
+import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, type DeliveryStatusValue } from "../constants.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 
 type DeliveryLogRow = {
@@ -141,6 +141,7 @@ export const logQuery = definePagedQueryHandler({
     sortDirection: z.enum(["asc", "desc"]).optional(),
   }),
   access: { roles: access.admin },
+  liveSources: [DELIVERY_ATTEMPT_AGGREGATE_TYPE],
   description:
     "Pages through recorded delivery attempts (notification type, channel, recipient, status, error, priority) for the caller's tenant, or across all tenants for a SystemAdmin; use it to investigate whether and why a notification reached someone.",
   systemScope: true,
