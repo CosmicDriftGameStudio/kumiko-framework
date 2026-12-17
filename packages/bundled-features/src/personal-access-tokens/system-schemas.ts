@@ -12,12 +12,19 @@ export const patSystemIssuePayloadSchema = z.object({
 
 export const patSystemRekeyPayloadSchema = z.object({
   tokenId: z.uuid(),
+  userId: z.string().min(1).max(36),
   ttlSeconds: z.number().int().positive().max(MAX_TTL_SECONDS),
 });
 
-export const patSystemRevokePayloadSchema = z.object({ tokenId: z.uuid() });
+export const patSystemRevokePayloadSchema = z.object({
+  tokenId: z.uuid(),
+  userId: z.string().min(1).max(36),
+});
 
-export const patSystemIsActivePayloadSchema = z.object({ tokenId: z.uuid() });
+export const patSystemIsActivePayloadSchema = z.object({
+  tokenId: z.uuid(),
+  userId: z.string().min(1).max(36),
+});
 
 export const patSystemFindByRawTokenPayloadSchema = z.object({
   rawToken: z.string().min(1).max(256),

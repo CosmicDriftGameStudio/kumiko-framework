@@ -11,9 +11,10 @@ export const systemIsActivePatQuery = defineQueryHandler({
   dispatchOnly: true,
   agent: { expose: false },
   description:
-    "Tells server-side code whether an MCP token of the tenant is neither revoked nor expired; not reachable over HTTP.",
+    "Tells server-side code whether an MCP token of the given user in the tenant is neither revoked nor expired; not reachable over HTTP.",
   handler: async (query, ctx) => {
     const row = await fetchOne<{
+      userId: string;
       kind: string;
       revokedAt: unknown;
       expiresAt: { epochMilliseconds: number } | null;
@@ -21,6 +22,7 @@ export const systemIsActivePatQuery = defineQueryHandler({
     return {
       active:
         row !== undefined &&
+        row.userId === query.payload.userId &&
         row.kind === "mcp" &&
         row.revokedAt === null &&
         !isExpiredAt(row.expiresAt),

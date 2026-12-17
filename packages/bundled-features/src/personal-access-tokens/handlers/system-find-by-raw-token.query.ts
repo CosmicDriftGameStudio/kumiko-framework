@@ -14,13 +14,18 @@ export const systemFindByRawTokenPatQuery = defineQueryHandler({
   dispatchOnly: true,
   agent: { expose: false },
   description:
-    "Finds the id of the MCP token of the tenant that a plaintext token belongs to, revoked or expired ones included; answers null for an unknown token; not reachable over HTTP.",
+    "Finds the id and owner of the MCP token of the tenant that a plaintext token belongs to, revoked or expired ones included; answers null for an unknown token; not reachable over HTTP.",
   handler: async (query, ctx) => {
-    if (!query.payload.rawToken.startsWith(MCP_TOKEN_PREFIX)) return { tokenId: null };
-    const row = await fetchOne<{ id: string; kind: string }>(ctx.db, apiTokenTable, {
-      tokenHash: hashPatToken(query.payload.rawToken),
-      tenantId: query.user.tenantId,
-    });
-    return { tokenId: row !== undefined && row.kind === "mcp" ? row.id : null };
+    if (!query.payload.rawToken.startsWith(MCP_TOKEN_PREFIX)) return null;
+    const row = await fetchOne<{ id: string; userId: string; kind: string }>(
+      ctx.db,
+      apiTokenTable,
+      {
+        tokenHash: hashPatToken(query.payload.rawToken),
+        tenantId: query.user.tenantId,
+      },
+    );
+    if (row === undefined || row.kind !== "mcp") return null;
+    return { tokenId: row.id, userId: row.userId };
   },
 });

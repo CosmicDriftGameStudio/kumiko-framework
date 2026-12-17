@@ -35,7 +35,7 @@ export const systemRekeyPatWrite = defineWriteHandler({
   description:
     "Replaces the secret of an active MCP token of the tenant for server-side code such as an authorization server, invalidates the old secret at once and returns the new plaintext once; not reachable over HTTP.",
   handler: async (event, ctx) => {
-    const { tokenId, ttlSeconds } = event.payload;
+    const { tokenId, userId, ttlSeconds } = event.payload;
     const row = await fetchOne<{
       id: string;
       userId: string;
@@ -45,7 +45,7 @@ export const systemRekeyPatWrite = defineWriteHandler({
       expiresAt: { epochMilliseconds: number } | null;
     }>(ctx.db, apiTokenTable, { id: tokenId, tenantId: event.user.tenantId });
     // An OAuth refresh usually arrives after the access token expired, so expired rows may be re-keyed.
-    if (row?.kind !== "mcp" || row.revokedAt !== null) {
+    if (row?.kind !== "mcp" || row.userId !== userId || row.revokedAt !== null) {
       return unprocessable(PatErrors.tokenNotActive, "pat.errors.tokenNotActive");
     }
     if (await isMcpOffForTenant(ctx)) return mcpNotEnabled();
@@ -71,7 +71,13 @@ export const systemRekeyPatWrite = defineWriteHandler({
       apiTokenTable,
       { tokenHash: hash, prefix, expiresAt, lastUsedAt: null },
       // The old hash is the compare-and-swap: of two parallel rekeys only one still matches.
-      { id: tokenId, tenantId: event.user.tenantId, tokenHash: row.tokenHash, revokedAt: null },
+      {
+        id: tokenId,
+        userId,
+        tenantId: event.user.tenantId,
+        tokenHash: row.tokenHash,
+        revokedAt: null,
+      },
     );
     if (updated.length === 0) {
       return unprocessable(PatErrors.tokenNotActive, "pat.errors.tokenNotActive");

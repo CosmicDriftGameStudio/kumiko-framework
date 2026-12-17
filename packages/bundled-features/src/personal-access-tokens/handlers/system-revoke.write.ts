@@ -15,13 +15,19 @@ export const systemRevokePatWrite = defineWriteHandler({
   runsWhenFeatureOff: true,
   agent: { expose: false },
   description:
-    "Revokes one MCP token of the tenant for server-side code such as an authorization server, whoever holds it; answers revoked false when it was already revoked, is no MCP token or does not exist; not reachable over HTTP.",
+    "Revokes one MCP token of the given user in the tenant for server-side code such as an authorization server; answers revoked false when it was already revoked, is no MCP token, belongs to another user or does not exist; not reachable over HTTP.",
   handler: async (event, ctx) => {
     const updated = await updateMany<RevokedRow>(
       ctx.db,
       apiTokenTable,
       { revokedAt: Temporal.Now.instant() },
-      { id: event.payload.tokenId, tenantId: event.user.tenantId, kind: "mcp", revokedAt: null },
+      {
+        id: event.payload.tokenId,
+        userId: event.payload.userId,
+        tenantId: event.user.tenantId,
+        kind: "mcp",
+        revokedAt: null,
+      },
     );
     await appendRevokedEventsInHandler(ctx.events, updated);
     if (updated.length > 0) await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
