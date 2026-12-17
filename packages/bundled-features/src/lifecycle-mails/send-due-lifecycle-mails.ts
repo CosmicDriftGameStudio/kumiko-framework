@@ -43,12 +43,18 @@ async function recordSteps(
   }
 }
 
-// A skip is final when the user chose it (no consent, unsubscribed) or the mail already went out;
+// A skip is final when the user chose it (no consent, unsubscribed), the mail already went out or
+// the catalog rules it out for good (channel not provided, expired, no longer a member);
 // channel_disabled, rate_limited and no_address are transient, so the step stays open.
 const FINAL_SKIP_REASONS: ReadonlySet<string> = new Set([
   "preference_disabled",
   "unsubscribed",
   "duplicate_idempotency_key",
+  "channel_not_allowed",
+  "expired",
+  "already_read",
+  "not_a_member",
+  "recipient_deleted",
 ]);
 
 function settlesStep(delivery: NotifyDelivery): boolean {

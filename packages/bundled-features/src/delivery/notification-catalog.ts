@@ -1,0 +1,222 @@
+import type {
+  NotificationCatalogEntry,
+  NotificationKind,
+  Registry,
+} from "@cosmicdrift/kumiko-framework/engine";
+import {
+  type DeliveryMode,
+  WHEN_UNREAD_WAIT_MINUTES,
+} from "@cosmicdrift/kumiko-types/notification-settings";
+import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import type { NotificationPolicyRow } from "./db/queries/policies.ts";
+import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
+import {
+  effectiveDeliveryMode,
+  modeOfPreference,
+  type TeamDefault,
+  weakestMode,
+} from "./effective-delivery-mode.ts";
+
+export const CATEGORY_PREFERENCE_PREFIX = "category:";
+export const IN_APP_CHANNEL_NAME = "inApp";
+
+export type CatalogPreferenceVerdict = "open" | "preference_disabled";
+
+export function categoryPreferenceType(category: string): string {
+  return `${CATEGORY_PREFERENCE_PREFIX}${category}`;
+}
+
+export function categoryOfPreferenceType(notificationType: string): string | undefined {
+  return notificationType.startsWith(CATEGORY_PREFERENCE_PREFIX)
+    ? notificationType.slice(CATEGORY_PREFERENCE_PREFIX.length)
+    : undefined;
+}
+
+export function catalogEntryOf(
+  registry: Registry,
+  notificationType: string,
+): NotificationCatalogEntry | undefined {
+  return registry.getAllNotifications().get(notificationType)?.catalog;
+}
+
+export function kindOfCategory(registry: Registry, category: string): NotificationKind | undefined {
+  for (const definition of registry.getAllNotifications().values()) {
+    if (definition.catalog?.category === category) return definition.catalog.kind;
+  }
+  return undefined;
+}
+
+export function entriesOfCategory(
+  registry: Registry,
+  category: string,
+): readonly NotificationCatalogEntry[] {
+  const entries: NotificationCatalogEntry[] = [];
+  for (const definition of registry.getAllNotifications().values()) {
+    if (definition.catalog?.category === category) entries.push(definition.catalog);
+  }
+  return entries;
+}
+
+export function isChannelAllowedByCatalog(
+  entry: NotificationCatalogEntry,
+  channel: string,
+): boolean {
+  return Object.hasOwn(entry.channels, channel);
+}
+
+// Only security overrides an opt-out or an address unsubscribe, whatever priority the caller sends.
+export function overridesOptOut(entry: NotificationCatalogEntry): boolean {
+  return entry.kind === "security";
+}
+
+// A notice always reaches the in-app list: opt-outs stored for it are ignored.
+export function isInAppNotice(entry: NotificationCatalogEntry, channel: string): boolean {
+  return entry.kind === "notice" && channel === IN_APP_CHANNEL_NAME;
+}
+
+// Stored rows may sit under the notification name, a former name or its category.
+export function preferenceTypeNamesFor(
+  names: readonly string[],
+  entry: NotificationCatalogEntry | undefined,
+): readonly string[] {
+  return entry === undefined ? names : [...names, categoryPreferenceType(entry.category)];
+}
+
+type ModeRow = NotificationPreferenceRow;
+
+function weakestOf(rows: readonly ModeRow[]): DeliveryMode | undefined {
+  return weakestMode(rows.map(modeOfPreference));
+}
+
+const isOff = (row: ModeRow) => !row.enabled;
+
+// Specificity: an exact (name, channel) row, a former name, a switched-off (name, "*") row, then
+// the category, then wildcards. A tier without rows says nothing and the next tier decides;
+// undefined means no stored preference applies. For marketing a category consent also yields to
+// any switched-off wildcard that matches, and wildcards never consent.
+function storedChoice(
+  rows: readonly ModeRow[],
+  names: readonly string[],
+  notificationType: string,
+  category: string,
+  channelName: string,
+  isMarketing: boolean,
+): DeliveryMode | undefined {
+  const exact = rows.find(
+    (row) => row.notificationType === notificationType && row.channel === channelName,
+  );
+  if (exact) return modeOfPreference(exact);
+  const formerNames = rows.filter(
+    (row) =>
+      names.includes(row.notificationType) &&
+      row.notificationType !== notificationType &&
+      row.channel === channelName,
+  );
+  if (formerNames.length > 0) return weakestOf(formerNames);
+  const nameOnEveryChannel = rows.filter(
+    (row) => row.channel === "*" && names.includes(row.notificationType),
+  );
+  if (nameOnEveryChannel.some(isOff)) return "never";
+
+  const categoryType = categoryPreferenceType(category);
+  const categoryExact = rows.find(
+    (row) => row.notificationType === categoryType && row.channel === channelName,
+  );
+  const categoryOnEveryChannel = rows.filter(
+    (row) => row.notificationType === categoryType && row.channel === "*",
+  );
+  // A ('*','*') row never matches, so a global row cannot silence everything.
+  const channelForEveryName = rows.filter(
+    (row) => row.notificationType === "*" && row.channel === channelName,
+  );
+  if (isMarketing) {
+    const wildcardSwitchedOff = [
+      ...nameOnEveryChannel,
+      ...categoryOnEveryChannel,
+      ...channelForEveryName,
+    ].some(isOff);
+    if (categoryExact === undefined) return undefined;
+    return wildcardSwitchedOff ? "never" : modeOfPreference(categoryExact);
+  }
+  if (categoryExact) return modeOfPreference(categoryExact);
+  if (categoryOnEveryChannel.length > 0) return weakestOf(categoryOnEveryChannel);
+  const wildcards = [...channelForEveryName, ...nameOnEveryChannel];
+  return wildcards.length > 0 ? weakestOf(wildcards) : undefined;
+}
+
+function catalogDefaultMode(entry: NotificationCatalogEntry, channelName: string): DeliveryMode {
+  if (entry.kind === "marketing") return "never";
+  return entry.channels[channelName] === "on" ? "immediate" : "never";
+}
+
+// Waiting for a read needs a message in the app to read, the mail channel to hold back, and a
+// lifetime longer than the wait: otherwise the mail would expire unsent.
+export function supportsWhenUnread(entry: NotificationCatalogEntry, channelName: string): boolean {
+  return (
+    channelName === EMAIL_CHANNEL_NAME &&
+    entry.kind !== "security" &&
+    entry.timeToLiveMinutes > WHEN_UNREAD_WAIT_MINUTES &&
+    isChannelAllowedByCatalog(entry, IN_APP_CHANNEL_NAME)
+  );
+}
+
+// Team defaults exist for the mail channel of notices and alarms only.
+export function teamDefaultFor(
+  entry: NotificationCatalogEntry,
+  channelName: string,
+  policies: readonly NotificationPolicyRow[],
+): TeamDefault | undefined {
+  if (channelName !== EMAIL_CHANNEL_NAME || (entry.kind !== "notice" && entry.kind !== "alarm")) {
+    return undefined;
+  }
+  const policy = policies.find(
+    (row) => row.category === entry.category && row.channel === channelName,
+  );
+  return policy === undefined ? undefined : { mode: policy.mode, locked: policy.locked };
+}
+
+// The effective mode of one channel of a catalog notification, shared by delivery, the send job
+// and the settings views. `names` is the current name first, then its former names.
+export function catalogDeliveryMode(args: {
+  readonly entry: NotificationCatalogEntry;
+  readonly rows: readonly NotificationPreferenceRow[];
+  readonly policies: readonly NotificationPolicyRow[];
+  readonly names: readonly string[];
+  readonly channelName: string;
+}): DeliveryMode {
+  const { entry, rows, policies, names, channelName } = args;
+  const [notificationType = ""] = names;
+  if (overridesOptOut(entry) || isInAppNotice(entry, channelName)) return "immediate";
+  // Consent is exactly this name or exactly this category on exactly this channel, never a wildcard.
+  const mode = effectiveDeliveryMode({
+    own: storedChoice(
+      rows,
+      names,
+      notificationType,
+      entry.category,
+      channelName,
+      entry.kind === "marketing",
+    ),
+    teamDefault: teamDefaultFor(entry, channelName, policies),
+    catalog: catalogDefaultMode(entry, channelName),
+  });
+  return mode === "when-unread" && !supportsWhenUnread(entry, channelName) ? "immediate" : mode;
+}
+
+export function catalogPreferenceVerdict(args: {
+  readonly entry: NotificationCatalogEntry;
+  readonly rows: readonly NotificationPreferenceRow[];
+  readonly policies: readonly NotificationPolicyRow[];
+  readonly names: readonly string[];
+  readonly channelName: string;
+}): CatalogPreferenceVerdict {
+  return catalogDeliveryMode(args) === "never" ? "preference_disabled" : "open";
+}
+
+export function isExpired(
+  entry: NotificationCatalogEntry,
+  queuedAtEpochMs: number,
+  nowEpochMs: number,
+): boolean {
+  return queuedAtEpochMs + entry.timeToLiveMinutes * 60_000 < nowEpochMs;
+}

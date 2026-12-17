@@ -1,5 +1,9 @@
 import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
-import type { DbConnection, TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemDbView,
+  type DbConnection,
+  type TenantDb,
+} from "@cosmicdrift/kumiko-framework/db";
 import type { ConfigAccessor, Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { type FileContext, FileObjectMissingError } from "@cosmicdrift/kumiko-framework/files";
@@ -19,6 +23,7 @@ import {
 } from "../renderer-foundation/index.ts";
 import { FALLBACK_LOCALE } from "../template-resolver/index.ts";
 import type { EmailAttachmentRef, RenderedPdfAttachmentRef } from "./attachment-ref.ts";
+import { DELIVERY_CHANNEL_EXTENSION } from "./constants.ts";
 import type { AttachmentOrigin, ChannelContext, RenderedMail } from "./types.ts";
 
 export function createTemplateMailRenderer(
@@ -154,6 +159,7 @@ export function buildChannelContext(
   filesForTenant?: (tenantId: string) => FileContext | undefined,
   idempotencyKey?: string,
   log?: Pick<Logger, "warn">,
+  notifyCallId?: string,
 ): ChannelContext {
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
@@ -163,6 +169,7 @@ export function buildChannelContext(
     secrets,
     config: tenantConfig,
     ...(idempotencyKey !== undefined && { idempotencyKey }),
+    ...(notifyCallId !== undefined && { notifyCallId }),
     ...(log !== undefined && { log }),
     renderMail: createTemplateMailRenderer(db, registry, tenantId, tenantConfig),
     ...(filesForTenant !== undefined && {
@@ -174,5 +181,30 @@ export function buildChannelContext(
         filesForTenant,
       ),
     }),
+  };
+}
+
+// Only a channel whose own feature declares r.systemScope() gets the cross-tenant reader; every other
+// channel, an app's own included, keeps the db of the message's tenant.
+export function withSystemDbFor(
+  ctx: ChannelContext,
+  db: DbConnection,
+  channelName: string,
+): ChannelContext {
+  const owner = ctx.registry
+    .getExtensionUsages(DELIVERY_CHANNEL_EXTENSION)
+    .find((usage) => usage.entityName === channelName)?.featureName;
+  if (owner === undefined || ctx.registry.getFeature(owner)?.systemScope !== true) return ctx;
+  return {
+    ...ctx,
+    systemDb: createSystemDbView(
+      createTenantDb({
+        db,
+        tenantId: ctx.tenantId,
+        mode: "system",
+        reason:
+          "a delivery channel of a system-scoped feature reaches one recipient's own rows in the other tenants they belong to, for example push devices across administrations",
+      }),
+    ),
   };
 }

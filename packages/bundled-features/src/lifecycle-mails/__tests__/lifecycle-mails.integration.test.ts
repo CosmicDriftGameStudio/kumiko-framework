@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -36,6 +36,7 @@ import { seedUser } from "../../user/seeding.ts";
 import { LifecycleMailsJobs } from "../constants.ts";
 import { createLifecycleMailsFeature } from "../feature.ts";
 import { lifecycleMailStepTable } from "../state-table.ts";
+import { lifecycleMailStepDeleteHook, lifecycleMailStepExportHook } from "../user-data-hooks.ts";
 
 const TENANT: TenantId = testTenantId(960);
 const OWNER_EMAIL = "owner@lifecycle.test";
@@ -328,5 +329,53 @@ describe("lifecycle-mails", () => {
     clock.set(Temporal.Instant.from("2101-01-02T01:00:00Z"));
     await runJob();
     expect(sent.map((mail) => mail.to)).toEqual([OWNER_EMAIL, SECOND_OWNER_EMAIL]);
+  });
+
+  describe("per-person export and deletion", () => {
+    const hookCtx = (userId: string) => ({
+      db: createTenantDb({ db: stack.db, tenantId: TENANT, mode: "tenant" }),
+      registry: stack.registry,
+      tenantId: TENANT,
+      userId,
+    });
+
+    async function seedSteps(): Promise<void> {
+      const db = createTenantDb({ db: stack.db, tenantId: TENANT, mode: "tenant" });
+      const at = Temporal.Instant.from("2030-01-02T00:00:00Z");
+      await db.insertOne(lifecycleMailStepTable, {
+        tenantId: TENANT,
+        userId: ownerId,
+        stepId: "welcome",
+        status: "sent",
+        at,
+      });
+      await db.insertOne(lifecycleMailStepTable, {
+        tenantId: TENANT,
+        userId: secondOwnerId,
+        stepId: "welcome",
+        status: "skipped",
+        at,
+      });
+    }
+
+    test("export lists step, status and time of the person only", async () => {
+      await seedSteps();
+      const result = await lifecycleMailStepExportHook(hookCtx(ownerId));
+      expect(result?.entity).toBe("lifecycle-mail-step");
+      expect(result?.rows).toHaveLength(1);
+      expect(result?.rows[0]).toMatchObject({ stepId: "welcome", status: "sent" });
+      expect(result?.rows[0]?.["at"]).toBeDefined();
+      const stranger = hookCtx("00000000-0000-4000-8000-000000000999");
+      expect(await lifecycleMailStepExportHook(stranger)).toBeNull();
+    });
+
+    test("deletion removes the person's rows and keeps the other owner's", async () => {
+      await seedSteps();
+      await lifecycleMailStepDeleteHook(hookCtx(ownerId), "delete");
+      const rows = await selectMany<{ userId: string }>(stack.db, lifecycleMailStepTable, {
+        tenantId: TENANT,
+      });
+      expect(rows.map((row) => row.userId)).toEqual([secondOwnerId]);
+    });
   });
 });

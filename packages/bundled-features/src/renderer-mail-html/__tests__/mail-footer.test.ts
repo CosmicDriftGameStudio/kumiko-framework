@@ -122,3 +122,53 @@ describe("mail band links", () => {
     ).toBe("");
   });
 });
+
+describe("mail footer reason", () => {
+  const note = {
+    reason: "Du bekommst diese E-Mail, weil du <Fristen> auf sofort gestellt hast.",
+    settings: { label: "Mitteilungen einstellen", url: "https://app.example/settings" },
+    topicLink: "Fristen nicht mehr per E-Mail",
+  };
+
+  test("names the reason first, then the settings link and the topic unsubscribe link", () => {
+    const html = build({ note });
+    expect(html.startsWith("Du bekommst diese E-Mail, weil du &lt;Fristen&gt;")).toBe(true);
+    expect(html.indexOf("Mitteilungen einstellen")).toBeLessThan(
+      html.indexOf("Fristen nicht mehr per E-Mail"),
+    );
+    expect(html).toContain('href="https://demo.example/unsub?token=a&amp;b=1"');
+    expect(html).not.toContain(">Abmelden<");
+  });
+
+  test("a locked default has no unsubscribe link but keeps the reason and the settings link", () => {
+    const html = build({ note: { reason: note.reason, settings: note.settings } });
+    expect(html).toContain("Mitteilungen einstellen");
+    expect(html).not.toContain("unsub?token");
+    expect(html).not.toContain("Abmelden");
+  });
+
+  test("without a note the footer stays as it was", () => {
+    expect(build({ note: undefined })).toBe(build());
+    expect(
+      buildMailBandLinksHtml({
+        siteUrl: undefined,
+        unsubscribeUrl: "https://demo.example/unsub",
+        locale: "de",
+        layoutLinksUnsubscribe: false,
+        note: undefined,
+      }),
+    ).toBe('<a href="https://demo.example/unsub" style="color:#4A515E">Abmelden</a>');
+  });
+
+  test("the card's band carries the same note", () => {
+    const html = buildMailBandLinksHtml({
+      siteUrl: undefined,
+      unsubscribeUrl: "https://demo.example/unsub",
+      locale: "de",
+      layoutLinksUnsubscribe: false,
+      note,
+    });
+    expect(html).toContain("Fristen nicht mehr per E-Mail");
+    expect(html).toContain("Mitteilungen einstellen");
+  });
+});

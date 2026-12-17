@@ -82,6 +82,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `MoneyField` |  |
 | `NavProvider` |  |
 | `NavTree` |  |
+| `NotificationTenantSwitchContext` |  |
 | `NumberField` | Number field = Field + Input(kind:"number"); avoids repeating the id/name/value/onChange wiring at each screen. |
 | `NumericLineChart` | Lines over a numeric x axis (e.g. years) with y ticks, reference lines and a hover tooltip. |
 | `PageSection` |  |

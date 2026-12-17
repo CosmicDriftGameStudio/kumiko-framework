@@ -5,7 +5,17 @@ import { parseStoredNotificationData, targetOfNotificationData } from "../in-app
 import { decryptStoredText } from "../message-pii.ts";
 import { inAppMessagesTable } from "../tables.ts";
 
-const SERIAL_ID_PATTERN = /^\d{1,15}$/;
+export const SERIAL_ID_PATTERN = /^\d{1,15}$/;
+
+export async function inboxRowOf(row: Record<string, unknown>) {
+  const [title, body, storedData] = await Promise.all([
+    decryptStoredText("title", row["title"]),
+    decryptStoredText("body", row["body"]),
+    decryptStoredText("data", row["data"]),
+  ]);
+  const data = parseStoredNotificationData(storedData);
+  return { ...row, title, body, data: storedData, target: targetOfNotificationData(data) };
+}
 
 export const inboxQuery = defineQueryHandler({
   name: "inbox",
@@ -45,17 +55,7 @@ export const inboxQuery = defineQueryHandler({
       ownMessages,
     );
 
-    const rows = await Promise.all(
-      page.map(async (row) => {
-        const [title, body, storedData] = await Promise.all([
-          decryptStoredText("title", row["title"]),
-          decryptStoredText("body", row["body"]),
-          decryptStoredText("data", row["data"]),
-        ]);
-        const data = parseStoredNotificationData(storedData);
-        return { ...row, title, body, data: storedData, target: targetOfNotificationData(data) };
-      }),
-    );
+    const rows = await Promise.all(page.map(inboxRowOf));
     return { rows, nextCursor, total: totalRow?.value ?? 0 };
   },
 });

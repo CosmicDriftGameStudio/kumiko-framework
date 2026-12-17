@@ -25,6 +25,7 @@ export {
   buildChannelContext,
   createEmailAttachmentReader,
   createTemplateMailRenderer,
+  withSystemDbFor,
 } from "./channel-context.ts";
 export {
   type ChatWebhookChannelOptions,
@@ -75,9 +76,14 @@ export {
   type UnsubscribeAddressPayload,
   unsubscribeAddressPayloadSchema,
 } from "./handlers/unsubscribe-address.write.ts";
+export { catalogEntryOf } from "./notification-catalog.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";
+export {
+  DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
+  notificationPolicyTenantDestroyHook,
+} from "./policy-tenant-destroy.ts";
 export {
   buildSystemChannelContext,
   type SystemChannelContextDeps,
@@ -87,6 +93,8 @@ export {
   deliveryAttemptsTable,
   notificationAddressOptOutEntity,
   notificationAddressOptOutsTable,
+  notificationPoliciesTable,
+  notificationPolicyEntity,
   notificationPreferenceEntity,
   notificationPreferencesTable,
 } from "./tables.ts";

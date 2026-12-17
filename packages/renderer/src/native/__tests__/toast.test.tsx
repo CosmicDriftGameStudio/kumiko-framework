@@ -40,6 +40,24 @@ function Trigger({ title, intent = "success" }: { title: string; intent?: ToastP
 
 afterEach(cleanup);
 
+function WithAction({ onActionPress }: { onActionPress: () => void }) {
+  const toast = useNativeToast();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        toast({
+          intent: "success",
+          title: "Saved",
+          action: { label: "Undo", onPress: onActionPress },
+        })
+      }
+    >
+      show Saved
+    </button>
+  );
+}
+
 describe("NativeToast", () => {
   test("binds the Toast contract props: title, description and tap to dismiss", () => {
     const Toast: ComponentType<ToastProps> = NativeToast;
@@ -114,6 +132,19 @@ describe("NativeToastHost", () => {
     fireEvent.click(screen.getByTestId("toast"));
     expect(screen.queryByTestId("toast")).toBeNull();
     expect(scheduler.pending()).toBe(0);
+  });
+
+  test("a toast with an action shows it on the capsule and runs it", () => {
+    const scheduler = manualScheduler();
+    const onPress = mock(() => {});
+    render(
+      <NativeToastHost schedule={scheduler.schedule}>
+        <WithAction onActionPress={onPress} />
+      </NativeToastHost>,
+    );
+    fireEvent.click(screen.getByText("show Saved"));
+    fireEvent.click(screen.getByTestId("toast-action"));
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 
   test("without a host the notify function does nothing", () => {

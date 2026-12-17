@@ -178,6 +178,8 @@ export { LanguageSwitcher } from "./layout/language-switcher.tsx";
 export { clearNavCollapseState } from "./layout/nav-collapse-state.ts";
 export type { NavTreeProps } from "./layout/nav-tree.tsx";
 export { buildNavRegistrySlice, buildNavRegistrySliceForApp, NavTree } from "./layout/nav-tree.tsx";
+export type { NotificationTenantSwitch } from "./layout/notification-bell.tsx";
+export { NotificationTenantSwitchContext } from "./layout/notification-bell.tsx";
 export type { ProfileMenuItem, ProfileMenuProps } from "./layout/profile-menu.tsx";
 export { ProfileMenu } from "./layout/profile-menu.tsx";
 export { useShellFocusMode } from "./layout/shell-focus.tsx";

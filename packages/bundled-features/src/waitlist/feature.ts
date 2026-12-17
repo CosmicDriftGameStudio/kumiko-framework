@@ -4,6 +4,7 @@ import {
   type FeatureDefinition,
   i18nKey,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { notificationCategoryTexts } from "../shared/index.ts";
 import { createWaitlistEntryEntity, waitlistEntryEntity } from "./entity.ts";
 import { exportHandler, purgeHandler } from "./handlers/export-purge.write.ts";
 import { createInviteHandler } from "./handlers/invite.write.ts";
@@ -30,6 +31,8 @@ import {
   WAITLIST_PURGED_EVENT_SHORT,
 } from "./web/constants.ts";
 
+const ONE_DAY_MINUTES = 24 * 60;
+
 export function createWaitlistFeature(opts: WaitlistOptions = {}): FeatureDefinition {
   const entryEntity =
     opts.retention === undefined ? waitlistEntryEntity : createWaitlistEntryEntity(opts.retention);
@@ -40,16 +43,38 @@ export function createWaitlistFeature(opts: WaitlistOptions = {}): FeatureDefini
     r.uiHints({ displayLabel: "Waitlist", category: "data", recommended: false });
     r.systemScope();
     r.requires({ features: ["tenant", "auth-email-password", "user-data-rights"] });
+    r.translations({ keys: notificationCategoryTexts(["incoming-requests"]) });
+    r.translations({
+      keys: {
+        "delivery.category.waitlist.label": { en: "Waitlist", de: "Warteliste" },
+        "delivery.category.waitlist.hint": {
+          en: "The confirmation after you join a waitlist.",
+          de: "Die Bestätigung, nachdem du dich auf eine Warteliste eingetragen hast.",
+        },
+      },
+    });
     r.translations({ keys: WAITLIST_I18N });
     r.translations({ keys: WAITLIST_HANDLER_I18N });
 
     r.notification({
       name: "confirmation",
+      catalog: {
+        kind: "notice",
+        category: "waitlist",
+        channels: { email: "on" },
+        timeToLiveMinutes: ONE_DAY_MINUTES,
+      },
       variables: WAITLIST_CONFIRMATION_VARIABLES,
       localizedTemplate: waitlistConfirmationTemplate,
     });
     r.notification({
       name: "admin-notice",
+      catalog: {
+        kind: "notice",
+        category: "incoming-requests",
+        channels: { email: "on" },
+        timeToLiveMinutes: ONE_DAY_MINUTES,
+      },
       variables: WAITLIST_ADMIN_NOTICE_VARIABLES,
       record: WAITLIST_ADMIN_NOTICE_RECORD,
       localizedTemplate: waitlistAdminNoticeTemplate,

@@ -3,6 +3,13 @@ import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import * as jose from "jose";
 import * as z from "zod";
 import { hashUnsubscribeAddress } from "./address-opt-out.ts";
+import { type RestorePlan, restorePlanSchema } from "./unsubscribe-category.ts";
+
+// What the undo puts back in one tenant. Signed into the undo token: the undo form never
+// carries values of its own.
+const tenantRestoreSchema = restorePlanSchema.extend({ tenantId: z.string().min(1) });
+const restoreClaimSchema = z.array(tenantRestoreSchema).max(100).optional();
+export type TenantRestore = RestorePlan & { readonly tenantId: string };
 
 // The mail's locale, so the pages behind the link speak the mail's language. Optional: links
 // signed before the claim existed keep verifying and fall back to English.
@@ -26,6 +33,7 @@ const unsubscribeJwtPayloadSchema = z.object({
   notificationType: z.string().min(1),
   channel: z.string().min(1),
   locale: localeClaimSchema,
+  restore: restoreClaimSchema,
 });
 
 // Address-token payload. `sub` and `addressHash` are the same value (the
@@ -194,6 +202,8 @@ export type VerifiedUnsubscribe =
       readonly notificationType: string;
       readonly channel: string;
       readonly locale: string | undefined;
+      // Only on an undo token of a topic unsubscribe; absent on older tokens and plain links.
+      readonly restore?: readonly TenantRestore[] | undefined;
     };
 
 // RFC 8058 fixed value — both the List-Unsubscribe-Post header and the body a
@@ -206,6 +216,7 @@ export const DELIVERY_UNSUBSCRIBE_ONE_CLICK_HEADER_VALUE = "List-Unsubscribe=One
 export async function signResubscribeToken(
   verified: VerifiedUnsubscribe,
   encodedSecret: Uint8Array,
+  restore?: readonly TenantRestore[],
 ): Promise<string> {
   const claims = {
     tenantId: verified.tenantId,
@@ -220,7 +231,9 @@ export async function signResubscribeToken(
           addressHash: verified.addressHash,
           kind: "address",
         }).setSubject(verified.addressHash)
-      : new jose.SignJWT(claims).setSubject(verified.userId);
+      : new jose.SignJWT({ ...claims, ...(restore !== undefined && { restore }) }).setSubject(
+          verified.userId,
+        );
   return jwt
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(UNSUBSCRIBE_ISSUER)
@@ -309,6 +322,7 @@ export async function verifyUnsubscribeToken(
       notificationType: parsed.notificationType,
       channel: parsed.channel,
       locale: parsed.locale,
+      ...(purpose === "resubscribe" && parsed.restore !== undefined && { restore: parsed.restore }),
     };
   } catch (err) {
     if (err instanceof ExtraRouteRejection) throw err;

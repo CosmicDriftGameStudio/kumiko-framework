@@ -1,6 +1,9 @@
 // Renderer defaults (kumiko.*) of the framework English catalog.
 
+import { notificationsNativeEnCatalog } from "./en-catalog-notifications-native.ts";
+
 export const rendererEnCatalog: Readonly<Record<string, string>> = {
+  ...notificationsNativeEnCatalog,
   "kumiko.boolean.no": "No",
   "kumiko.boolean.yes": "Yes",
   "kumiko.editor.device.desktop": "Desktop",
@@ -562,6 +565,10 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.notifications.loadMore": "Load more",
   "kumiko.notifications.unread": "Unread",
   "kumiko.notifications.loadFailed": "Notifications could not be loaded.",
+  "kumiko.notifications.settings": "Notification settings",
+  "kumiko.notifications.switchFailed": "This notification could not be opened. Please try again.",
+  "kumiko.notifications.switchBlockedByInput":
+    "This notification belongs to another workspace. Save or discard your input first, then open it again.",
   "kumiko.pager.nextPage": "Next page",
   "kumiko.pager.pageSize": "{size} per page",
   "kumiko.pager.pageOf": "Page {page} of {total}",

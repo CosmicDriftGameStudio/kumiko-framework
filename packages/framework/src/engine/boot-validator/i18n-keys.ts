@@ -109,7 +109,32 @@ export function validateI18nSurfaceKeys(
         });
       }
     });
-  collectBootRuleViolations([checkFeatureKeys, checkSettingsHubKeys], (run) => run());
+  // The settings screen shows these texts for every catalog category, with or without a screen of its own.
+  const categoryKeys = features.flatMap((feature) =>
+    [
+      ...new Set(
+        Object.values(feature.notifications ?? {}).flatMap((definition) =>
+          definition.catalog === undefined ? [] : [definition.catalog.category],
+        ),
+      ),
+    ].flatMap((category) =>
+      ["label", "hint"].map((part) => ({
+        featureName: feature.name,
+        key: `delivery.category.${category}.${part}`,
+      })),
+    ),
+  );
+  const checkCategoryKeys = (): void =>
+    collectBootRuleViolations(categoryKeys, ({ featureName, key }) => {
+      if (!hasDefinedTranslation(defined, key)) {
+        throw bootRuleError(I18N_RULES.missingCategoryKey, {
+          message: `[i18n] Feature "${featureName}": notification category text missing: "${key}". Add it via r.translations(...) in this feature.`,
+        });
+      }
+    });
+  collectBootRuleViolations([checkFeatureKeys, checkSettingsHubKeys, checkCategoryKeys], (run) =>
+    run(),
+  );
 }
 
 export function validateTranslationLocaleConsistency(features: readonly FeatureDefinition[]): void {

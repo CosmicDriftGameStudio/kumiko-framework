@@ -2,7 +2,14 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
+import { deviceListDe } from "./device-list";
+import { notificationSettingsDe } from "./notification-settings";
+import { notificationsNativeDe } from "./notifications-native";
+
 export const localeDeBundle: Readonly<Record<string, string>> = {
+  ...notificationsNativeDe,
+  ...deviceListDe,
+  ...notificationSettingsDe,
   "account-security:nav.accountSecurity": "Konto & Sicherheit",
   "branding:entity:__config-edit__:field:accentColor": "Akzentfarbe",
   "branding:entity:__config-edit__:field:customCss": "Eigenes CSS",
@@ -657,6 +664,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.error.channel_disabled": "Kanal deaktiviert",
   "delivery.error.preference_disabled": "In den Einstellungen deaktiviert",
   "delivery.error.rate_limited": "Ratenbegrenzung",
+  "delivery.error.channel_not_allowed": "Kanal für diese Nachricht nicht vorgesehen",
+  "delivery.error.expired": "Abgelaufen, bevor sie zugestellt werden konnte",
+  "delivery.error.already_read": "Schon gelesen",
+  "delivery.error.not_a_member": "Person ist kein Mitglied mehr",
+  "delivery.error.recipient_deleted": "Person wurde gelöscht",
   "delivery.error.no_address": "Keine Adresse",
   "delivery.error.unsubscribed": "Abgemeldet",
   "delivery.error.duplicate_idempotency_key": "Doppelte Anfrage",
@@ -1414,14 +1426,19 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.changePassword.tooCommon": "Dieses Passwort ist zu verbreitet. Wähle ein anderes.",
   "kumiko.native.changePassword.tooShort": "Das neue Passwort braucht mindestens {count} Zeichen.",
   "kumiko.native.changePassword.mismatch": "Die beiden neuen Passwörter stimmen nicht überein.",
-  "kumiko.notifications.label": "Benachrichtigungen",
-  "kumiko.notifications.labelUnread": "Benachrichtigungen, {count} ungelesen",
-  "kumiko.notifications.title": "Benachrichtigungen",
-  "kumiko.notifications.empty": "Noch keine Benachrichtigungen.",
+  "kumiko.notifications.label": "Mitteilungen",
+  "kumiko.notifications.labelUnread": "Mitteilungen, {count} ungelesen",
+  "kumiko.notifications.title": "Mitteilungen",
+  "kumiko.notifications.empty": "Noch keine Mitteilungen.",
   "kumiko.notifications.markAllRead": "Alle als gelesen markieren",
   "kumiko.notifications.loadMore": "Mehr laden",
   "kumiko.notifications.unread": "Ungelesen",
-  "kumiko.notifications.loadFailed": "Benachrichtigungen konnten nicht geladen werden.",
+  "kumiko.notifications.loadFailed": "Mitteilungen konnten nicht geladen werden.",
+  "kumiko.notifications.settings": "Mitteilungen einstellen",
+  "kumiko.notifications.switchFailed":
+    "Diese Mitteilung ließ sich nicht öffnen. Bitte versuche es noch einmal.",
+  "kumiko.notifications.switchBlockedByInput":
+    "Diese Mitteilung gehört zu einer anderen Verwaltung. Speichere oder verwirf zuerst deine Eingaben und öffne sie dann noch einmal.",
   "kumiko.pager.nextPage": "Nächste Seite",
   "kumiko.pager.pageSize": "{size} pro Seite",
   "kumiko.pager.pageOf": "Seite {page} von {total}",
@@ -1947,6 +1964,22 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.footer.unsubscribe": "Abmelden",
   "mail.footer.imprint": "Impressum",
   "mail.footer.privacy": "Datenschutz",
+  "mail.footerNote.reasonImmediate":
+    "Du bekommst diese E-Mail, weil du „{topic}“ auf „sofort“ gestellt hast.",
+  "mail.footerNote.reasonWhenUnread":
+    "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Er gehört zu „{topic}“.",
+  "mail.footerNote.reasonDefault": "Du bekommst diese E-Mail, weil „{topic}“ per E-Mail kommt.",
+  "mail.footerNote.reasonLocked":
+    "Du bekommst diese E-Mail, weil {person} für alle bei {workspace} festgelegt hat, dass „{topic}“ per E-Mail kommt. Frag {person}, wenn du das nicht willst.",
+  "mail.footerNote.reasonLockedWhenUnread":
+    "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. {person} hat für alle bei {workspace} festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag {person}, wenn du das nicht willst.",
+  "mail.footerNote.reasonLockedRemoved":
+    "Du bekommst diese E-Mail, weil für alle bei {workspace} festgelegt wurde, dass „{topic}“ per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
+  "mail.footerNote.reasonLockedRemovedWhenUnread":
+    "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Für alle bei {workspace} wurde festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
+  "mail.footerNote.settingsLink": "Mitteilungen einstellen",
+  "mail.footerNote.settingsLinkLocked": "Mitteilungen ansehen",
+  "mail.footerNote.topicLink": "{topic} nicht mehr per E-Mail",
   "mail.unsubscribe.confirmTitle": "Abmelden",
   "mail.unsubscribe.confirmQuestion": "Diese E-Mails nicht mehr erhalten?",
   "mail.unsubscribe.confirmButton": "Abmelden",
@@ -1955,12 +1988,37 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.undoButton": "Rückgängig",
   "mail.unsubscribe.undoHint":
     "Aus Versehen abgemeldet? Das lässt sich innerhalb der nächsten Stunde rückgängig machen.",
+  "mail.unsubscribe.topicTitle": "{topic} nicht mehr per E-Mail?",
+  "mail.unsubscribe.topicButton": "Nicht mehr per E-Mail",
+  "mail.unsubscribe.keepButton": "So lassen",
+  "mail.unsubscribe.keptTitle": "Es bleibt, wie es ist",
+  "mail.unsubscribe.keptMessage": "Du hast nichts geändert. Die E-Mails kommen wie bisher.",
+  "mail.unsubscribe.topicDoneTitle": "Erledigt. {topic} kommt nicht mehr per E-Mail.",
+  "mail.unsubscribe.undoButtonImmediate": "Wieder einschalten",
+  "mail.unsubscribe.undoButtonWhenUnread": "Wieder einschalten, nur wenn ungelesen",
+  "mail.unsubscribe.undoButtonPrevious": "Wieder einschalten, wie vorher",
   "mail.unsubscribe.resubscribedTitle": "Wieder angemeldet",
   "mail.unsubscribe.resubscribedMessage": "Diese E-Mails kommen wieder.",
   "mail.unsubscribe.failed": "Das hat nicht geklappt. Bitte später noch einmal versuchen.",
   "mail.unsubscribe.failedTitle": "Etwas ist schiefgelaufen",
   "mail.unsubscribe.resubscribeLimitReached":
     "Diese Adresse kann hier nicht erneut angemeldet werden.",
+  "mail.unsubscribe.scopeWorks":
+    "Aus {workspaces} kommen diese E-Mails dann nicht mehr. In der App siehst du weiter alles.",
+  "mail.unsubscribe.scopeWorksDone": "In der App und auf dem Handy bleibt alles wie bisher.",
+  "mail.unsubscribe.scopeWorksDoneIn":
+    "Gilt für {workspaces}. In der App und auf dem Handy bleibt alles wie bisher.",
+  "mail.unsubscribe.scopeLocked":
+    "Aus {workspace} kommen die E-Mails weiter. Das hat dort {person} für alle festgelegt.",
+  "mail.unsubscribe.scopeLockedRemoved":
+    "Aus {workspace} kommen die E-Mails weiter. Das wurde dort für alle festgelegt.",
+  "mail.unsubscribe.scopeAddress":
+    "Gilt für {address}. Du kannst es jederzeit in deinen Einstellungen wieder einschalten.",
+  "mail.unsubscribe.lockedTitle": "Diese E-Mails kommen weiter",
+  "mail.unsubscribe.lockedMessage":
+    "Es wurde nichts geändert. Diese E-Mails lassen sich hier nicht abschalten.",
+  "mail.unsubscribe.alwaysOnMessage":
+    "Es wurde nichts geändert. Diese E-Mails schützen dein Konto und lassen sich deshalb nicht abschalten.",
   "mail.unsubscribe.invalidTitle": "Link nicht mehr gültig",
   "mail.unsubscribe.invalidMessage":
     "Dieser Link ist ungültig oder abgelaufen. Bitte den Abmeldelink aus einer neueren E-Mail verwenden.",
@@ -3921,6 +3979,56 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Benachrichtigungsart",
   "delivery:write:set-preference:field:channel": "Kanal",
   "delivery:write:set-preference:field:enabled": "Aktiviert",
+  "delivery.errors.unknownCategory": "Diese Benachrichtigungsgruppe gibt es nicht",
+  "delivery.errors.securityNotAdjustable": "Sicherheitsmeldungen lassen sich nicht ausschalten",
+  "delivery.errors.inAppNoticeStays": "Hinweise bleiben in der App immer sichtbar",
+  "delivery.errors.resubscribeLimitReached": "Diese Adresse lässt sich hier nicht wieder anmelden",
+  "delivery.errors.modeOrEnabled":
+    "Gib entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
+  "delivery.errors.whenUnreadNotPossible":
+    "„Nur wenn ungelesen“ geht nur bei E-Mails zu Nachrichten, die auch in der App ankommen",
+  "delivery.errors.lockedByPolicy":
+    "Der Inhaber hat für diese Nachricht eine Untergrenze festgelegt. Du kannst nur genau das oder mehr wählen",
+  "delivery.errors.policyKindNotAllowed":
+    "Eine Vorgabe fürs Team gibt es nur für Hinweise und Alarme",
+  "delivery.errors.policyChannelNotAllowed": "Eine Vorgabe fürs Team gibt es nur für E-Mail",
+  "delivery:write:set-preference:field:mode": "Zustellung",
+  "delivery:write:set-preference:field:scope": "Gilt für",
+  "delivery:write:set-preference:field:tenantIds": "Nur diese Verwaltungen",
+  "delivery.errors.tenantIdsNeedAllMemberships":
+    "Eine Auswahl von Verwaltungen geht nur zusammen mit „alle Verwaltungen“",
+  "delivery:write:set-policy:title": "Vorgabe fürs Team für eine Benachrichtigungsgruppe festlegen",
+  "delivery:write:set-policy:field:category": "Gruppe",
+  "delivery:write:set-policy:field:channel": "Kanal",
+  "delivery:write:set-policy:field:mode": "Zustellung",
+  "delivery:write:set-policy:field:locked": "Für alle festgelegt",
+  "delivery:write:apply-member-preference:title": "Benachrichtigung für ein Mitglied übernehmen",
+  "delivery:write:apply-member-preference:field:userId": "Person",
+  "delivery:write:apply-member-preference:field:notificationType": "Benachrichtigungsart",
+  "delivery:write:apply-member-preference:field:channel": "Kanal",
+  "delivery:write:apply-member-preference:field:mode": "Zustellung",
+  "delivery.category.sign-in.label": "Anmeldecodes und Links",
+  "delivery.category.sign-in.hint": "Zum Anmelden, zum Bestätigen und für ein neues Passwort.",
+  "delivery.category.account-access.label": "Änderungen an deinem Zugang",
+  "delivery.category.account-access.hint":
+    "Ein Hinweis, wenn sich an deiner Anmeldung etwas ändert, zum Beispiel das Passwort oder ein Passkey.",
+  "delivery.category.contract.label": "Vertrag und Konto",
+  "delivery.category.contract.hint":
+    "Nachrichten zu deinem Vertrag, deinem Datenexport und zur Löschung deines Kontos.",
+  "delivery.category.requests.label": "Deine Anfragen",
+  "delivery.category.requests.hint":
+    "Bestätigungen und Antworten zu Anfragen, die du geschickt hast.",
+  "delivery.category.channel-test.label": "Testnachricht",
+  "delivery.category.channel-test.hint": "Eine Nachricht, die zeigt, ob ein Kanal funktioniert.",
+  "delivery.category.waitlist.label": "Warteliste",
+  "delivery.category.waitlist.hint":
+    "Die Bestätigung, nachdem du dich auf eine Warteliste eingetragen hast.",
+  "delivery.category.incoming-requests.label": "Neue Anfragen",
+  "delivery.category.incoming-requests.hint":
+    "Ein Hinweis, wenn sich jemand auf die Warteliste einträgt oder eine Anfrage schickt.",
+  "delivery.category.token-alerts.label": "Zugriffsschlüssel-Warnungen",
+  "delivery.category.token-alerts.hint":
+    "Eine Warnung, wenn ein Zugriffsschlüssel innerhalb einer Stunde oft abgewiesen wird.",
   "auth-mfa:write:enable-confirm:title":
     "Einrichtung der Bestätigung in zwei Schritten abschließen",
   "auth-mfa:write:enable-confirm:field:setupToken": "Einrichtungstoken",
@@ -3934,6 +4042,18 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "channel-push:write:register-device:title": "Gerät für Mitteilungen anmelden",
   "channel-push:write:register-device:field:platform": "Plattform",
   "channel-push:write:register-device:field:token": "Geräte-Token",
+  "channel-push.test.title": "Testalarm",
+  "channel-push.test.body":
+    "Das ist ein Test. Wenn du das siehst oder hörst, erreichen Mitteilungen dieses Gerät.",
+  "channel-push:write:register-device:field:permission": "Mitteilungen auf dem Gerät",
+  "channel-push:write:register-device:field:deviceName": "Gerätename",
+  "channel-push:write:send-test:title": "Testalarm in 10 Sekunden senden",
+  "channel-push:write:sign-out-device:title": "Gerät abmelden",
+  "channel-push:write:sign-out-device:field:sessionId": "Gerät",
+  "channel-push:write:answer-test:title": "Testalarm beantworten",
+  "channel-push:write:answer-test:field:result": "Hat es geklingelt?",
+  "channel-push:write:record-test-result:title": "Ergebnis eines Testalarms speichern",
+  "channel-push:query:my-devices:title": "Meine Geräte",
   "channel-push:write:remove-session-devices:title": "Geräte abgemeldeter Sitzungen entfernen",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sitzungen",
   "readiness:write:run-probes:title": "Systemprüfung starten",

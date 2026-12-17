@@ -5,6 +5,11 @@ import { toKebab } from "./qualified-name.ts";
 import type { RegistryState } from "./registry-state.ts";
 import { mergeHookList, mergeHookListQualified, qualify } from "./registry-state.ts";
 import type { FeatureDefinition } from "./types/index.ts";
+import {
+  KEBAB_NOTIFICATION_NAME,
+  notificationLabel,
+  validateNotificationCatalog,
+} from "./validate-notification-catalog.ts";
 
 // Feature registration + entities (globally-unique, physical-table-checked) + relations
 // (additive per entity, duplicate-per-name guarded).
@@ -139,17 +144,12 @@ const RESERVED_TEMPLATE_VARIABLE_NAMES = new Set([
   "stepIs",
   "percent",
 ]);
-const KEBAB_NOTIFICATION_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function isTemplateVariableName(value: string): boolean {
   return (
     TEMPLATE_VARIABLE_NAME.test(value) &&
     !value.split(".").some((segment) => FORBIDDEN_TEMPLATE_VARIABLE_SEGMENTS.has(segment))
   );
-}
-
-function notificationLabel(featureName: string, notificationName: string): string {
-  return `Notification "${featureName}:notify:${notificationName}"`;
 }
 
 function assertTriggerGroupComplete(label: string, notifDef: NotificationDefinition): void {
@@ -260,6 +260,7 @@ export function populateJobsAndNotifications(
     assertTriggerGroupComplete(notificationLabel(feature.name, name), notifDef);
     const resolvedDef = resolveLocalizedTemplate(feature.name, name, notifDef);
     validateNotificationTemplate(feature.name, name, resolvedDef);
+    validateNotificationCatalog(feature.name, name, resolvedDef);
     state.notificationMap.set(qualifiedName, {
       ...resolvedDef,
       name: qualifiedName,

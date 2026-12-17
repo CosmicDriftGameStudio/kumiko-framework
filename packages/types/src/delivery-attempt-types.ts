@@ -27,6 +27,11 @@ export const DELIVERY_SKIP_REASONS = [
   "no_address",
   "unsubscribed",
   "duplicate_idempotency_key",
+  "channel_not_allowed",
+  "expired",
+  "already_read",
+  "not_a_member",
+  "recipient_deleted",
 ] as const;
 
 export type DeliveryFailureCode = (typeof DELIVERY_FAILURE_CODES)[number];

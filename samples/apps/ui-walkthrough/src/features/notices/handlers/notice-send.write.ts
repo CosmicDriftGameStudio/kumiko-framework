@@ -1,0 +1,51 @@
+import { inAppTarget } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import { defineWriteHandler, QnTypes, qn } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+
+export const NoticeKinds = {
+  actionRequired: "action-required",
+  reminder: "reminder",
+} as const;
+
+const NOTICE_NOTIFICATIONS = {
+  [NoticeKinds.actionRequired]: qn("notices", QnTypes.notify, "action-required"),
+  [NoticeKinds.reminder]: qn("notices", QnTypes.notify, "reminder"),
+} as const;
+
+const NOTICE_TARGET_SCREEN = "tasks:screen:task-list";
+
+export const noticeSendWrite = defineWriteHandler({
+  name: "notice:send",
+  schema: z.object({
+    to: z.uuid(),
+    kind: z.enum([NoticeKinds.actionRequired, NoticeKinds.reminder]),
+    title: z.string().min(1),
+    detail: z.string().default(""),
+    firstName: z.string().default(""),
+    buttonLabel: z.string().default(""),
+  }),
+  access: {
+    openToAll: {
+      reason:
+        "demo app: any signed-in user may send a notice to a colleague; the walkthrough seed uses it to fill the lists",
+    },
+  },
+  handler: async (event, ctx) => {
+    if (ctx.notify === undefined) {
+      throw new Error("notice:send needs ctx.notify, mount the delivery feature");
+    }
+    const { to, kind, title, detail, firstName, buttonLabel } = event.payload;
+    await ctx.notify(NOTICE_NOTIFICATIONS[kind], {
+      to,
+      idempotencyKey: `${kind}:${to}:${title}`,
+      data: {
+        title,
+        detail,
+        ...(kind === NoticeKinds.actionRequired && { firstName, buttonLabel }),
+        url: "https://app.example.com/tasks",
+        target: inAppTarget(NOTICE_TARGET_SCREEN),
+      },
+    });
+    return { isSuccess: true, data: {} };
+  },
+});

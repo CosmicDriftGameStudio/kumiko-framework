@@ -1,0 +1,401 @@
+// Answer types and pure rules of the notification masks (settings, team, device list). The
+// server handlers, the web masks and the native masks all read them from here, so a rule
+// changes in exactly one place.
+
+import { Temporal } from "./temporal.ts";
+
+export const DELIVERY_MODES = ["immediate", "when-unread", "never"] as const;
+export type DeliveryMode = (typeof DELIVERY_MODES)[number];
+
+export function isDeliveryMode(value: unknown): value is DeliveryMode {
+  return DELIVERY_MODES.some((mode) => mode === value);
+}
+
+/** Takes the person's own choice back, so later changes of the team default reach them again. */
+export const FOLLOW_DEFAULT = "default";
+export type RequestedMode = DeliveryMode | typeof FOLLOW_DEFAULT;
+
+/** How long an app notice may stay unread before "only if unread" sends the mail. */
+export const WHEN_UNREAD_WAIT_MINUTES = 15;
+
+const STRENGTH: Readonly<Record<DeliveryMode, number>> = {
+  never: 0,
+  "when-unread": 1,
+  immediate: 2,
+};
+
+export function strongerMode(a: DeliveryMode, b: DeliveryMode): DeliveryMode {
+  return STRENGTH[a] >= STRENGTH[b] ? a : b;
+}
+
+export function isWeaker(a: DeliveryMode, b: DeliveryMode): boolean {
+  return a !== b && strongerMode(a, b) === b;
+}
+
+export const MODE_LABEL_KEYS: Readonly<Record<DeliveryMode, string>> = {
+  immediate: "delivery.settings.mode.immediate",
+  "when-unread": "delivery.settings.mode.whenUnread",
+  never: "delivery.settings.mode.never",
+};
+
+/** Preference type under which a choice for a whole category is stored. */
+export function preferenceTypeOfCategory(category: string): string {
+  return `category:${category}`;
+}
+
+const EMAIL_CHANNEL = "email";
+
+/** Who set a team default. "removed" covers a deleted or anonymised person and a default without author. */
+export type PolicySetter =
+  | { readonly kind: "person"; readonly displayName: string }
+  | { readonly kind: "removed" };
+
+/** One channel of one category in one tenant. */
+export type SettingsChannelState = {
+  readonly channel: string;
+  /** The person's own choice for the whole category on this channel, null when they never chose. */
+  readonly own: DeliveryMode | null;
+  /** True when the person chose the category or one of its single notifications on this channel. */
+  readonly hasOwnChoice: boolean;
+  /** What actually happens: own choice, team default and catalog default combined. */
+  readonly effective: DeliveryMode;
+  readonly teamDefault: DeliveryMode | null;
+  /** True when the team default is a floor the person cannot go below. */
+  readonly locked: boolean;
+  /** Set whenever a team default exists; the mask names the person only when `locked`. */
+  readonly lockedBy: PolicySetter | null;
+};
+
+export type SettingsTenantState = {
+  readonly tenantId: string;
+  readonly channels: readonly SettingsChannelState[];
+};
+
+export type SettingsCategory = {
+  readonly category: string;
+  readonly kind: "notice" | "alarm" | "marketing";
+  /** Translation keys; the texts are registered under delivery.category.<id>.label and .hint. */
+  readonly labelKey: string;
+  readonly hintKey: string;
+  /** Channels this category may use, in the order the mask shows them. */
+  readonly channels: readonly string[];
+  /** Channels on which "only if unread" is possible. */
+  readonly whenUnreadChannels: readonly string[];
+  /** At least one notification of the category rings (sound) on the phone. */
+  readonly rings: boolean;
+  /** One entry per own tenant, in the order of `tenants`; the mask derives "Verschieden" by comparing. */
+  readonly perTenant: readonly SettingsTenantState[];
+};
+
+export type SecurityCategory = {
+  readonly category: string;
+  readonly labelKey: string;
+  readonly hintKey: string;
+};
+
+export type TenantRef = { readonly tenantId: string; readonly tenantName: string };
+
+/** Answer of delivery:query:notification-settings. */
+export type NotificationSettingsResult = {
+  readonly currentTenantId: string;
+  readonly tenants: readonly TenantRef[];
+  readonly categories: readonly SettingsCategory[];
+  /** Security categories: always sent, shown as their own group "always". */
+  readonly always: readonly SecurityCategory[];
+};
+
+export type PreferenceTenantResult = TenantRef & {
+  readonly status: "written" | "locked" | "failed";
+  /** Set when `status` is "locked": who set the stronger default. */
+  readonly lockedBy?: PolicySetter;
+};
+
+/** Answer of delivery:write:set-preference; `results` is only present for scope "all-memberships". */
+export type SetPreferenceResult = {
+  readonly notificationType: string;
+  readonly channel: string;
+  /** Absent when the own choice was taken back. */
+  readonly enabled?: boolean;
+  readonly mode: RequestedMode;
+  readonly results?: readonly PreferenceTenantResult[];
+};
+
+export type CellEntry = {
+  readonly tenant: TenantRef;
+  readonly state: SettingsChannelState;
+};
+
+export function entriesOf(
+  category: SettingsCategory,
+  tenants: readonly TenantRef[],
+  channel: string,
+): readonly CellEntry[] {
+  return tenants.flatMap((tenant) => {
+    const perTenant = category.perTenant.find(
+      (candidate) => candidate.tenantId === tenant.tenantId,
+    );
+    const state = perTenant?.channels.find((candidate) => candidate.channel === channel);
+    return state === undefined ? [] : [{ tenant, state }];
+  });
+}
+
+export function hasChannel(category: SettingsCategory, channel: string): boolean {
+  return category.channels.includes(channel);
+}
+
+// Mail-only categories and marketing by mail are plain mail switches; everything with another channel is a row with a switch per channel.
+export function isInstantCategory(category: SettingsCategory): boolean {
+  return (
+    category.channels.some((channel) => channel !== EMAIL_CHANNEL) &&
+    (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL))
+  );
+}
+
+export type CellView = {
+  /** One shared value, or null when the chosen workspaces differ. */
+  readonly mode: DeliveryMode | null;
+  /** Strongest fixed default, only when every chosen workspace has one: nothing below it is choosable. */
+  readonly floor: DeliveryMode | null;
+};
+
+export function viewOfCell(entries: readonly CellEntry[]): CellView {
+  const [first] = entries;
+  if (first === undefined) return { mode: null, floor: null };
+  const mode = entries.every((entry) => entry.state.effective === first.state.effective)
+    ? first.state.effective
+    : null;
+  const everyLocked = entries.every(
+    (entry) => entry.state.locked && entry.state.teamDefault !== null,
+  );
+  const floor = everyLocked
+    ? entries.reduce<DeliveryMode | null>((strongest, entry) => {
+        const own = entry.state.teamDefault;
+        if (own === null) return strongest;
+        return strongest === null ? own : strongerMode(strongest, own);
+      }, null)
+    : null;
+  return { mode, floor };
+}
+
+/** A fixed default below "immediate" still leaves a stronger choice open, so the mask has to say which way is locked. */
+export function leavesStrongerChoice(entries: readonly CellEntry[]): boolean {
+  return entries.some(({ state }) => state.locked && state.teamDefault === "when-unread");
+}
+
+export function isOn(mode: DeliveryMode | null): boolean {
+  return mode !== null && mode !== "never";
+}
+
+export function writeStatusOf(
+  results: readonly PreferenceTenantResult[] | undefined,
+  tenants: readonly TenantRef[],
+): readonly PreferenceTenantResult[] {
+  if (results !== undefined) return results;
+  return tenants.map((tenant) => ({ ...tenant, status: "written" as const }));
+}
+
+/** Groups workspaces by the value they had before, so an undo is one write per distinct value. */
+export function groupByPreviousMode(
+  entries: readonly CellEntry[],
+  only: ReadonlySet<string>,
+): ReadonlyMap<RequestedMode, readonly string[]> {
+  const groups = new Map<RequestedMode, string[]>();
+  for (const { tenant, state } of entries) {
+    if (!only.has(tenant.tenantId)) continue;
+    // An own choice under a fixed default never applied; what was in force then is the value to restore.
+    const belowFixedDefault =
+      state.own !== null &&
+      state.locked &&
+      state.teamDefault !== null &&
+      isWeaker(state.own, state.teamDefault);
+    const ownValue = state.own === null || belowFixedDefault ? state.effective : state.own;
+    const previous = state.hasOwnChoice ? ownValue : FOLLOW_DEFAULT;
+    groups.set(previous, [...(groups.get(previous) ?? []), tenant.tenantId]);
+  }
+  return groups;
+}
+
+// What the device list shows per device. "unknown": a phone or tablet that has not reported yet;
+// "not_available": a browser session cannot receive these notifications.
+export const PUSH_NOTIFICATION_STATES = [
+  "on",
+  "off_on_device",
+  "unknown",
+  "not_available",
+] as const;
+export type PushNotificationState = (typeof PUSH_NOTIFICATION_STATES)[number];
+
+export type TestOutcome = "accepted" | "rejected" | "too_late";
+export type TestAnswer = "rang" | "silent" | "nothing";
+
+/** One row of channel-push:query:my-devices. */
+export type DeviceRow = {
+  readonly sessionId: string;
+  readonly name: string | null;
+  readonly kind: "phone_or_tablet" | "browser";
+  /** From the device the server has stored; null for a browser and a device that has not reported yet. */
+  readonly platform: "ios" | "android" | null;
+  readonly current: boolean;
+  readonly signedInAt: string | null;
+  readonly lastActiveAt: string | null;
+  readonly notifications: PushNotificationState;
+  readonly lastTest: {
+    readonly at: string | null;
+    readonly outcome: TestOutcome | null;
+    readonly answer: TestAnswer | null;
+    readonly answerOpen: boolean;
+  } | null;
+};
+
+export type DevicesData = {
+  readonly rows: readonly DeviceRow[];
+  readonly administrationCount: number;
+};
+
+function instantOf(value: string | null): Temporal.Instant | null {
+  if (value === null) return null;
+  try {
+    return Temporal.Instant.from(value);
+  } catch {
+    return null;
+  }
+}
+
+function localDay(instant: Temporal.Instant): Temporal.PlainDate {
+  return instant.toZonedDateTimeISO(Temporal.Now.timeZoneId()).toPlainDate();
+}
+
+export function isToday(value: string | null, now: Temporal.Instant): boolean {
+  const at = instantOf(value);
+  return at !== null && localDay(at).equals(localDay(now));
+}
+
+export function hasInstant(value: string | null): boolean {
+  return instantOf(value) !== null;
+}
+
+export function isWithinMilliseconds(
+  value: string | null,
+  now: Temporal.Instant,
+  windowMs: number,
+): boolean {
+  const at = instantOf(value);
+  return at !== null && now.epochMilliseconds - at.epochMilliseconds < windowMs;
+}
+
+export function formatTime(value: string | null, locale: string): string {
+  const at = instantOf(value);
+  return at === null
+    ? ""
+    : new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at.epochMilliseconds);
+}
+
+export function formatDate(value: string | null, locale: string): string {
+  const at = instantOf(value);
+  return at === null
+    ? ""
+    : new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" }).format(
+        at.epochMilliseconds,
+      );
+}
+
+/**
+ * "today, 08:12", "yesterday, 17:40" or "{count} days ago" as the person's own translation, empty
+ * without a moment. Counted in the device's calendar days, because the list answers "how long
+ * unused". The words come from translations and not from Intl.RelativeTimeFormat, which Hermes
+ * (the phone apps' JS engine) does not have.
+ */
+export function agoText(
+  value: string | null,
+  now: Temporal.Instant,
+  t: (key: string, params: { readonly count: number }) => string,
+  locale: string,
+): string {
+  const at = instantOf(value);
+  if (at === null) return "";
+  const days = Math.max(0, localDay(now).since(localDay(at), { largestUnit: "days" }).days);
+  if (days >= 2) return t("channel-push.devices.ago.days", { count: days });
+  const word = t(
+    days === 0 ? "channel-push.devices.ago.today" : "channel-push.devices.ago.yesterday",
+    {
+      count: days,
+    },
+  );
+  return `${word}, ${formatTime(value, locale)}`;
+}
+
+type Translate = (key: string, params?: Readonly<Record<string, string | number>>) => string;
+
+export function preferencePayload({
+  category,
+  channel,
+  mode,
+  severalTenants,
+  tenantIds,
+}: {
+  readonly category: string;
+  readonly channel: string;
+  readonly mode: RequestedMode;
+  readonly severalTenants: boolean;
+  /** Null: every membership. */
+  readonly tenantIds: readonly string[] | null;
+}) {
+  return {
+    notificationType: preferenceTypeOfCategory(category),
+    channel,
+    mode,
+    scope: severalTenants ? ("all-memberships" as const) : ("current" as const),
+    ...(severalTenants && tenantIds !== null && { tenantIds }),
+  };
+}
+
+/** What was saved, what a fixed default kept and what failed, each with the workspaces it concerns. */
+export function writeOutcomeText(
+  results: readonly PreferenceTenantResult[],
+  nameList: (names: readonly string[]) => string,
+  t: Translate,
+): string {
+  const keys = {
+    written: "delivery.settings.partialSaved",
+    locked: "delivery.settings.partialLocked",
+    failed: "delivery.settings.partialFailed",
+  } as const;
+  return (["written", "locked", "failed"] as const)
+    .flatMap((status) => {
+      const names = results
+        .filter((entry) => entry.status === status)
+        .map((entry) => entry.tenantName);
+      return names.length === 0 ? [] : [t(keys[status], { names: nameList(names) })];
+    })
+    .join(" ");
+}
+
+export function savedText(affected: readonly TenantRef[], t: Translate): string {
+  if (affected.length <= 1) return t("delivery.settings.savedSingle");
+  return affected.length === 2
+    ? t("delivery.settings.savedBoth")
+    : t("delivery.settings.savedAll", { count: affected.length });
+}
+
+/** Writes the previous values back, one write per value; stops at the first refused write. */
+export async function restoreModes<WriteError>(
+  previous: ReadonlyMap<RequestedMode, readonly string[]>,
+  write: (
+    mode: RequestedMode,
+    tenantIds: readonly string[],
+  ) => Promise<
+    | { readonly isSuccess: true; readonly data: SetPreferenceResult }
+    | { readonly isSuccess: false; readonly error: WriteError }
+  >,
+): Promise<
+  | { readonly isSuccess: true; readonly notRestored: readonly PreferenceTenantResult[] }
+  | { readonly isSuccess: false; readonly error: WriteError }
+> {
+  const notRestored: PreferenceTenantResult[] = [];
+  for (const [mode, tenantIds] of previous) {
+    const result = await write(mode, tenantIds);
+    if (!result.isSuccess) return result;
+    notRestored.push(...(result.data.results ?? []).filter((entry) => entry.status !== "written"));
+  }
+  return { isSuccess: true, notRestored };
+}

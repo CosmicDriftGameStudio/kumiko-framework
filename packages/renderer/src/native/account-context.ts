@@ -15,6 +15,8 @@ export type AccountEntry = {
   readonly screenId: string;
   /** A translation key or plain text. */
   readonly label: string;
+  /** A hook (called as one, every render) giving a second line under the label, e.g. a warning; a translation key or plain text, shown in red. Returns undefined for no line. */
+  readonly useHint?: () => string | undefined;
 };
 
 export type AccountContextValue = {

@@ -10,6 +10,7 @@ export type DeliveryFeatureOptions = {
   // access.systemAdmin to keep this platform-only and out of their nav.
   readonly access?: readonly string[];
   // Attempt events and log rows older than this many days are pruned by a daily job. Default 90;
-  // `false` keeps the log forever.
+  // `false` keeps the log forever. Messages of kind "security" stay 1095 days (3 years) or this
+  // period if it is longer.
   readonly attemptLogRetentionDays?: number | false;
 };

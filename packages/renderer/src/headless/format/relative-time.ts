@@ -52,6 +52,10 @@ export function formatRelativeTime(
   options: RelativeTimeOptions = {},
 ): string {
   const safeLocale = resolveSafeLocale(locale);
+  // Hermes (the phone apps' JS engine) has no Intl.RelativeTimeFormat; an exact date beats a crash.
+  if (typeof Intl.RelativeTimeFormat !== "function") {
+    return formatAbsolute(atMs, safeLocale, { ...options, withTime: true });
+  }
   const formatter = new Intl.RelativeTimeFormat(safeLocale, {
     numeric: "auto",
     style: options.style ?? "long",

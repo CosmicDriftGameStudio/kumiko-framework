@@ -8,6 +8,7 @@ import { createMockDispatcher } from "../../testing.ts";
 import { cleanup, render, waitFor } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Platform } = await import("react-native");
 const { NativePushOpener, NativePushRegistration, REGISTER_DEVICE_HANDLER } = await import(
   "../push.tsx"
 );
@@ -20,7 +21,8 @@ afterEach(cleanup);
 const KNOWN_SCREEN = "contacts:screen:contact-detail";
 
 const detailScreen: ProjectionDetailScreenDefinition = {
-  id: KNOWN_SCREEN,
+  // The schema sent to the device has the short id, never the qualified one.
+  id: "contact-detail",
   type: "projectionDetail",
   query: "contacts:query:contact:detail",
   idParam: "id",
@@ -41,7 +43,10 @@ function pushBinding(overrides: Partial<Push> = {}): Push {
   };
 }
 
-function registered(push: Push): {
+function registered(
+  push: Push,
+  refuses: () => boolean = () => false,
+): {
   readonly writes: { readonly type: string; readonly payload: unknown }[];
   readonly mount: () => void;
 } {
@@ -49,6 +54,17 @@ function registered(push: Push): {
   const dispatcher = createMockDispatcher({
     write: (type, payload) => {
       writes.push({ type, payload });
+      if (refuses()) {
+        return {
+          isSuccess: false,
+          error: {
+            code: "internal_error",
+            httpStatus: 503,
+            i18nKey: "errors.internal",
+            message: "busy",
+          },
+        };
+      }
       return { isSuccess: true, data: {} };
     },
   });
@@ -73,20 +89,53 @@ describe("push registration", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({
       type: REGISTER_DEVICE_HANDLER,
-      payload: { platform: "ios", token: "apns-token" },
+      payload: { platform: "ios", token: "apns-token", permission: "granted" },
     });
     expect(REGISTER_DEVICE_HANDLER).toBe("channel-push:write:register-device");
   });
 
-  test("a refused permission registers nothing", async () => {
-    const getDeviceToken = mock(async () => ({ platform: "ios" as const, token: "t" }));
+  test("a refused permission reports the device as off, without a token", async () => {
     const { writes, mount } = registered(
-      pushBinding({ requestPermission: async () => false, getDeviceToken }),
+      pushBinding({
+        requestPermission: async () => false,
+        getDeviceToken: async () => undefined,
+        getDeviceName: () => "iPhone 17",
+      }),
     );
     mount();
-    await waitFor(() => expect(getDeviceToken).not.toHaveBeenCalled());
-    await act(async () => {});
-    expect(writes).toHaveLength(0);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: REGISTER_DEVICE_HANDLER,
+      payload: { platform: "ios", permission: "denied", deviceName: "iPhone 17" },
+    });
+  });
+
+  test.each([
+    { isPad: false, word: "iPhone" },
+    { isPad: true, word: "iPad" },
+  ])("an app that names no device still reports $word", async ({ isPad, word }) => {
+    const previousOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    Object.defineProperty(Platform, "isPad", { value: isPad, configurable: true });
+    try {
+      const { writes, mount } = registered(pushBinding());
+      mount();
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]?.payload).toMatchObject({ deviceName: word });
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: previousOs, configurable: true });
+      Object.defineProperty(Platform, "isPad", { value: undefined, configurable: true });
+    }
+  });
+
+  test("a refused permission with a token the OS still has sends it only for cleanup", async () => {
+    const { writes, mount } = registered(pushBinding({ requestPermission: async () => false }));
+    mount();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: REGISTER_DEVICE_HANDLER,
+      payload: { platform: "ios", permission: "denied", token: "apns-token" },
+    });
   });
 
   test("a failing binding is swallowed and registers nothing", async () => {
@@ -120,6 +169,27 @@ describe("push registration", () => {
     await act(async () => {});
   });
 
+  test("a registration the server refused is sent again for the same token", async () => {
+    let listener: ((device: { platform: "ios" | "android"; token: string }) => void) | undefined;
+    let refused = 1;
+    const { writes, mount } = registered(
+      pushBinding({
+        subscribeTokenChanged: (next) => {
+          listener = next;
+          return () => {};
+        },
+      }),
+      () => refused-- > 0,
+    );
+    mount();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const same = { platform: "ios", token: "apns-token" } as const;
+    await act(async () => listener?.(same));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    await act(async () => listener?.(same));
+    expect(writes).toHaveLength(2);
+  });
+
   test("a token the OS issues while the app runs is registered again, and listening stops on unmount", async () => {
     let listener: ((device: { platform: "ios" | "android"; token: string }) => void) | undefined;
     let unsubscribed = false;
@@ -140,7 +210,7 @@ describe("push registration", () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toEqual({
       type: REGISTER_DEVICE_HANDLER,
-      payload: { platform: "ios", token: "rotated-token" },
+      payload: { platform: "ios", token: "rotated-token", permission: "granted" },
     });
     cleanup();
     expect(unsubscribed).toBe(true);
@@ -259,12 +329,50 @@ describe("opening a screen from a tapped notification", () => {
     expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN });
   });
 
+  test("the short screen name of older servers still opens", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ screen: "contact-detail", id: "c-1" });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: "contact-detail", entityId: "c-1" });
+  });
+
   test("a screen the app does not know is ignored", () => {
     const harness = openerHarness();
     render(harness.element);
+    harness.tap({ screen: "other:screen:contact-detail", id: "x" });
     harness.tap({ screen: "other:screen:nowhere", id: "x" });
     harness.tap({ screen: 7 });
     harness.tap({});
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  test("a target in the in-app form opens its screen and record", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: { screenId: KNOWN_SCREEN, entityId: "c-2" } });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN, entityId: "c-2" });
+  });
+
+  test("a target sent as JSON text opens its screen", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: JSON.stringify({ screenId: KNOWN_SCREEN }) });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN });
+  });
+
+  test("a message of another administration opens no screen", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: { screenId: KNOWN_SCREEN, entityId: "c-3" }, tenantId: "other-tenant" });
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  test("a target with an unknown screen or broken text is ignored", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: { screenId: "other:screen:nowhere" } });
+    harness.tap({ target: "{not json" });
+    harness.tap({ target: 5 });
     expect(harness.navigate).not.toHaveBeenCalled();
   });
 

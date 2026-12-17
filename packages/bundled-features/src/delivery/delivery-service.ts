@@ -14,6 +14,7 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { assertNotificationVariables } from "@cosmicdrift/kumiko-framework/engine";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import type { FileContext } from "@cosmicdrift/kumiko-framework/files";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { assertNotifyTargetsOwnTenant } from "@cosmicdrift/kumiko-framework/pipeline";
@@ -23,18 +24,15 @@ import { fileContextFromResolver } from "../file-foundation/index.ts";
 import { collectExtensionOptions, errorKindOf } from "../shared/index.ts";
 import { hashUnsubscribeAddress } from "./address-opt-out.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
-import { buildChannelContext } from "./channel-context.ts";
-import {
-  DELIVERY_CHANNEL_EXTENSION,
-  DeliveryJobs,
-  deliveryPriorityRank,
-  EMAIL_CHANNEL_NAME,
-} from "./constants.ts";
+import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
+import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs, deliveryPriorityRank } from "./constants.ts";
 import {
   type AddressOptOutKey,
   addressOptOutKey,
   selectOptedOutAddresses,
 } from "./db/queries/address-opt-outs.ts";
+import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
+import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import {
   claimDeliveryIdempotency,
   jobIdempotencyKeyFor,
@@ -46,6 +44,15 @@ import {
   registerDeliveryRateLimitScript,
 } from "./delivery-rate-limit.ts";
 import { sealJobContent } from "./job-content-seal.ts";
+import { withoutFooterKeys } from "./mail-footer-note.ts";
+import { createMailLinks } from "./mail-links.ts";
+import {
+  catalogEntryOf,
+  catalogPreferenceVerdict,
+  isChannelAllowedByCatalog,
+  overridesOptOut,
+  preferenceTypeNamesFor,
+} from "./notification-catalog.ts";
 import {
   hasExplicitOptIn,
   isChannelEnabledByPreferences,
@@ -65,12 +72,7 @@ import {
   isDeliveryChannelPlugin,
   type RenderedMessage,
 } from "./types.ts";
-import {
-  buildUnsubscribeUrl,
-  type UnsubscribeLinkConfig,
-  type UnsubscribeLinkRecipient,
-  unsubscribeLinkOrigin,
-} from "./unsubscribe-link.ts";
+import type { UnsubscribeLinkConfig } from "./unsubscribe-link.ts";
 
 export type KillSwitchResolver = (tenantId: TenantId, channelName: string) => Promise<boolean>;
 
@@ -142,6 +144,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   const templateContexts = createTemplateContextResolver(registry, defaultLocale);
   const idemRedis = idempotencyRedis ?? rateLimit?.redis;
   const logError = createFallbackLogger("delivery", log);
+  const withMailLinks = createMailLinks({ registry, links: unsubscribeLinks, log: logError });
 
   if (rateLimit) registerDeliveryRateLimitScript(rateLimit.redis);
 
@@ -162,6 +165,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     readonly jobIdempotencyKey: string | undefined;
     // The caller's key as given, stamped on every attempt the call logs.
     readonly idempotencyKey: string | undefined;
+    readonly callId: string;
     readonly filesForTenant: ((tenantId: string) => FileContext | undefined) | undefined;
     // One kill-switch lookup per tenant and channel per notify() call.
     readonly killSwitchVerdicts: Map<string, Promise<boolean>>;
@@ -234,7 +238,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   // status. Queued channels (email, chat) record a `queued` attempt up front and
   // hand off to the delivery.send job, which appends the
   // terminal event on the same attempt stream.
-  async function deliverViaChannel(args: {
+  type DeliverArgs = {
     run: NotifyRun;
     channel: DeliveryChannel;
     address: string;
@@ -244,7 +248,80 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     recipientId: string | null;
     notificationType: string;
     priority: NotifyPriority;
-  }): Promise<void> {
+    recipientIsUser?: boolean;
+  };
+
+  async function enqueueSend(args: DeliverArgs): Promise<void> {
+    const {
+      run,
+      channel,
+      address,
+      message,
+      tenantId,
+      recipientId,
+      notificationType,
+      priority,
+      recipientIsUser,
+    } = args;
+    if (!run.jobDispatcher || !addressCipher) {
+      throw new InternalError({
+        message: "delivery: queued send without job dispatcher or cipher",
+      });
+    }
+    // Async hand-off: record the attempt as queued, then dispatch the send
+    // job — the terminal sent/failed event is appended by the job, not here.
+    const queuedEntry = withIdempotencyKey(run, {
+      tenantId,
+      notificationType,
+      channel: channel.name,
+      recipientId,
+      recipientAddress: address,
+      status: "queued",
+      error: null,
+      priority,
+    });
+    const deliveryAttemptId = await logAttempt(run.db, registry, queuedEntry);
+    try {
+      await run.jobDispatcher.dispatch(
+        DeliveryJobs.send,
+        {
+          channelName: channel.name,
+          ...(await sealJobContent({ address, message }, tenantId, addressCipher)),
+          tenantId,
+          recipientId,
+          notificationType,
+          deliveryAttemptId,
+          priority,
+          ...(run.jobIdempotencyKey !== undefined && { idempotencyKey: run.jobIdempotencyKey }),
+          ...(run.idempotencyKey !== undefined && { notifyIdempotencyKey: run.idempotencyKey }),
+          notifyCallId: run.callId,
+          ...(catalogEntryOf(registry, notificationType) !== undefined && {
+            queuedAt: Date.now(),
+            ...(recipientIsUser === true && { recipientIsUser: true }),
+          }),
+        },
+        { priority: deliveryPriorityRank[priority] },
+      );
+    } catch (err) {
+      // Closes the queued attempt on its own stream: a rethrow would make deliverToUser log a
+      // second, separate failed attempt and leave this one queued forever.
+      const failedEntry: DeliveryLogEntry = {
+        ...queuedEntry,
+        status: "failed",
+        error: "channel_error",
+      };
+      logError.error(`${channel.name} job dispatch failed: ${errorKindOf(err)}`, {
+        notificationType,
+        channel: channel.name,
+      });
+      await appendAttemptEvent(run.db, registry, deliveryAttemptId, failedEntry);
+      recordDelivery(run, failedEntry, deliveryAttemptId);
+      return;
+    }
+    recordDelivery(run, queuedEntry, deliveryAttemptId);
+  }
+
+  async function sendInline(args: DeliverArgs): Promise<void> {
     const {
       run,
       channel,
@@ -256,161 +333,61 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       notificationType,
       priority,
     } = args;
-
-    if (channel.mode === "queued" && run.jobDispatcher && addressCipher) {
-      // Async hand-off: record the attempt as queued, then dispatch the send
-      // job — the terminal sent/failed event is appended by the job, not here.
-      const queuedEntry = withIdempotencyKey(run, {
-        tenantId,
-        notificationType,
-        channel: channel.name,
-        recipientId,
-        recipientAddress: address,
-        status: "queued",
-        error: null,
-        priority,
-      });
-      const deliveryAttemptId = await logAttempt(run.db, registry, queuedEntry);
+    // Inline (inApp), no job runner, or no address cipher: render and send synchronously so no
+    // plaintext address lands in a job payload.
+    let rendered: RenderedMessage | undefined;
+    if (channel.render) {
       try {
-        await run.jobDispatcher.dispatch(
-          DeliveryJobs.send,
-          {
-            channelName: channel.name,
-            ...(await sealJobContent({ address, message }, tenantId, addressCipher)),
-            tenantId,
-            recipientId,
-            notificationType,
-            deliveryAttemptId,
-            priority,
-            ...(run.jobIdempotencyKey !== undefined && { idempotencyKey: run.jobIdempotencyKey }),
-            ...(run.idempotencyKey !== undefined && { notifyIdempotencyKey: run.idempotencyKey }),
-          },
-          { priority: deliveryPriorityRank[priority] },
-        );
+        rendered = await channel.render(message, channelCtx);
       } catch (err) {
-        // Closes the queued attempt on its own stream: a rethrow would make deliverToUser log a
-        // second, separate failed attempt and leave this one queued forever.
-        const failedEntry: DeliveryLogEntry = {
-          ...queuedEntry,
-          status: "failed",
-          error: "channel_error",
-        };
-        logError.error(`${channel.name} job dispatch failed: ${errorKindOf(err)}`, {
-          notificationType,
-          channel: channel.name,
-        });
-        await appendAttemptEvent(run.db, registry, deliveryAttemptId, failedEntry);
-        recordDelivery(run, failedEntry, deliveryAttemptId);
-        return;
-      }
-      recordDelivery(run, queuedEntry, deliveryAttemptId);
-    } else {
-      // Inline (inApp), no job runner, or no address cipher: render and send synchronously so no
-      // plaintext address lands in a job payload.
-      let rendered: RenderedMessage | undefined;
-      if (channel.render) {
-        try {
-          rendered = await channel.render(message, channelCtx);
-        } catch (err) {
-          await logInlineFailure(run, args, "render_failed", err);
-          // skip: logInlineFailure recorded and logged the failure
-          return;
-        }
-      }
-      let result: ChannelResult;
-      try {
-        result = await channel.send(address, message, channelCtx, rendered);
-      } catch (err) {
-        await logInlineFailure(run, args, "send_failed", err);
+        await logInlineFailure(run, args, "render_failed", err);
         // skip: logInlineFailure recorded and logged the failure
         return;
       }
-      const sentEntry: DeliveryLogEntry = {
-        tenantId,
+    }
+    let result: ChannelResult;
+    try {
+      result = await channel.send(address, message, channelCtx, rendered);
+    } catch (err) {
+      await logInlineFailure(run, args, "send_failed", err);
+      // skip: logInlineFailure recorded and logged the failure
+      return;
+    }
+    const sentEntry: DeliveryLogEntry = {
+      tenantId,
+      notificationType,
+      channel: channel.name,
+      recipientId,
+      recipientAddress: result.address ?? address,
+      status: result.status,
+      error: result.error ?? null,
+      priority,
+      ...(result.confirmed === false && { confirmed: result.confirmed }),
+    };
+    // The message is out: a throwing log write must not reach the caller's catch, which
+    // would book "failed" and free the idempotency key so a retry sends it twice.
+    try {
+      await logDelivery(run, sentEntry);
+    } catch (err) {
+      logError.error(`${channel.name} sent but attempt log failed: ${errorKindOf(err)}`, {
         notificationType,
         channel: channel.name,
-        recipientId,
-        recipientAddress: result.address ?? address,
-        status: result.status,
-        error: result.error ?? null,
-        priority,
-        ...(result.confirmed === false && { confirmed: result.confirmed }),
-      };
-      // The message is out: a throwing log write must not reach the caller's catch, which
-      // would book "failed" and free the idempotency key so a retry sends it twice.
-      try {
-        await logDelivery(run, sentEntry);
-      } catch (err) {
-        logError.error(`${channel.name} sent but attempt log failed: ${errorKindOf(err)}`, {
-          notificationType,
-          channel: channel.name,
-        });
-        recordDelivery(run, withIdempotencyKey(run, sentEntry));
-      }
+      });
+      recordDelivery(run, withIdempotencyKey(run, sentEntry));
     }
   }
 
-  // The app's tenantOrigin callback typically hits the DB: once per run and tenant, not per recipient.
-  const unsubscribeOriginsByRun = new WeakMap<NotifyRun, Map<TenantId, Promise<string>>>();
-
-  function unsubscribeOriginOnce(
-    run: NotifyRun,
-    links: UnsubscribeLinkConfig,
-    channelCtx: ChannelContext,
-    notificationType: string,
-  ): Promise<string> {
-    let originsByTenant = unsubscribeOriginsByRun.get(run);
-    if (originsByTenant === undefined) {
-      originsByTenant = new Map();
-      unsubscribeOriginsByRun.set(run, originsByTenant);
+  async function deliverViaChannel(args: DeliverArgs): Promise<void> {
+    if (args.channel.mode === "queued" && args.run.jobDispatcher && addressCipher) {
+      await enqueueSend(args);
+    } else {
+      await sendInline(args);
     }
-    let origin = originsByTenant.get(channelCtx.tenantId);
-    if (origin === undefined) {
-      origin = unsubscribeLinkOrigin(links, channelCtx, (reason) =>
-        logError.warn(`unsubscribe link falls back to the app origin: ${reason}`, {
-          tenantId: channelCtx.tenantId,
-          notificationType,
-        }),
-      );
-      originsByTenant.set(channelCtx.tenantId, origin);
-    }
-    return origin;
-  }
-
-  // A caller-supplied unsubscribeUrl wins; the recipient comes from the server-side notify
-  // context, never from the notification data.
-  async function withUnsubscribeUrl(
-    run: NotifyRun,
-    message: ChannelMessage,
-    channelName: string,
-    recipient: UnsubscribeLinkRecipient,
-    channelCtx: ChannelContext,
-  ): Promise<ChannelMessage> {
-    if (!unsubscribeLinks || channelName !== EMAIL_CHANNEL_NAME) return message;
-    if (registry.getAllNotifications().get(message.notificationType)?.unsubscribe !== true) {
-      return message;
-    }
-    const supplied = message.data?.["unsubscribeUrl"];
-    if (typeof supplied === "string" && supplied !== "") return message;
-    const origin = await unsubscribeOriginOnce(
-      run,
-      unsubscribeLinks,
-      channelCtx,
-      message.notificationType,
-    );
-    const unsubscribeUrl = await buildUnsubscribeUrl(unsubscribeLinks, origin, recipient, {
-      tenantId: channelCtx.tenantId,
-      notificationType: message.notificationType,
-      channel: channelName,
-      locale: message.locale,
-    });
-    return unsubscribeUrl === undefined
-      ? message
-      : { ...message, data: { ...message.data, unsubscribeUrl } };
   }
 
   // Resolved per recipient for every template: arity cannot tell whether a wrapped, bound or
-  // defaulted template reads the context.
+  // defaulted template reads the context. A catalog notification gets it without a template too,
+  // because its mail footer and the default mail template render in the recipient's language.
   async function templateContextFor(
     run: NotifyRun,
     tenantId: TenantId,
@@ -421,7 +398,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     const templateFn = registry.getAllNotifications().get(notificationType)?.templates?.[
       channelName
     ];
-    if (templateFn === undefined) return undefined;
+    if (templateFn === undefined && catalogEntryOf(registry, notificationType) === undefined) {
+      return undefined;
+    }
     const key = `${tenantId}\u0000${userId ?? ""}`;
     let context = run.templateContexts.get(key);
     if (context === undefined) {
@@ -460,7 +439,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         notificationType,
         title: (channelData["title"] as string) ?? (data["title"] as string) ?? notificationType,
         body: channelData["body"] as string | undefined,
-        data: channelData,
+        data: withoutFooterKeys(channelData),
         locale,
       };
     }
@@ -470,7 +449,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       notificationType,
       title: (data?.["title"] as string) ?? notificationType,
       body: data?.["body"] as string | undefined,
-      data,
+      data: withoutFooterKeys(data),
       locale,
     };
   }
@@ -486,8 +465,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     priority: NotifyPriority,
     addresses: Iterable<string>,
   ): Promise<ReadonlySet<AddressOptOutKey>> {
-    // Critical priority skips address opt-outs, same rule as user preferences.
-    if (priority === "critical") return new Set();
+    if (bypassesOptOut(notificationType, priority)) return new Set();
     const addressHashes = new Set<string>();
     for (const address of addresses) {
       const addressHash = hashUnsubscribeAddress(address);
@@ -513,16 +491,38 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   const requiresOptIn = (notificationType: string) =>
     registry.getAllNotifications().get(notificationType)?.requiresOptIn === true;
 
+  // With a catalog entry only kind "security" overrides an opt-out; without one the caller's
+  // critical priority still does.
+  function bypassesOptOut(notificationType: string, priority: NotifyPriority): boolean {
+    const entry = catalogEntryOf(registry, notificationType);
+    return entry === undefined ? priority === "critical" : overridesOptOut(entry);
+  }
+
   const recipientChannelKey = (userId: string, channelName: string) => `${userId}|${channelName}`;
 
-  const isChannelSelected = (run: NotifyRun, channelName: string) =>
-    run.channelNames === undefined || run.channelNames.has(channelName);
+  // Without explicit channels a channel outside the catalog entry is no target at all and writes no
+  // attempt; one the caller named goes on to evaluateChannelGate and is logged as channel_not_allowed.
+  function isChannelSelected(
+    run: NotifyRun,
+    notificationType: string,
+    channelName: string,
+  ): boolean {
+    if (run.channelNames !== undefined) return run.channelNames.has(channelName);
+    const entry = catalogEntryOf(registry, notificationType);
+    return entry === undefined || isChannelAllowedByCatalog(entry, channelName);
+  }
 
-  type ChannelGate = "open" | "channel_disabled" | "preference_disabled" | "rate_limited";
+  type ChannelGate =
+    | "open"
+    | "channel_not_allowed"
+    | "channel_disabled"
+    | "preference_disabled"
+    | "rate_limited";
   type PrefetchedRecipients = {
     readonly addresses: ReadonlyMap<string, string | null>;
     readonly gates: ReadonlyMap<string, ChannelGate>;
     readonly preferences: PreferencesByUser;
+    readonly policies: readonly NotificationPolicyRow[];
   };
 
   function killSwitchVerdict(
@@ -540,24 +540,16 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     return verdict;
   }
 
-  // Kill switch, then the user's preference, then the rate limit — the order deliverToUser reports
-  // skips in. The rate limit consumes a token, so each recipient/channel pair is evaluated once.
-  async function evaluateChannelGate(
-    run: NotifyRun,
-    preferences: PreferencesByUser,
-    userId: string,
-    tenantId: TenantId,
+  function uncatalogedPreferenceVerdict(
+    rows: readonly NotificationPreferenceRow[],
     notificationType: string,
     channelName: string,
     priority: NotifyPriority,
-  ): Promise<ChannelGate> {
-    if (await killSwitchVerdict(run, tenantId, channelName)) {
-      return "channel_disabled";
-    }
+  ): "open" | "preference_disabled" {
     // Consent is not a preference: critical priority cannot send marketing without opt-in.
     if (
       requiresOptIn(notificationType) &&
-      !hasExplicitOptIn(registry, preferences.get(userId) ?? [], notificationType, channelName)
+      !hasExplicitOptIn(registry, rows, notificationType, channelName)
     ) {
       return "preference_disabled";
     }
@@ -565,7 +557,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     if (
       priority !== "critical" &&
       !isChannelEnabledByPreferences(
-        preferences.get(userId) ?? [],
+        rows,
         notificationTypeNames(registry, notificationType),
         notificationType,
         channelName,
@@ -573,6 +565,44 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     ) {
       return "preference_disabled";
     }
+    return "open";
+  }
+
+  // Catalog channel list, kill switch, then the user's preference, then the rate limit — the order
+  // deliverToUser reports skips in. The rate limit consumes a token, so each recipient/channel pair is evaluated once.
+  async function evaluateChannelGate(
+    run: NotifyRun,
+    preferences: PreferencesByUser,
+    policies: readonly NotificationPolicyRow[],
+    userId: string,
+    tenantId: TenantId,
+    notificationType: string,
+    channelName: string,
+    priority: NotifyPriority,
+  ): Promise<ChannelGate> {
+    const entry = catalogEntryOf(registry, notificationType);
+    if (entry !== undefined && !isChannelAllowedByCatalog(entry, channelName)) {
+      return "channel_not_allowed";
+    }
+    if (await killSwitchVerdict(run, tenantId, channelName)) {
+      return "channel_disabled";
+    }
+    const verdict =
+      entry !== undefined
+        ? catalogPreferenceVerdict({
+            entry,
+            rows: preferences.get(userId) ?? [],
+            policies,
+            names: notificationTypeNames(registry, notificationType),
+            channelName,
+          })
+        : uncatalogedPreferenceVerdict(
+            preferences.get(userId) ?? [],
+            notificationType,
+            channelName,
+            priority,
+          );
+    if (verdict !== "open") return verdict;
     // Per recipient and channel on purpose: every call consumes a rate-limit token.
     if (rateLimit && !(await checkDeliveryRateLimit(rateLimit, tenantId, channelName))) {
       return "rate_limited";
@@ -599,9 +629,16 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.db,
       tenantId,
       userIds,
-      notificationTypeNames(registry, notificationType),
+      preferenceTypeNamesFor(
+        notificationTypeNames(registry, notificationType),
+        catalogEntryOf(registry, notificationType),
+      ),
     );
-    const channelCtx = buildChannelContext(
+    const policies =
+      catalogEntryOf(registry, notificationType) === undefined
+        ? []
+        : await selectNotificationPolicies(run.db, tenantId);
+    const tenantCtx = buildChannelContext(
       run.db,
       registry,
       sseBroker,
@@ -611,15 +648,17 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.filesForTenant,
       run.idempotencyKey,
       logError,
+      run.callId,
     );
     for (const userId of userIds) {
       for (const channel of channels) {
-        if (!channel.resolve || !isChannelSelected(run, channel.name)) continue;
+        if (!channel.resolve || !isChannelSelected(run, notificationType, channel.name)) continue;
         const key = recipientChannelKey(userId, channel.name);
         try {
           const gate = await evaluateChannelGate(
             run,
             preferences,
+            policies,
             userId,
             tenantId,
             notificationType,
@@ -628,7 +667,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           );
           gates.set(key, gate);
           if (gate !== "open") continue;
-          addresses.set(key, await channel.resolve(userId, channelCtx));
+          addresses.set(
+            key,
+            await channel.resolve(userId, withSystemDbFor(tenantCtx, run.db, channel.name)),
+          );
         } catch (err) {
           // The per-recipient delivery path resolves again and decides the outcome; this only surfaces the early failure.
           logError.warn("channel pre-resolve failed", {
@@ -639,7 +681,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         }
       }
     }
-    return { addresses, gates, preferences };
+    return { addresses, gates, preferences, policies };
   }
 
   async function deliverToUser(
@@ -652,7 +694,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     prefetched: PrefetchedRecipients,
     suppressed: ReadonlySet<AddressOptOutKey>,
   ): Promise<void> {
-    const channelCtx = buildChannelContext(
+    const tenantCtx = buildChannelContext(
       run.db,
       registry,
       sseBroker,
@@ -662,11 +704,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.filesForTenant,
       run.idempotencyKey,
       logError,
+      run.callId,
     );
 
     for (const channel of channels) {
       // Route-only channel (no per-user address): not a user-notification target.
-      if (!channel.resolve || !isChannelSelected(run, channel.name)) continue;
+      if (!channel.resolve || !isChannelSelected(run, notificationType, channel.name)) continue;
+      const channelCtx = withSystemDbFor(tenantCtx, run.db, channel.name);
 
       const prefetchKey = recipientChannelKey(userId, channel.name);
       const gate =
@@ -674,6 +718,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         (await evaluateChannelGate(
           run,
           prefetched.preferences,
+          prefetched.policies,
           userId,
           tenantId,
           notificationType,
@@ -718,7 +763,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ? suppressed
           : await loadSuppressedAddresses(run, tenantId, notificationType, priority, [address]);
         if (
-          priority !== "critical" &&
+          !bypassesOptOut(notificationType, priority) &&
           isAddressSuppressed(suppressedForAddress, address, channel.name)
         ) {
           await logDelivery(run, {
@@ -747,7 +792,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           run,
           channel,
           address,
-          message: await withUnsubscribeUrl(
+          message: await withMailLinks(
             run,
             message,
             channel.name,
@@ -759,6 +804,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           recipientId: userId,
           notificationType,
           priority,
+          recipientIsUser: true,
         });
       } catch (err) {
         logError.error(`${channel.name} channel_error: ${errorKindOf(err)}`, {
@@ -788,7 +834,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     recipientId: string | null,
     run: NotifyRun,
   ): Promise<void> {
-    const channelCtx = buildChannelContext(
+    const tenantCtx = buildChannelContext(
       run.db,
       registry,
       sseBroker,
@@ -798,6 +844,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.filesForTenant,
       run.idempotencyKey,
       logError,
+      run.callId,
     );
     const suppressed = await loadSuppressedAddresses(
       run,
@@ -812,6 +859,34 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     for (const channel of channels) {
       const address = route[channel.name];
       if (!address) continue;
+      const channelCtx = withSystemDbFor(tenantCtx, run.db, channel.name);
+      const catalogEntry = catalogEntryOf(registry, notificationType);
+      if (catalogEntry !== undefined && !isChannelAllowedByCatalog(catalogEntry, channel.name)) {
+        await logDelivery(run, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId,
+          recipientAddress: null,
+          status: "skipped",
+          error: "channel_not_allowed",
+          priority,
+        });
+        continue;
+      }
+      if (await killSwitchVerdict(run, tenantId, channel.name)) {
+        await logDelivery(run, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId,
+          recipientAddress: null,
+          status: "skipped",
+          error: "channel_disabled",
+          priority,
+        });
+        continue;
+      }
       // An address without an account can never have given the explicit consent.
       if (requiresOptIn(notificationType)) {
         await logDelivery(run, {
@@ -827,9 +902,11 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         continue;
       }
 
-      // Address opt-out (critical priority skips it, same rule as user
-      // preferences).
-      if (priority !== "critical" && isAddressSuppressed(suppressed, address, channel.name)) {
+      // Address opt-out; the same override rule as user preferences.
+      if (
+        !bypassesOptOut(notificationType, priority) &&
+        isAddressSuppressed(suppressed, address, channel.name)
+      ) {
         await logDelivery(run, {
           tenantId,
           notificationType,
@@ -873,7 +950,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           run,
           channel,
           address,
-          message: await withUnsubscribeUrl(
+          message: await withMailLinks(
             run,
             message,
             channel.name,
@@ -938,10 +1015,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         userIds = to;
       }
 
-      const prefetched: PrefetchedRecipients =
-        priority === "critical" && !requiresOptIn(notificationType)
-          ? { addresses: new Map(), gates: new Map(), preferences: new Map() }
-          : await prefetchRecipients(run, userIds, tenantId, notificationType, priority);
+      const prefetched: PrefetchedRecipients = skipsPreferenceLookup(notificationType, priority)
+        ? { addresses: new Map(), gates: new Map(), preferences: new Map(), policies: [] }
+        : await prefetchRecipients(run, userIds, tenantId, notificationType, priority);
       const suppressed = await loadSuppressedAddresses(
         run,
         tenantId,
@@ -963,6 +1039,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         );
       }
     }
+  }
+
+  // Nothing to load when no stored preference can change the outcome.
+  function skipsPreferenceLookup(notificationType: string, priority: NotifyPriority): boolean {
+    const entry = catalogEntryOf(registry, notificationType);
+    if (entry !== undefined) return overridesOptOut(entry);
+    return priority === "critical" && !requiresOptIn(notificationType);
   }
 
   function dispatched(run: NotifyRun): NotifyDispatched {
@@ -993,6 +1076,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         templateContexts: new Map(),
         jobIdempotencyKey: jobIdempotencyKeyFor(channels, idempotencyKey, route),
         idempotencyKey,
+        callId: crypto.randomUUID(),
         filesForTenant:
           fileProviderResolver === undefined
             ? filesForTenant

@@ -11,6 +11,7 @@ import {
   createChannelEmailFeature,
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
 import {
   createChannelPushFeature,
   createInMemoryPushTransport,
@@ -33,8 +34,10 @@ import { createDocumentDesignerFeature } from "@cosmicdrift/kumiko-document-desi
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { localeEs } from "@cosmicdrift/kumiko-locale-es";
-import { TENANT_ADMIN_EMAIL } from "./app/auth-constants";
+import { NOTICES_TENANTS, TENANT_ADMIN_EMAIL } from "./app/auth-constants";
+import { alarmsFeature } from "./features/alarms";
 import { billingFeature } from "./features/billing";
+import { noticesFeature } from "./features/notices";
 import { rentalFeature } from "./features/rental";
 import {
   createPortalBillingFeature,
@@ -66,6 +69,9 @@ const TENANT_EDITABLE_TEMPLATES: readonly TenantEditableTemplate[] = [
   { kind: "pdf-layout" as const, slug: "briefbogen", access: { roles: ["TenantAdmin"] } },
 ];
 
+const NOTICES_TENANT_IDS: readonly string[] = Object.values(NOTICES_TENANTS).map((t) => t.tenantId);
+const isNoticesTenant = (tenantId: string): boolean => NOTICES_TENANT_IDS.includes(tenantId);
+
 export const APP_FEATURES = [
   localeDe(),
   // Spanish mail copy: subscribers whose mails go out in Spanish land on Spanish unsubscribe pages.
@@ -88,24 +94,30 @@ export const APP_FEATURES = [
   // Mounted individually: composeRendererStack() would add a second template-resolver.
   createRendererFoundationFeature(),
   createRendererMailHtmlFeature({
-    footer: ({ locale }) =>
-      locale.startsWith("de")
+    footer: ({ locale, ctx }) =>
+      isNoticesTenant(ctx.tenantId)
         ? {
-            text: "Gesendet über das Nordlicht Mieterportal",
-            imprint: { label: "Impressum", url: "https://nordlicht-immobilien.de/impressum" },
-            privacy: { label: "Datenschutz", url: "https://nordlicht-immobilien.de/datenschutz" },
+            text: locale.startsWith("de")
+              ? "Gesendet über Kumiko Walkthrough"
+              : "Sent via Kumiko Walkthrough",
           }
-        : locale.startsWith("es")
+        : locale.startsWith("de")
           ? {
-              text: "Enviado a través del portal de inquilinos Nordlicht",
-              imprint: { label: "Aviso legal", url: "https://nordlicht-immobilien.de/imprint" },
-              privacy: { label: "Privacidad", url: "https://nordlicht-immobilien.de/privacy" },
+              text: "Gesendet über das Nordlicht Mieterportal",
+              imprint: { label: "Impressum", url: "https://nordlicht-immobilien.de/impressum" },
+              privacy: { label: "Datenschutz", url: "https://nordlicht-immobilien.de/datenschutz" },
             }
-          : {
-              text: "Sent via the Nordlicht tenant portal",
-              imprint: { label: "Imprint", url: "https://nordlicht-immobilien.de/imprint" },
-              privacy: { label: "Privacy", url: "https://nordlicht-immobilien.de/privacy" },
-            },
+          : locale.startsWith("es")
+            ? {
+                text: "Enviado a través del portal de inquilinos Nordlicht",
+                imprint: { label: "Aviso legal", url: "https://nordlicht-immobilien.de/imprint" },
+                privacy: { label: "Privacidad", url: "https://nordlicht-immobilien.de/privacy" },
+              }
+            : {
+                text: "Sent via the Nordlicht tenant portal",
+                imprint: { label: "Imprint", url: "https://nordlicht-immobilien.de/imprint" },
+                privacy: { label: "Privacy", url: "https://nordlicht-immobilien.de/privacy" },
+              },
   }),
   // The PDF preview of the template editor prints through the puppeteer-service
   // (PUPPETEER_SERVICE_URL / PUPPETEER_AUTH_TOKEN); the e2e config starts one.
@@ -116,6 +128,10 @@ export const APP_FEATURES = [
   // Without the jobs feature no job runner starts and a signed-out session keeps its push device.
   createJobsFeature(),
   createDeliveryFeature(),
+  // One list for every administration a person works in; the bell shows its unread count.
+  createChannelInAppFeature({ acrossMemberships: true }),
+  noticesFeature,
+  ...(process.env["WALKTHROUGH_ALARMS"] === "1" ? [alarmsFeature] : []),
   // In-memory transport: the test mail of the mail editor is rendered and
   // "sent" for real, nothing leaves the process. Every user resolves to the
   // tenant admin's address because the sample has no per-user mail lookup.

@@ -5,7 +5,7 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { EXT_ACCOUNT_CLAIM_CLEANUP, EXT_ADMIN_RESET_CLEANUP } from "../auth-foundation/index.ts";
-import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
+import { LOGIN_CODE_MAIL_VARIABLES, notificationCategoryTexts } from "../shared/index.ts";
 import { passkeyAccountClaimCleanup } from "./account-claim-cleanup.ts";
 import { AUTH_PASSKEY_BOOT_RULES } from "./boot-rules.ts";
 import { type AuthPasskeyFeatureOptions, validatePasskeyOptions } from "./config.ts";
@@ -30,6 +30,9 @@ import { userPasskeyEntity } from "./schema/user-passkey.ts";
 import { passkeyMineScreen, passkeyRenameScreen } from "./screens.ts";
 import { userPasskeyDeleteHook, userPasskeyExportHook } from "./user-data-hooks.ts";
 import { AUTH_PASSKEY_FEATURE, AuthPasskeyHandlers, AuthPasskeyQueries } from "./web/constants.ts";
+
+const CODE_MINUTES = 10;
+const THREE_DAYS_MINUTES = 3 * 24 * 60;
 
 export type { AuthPasskeyFeatureOptions } from "./config.ts";
 
@@ -98,14 +101,27 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
 
     r.notification({
       name: "passkey-added",
+      catalog: {
+        kind: "security",
+        category: "account-access",
+        channels: { email: "on" },
+        timeToLiveMinutes: THREE_DAYS_MINUTES,
+      },
       variables: PASSKEY_ADDED_MAIL_VARIABLES,
       localizedTemplate: passkeyAddedLocalizedTemplate,
     });
     r.notification({
       name: "passkey-confirm-code",
+      catalog: {
+        kind: "security",
+        category: "sign-in",
+        channels: { email: "on" },
+        timeToLiveMinutes: CODE_MINUTES,
+      },
       variables: LOGIN_CODE_MAIL_VARIABLES,
       localizedTemplate: passkeyCodeLocalizedTemplate,
     });
+    r.translations({ keys: notificationCategoryTexts(["account-access", "sign-in"]) });
     r.translations({ keys: AUTH_PASSKEY_TRANSLATION_KEYS });
     r.screen(passkeyMineScreen);
     r.screen(passkeyRenameScreen);

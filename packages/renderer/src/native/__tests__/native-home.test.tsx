@@ -27,6 +27,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 await import("../test-setup/react-native-web-alias.ts");
 const { HomeList } = await import("../native-home.tsx");
 const { homeDashboardOf } = await import("../home-groups.ts");
+const { HomeNoticeContext } = await import("../home-screen-context.ts");
 const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
@@ -213,6 +214,9 @@ function startPage(
   );
 }
 
+const Notice = (): ReactElement => <div data-testid="app-notice">Heads up</div>;
+const Silent = (): null => null;
+
 describe("HomeList start page", () => {
   test("a home dashboard sits above the groups with its status card; its entry leaves the menu", async () => {
     render(startPage([], [], true));
@@ -253,6 +257,26 @@ describe("HomeList start page", () => {
       </NativeThemeProvider>,
     );
     expect(rowOrder()).toEqual(["nav-ops:nav:tickets", "account-row"]);
+  });
+
+  test("the app's notice leads the start page, with a dashboard or only the menu", async () => {
+    for (const withDashboard of [true, false]) {
+      render(
+        <HomeNoticeContext value={Notice}>{startPage([], [], withDashboard)}</HomeNoticeContext>,
+      );
+      const list = await screen.findByTestId("nav-list");
+      expect(list.firstElementChild?.querySelector('[data-testid="app-notice"]')).not.toBeNull();
+      cleanup();
+    }
+  });
+
+  test("a notice that draws nothing leaves no gap above the menu", async () => {
+    const before = render(startPage([], [], false)).container.innerHTML;
+    cleanup();
+    const withSilent = render(
+      <HomeNoticeContext value={Silent}>{startPage([], [], false)}</HomeNoticeContext>,
+    ).container.innerHTML;
+    expect(withSilent).toBe(before);
   });
 
   test("without a home dashboard the start page stays the menu", () => {

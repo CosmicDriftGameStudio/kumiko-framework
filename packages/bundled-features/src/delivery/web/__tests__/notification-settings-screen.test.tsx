@@ -1,0 +1,603 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createStaticLocaleResolver,
+  DispatcherProvider,
+  LocaleProvider,
+  PrimitivesProvider,
+  translationsByLocaleFromKeys,
+} from "@cosmicdrift/kumiko-renderer";
+import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { defaultPrimitives, ToastProvider } from "@cosmicdrift/kumiko-renderer/web";
+import {
+  type DeliveryMode,
+  type NotificationSettingsResult,
+  type PolicySetter,
+  type PreferenceTenantResult,
+  type RequestedMode,
+  type SettingsCategory,
+  strongerMode,
+} from "@cosmicdrift/kumiko-types/notification-settings";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
+import { DELIVERY_I18N } from "../../i18n.ts";
+import { NotificationSettingsScreen } from "../notification-settings-screen.tsx";
+
+// cmdk (the select popover) needs ResizeObserver, which the DOM test environment lacks.
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  } as unknown as typeof ResizeObserver;
+}
+
+const BERGER = { tenantId: "t1", tenantName: "Berger Property" };
+const NORTH = { tenantId: "t2", tenantName: "North HOA" };
+const THOMAS: PolicySetter = { kind: "person", displayName: "Thomas Berger" };
+
+const bundle = translationsByLocaleFromKeys({
+  ...DELIVERY_I18N,
+  "cat.action.label": { en: "Action needed" },
+  "cat.action.hint": { en: "Deadlines and tasks" },
+  "cat.reminder.label": { en: "Reminders" },
+  "cat.reminder.hint": { en: "Gentle nudges" },
+  "cat.briefing.label": { en: "Daily briefing" },
+  "cat.briefing.hint": { en: "One mail each morning" },
+  "cat.tips.label": { en: "Tips and offers" },
+  "cat.tips.hint": { en: "Now and then" },
+  "cat.login.label": { en: "New sign-in" },
+  "cat.login.hint": { en: "Protects your account" },
+});
+
+type CellSeed = {
+  readonly own?: DeliveryMode | null;
+  readonly effective: DeliveryMode;
+  readonly teamDefault?: DeliveryMode | null;
+  readonly locked?: boolean;
+  readonly lockedBy?: PolicySetter | null;
+};
+
+type Seeds = Readonly<Record<string, CellSeed>>;
+
+// A tiny stand-in for the server: cells keyed "tenant|category|channel", locks refuse weaker values.
+function fakeServer(options: {
+  readonly tenants: readonly (typeof BERGER)[];
+  readonly seeds: Seeds;
+  readonly failWrites?: boolean;
+  readonly withPush?: boolean;
+}) {
+  const cells = new Map<string, CellSeed>(Object.entries(options.seeds));
+  const writes: { readonly type: string; readonly payload: Record<string, unknown> }[] = [];
+  const cellOf = (tenantId: string, category: string, channel: string): CellSeed =>
+    cells.get(`${tenantId}|${category}|${channel}`) ?? { effective: "immediate" };
+
+  const category = (
+    id: string,
+    kind: SettingsCategory["kind"],
+    channels: readonly string[],
+    whenUnread: readonly string[],
+  ): SettingsCategory => ({
+    category: id,
+    kind,
+    labelKey: `cat.${id}.label`,
+    hintKey: `cat.${id}.hint`,
+    channels,
+    whenUnreadChannels: whenUnread,
+    rings: kind === "alarm",
+    perTenant: options.tenants.map((tenant) => ({
+      tenantId: tenant.tenantId,
+      channels: channels.map((channel) => {
+        const cell = cellOf(tenant.tenantId, id, channel);
+        return {
+          channel,
+          own: cell.own ?? null,
+          hasOwnChoice: (cell.own ?? null) !== null,
+          effective: cell.effective,
+          teamDefault: cell.teamDefault ?? null,
+          locked: cell.locked ?? false,
+          lockedBy: cell.lockedBy ?? null,
+        };
+      }),
+    })),
+  });
+
+  const query = (): NotificationSettingsResult => ({
+    currentTenantId: BERGER.tenantId,
+    tenants: options.tenants,
+    categories: [
+      category(
+        "action",
+        "notice",
+        options.withPush === false ? ["in-app", "email"] : ["in-app", "push", "email"],
+        ["email"],
+      ),
+      category(
+        "reminder",
+        "notice",
+        options.withPush === false ? ["in-app", "email"] : ["in-app", "push", "email"],
+        ["email"],
+      ),
+      category("briefing", "notice", ["email"], []),
+      category("tips", "marketing", ["email"], []),
+    ],
+    always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
+  });
+
+  const write = (type: string, raw: unknown) => {
+    const payload = raw as Record<string, unknown>;
+    writes.push({ type, payload });
+    if (options.failWrites === true) {
+      return {
+        isSuccess: false as const,
+        error: {
+          code: "unprocessable",
+          httpStatus: 422,
+          i18nKey: "errors.unprocessable",
+          message: "nope",
+        },
+      };
+    }
+    const id = String(payload["notificationType"]).replace("category:", "");
+    const channel = String(payload["channel"]);
+    const mode = payload["mode"] as RequestedMode;
+    const allMemberships = payload["scope"] === "all-memberships";
+    const requested = payload["tenantIds"];
+    const targets = allMemberships
+      ? options.tenants.filter((tenant) =>
+          Array.isArray(requested) ? requested.includes(tenant.tenantId) : true,
+        )
+      : [BERGER];
+    const results: PreferenceTenantResult[] = targets.map((tenant) => {
+      const cell = cellOf(tenant.tenantId, id, channel);
+      const key = `${tenant.tenantId}|${id}|${channel}`;
+      if (mode === "default") {
+        cells.set(key, { ...cell, own: null, effective: cell.teamDefault ?? "never" });
+        return { ...tenant, status: "written" };
+      }
+      const floor = cell.locked === true ? cell.teamDefault : null;
+      if (floor !== null && floor !== undefined && strongerMode(floor, mode) !== mode) {
+        return {
+          ...tenant,
+          status: "locked",
+          ...(cell.lockedBy ? { lockedBy: cell.lockedBy } : {}),
+        };
+      }
+      cells.set(key, { ...cell, own: mode, effective: mode });
+      return { ...tenant, status: "written" };
+    });
+    return {
+      isSuccess: true as const,
+      data: {
+        notificationType: String(payload["notificationType"]),
+        channel,
+        enabled: mode !== "never",
+        mode,
+        ...(allMemberships && { results }),
+      },
+    };
+  };
+
+  return { query, write, writes, cells };
+}
+
+function mount(
+  server: ReturnType<typeof fakeServer>,
+  devicesSummary?: ComponentType,
+): ReturnType<typeof userEvent.setup> {
+  const dispatcher = createMockDispatcher({
+    query: () => ({ isSuccess: true, data: server.query() }),
+    write: server.write,
+  });
+  render(
+    <LocaleProvider resolver={createStaticLocaleResolver()} fallbackBundles={[bundle]}>
+      <PrimitivesProvider value={defaultPrimitives}>
+        <DispatcherProvider dispatcher={dispatcher}>
+          <ToastProvider>
+            <NotificationSettingsScreen {...(devicesSummary !== undefined && { devicesSummary })} />
+          </ToastProvider>
+        </DispatcherProvider>
+      </PrimitivesProvider>
+    </LocaleProvider>,
+  );
+  return userEvent.setup();
+}
+
+const twoTenants = [BERGER, NORTH] as const;
+
+async function pick(
+  user: ReturnType<typeof userEvent.setup>,
+  id: string,
+  value: string,
+): Promise<void> {
+  await user.click(await screen.findByTestId(`combobox-${id}`));
+  await user.click(await screen.findByTestId(`combobox-${id}-option-${value}`));
+}
+
+describe("NotificationSettingsScreen", () => {
+  test("shows each workspace's value when the two workspaces differ", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t1|action|email": { effective: "never" },
+        "t2|action|email": { effective: "immediate" },
+      },
+    });
+    mount(server);
+    await screen.findByText("Action needed");
+    const trigger = screen.getByTestId("combobox-notification-action-email");
+    expect(trigger.textContent).toContain("Different");
+    screen.getByText("Berger Property: Never");
+    screen.getByText("North HOA: Immediately");
+  });
+
+  test("a switch with different values shows them per workspace too", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t1|action|push": { effective: "immediate" },
+        "t2|action|push": { effective: "never" },
+      },
+    });
+    mount(server);
+    await screen.findByText("Action needed");
+    screen.getByText("Berger Property: On");
+    screen.getByText("North HOA: Off");
+  });
+
+  test("a fixed default names who set it, and a removed author stays nameless", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t1|action|email": {
+          effective: "when-unread",
+          teamDefault: "when-unread",
+          locked: true,
+          lockedBy: THOMAS,
+        },
+        "t2|action|email": {
+          effective: "immediate",
+          teamDefault: "immediate",
+          locked: true,
+          lockedBy: { kind: "removed" },
+        },
+      },
+    });
+    mount(server);
+    await screen.findByText("Action needed");
+    screen.getByText("Berger Property: Only if unread, set by Thomas Berger");
+    screen.getByText("North HOA: Immediately, fixed for everyone");
+  });
+
+  test("an own choice equal to the fixed default says nothing about lifting it", async () => {
+    mount(
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": {
+            own: "when-unread",
+            effective: "when-unread",
+            teamDefault: "when-unread",
+            locked: true,
+            lockedBy: THOMAS,
+          },
+        },
+      }),
+    );
+    await screen.findByText("Set by Thomas Berger. Ask Thomas Berger if you do not want this.");
+    expect(screen.queryByText(/If this is lifted/)).toBeNull();
+  });
+
+  test("a default fixed at the strongest choice does not promise a stronger one", async () => {
+    mount(
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": {
+            effective: "immediate",
+            teamDefault: "immediate",
+            locked: true,
+            lockedBy: THOMAS,
+          },
+        },
+      }),
+    );
+    await screen.findByText(/^Set by Thomas Berger/);
+    expect(screen.queryByText("You can choose more, but not less.")).toBeNull();
+  });
+
+  test("with one workspace a fixed default offers nothing below it and says what happens when lifted", async () => {
+    const server = fakeServer({
+      tenants: [BERGER],
+      seeds: {
+        "t1|action|email": {
+          own: "never",
+          effective: "when-unread",
+          teamDefault: "when-unread",
+          locked: true,
+          lockedBy: THOMAS,
+        },
+      },
+    });
+    const user = mount(server);
+    await screen.findByText("Set by Thomas Berger. Ask Thomas Berger if you do not want this.");
+    screen.getByText("You can choose more, but not less.");
+    screen.getByText("If this is lifted, your own choice “Never” applies again.");
+    await user.click(screen.getByTestId("combobox-notification-action-email"));
+    const never = await screen.findByTestId("combobox-notification-action-email-option-never");
+    expect(never.getAttribute("aria-disabled")).toBe("true");
+    expect(never.textContent).toContain("Locked because it is fixed.");
+    const immediate = screen.getByTestId("combobox-notification-action-email-option-immediate");
+    expect(immediate.getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  test("a fixed default without author and without own choice stays short", async () => {
+    const server = fakeServer({
+      tenants: [BERGER],
+      seeds: {
+        "t1|action|email": {
+          effective: "when-unread",
+          teamDefault: "when-unread",
+          locked: true,
+          lockedBy: { kind: "removed" },
+        },
+      },
+    });
+    mount(server);
+    await screen.findByText(
+      "Fixed for everyone. Ask someone with admin rights if you do not want this.",
+    );
+    expect(screen.queryByText(/If this is lifted/)).toBeNull();
+    expect(screen.queryByText(/Thomas/)).toBeNull();
+  });
+
+  test("saving for both workspaces confirms by name and Undo restores each workspace's old value", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t1|action|email": { teamDefault: "when-unread", effective: "when-unread" },
+        "t2|action|email": { own: "never", effective: "never" },
+      },
+    });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    await pick(user, "notification-action-email", "immediate");
+    await screen.findByText("Saved for both workspaces");
+    expect(server.writes[0]?.payload).toMatchObject({
+      notificationType: "category:action",
+      channel: "email",
+      mode: "immediate",
+      scope: "all-memberships",
+    });
+    expect(server.writes[0]?.payload["tenantIds"]).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText("Undone");
+    const undo = server.writes.slice(1);
+    expect(undo).toHaveLength(2);
+    expect(undo.map((call) => [call.payload["mode"], call.payload["tenantIds"]])).toEqual([
+      ["default", ["t1"]],
+      ["never", ["t2"]],
+    ]);
+    expect(server.cells.get("t1|action|email")?.effective).toBe("when-unread");
+    expect(server.cells.get("t2|action|email")?.effective).toBe("never");
+  });
+
+  test("a mail-only category with a fixed default above Never is locked and names who set it", async () => {
+    const server = fakeServer({
+      tenants: [BERGER],
+      seeds: {
+        "t1|briefing|email": {
+          effective: "immediate",
+          teamDefault: "immediate",
+          locked: true,
+          lockedBy: THOMAS,
+        },
+      },
+    });
+    mount(server);
+    await screen.findByText("Action needed");
+    const toggle = screen
+      .getAllByRole("switch")
+      .find((node) => node.id === "notification-briefing-email");
+    expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    expect(toggle?.hasAttribute("disabled")).toBe(true);
+    screen.getByText(/Thomas Berger/);
+  });
+
+  test("Undo does not claim success when the server refuses it, and names the workspace", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t1|action|email": { effective: "when-unread" },
+        "t2|action|email": { own: "when-unread", effective: "when-unread" },
+      },
+    });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    await pick(user, "notification-action-email", "immediate");
+    await screen.findByText("Saved for both workspaces");
+    server.cells.set("t2|action|email", {
+      effective: "immediate",
+      teamDefault: "immediate",
+      locked: true,
+      lockedBy: THOMAS,
+    });
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findAllByText("Could not undo");
+    expect(screen.queryAllByText("Undone")).toHaveLength(0);
+    expect(screen.getAllByText(/North HOA: fixed by the team, not changed/).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  test("Undo restores what was in force, not an own choice that sat below a fixed default", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t1|action|email": {
+          own: "never",
+          effective: "when-unread",
+          teamDefault: "when-unread",
+          locked: true,
+          lockedBy: THOMAS,
+        },
+        "t2|action|email": { effective: "never" },
+      },
+    });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    await pick(user, "notification-action-email", "immediate");
+    await screen.findByText("Saved for both workspaces");
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findAllByText("Undone");
+    const undo = server.writes.slice(1);
+    expect(undo.map((call) => [call.payload["mode"], call.payload["tenantIds"]])).toEqual([
+      ["when-unread", ["t1"]],
+      ["default", ["t2"]],
+    ]);
+  });
+
+  test("choosing one workspace names it, leaves the other alone and writes only for it", async () => {
+    const server = fakeServer({ tenants: twoTenants, seeds: {} });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    await pick(user, "notification-scope", "t2");
+    screen.getByText("Setting for North HOA");
+    screen.getByText("Berger Property keeps its own setting.");
+    await pick(user, "notification-action-email", "never");
+    await screen.findByText("Saved, only for North HOA");
+    expect(server.writes[0]?.payload).toMatchObject({
+      scope: "all-memberships",
+      tenantIds: ["t2"],
+      mode: "never",
+    });
+    expect(server.cells.get("t1|action|email")).toBeUndefined();
+  });
+
+  test("a partly refused save names the workspace and does not claim success for everyone", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t2|action|email": {
+          effective: "when-unread",
+          teamDefault: "when-unread",
+          locked: true,
+          lockedBy: THOMAS,
+        },
+      },
+    });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    await pick(user, "notification-action-email", "never");
+    await screen.findByText("Not saved everywhere");
+    expect(screen.getAllByText(/Saved for Berger Property\./).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/North HOA: fixed by the team, not changed\./).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Saved for both workspaces")).toBeNull();
+  });
+
+  test("a failed save keeps the old value and says so", async () => {
+    const server = fakeServer({
+      tenants: twoTenants,
+      seeds: {
+        "t1|action|email": { effective: "when-unread" },
+        "t2|action|email": { effective: "when-unread" },
+      },
+      failWrites: true,
+    });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    await pick(user, "notification-action-email", "never");
+    await screen.findByText("Could not save");
+    const trigger = screen.getByTestId("combobox-notification-action-email");
+    expect(trigger.textContent).toContain("Only if unread");
+    expect(trigger.textContent).not.toContain("Never");
+  });
+
+  test("with one workspace there is no scope card and the write stays in the current workspace", async () => {
+    const server = fakeServer({ tenants: [BERGER], seeds: {} });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    expect(screen.queryByText("Applies to")).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Action needed: Phone, tablet" }));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    expect(server.writes[0]?.payload).toMatchObject({
+      channel: "push",
+      mode: "never",
+      scope: "current",
+    });
+  });
+
+  test("the phone column and its hint about Never follow what the category offers", async () => {
+    const withPush = fakeServer({
+      tenants: [BERGER],
+      seeds: { "t1|action|push": { effective: "never" } },
+    });
+    const user = mount(withPush);
+    await screen.findByText("Action needed");
+    await user.click(screen.getByTestId("combobox-notification-action-email"));
+    await screen.findByText(
+      "No email. Phone and tablet are off too: you only see this when you check the app.",
+    );
+  });
+
+  test("without any phone channel there is no phone column and Never says app only", async () => {
+    const server = fakeServer({ tenants: [BERGER], seeds: {}, withPush: false });
+    const user = mount(server);
+    await screen.findByText("Action needed");
+    expect(screen.queryByText("Phone, tablet")).toBeNull();
+    await user.click(screen.getByTestId("combobox-notification-action-email"));
+    await screen.findByText("No email. You only see this in the app.");
+  });
+
+  test("marketing is account-wide and says so", async () => {
+    const server = fakeServer({ tenants: twoTenants, seeds: {} });
+    const user = mount(server);
+    await screen.findByText("Tips and offers");
+    screen.getByText(/Applies to your whole account\./);
+    await pick(user, "notification-scope", "t2");
+    await user.click(screen.getByRole("switch", { name: "Tips and offers: Email" }));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    expect(server.writes[0]?.payload["tenantIds"]).toBeUndefined();
+    expect(server.writes[0]?.payload["scope"]).toBe("all-memberships");
+  });
+
+  test("always-on mails are listed without a control", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
+    const card = (await screen.findByText("Always arrives by email")).closest("div");
+    expect(card).not.toBeNull();
+    screen.getByText("New sign-in");
+    expect(screen.queryByRole("switch", { name: /New sign-in/ })).toBeNull();
+  });
+
+  test("the intro points at the icon, never at a bell", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
+    await screen.findByRole("img", { name: "Notifications list" });
+    expect(document.body.textContent?.toLowerCase()).not.toContain("bell");
+  });
+
+  test("the devices card appears only with a devicesSummary", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
+    await screen.findByText("Action needed");
+    expect(screen.queryByText("Two devices")).toBeNull();
+  });
+
+  test("the devices card shows the given summary", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {} }), () => <p>Two devices</p>);
+    await screen.findByText("Action needed");
+    within(document.body).getByText("Two devices");
+    expect(screen.queryByText("Your phones and tablets")).toBeNull();
+  });
+
+  test("a switch can be flipped with the keyboard", async () => {
+    const server = fakeServer({ tenants: [BERGER], seeds: {} });
+    const user = mount(server);
+    const phone = await screen.findByRole("switch", { name: "Action needed: Phone, tablet" });
+    phone.focus();
+    await user.keyboard(" ");
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    expect(server.writes[0]?.payload["mode"]).toBe("never");
+  });
+});

@@ -350,6 +350,7 @@ function dataOf(response: Notifications.NotificationResponse): Readonly<Record<s
 }
 
 const push: NonNullable<NativeSystemControls["push"]> = {
+  isPermissionGranted: async () => (await Notifications.getPermissionsAsync()).granted,
   requestPermission: async () => {
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return true;

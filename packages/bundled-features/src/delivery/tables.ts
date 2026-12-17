@@ -85,8 +85,43 @@ export const notificationPreferenceEntity = createEntity({
     }), // qualified name or "*"
     channel: createTextField({ required: true, personal: false, reason: "technical_reference" }), // "inApp", "email", a chat channel, or "*"
     enabled: createBooleanField({ default: true }),
+    onlyUnread: createBooleanField({ default: false }),
+    // The person took their choice back: the row stays, but the team default and the catalog decide.
+    followsDefault: createBooleanField({ default: false }),
   },
 });
+
+// The team default for one (tenant, category, channel); a null mode is a cleared default.
+export const notificationPolicyEntity = createEntity({
+  name: "notification-policy",
+  table: "read_notification_policies",
+  fields: {
+    category: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    channel: createTextField({ required: true, personal: false, reason: "technical_reference" }),
+    mode: createTextField({ personal: false, reason: "technical_reference" }),
+    locked: createBooleanField({ default: false }),
+    setByUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+  },
+});
+
+export const notificationPoliciesTable = pgTable(
+  "read_notification_policies",
+  {
+    ...buildBaseColumns(false, "uuid"),
+    category: text("category").notNull(),
+    channel: text("channel").notNull(),
+    mode: text("mode"),
+    locked: boolean("locked").default(false).notNull(),
+    setByUserId: text("set_by_user_id"),
+  },
+  (table) => [
+    uniqueIndex("read_notification_policies_unique").on(
+      table.tenantId,
+      table.category,
+      table.channel,
+    ),
+  ],
+);
 
 export const notificationPreferencesTable = pgTable(
   "read_notification_preferences",
@@ -96,6 +131,8 @@ export const notificationPreferencesTable = pgTable(
     notificationType: text("notification_type").notNull(),
     channel: text("channel").notNull(),
     enabled: boolean("enabled").default(true).notNull(),
+    onlyUnread: boolean("only_unread").default(false).notNull(),
+    followsDefault: boolean("follows_default").default(false).notNull(),
   },
   (table) => [
     uniqueIndex("read_notification_preferences_unique").on(

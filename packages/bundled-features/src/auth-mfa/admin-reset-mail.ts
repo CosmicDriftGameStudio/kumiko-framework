@@ -6,9 +6,15 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { hasMailTranslations, mailT } from "@cosmicdrift/kumiko-framework/i18n";
-import { createMailLocaleTemplates, mailParagraph } from "../shared/index.ts";
+import {
+  createMailLocaleTemplates,
+  mailParagraph,
+  notificationCategoryTextsEn,
+} from "../shared/index.ts";
 import "./admin-reset-mail-en.ts";
 import { AUTH_MFA_FEATURE } from "./web/constants.ts";
+
+const THREE_DAYS_MINUTES = 3 * 24 * 60;
 
 const ADMIN_RESET_MAIL_NAME = "admin-reset";
 
@@ -65,8 +71,15 @@ export function adminResetMailLocale(userLocale: string | null): string {
 }
 
 export function registerAdminResetMail(r: FeatureRegistrar): void {
+  r.translations({ keys: notificationCategoryTextsEn(["account-access"]) });
   r.notification({
     name: "admin-reset",
+    catalog: {
+      kind: "security",
+      category: "account-access",
+      channels: { email: "on" },
+      timeToLiveMinutes: THREE_DAYS_MINUTES,
+    },
     variables: ADMIN_RESET_VARIABLES,
     localizedTemplate: mailLocaleTemplates.localizedTemplate(ADMIN_RESET_MAIL_NAME),
   });

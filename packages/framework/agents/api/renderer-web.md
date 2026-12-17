@@ -226,6 +226,7 @@ const DropdownMenu: FC<Primitive.DropdownMenuProps>;
 const DropdownMenuPortal: FC<Primitive.DropdownMenuPortalProps>;
 const DropdownMenuTrigger: ForwardRefExoticComponent<Primitive.DropdownMenuTriggerProps & RefAttributes<HTMLButtonElement>>;
 const MoneyField: typeof NumberField;
+const NotificationTenantSwitchContext: Context<NotificationTenantSwitch | null>;
 const PercentField: typeof NumberField;
 const STATUS_TONE_TEXT: Record<StatusTone, string>;
 const cssVarTokens: Tokens; // Tokens with var-string values.
@@ -1276,6 +1277,10 @@ type NavTreeProps = {
   allowedNavQns?: ReadonlySet<string>;
   navBadges?: ReadonlyMap<string, ReactNode>;
 };
+type NotificationTenantSwitch = { // Lets the list open a notification that belongs to another tenant: the app switches the active tenant on the server first and then loads `targetHref` in the new tenant, so the target never opens in the wrong one.
+  activeTenantId: string | null;
+  switchTo: (tenantId: string, targetHref: string) => Promise<"switched" | "unsaved-input">;
+};
 interface NumberFieldProps {
   label: string;
   id: string;
@@ -1976,6 +1981,11 @@ type ToastOptions = {
   docsUrl?: string;
   docsLinkLabel?: string;
   requestId?: string;
+  action?: {
+    label: string;
+    onSelect: () => void;
+  };
+  durationMs?: number;
 };
 type ToastProviderProps = {
   children: ReactNode;

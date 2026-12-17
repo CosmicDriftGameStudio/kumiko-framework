@@ -1,7 +1,7 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
+import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import { collapsePreferenceRows } from "../preference-rows.ts";
 import { notificationPreferencesTable } from "../tables.ts";
 
@@ -32,6 +32,7 @@ export const preferencesQuery = defineQueryHandler({
     const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
       tenantId: query.user.tenantId,
       userId: query.user.id,
+      ...STANDING_CHOICE,
     });
 
     return { rows: collapsePreferenceRows(ctx.registry, rows) };

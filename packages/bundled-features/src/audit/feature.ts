@@ -7,6 +7,7 @@ import {
   SYSTEM_USER_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { accessLogTableMeta, pruneExpiredAccessLog } from "./access-log.ts";
+import { AUDIT_CATEGORY_I18N } from "./category-i18n.ts";
 import { escapeHatchUsedSchema } from "./escape-hatch-audit-sink.ts";
 import { accessLogQuery } from "./handlers/access-log.query.ts";
 import { detailsQuery } from "./handlers/details.query.ts";
@@ -15,6 +16,7 @@ import { createExportQuery, DEFAULT_AUDIT_EXPORT_MAX_ROWS } from "./handlers/exp
 import { listQuery } from "./handlers/list.query.ts";
 import { listAllTenantsQuery } from "./handlers/list-all-tenants.query.ts";
 import { tokenAccessQuery } from "./handlers/token-access.query.ts";
+import { registerAuditNotifications } from "./register-notifications.ts";
 import { runEscapeHatchRetention } from "./run-escape-hatch-retention.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_COLUMNS,
@@ -29,7 +31,7 @@ import {
   auditLogObjectFacet,
   tokenAccessScreen,
 } from "./screens.ts";
-import { notifyAdminsOfTokenAbuse, tokenAlertTemplate } from "./token-alerts.ts";
+import { notifyAdminsOfTokenAbuse } from "./token-alerts.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_DETAIL_SCREEN_ID,
   AUDIT_LOG_ALL_TENANTS_NAV_ID,
@@ -79,6 +81,7 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
       // Literal arguments, because the few-shot extractor reads only `{ default: true | false }`.
       if (options.toggleable?.default === true) r.toggleable({ default: true });
       if (options.toggleable?.default === false) r.toggleable({ default: false });
+      r.translations({ keys: AUDIT_CATEGORY_I18N });
       r.translations({ keys: AUDIT_I18N });
       // The all-tenants queries read through ctx.systemDb.acknowledgeCrossTenant; the own-tenant
       // queries use assertTenantMatch on the same handle.
@@ -142,12 +145,7 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
         },
       });
 
-      r.notification({
-        name: "token-alert",
-        templates: {
-          inApp: tokenAlertTemplate,
-        },
-      });
+      registerAuditNotifications(r);
       r.job({
         name: "token-alerts",
         trigger: { cron: "*/10 * * * *" },

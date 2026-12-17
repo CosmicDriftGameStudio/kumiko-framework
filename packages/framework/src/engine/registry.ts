@@ -56,6 +56,7 @@ import {
   validateSharedAnswers,
 } from "./registry-validate-live.ts";
 import type { FeatureDefinition, Registry } from "./types/index.ts";
+import { validateNotificationCatalogCategories } from "./validate-notification-catalog.ts";
 
 // This is where the magic happens. By "magic" I mean: precomputed maps.
 // I build everything once at boot (hooks, relations, searchable fields, ...)
@@ -99,6 +100,7 @@ export function createRegistry(rawFeatures: readonly FeatureDefinition[]): Regis
   resolveNotificationTriggersAndRegisterHooks(state);
   validateNotificationRecordMappings(state);
   validateNotificationRenamedFrom(state);
+  validateNotificationCatalogCategories(state);
   validateLifecycleHookTargets(state);
   validateEntityHookTargets(state, features);
   resolveJobTriggers(state);

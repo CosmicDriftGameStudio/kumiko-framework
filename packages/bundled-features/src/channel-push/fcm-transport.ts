@@ -2,6 +2,7 @@ import { egress } from "@cosmicdrift/kumiko-framework/http";
 import { createFallbackLogger, errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import { type CryptoKey, importPKCS8, SignJWT } from "jose";
 import * as z from "zod";
+import { presentationOf } from "./push-presentation.ts";
 import {
   DEVICE_NOT_REGISTERED_CODE,
   type PushMessage,
@@ -86,7 +87,10 @@ function fcmMessageOf(message: PushMessage, presentation: PushPresentation): str
       ...(data !== undefined && { data }),
       android: {
         priority: presentation.priority === "normal" ? "NORMAL" : "HIGH",
-        ttl: NOTIFICATION_TTL,
+        ttl:
+          message.timeToLiveSeconds === undefined
+            ? NOTIFICATION_TTL
+            : `${message.timeToLiveSeconds}s`,
         ...(Object.keys(notification).length > 0 && { notification }),
       },
     },
@@ -211,7 +215,7 @@ export function createFcmPushTransport(options: FcmPushTransportOptions): PushTr
       if (message.data !== undefined && Object.keys(message.data).some(isReservedDataKey)) {
         log.warn("push.fcm data_key_reserved");
       }
-      const payload = fcmMessageOf(message, presentation?.(message) ?? {});
+      const payload = fcmMessageOf(message, presentationOf(message, presentation));
       let { response, used } = await post(payload);
       if (response.status === 401) {
         // Sends rejected together renew once: only the token still stored is dropped.

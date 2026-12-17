@@ -638,6 +638,24 @@ export type NotificationRecordMapping = {
   readonly map: Readonly<Record<string, string>>;
 };
 
+// Only "security" overrides an opt-out; the other kinds never do, whatever priority the caller gives.
+export const NOTIFICATION_KINDS = ["security", "alarm", "notice", "marketing"] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+export type NotificationChannelDefault = "on" | "off";
+
+// Kind, channels and defaults live in code at the notification, not at the call.
+export type NotificationCatalogEntry = {
+  readonly kind: NotificationKind;
+  // The word in the user's settings; kebab-case. One category belongs to one kind.
+  readonly category: string;
+  // A channel missing here is not allowed for this notification.
+  readonly channels: Readonly<Record<string, NotificationChannelDefault>>;
+  readonly timeToLiveMinutes: number;
+  // Push only: rings and breaks through a sleep focus the person allowed. Alarms only.
+  readonly sound?: true;
+};
+
 // Without a trigger the notification is only sent explicitly via ctx.notify;
 // trigger, recipient and data belong together (boot-checked).
 export type NotificationDefinition = {
@@ -666,6 +684,8 @@ export type NotificationDefinition = {
   // channel-email sends it through the tenant's own mail transport when the channel has a
   // tenantTransport; every other notification goes through the app transport.
   readonly tenantTransport?: boolean;
+  // Delivery enforces kind, channels and defaults on every send; without it nothing changes.
+  readonly catalog?: NotificationCatalogEntry;
 };
 
 // --- Translations ---

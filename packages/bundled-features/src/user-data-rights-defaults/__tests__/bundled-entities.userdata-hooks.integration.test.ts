@@ -39,6 +39,7 @@ import { DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT } from "../../delivery/constants.
 import {
   createDeliveryFeature,
   deliveryAttemptsTable,
+  notificationPolicyEntity,
   notificationPreferenceEntity,
 } from "../../delivery/index.ts";
 import { createJobsFeature, jobRunLogsTable, jobRunsTable } from "../../jobs/index.ts";
@@ -70,6 +71,8 @@ import {
   inAppMessageDeleteHook,
   inAppMessageExportHook,
   jobRunExportHook,
+  notificationPolicyDeleteHook,
+  notificationPolicyExportHook,
   notificationPreferenceDeleteHook,
   notificationPreferenceExportHook,
   tenantInvitationDeleteHook,
@@ -109,6 +112,7 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(full.db, apiTokenEntity);
   await unsafeCreateEntityTable(full.db, tenantInvitationEntity);
   await unsafeCreateEntityTable(full.db, notificationPreferenceEntity);
+  await unsafeCreateEntityTable(full.db, notificationPolicyEntity);
   await unsafeCreateEntityTable(full.db, configValueEntity);
   await unsafeCreateEntityTable(full.db, exportDownloadTokenEntity);
   await unsafePushTables(full.db, { inAppMessagesTable, jobRunsTable, jobRunLogsTable });
@@ -354,6 +358,7 @@ describe("notification-preference userData-hooks", () => {
       notificationType: "test:notify",
       channel: "email",
       enabled: false,
+      onlyUnread: true,
     });
   }
 
@@ -364,12 +369,54 @@ describe("notification-preference userData-hooks", () => {
     expect(result?.entity).toBe("notification-preference");
     expect(result?.rows[0]?.["channel"]).toBe("email");
     expect(result?.rows[0]?.["enabled"]).toBe(false);
+    expect(result?.rows[0]?.["onlyUnread"]).toBe(true);
 
     await notificationPreferenceDeleteHook(ctx("pref-user-1"), "delete");
     const rows = await rawSelect("SELECT * FROM read_notification_preferences WHERE user_id = $1", [
       "pref-user-1",
     ]);
     expect(rows).toHaveLength(0);
+  });
+});
+
+describe("notification-policy userData-hooks", () => {
+  async function seedPolicy(id: string, category: string, setByUserId: string): Promise<void> {
+    await seedRowViaEventStore(full.db, buildEntityTable(notificationPolicyEntity), {
+      id,
+      tenantId: TENANT_A,
+      category,
+      channel: "email",
+      mode: "when-unread",
+      locked: true,
+      setByUserId,
+    });
+  }
+
+  test("export lists the defaults the person set", async () => {
+    await seedPolicy(uuid(950), "policy-export", "policy-user-1");
+    await seedPolicy(uuid(951), "policy-export-other", "policy-user-2");
+
+    const result = await notificationPolicyExportHook(ctx("policy-user-1"));
+    expect(result?.entity).toBe("notification-policy");
+    expect(result?.rows).toEqual([
+      { category: "policy-export", channel: "email", mode: "when-unread", locked: true },
+    ]);
+  });
+
+  test("delete removes only the name, the team default stays", async () => {
+    await seedPolicy(uuid(952), "policy-delete", "policy-user-3");
+
+    await notificationPolicyDeleteHook(ctx("policy-user-3"), "delete");
+
+    const rows = await rawSelect(
+      "SELECT mode, locked, set_by_user_id FROM read_notification_policies WHERE id = $1",
+      [uuid(952)],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["mode"]).toBe("when-unread");
+    expect(rows[0]?.["locked"]).toBe(true);
+    expect(rows[0]?.["set_by_user_id"]).toBeNull();
+    expect(await notificationPolicyExportHook(ctx("policy-user-3"))).toBeNull();
   });
 });
 
@@ -538,6 +585,7 @@ describe("Presence gating: Source feature not mounted → null/no-op instead of 
     expect(await inAppMessageExportHook(minCtx)).toBeNull();
     expect(await tenantInvitationExportHook(minCtx)).toBeNull();
     expect(await notificationPreferenceExportHook(minCtx)).toBeNull();
+    expect(await notificationPolicyExportHook(minCtx)).toBeNull();
     expect(await configValueExportHook(minCtx)).toBeNull();
     expect(await deliveryAttemptExportHook(minCtx)).toBeNull();
     expect(await jobRunExportHook(minCtx)).toBeNull();
@@ -546,6 +594,7 @@ describe("Presence gating: Source feature not mounted → null/no-op instead of 
     await expect(inAppMessageDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
     await expect(tenantInvitationDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
     await expect(notificationPreferenceDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
+    await expect(notificationPolicyDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
     await expect(configValueDeleteHook(minCtx, "delete")).resolves.toBeUndefined();
   });
 });

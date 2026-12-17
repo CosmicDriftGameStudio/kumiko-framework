@@ -10,6 +10,9 @@ export type NativeSymbolName =
   | "chevron-up-down"
   | "plus-circle-fill"
   | "x-circle-fill"
+  | "check-circle-fill"
+  | "bell-fill"
+  | "bell-off-fill"
   | "waveform"
   | "sidebar-left";
 
@@ -100,6 +103,10 @@ export type NativeDeviceToken = {
 export type NativePush = {
   /** True when the user allows notifications. */
   readonly requestPermission: () => Promise<boolean>;
+  /** Current permission without asking; lets the app notice a switch made in the system settings. Without it only the start state is reported. */
+  readonly isPermissionGranted?: () => Promise<boolean>;
+  /** The name the user gave the device in its settings, e.g. "iPhone 17". */
+  readonly getDeviceName?: () => string | undefined;
   readonly getDeviceToken: () => Promise<NativeDeviceToken | undefined>;
   /** Called when the OS issues a new token while the app runs. Returns the unsubscribe. */
   readonly subscribeTokenChanged?: (listener: (device: NativeDeviceToken) => void) => () => void;

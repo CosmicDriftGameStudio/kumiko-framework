@@ -36,6 +36,8 @@ type PreferenceLookupRow = {
   readonly id: string;
   readonly version: number;
   readonly enabled: boolean;
+  readonly onlyUnread: boolean;
+  readonly followsDefault: boolean;
 };
 
 async function lookup(
@@ -53,12 +55,17 @@ async function lookup(
   });
 }
 
-export type UpsertPreferenceInput = {
+export type PreferenceKey = {
   readonly tenantId: TenantId;
   readonly userId: string;
   readonly notificationType: string;
   readonly channel: string;
+};
+
+export type UpsertPreferenceInput = PreferenceKey & {
   readonly enabled: boolean;
+  // Only meaningful together with enabled; absent means false.
+  readonly onlyUnread?: boolean;
 };
 
 // One row per (tenant, user, type, channel): folding the tuple into the
@@ -73,6 +80,22 @@ function preferenceAggregateId(
   return generateDeterministicId(
     "delivery:notification-preference",
     `${tenantId}|${userId}|${notificationType}|${channel}`,
+  );
+}
+
+function changesOf(input: UpsertPreferenceInput) {
+  return {
+    enabled: input.enabled,
+    onlyUnread: input.onlyUnread ?? false,
+    followsDefault: false,
+  };
+}
+
+function isUnchanged(existing: PreferenceLookupRow, input: UpsertPreferenceInput): boolean {
+  return (
+    !existing.followsDefault &&
+    existing.enabled === input.enabled &&
+    existing.onlyUnread === (input.onlyUnread ?? false)
   );
 }
 
@@ -95,12 +118,12 @@ export async function upsertPreference(
   );
 
   if (existing) {
-    if (existing.enabled === input.enabled) return { isSuccess: true, data: input };
+    if (isUnchanged(existing, input)) return { isSuccess: true, data: input };
     const result = await executor.update(
       {
         id: existing.id,
         version: existing.version,
-        changes: { enabled: input.enabled },
+        changes: changesOf(input),
       },
       actor,
       db,
@@ -122,6 +145,7 @@ export async function upsertPreference(
       notificationType: input.notificationType,
       channel: input.channel,
       enabled: input.enabled,
+      onlyUnread: input.onlyUnread ?? false,
     },
     actor,
     db,
@@ -141,16 +165,33 @@ export async function upsertPreference(
     input.channel,
   );
   if (!afterRace) return created;
-  if (afterRace.enabled === input.enabled) return { isSuccess: true, data: input };
+  if (isUnchanged(afterRace, input)) return { isSuccess: true, data: input };
   const result = await executor.update(
     {
       id: afterRace.id,
       version: afterRace.version,
-      changes: { enabled: input.enabled },
+      changes: changesOf(input),
     },
     actor,
     db,
   );
   if (!result.isSuccess) return result;
   return { isSuccess: true, data: input };
+}
+
+/** Takes a person's own choice back, so the team default and the catalog decide again. */
+export async function clearPreference(
+  db: TenantDb,
+  actor: SessionUser,
+  key: PreferenceKey,
+): Promise<WriteResult<PreferenceKey>> {
+  const existing = await lookup(db, key.tenantId, key.userId, key.notificationType, key.channel);
+  if (!existing || existing.followsDefault) return { isSuccess: true, data: key };
+  const result = await executor.update(
+    { id: existing.id, version: existing.version, changes: { followsDefault: true } },
+    actor,
+    db,
+  );
+  if (!result.isSuccess) return result;
+  return { isSuccess: true, data: key };
 }

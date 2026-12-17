@@ -1,0 +1,164 @@
+import { describe, expect, test } from "bun:test";
+import type { NotificationCatalogEntry } from "@cosmicdrift/kumiko-types/config";
+import { defineFeature } from "../define-feature.ts";
+import { createRegistry } from "../registry.ts";
+
+type Declaration = {
+  readonly unsubscribe?: boolean;
+  readonly requiresOptIn?: boolean;
+  readonly catalog?: NotificationCatalogEntry;
+};
+
+function mailer(feature: string, name: string, declaration: Declaration) {
+  return defineFeature(feature, (r) => {
+    r.notification({ name, ...declaration });
+  });
+}
+
+const notice: NotificationCatalogEntry = {
+  kind: "notice",
+  category: "quota",
+  channels: { inApp: "on", email: "off" },
+  timeToLiveMinutes: 60,
+};
+
+const security: NotificationCatalogEntry = {
+  kind: "security",
+  category: "sign-in",
+  channels: { email: "on" },
+  timeToLiveMinutes: 10,
+};
+
+const marketing: NotificationCatalogEntry = {
+  kind: "marketing",
+  category: "tips",
+  channels: { email: "off" },
+  timeToLiveMinutes: 4320,
+};
+
+const register = (declaration: Declaration) => () =>
+  createRegistry([mailer("shop", "message", declaration)]);
+
+describe("r.notification catalog entry", () => {
+  test("valid entries of every kind register and are kept on the definition", () => {
+    const registry = createRegistry([
+      defineFeature("shop", (r) => {
+        r.notification({ name: "quota", catalog: notice });
+        r.notification({ name: "code", catalog: security });
+        r.notification({
+          name: "tips",
+          catalog: marketing,
+          requiresOptIn: true,
+          unsubscribe: true,
+        });
+      }),
+    ]);
+    expect(registry.getAllNotifications().get("shop:notify:quota")?.catalog).toEqual(notice);
+    expect(registry.getAllNotifications().get("shop:notify:tips")?.catalog?.kind).toBe("marketing");
+  });
+
+  test("a notification without a catalog entry is unchanged", () => {
+    expect(register({})).not.toThrow();
+  });
+
+  test("a category that is not kebab-case is rejected and names the notification", () => {
+    expect(register({ catalog: { ...notice, category: "Quota Left" } })).toThrow(
+      /shop:notify:message.*category "Quota Left" must be kebab-case/,
+    );
+  });
+
+  test.each([0, -5, 1.5, Number.NaN])("timeToLiveMinutes %p is rejected", (minutes) => {
+    expect(register({ catalog: { ...notice, timeToLiveMinutes: minutes } })).toThrow(
+      /timeToLiveMinutes must be a whole number above 0/,
+    );
+  });
+
+  test("an empty channel list is rejected", () => {
+    expect(register({ catalog: { ...notice, channels: {} } })).toThrow(/channels is empty/);
+  });
+
+  test("security with an off channel is rejected", () => {
+    expect(register({ catalog: { ...security, channels: { email: "on", push: "off" } } })).toThrow(
+      /every channel must be "on"/,
+    );
+  });
+
+  test.each([{ unsubscribe: true }, { requiresOptIn: true }])(
+    "security with %p is rejected",
+    (extra) => {
+      expect(register({ catalog: security, ...extra })).toThrow(
+        /never carries an unsubscribe link or needs an opt-in/,
+      );
+    },
+  );
+
+  test.each(["notice", "alarm"] as const)("%s with requiresOptIn is rejected", (kind) => {
+    expect(register({ catalog: { ...notice, kind }, requiresOptIn: true })).toThrow(
+      /cannot use requiresOptIn: true.*"off"/,
+    );
+  });
+
+  test("marketing without requiresOptIn is rejected", () => {
+    expect(register({ catalog: marketing, unsubscribe: true })).toThrow(/requiresOptIn: true/);
+  });
+
+  test("marketing with an on channel is rejected", () => {
+    expect(
+      register({
+        catalog: { ...marketing, channels: { email: "on" } },
+        requiresOptIn: true,
+        unsubscribe: true,
+      }),
+    ).toThrow(/every channel must be "off"/);
+  });
+
+  test("marketing by email without unsubscribe is rejected", () => {
+    expect(register({ catalog: marketing, requiresOptIn: true })).toThrow(/unsubscribe: true/);
+  });
+
+  test("marketing without the email channel needs no unsubscribe", () => {
+    expect(
+      register({
+        catalog: { ...marketing, channels: { push: "off" } },
+        requiresOptIn: true,
+      }),
+    ).not.toThrow();
+  });
+
+  test("one category under two kinds is rejected, also across features", () => {
+    expect(() =>
+      createRegistry([
+        mailer("shop", "quota", { catalog: { ...notice, category: "billing" } }),
+        mailer("billing", "invoice", { catalog: { ...security, category: "billing" } }),
+      ]),
+    ).toThrow(/category "billing".*one kind/);
+  });
+
+  test("sound is allowed on an alarm only", () => {
+    const alarm: NotificationCatalogEntry = {
+      kind: "alarm",
+      category: "outage",
+      channels: { push: "on" },
+      timeToLiveMinutes: 5,
+      sound: true,
+    };
+    expect(register({ catalog: alarm })).not.toThrow();
+    for (const other of [notice, security, marketing]) {
+      expect(
+        register({
+          catalog: { ...other, sound: true },
+          ...(other.kind === "marketing" && { requiresOptIn: true, unsubscribe: true }),
+        }),
+      ).toThrow(/sound is only for kind "alarm"/);
+    }
+  });
+
+  test("one category with the same kind in two notifications is fine", () => {
+    expect(() =>
+      createRegistry([
+        mailer("shop", "quota", { catalog: notice }),
+        mailer("billing", "usage", { catalog: notice }),
+      ]),
+    ).not.toThrow();
+  });
+});

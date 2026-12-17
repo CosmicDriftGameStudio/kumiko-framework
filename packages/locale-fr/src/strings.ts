@@ -2,7 +2,14 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
+import { deviceListFr } from "./device-list";
+import { notificationSettingsFr } from "./notification-settings";
+import { notificationsNativeFr } from "./notifications-native";
+
 export const localeFrBundle: Readonly<Record<string, string>> = {
+  ...notificationsNativeFr,
+  ...deviceListFr,
+  ...notificationSettingsFr,
   "account-security:nav.accountSecurity": "Compte et sécurité",
   "branding:entity:__config-edit__:field:accentColor": "Couleur d'accentuation",
   "branding:entity:__config-edit__:field:customCss": "CSS personnalisé",
@@ -668,6 +675,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.error.channel_disabled": "Canal désactivé",
   "delivery.error.preference_disabled": "Désactivé dans les préférences",
   "delivery.error.rate_limited": "Limite de débit atteinte",
+  "delivery.error.channel_not_allowed": "Canal non prévu pour ce message",
+  "delivery.error.expired": "Expiré avant d'avoir pu être remis",
+  "delivery.error.already_read": "Déjà lu",
+  "delivery.error.not_a_member": "La personne n'est plus membre",
+  "delivery.error.recipient_deleted": "La personne a été supprimée",
   "delivery.error.no_address": "Aucune adresse",
   "delivery.error.unsubscribed": "Désabonné",
   "delivery.error.duplicate_idempotency_key": "Requête en double",
@@ -1435,6 +1447,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.notifications.loadMore": "Charger plus",
   "kumiko.notifications.unread": "Non lue",
   "kumiko.notifications.loadFailed": "Les notifications n'ont pas pu être chargées.",
+  "kumiko.notifications.settings": "Régler les notifications",
+  "kumiko.notifications.switchFailed": "Cette notification n’a pas pu être ouverte. Réessayez.",
+  "kumiko.notifications.switchBlockedByInput":
+    "Cette notification appartient à un autre espace. Enregistrez ou annulez d’abord votre saisie, puis rouvrez-la.",
   "kumiko.pager.nextPage": "Page suivante",
   "kumiko.pager.pageSize": "{size} par page",
   "kumiko.pager.pageOf": "Page {page} sur {total}",
@@ -1963,6 +1979,23 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footer.unsubscribe": "Se désabonner",
   "mail.footer.imprint": "Mentions légales",
   "mail.footer.privacy": "Politique de confidentialité",
+  "mail.footerNote.reasonImmediate":
+    "Vous recevez cet e-mail parce que vous avez réglé « {topic} » sur « immédiat ».",
+  "mail.footerNote.reasonWhenUnread":
+    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Il relève de « {topic} ».",
+  "mail.footerNote.reasonDefault":
+    "Vous recevez cet e-mail parce que « {topic} » arrive par e-mail.",
+  "mail.footerNote.reasonLocked":
+    "Vous recevez cet e-mail parce que {person} a défini pour tous dans {workspace} que « {topic} » arrive par e-mail. Demandez à {person} si vous ne le souhaitez pas.",
+  "mail.footerNote.reasonLockedWhenUnread":
+    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. {person} a défini pour tous dans {workspace} que « {topic} » arrive alors par e-mail. Demandez à {person} si vous ne le souhaitez pas.",
+  "mail.footerNote.reasonLockedRemoved":
+    "Vous recevez cet e-mail parce qu'il a été défini pour tous dans {workspace} que « {topic} » arrive par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
+  "mail.footerNote.reasonLockedRemovedWhenUnread":
+    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Il a été défini pour tous dans {workspace} que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
+  "mail.footerNote.settingsLink": "Régler les notifications",
+  "mail.footerNote.settingsLinkLocked": "Voir les notifications",
+  "mail.footerNote.topicLink": "Ne plus recevoir {topic} par e-mail",
   "mail.unsubscribe.confirmTitle": "Se désabonner",
   "mail.unsubscribe.confirmQuestion": "Se désabonner de ces e-mails ?",
   "mail.unsubscribe.confirmButton": "Se désabonner",
@@ -1970,11 +2003,36 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.doneMessage": "Vous avez été désabonné.",
   "mail.unsubscribe.undoButton": "Annuler",
   "mail.unsubscribe.undoHint": "Désabonné par erreur ? Vous pouvez annuler dans l'heure qui suit.",
+  "mail.unsubscribe.topicTitle": "Ne plus recevoir {topic} par e-mail ?",
+  "mail.unsubscribe.topicButton": "Ne plus recevoir par e-mail",
+  "mail.unsubscribe.keepButton": "Laisser ainsi",
+  "mail.unsubscribe.keptTitle": "Rien ne change",
+  "mail.unsubscribe.keptMessage": "Vous n'avez rien modifié. Les e-mails arrivent comme avant.",
+  "mail.unsubscribe.topicDoneTitle": "C'est fait. {topic} n'arrive plus par e-mail.",
+  "mail.unsubscribe.undoButtonImmediate": "Réactiver",
+  "mail.unsubscribe.undoButtonWhenUnread": "Réactiver, seulement si non lu",
+  "mail.unsubscribe.undoButtonPrevious": "Réactiver comme avant",
   "mail.unsubscribe.resubscribedTitle": "Réabonné",
   "mail.unsubscribe.resubscribedMessage": "Vous êtes de nouveau abonné.",
   "mail.unsubscribe.failed": "Cela n'a pas fonctionné. Veuillez réessayer plus tard.",
   "mail.unsubscribe.failedTitle": "Une erreur s'est produite",
   "mail.unsubscribe.resubscribeLimitReached": "Cette adresse ne peut pas être réabonnée ici.",
+  "mail.unsubscribe.scopeWorks":
+    "De {workspaces}, vous ne recevrez plus ces messages par e-mail. Dans l'application, vous les voyez toujours.",
+  "mail.unsubscribe.scopeWorksDone": "Dans l’appli et sur le téléphone, rien ne change.",
+  "mail.unsubscribe.scopeWorksDoneIn":
+    "Valable pour {workspaces}. Dans l’appli et sur le téléphone, rien ne change.",
+  "mail.unsubscribe.scopeLocked":
+    "Les e-mails de {workspace} continuent d'arriver. C'est {person} qui l'a fixé pour tous.",
+  "mail.unsubscribe.scopeLockedRemoved":
+    "Les e-mails de {workspace} continuent d'arriver. Cela a été fixé pour tous.",
+  "mail.unsubscribe.scopeAddress":
+    "Concerne {address}. Vous pouvez le réactiver à tout moment dans vos réglages.",
+  "mail.unsubscribe.lockedTitle": "Ces e-mails continuent d'arriver",
+  "mail.unsubscribe.lockedMessage":
+    "Rien n'a été modifié. Ces e-mails ne peuvent pas être désactivés ici.",
+  "mail.unsubscribe.alwaysOnMessage":
+    "Rien n'a été modifié. Ces e-mails protègent votre compte et ne peuvent donc pas être désactivés.",
   "mail.unsubscribe.invalidTitle": "Lien n'est plus valide",
   "mail.unsubscribe.invalidMessage":
     "Ce lien est invalide ou a expiré. Utilisez le lien de désabonnement d'un e-mail plus récent.",
@@ -3959,6 +4017,61 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Type de notification",
   "delivery:write:set-preference:field:channel": "Canal",
   "delivery:write:set-preference:field:enabled": "Activé",
+  "delivery.errors.unknownCategory": "Cette catégorie de notification n'existe pas",
+  "delivery.errors.securityNotAdjustable":
+    "Les messages de sécurité ne peuvent pas être désactivés",
+  "delivery.errors.inAppNoticeStays": "Les avis restent toujours visibles dans l'application",
+  "delivery.errors.resubscribeLimitReached": "Cette adresse ne peut pas être réabonnée ici",
+  "delivery.errors.modeOrEnabled":
+    "Indiquez soit « Activé », soit « Remise », pas les deux et pas aucun",
+  "delivery.errors.whenUnreadNotPossible":
+    "« Seulement si non lu » n'est possible que pour les e-mails de messages qui arrivent aussi dans l'application",
+  "delivery.errors.lockedByPolicy":
+    "Le propriétaire a fixé un minimum pour ce message ; vous ne pouvez choisir que cela ou plus",
+  "delivery.errors.policyKindNotAllowed":
+    "Une valeur par défaut d'équipe n'est possible que pour les avis et les alarmes",
+  "delivery.errors.policyChannelNotAllowed":
+    "Une valeur par défaut d'équipe n'est possible que pour l'e-mail",
+  "delivery:write:set-preference:field:mode": "Remise",
+  "delivery:write:set-preference:field:scope": "S'applique à",
+  "delivery:write:set-preference:field:tenantIds": "Uniquement ces administrations",
+  "delivery.errors.tenantIdsNeedAllMemberships":
+    "Une sélection d'administrations ne fonctionne qu'avec « toutes les administrations »",
+  "delivery:write:set-policy:title":
+    "Définir la valeur par défaut d'équipe pour une catégorie de notification",
+  "delivery:write:set-policy:field:category": "Catégorie",
+  "delivery:write:set-policy:field:channel": "Canal",
+  "delivery:write:set-policy:field:mode": "Remise",
+  "delivery:write:set-policy:field:locked": "Verrouillé pour tous",
+  "delivery:write:apply-member-preference:title":
+    "Appliquer une préférence de notification à un membre",
+  "delivery:write:apply-member-preference:field:userId": "Personne",
+  "delivery:write:apply-member-preference:field:notificationType": "Type de notification",
+  "delivery:write:apply-member-preference:field:channel": "Canal",
+  "delivery:write:apply-member-preference:field:mode": "Remise",
+  "delivery.category.sign-in.label": "Codes et liens de connexion",
+  "delivery.category.sign-in.hint":
+    "Pour vous connecter, confirmer une action ou définir un nouveau mot de passe.",
+  "delivery.category.account-access.label": "Modifications de votre accès",
+  "delivery.category.account-access.hint":
+    "Un avis lorsque votre connexion change, par exemple le mot de passe ou une clé d'accès.",
+  "delivery.category.contract.label": "Contrat et compte",
+  "delivery.category.contract.hint":
+    "Messages concernant votre contrat, l'export de vos données et la suppression de votre compte.",
+  "delivery.category.requests.label": "Vos demandes",
+  "delivery.category.requests.hint":
+    "Confirmations et réponses aux demandes que vous avez envoyées.",
+  "delivery.category.channel-test.label": "Message de test",
+  "delivery.category.channel-test.hint": "Un message qui montre si un canal fonctionne.",
+  "delivery.category.waitlist.label": "Liste d'attente",
+  "delivery.category.waitlist.hint":
+    "La confirmation après votre inscription à une liste d'attente.",
+  "delivery.category.incoming-requests.label": "Nouvelles demandes",
+  "delivery.category.incoming-requests.hint":
+    "Un avis lorsque quelqu'un s'inscrit sur la liste d'attente ou envoie une demande.",
+  "delivery.category.token-alerts.label": "Alertes de jetons d'accès",
+  "delivery.category.token-alerts.hint":
+    "Un avertissement lorsqu'un jeton d'accès est refusé de nombreuses fois en une heure.",
   "auth-mfa:write:enable-confirm:title":
     "Confirmer la configuration de la vérification en deux étapes",
   "auth-mfa:write:enable-confirm:field:setupToken": "Jeton de configuration",
@@ -3972,6 +4085,18 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "channel-push:write:register-device:title": "Enregistrer l’appareil pour les notifications",
   "channel-push:write:register-device:field:platform": "Plateforme",
   "channel-push:write:register-device:field:token": "Jeton de l’appareil",
+  "channel-push.test.title": "Alarme de test",
+  "channel-push.test.body":
+    "Ceci est un test. Si vous le voyez ou l’entendez, les notifications arrivent sur cet appareil.",
+  "channel-push:write:register-device:field:permission": "Notifications sur l’appareil",
+  "channel-push:write:register-device:field:deviceName": "Nom de l’appareil",
+  "channel-push:write:send-test:title": "Envoyer une alarme de test dans 10 secondes",
+  "channel-push:write:sign-out-device:title": "Déconnecter un appareil",
+  "channel-push:write:sign-out-device:field:sessionId": "Appareil",
+  "channel-push:write:answer-test:title": "Répondre à l’alarme de test",
+  "channel-push:write:answer-test:field:result": "Est-ce que ça a sonné ?",
+  "channel-push:write:record-test-result:title": "Enregistrer le résultat d’une alarme de test",
+  "channel-push:query:my-devices:title": "Mes appareils",
   "channel-push:write:remove-session-devices:title": "Supprimer les appareils des sessions fermées",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sessions",
   "readiness:write:run-probes:title": "Lancer la vérification du système",

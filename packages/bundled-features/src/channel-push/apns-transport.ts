@@ -2,6 +2,7 @@ import { type ClientHttp2Session, connect } from "node:http2";
 import { createFallbackLogger, errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import { type CryptoKey, importPKCS8, SignJWT } from "jose";
 import * as z from "zod";
+import { presentationOf } from "./push-presentation.ts";
 import {
   DEVICE_NOT_REGISTERED_CODE,
   type PushMessage,
@@ -148,6 +149,7 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
     payload: string,
     jwt: string,
     priority: string,
+    timeToLiveSeconds: number,
   ): Promise<ApnsResponse> {
     return new Promise((resolve, reject) => {
       const usedSession = openSession();
@@ -158,7 +160,7 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
         "apns-topic": topic,
         "apns-push-type": "alert",
         "apns-priority": priority,
-        "apns-expiration": String(Math.floor(Date.now() / 1000) + NOTIFICATION_TTL_SECONDS),
+        "apns-expiration": String(Math.floor(Date.now() / 1000) + timeToLiveSeconds),
         "content-type": "application/json",
       });
       let status = 0;
@@ -197,10 +199,11 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
     path: string,
     payload: string,
     priority: string,
+    timeToLiveSeconds: number,
   ): Promise<{ readonly response: ApnsResponse; readonly used: ProviderToken }> {
     try {
       const used = await currentProviderToken();
-      return { response: await post(path, payload, used.value, priority), used };
+      return { response: await post(path, payload, used.value, priority, timeToLiveSeconds), used };
     } catch (err) {
       if (err instanceof PushPermanentError) throw err;
       log.warn(`push.apns request_failed ${errorKindOf(err)}`);
@@ -226,15 +229,16 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
       if (!DEVICE_TOKEN_PATTERN.test(message.token)) {
         throw new PushPermanentError(APNS_INVALID_TOKEN_CODE);
       }
-      const shown = presentation?.(message) ?? {};
+      const shown = presentationOf(message, presentation);
       const payload = apnsBodyOf(message, shown);
       const priority = shown.priority === "normal" ? "5" : "10";
+      const timeToLiveSeconds = message.timeToLiveSeconds ?? NOTIFICATION_TTL_SECONDS;
       const path = `/3/device/${message.token}`;
-      let { response, used } = await attempt(path, payload, priority);
+      let { response, used } = await attempt(path, payload, priority, timeToLiveSeconds);
       if (response.reason === "ExpiredProviderToken") {
         // Sends rejected together renew once: only the token still stored is dropped.
         if (providerToken === used) providerToken = undefined;
-        ({ response, used } = await attempt(path, payload, priority));
+        ({ response, used } = await attempt(path, payload, priority, timeToLiveSeconds));
       }
       if (response.status === 200) return;
       const rejection = rejectionOf(response);

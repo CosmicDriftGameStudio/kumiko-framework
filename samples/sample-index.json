@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled/scripts/gen-sample-index.ts + sample-index.overrides.json",
-  "featureCount": 59,
+  "featureCount": 60,
   "features": {
     "account-security": {
       "samples": [
@@ -126,6 +126,13 @@
       "whenToUse": "Email is a delivery channel for ctx.notify — mount channel-email on delivery with per-channel templates and a mail transport (SMTP or in-memory in tests).",
       "sampleBlurb": "Wires channel-email on delivery with per-channel templates; the E2E test asserts rendered HTML in the in-memory transport.",
       "screenshot": null
+    },
+    "channel-in-app": {
+      "samples": [
+        "apps-ui-walkthrough"
+      ],
+      "hasVisualOutput": true,
+      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
     },
     "channel-push": {
       "samples": [

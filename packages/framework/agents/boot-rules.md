@@ -97,6 +97,12 @@
 | <a id="cap-overview-tier-binding-missing"></a>`cap-overview/tier-binding-missing` | cap-overview next to a tier-engine with tierTenantRestrictions gets a tierBinding. | Pass tierBinding: { restrictions, defaultTier } with the same values as createTierEngineFeature. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 | <a id="cap-overview-unknown-list-cap"></a>`cap-overview/unknown-list-cap` | listCaps only references cap ids declared in caps. | Use ids from caps in listCaps. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 
+## channel-push
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="channel-push-catalog-push-needs-template"></a>`channel-push/catalog-push-needs-template` | A notification with a catalog entry that allows the push channel declares templates.push. | Add templates.push with a short text that carries no names, amounts or bank data: the general title would show on the lock screen. | `packages/bundled-features/src/channel-push/boot-rules.ts` |
+
 ## child-search
 
 | Rule | Summary | Fix | Source |
@@ -720,6 +726,7 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="i18n-locale-inconsistent"></a>`i18n/locale-inconsistent` | Every locale a feature uses is maintained for every one of its translation keys. | Add the missing locale to the key, or move that locale into a locale package. | `packages/framework/src/engine/boot-validator/i18n-keys-rules.ts` |
+| <a id="i18n-missing-category-key"></a>`i18n/missing-category-key` | Every notification category in a catalog entry has a label and a hint text, because the settings screen shows them. | Add delivery.category.<id>.label and delivery.category.<id>.hint via r.translations(...) in the feature that declares the category. | `packages/framework/src/engine/boot-validator/i18n-keys-rules.ts` |
 | <a id="i18n-missing-feature-key"></a>`i18n/missing-feature-key` | Every translation key a feature surface requires is defined. | Add the key via r.translations(...) in the feature. | `packages/framework/src/engine/boot-validator/i18n-keys-rules.ts` |
 | <a id="i18n-missing-field-value-translation"></a>`i18n/missing-field-value-translation` | With requireFieldValueTranslations, select options and embedded cells are translated. | Add the keys via r.translations(...) in the owning feature. | `packages/framework/src/engine/boot-validator/i18n-keys-rules.ts` |
 | <a id="i18n-missing-required-locale"></a>`i18n/missing-required-locale` | Every translation key exists in every locale the app requires. | Load the matching locale package or add the missing translations. | `packages/framework/src/engine/boot-validator/i18n-keys-rules.ts` |

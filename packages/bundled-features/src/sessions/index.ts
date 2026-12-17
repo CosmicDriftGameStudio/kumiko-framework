@@ -15,6 +15,7 @@ export {
   usageProbeAnswerSchema,
 } from "./handlers/usage-probe.query.ts";
 export { liveSessionIds } from "./live-sessions.ts";
+export { isNativeAppSession, type OwnLiveSession, ownLiveSessions } from "./own-live-sessions.ts";
 export { userSessionEntity, userSessionTable } from "./schema/user-session.ts";
 export type { SessionCallbacks, SessionCallbacksOptions } from "./session-callbacks.ts";
 export { createSessionCallbacks } from "./session-callbacks.ts";

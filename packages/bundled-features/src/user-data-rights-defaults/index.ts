@@ -19,6 +19,10 @@ export {
 } from "./hooks/in-app-message.userdata-hook.ts";
 export { jobRunDeleteHook, jobRunExportHook } from "./hooks/job-run.userdata-hook.ts";
 export {
+  notificationPolicyDeleteHook,
+  notificationPolicyExportHook,
+} from "./hooks/notification-policy.userdata-hook.ts";
+export {
   notificationPreferenceDeleteHook,
   notificationPreferenceExportHook,
 } from "./hooks/notification-preference.userdata-hook.ts";

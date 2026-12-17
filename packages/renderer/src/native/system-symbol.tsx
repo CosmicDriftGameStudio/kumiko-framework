@@ -15,6 +15,7 @@ const FALLBACK_GLYPH: Readonly<Record<string, string>> = {
   pencil: "✎",
   "plus-circle-fill": "+",
   "x-circle-fill": "✕",
+  "check-circle-fill": "✓",
   file: "▤",
   waveform: "∿",
   "sidebar-left": "▯",

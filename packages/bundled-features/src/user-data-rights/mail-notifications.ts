@@ -18,6 +18,9 @@ const ALL_GDPR_MAIL_KINDS = [
   "deletionVerification",
 ] as const;
 
+const ONE_WEEK_MINUTES = 7 * 24 * 60;
+const VERIFICATION_LINK_MINUTES = 60;
+
 export type GdprMailKind = (typeof ALL_GDPR_MAIL_KINDS)[number];
 
 export const GDPR_MAIL_KINDS: Readonly<
@@ -139,6 +142,13 @@ export function registerGdprMails(r: FeatureRegistrar): void {
   for (const kind of ALL_GDPR_MAIL_KINDS) {
     r.notification({
       name: GDPR_MAIL_KINDS[kind].name,
+      catalog: {
+        kind: "security",
+        category: "contract",
+        channels: { email: "on" },
+        timeToLiveMinutes:
+          kind === "deletionVerification" ? VERIFICATION_LINK_MINUTES : ONE_WEEK_MINUTES,
+      },
       variables: GDPR_MAIL_VARIABLES[kind],
       localizedTemplate: gdprMailLocalizedTemplate(kind),
     });

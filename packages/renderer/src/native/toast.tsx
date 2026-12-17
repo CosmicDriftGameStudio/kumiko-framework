@@ -20,11 +20,13 @@ export type NativeToastRequest = {
   readonly intent: ToastIntent;
   readonly title: string;
   readonly description?: string;
-  /** Android draws a toast with an action as a snackbar; elsewhere the action is not offered. */
+  /** Android draws a toast with an action as a snackbar; elsewhere the capsule carries the action at its right edge. */
   readonly action?: { readonly label: string; readonly onPress: () => void };
   /** Runs once when the toast ends without its action being pressed (timeout, dismissal, replacement). */
   readonly onExpire?: () => void;
 };
+
+type NativeToastAction = { readonly label: string; readonly onPress: () => void };
 
 type Notify = (toast: NativeToastRequest) => void;
 
@@ -80,6 +82,7 @@ const toastStyles = createThemedStyles((colors) => {
       maxWidth: "100%",
     },
     texts: { flexShrink: 1, gap: 2 },
+    capsuleAction: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingLeft: 8 },
     snackbar: {
       flexDirection: "row",
       alignItems: "center",
@@ -117,7 +120,13 @@ const hostStyles = StyleSheet.create({
 });
 
 /** The toast capsule: the native binding of the `Toast` contract. */
-export function NativeToast({ intent, title, description, onDismiss }: ToastProps): ReactNode {
+export function NativeToast({
+  intent,
+  title,
+  description,
+  onDismiss,
+  action,
+}: ToastProps & { readonly action?: NativeToastAction | undefined }): ReactNode {
   const styles = useThemedStyles(toastStyles);
   const theme = useNativeTheme();
   return (
@@ -133,6 +142,17 @@ export function NativeToast({ intent, title, description, onDismiss }: ToastProp
         <Text style={styles.title}>{title}</Text>
         {description === undefined ? null : <Text style={styles.description}>{description}</Text>}
       </View>
+      {action === undefined ? null : (
+        <Pressable
+          role="button"
+          testID="toast-action"
+          accessibilityLabel={action.label}
+          onPress={action.onPress}
+          style={styles.capsuleAction}
+        >
+          <Text style={styles.snackbarActionText}>{action.label}</Text>
+        </Pressable>
+      )}
     </Pressable>
   );
 }
@@ -187,7 +207,7 @@ export function NativeToastHost({
   /** Safe-area inset at the bottom (points); the capsule sits above it. */
   readonly bottomInset?: number;
   readonly durationMs?: number;
-  /** Lifetime of a snackbar (Android toast with an action). */
+  /** Lifetime of a toast with an action (Android snackbar, iOS capsule with the action at its edge). */
   readonly actionDurationMs?: number;
   readonly schedule?: ToastScheduler;
 }): ReactNode {
@@ -226,8 +246,7 @@ export function NativeToastHost({
     press();
   }, []);
   const shownId = shown?.id;
-  const lifetimeMs =
-    Platform.OS === "android" && shown?.toast.action !== undefined ? actionDurationMs : durationMs;
+  const lifetimeMs = shown?.toast.action !== undefined ? actionDurationMs : durationMs;
   useEffect(() => {
     if (shownId === undefined) return undefined;
     return schedule(dismiss, lifetimeMs);
@@ -256,7 +275,18 @@ export function NativeToastHost({
                 onDismiss={dismiss}
               />
             ) : (
-              <NativeToast {...shown.toast} onDismiss={dismiss} />
+              <NativeToast
+                {...shown.toast}
+                action={
+                  shown.toast.action === undefined
+                    ? undefined
+                    : {
+                        label: shown.toast.action.label,
+                        onPress: () => pressAction(shown.toast.action?.onPress ?? dismiss),
+                      }
+                }
+                onDismiss={dismiss}
+              />
             )}
           </View>
         </View>

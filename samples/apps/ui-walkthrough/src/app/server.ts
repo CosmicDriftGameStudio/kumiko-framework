@@ -24,6 +24,7 @@ import {
 } from "./auth-constants";
 import { seedTasks } from "./seed";
 import { seedLiveChanges } from "./seed-live-changes";
+import { seedNotices } from "./seed-notices";
 import { seedPrintEditorTenants } from "./seed-print-editor-tenants";
 import { seedRental } from "./seed-rental";
 import { seedTemplates } from "./seed-templates";
@@ -43,6 +44,7 @@ await runDevApp({
     seedVehicles,
     seedTemplates,
     seedPrintEditorTenants,
+    seedNotices,
     seedLiveChanges,
     seedPlanTerms,
   ],

@@ -32,7 +32,7 @@ export function AssistantAction(): ReactNode {
       >
         <WandSparkles className="h-4 w-4" aria-hidden="true" />
         {t("tasks.assistant.label")}
-        <kbd className="rounded border border-border px-1 font-sans text-xs text-muted-foreground">
+        <kbd className="hidden rounded border border-border px-1 font-sans text-xs text-muted-foreground min-[1400px]:inline">
           ⌘K
         </kbd>
       </button>

@@ -6,6 +6,11 @@ import { AUDIT_FEATURE, accessLogTenantDestroyHook } from "../audit/index.ts";
 import { COMPLIANCE_PROFILES_FEATURE } from "../compliance-profiles/index.ts";
 import { DATA_RETENTION_FEATURE } from "../data-retention/index.ts";
 import {
+  DELIVERY_FEATURE,
+  DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
+  notificationPolicyTenantDestroyHook,
+} from "../delivery/index.ts";
+import {
   FOLDERS_FEATURE_NAME,
   FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
   folderAssignmentTenantDestroyHook,
@@ -75,6 +80,12 @@ export const DELEGATED_DESTROY_HOOKS: readonly DelegatedDestroyHook[] = [
     owner: FOLDERS_FEATURE_NAME,
     destroy: folderTenantDestroyHook,
     escapeHatchReason: FOLDERS_TENANT_DESTROY_ARCHIVE_REASON,
+  },
+  {
+    entity: "notification-policy",
+    owner: DELIVERY_FEATURE,
+    destroy: notificationPolicyTenantDestroyHook,
+    escapeHatchReason: DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
   },
   {
     entity: "folder-assignment",

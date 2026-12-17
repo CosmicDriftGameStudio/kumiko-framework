@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { InAppInboxResult } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import type { ReactNode } from "react";
+import type { NavTarget } from "../../../app/nav.tsx";
 import type { Dispatcher } from "../../../headless/index.ts";
 import { isRecord } from "../../../headless/is-record.ts";
 import {
@@ -22,7 +23,12 @@ import {
   waitFor,
   within,
 } from "../../__tests__/test-utils.tsx";
+import { ToastProvider } from "../../primitives/toast.tsx";
 import { HeaderActionPinned } from "../header-action-pinned.tsx";
+import {
+  type NotificationTenantSwitch,
+  NotificationTenantSwitchContext,
+} from "../notification-bell.tsx";
 import { ShellFocusProvider } from "../shell-focus.tsx";
 import { ShellHeader } from "../shell-header.tsx";
 
@@ -78,14 +84,18 @@ const navigateOptions: unknown[] = [];
 
 type Calls = { queries: string[]; writes: Array<{ type: string; payload: unknown }> };
 
-function makeDispatcher(calls: Calls, unread: { count: number }): Dispatcher {
+function makeDispatcher(
+  calls: Calls,
+  unread: { count: number },
+  inbox: InAppInboxResult = inboxRows,
+): Dispatcher {
   return createMockDispatcher({
     query: async (type: string) => {
       calls.queries.push(type);
       if (type === "channel-in-app:query:unread-count") {
         return { isSuccess: true, data: { count: unread.count } };
       }
-      return { isSuccess: true, data: inboxRows };
+      return { isSuccess: true, data: inbox };
     },
     write: async (type: string, payload: unknown) => {
       calls.writes.push({ type, payload });
@@ -124,6 +134,10 @@ function mount(
     features: [featureSchema(featureName, "other"), featureSchema("tickets")],
   },
   extra: {
+    readonly tenantSwitch?: {
+      readonly activeTenantId: string | null;
+      readonly switchTo: NotificationTenantSwitch["switchTo"];
+    };
     readonly placement?: "header" | "overflow";
     readonly headerActions?: ReactNode;
     readonly compact?: boolean;
@@ -136,7 +150,7 @@ function mount(
       navigateOptions.push(options);
     },
     replace: () => {},
-    hrefFor: () => "",
+    hrefFor: hrefOf,
     searchParams: {},
     setSearchParams: () => {},
   };
@@ -145,18 +159,32 @@ function mount(
       <LiveEventsProvider value={live}>
         <NavProvider value={nav}>
           <PageHeaderCompactProvider value={extra.compact === true}>
-            <ShellHeader
-              schema={schema}
-              user={user}
-              {...(extra.placement !== undefined && { notificationBellPlacement: extra.placement })}
-              {...(extra.headerActions !== undefined && { headerActions: extra.headerActions })}
-            />
+            <ToastProvider>
+              <NotificationTenantSwitchContext.Provider value={extra.tenantSwitch ?? null}>
+                <ShellHeader
+                  schema={schema}
+                  user={user}
+                  {...(extra.placement !== undefined && {
+                    notificationBellPlacement: extra.placement,
+                  })}
+                  {...(extra.headerActions !== undefined && { headerActions: extra.headerActions })}
+                />
+              </NotificationTenantSwitchContext.Provider>
+            </ToastProvider>
           </PageHeaderCompactProvider>
         </NavProvider>
       </LiveEventsProvider>
     </DispatcherProvider>
   );
   renderWithSidebar(tree);
+}
+
+// The real hrefFor builds a path from either target kind; the tests only open screens.
+function hrefOf(target: NavTarget): string {
+  if (!("screenId" in target)) return `/${target.entity}/${target.id}`;
+  return target.entityId === undefined
+    ? `/${target.screenId}`
+    : `/${target.screenId}/${target.entityId}`;
 }
 
 describe("NotificationBell", () => {
@@ -172,7 +200,7 @@ describe("NotificationBell", () => {
       route: undefined,
       navigate: () => {},
       replace: () => {},
-      hrefFor: () => "",
+      hrefFor: hrefOf,
       searchParams: {},
       setSearchParams: () => {},
     };
@@ -326,6 +354,197 @@ describe("NotificationBell", () => {
     unread.count = 4;
     act(() => live.emit("channel-in-app:event:delivered"));
     await screen.findByRole("button", { name: "Notifications, 4 unread" });
+  });
+});
+
+const twoTenantRows: InAppInboxResult = {
+  total: 2,
+  nextCursor: null,
+  rows: [
+    {
+      id: 10,
+      notificationType: "t:notify:a",
+      title: "Deadline expires",
+      body: null,
+      isRead: false,
+      createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      target: { screenId: "tickets:screen:detail", entityId: "t-9" },
+      tenantId: "tenant-b",
+      tenantName: "Harbour Estates",
+    },
+    {
+      id: 11,
+      notificationType: "t:notify:b",
+      title: "Own tenant note",
+      body: null,
+      isRead: false,
+      createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      target: { screenId: "tickets:screen:detail", entityId: "t-1" },
+      tenantId: "tenant-a",
+      tenantName: "Main Estates",
+    },
+  ],
+};
+
+const settingsSchema: AppSchema = {
+  features: [
+    featureSchema("channel-in-app", "other"),
+    featureSchema("tickets"),
+    featureSchema("delivery", "notification-settings"),
+  ],
+};
+
+describe("NotificationBell across tenants", () => {
+  test("a row from a named tenant shows the tenant and the time on its second line", async () => {
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 2 }, twoTenantRows),
+      makeLive().subscriber,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+    await screen.findByText(/^Harbour Estates · /);
+    screen.getByText(/^Main Estates · /);
+  });
+
+  test("a row without a tenant name shows only the time", async () => {
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 1 }),
+      makeLive().subscriber,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    await screen.findByText("Printer is down");
+    expect(screen.queryByText(/ · /)).toBeNull();
+  });
+
+  test("a row of another tenant hands its target address to the switch and does not navigate itself", async () => {
+    const switched: { tenantId: string; href: string }[] = [];
+    const navigated: unknown[] = [];
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 2 }, twoTenantRows),
+      makeLive().subscriber,
+      navigated,
+      settingsSchema,
+      {
+        tenantSwitch: {
+          activeTenantId: "tenant-a",
+          switchTo: async (tenantId, href) => {
+            switched.push({ tenantId, href });
+            return "switched";
+          },
+        },
+      },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+    fireEvent.click(await screen.findByText("Deadline expires"));
+    await waitFor(() => expect(switched).toEqual([{ tenantId: "tenant-b", href: "/detail/t-9" }]));
+    expect(navigated).toEqual([]);
+  });
+
+  test("a failed switch shows an error and opens nothing", async () => {
+    const navigated: unknown[] = [];
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 2 }, twoTenantRows),
+      makeLive().subscriber,
+      navigated,
+      settingsSchema,
+      {
+        tenantSwitch: {
+          activeTenantId: "tenant-a",
+          switchTo: async () => {
+            throw new Error("switch-tenant failed: 403");
+          },
+        },
+      },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+    fireEvent.click(await screen.findByText("Deadline expires"));
+    await screen.findAllByText("This notification could not be opened. Please try again.");
+    expect(navigated).toEqual([]);
+  });
+
+  test("unsaved input stops the switch and says why", async () => {
+    const navigated: unknown[] = [];
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 2 }, twoTenantRows),
+      makeLive().subscriber,
+      navigated,
+      settingsSchema,
+      { tenantSwitch: { activeTenantId: "tenant-a", switchTo: async () => "unsaved-input" } },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+    fireEvent.click(await screen.findByText("Deadline expires"));
+    await screen.findAllByText(/Save or discard your input first/);
+    expect(navigated).toEqual([]);
+  });
+
+  test("a row of the active tenant navigates without switching", async () => {
+    const order: string[] = [];
+    const navigated: unknown[] = [];
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 2 }, twoTenantRows),
+      makeLive().subscriber,
+      navigated,
+      settingsSchema,
+      {
+        tenantSwitch: {
+          activeTenantId: "tenant-a",
+          switchTo: async (tenantId) => {
+            order.push(tenantId);
+            return "switched";
+          },
+        },
+      },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+    fireEvent.click(await screen.findByText("Own tenant note"));
+    await waitFor(() => expect(navigated).toEqual([{ screenId: "detail", entityId: "t-1" }]));
+    expect(order).toEqual([]);
+  });
+
+  test("without a tenant switch every row opens in place", async () => {
+    const navigated: unknown[] = [];
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 2 }, twoTenantRows),
+      makeLive().subscriber,
+      navigated,
+      settingsSchema,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+    fireEvent.click(await screen.findByText("Own tenant note"));
+    await waitFor(() => expect(navigated).toEqual([{ screenId: "detail", entityId: "t-1" }]));
+  });
+});
+
+describe("NotificationBell settings link", () => {
+  test("shows the link when the settings screen exists and opens it", async () => {
+    const navigated: unknown[] = [];
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 1 }),
+      makeLive().subscriber,
+      navigated,
+      settingsSchema,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Notification settings" }));
+    expect(navigated).toEqual([{ screenId: "notification-settings" }]);
+  });
+
+  test("shows no link without the settings screen", async () => {
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 1 }),
+      makeLive().subscriber,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    await screen.findByText("Printer is down");
+    expect(screen.queryByRole("button", { name: "Notification settings" })).toBeNull();
   });
 });
 

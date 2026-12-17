@@ -1,0 +1,114 @@
+import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
+import {
+  isInstantCategory,
+  type NotificationSettingsResult,
+  type TenantRef,
+} from "@cosmicdrift/kumiko-types/notification-settings";
+import { Bell } from "lucide-react";
+import { type ComponentType, type ReactNode, useState } from "react";
+import { DeliveryQueries } from "./public-names.ts";
+import {
+  ALL_SCOPE,
+  AlwaysSection,
+  DigestSection,
+  InstantSection,
+  ScopeSection,
+} from "./settings-sections.tsx";
+import { useNotificationPreferenceSave } from "./use-notification-preference-save.ts";
+
+export type NotificationSettingsScreenProps = {
+  /** Rendered as the last block; it brings its own card. Without it there is nothing. */
+  readonly devicesSummary?: ComponentType;
+};
+
+export function NotificationSettingsScreen({
+  devicesSummary: DevicesSummary,
+}: NotificationSettingsScreenProps): ReactNode {
+  const settings = useQuery<NotificationSettingsResult>(DeliveryQueries.notificationSettings, {});
+  if (settings.error !== null) {
+    return (
+      <div className="p-6">
+        <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />
+      </div>
+    );
+  }
+  if (settings.data === null) {
+    return (
+      <div className="p-6">
+        <LoadingState />
+      </div>
+    );
+  }
+  return (
+    <SettingsBody
+      data={settings.data}
+      refetch={settings.refetch}
+      {...(DevicesSummary !== undefined && { devicesSummary: DevicesSummary })}
+    />
+  );
+}
+
+function SettingsBody({
+  data,
+  refetch,
+  devicesSummary: DevicesSummary,
+}: {
+  readonly data: NotificationSettingsResult;
+  readonly refetch: () => Promise<void>;
+  readonly devicesSummary?: ComponentType;
+}): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  const { Text, Heading } = usePrimitives();
+  const [scope, setScope] = useState(ALL_SCOPE);
+
+  const { tenants } = data;
+  const multi = tenants.length > 1;
+  const chosen = tenants.find((tenant) => tenant.tenantId === scope);
+  const selected: readonly TenantRef[] = multi && chosen !== undefined ? [chosen] : tenants;
+  const others = multi && chosen !== undefined ? tenants.filter((tenant) => tenant !== chosen) : [];
+  const names = (list: readonly string[]): string =>
+    new Intl.ListFormat(locale, { type: "conjunction" }).format(list);
+  const { save, pending } = useNotificationPreferenceSave({ tenants, selected, refetch });
+  const context = { tenants, selected, pending };
+  const instant = data.categories.filter(isInstantCategory);
+  const digest = data.categories.filter((category) => !isInstantCategory(category));
+
+  return (
+    <div className="flex max-w-4xl flex-col gap-6 p-6">
+      <Text variant="muted">
+        {t("delivery.settings.introBefore")}{" "}
+        <Bell
+          className="inline size-4 align-text-bottom"
+          role="img"
+          aria-label={t("delivery.settings.introIconLabel")}
+        />
+        {t("delivery.settings.introAfter")}
+      </Text>
+
+      {multi && (
+        <ScopeSection
+          tenants={tenants}
+          chosen={chosen}
+          others={others}
+          names={names}
+          onChange={setScope}
+        />
+      )}
+
+      {selected.length === 1 && selected[0] !== undefined && (
+        <Heading variant="group">
+          {t("delivery.settings.headingFor", { name: selected[0].tenantName })}
+        </Heading>
+      )}
+
+      {instant.length > 0 && (
+        <InstantSection categories={instant} context={context} onSave={save} />
+      )}
+      {digest.length > 0 && <DigestSection categories={digest} context={context} onSave={save} />}
+      {data.always.length > 0 && <AlwaysSection always={data.always} />}
+      {DevicesSummary !== undefined && <DevicesSummary />}
+    </div>
+  );
+}

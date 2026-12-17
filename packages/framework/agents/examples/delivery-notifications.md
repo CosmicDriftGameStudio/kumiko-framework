@@ -60,6 +60,7 @@ The `support` feature `r.requires({ features: ["delivery"] })`: channels are fea
 - **Push devices (`push-devices.integration.test.ts`):** `createChannelPushFeature({ transport })` without `resolveToken` keeps one device per session. The signed-in app registers its token over HTTP (`channel-push:write:register-device`), a ticket push reaches it, and after logout nothing is sent. Needs `sessions`.
 - **Direct transport:** to send straight to Apple and Google, pass `createPlatformPushTransport({ ios: createApnsPushTransport({ teamId, keyId, privateKey, topic }), android: createFcmPushTransport({ projectId, clientEmail, privateKey }) })` from `@cosmicdrift/kumiko-bundled-features/channel-push` as `transport`. It routes each message by the platform of the stored device (`message.platform`) to APNs or FCM, with no Expo in between. It works in the device mode only: with `resolveToken` the message has no platform and is refused. A token rejected as `BadDeviceToken`, `DeviceTokenNotForTopic` or `INVALID_ARGUMENT` counts as a permanent failure, and the device is kept.
 - **Expo transport:** for an Expo app that sends through Expo's push service instead, pass `createExpoPushTransport({ onDeviceNotRegistered })` from `@cosmicdrift/kumiko-bundled-features/channel-push` as `transport`. It checks receipts after 60 s and calls `onDeviceNotRegistered(tokenHash)` for a token Expo reports as gone; match it with `pushTokenHashOf(token)` (the `tokenHash` field of `push-device`). A gone or otherwise permanently refused send counts as `failed` and is not retried. A project with Expo's enhanced push security needs `accessToken` (the Expo access token) on `createExpoPushTransport`, else Expo answers every send with 401.
+- **Catalog entry:** `catalog` on a notification states its kind, category, allowed channels and how long it may wait (`sound: true` on an `alarm` makes its push ring). `ticket-assigned` is a `notice` (the in-app entry always stays, email and push are on by default and can be switched off, also per category as `category:tickets`); `access-revoked` is a `security` message that no preference or unsubscribe stops. A channel missing from the entry is skipped as `channel_not_allowed`, and a queued message that is too old, or whose recipient was deleted, left the tenant or opted out meanwhile, is dropped at send time. With a catalog entry that allows `push`, `templates.push` is required (boot-checked) and only its title, text and `data.target` reach Apple and Google, never the rest of `data`; the entry's time to live becomes the push expiry, so an outdated alarm is not delivered hours later. Attempt log rows of `security` messages are kept for 3 years, all others for `attemptLogRetentionDays` (default 90).
 
 ## Source files
 
@@ -236,8 +237,10 @@ describe("delivery-notifications sample", () => {
     );
     expect(push).toBeDefined();
     expect(push?.title).toBe("New ticket");
-    expect(push?.body).toContain("Login-Button");
-    expect(push?.body).toContain("critical");
+    expect(push?.body).toBe("A ticket was assigned to you.");
+    expect(push?.body).not.toContain("Login-Button");
+    expect(push?.sound).toBe(false);
+    expect(push?.timeToLiveSeconds).toBe(7 * 24 * 60 * 60);
 
     // --- Assert: DeliveryLog has entries for all 3 channels ---
     const logs = await selectMany(db, deliveryAttemptsTable, {
@@ -527,7 +530,8 @@ describe("channel-push device mode", () => {
 
     expect((await assign("Printer on fire")).status).toBe(200);
     expect(pushTransport.sent.map((message) => message.token)).toEqual([DEVICE_TOKEN]);
-    expect(pushTransport.sent[0]?.body).toContain("Printer on fire");
+    expect(pushTransport.sent[0]?.body).toBe("A ticket was assigned to you.");
+    expect(pushTransport.sent[0]?.body).not.toContain("Printer on fire");
 
     const second = await login("device@example.com");
     expect(
@@ -600,11 +604,24 @@ function ticketExecutor() {
 // --- Feature ---
 
 export const TICKET_ASSIGNED = qn("support", QnTypes.notify, "ticket-assigned");
+export const ACCESS_REVOKED = qn("support", QnTypes.notify, "access-revoked");
 
 export const supportFeature = defineFeature("support", (r) => {
   r.requires({ features: ["delivery"] });
 
   r.entity(ticketEntity);
+
+  // The settings screen shows these texts for every catalog category; boot fails without them.
+  r.translations({
+    keys: {
+      "delivery.category.tickets.label": { en: "Tickets" },
+      "delivery.category.tickets.hint": { en: "Notices about tickets assigned to you." },
+      "delivery.category.account-security.label": { en: "Account security" },
+      "delivery.category.account-security.hint": {
+        en: "Warnings about changes to your account access.",
+      },
+    },
+  });
 
   r.notification({
     name: "ticket-assigned",
@@ -621,17 +638,45 @@ export const supportFeature = defineFeature("support", (r) => {
       },
     },
     meta: { en: { subject: "Support ticket #{{ticketId}} ({{priority}})" } },
+    // A notice: the in-app entry stays, a person can switch email and push off, and a message
+    // not delivered within a week is dropped.
+    catalog: {
+      kind: "notice",
+      category: "tickets",
+      channels: { inApp: "on", email: "on", push: "on" },
+      timeToLiveMinutes: 7 * 24 * 60,
+    },
     // inApp and push build their own short text; email renders the stored
-    // template with the notify data as variables.
+    // template with the notify data as variables. A catalog notification that allows push needs
+    // templates.push, and the text shows on the lock screen: no names, amounts or bank data.
     templates: {
       inApp: (data) => ({
         title: `New ticket: ${data["title"]}`,
         body: (data["description"] as string) || "A ticket was assigned to you.",
       }),
-      push: (data) => ({
+      push: () => ({
         title: "New ticket",
-        body: `${data["title"]} (${data["priority"]})`,
+        body: "A ticket was assigned to you.",
       }),
+    },
+  });
+
+  // A security message: only email, always sent, no opt-out and no unsubscribe link, whatever
+  // priority the caller passes.
+  r.notification({
+    name: "access-revoked",
+    variables: { url: templateVariable.link({ required: true }) },
+    template: {
+      en: {
+        body: '<h1>Your support access was removed</h1><p><a data-button href="{{url}}">Review your account</a></p>',
+      },
+    },
+    meta: { en: { subject: "Your support access was removed" } },
+    catalog: {
+      kind: "security",
+      category: "account-security",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
     },
   });
 

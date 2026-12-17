@@ -122,6 +122,49 @@ describe("apns transport", () => {
     expect(seen[1]?.headers["apns-priority"]).toBe("5");
   });
 
+  test("a message with sound rings with time-sensitive priority and expires after its time to live", async () => {
+    const { seen, authority } = await startServer([{ status: 200 }]);
+    const transport = transportFor(authority, {
+      presentation: () => ({ priority: "normal", channelId: "alarm" }),
+    });
+    await transport.send({ ...MESSAGE, sound: true, timeToLiveSeconds: 600 });
+
+    const [request] = seen;
+    expect(request?.headers["apns-priority"]).toBe("10");
+    const expiresIn = Number(request?.headers["apns-expiration"]) - Date.now() / 1000;
+    expect(expiresIn).toBeGreaterThan(550);
+    expect(expiresIn).toBeLessThan(650);
+    expect(JSON.parse(request?.body ?? "{}").aps).toEqual({
+      alert: { title: "Alarm", body: "api is down" },
+      sound: "default",
+      "interruption-level": "time-sensitive",
+    });
+  });
+
+  test("a message without sound drops the sound and the interruption level the presentation chose", async () => {
+    const { seen, authority } = await startServer([{ status: 200 }]);
+    const transport = transportFor(authority, {
+      presentation: () => ({ sound: "default", interruptionLevel: "time-sensitive" }),
+    });
+    await transport.send({ ...MESSAGE, sound: false });
+
+    expect(JSON.parse(seen[0]?.body ?? "{}").aps).toEqual({
+      alert: { title: "Alarm", body: "api is down" },
+    });
+  });
+
+  test("a message without a catalog entry keeps the presentation and the one hour expiry", async () => {
+    const { seen, authority } = await startServer([{ status: 200 }]);
+    const transport = transportFor(authority, {
+      presentation: () => ({ sound: "default", interruptionLevel: "time-sensitive" }),
+    });
+    await transport.send(MESSAGE);
+
+    const expiresIn = Number(seen[0]?.headers["apns-expiration"]) - Date.now() / 1000;
+    expect(expiresIn).toBeGreaterThan(3500);
+    expect(JSON.parse(seen[0]?.body ?? "{}").aps.sound).toBe("default");
+  });
+
   test("one connection serves several sends and the provider token is reused", async () => {
     const { seen, authority, sessionCount } = await startServer([]);
     const transport = transportFor(authority);

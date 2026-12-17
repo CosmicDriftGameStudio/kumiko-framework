@@ -111,6 +111,42 @@ describe("expo push transport", () => {
     expect(calls[1]?.body).toEqual({ to: MESSAGE.token, title: "t", body: "b", data: {} });
   });
 
+  test("a message with sound rings, is time-sensitive and expires after its time to live", async () => {
+    const { transport, calls } = setup(
+      () => acceptTicket(),
+      undefined,
+      () => ({ channelId: "alarm", priority: "normal" }),
+    );
+    await transport.send({ ...MESSAGE, sound: true, timeToLiveSeconds: 600 });
+    expect(calls[0]?.body).toEqual({
+      to: MESSAGE.token,
+      title: "t",
+      body: "b",
+      data: {},
+      sound: "default",
+      priority: "high",
+      channelId: "alarm",
+      interruptionLevel: "time-sensitive",
+      ttl: 600,
+    });
+  });
+
+  test("a message without sound sends none, whatever the presentation chose", async () => {
+    const { transport, calls } = setup(
+      () => acceptTicket(),
+      undefined,
+      () => ({ sound: "default", interruptionLevel: "time-sensitive", channelId: "notices" }),
+    );
+    await transport.send({ ...MESSAGE, sound: false });
+    expect(calls[0]?.body).toEqual({
+      to: MESSAGE.token,
+      title: "t",
+      body: "b",
+      data: {},
+      channelId: "notices",
+    });
+  });
+
   test("a push request Expo rejects with 4xx is permanent, so the send job does not retry it", async () => {
     for (const status of [400, 401, 403]) {
       const { transport } = setup(() => jsonResponse({}, status));

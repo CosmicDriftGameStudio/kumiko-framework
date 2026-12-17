@@ -38,6 +38,9 @@ export type InAppInboxRow = {
   readonly isRead: boolean;
   readonly createdAt: string;
   readonly target: InAppNotificationTarget | null;
+  /** Only in a list that spans all administrations of the person. */
+  readonly tenantId?: string;
+  readonly tenantName?: string | null;
 };
 
 export type InAppInboxResult = {

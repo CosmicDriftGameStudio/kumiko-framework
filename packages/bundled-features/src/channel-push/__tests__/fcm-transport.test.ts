@@ -87,6 +87,32 @@ describe("fcm transport", () => {
     });
   });
 
+  test("a message with sound rings with high priority and expires after its time to live", async () => {
+    const { transport, calls } = setup(
+      (call) => (isTokenCall(call) ? tokenReply() : jsonResponse({})),
+      { presentation: () => ({ priority: "normal", channelId: "alarm" }) },
+    );
+    await transport.send({ ...MESSAGE, sound: true, timeToLiveSeconds: 600 });
+    expect(JSON.parse(calls[1]?.body ?? "{}").message.android).toEqual({
+      priority: "HIGH",
+      ttl: "600s",
+      notification: { channel_id: "alarm", sound: "default" },
+    });
+  });
+
+  test("a message without sound drops the sound the presentation chose and keeps the channel", async () => {
+    const { transport, calls } = setup(
+      (call) => (isTokenCall(call) ? tokenReply() : jsonResponse({})),
+      { presentation: () => ({ sound: "default", priority: "high", channelId: "notices" }) },
+    );
+    await transport.send({ ...MESSAGE, sound: false });
+    expect(JSON.parse(calls[1]?.body ?? "{}").message.android).toEqual({
+      priority: "HIGH",
+      ttl: "3600s",
+      notification: { channel_id: "notices" },
+    });
+  });
+
   test("priority normal sends NORMAL and no presentation leaves out the notification options", async () => {
     const { transport, calls } = setup(
       (call) => (isTokenCall(call) ? tokenReply() : jsonResponse({})),

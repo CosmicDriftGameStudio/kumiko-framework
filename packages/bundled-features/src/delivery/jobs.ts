@@ -9,33 +9,61 @@
 // not fail. deliveryRenderJob and the legacy send payload shape drain them; new jobs never use them.
 
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import type {
-  DeliveryErrorCode,
-  JobContext,
-  JobHandlerFn,
-  Registry,
-  TenantId,
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import {
+  type DeliveryErrorCode,
+  EXT_PRINCIPAL_STATUS,
+  type JobContext,
+  type JobDeferral,
+  type JobHandlerFn,
+  type NotificationCatalogEntry,
+  type Registry,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import * as z from "zod";
 import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
+import { activeMemberTenantIds } from "../tenant/index.ts";
+import { USER_STATUS, userTable } from "../user/index.ts";
 import {
   emailAttachmentRefSchema,
   MAX_EMAIL_ATTACHMENTS,
   toAttachmentRef,
 } from "./attachment-ref.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
-import { buildChannelContext } from "./channel-context.ts";
-import { DeliveryJobs, deliveryIdempotencyRedisKey, deliveryPriorityRank } from "./constants.ts";
+import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
+import {
+  DeliveryJobs,
+  deliveryIdempotencyRedisKey,
+  deliveryPriorityRank,
+  EMAIL_CHANNEL_NAME,
+} from "./constants.ts";
+import { selectNotificationPolicies } from "./db/queries/policies.ts";
 import { collectChannels } from "./delivery-service.ts";
+import { WHEN_UNREAD_WAIT_MS } from "./effective-delivery-mode.ts";
 import {
   channelMessageSchema,
   type DeliveryJobContent,
   jobContentFieldSchema,
   openJobContent,
 } from "./job-content-seal.ts";
+import {
+  MAIL_SETTINGS_URL_DATA_KEY,
+  mailFooterNoteFor,
+  withMailFooterNote,
+} from "./mail-footer-note.ts";
+import {
+  catalogDeliveryMode,
+  catalogEntryOf,
+  IN_APP_CHANNEL_NAME,
+  isExpired,
+  overridesOptOut,
+  preferenceTypeNamesFor,
+} from "./notification-catalog.ts";
+import { loadPreferencesByUser } from "./notification-preference-gate.ts";
+import { notificationTypeNames } from "./notification-type-aliases.ts";
 import {
   openRecipientAddress,
   type RecipientAddressField,
@@ -58,6 +86,11 @@ const jobBaseSchema = z.object({
   idempotencyKey: z.string().optional(),
   // The notify() key as given, for the channel context; idempotencyKey above is only the release key.
   notifyIdempotencyKey: z.string().optional(),
+  // Ties the send to the in-app message of the same notify() call.
+  notifyCallId: z.string().optional(),
+  // Set only for notifications with a catalog entry; older payloads carry neither and skip the re-check.
+  queuedAt: z.number().optional(),
+  recipientIsUser: z.boolean().optional(),
 });
 
 type JobBase = z.infer<typeof jobBaseSchema>;
@@ -128,6 +161,43 @@ function toMessage(message: DeliveryJobContent["message"]): ChannelMessage {
     data: message.data,
     locale: message.locale,
   };
+}
+
+// Mails of the notification catalog say why they come and where to change it.
+async function withCatalogFooterNote(
+  message: ChannelMessage,
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  tenantId: TenantId,
+): Promise<ChannelMessage> {
+  const entry = catalogEntryOf(ctx.registry, p.notificationType);
+  const { systemDb } = ctx;
+  // skip: not a catalog mail to a user, nothing to explain
+  if (
+    entry === undefined ||
+    systemDb === undefined ||
+    ctx.registry === undefined ||
+    p.channelName !== EMAIL_CHANNEL_NAME ||
+    p.recipientIsUser !== true ||
+    p.recipientId === null
+  ) {
+    return message;
+  }
+  const settingsUrl = message.data?.[MAIL_SETTINGS_URL_DATA_KEY];
+  const note = await mailFooterNoteFor({
+    db: requireTenantScopedDeps(ctx, tenantId).db,
+    systemDb,
+    registry: ctx.registry,
+    tenantId,
+    userId: p.recipientId,
+    entry,
+    notificationType: p.notificationType,
+    channelName: p.channelName,
+    locale: message.locale ?? "en",
+    settingsUrl: typeof settingsUrl === "string" ? settingsUrl : undefined,
+    hasUnsubscribeLink: typeof message.data?.["unsubscribeUrl"] === "string",
+  });
+  return note === undefined ? message : withMailFooterNote(message, note);
 }
 
 function entryFor(
@@ -238,11 +308,132 @@ async function openSendContent(
   };
 }
 
-async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext): Promise<void> {
+async function isRecipientDeleted(
+  db: DbConnection,
+  registry: Registry,
+  userId: string,
+): Promise<boolean> {
+  // skip: without the user feature there is no user table to ask
+  if (registry.getExtensionUsages(EXT_PRINCIPAL_STATUS).length === 0) return false;
+  const row = await fetchOne<{ status: string; isDeleted: boolean }>(db, userTable, {
+    id: userId,
+  });
+  return row === undefined || row.isDeleted || row.status === USER_STATUS.Deleted;
+}
+
+type SendSkipReason = Extract<
+  DeliveryErrorCode,
+  "expired" | "recipient_deleted" | "not_a_member" | "preference_disabled" | "already_read"
+>;
+
+type SendGate = SendSkipReason | { readonly waitMs: number } | undefined;
+
+// A message with no in-app counterpart (channel not mounted, skipped or failed) counts as unread:
+// a notification must never be lost.
+async function wasReadInApp(
+  db: DbConnection,
+  registry: Registry,
+  p: JobBase,
+  tenantId: TenantId,
+  userId: string,
+): Promise<boolean> {
+  if (p.notifyCallId === undefined) return false;
+  const inApp = collectChannels(registry).find((channel) => channel.name === IN_APP_CHANNEL_NAME);
+  const read = await inApp?.wasRead?.(db, { tenantId, userId, notifyCallId: p.notifyCallId });
+  return read === true;
+}
+
+async function recipientBlockReason(
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  recipientId: string,
+  entry: NotificationCatalogEntry,
+): Promise<SendSkipReason | undefined> {
+  // Content is sealed under the app key, not the person's, so erasure alone does not stop this job.
+  // The grace period before deletion (deletionRequested) still counts as present.
+  if (await isRecipientDeleted(db, registry, recipientId)) return "recipient_deleted";
+  if (overridesOptOut(entry)) return undefined;
+  // delivery requires tenant, so the membership table is always there.
+  const memberOf = await activeMemberTenantIds(db, recipientId);
+  return memberOf.has(tenantId) ? undefined : "not_a_member";
+}
+
+async function preferenceGate(
+  p: JobBase,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  recipientId: string,
+  entry: NotificationCatalogEntry,
+  canWait: boolean,
+): Promise<SendGate> {
+  const names = notificationTypeNames(registry, p.notificationType);
+  const byUser = await loadPreferencesByUser(
+    db,
+    tenantId,
+    [recipientId],
+    preferenceTypeNamesFor(names, entry),
+  );
+  const mode = catalogDeliveryMode({
+    entry,
+    rows: byUser.get(recipientId) ?? [],
+    policies: await selectNotificationPolicies(db, tenantId),
+    names,
+    channelName: p.channelName,
+  });
+  if (mode === "never") return "preference_disabled";
+  if (mode === "immediate") return undefined;
+
+  const waitedMs = p.queuedAt === undefined ? WHEN_UNREAD_WAIT_MS : Date.now() - p.queuedAt;
+  if (waitedMs < WHEN_UNREAD_WAIT_MS && canWait) {
+    return { waitMs: Math.ceil(WHEN_UNREAD_WAIT_MS - waitedMs) };
+  }
+  return (await wasReadInApp(db, registry, p, tenantId, recipientId)) ? "already_read" : undefined;
+}
+
+// Time, membership and preferences change between queueing and sending; the same gate as at
+// queueing decides again, before the sealed content is opened.
+async function reasonToSkipBeforeSend(
+  p: JobBase,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  canWait: boolean,
+): Promise<SendGate> {
+  const entry = catalogEntryOf(registry, p.notificationType);
+  // skip: no catalog entry, nothing to re-check
+  if (entry === undefined) return undefined;
+  if (p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) return "expired";
+  // skip: no user recipient (route address) or payload from before the re-check
+  if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
+
+  const blocked = await recipientBlockReason(db, registry, tenantId, p.recipientId, entry);
+  if (blocked !== undefined) return blocked;
+  return preferenceGate(p, db, registry, tenantId, p.recipientId, entry, canWait);
+}
+
+async function sendStep(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+): Promise<JobDeferral | undefined> {
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
+  const gate = await reasonToSkipBeforeSend(p, db, registry, tenantId, ctx.canDefer);
+  if (typeof gate === "object") return ctx.defer(gate.waitMs);
+  const skipReason = gate;
+  if (skipReason !== undefined) {
+    // Ends the job as done: a retry would only reach the same verdict.
+    await appendAttemptEvent(
+      db,
+      registry,
+      p.deliveryAttemptId,
+      entryFor(p, "skipped", skipReason, null),
+    );
+    return undefined;
+  }
   const channel = resolveChannel(registry, p.channelName);
-  const channelCtx = buildChannelContext(
+  const tenantCtx = buildChannelContext(
     db,
     registry,
     undefined,
@@ -253,6 +444,10 @@ async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext
     p.notifyIdempotencyKey,
     ctx.obs.log,
   );
+  const channelCtx = {
+    ...withSystemDbFor(tenantCtx, db, p.channelName),
+    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
+  };
 
   // A missing or rotated key must not hide the original failure, so the log row just omits the address.
   let opened: Awaited<ReturnType<typeof openSendContent>>;
@@ -262,7 +457,7 @@ async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext
     return failAttempt(ctx, db, registry, p, null, "send_failed", err);
   }
   const { content } = opened;
-  const message = toMessage(content.message);
+  const message = await withCatalogFooterNote(toMessage(content.message), p, ctx, tenantId);
 
   let rendered: RenderedMessage | undefined = opened.rendered;
   if (rendered === undefined && channel.render) {
@@ -303,6 +498,7 @@ async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext
   // A soft failure ends the job successfully, so no retry follows and the caller's
   // retry must not be skipped as a duplicate.
   if (result.status === "failed") await releaseIdempotencyKey(ctx, p);
+  return undefined;
 }
 
 function toSendRendered(rendered: RenderedMessage): LegacyRendered {
@@ -346,7 +542,7 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
   const channel = resolveChannel(registry, p.channelName);
-  const channelCtx = buildChannelContext(
+  const tenantCtx = buildChannelContext(
     db,
     registry,
     undefined,
@@ -357,6 +553,7 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
     p.notifyIdempotencyKey,
     ctx.obs.log,
   );
+  const channelCtx = withSystemDbFor(tenantCtx, db, p.channelName);
 
   let rendered: RenderedMessage;
   try {
