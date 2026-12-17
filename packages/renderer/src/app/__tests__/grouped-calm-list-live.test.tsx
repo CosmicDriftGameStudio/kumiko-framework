@@ -85,7 +85,11 @@ function GroupedProbe(): React.ReactNode {
 }
 
 function setup(initial: Ticket[], options: { totals?: boolean } = {}) {
-  const state = { tickets: initial, calls: 0 };
+  const state: { tickets: Ticket[]; calls: number; gate: Promise<void> | undefined } = {
+    tickets: initial,
+    calls: 0,
+    gate: undefined,
+  };
   const listeners = new Set<() => void>();
   const subscribe: LiveEventSubscriber = (entity, listener) => {
     if (entity !== "ticket") return () => {};
@@ -117,6 +121,8 @@ function setup(initial: Ticket[], options: { totals?: boolean } = {}) {
     if (aggregate !== undefined) {
       const counts = new Map<string, number>();
       for (const t of state.tickets) counts.set(t.status, (counts.get(t.status) ?? 0) + 1);
+      // Read first, answered later: what changes in between is not in this answer.
+      await state.gate;
       return {
         isSuccess: true,
         data: {
@@ -253,5 +259,29 @@ describe("calm grouped list live", () => {
     await waitFor(() => expect(text("waiting")).toBe("0"));
     expect(text("rows")).toBe("t1");
     expect(text("group-open")).toBe("1|open");
+  });
+
+  test("a change that lands while the click reloads raises the notice again", async () => {
+    const { state, signal } = setup([ticket("t1", "open")]);
+    await waitFor(() => expect(text("rows")).toBe("t1"));
+    state.tickets = [ticket("t1", "open"), ticket("t2", "new")];
+    await signal();
+    await waitFor(() => expect(text("waiting")).toBe("1"));
+
+    let release = (): void => {};
+    state.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const asked = state.calls;
+    fireEvent.click(screen.getByTestId("show"));
+    await waitFor(() => expect(state.calls).toBeGreaterThan(asked));
+    state.tickets = [...state.tickets, ticket("t3", "late")];
+    await signal();
+    state.gate = undefined;
+    await act(async () => release());
+
+    await waitFor(() => expect(text("group-new")).toBe("1|open"));
+    await waitFor(() => expect(text("waiting")).toBe("1"));
+    expect(screen.queryByTestId("group-late")).toBeNull();
   });
 });

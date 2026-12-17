@@ -121,6 +121,7 @@ const rowStyles = createThemedStyles((colors) => {
 type RowLook = {
   readonly muted: boolean;
   readonly struck: boolean;
+  readonly note: string | undefined;
   readonly fillTone: ReturnType<typeof statusToneForOptionTone>;
 };
 
@@ -129,6 +130,7 @@ function rowLookOf(props: DataTableProps, row: ListRowViewModel): RowLook {
   const declared = props.rowFill?.(row) === true ? props.rowTone?.(row) : undefined;
   return {
     struck,
+    note: props.rowNote?.(row),
     muted: struck || props.rowMuted?.(row) === true,
     fillTone: declared === undefined ? undefined : statusToneForOptionTone(declared),
   };
@@ -266,6 +268,7 @@ function RowText({
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
+  const notePart = look.note === undefined ? [] : [{ key: "row-note", text: look.note }];
   const statusPart =
     roles.status === undefined || editedFields.has(roles.status.field)
       ? []
@@ -286,7 +289,10 @@ function RowText({
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
-      <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} struck={look.struck} />
+      <MetaLine
+        parts={[...notePart, ...statusPart, ...metaColumns.map(metaPart)]}
+        struck={look.struck}
+      />
       {paragraphs.map((col) => (
         <Text key={col.field} style={[styles.paragraph, dimmed, struck]}>
           {text(col)}

@@ -63,20 +63,6 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   const autoRetriedRef = useRef(false);
   const [mergeSettledTick, setMergeSettledTick] = useState(0);
 
-  // Runs after the [initial] effect below in the same commit, so a refetch that brought a new
-  // record has consumed the merge by now; an identical answer (same reference) leaves it armed.
-  // An armed merge never outlives its own refetch, or a later foreign change would save unasked.
-  useEffect(() => {
-    // skip: no refetch has settled yet
-    if (mergeSettledTick === 0) return;
-    const merge = mergeRef.current;
-    mergeRef.current = null;
-    // skip: the [initial] effect already took it
-    if (merge === null) return;
-    autoRetriedRef.current = true;
-    merge.retry();
-  }, [mergeSettledTick]);
-
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -140,6 +126,20 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
         }
       });
   }, [initial, enabled, controller]);
+
+  // Must stay below the [initial] effect: React runs effects in this order, so a refetch that brought a new
+  // record has consumed the merge by now; an identical answer (same reference) leaves it armed.
+  // An armed merge never outlives its own refetch, or a later foreign change would save unasked.
+  useEffect(() => {
+    // skip: no refetch has settled yet
+    if (mergeSettledTick === 0) return;
+    const merge = mergeRef.current;
+    mergeRef.current = null;
+    // skip: the [initial] effect already took it
+    if (merge === null) return;
+    autoRetriedRef.current = true;
+    merge.retry();
+  }, [mergeSettledTick]);
 
   const dropConflict = useCallback((field: string): void => {
     setConflicts((prev) => {

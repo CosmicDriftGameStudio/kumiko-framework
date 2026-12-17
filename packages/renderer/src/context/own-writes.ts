@@ -1,3 +1,4 @@
+import { isUuid } from "@cosmicdrift/kumiko-types/identifiers";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { createStore, type Dispatcher } from "../headless/index.ts";
 
@@ -5,13 +6,17 @@ import { createStore, type Dispatcher } from "../headless/index.ts";
 // else to the same record counts as theirs.
 export const OWN_WRITE_WINDOW_MS = 10_000;
 
-// Which key names the written record differs per handler (id, incidentId, ids), so every top-level
-// string counts. They are only ever compared with ids of rows.
-function topLevelStrings(value: unknown): readonly string[] {
+// Which key names the written record differs per handler (id, incidentId, ids), so every top-level id
+// counts. Only ids: a typed text or a password must not linger in a readable store.
+function topLevelIds(value: unknown): readonly string[] {
   if (!isPlainObject(value)) return [];
-  return Object.values(value)
-    .flat()
-    .filter((entry) => typeof entry === "string");
+  return Object.values(value).flat().filter(isUuid);
+}
+
+// `<feature>:write:<entity>:<verb>`; other names leave the entity unknown.
+function writtenEntities(type: string): readonly string[] {
+  const [, kind, entity, verb] = type.split(":");
+  return kind === "write" && entity !== undefined && verb !== undefined ? [entity] : [];
 }
 
 /** Remembers successful writes for a moment, so lists can tell the user's own change from someone else's. */
@@ -42,7 +47,7 @@ export function withOwnWriteMemory(dispatcher: Dispatcher): Dispatcher {
     write: async (type, payload, opts) => {
       const result = await dispatcher.write<never>(type, payload, opts);
       if (result.isSuccess) {
-        remember([...topLevelStrings(payload), ...topLevelStrings(result.data)]);
+        remember([...writtenEntities(type), ...topLevelIds(payload), ...topLevelIds(result.data)]);
       }
       return result;
     },
@@ -51,7 +56,10 @@ export function withOwnWriteMemory(dispatcher: Dispatcher): Dispatcher {
       if (result.isSuccess) {
         const answers = result.results.map((slot) => (slot.isSuccess ? slot.data : undefined));
         const payloads = commands.map((command) => command.payload);
-        remember([...payloads, ...answers].flatMap(topLevelStrings));
+        remember([
+          ...commands.flatMap((command) => writtenEntities(command.type)),
+          ...[...payloads, ...answers].flatMap(topLevelIds),
+        ]);
       }
       return result;
     },

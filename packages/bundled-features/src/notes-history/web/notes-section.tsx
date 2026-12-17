@@ -185,6 +185,11 @@ export function NotesSection({
 
       <div className="flex flex-col gap-3" data-testid="notes-section-history">
         <Heading variant="section">{t("notesHistory.section.historyTitle")}</Heading>
+        {notes.error !== null && (
+          <Banner variant="error" testId="notes-section-refetch-error">
+            <Text>{t(notes.error.i18nKey, notes.error.i18nParams)}</Text>
+          </Banner>
+        )}
         {rows.length === 0 ? (
           <Text variant="small">{t("notesHistory.section.empty")}</Text>
         ) : (

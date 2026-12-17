@@ -231,5 +231,10 @@
     "whenToUse": "Each tenant needs its own default currency and locale for money and locale fields instead of a hard-coded value.",
     "sampleBlurb": "A per-tenant currency and locale default fills money and locale fields on create, without a hard-coded literal in the field.",
     "screenshot": "/screenshots/features/tenant-settings-tenant.png"
+  },
+  "notes-history": {
+    "primarySample": "recipes-notes-history-basic",
+    "whenToUse": "You want dated, attributed notes on a record that nobody can edit or delete afterwards.",
+    "sampleBlurb": "A task keeps its note history without a notes column; the entries live in the bundled feature."
   }
 }

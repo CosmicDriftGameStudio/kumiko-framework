@@ -4,7 +4,7 @@ import {
   type ListAggregateResult,
 } from "@cosmicdrift/kumiko-types/list-aggregate-types";
 import { relatedListGroupKey } from "@cosmicdrift/kumiko-types/screen";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import type { Command, Dispatcher, DispatcherError, QueryResult } from "../headless/index.ts";
 import type {
@@ -13,7 +13,7 @@ import type {
   RowSwap,
   ServerGroupsBuild,
 } from "./list-server-groups.ts";
-import { subscribeToEntities, useLiveEntitiesForQuery } from "./live-query-entities.ts";
+import { subscribeToEntities, useLiveEntitiesWithLinks } from "./live-query-entities.ts";
 import { createLiveRefetchScheduler } from "./live-refetch-scheduler.ts";
 import { compareRows, NOTHING_WAITING, type WaitingChanges } from "./row-comparison.ts";
 import { useRefetchEvents } from "./use-refetch-events.ts";
@@ -237,14 +237,12 @@ export function useGroupedLiveCompare(args: {
   const { queryType, enabled, searchesIndex } = args;
   const dispatcher = useDispatcher();
   const subscribeLive = useRefetchEvents();
-  const queryEntities = useLiveEntitiesForQuery(queryType);
-  const linkedKey = (args.linkedEntities ?? []).join(",");
-  const liveEntities = useMemo(
-    () =>
-      linkedKey === "" ? queryEntities : [...new Set([...queryEntities, ...linkedKey.split(",")])],
-    [queryEntities, linkedKey],
-  );
+  const liveEntities = useLiveEntitiesWithLinks(queryType, args.linkedEntities);
   const epochRef = useRef(0);
+  // A signal since the last click: an answer asked for before it may lack the change, and a comparison
+  // with the answer it replaces is void, so the new answer is compared once more.
+  const signalledRef = useRef(false);
+  const triggerRef = useRef<(() => void) | null>(null);
   const [failure, setFailure] = useState<{
     readonly base: ListAggregateResult;
     readonly error: DispatcherError;
@@ -262,6 +260,7 @@ export function useGroupedLiveCompare(args: {
     const run = async (): Promise<void> => {
       const ctx = latestRef.current;
       const facts = factsRef.current;
+      // skip: no settled answer to compare with; the next one triggers again
       if (facts === null || ctx.groupsAnswer !== facts.base) return;
       const epoch = epochRef.current;
       const payloads = [
@@ -288,20 +287,33 @@ export function useGroupedLiveCompare(args: {
       setOutcome(judged.outcome);
     };
     const scheduler = createLiveRefetchScheduler(run);
+    triggerRef.current = () => scheduler.trigger();
     const unsubscribe = subscribeToEntities(
       subscribeLive,
       liveEntities,
-      () => scheduler.trigger(),
+      () => {
+        signalledRef.current = true;
+        scheduler.trigger();
+      },
       {
         includeSearchIndexed: searchesIndex,
       },
     );
     return () => {
       disposed = true;
+      triggerRef.current = null;
       unsubscribe();
       scheduler.dispose();
     };
   }, [enabled, liveEntities, subscribeLive, searchesIndex]);
+
+  const { groupsAnswer } = args;
+  useEffect(() => {
+    // skip: no answer yet, or nothing changed since it was asked for
+    if (groupsAnswer === undefined || !signalledRef.current) return;
+    signalledRef.current = false;
+    triggerRef.current?.();
+  }, [groupsAnswer]);
 
   const current = outcome !== null && outcome.base === args.groupsAnswer ? outcome : null;
   const settle = useCallback(
@@ -333,6 +345,7 @@ export function useGroupedLiveCompare(args: {
   );
   const reset = useCallback(() => {
     epochRef.current += 1;
+    signalledRef.current = false;
     setOutcome(null);
     setFailure(null);
   }, []);

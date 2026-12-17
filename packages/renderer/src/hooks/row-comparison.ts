@@ -1,3 +1,5 @@
+import { structurallyEqual } from "../headless/form/form-controller.ts";
+
 type Row = Readonly<Record<string, unknown>>;
 
 // The server caps `limit` at this; more affected rows are cheaper to reload as a whole.
@@ -41,7 +43,7 @@ export function rowChanged(shown: Row, fresh: Row): boolean {
   if (shownVersion !== undefined && freshVersion !== undefined && freshVersion !== shownVersion) {
     return freshVersion > shownVersion;
   }
-  return JSON.stringify(shown) !== JSON.stringify(fresh);
+  return !structurallyEqual(shown, fresh);
 }
 
 /** Null when a row has no string `id` or two rows share one: rows cannot be matched then. */

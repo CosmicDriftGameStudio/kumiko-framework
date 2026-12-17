@@ -292,8 +292,7 @@ function EntityEditUpdateBody({
   // left the form holding the now-stale `recordVersion` it captured at
   // mount — the next submit hit a version conflict. Set by
   // EntityEditSingletonBody to re-fetch this body's own detail query after
-  // a successful save, remounting the form (via the version-keyed `key`
-  // below) with the fresh version.
+  // a successful save; the open form adopts the fresh record and version.
   readonly autoReloadOnSave?: boolean;
   // Wired by EntityEditSingletonBody to re-run its list(limit:1) query
   // after a successful delete, so the branch flips back to the create form

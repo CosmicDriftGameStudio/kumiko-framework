@@ -4,7 +4,7 @@ import type { DispatcherError } from "../headless/index.ts";
 import {
   payloadHasSearchTerm,
   subscribeToEntities,
-  useLiveEntitiesForQuery,
+  useLiveEntitiesWithLinks,
 } from "../hooks/live-query-entities.ts";
 import { createLiveRefetchScheduler } from "../hooks/live-refetch-scheduler.ts";
 import {
@@ -694,13 +694,7 @@ export function useChangedRowPatch({
 }): ChangedRowPatch {
   const dispatcher = useDispatcher();
   const subscribeLive = useRefetchEvents();
-  const queryEntities = useLiveEntitiesForQuery(queryType);
-  const linkedKey = referenceEntityNames(referenceLinks).join(",");
-  const liveEntities = useMemo(
-    () =>
-      linkedKey === "" ? queryEntities : [...new Set([...queryEntities, ...linkedKey.split(",")])],
-    [queryEntities, linkedKey],
-  );
+  const liveEntities = useLiveEntitiesWithLinks(queryType, referenceEntityNames(referenceLinks));
   const fieldsKey = fieldsKeyOf(payload);
   const searchesIndex = payloadHasSearchTerm(payload);
   const [replacementState, setReplacementState] = useState<ReplacementState>({

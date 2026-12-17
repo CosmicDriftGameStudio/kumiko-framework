@@ -170,7 +170,8 @@ const CARD_MUTED_TEXT = "text-muted-foreground [&_.text-foreground]:text-muted-f
 // `contents`: the wrapper has no box, so a change of look never moves the card's parts.
 function cardTextLook(m: DataTableModel, row: ListRowViewModel): string | undefined {
   if (m.rowStruck?.(row) === true) return cn("contents *:line-through", CARD_MUTED_TEXT);
-  return m.rowMuted?.(row) === true ? cn("contents", CARD_MUTED_TEXT) : undefined;
+  if (m.rowMuted?.(row) !== true) return undefined;
+  return cn("contents", CARD_MUTED_TEXT, m.rowNote?.(row) !== undefined && "*:grayscale");
 }
 
 type CardSectionsInput = {

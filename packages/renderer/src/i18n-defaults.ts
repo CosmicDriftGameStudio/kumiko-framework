@@ -152,6 +152,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.newData.addedAndRemoved": "Show {added} new, {removed} gone",
     "kumiko.list.newData.addedShort": "{count} new",
     "kumiko.list.newData.removedShort": "{count} gone",
+    "kumiko.list.newData.rowGone": "gone",
     "kumiko.list.no-results": "No results for “{query}”",
     "kumiko.list.no-results.hint": "Check the spelling or try another term.",
     "kumiko.record.not-found.title": "This record was not found.",

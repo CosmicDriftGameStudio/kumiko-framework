@@ -388,7 +388,7 @@ export function useScreenListRows({
 
   const held = grouped ? heldByGroups(aggregates, reloadAll) : patch;
   const { showNewData } = held;
-  const waiting = useOwnChangesShown(held.waiting, showNewData);
+  const waiting = useOwnChangesShown(queryType, held.waiting, showNewData);
 
   if (grouped) {
     return {

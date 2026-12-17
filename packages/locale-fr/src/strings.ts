@@ -1189,6 +1189,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "Afficher {added} en plus, {removed} en moins",
   "kumiko.list.newData.addedShort": "{count} en plus",
   "kumiko.list.newData.removedShort": "{count} en moins",
+  "kumiko.list.newData.rowGone": "disparu",
   "kumiko.list.no-results": "Aucun résultat pour « {query} »",
   "kumiko.list.no-results.hint": "Vérifiez l’orthographe ou essayez un autre terme.",
   "kumiko.list.related-list-truncated":

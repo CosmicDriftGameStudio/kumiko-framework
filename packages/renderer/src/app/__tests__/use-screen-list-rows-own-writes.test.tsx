@@ -17,6 +17,12 @@ const QUERY_TYPE = "ps:query:incident:list";
 const ENTITY = "incident";
 const PAYLOAD = { limit: 20 };
 
+const uuid = (last: string): string => `01a0244b-71f2-76e4-854f-${last.padStart(12, "0")}`;
+const A = uuid("a");
+const B = uuid("b");
+const NEW = uuid("c");
+const THEIRS = uuid("d");
+
 const features: readonly FeatureSchema[] = [
   { featureName: "ps", entities: {}, screens: [], queryLiveEntities: { [QUERY_TYPE]: [ENTITY] } },
 ];
@@ -37,7 +43,7 @@ const ungrouped: ListAggregates = {
 };
 
 function setup(aggregates: ListAggregates = ungrouped) {
-  const server = { ids: ["a", "b"] };
+  const server = { ids: [A, B] };
   let listener: Parameters<LiveEventSubscriber>[1] | undefined;
   const subscribe: LiveEventSubscriber = (entity, next) => {
     if (entity === ENTITY) listener = next;
@@ -100,10 +106,11 @@ function setup(aggregates: ListAggregates = ungrouped) {
         },
       });
     },
-    write: (payload: unknown) =>
+    write: (payload: unknown, type = "ps:write:incident:open") =>
       act(async () => {
-        await hook.result.current.dispatcher.write("ps:write:incident:open", payload);
+        await hook.result.current.dispatcher.write(type, payload);
       }),
+    remembered: () => remembering.ownWrites?.getSnapshot(),
   };
 }
 
@@ -130,11 +137,11 @@ describe("what this session wrote itself", () => {
     const list = setup();
     await advance(0);
 
-    await list.write({ title: "Ausfall", answer: { id: "n" } });
-    list.change(["n", "a", "b"], "n");
+    await list.write({ title: "Ausfall", answer: { id: NEW } });
+    list.change([NEW, A, B], NEW);
     await settle();
 
-    expect(list.ids()).toEqual(["n", "a", "b"]);
+    expect(list.ids()).toEqual([NEW, A, B]);
     expect(Math.max(...list.seenCounts)).toBe(0);
   });
 
@@ -142,13 +149,13 @@ describe("what this session wrote itself", () => {
     const list = setup();
     await advance(0);
 
-    list.change(["n", "a", "b"], "n");
+    list.change([NEW, A, B], NEW);
     await settle();
-    expect(list.ids()).toEqual(["a", "b"]);
-    await list.write({ answer: { id: "n" } });
+    expect(list.ids()).toEqual([A, B]);
+    await list.write({ answer: { id: NEW } });
     await settle();
 
-    expect(list.ids()).toEqual(["n", "a", "b"]);
+    expect(list.ids()).toEqual([NEW, A, B]);
     expect(list.hook.result.current.list.waiting.count).toBe(0);
   });
 
@@ -156,22 +163,22 @@ describe("what this session wrote itself", () => {
     const list = setup();
     await advance(0);
 
-    await list.write({ incidentId: "a", answer: {} });
-    list.change(["b"], "a");
+    await list.write({ incidentId: A, answer: {} });
+    list.change([B], A);
     await settle();
 
-    expect(list.ids()).toEqual(["b"]);
+    expect(list.ids()).toEqual([B]);
   });
 
   test("someone else's entry waits behind the notice, also right after an own write", async () => {
     const list = setup();
     await advance(0);
 
-    await list.write({ answer: { id: "mine" } });
-    list.change(["theirs", "a", "b"], "theirs");
+    await list.write({ answer: { id: NEW } });
+    list.change([THEIRS, A, B], THEIRS);
     await settle();
 
-    expect(list.ids()).toEqual(["a", "b"]);
+    expect(list.ids()).toEqual([A, B]);
     expect(list.hook.result.current.list.waiting).toMatchObject({ added: 1, count: 1 });
   });
 
@@ -179,12 +186,12 @@ describe("what this session wrote itself", () => {
     const list = setup();
     await advance(0);
 
-    await list.write({ id: "a", answer: {} });
+    await list.write({ id: A, answer: {} });
     await advance(OWN_WRITE_WINDOW_MS);
-    list.change(["b"], "a");
+    list.change([B], A);
     await settle();
 
-    expect(list.ids()).toEqual(["a", "b"]);
+    expect(list.ids()).toEqual([A, B]);
     expect(list.hook.result.current.list.waiting.removed).toBe(1);
   });
 
@@ -200,9 +207,34 @@ describe("what this session wrote itself", () => {
 
     list.hook.rerender({ shown: oneMore });
     expect(shown).toBe(0);
-    await list.write({ answer: { id: "n" } });
+    await list.write({ answer: { id: NEW } });
 
     expect(shown).toBe(1);
     expect(list.hook.result.current.list.waiting.count).toBe(0);
+  });
+
+  test("a mere count right after an own write to something else stays behind the notice", async () => {
+    let shown = 0;
+    const list = setup({
+      ...ungrouped,
+      grouped: true,
+      calm: {
+        waiting: { ...NOTHING_WAITING, added: 1, count: 1 },
+        error: null,
+        show: async () => void shown++,
+      },
+    });
+    await list.write({ answer: { id: NEW } }, "notes-history:write:note-entry:create");
+
+    expect(shown).toBe(0);
+    expect(list.hook.result.current.list.waiting.count).toBe(1);
+  });
+
+  test("only ids and the entity are remembered, never what was typed", async () => {
+    const list = setup();
+    await advance(0);
+    await list.write({ id: A, title: "Ausfall", password: "geheim", answer: {} });
+
+    expect([...(list.remembered() ?? [])].sort()).toEqual([A, ENTITY].sort());
   });
 });
