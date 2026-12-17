@@ -1,0 +1,11 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-http-route-dispatch",
+  "description": "An r.httpRoute that runs handlers in-process with deps.dispatch, the system caller only through an explicit systemDispatch allowlist.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

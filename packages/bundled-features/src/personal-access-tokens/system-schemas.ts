@@ -15,28 +15,16 @@ export const patSystemIssuePayloadSchema = z.object({
   /** Shown next to the name, for example the connecting client's name. */
   meta: z.string().min(1).max(PAT_META_MAX_LENGTH).regex(PAT_META_PATTERN).optional(),
 });
-export const patSystemIssueResultSchema = z.object({
-  tokenId: z.string(),
-  rawToken: z.string(),
-  expiresAt: z.string(),
-});
 
 export const patSystemRekeyPayloadSchema = z.object({
   tokenId: z.uuid(),
   ttlSeconds: z.number().int().positive().max(MAX_TTL_SECONDS),
 });
-export const patSystemRekeyResultSchema = z.object({
-  rawToken: z.string(),
-  expiresAt: z.string(),
-});
 
 export const patSystemRevokePayloadSchema = z.object({ tokenId: z.uuid() });
-export const patSystemRevokeResultSchema = z.object({ revoked: z.boolean() });
 
 export const patSystemIsActivePayloadSchema = z.object({ tokenId: z.uuid() });
-export const patSystemIsActiveResultSchema = z.object({ active: z.boolean() });
 
 export const patSystemFindByRawTokenPayloadSchema = z.object({
   rawToken: z.string().min(1).max(256),
 });
-export const patSystemFindByRawTokenResultSchema = z.object({ tokenId: z.string().nullable() });

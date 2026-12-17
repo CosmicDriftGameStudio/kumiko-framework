@@ -36,6 +36,7 @@ or {
       `escapeHatch`,
       `unsafeAllTenants`,
       `systemIdentity`,
+      `systemDispatch`,
       `globalWrites`,
       `unsafeRaw`,
       `crossTenantReads`,
