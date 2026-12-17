@@ -303,6 +303,7 @@ type BannerProps = { // Banner for an inline message or page state (for example,
   actionsPlacement?: "end" | "below"; // Where `actions` sit: `end` (default) right of the text, `below` under it.
   padded?: boolean; // Adds outer spacing around the banner for page states where it renders alone in the main area (KumikoScreen "not-found", "loading", etc.).
   testId?: string;
+  live?: "polite"; // Announces the banner to screen readers without interrupting them (a status, not an alert).
   id?: string; // Set when a `<Field>` wraps this Banner as its control (no actual input exists for the label to target — see render-field.tsx's unsupported-field-type fallback).
 };
 interface BooleanFieldProps extends FieldBase {
@@ -764,6 +765,7 @@ type FormProps = { // Submit wrapper.
     subtitle?: string;
   }; // Drawer-hosted forms: context box above the fields.
   topBanner?: ReactNode; // Rendered above everything else in the form body (above `summary`), e.g. the submit error.
+  liveNotice?: ReactNode; // Notice that must stay in view while the form scrolls: web renders it directly above the action bar, native at the top (above the bar on Android with a pinned bottom bar).
   sectionNav?: FormSectionNavItem[]; // Titled sections for the "on this page" navigation next to a `screenForm`.
   sideRail?: ReactNode; // Columns of a `screenForm`: `sideRail` leads (wizard step navigation), `sidebar` follows from `xl` and replaces the section navigation.
   sidebar?: ReactNode;
@@ -1508,6 +1510,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   onCancel?: () => void;
   onReload?: () => unknown; // Reloads the host record.
   refreshToken?: number; // Bumped by the host after it refetched `initial`.
+  adoptServerChanges?: boolean; // A new `initial` (the host refetched the record someone else saved) is merged into the form field by field instead of being ignored: untouched fields follow, fields both sides changed keep the user's value and ask which one counts.
   onDirtyChange?: (dirty: boolean) => void; // Fires when the form gains or loses unsaved input (field changes or a dirty extension section).
   onCopyLink?: () => Promise<void> | void; // Copy-link action — only set in update mode (create mode has no entity id yet, hence no permalink).
   actions?: RenderEditAction[]; // Header action buttons, rendered before the built-in copy-link/ delete/cancel/save controls.
