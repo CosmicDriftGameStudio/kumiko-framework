@@ -20,6 +20,14 @@ function isHeaderSafe(value: string): boolean {
   return !/["\\\s]/.test(value);
 }
 
+function hasProtocol(value: string, protocols: readonly string[]): boolean {
+  try {
+    return protocols.includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
 function discoveryOf(wiring: Pick<ServerWiring, "options">): McpOAuthDiscovery | undefined {
   const { registry } = wiring.options;
   if (!registry.features.has(MCP_FEATURE_NAME)) return undefined;
@@ -42,6 +50,20 @@ export function mountMcpOAuthDiscovery(app: Hono, wiring: Pick<ServerWiring, "op
   if (oauth.authorizationServers.length === 0) {
     throw new Error(
       `feature "${MCP_FEATURE_NAME}" \`oauth.authorizationServers\` must not be empty`,
+    );
+  }
+  const badServer = oauth.authorizationServers.find((url) => !hasProtocol(url, ["https:"]));
+  if (badServer !== undefined) {
+    throw new Error(
+      `feature "${MCP_FEATURE_NAME}" \`oauth.authorizationServers\` entry "${badServer}" is not an https URL`,
+    );
+  }
+  if (
+    oauth.resourceDocumentation !== undefined &&
+    !hasProtocol(oauth.resourceDocumentation, ["http:", "https:"])
+  ) {
+    throw new Error(
+      `feature "${MCP_FEATURE_NAME}" \`oauth.resourceDocumentation\` is not an http(s) URL`,
     );
   }
   const scopes = oauth.scopesSupported ?? [];

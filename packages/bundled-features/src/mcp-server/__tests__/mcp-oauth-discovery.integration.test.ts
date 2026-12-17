@@ -2,6 +2,7 @@
 // resource metadata, and serves that document anonymously (RFC 9728).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import type { McpOAuthDiscovery } from "@cosmicdrift/kumiko-framework/api";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -64,6 +65,34 @@ function ping(token?: string): Promise<Response> {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
     }),
   );
+}
+
+async function bootWith(oauth: McpOAuthDiscovery): Promise<void> {
+  const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
+  const failed = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createAuthEmailPasswordFeature(),
+      createSessionsFeature(),
+      createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: {} }),
+      createAuthFoundationFeature(),
+      createAgentToolsFeature(),
+      createAuditFeature(),
+      createMcpServerFeature({ oauth }),
+    ],
+    extraContext: {
+      configResolver: createConfigResolver({ cipher: encryption }),
+      configEncryption: encryption,
+    },
+    authConfig: {
+      publicOrigin: ORIGIN,
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+    },
+  });
+  await failed.cleanup();
 }
 
 beforeAll(async () => {
@@ -171,5 +200,25 @@ describe("OAuth discovery", () => {
       bearer_methods_supported: ["header"],
       resource_documentation: "https://example.com/docs/mcp",
     });
+  });
+});
+
+describe("OAuth discovery boot checks", () => {
+  test("an authorization server that is not an https URL stops the start", async () => {
+    await expect(bootWith({ authorizationServers: ["http://auth.example.com"] })).rejects.toThrow(
+      "is not an https URL",
+    );
+    await expect(bootWith({ authorizationServers: ["not a url"] })).rejects.toThrow(
+      "is not an https URL",
+    );
+  });
+
+  test("a resource documentation that is not an http(s) URL stops the start", async () => {
+    await expect(
+      bootWith({
+        authorizationServers: ["https://auth.example.com"],
+        resourceDocumentation: "javascript:alert(1)",
+      }),
+    ).rejects.toThrow("is not an http(s) URL");
   });
 });
