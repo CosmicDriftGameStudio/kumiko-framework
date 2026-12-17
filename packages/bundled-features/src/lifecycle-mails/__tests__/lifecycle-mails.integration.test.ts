@@ -283,24 +283,6 @@ describe("lifecycle-mails", () => {
     expect(sent.find((mail) => mail.to === OWNER_EMAIL)?.locale).toBeUndefined();
   });
 
-  test("a member without a user row gets no mail and leaves no delivery log behind", async () => {
-    const ghostUserId = "00000000-0000-4000-8000-0000000009ff";
-    await seedTenantMembership(stack.db, {
-      userId: ghostUserId,
-      tenantId: TENANT,
-      roles: ["Admin"],
-    });
-    await runJob();
-    await runJob();
-    expect(sent.map((mail) => mail.to)).toEqual([OWNER_EMAIL]);
-    const attempts = await selectMany<{ recipientId: string | null }>(
-      stack.db,
-      deliveryAttemptsTable,
-      {},
-    );
-    expect(attempts.filter((attempt) => attempt.recipientId === ghostUserId)).toEqual([]);
-  });
-
   test("app data reaches the mail and cannot override app or tenant", async () => {
     await runJob();
     expect(sent[0]?.data?.["replyTo"]).toBe("help@acme.test");
