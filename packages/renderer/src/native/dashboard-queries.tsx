@@ -11,6 +11,7 @@ import { useNav } from "../app/nav.tsx";
 import { evalVisibleWhen, type VisibleWhenVerdict } from "../app/visible-when.ts";
 import { useLocale } from "../i18n.tsx";
 import { type UseQueryResult, useQuery } from "../index.ts";
+import { useReportOffline } from "./dashboard-offline-notice.tsx";
 
 const RefreshIntervalContext = createContext<number | undefined>(undefined);
 
@@ -31,11 +32,18 @@ export function useDashboardQuery<TData>(
   options: { readonly resultField?: string } = {},
 ): UseQueryResult<TData> {
   const refreshIntervalMs = useContext(RefreshIntervalContext);
-  return useQuery<TData>(type, payload, {
+  const result = useQuery<TData>(type, payload, {
     live: true,
     ...(options.resultField !== undefined && { resultField: options.resultField }),
     ...(refreshIntervalMs !== undefined && { refetchIntervalMs: refreshIntervalMs }),
   });
+  const speaksOffline = useReportOffline({
+    error: result.error,
+    hasData: result.data !== null,
+    answeredAt: result.answeredAt,
+    refetch: result.refetch,
+  });
+  return speaksOffline ? { ...result, error: null } : result;
 }
 
 export type NativeScreenParams = {

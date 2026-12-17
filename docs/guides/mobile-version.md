@@ -111,7 +111,7 @@ The bundled notes history ships a read-only native section: mount `NativeNotesSe
 - `biometrics`, `network` and `fileStore` (optional, in `NativeSystemControls`): biometric confirmation with the device passcode as fallback, online state with a change listener, and private app storage that survives a restart and stays out of device backups. The binding supplies them; without one the entry is missing and the app has to cope.
 - Two-factor sign-in: the shell asks for the code and offers the recovery code. Setting up the second factor is web only; the shell shows a page with "Set up on the web".
 
-A query (`/api/query`, `/api/query-batch`) the server leaves unanswered for 20 seconds ends as a network error, so the list or detail page shows its error text and "Try again" instead of loading forever. Writes, `/api/batch`, file transfers and the live stream have no time limit: a write may have arrived.
+A query (`/api/query`, `/api/query-batch`) the server leaves unanswered for 20 seconds ends as a network error, so the list or detail page shows its error text and "Try again" instead of loading forever. Writes, `/api/batch`, file transfers and the live stream have no time limit: a write may have arrived. When the network is gone and earlier answers are still on screen, lists, detail pages and the start page keep showing them with one quiet line on top, "No connection, as of 8:12", and "Try again"; on the start page that is one line for all tiles, taken from the oldest affected answer, and "Try again" reloads every affected query. Without an earlier answer the error text stays.
 
 ## Staying signed in and app lock
 
