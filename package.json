@@ -80,11 +80,11 @@
     "demo-kit": "bun scripts/demo-kit/engine/cli.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@changesets/cli": "^3.1.0",
+    "@biomejs/biome": "^2.6.11",
+    "@changesets/cli": "^3.2.0",
     "@cosmicdrift/kumiko-guards": "workspace:*",
     "@happy-dom/global-registrator": "^21.0.4",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@testing-library/dom": "^10.4.2",
     "bun-types": "^1.4.5",
     "happy-dom": "^21.0.4",
@@ -99,7 +99,7 @@
   },
   "dependencies": {
     "@cosmicdrift/kumiko-cli": "workspace:*",
-    "hono": "^4.13.23",
+    "hono": "^4.13.27",
     "ink": "^7.1.1",
     "ink-select-input": "^6.2.0",
     "ink-spinner": "^5.0.0",
