@@ -269,6 +269,23 @@ describe("a system question that is open when the lock engages", () => {
     expect(calls).toEqual(["cancel"]);
   });
 
+  test("a question opened while the lock page is up does not confirm, and does after the unlock", async () => {
+    renderLock({ lockedAtStart: true, answers: ["cancelled", "success"] });
+    const calls: string[] = [];
+    const press = (): void =>
+      untilLocked(
+        () => calls.push("confirm"),
+        () => calls.push("cancel"),
+      )();
+    await screen.findByTestId("app-lock-cancelled");
+    press();
+    expect(calls).toEqual(["cancel"]);
+    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
+    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    press();
+    expect(calls).toEqual(["cancel", "confirm"]);
+  });
+
   test("without a lock the confirm runs with its arguments", () => {
     const received: string[] = [];
     untilLocked((word: string) => received.push(word))("delete");

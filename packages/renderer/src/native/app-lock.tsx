@@ -18,11 +18,13 @@ import { useNativeTheme } from "./theme.tsx";
 export const AppLockedContext = createContext(false);
 
 let lockEngagements = 0;
+// Also a question that opens while the lock page is already up must not confirm.
+let lockPageUp = false;
 
 /**
  * The system draws its own question (`Alert`) in a window above the lock page and it cannot be closed
- * from JS. The wrapped button does nothing once the lock page has engaged since this call, so nothing
- * is confirmed without unlocking; a mere cover (short absence) does not count.
+ * from JS. The wrapped button does nothing while the lock page is up or once it has engaged since this
+ * call, so nothing is confirmed without unlocking; a mere cover (short absence) does not count.
  */
 export function untilLocked<A extends unknown[]>(
   run: (...args: A) => void,
@@ -30,7 +32,7 @@ export function untilLocked<A extends unknown[]>(
 ): (...args: A) => void {
   const engagementsAtCreation = lockEngagements;
   return (...args) => {
-    if (lockEngagements === engagementsAtCreation) run(...args);
+    if (!lockPageUp && lockEngagements === engagementsAtCreation) run(...args);
     else onSkipped?.();
   };
 }
@@ -132,6 +134,12 @@ export function AppLock(props: AppLockProps): ReactNode {
   const t = useTranslation();
   const [locked, setLocked] = useState(props.lockedAtStart);
   const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    lockPageUp = locked;
+    return () => {
+      lockPageUp = false;
+    };
+  }, [locked]);
   const [cancelled, setCancelled] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
   const authenticatingRef = useRef(false);
