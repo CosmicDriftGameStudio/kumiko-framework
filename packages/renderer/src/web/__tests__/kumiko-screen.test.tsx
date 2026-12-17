@@ -595,7 +595,7 @@ describe("KumikoScreen", () => {
     expect(screen.queryByTestId("render-edit-copy-link")).toBeNull();
   });
 
-  test("entityEdit update-mode: version_conflict → Banner + 'Neu laden' triggert detail-refetch", async () => {
+  test("entityEdit update-mode: version_conflict → refetch and merge, input stays, no reload offer", async () => {
     let detailCalls = 0;
     const dispatcher = makeDispatcher({
       query: async () => {
@@ -631,22 +631,18 @@ describe("KumikoScreen", () => {
     await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
     const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
 
-    // Make the form dirty so that submit is triggered.
     fireEvent.change(titleInput, { target: { value: "edited" } });
+    expect(detailCalls).toBe(1);
     await clickSubmitOnceEnabled();
 
-    // The banner should show the translated version-conflict message rather than a raw
-    // i18nKey and provide a reload button. Assert against the default bundle to verify
-    // the i18nKey → translate → banner wiring without depending on exact wording.
-    await waitFor(() => expect(screen.queryByTestId("render-edit-form-error")).toBeTruthy());
-    expect(screen.getByTestId("render-edit-form-error-key").textContent).toBe(
-      defaultEnText("errors.versionConflict"),
-    );
-
-    expect(detailCalls).toBe(1);
-    fireEvent.click(screen.getByTestId("render-edit-form-error-reload"));
+    // The refetch runs by itself; the user keeps the input and is told which field changed.
     await waitFor(() => expect(detailCalls).toBe(2));
+    await waitFor(() => expect(screen.queryByTestId("render-edit-live-notice")).toBeTruthy());
     expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
+    expect(screen.queryByTestId("render-edit-form-error-reload")).toBeNull();
+    expect(
+      (screen.getByTestId("field-title").querySelector("input") as HTMLInputElement).value,
+    ).toBe("edited");
   });
 
   test("entityEdit update-mode: query error shows translated text instead of raw i18nKey", async () => {

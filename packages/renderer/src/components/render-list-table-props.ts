@@ -62,15 +62,17 @@ export function tableSortPagingProps(
 export function tableRowProps(
   p: Pick2<"rowActions" | "rowActionMode" | "bulk" | "rowTone"> & {
     readonly rowMuted: DataTableProps["rowMuted"];
+    readonly rowNote: DataTableProps["rowNote"];
   },
 ) {
-  const { rowActions, rowActionMode, bulk, rowTone, rowMuted } = p;
+  const { rowActions, rowActionMode, bulk, rowTone, rowMuted, rowNote } = p;
   return {
     ...(rowActions !== undefined && { rowActions }),
     ...(rowActionMode !== undefined && { rowActionMode }),
     ...(bulk !== undefined && { bulk }),
     ...(rowTone !== undefined && { rowTone }),
     ...(rowMuted !== undefined && { rowMuted }),
+    ...(rowNote !== undefined && { rowNote }),
   };
 }
 

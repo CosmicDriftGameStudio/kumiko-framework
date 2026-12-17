@@ -9,6 +9,7 @@ import { resolveUserDisplayNames } from "../../user/index.ts";
 import { isExpiredAt } from "../expiry.ts";
 import { parseScopeNames } from "../parse-scope-names.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
+import { API_TOKEN_SOURCE } from "../web/constants.ts";
 
 // Batches scanned per call while searching: 50 x 200 tokens; a longer tail needs a narrower search.
 const MAX_SCAN_BATCHES = 50;
@@ -117,6 +118,7 @@ export const adminListPatQuery = defineQueryHandler({
     search: z.string().max(128).optional(),
   }),
   access: { roles: access.admin },
+  liveSources: [API_TOKEN_SOURCE],
   description:
     "Lists every personal access token of the caller's tenant, including revoked and expired ones, with owner, kind, scopes, status, created, expiry and last-use time, and never the token secret; use it to see which tokens exist and who holds them. Newest first with cursor paging: the next page is loaded with `cursor`, `nextCursor` is null at the end; `search` finds tokens by name or prefix.",
   handler: async (query, ctx) => {

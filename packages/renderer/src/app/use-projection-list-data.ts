@@ -4,6 +4,7 @@ import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { Translate } from "../headless/index.ts";
 import type { DataTableFacet } from "../primitives.tsx";
 import { buildFilterFacets, type ResolvedFacetSpec } from "./list-facets.ts";
+import { referenceLinksOfColumns } from "./list-reference-links.ts";
 import { buildNamedFilterCountQueries, buildNamedFilterFacet } from "./named-filter-facet.ts";
 import { useFacetCounts } from "./use-facet-counts.ts";
 import { useScreenListRows } from "./use-screen-list-rows.ts";
@@ -36,6 +37,10 @@ export function useProjectionListData(input: ProjectionListDataInput) {
     () => (screen.facets ?? []).map((facet) => facet.field),
     [screen.facets],
   );
+  const referenceLinks = useMemo(
+    () => referenceLinksOfColumns(screen.columns, featureName),
+    [screen.columns, featureName],
+  );
   const listTable = useScreenListTable({
     screen,
     featureName,
@@ -45,6 +50,7 @@ export function useProjectionListData(input: ProjectionListDataInput) {
     pageSize: limit,
     paging: usePager ? "offset" : "cursor",
     translate: effectiveTranslate,
+    referenceLinks,
   });
   const listRows = useScreenListRows({
     queryType: screen.query,
@@ -53,6 +59,8 @@ export function useProjectionListData(input: ProjectionListDataInput) {
     aggregates: listTable.aggregates,
     rowDecoration: screen.rowDecoration,
     restoring: listTable.restoring,
+    calmLive: true,
+    referenceLinks,
   });
 
   // Counts come from their own queries, which a write leaves untouched.

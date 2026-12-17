@@ -106,7 +106,8 @@ function cellTextClass(
     !isRowActionColumn(col) &&
     m.cellEditor?.(row, col.field) === undefined
   ) {
-    return "text-muted-foreground line-through";
+    // The decoration does not reach into the opener button, an inline-block.
+    return "text-muted-foreground line-through [&_button]:line-through";
   }
   if (col.concealed === true || col.tone === "muted") return "text-muted-foreground";
   if (col.emphasis === true) return "font-semibold text-foreground";
@@ -159,6 +160,27 @@ function CellCopyButton({
   );
 }
 
+export function RowNote({ note }: { readonly note: string }): ReactNode {
+  return (
+    <span className="rounded-full border bg-card px-2 py-0.5 text-xs font-medium">{note}</span>
+  );
+}
+
+function TrailingRowNote({
+  note,
+  colIndex,
+}: {
+  readonly note: string | undefined;
+  readonly colIndex: number;
+}): ReactNode {
+  if (note === undefined || colIndex !== 0) return null;
+  return (
+    <span className="ml-2">
+      <RowNote note={note} />
+    </span>
+  );
+}
+
 export function renderDataCell(
   m: DataTableModel,
   row: ListRowViewModel,
@@ -171,12 +193,16 @@ export function renderDataCell(
   const linksFirstCell = colIndex === 0 && opensOnClick && onCellChange === undefined;
   const wrapsCellInOpener = linksFirstCell && col.hint === undefined;
   const editor = m.cellEditor?.(row, col.field);
+  const note = m.rowNote?.(row);
   return (
     <TableCell
       key={col.field}
       data-testid={getCellTestId?.(row, col.field) ?? `cell-${row.id}-${col.field}`}
       data-highlighted={col.highlighted === true ? "true" : undefined}
-      className={dataCellClassName(m, row, col, colIndex, bodyPin.className)}
+      className={cn(
+        dataCellClassName(m, row, col, colIndex, bodyPin.className),
+        note !== undefined && "grayscale",
+      )}
       style={{ ...bodyPin.style, ...hintColumnWidthStyle(col, m.sizing !== undefined) }}
       title={cellTitle(row.values[col.field])}
     >
@@ -212,6 +238,7 @@ export function renderDataCell(
           </ConcealedCell>
         </FirstCellLink>
       )}
+      <TrailingRowNote note={note} colIndex={colIndex} />
       {col.copyable === true && (
         <CellCopyButton row={row} field={col.field} translate={tableTranslate} />
       )}

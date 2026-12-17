@@ -2,6 +2,7 @@ import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine
 import * as z from "zod";
 import { refuseTokenSession } from "../../shared/index.ts";
 import { revokeAllPatTokensOfTenantInHandler } from "../revoke-for-tenant.ts";
+import { API_TOKEN_SOURCE } from "../web/constants.ts";
 
 export const adminRevokeAllPatWrite = defineWriteHandler({
   name: "admin-revoke-all",
@@ -17,6 +18,7 @@ export const adminRevokeAllPatWrite = defineWriteHandler({
       event.user.tenantId,
       event.user.id,
     );
+    if (revoked > 0) await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
     return { isSuccess: true as const, data: { revoked } };
   },
 });

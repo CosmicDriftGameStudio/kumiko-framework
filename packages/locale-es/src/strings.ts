@@ -624,6 +624,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Ajustes",
   "config.settings.user": "Personal",
   "custom-fields.errors.saveFailed": "Error al guardar.",
+  "custom-fields.errors.changedMeanwhile":
+    "Otra persona ha cambiado entretanto un campo personalizado. Revisa los valores y guarda de nuevo para usar el tuyo.",
   "custom-fields.form.createMode":
     "Guarda primero la entrada para poder definir los campos personalizados.",
   "custom-fields.form.save": "Guardar campos personalizados",
@@ -1111,6 +1113,22 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "El registro se modificó mientras tanto. Recarga e inténtalo de nuevo.",
   "kumiko.form.extension.save-failed": "No se pudo guardar un campo adicional.",
+  "kumiko.form.live.changed": "Cambiado entretanto: {fields}. Tus datos siguen aquí.",
+  "kumiko.form.live.changedNotSaved":
+    "Aún no guardado. Cambiado entretanto: {fields}. Tus datos siguen aquí.",
+  "kumiko.form.live.chooseFirst": "Elige primero qué valor vale: {fields}.",
+  "kumiko.form.live.deleted":
+    "Esta entrada se eliminó entretanto. Ya no se puede guardar, tus datos siguen aquí.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Mantener el mío",
+  "kumiko.form.live.keepValue": "Mantener «{value}»",
+  "kumiko.form.live.locked":
+    "Esta entrada se bloqueó entretanto. Ya no se puede guardar, tus datos siguen aquí.",
+  "kumiko.form.live.mineApplies": "Al guardar vale tu valor.",
+  "kumiko.form.live.takeTheirs": "Usar este valor",
+  "kumiko.form.live.takeValue": "Usar «{value}»",
+  "kumiko.form.live.takenOver": "actualizado",
+  "kumiko.form.live.theirValue": "De otra persona: {value}",
   "kumiko.form.noUnsavedChanges": "Sin cambios sin guardar",
   "kumiko.form.saved": "Guardado",
   "kumiko.form.on-this-page": "En esta página",
@@ -1151,6 +1169,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "Mostrar {added} más, {removed} menos",
   "kumiko.list.newData.addedShort": "{count} más",
   "kumiko.list.newData.removedShort": "{count} menos",
+  "kumiko.list.newData.rowGone": "ya no está",
   "kumiko.list.no-results": "Sin resultados para «{query}»",
   "kumiko.list.no-results.hint": "Revisa la ortografía o prueba con otro término.",
   "kumiko.list.related-list-truncated":

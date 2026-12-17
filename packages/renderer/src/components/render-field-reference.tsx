@@ -152,12 +152,16 @@ export function useReferenceParts(
     field.refOptionsQuery === undefined
       ? referenceRowsByIdsPayload(ids, REFERENCE_COMBOBOX_LIMIT)
       : { limit: REFERENCE_COMBOBOX_LIMIT },
-    { enabled: ids.length > 0 },
+    { enabled: ids.length > 0, live: true, batch: true },
   );
   const storedResult = useQuery<{ rows: ReadonlyArray<Record<string, unknown>> }>(
     queryQn,
     storedReferenceRowsPayload(field, ids, REFERENCE_COMBOBOX_LIMIT),
-    { enabled: field.refOptionsQuery !== undefined && ids.length > 0 },
+    {
+      enabled: field.refOptionsQuery !== undefined && ids.length > 0,
+      live: true,
+      batch: true,
+    },
   );
   const rows = withUnlistedSelectedRows(
     queryResult.data?.rows ?? [],

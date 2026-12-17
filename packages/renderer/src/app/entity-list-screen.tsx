@@ -46,6 +46,7 @@ import {
 } from "./list-empty-content.ts";
 import { buildEntityFilterFacets, mergeReferenceFacetOptions } from "./list-facets.ts";
 import { ListNoticeBanner } from "./list-notice-banner.tsx";
+import { referenceLinksOfFields } from "./list-reference-links.ts";
 import { translatedSortOptionProps } from "./list-sort-options.ts";
 import {
   buildNamedFilterFacet,
@@ -623,6 +624,10 @@ function EntityListBody({
     () => [...entityFacetSpecs.map((spec) => spec.field), ...range.rangeFields],
     [entityFacetSpecs, range.rangeFields],
   );
+  const referenceLinks = useMemo(
+    () => referenceLinksOfFields(entity.fields, featureName),
+    [entity.fields, featureName],
+  );
   const listTable = useScreenListTable({
     screen,
     featureName,
@@ -632,6 +637,7 @@ function EntityListBody({
     pageSize: limit,
     paging: useInfinite ? "cursor" : "offset",
     translate: effectiveTranslate,
+    referenceLinks,
   });
   const listRows = useScreenListRows({
     queryType,
@@ -641,6 +647,7 @@ function EntityListBody({
     rowDecoration: screen.rowDecoration,
     restoring: listTable.restoring,
     patchEntityName: screen.entity,
+    referenceLinks,
   });
   const { refreshAfterWrite: refreshListAfterWrite } = listRows;
   const refreshRowsAfterWrite = useCallback(async () => {

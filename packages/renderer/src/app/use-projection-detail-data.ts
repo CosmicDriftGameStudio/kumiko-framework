@@ -19,7 +19,7 @@ export function useProjectionDetailData(input: DetailDataInput) {
   const { screen, nav, effectiveEntityId } = input;
   const idParam = screen.idParam ?? "id";
   const isTabsMode = screen.layout.mode === "tabs";
-  const live = screen.live === true;
+  const live = screen.live !== false;
   const detailQuery = useQuery<Readonly<Record<string, unknown>>>(
     screen.query,
     effectiveEntityId !== undefined ? { [idParam]: effectiveEntityId } : {},

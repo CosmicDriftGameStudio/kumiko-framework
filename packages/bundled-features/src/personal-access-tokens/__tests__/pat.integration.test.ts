@@ -13,7 +13,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, tenantChannel } from "@cosmicdrift/kumiko-framework/engine";
 import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -50,6 +50,7 @@ import { softDeleteUserViaEventStore, updateUserViaEventStore } from "../../user
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
+  API_TOKEN_SOURCE,
   PAT_DEFAULT_EXPIRES_IN_DAYS,
   PatErrors,
   PatHandlers,
@@ -602,5 +603,37 @@ describe("PAT route guard: dispatcher routes only (#security)", () => {
       Authorization: `Bearer ${jwt}`,
     });
     expect(jwtRes.status).toBe(200);
+  });
+});
+
+describe("PAT live source", () => {
+  test("the admin token list declares the store table it reads", () => {
+    expect(stack.registry.getQueryHandler(PatQueries.adminList)?.liveSources).toEqual([
+      API_TOKEN_SOURCE,
+    ]);
+    expect(stack.registry.getQueryHandler(PatQueries.mine)?.liveSources).toBeUndefined();
+  });
+
+  test("creating and revoking a token each send one source frame to the tenant", async () => {
+    const frames: string[] = [];
+    stack.sseBroker.addClient(
+      tenantChannel(TENANT),
+      (event) => {
+        if (event.type === "source.changed") frames.push(String(event.data["aggregateType"]));
+      },
+      () => {},
+    );
+    const actor = await actorFor("live-source@example.com");
+    const signedInAt = Math.floor(Date.now() / 1000);
+
+    const minted = await stack.http.writeOk<{ id: string }>(
+      PatHandlers.create,
+      { name: "live", scopes: ["tokens:read"] },
+      { ...actor, signedInAt },
+    );
+    expect(frames).toEqual([API_TOKEN_SOURCE]);
+
+    await stack.http.writeOk(PatHandlers.revoke, { id: minted.id }, { ...actor, signedInAt });
+    expect(frames).toEqual([API_TOKEN_SOURCE, API_TOKEN_SOURCE]);
   });
 });

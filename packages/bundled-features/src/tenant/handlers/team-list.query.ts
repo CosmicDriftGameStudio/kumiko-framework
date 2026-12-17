@@ -11,8 +11,12 @@ import * as z from "zod";
 import { userSessionTable } from "../../sessions/index.ts";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
 import { userTable } from "../../user/index.ts";
-import { INVITATION_STATUS, tenantInvitationsTable } from "../invitation-table.ts";
-import { tenantMembershipsTable } from "../membership-table.ts";
+import {
+  INVITATION_STATUS,
+  tenantInvitationEntity,
+  tenantInvitationsTable,
+} from "../invitation-table.ts";
+import { tenantMembershipEntity, tenantMembershipsTable } from "../membership-table.ts";
 import { decryptMemberUsers, type MemberUserRow } from "./decrypt-member-users.ts";
 
 type TeamStatus = "active" | "pending";
@@ -100,6 +104,8 @@ export const teamListQuery = definePagedQueryHandler({
       .optional(),
   }),
   access: { roles: access.admin },
+  // The user rows (name, status) belong to the tenant-less user entity and never signal a tenant.
+  liveEntities: [tenantMembershipEntity.name, tenantInvitationEntity.name],
   systemScope: true,
   description:
     "Pages through the caller's tenant team as one list of active members and pending invitations, with email, display name, roles, last-seen time and a status of active or pending, sortable and filterable by status.",

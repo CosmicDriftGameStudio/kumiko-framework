@@ -52,6 +52,7 @@ import type { EmbeddedListInputProps } from "./embedded-list-types.ts";
 import type { FieldIssue, RuntimeRenderer } from "./headless/index.ts";
 import type { MetricBandProps, MetricProps } from "./metric-types.ts";
 import type { ActionMenuItemSpec } from "./primitives-action-menu-types.ts";
+import type { BannerProps } from "./primitives-banner-types.ts";
 import type { ButtonBaseProps } from "./primitives-button-types.ts";
 import type { DataTableProps } from "./primitives-data-table-types.ts";
 import type { DrawerProps } from "./primitives-drawer-types.ts";
@@ -146,65 +147,6 @@ export type LinkProps = {
   readonly children: ReactNode;
   readonly testId?: string;
   readonly dataAttributes?: DataAttributes;
-};
-
-/** Banner for an inline message or page state (for example, "Loading…" or
- *  "Screen not found"). `padded` adds outer spacing so the banner does not
- *  touch the main border edge to edge, which matters because `<main>` no
- *  longer provides its own padding. */
-export type BannerProps = {
-  /** "error" for alerts (conflict, network error), "info" for neutral placeholders (not-found,
-   *  loading), "loading" for load states, "warning" for a non-blocking but attention-grabbing
-   *  notice (e.g. secretMint's "this is shown only once"), "primary" for a call-to-action
-   *  notice (neutral background, accent in the primary color; pair it with `title` and
-   *  `actions`), "hint" for a quiet aside on a muted background (e.g. per-entry results of a
-   *  submit, with an "Open" link in `actions`), "ok" for a completed state (e.g. "Done"),
-   *  "assist" for an AI hint: soft primary surface, primary text, no border. */
-  readonly variant?:
-    | "error"
-    | "info"
-    | "loading"
-    | "warning"
-    | "primary"
-    | "hint"
-    | "ok"
-    | "assist";
-  /** Title and text run on one line (text right behind the bold title); the text is dropped below sm, so a phone shows title and actions only. */
-  readonly inline?: boolean;
-  /** Spins the icon to show a running process; the spin stops under `prefers-reduced-motion`. */
-  readonly busy?: boolean;
-  /** "compact" is one line: the title reads inline before the text. */
-  readonly density?: "default" | "compact";
-  /** Icon left of the text. */
-  readonly icon?: NavIconKey;
-  /** Bold heading above `children`, inside the text column. */
-  readonly title?: ReactNode;
-  /** Replaces `title` below sm. */
-  readonly narrowTitle?: ReactNode;
-  /** Replaces `children` below sm and stays visible there even when `inline` drops the text. */
-  readonly narrowText?: ReactNode;
-  readonly titleTestId?: string;
-  readonly children?: ReactNode;
-  /** Structured text after `children`; `strong` parts render emphasized.
-   *  Use instead of markup in strings. */
-  readonly parts?: readonly { readonly text: string; readonly strong?: boolean }[];
-  /** Optional—additional buttons or elements to the right of the text (for
-   *  example, "Neu laden"). Inline, not a separate block. */
-  readonly actions?: ReactNode;
-  /** Where `actions` sit: `end` (default) right of the text, `below` under it. */
-  readonly actionsPlacement?: "end" | "below";
-  /** Adds outer spacing around the banner for page states where it renders
-   *  alone in the main area (KumikoScreen "not-found", "loading", etc.). The
-   *  web implementation adds p-6 as margin around the banner. */
-  readonly padded?: boolean;
-  readonly testId?: string;
-  /** Set when a `<Field>` wraps this Banner as its control (no actual
-   *  input exists for the label to target — see render-field.tsx's
-   *  unsupported-field-type fallback). The web implementation uses
-   *  it to derive `role="group"` + `aria-labelledby`, not `htmlFor`: a
-   *  `<label for>` on a non-labelable element like a `<div>` is inert for
-   *  screen readers. */
-  readonly id?: string;
 };
 
 export type FieldProps = {
@@ -746,6 +688,7 @@ export type {
 } from "./data-table-sort-types.ts";
 export type { MetricBandProps, MetricProps } from "./metric-types.ts";
 export type { ActionMenuItemSpec } from "./primitives-action-menu-types.ts";
+export type { BannerProps } from "./primitives-banner-types.ts";
 export type { DataTableProps, DataTableTableBlockProps } from "./primitives-data-table-types.ts";
 export type { DrawerProps } from "./primitives-drawer-types.ts";
 export type {
@@ -839,6 +782,8 @@ export type FormProps = {
   readonly summary?: { readonly title: string; readonly subtitle?: string };
   /** Rendered above everything else in the form body (above `summary`), e.g. the submit error. */
   readonly topBanner?: ReactNode;
+  /** Notice that must stay in view while the form scrolls: web renders it directly above the action bar, native at the top (above the bar on Android with a pinned bottom bar). */
+  readonly liveNotice?: ReactNode;
   /** Titled sections for the "on this page" navigation next to a
    *  `screenForm`. The web impl shows it only with three or more entries. */
   readonly sectionNav?: readonly FormSectionNavItem[];

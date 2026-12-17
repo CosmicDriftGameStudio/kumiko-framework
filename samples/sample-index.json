@@ -409,10 +409,14 @@
     },
     "notes-history": {
       "samples": [
+        "apps-ui-walkthrough",
         "recipes-notes-history-basic"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Zero host changes: — task has no notes column, no notes-specific wiring, no awareness of notes at all. Note-taking works anyway, because the notes-history feature owns its own table. - **notes-history:write:add-note** — appends a note-entry (read_note_entries) keyed by { entityType, entityId, body }. The author is never client-supplied: the write always attributes to the authenticated caller, and insertedAt (a framework base column) is the timestamp. - **Strictly append-only** — there is no update or delete handler. A correction is a new entry, not an edit, so who wrote what and when stays reconstructable — the entire reason this bundle exists (a single overwritable textarea can't do that). - **Read-layer composition, no JOIN** — \"this task's note history\" lists note-entry filtered by entityId, sorted by insertedAt. The app reads and sorts; there is no relational pivot."
+      "readmeSummary": "Zero host changes: — task has no notes column, no notes-specific wiring, no awareness of notes at all. Note-taking works anyway, because the notes-history feature owns its own table. - **notes-history:write:add-note** — appends a note-entry (read_note_entries) keyed by { entityType, entityId, body }. The author is never client-supplied: the write always attributes to the authenticated caller, and insertedAt (a framework base column) is the timestamp. - **Strictly append-only** — there is no update or delete handler. A correction is a new entry, not an edit, so who wrote what and when stays reconstructable — the entire reason this bundle exists (a single overwritable textarea can't do that). - **Read-layer composition, no JOIN** — \"this task's note history\" lists note-entry filtered by entityId, sorted by insertedAt. The app reads and sorts; there is no relational pivot.",
+      "primarySample": "recipes-notes-history-basic",
+      "whenToUse": "You want dated, attributed notes on a record that nobody can edit or delete afterwards.",
+      "sampleBlurb": "A task keeps its note history without a notes column; the entries live in the bundled feature."
     },
     "personal-access-tokens": {
       "samples": [

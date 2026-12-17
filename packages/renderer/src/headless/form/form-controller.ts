@@ -1,6 +1,8 @@
 import { type FieldIssue, generateRequestId, type WriteResult } from "../dispatcher/index.ts";
 import { createStore } from "../store/index.ts";
+import { structurallyEqual } from "../structurally-equal.ts";
 import type {
+  AdoptServerValuesResult,
   FieldConditions,
   FieldConditionValue,
   FieldState,
@@ -339,6 +341,36 @@ export function createFormController<TValues extends FormValues, TCtx = unknown>
     invalidate();
   }
 
+  function runAdoptServerValues(next: Partial<TValues>): AdoptServerValuesResult {
+    let nextValues: TValues = values;
+    let nextInitial: TValues = initial;
+    const adopted: string[] = [];
+    const settled: string[] = [];
+    const conflicts: Record<string, unknown> = {};
+    const wasDirty = snapshotStore.getSnapshot().isDirty;
+    for (const [field, theirs] of Object.entries(next)) {
+      // skip: the server did not change this field
+      if (structurallyEqual(theirs, nextInitial[field])) continue;
+      const wasUntouched = structurallyEqual(nextValues[field], nextInitial[field]);
+      const sameAsTheirs = structurallyEqual(nextValues[field], theirs);
+      nextInitial = { ...nextInitial, [field]: theirs };
+      if (wasUntouched || sameAsTheirs) {
+        // Same content takes their reference: the diff compares by reference.
+        nextValues = { ...nextValues, [field]: theirs };
+        if (wasUntouched && !sameAsTheirs) adopted.push(field);
+        if (!wasUntouched && sameAsTheirs) settled.push(field);
+      } else {
+        conflicts[field] = theirs;
+      }
+    }
+    if (nextInitial !== initial) {
+      values = nextValues;
+      initial = nextInitial;
+      invalidate();
+    }
+    return { adopted, conflicts, settled, wasDirty };
+  }
+
   return {
     getSnapshot: snapshotStore.getSnapshot,
     subscribe: snapshotStore.subscribe,
@@ -398,6 +430,11 @@ export function createFormController<TValues extends FormValues, TCtx = unknown>
     },
     rebase: runRebase,
     rebaseFields: runRebaseFields,
+    async adoptServerValues(next) {
+      // A save in flight decides the baseline; merging before it settles would mix two baselines.
+      if (submitInFlight) await submitInFlight.catch(() => undefined);
+      return runAdoptServerValues(next);
+    },
     seedField: runSeedField,
     setCtx(nextCtx) {
       // Cast back to TCtx: setCtx's public signature takes unknown so

@@ -23,7 +23,7 @@ import {
 } from "../data-table-cell.tsx";
 import { CardLeadingImage } from "../file-thumbnail.tsx";
 import { columnCellPresentationProps } from "./data-cell-props.ts";
-import { isDateColumn } from "./table-data-cell.tsx";
+import { isDateColumn, RowNote } from "./table-data-cell.tsx";
 import { showFullTextOnHover } from "./table-footer.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
@@ -322,6 +322,7 @@ function renderCardHeading(m: DataTableModel, row: ListRowViewModel, roles: Card
   const { title: cardTitleColumn, status: cardStatusColumn } = roles;
   const showStatus =
     cardStatusColumn !== undefined && !isEmptyCellValue(row.values[cardStatusColumn.field]);
+  const note = m.rowNote?.(row);
   return (
     <div className="flex w-full min-w-0 flex-wrap items-start justify-between gap-x-2 gap-y-1">
       {cardTitleColumn !== undefined && (
@@ -331,6 +332,11 @@ function renderCardHeading(m: DataTableModel, row: ListRowViewModel, roles: Card
           onPointerEnter={showFullTextOnHover}
         >
           {cardCell(m, row, cardTitleColumn)}
+        </span>
+      )}
+      {note !== undefined && (
+        <span className="mr-auto shrink-0">
+          <RowNote note={note} />
         </span>
       )}
       {showStatus && renderCardStatus(m, row, cardStatusColumn)}

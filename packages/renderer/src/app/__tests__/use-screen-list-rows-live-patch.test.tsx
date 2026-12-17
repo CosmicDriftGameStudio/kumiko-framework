@@ -115,8 +115,9 @@ function createServer(initial: Row[], pageSize?: number) {
     }
     const limit = typeof payload["limit"] === "number" ? payload["limit"] : 50;
     const cursor = typeof payload["cursor"] === "string" ? Number(payload["cursor"]) : 0;
-    // An id-only probe asks for a range, not a page.
-    const size = Array.isArray(payload["fields"]) ? limit : (pageSize ?? limit);
+    // An id-only probe or a comparison (a limit other than the list's own) asks for a range, not a page.
+    const asksRange = Array.isArray(payload["fields"]) || limit !== BASE_PAYLOAD.limit;
+    const size = asksRange ? limit : (pageSize ?? limit);
     const offset = typeof payload["offset"] === "number" ? payload["offset"] : 0;
     const page = state.rows.slice(cursor + offset, cursor + offset + size);
     const next = pageSize !== undefined && cursor + size < state.rows.length ? cursor + size : null;
@@ -333,7 +334,7 @@ describe("useScreenListRows live row patch", () => {
     expect(hook.result.current.waiting.count).toBe(0);
   });
 
-  test("E7 a resync after a hidden tab or lost connection reloads once", async () => {
+  test("E7 a resync after a hidden tab or lost connection compares once and moves no row", async () => {
     const server = createServer([row("a")]);
     const { hook, feed } = setup(server);
     await advance(0);
@@ -342,12 +343,13 @@ describe("useScreenListRows live row patch", () => {
     feed.emit(undefined, LIVE_RESYNC_EVENT_TYPE);
     await settle();
 
-    expect(namesOf(hook.result.current.rows)).toEqual(["n", "a2"]);
+    expect(namesOf(hook.result.current.rows)).toEqual(["a2"]);
+    expect(hook.result.current.waiting.added).toBe(1);
     expect(server.state.calls).toHaveLength(2);
     expect(server.state.calls[1]).toEqual(BASE_PAYLOAD);
   });
 
-  test("an event of another entity or without id reloads the list", async () => {
+  test("an event of another entity or without id compares and swaps the changed row in place", async () => {
     const server = createServer([row("a")]);
     const { hook, feed } = setup(server);
     await advance(0);
@@ -881,7 +883,7 @@ describe("useScreenListRows live row patch", () => {
     expect(server.state.calls).toHaveLength(settledCalls);
   });
 
-  test("infinite: the notice goes once an automatic reload already shows the change", async () => {
+  test("infinite: a foreign event keeps the standing notice and moves no row", async () => {
     const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
     const { hook, feed } = setup(server, { infinite: true });
     await advance(0);
@@ -900,8 +902,8 @@ describe("useScreenListRows live row patch", () => {
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();
 
-    expect(namesOf(hook.result.current.rows)).toContain("n");
-    expect(hook.result.current.waiting.count).toBe(0);
+    expect(namesOf(hook.result.current.rows)).not.toContain("n");
+    expect(hook.result.current.waiting.count).toBe(1);
     const settledCalls = server.state.calls.length;
     await advance(LIVE_REFETCH_MAX_GAP_MS);
     await settle();

@@ -80,17 +80,18 @@ function ReferenceFacetOptionsBridge({
       selected,
       REFERENCE_COMBOBOX_LIMIT,
     ),
-    { enabled: selected.length > 0 },
+    { enabled: selected.length > 0, live: true, batch: true },
   );
   const onSearchChange = useCallback((query: string) => setSearchTerm(query), []);
-  const options = useMemo(
-    () =>
-      withUnlistedSelectedRows(listed.data?.rows ?? [], chosen.data?.rows ?? []).map((row) => {
-        const value = String(row["id"] ?? "");
-        return { value, label: String(row[labelKey] ?? value) };
-      }),
-    [listed.data, chosen.data, labelKey],
-  );
+  // Only the chosen rows are live; the option page stays as loaded so an open facet never reorders.
+  const options = useMemo(() => {
+    const chosenRows = chosen.data?.rows ?? [];
+    const chosenById = new Map(chosenRows.map((row) => [String(row["id"] ?? ""), row]));
+    return withUnlistedSelectedRows(listed.data?.rows ?? [], chosenRows).map((row) => {
+      const value = String(row["id"] ?? "");
+      return { value, label: String((chosenById.get(value) ?? row)[labelKey] ?? value) };
+    });
+  }, [listed.data, chosen.data, labelKey]);
   const searching = listed.loading;
   useEffect(() => {
     onState(field, { options, onSearchChange, searching });

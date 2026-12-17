@@ -1,17 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
-import { subscribeToEntities, useLiveEntitiesForQuery } from "../hooks/live-query-entities.ts";
+import type { DispatcherError } from "../headless/index.ts";
+import {
+  payloadHasSearchTerm,
+  subscribeToEntities,
+  useLiveEntitiesWithLinks,
+} from "../hooks/live-query-entities.ts";
 import { createLiveRefetchScheduler } from "../hooks/live-refetch-scheduler.ts";
+import {
+  compareRows,
+  MAX_PATCHED_ROWS,
+  NOTHING_WAITING,
+  type RowComparison,
+  rowChanged,
+  versionOf,
+  type WaitingChanges,
+} from "../hooks/row-comparison.ts";
 import { useRefetchEvents } from "../hooks/use-refetch-events.ts";
-import { LIVE_RESYNC_EVENT_TYPE, type LiveEvent } from "../sse/live-events.tsx";
+import {
+  LIVE_RESYNC_EVENT_TYPE,
+  type LiveEvent,
+  SEARCH_INDEXED_EVENT_TYPE,
+} from "../sse/live-events.tsx";
+import {
+  type JudgedEvents,
+  judgeReferenceEvents,
+  NO_REFERENCE_LINKS,
+  type ReferenceLink,
+  referenceEntityNames,
+} from "./list-reference-links.ts";
 import { toKebab } from "./qn.ts";
 import type { PagedRows } from "./screen-shared.tsx";
 
 type Row = Readonly<Record<string, unknown>>;
 type Payload = Readonly<Record<string, unknown>>;
 
-// The server caps `limit` at this; more affected rows are cheaper to reload as a whole.
-export const MAX_PATCHED_ROWS = 200;
+export { MAX_PATCHED_ROWS, NOTHING_WAITING, type WaitingChanges };
 
 const NO_REPLACEMENTS: ReadonlyMap<unknown, Row> = new Map();
 
@@ -22,11 +46,6 @@ const PAGING_KEYS: ReadonlySet<string> = new Set([
   "sort",
   "sortDirection",
 ]);
-
-function versionOf(row: Row): number | undefined {
-  const { version } = row;
-  return typeof version === "number" ? version : undefined;
-}
 
 export function rowPatchPayload(payload: Payload, ids: readonly string[]): Payload {
   const kept = Object.fromEntries(Object.entries(payload).filter(([key]) => !PAGING_KEYS.has(key)));
@@ -59,25 +78,29 @@ function sortValueChanged(shown: Row | undefined, fresh: Row, sortField: string)
   );
 }
 
-/** Replacement rows win over the loaded ones only while their version is newer. */
+/**
+ * Replacement rows win over the loaded ones while their version is newer. Without a version, or with
+ * the same one (a linked record's new name), a replacement counts only for the answer it was made for.
+ */
 export function applyReplacements(
   rows: readonly Row[],
   replacements: ReadonlyMap<unknown, Row>,
+  trustUnversioned = false,
 ): readonly Row[] {
   if (replacements.size === 0) return rows;
   let replaced = false;
   const next = rows.map((row) => {
     const replacement = replacements.get(row["id"]);
+    if (replacement === undefined) return row;
     const loadedVersion = versionOf(row);
-    const replacementVersion = replacement === undefined ? undefined : versionOf(replacement);
-    if (
-      replacement === undefined ||
-      loadedVersion === undefined ||
-      replacementVersion === undefined ||
-      replacementVersion <= loadedVersion
-    ) {
-      return row;
-    }
+    const replacementVersion = versionOf(replacement);
+    const ordered =
+      loadedVersion !== undefined &&
+      replacementVersion !== undefined &&
+      replacementVersion !== loadedVersion;
+    // An identical row is not replaced: a new object would reload what hangs on the rows.
+    const wins = (ordered || trustUnversioned) && rowChanged(row, replacement);
+    if (!wins) return row;
     replaced = true;
     return replacement;
   });
@@ -86,11 +109,14 @@ export function applyReplacements(
 
 export type PatchPlan =
   | { readonly kind: "reload" }
+  | { readonly kind: "compare" }
   | {
       readonly kind: "patch";
       readonly loadedChangedIds: readonly string[];
       readonly unloadedChangedIds: readonly string[];
     };
+
+export const COMPARE_PLAN: PatchPlan = { kind: "compare" };
 
 // A bundled frame (bulk change) names its rows in `ids`; a single change names one in `id`.
 function changedIdsOf(
@@ -98,7 +124,10 @@ function changedIdsOf(
   ownEntityNames: ReadonlySet<string>,
 ): readonly string[] | undefined {
   const { id, ids, eventType, aggregateType } = event.data;
-  if (eventType === LIVE_RESYNC_EVENT_TYPE || !ownEntityNames.has(aggregateType)) return undefined;
+  if (eventType === LIVE_RESYNC_EVENT_TYPE || eventType === SEARCH_INDEXED_EVENT_TYPE) {
+    return undefined;
+  }
+  if (!ownEntityNames.has(aggregateType)) return undefined;
   if (id !== undefined) return [id];
   return ids;
 }
@@ -111,21 +140,22 @@ export function planPatch(args: {
   readonly standingIds?: ReadonlySet<string> | undefined;
 }): PatchPlan {
   const { events, loadedRows, ownEntityNames, standingIds } = args;
+  // skip: nothing shown can jump, the first entries may simply appear
   if (loadedRows.length === 0) return { kind: "reload" };
   const changedIds = new Set<string>(standingIds);
   for (const event of events) {
     const ids = changedIdsOf(event, ownEntityNames);
-    if (ids === undefined) return { kind: "reload" };
+    if (ids === undefined) return COMPARE_PLAN;
     for (const id of ids) changedIds.add(id);
   }
   const loadedById = new Map(loadedRows.map((row) => [row["id"], row]));
   const loadedChangedIds = [...changedIds].filter((id) => loadedById.has(id));
-  if (loadedChangedIds.length > MAX_PATCHED_ROWS) return { kind: "reload" };
+  if (loadedChangedIds.length > MAX_PATCHED_ROWS) return COMPARE_PLAN;
   const versionless = loadedChangedIds.some((id) => {
     const row = loadedById.get(id);
     return row === undefined || versionOf(row) === undefined;
   });
-  if (versionless) return { kind: "reload" };
+  if (versionless) return COMPARE_PLAN;
   return {
     kind: "patch",
     loadedChangedIds,
@@ -134,23 +164,41 @@ export function planPatch(args: {
 }
 
 // Keyed by the requested columns: a row fetched with other `fields` must not stand in for this list's rows.
-type ReplacementState = { readonly fieldsKey: string; readonly byId: ReadonlyMap<unknown, Row> };
+type ReplacementState = {
+  readonly fieldsKey: string;
+  /** The answer the replacements were compared against: versionless ones are valid for it only. */
+  readonly answerToken: unknown;
+  readonly byId: ReadonlyMap<unknown, Row>;
+};
 const fieldsKeyOf = (payload: Payload): string => JSON.stringify(payload["fields"] ?? null);
 
 function pruneReplacements(
   byId: ReadonlyMap<unknown, Row>,
   rows: readonly Row[],
+  keepUnversioned: boolean,
 ): ReadonlyMap<unknown, Row> {
   const loadedVersions = new Map(rows.map((row) => [row["id"], versionOf(row)]));
   const kept = new Map<unknown, Row>();
   for (const [id, replacement] of byId) {
     const loadedVersion = loadedVersions.get(id);
     const version = versionOf(replacement);
-    if (loadedVersion !== undefined && version !== undefined && version > loadedVersion) {
-      kept.set(id, replacement);
-    }
+    const versioned = loadedVersion !== undefined && version !== undefined;
+    const keeps =
+      versioned && version !== loadedVersion ? version > loadedVersion : keepUnversioned;
+    if (keeps) kept.set(id, replacement);
   }
   return kept.size === byId.size ? byId : kept;
+}
+
+// Replacements of an earlier answer survive only where their version still beats the loaded row.
+function carriedReplacements(
+  prev: ReplacementState,
+  ctx: Pick<PatchContext, "fieldsKey" | "answerToken" | "rows">,
+): ReadonlyMap<unknown, Row> {
+  if (prev.fieldsKey !== ctx.fieldsKey) return NO_REPLACEMENTS;
+  return prev.answerToken === ctx.answerToken
+    ? prev.byId
+    : pruneReplacements(prev.byId, ctx.rows, false);
 }
 
 type NewDataState = {
@@ -170,26 +218,11 @@ const countOf = (state: NewDataState): number =>
 const idsBehind = (state: NewDataState | null): ReadonlySet<string> | undefined =>
   state === null ? undefined : new Set([...state.addedIds, ...state.removedIds]);
 
-export type WaitingChanges = {
-  readonly added: number;
-  readonly removed: number;
-  /** Entries behind the notice; 0 without one. */
-  readonly count: number;
-  /** Shown rows whose own change makes a reload drop them, not rows merely pushed to the next page. */
-  readonly removedIds: ReadonlySet<string>;
-};
-
-export const NOTHING_WAITING: WaitingChanges = {
-  added: 0,
-  removed: 0,
-  count: 0,
-  removedIds: new Set(),
-};
-
 const waitingOf = (state: NewDataState): WaitingChanges => ({
   added: state.addedIds.size,
   removed: state.removedIds.size,
   count: countOf(state),
+  addedIds: state.addedIds,
   removedIds: state.removedIds,
 });
 
@@ -200,12 +233,20 @@ export type ChangedRowPatch = {
   readonly showNewData: () => Promise<void>;
   /** Total of the newest probe answer, until the next complete answer or payload change. */
   readonly total: number | undefined;
+  /** The last quiet comparison failed: shown above the rows until one succeeds or a new answer arrives. */
+  readonly error: DispatcherError | null;
 };
 
 type TotalState = {
   readonly resetKey: string;
   readonly answerToken: unknown;
   readonly total: number;
+};
+
+type ErrorState = {
+  readonly resetKey: string;
+  readonly answerToken: unknown;
+  readonly error: DispatcherError;
 };
 
 type AnswerKey = { readonly resetKey: string; readonly answerToken: unknown };
@@ -216,10 +257,13 @@ function stillCurrent<T extends AnswerKey>(state: T | null, key: AnswerKey): T |
 }
 
 type PatchContext = AnswerKey & {
+  readonly fieldsKey: string;
   readonly dispatcher: ReturnType<typeof useDispatcher>;
   readonly queryType: string;
   readonly payload: Payload;
   readonly rows: readonly Row[];
+  /** `rows` with the in-place swaps applied: what the user sees. */
+  readonly shownRows: readonly Row[];
   readonly infinite: boolean;
   readonly allLoaded: boolean;
 };
@@ -357,18 +401,42 @@ export function takePushedRows(
   return { rows, remainingIds };
 }
 
-/** Takes the rows the server sent along and asks for the rest; null when the list has to reload. */
-async function changedRowsOf(
-  ctx: PatchContext,
-  entityName: string,
-  events: readonly LiveEvent[],
-  ids: readonly string[],
-): Promise<ChangedRows | null> {
-  const pushed = takePushedRows(ctx, entityName, events, ids);
-  if (pushed.remainingIds.length === 0) return { rows: pushed.rows, sortMovedIds: [] };
-  const fetched = await fetchChangedRows(ctx, pushed.remainingIds);
-  if (fetched === null) return null;
-  return { rows: [...pushed.rows, ...fetched.rows], sortMovedIds: fetched.sortMovedIds };
+type FetchedComparison =
+  | { readonly kind: "failed"; readonly error: DispatcherError | null }
+  | { readonly kind: "unmatchable" }
+  | { readonly kind: "compared"; readonly comparison: RowComparison; readonly answer: PagedRows };
+
+// The answer is not written into the query hub: the shown rows must not move before the user asks.
+async function fetchComparison(ctx: PatchContext): Promise<FetchedComparison> {
+  const limit = ctx.infinite
+    ? Math.min(ctx.rows.length + (ctx.allLoaded ? 1 : 0), MAX_PATCHED_ROWS)
+    : ctx.payload["limit"];
+  const answer = await ctx.dispatcher.query<PagedRows>(ctx.queryType, {
+    ...ctx.payload,
+    ...(ctx.infinite && { limit }),
+  });
+  if (!answer.isSuccess) return { kind: "failed", error: answer.error };
+  if (!Array.isArray(answer.data.rows)) return { kind: "failed", error: null };
+  const comparison = compareRows({
+    shown: ctx.shownRows,
+    fresh: answer.data.rows,
+    freshLimit: typeof limit === "number" ? limit : undefined,
+  });
+  return comparison === null
+    ? { kind: "unmatchable" }
+    : { kind: "compared", comparison, answer: answer.data };
+}
+
+function newDataOfComparison(ctx: AnswerKey, comparison: RowComparison): NewDataState | null {
+  const { addedIds, removedIds } = comparison;
+  if (addedIds.size === 0 && removedIds.size === 0) return null;
+  return {
+    resetKey: ctx.resetKey,
+    answerToken: ctx.answerToken,
+    addedIds,
+    removedIds,
+    extra: false,
+  };
 }
 
 type PendingWork = {
@@ -416,7 +484,7 @@ function mergeReplacements(
     const previous = merged.get(row["id"]);
     const previousVersion = previous === undefined ? undefined : versionOf(previous);
     const version = versionOf(row);
-    if (previousVersion === undefined || (version !== undefined && version > previousVersion)) {
+    if (previousVersion === undefined || (version !== undefined && version >= previousVersion)) {
       merged.set(row["id"], row);
     }
   }
@@ -458,6 +526,134 @@ function waitingChanges(
   return { resetKey: ctx.resetKey, answerToken: ctx.answerToken, addedIds, removedIds, extra };
 }
 
+type RunContext = PatchContext & {
+  readonly entityName: string | undefined;
+  readonly reloadFirstPage: () => Promise<void>;
+  readonly referenceLinks: readonly ReferenceLink[];
+};
+
+/** What one run may write; the hook owns the state behind it. */
+type RunSink = {
+  readonly stale: () => boolean;
+  /** False once a complete answer arrived meanwhile: its rows and notice are newer than this run. */
+  readonly answerIsCurrent: () => boolean;
+  readonly reloadAutomatically: () => Promise<void>;
+  readonly storeRows: (rows: readonly Row[]) => void;
+  readonly showWaiting: (waiting: NewDataState | null) => void;
+  readonly showTotal: (total: number | undefined) => void;
+  /** The quiet comparison could not be made; null once one succeeds. */
+  readonly showError: (error: DispatcherError | null) => void;
+};
+
+async function runCompare(ctx: RunContext, sink: RunSink): Promise<void> {
+  const fetched = await fetchComparison(ctx);
+  if (sink.stale()) return;
+  // A failed answer keeps what is shown and says so; the next signal tries again.
+  if (fetched.kind === "failed") {
+    if (fetched.error !== null) sink.showError(fetched.error);
+    return;
+  }
+  // Rows without a usable unique id cannot be matched: the old reload stays.
+  if (fetched.kind === "unmatchable") {
+    await sink.reloadAutomatically();
+    return;
+  }
+  // skip: a complete answer arrived meanwhile and is newer than this comparison
+  if (!sink.answerIsCurrent()) return;
+  const { comparison, answer } = fetched;
+  sink.showError(null);
+  if (comparison.changedRows.length > 0) sink.storeRows(comparison.changedRows);
+  const compared = newDataOfComparison(ctx, comparison);
+  sink.showWaiting(compared);
+  sink.showTotal(totalToShow(ctx, compared, answer));
+}
+
+/** Takes the rows the server sent along and asks for the rest; null when the list has to reload. */
+async function changedRowsOf(
+  ctx: PatchContext,
+  entityName: string,
+  events: readonly LiveEvent[],
+  ids: readonly string[],
+): Promise<ChangedRows | null> {
+  const pushed = takePushedRows(ctx, entityName, events, ids);
+  if (pushed.remainingIds.length === 0) return { rows: pushed.rows, sortMovedIds: [] };
+  const fetched = await fetchChangedRows(ctx, pushed.remainingIds);
+  if (fetched === null) return null;
+  return { rows: [...pushed.rows, ...fetched.rows], sortMovedIds: fetched.sortMovedIds };
+}
+
+async function runPatch(
+  ctx: RunContext,
+  entityName: string,
+  plan: RowsToPatch,
+  events: readonly LiveEvent[],
+  standing: NewDataState | null,
+  sink: RunSink,
+): Promise<void> {
+  let changed = NO_CHANGED_ROWS;
+  if (plan.loadedChangedIds.length > 0) {
+    const answered = await changedRowsOf(ctx, entityName, events, plan.loadedChangedIds);
+    if (sink.stale()) return;
+    if (answered === null) {
+      await ctx.reloadFirstPage();
+      return;
+    }
+    changed = answered;
+    sink.storeRows(changed.rows);
+  }
+  let probe: PagedRows | null = null;
+  if (needsProbe(plan, changed, standing)) {
+    probe = await probeIds(ctx);
+    if (sink.stale()) return;
+    if (probe === null) {
+      await ctx.reloadFirstPage();
+      return;
+    }
+  }
+  const waitingNow = waitingChanges(ctx, plan, changed, probe);
+  // skip: a complete answer arrived meanwhile and cleared the notice
+  if (sink.answerIsCurrent()) sink.showWaiting(waitingNow);
+  sink.showTotal(totalToShow(ctx, waitingNow, probe));
+}
+
+/** Shown rows that refer to a changed linked record are re-asked like changed rows of the list itself. */
+function withReferencingRows(
+  plan: PatchPlan,
+  referencingIds: readonly string[],
+  rows: readonly Row[],
+): PatchPlan {
+  if (plan.kind !== "patch" || referencingIds.length === 0) return plan;
+  const known = new Set(plan.loadedChangedIds);
+  const added = referencingIds.filter((id) => !known.has(id));
+  const loadedChangedIds = [...plan.loadedChangedIds, ...added];
+  if (loadedChangedIds.length > MAX_PATCHED_ROWS) return COMPARE_PLAN;
+  const referencing = new Set(referencingIds);
+  const versionless = rows.some(
+    (row) => referencing.has(String(row["id"])) && versionOf(row) === undefined,
+  );
+  return versionless ? COMPARE_PLAN : { ...plan, loadedChangedIds };
+}
+
+function planFor(
+  ctx: RunContext,
+  judged: JudgedEvents,
+  ownEntityNames: ReadonlySet<string>,
+  standing: NewDataState | null,
+): PatchPlan {
+  // A projection list has no entity of its own and a search term is a rule an id filter cannot judge: both compare.
+  if (ctx.entityName === undefined || payloadHasSearchTerm(ctx.payload)) return COMPARE_PLAN;
+  const plan = planPatch({
+    events: judged.rest,
+    loadedRows: ctx.rows,
+    ownEntityNames,
+    standingIds: idsBehind(standing),
+  });
+  return withReferencingRows(plan, judged.referencingRowIds, ctx.rows);
+}
+
+const ownEntityNamesOf = (entityName: string | undefined): ReadonlySet<string> =>
+  new Set(entityName === undefined ? [] : [entityName, toKebab(entityName)]);
+
 /**
  * Live signals of an entity list: swaps the visible rows that changed and leaves everything else
  * standing. A cheap ids probe of the shown range runs when an unloaded entry changed, a sort value
@@ -473,6 +669,7 @@ export function useChangedRowPatch({
   rows,
   answerToken,
   entityName,
+  referenceLinks = NO_REFERENCE_LINKS,
   enabled,
   infinite,
   allLoaded,
@@ -486,6 +683,8 @@ export function useChangedRowPatch({
   readonly rows: readonly Row[];
   readonly answerToken: unknown;
   readonly entityName: string | undefined;
+  /** Columns that point to records of other entities: renaming such a record changes the shown names. */
+  readonly referenceLinks?: readonly ReferenceLink[];
   readonly enabled: boolean;
   readonly infinite: boolean;
   readonly allLoaded: boolean;
@@ -495,18 +694,25 @@ export function useChangedRowPatch({
 }): ChangedRowPatch {
   const dispatcher = useDispatcher();
   const subscribeLive = useRefetchEvents();
-  const liveEntities = useLiveEntitiesForQuery(queryType);
+  const liveEntities = useLiveEntitiesWithLinks(queryType, referenceEntityNames(referenceLinks));
   const fieldsKey = fieldsKeyOf(payload);
+  const searchesIndex = payloadHasSearchTerm(payload);
   const [replacementState, setReplacementState] = useState<ReplacementState>({
     fieldsKey,
+    answerToken,
     byId: NO_REPLACEMENTS,
   });
   const [newData, setNewData] = useState<NewDataState | null>(null);
   const [totalState, setTotalState] = useState<TotalState | null>(null);
+  const [errorState, setErrorState] = useState<ErrorState | null>(null);
 
   const replacements =
     replacementState.fieldsKey === fieldsKey ? replacementState.byId : NO_REPLACEMENTS;
-  const patchedRows = useMemo(() => applyReplacements(rows, replacements), [rows, replacements]);
+  const replacementsMatchAnswer = replacementState.answerToken === answerToken;
+  const patchedRows = useMemo(
+    () => applyReplacements(rows, replacements, replacementsMatchAnswer),
+    [rows, replacements, replacementsMatchAnswer],
+  );
 
   const latest = {
     infinite,
@@ -519,8 +725,10 @@ export function useChangedRowPatch({
     resetKey,
     fieldsKey,
     rows,
+    shownRows: patchedRows,
     answerToken,
     entityName,
+    referenceLinks,
   };
   const latestRef = useRef(latest);
   latestRef.current = latest;
@@ -544,10 +752,10 @@ export function useChangedRowPatch({
     // skip: an answer is still on its way, the shown one may be the previous one
     if (pageLoading) return;
     setReplacementState((prev) => {
-      const byId = pruneReplacements(prev.byId, rows);
-      return byId === prev.byId ? prev : { fieldsKey: prev.fieldsKey, byId };
+      const byId = pruneReplacements(prev.byId, rows, prev.answerToken === answerToken);
+      return byId === prev.byId ? prev : { ...prev, byId };
     });
-  }, [rows, pageLoading]);
+  }, [rows, pageLoading, answerToken]);
 
   useEffect(() => {
     // skip: no patching, the list reloads itself
@@ -567,69 +775,66 @@ export function useChangedRowPatch({
     const run = async (): Promise<void> => {
       const ctx = latestRef.current;
       // An answer still on its way may predate these events: they wait for it.
-      if (ctx.pageLoading || ctx.entityName === undefined) return;
+      if (ctx.pageLoading) return;
       if (!hasWork(pending.current)) return;
-      const { events } = pending.current;
+      const { events, judgeNotice } = pending.current;
       pending.current = NO_WORK;
-      const stale = (): boolean => disposed || latestRef.current.resetKey !== ctx.resetKey;
-      const standingNow = stillCurrent(newDataRef.current, ctx);
-      const ownEntityNames = new Set([ctx.entityName, toKebab(ctx.entityName)]);
-      const plan = planPatch({
+      const ownEntityNames = ownEntityNamesOf(ctx.entityName);
+      const judged = judgeReferenceEvents({
         events,
-        loadedRows: ctx.rows,
+        links: ctx.referenceLinks,
         ownEntityNames,
-        standingIds: idsBehind(standingNow),
+        rows: ctx.shownRows,
       });
-      if (plan.kind === "reload") {
-        await ctx.reloadFirstPage();
-        if (!stale()) enqueue(workAfterReload(ctx, events, ownEntityNames));
-        return;
-      }
-      let changed = NO_CHANGED_ROWS;
-      if (plan.loadedChangedIds.length > 0) {
-        const answered = await changedRowsOf(ctx, ctx.entityName, events, plan.loadedChangedIds);
-        if (stale()) return;
-        if (answered === null) {
+      // skip: only linked records changed that no shown row refers to
+      if (!judgeNotice && judged.rest.length === 0 && judged.referencingRowIds.length === 0) return;
+      const stale = (): boolean => disposed || latestRef.current.resetKey !== ctx.resetKey;
+      const sink: RunSink = {
+        stale,
+        answerIsCurrent: () => latestRef.current.answerToken === ctx.answerToken,
+        reloadAutomatically: async () => {
           await ctx.reloadFirstPage();
-          return;
-        }
-        changed = answered;
-        setReplacementState((prev) => ({
-          fieldsKey: ctx.fieldsKey,
-          byId: mergeReplacements(
-            prev.fieldsKey === ctx.fieldsKey ? prev.byId : NO_REPLACEMENTS,
-            changed.rows,
-          ),
-        }));
-      }
-
-      let probe: PagedRows | null = null;
-      if (needsProbe(plan, changed, standingNow)) {
-        probe = await probeIds(ctx);
-        if (stale()) return;
-        if (probe === null) {
-          await ctx.reloadFirstPage();
-          return;
-        }
-      }
-
-      const waitingNow = waitingChanges(ctx, plan, changed, probe);
-      // skip: a complete answer arrived meanwhile and cleared the notice
-      if (latestRef.current.answerToken === ctx.answerToken) {
-        newDataRef.current = waitingNow;
-        setNewData(waitingNow);
-      }
-      const total = totalToShow(ctx, waitingNow, probe);
-      if (total !== undefined) {
-        setTotalState({ resetKey: ctx.resetKey, answerToken: ctx.answerToken, total });
+          if (!stale()) enqueue(workAfterReload(ctx, events, ownEntityNames));
+        },
+        storeRows: (changedRows) =>
+          setReplacementState((prev) => ({
+            fieldsKey: ctx.fieldsKey,
+            answerToken: ctx.answerToken,
+            byId: mergeReplacements(carriedReplacements(prev, ctx), changedRows),
+          })),
+        showWaiting: (waitingNow) => {
+          newDataRef.current = waitingNow;
+          setNewData(waitingNow);
+        },
+        showError: (error) => {
+          const { resetKey, answerToken } = ctx;
+          setErrorState(error === null ? null : { resetKey, answerToken, error });
+        },
+        showTotal: (total) => {
+          if (total !== undefined) {
+            setTotalState({ resetKey: ctx.resetKey, answerToken: ctx.answerToken, total });
+          }
+        },
+      };
+      const standingNow = stillCurrent(newDataRef.current, ctx);
+      const plan = planFor(ctx, judged, ownEntityNames, standingNow);
+      if (plan.kind === "reload" || (plan.kind === "compare" && ctx.rows.length === 0)) {
+        await sink.reloadAutomatically();
+      } else if (plan.kind === "compare") {
+        await runCompare(ctx, sink);
+      } else if (ctx.entityName !== undefined) {
+        await runPatch(ctx, ctx.entityName, plan, judged.rest, standingNow, sink);
       }
     };
 
     const scheduler = createLiveRefetchScheduler(run);
     triggerRef.current = scheduler.trigger;
-    const unsubscribe = subscribeToEntities(subscribeLive, liveEntities, (event) => {
-      enqueue({ events: [event], judgeNotice: false });
-    });
+    const unsubscribe = subscribeToEntities(
+      subscribeLive,
+      liveEntities,
+      (event) => enqueue({ events: [event], judgeNotice: false }),
+      { includeSearchIndexed: searchesIndex },
+    );
     return () => {
       disposed = true;
       triggerRef.current = null;
@@ -637,9 +842,11 @@ export function useChangedRowPatch({
       scheduler.dispose();
       pending.current = NO_WORK;
     };
-  }, [enabled, liveEntities, subscribeLive]);
+  }, [enabled, liveEntities, subscribeLive, searchesIndex]);
 
   const total = stillCurrent(totalState, latest)?.total;
 
-  return { rows: patchedRows, waiting, showNewData: reload, total };
+  const error = stillCurrent(errorState, latest)?.error ?? null;
+
+  return { rows: patchedRows, waiting, showNewData: reload, total, error };
 }

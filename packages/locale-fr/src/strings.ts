@@ -640,6 +640,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Paramètres",
   "config.settings.user": "Personnel",
   "custom-fields.errors.saveFailed": "Échec de l'enregistrement.",
+  "custom-fields.errors.changedMeanwhile":
+    "Quelqu'un d'autre a modifié entre-temps un champ personnalisé. Vérifiez les valeurs et enregistrez à nouveau pour appliquer la vôtre.",
   "custom-fields.form.createMode":
     "Enregistrez d'abord l'entité pour ajouter des valeurs de champs personnalisés.",
   "custom-fields.form.save": "Enregistrer les champs personnalisés",
@@ -1132,6 +1134,22 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "L'enregistrement a été modifié entre-temps. Rechargez et réessayez.",
   "kumiko.form.extension.save-failed": "Un champ personnalisé n'a pas pu être enregistré.",
+  "kumiko.form.live.changed": "Modifié entre-temps : {fields}. Vos saisies sont toujours là.",
+  "kumiko.form.live.changedNotSaved":
+    "Pas encore enregistré. Modifié entre-temps : {fields}. Vos saisies sont toujours là.",
+  "kumiko.form.live.chooseFirst": "Choisissez d'abord quelle valeur compte : {fields}.",
+  "kumiko.form.live.deleted":
+    "Cette entrée a été supprimée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Garder la mienne",
+  "kumiko.form.live.keepValue": "Garder « {value} »",
+  "kumiko.form.live.locked":
+    "Cette entrée a été verrouillée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
+  "kumiko.form.live.mineApplies": "Votre valeur comptera à l'enregistrement.",
+  "kumiko.form.live.takeTheirs": "Prendre cette valeur",
+  "kumiko.form.live.takeValue": "Prendre « {value} »",
+  "kumiko.form.live.takenOver": "mis à jour",
+  "kumiko.form.live.theirValue": "Par quelqu'un d'autre : {value}",
   "kumiko.form.noUnsavedChanges": "Aucune modification non enregistrée",
   "kumiko.form.saved": "Enregistré",
   "kumiko.form.on-this-page": "Sur cette page",
@@ -1173,6 +1191,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "Afficher {added} en plus, {removed} en moins",
   "kumiko.list.newData.addedShort": "{count} en plus",
   "kumiko.list.newData.removedShort": "{count} en moins",
+  "kumiko.list.newData.rowGone": "disparu",
   "kumiko.list.no-results": "Aucun résultat pour « {query} »",
   "kumiko.list.no-results.hint": "Vérifiez l’orthographe ou essayez un autre terme.",
   "kumiko.list.related-list-truncated":

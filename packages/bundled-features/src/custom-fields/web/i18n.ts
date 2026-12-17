@@ -17,5 +17,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "custom-fields.form.moneyStoredInOtherCurrency":
       "Stored: {stored}. The field now uses {currency}; a new amount is saved in {currency}.",
     "custom-fields.errors.saveFailed": "Save failed.",
+    "custom-fields.errors.changedMeanwhile":
+      "Someone else changed a custom field in the meantime. Check the values and save again to use yours.",
   },
 };

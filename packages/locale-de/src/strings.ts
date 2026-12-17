@@ -630,6 +630,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Einstellungen",
   "config.settings.user": "Persönlich",
   "custom-fields.errors.saveFailed": "Speichern fehlgeschlagen.",
+  "custom-fields.errors.changedMeanwhile":
+    "Jemand anderes hat ein Custom-Feld inzwischen geändert. Prüfe die Werte und speichere erneut, um deinen zu übernehmen.",
   "custom-fields.form.createMode": "Speichere zuerst den Eintrag, um Custom-Felder zu setzen.",
   "custom-fields.form.save": "Custom-Felder speichern",
   "custom-fields.form.saving": "Speichert…",
@@ -1121,6 +1123,22 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.form.discard.confirm": "Änderungen verwerfen",
   "kumiko.form.discard.unsaved": "Änderungen nicht gespeichert",
   "kumiko.form.discard.unsavedBody": "Deine Änderungen gehen verloren.",
+  "kumiko.form.live.changed": "Inzwischen geändert: {fields}. Deine Eingaben sind noch da.",
+  "kumiko.form.live.changedNotSaved":
+    "Noch nicht gespeichert. Inzwischen geändert: {fields}. Deine Eingaben sind noch da.",
+  "kumiko.form.live.chooseFirst": "Bitte wähle erst, welcher Wert gilt: {fields}.",
+  "kumiko.form.live.deleted":
+    "Dieser Eintrag wurde inzwischen gelöscht. Speichern geht nicht mehr, deine Eingaben stehen noch hier.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Meinen behalten",
+  "kumiko.form.live.keepValue": "„{value}“ behalten",
+  "kumiko.form.live.locked":
+    "Dieser Eintrag wurde inzwischen gesperrt. Speichern geht nicht mehr, deine Eingaben stehen noch hier.",
+  "kumiko.form.live.mineApplies": "Beim Speichern gilt dein Wert.",
+  "kumiko.form.live.takeTheirs": "Diesen Wert nehmen",
+  "kumiko.form.live.takeValue": "„{value}“ nehmen",
+  "kumiko.form.live.takenOver": "neuer Stand",
+  "kumiko.form.live.theirValue": "Von jemand anderem: {value}",
   "kumiko.form.noUnsavedChanges": "Keine ungespeicherten Änderungen",
   "kumiko.form.saved": "Gespeichert",
   "kumiko.form.on-this-page": "Auf dieser Seite",
@@ -1161,6 +1179,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "{added} neu, {removed} weg anzeigen",
   "kumiko.list.newData.addedShort": "{count} neu",
   "kumiko.list.newData.removedShort": "{count} weg",
+  "kumiko.list.newData.rowGone": "weg",
   "kumiko.list.no-results": "Keine Ergebnisse für „{query}“",
   "kumiko.list.no-results.hint": "Prüfe die Schreibweise oder versuche einen anderen Begriff.",
   "kumiko.list.related-list-truncated":

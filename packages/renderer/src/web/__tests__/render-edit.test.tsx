@@ -23,7 +23,15 @@ import {
   orderEntity,
   type TestValues,
 } from "./_render-edit-helpers.tsx";
-import { act, fireEvent, type MockWriteHandler, render, screen, within } from "./test-utils.tsx";
+import {
+  act,
+  fireEvent,
+  type MockWriteHandler,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "./test-utils.tsx";
 
 const MyCustomFieldsForm = ({
   entityName,
@@ -627,6 +635,47 @@ describe("RenderEdit", () => {
       .mock.calls[0]?.[1];
     expect(payload?.["title"]).toBe("Hello");
     expect(payload?.["isUrgent"]).toBe(true);
+  });
+
+  test("a footer action repeated after a version_conflict sends its patch again", async () => {
+    const write = mock<MockWriteHandler>(async () => ({ isSuccess: true, data: { id: "1" } }));
+    write.mockImplementationOnce(async () => ({
+      isSuccess: false,
+      error: {
+        code: "version_conflict",
+        httpStatus: 409,
+        i18nKey: "errors.versionConflict",
+        message: "stale",
+      },
+    }));
+    render(
+      <DispatcherProvider dispatcher={makeDispatcher(write)}>
+        <RenderEdit<TestValues>
+          screen={{
+            id: "orders:screen:order-edit",
+            type: "entityEdit",
+            entity: "order",
+            layout: { sections: [{ fields: ["title"] }] },
+          }}
+          entity={orderEntity}
+          featureName="orders"
+          initial={{ title: "Hello" }}
+          writeCommand="order:update"
+          adoptServerChanges
+          onReload={async () => {}}
+          footerActions={[{ id: "mark-urgent", label: "Mark urgent", patch: { isUrgent: true } }]}
+        />
+      </DispatcherProvider>,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("render-edit-footer-action-mark-urgent"));
+    });
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+
+    const { calls } = (write as unknown as { mock: { calls: [string, Record<string, unknown>][] } })
+      .mock;
+    expect(calls.map(([, payload]) => payload["isUrgent"])).toEqual([true, true]);
   });
 
   test("a failed footer action leaves its patch out of the form, so the next Save does not send it", async () => {

@@ -56,6 +56,20 @@ export function useLiveEntitiesForQuery(type: string): readonly string[] {
   return useMemo(() => (featuresKey === "" ? [] : featuresKey.split("\n")), [featuresKey]);
 }
 
+/** Plus the entities whose records the rows name (reference columns). */
+export function useLiveEntitiesWithLinks(
+  type: string,
+  linkedEntities: readonly string[] = [],
+): readonly string[] {
+  const queryEntities = useLiveEntitiesForQuery(type);
+  const linkedKey = linkedEntities.join(",");
+  return useMemo(
+    () =>
+      linkedKey === "" ? queryEntities : [...new Set([...queryEntities, ...linkedKey.split(",")])],
+    [queryEntities, linkedKey],
+  );
+}
+
 export type SubscribeToEntitiesOptions = {
   // The index-commit signal only matters to queries that read the index.
   readonly includeSearchIndexed?: boolean;

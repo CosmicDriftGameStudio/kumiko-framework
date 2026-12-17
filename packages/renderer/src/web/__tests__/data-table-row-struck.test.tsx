@@ -49,6 +49,47 @@ describe("DataTable rowStruck", () => {
   });
 });
 
+describe("DataTable rowNote", () => {
+  const noted = (
+    <DataTable
+      columns={[
+        { field: "name", label: "Name", type: "string", sortable: false },
+        { field: "car", label: "Car", type: "string", sortable: false },
+      ]}
+      rows={[
+        { id: "r1", values: { name: "Gone offer", car: "Opel" } },
+        { id: "r2", values: { name: "Open offer", car: "Skoda" } },
+      ]}
+      rowMuted={(row) => row.id === "r1"}
+      rowNote={(row) => (row.id === "r1" ? "gone" : undefined)}
+      testId="t"
+    />
+  );
+
+  test("the note stands once, in the first cell of its row, and the row loses its colours", () => {
+    render(noted);
+    expect(screen.getByTestId("cell-r1-name").textContent).toBe("Gone offergone");
+    expect(screen.getByTestId("cell-r1-car").textContent).toBe("Opel");
+    expect(screen.getByTestId("cell-r1-car").className).toContain("grayscale");
+    expect(screen.getByTestId("cell-r2-name").textContent).toBe("Open offer");
+    expect(screen.getByTestId("cell-r2-car").className).not.toContain("grayscale");
+    expect(screen.getByTestId("cell-r1-car").closest(".row-hatch")).not.toBeNull();
+    expect(screen.getByTestId("cell-r2-car").closest(".row-hatch")).toBeNull();
+  });
+
+  test("on cards the note stands beside the title of its row only", () => {
+    atViewportWidth(500, () => {
+      render(noted);
+      const note = screen.getByText("gone");
+      expect(note.parentElement?.parentElement?.textContent).toContain("Gone offer");
+      expect(note.closest("[class*='grayscale']")).not.toBeNull();
+      expect(screen.getByText("Open offer").closest("[class*='grayscale']")).toBeNull();
+      expect(note.closest(".row-hatch")).not.toBeNull();
+      expect(screen.getByText("Open offer").closest(".row-hatch")).toBeNull();
+    });
+  });
+});
+
 describe("DataTable rowMuted", () => {
   const muted = (
     <DataTable

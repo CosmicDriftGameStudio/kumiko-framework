@@ -269,6 +269,22 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.form.discard.confirm": "Discard Changes",
   "kumiko.form.discard.unsaved": "Changes not saved",
   "kumiko.form.discard.unsavedBody": "Your changes will be lost.",
+  "kumiko.form.live.changed": "Changed in the meantime: {fields}. Your input is still here.",
+  "kumiko.form.live.changedNotSaved":
+    "Not saved yet. Changed in the meantime: {fields}. Your input is still here.",
+  "kumiko.form.live.chooseFirst": "Please choose first which value applies: {fields}.",
+  "kumiko.form.live.deleted":
+    "This entry was deleted in the meantime. Saving is no longer possible, your input is still here.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Keep mine",
+  "kumiko.form.live.keepValue": "Keep “{value}”",
+  "kumiko.form.live.locked":
+    "This entry was locked in the meantime. Saving is no longer possible, your input is still here.",
+  "kumiko.form.live.mineApplies": "Your value applies when you save.",
+  "kumiko.form.live.takeTheirs": "Use this value",
+  "kumiko.form.live.takeValue": "Use “{value}”",
+  "kumiko.form.live.takenOver": "updated",
+  "kumiko.form.live.theirValue": "By someone else: {value}",
   "kumiko.form.noUnsavedChanges": "No unsaved changes",
   "kumiko.form.saved": "Saved",
   "kumiko.form.on-this-page": "On this page",
@@ -310,6 +326,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "Show {added} new, {removed} gone",
   "kumiko.list.newData.addedShort": "{count} new",
   "kumiko.list.newData.removedShort": "{count} gone",
+  "kumiko.list.newData.rowGone": "gone",
   "kumiko.list.no-results": "No results for “{query}”",
   "kumiko.list.no-results.hint": "Check the spelling or try another term.",
   "kumiko.list.related-list-truncated":

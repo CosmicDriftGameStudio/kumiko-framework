@@ -2347,6 +2347,7 @@ type Dispatcher = {
   queryBatch?(queries: Command[], opts?: QueryOpts): Promise<QueryResult[]>;
   stream<TChunk = unknown>(type: string, payload: unknown, opts?: StreamOpts): AsyncGenerator<TChunk, void, undefined>;
   statusStore: Store<DispatcherStatus>;
+  ownWrites?: Store<ReadonlySet<string>>;
   pendingWrites(): PendingWrite[];
   pendingFiles(): PendingFile[];
 };
@@ -2413,6 +2414,12 @@ type WriteResult<TData = unknown> =
 ## packages/renderer/src/headless/form/types.ts
 
 ```ts
+type AdoptServerValuesResult = {
+  adopted: string[]; // Fields whose value changed on screen because only the server side changed them.
+  conflicts: Readonly<Record<string, unknown>>; // Fields both sides changed differently, with the server's value; the form keeps its own.
+  settled: string[]; // Fields where my edit and the server's newest value are now the same: nothing is left to decide.
+  wasDirty: boolean; // The form held unsaved input when the merge ran (after a pending save settled).
+};
 type FieldConditionPredicate<TValues extends FormValues, TCtx> = (values: TValues, ctx: TCtx) => boolean;
 type FieldConditionValue<TValues extends FormValues, TCtx> = boolean | FieldConditionPredicate<TValues, TCtx>;
 type FieldConditions<TValues extends FormValues, TCtx = unknown> = {
@@ -2436,6 +2443,7 @@ type FormController<TValues extends FormValues> = {
   reset(): void;
   rebase(): void;
   rebaseFields(fields: string[]): void;
+  adoptServerValues(next: Partial<TValues>): Promise<AdoptServerValuesResult>;
   seedField(field: string, value: unknown): void;
   setCtx(ctx: unknown): void;
   submit<TData = unknown>(overrides?: SubmitOverrides<TValues>): Promise<SubmitResult<TData>>;

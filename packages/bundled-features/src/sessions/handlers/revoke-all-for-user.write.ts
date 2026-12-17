@@ -3,6 +3,7 @@ import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { USER_SESSION_SOURCE } from "../constants.ts";
 import { revokeSessionsAndAnnounce } from "../revoke-sessions.ts";
 import { SESSION_REVOKED_EVENT_QN } from "../session-revoked-event.ts";
 
@@ -75,6 +76,7 @@ export const revokeAllForUserWrite = defineWriteHandler({
       },
     });
 
+    if (revokedIds.length > 0) await ctx.services.liveSources?.changed(USER_SESSION_SOURCE);
     return {
       isSuccess: true as const,
       data: { count: revokedIds.length, userId: event.payload.userId },

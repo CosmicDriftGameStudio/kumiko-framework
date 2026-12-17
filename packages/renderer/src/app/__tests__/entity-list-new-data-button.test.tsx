@@ -37,6 +37,7 @@ const RowsAndToolbarEnd: ComponentType<DataTableProps> = (props) => (
       {props.rows.map((row) => (
         <li
           key={String(row["id"])}
+          data-note={props.rowNote?.({ id: String(row["id"]), values: row })}
           data-muted={String(props.rowMuted?.({ id: String(row["id"]), values: row }) === true)}
         >
           {String(row["id"])}
@@ -192,6 +193,8 @@ describe("entityList new-data button", () => {
     expect(button.getAttribute("data-collapsed")).toBe("1 gone");
     expect(isMuted("unit-2")).toBe(true);
     expect(isMuted("unit-1")).toBe(false);
+    expect(screen.getByText("unit-2").getAttribute("data-note")).toBe("gone");
+    expect(screen.getByText("unit-1").getAttribute("data-note")).toBeNull();
 
     fireEvent.click(button);
     await waitFor(() => expect(screen.queryByText("unit-2")).toBeNull());

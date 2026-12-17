@@ -38,6 +38,15 @@ function describeFormContract(name: string, { Form, Section, Field, Button, Text
       screen.getByTestId("form");
     });
 
+    test("a liveNotice is shown outside the scrolling body", () => {
+      render(
+        <Form onSubmit={() => {}} liveNotice={<Text>Changed meanwhile</Text>}>
+          <Text>Body content</Text>
+        </Form>,
+      );
+      screen.getByText("Changed meanwhile");
+    });
+
     test("a submit button in actions calls onSubmit once", async () => {
       const onSubmit = mock(() => {});
       render(

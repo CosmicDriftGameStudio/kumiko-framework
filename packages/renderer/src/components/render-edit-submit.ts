@@ -1,4 +1,5 @@
 import { type FormValues, type SubmitResult, snapshotWithPayloadPatch } from "../headless/index.ts";
+import { refuseSaveWhileUndecided, takeTheirsWhereHidden } from "./render-edit-live.tsx";
 import {
   createdEntityIdOf,
   isSubmitBlockedByLayoutCondition,
@@ -10,6 +11,8 @@ import { createSubmitResultHandlers } from "./render-edit-submit-result.ts";
 export type RenderEditSubmitOptions<TValues extends FormValues> = {
   readonly saveNow?: boolean;
   readonly payloadPatch?: Partial<TValues>;
+  /** The automatic second save after a version_conflict; only the user's own save earns a new one. */
+  readonly isRepeat?: boolean;
 };
 
 // Rebuilt every render on purpose: the closures read this render's props and
@@ -116,6 +119,18 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     return state.fieldApproval.gatedFields.filter((fieldName) => !(fieldName in changes));
   }
 
+  // Extension-only: only a section is dirty and the main form is unchanged.
+  // Skip the entity write (it would send an empty changes payload) and only
+  // run the section handlers. Read live state: a caller in the same tick
+  // may have just reset the main form after this render's snapshot.
+  function onlyExtensionsChanged(payloadPatch: Partial<TValues> | undefined): boolean {
+    return (
+      payloadPatch === undefined &&
+      controller.getSnapshot().isUnchanged &&
+      state.extensionDirtyRef.current
+    );
+  }
+
   // Awaits only where the original did: a validation-blocked customSubmit
   // must settle in the same tick so setIsSubmitting(true/false) batch.
   return async function handleSubmit(options?: RenderEditSubmitOptions<TValues>): Promise<void> {
@@ -126,20 +141,16 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     }
     // skip: locked, blocked or a submit is already in flight
     if (isSubmitBlocked()) return;
+    // skip: a field both sides changed still awaits its decision; the banner leads to it
+    if (refuseSaveWhileUndecided(engine)) return;
+    takeTheirsWhereHidden(engine);
+    if (options?.isRepeat !== true) form.live.allowRepeatedSave();
     isSubmittingRef.current = true;
     state.setIsSubmitting(true);
     state.setExtensionErrorKey(null);
     try {
-      // Extension-only: only a section is dirty and the main form is unchanged.
-      // Skip the entity write (it would send an empty changes payload) and only
-      // run the section handlers. Read live state: a caller in the same tick
-      // may have just reset the main form after this render's snapshot.
       const payloadPatch = options?.payloadPatch;
-      if (
-        payloadPatch === undefined &&
-        controller.getSnapshot().isUnchanged &&
-        state.extensionDirtyRef.current
-      ) {
+      if (onlyExtensionsChanged(payloadPatch)) {
         await submitExtensionsOnly();
         // skip: extension-only save needs no entity write
         return;
@@ -163,7 +174,7 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
           result.isNoOp === true,
           createdEntityIdOf(result.data),
         );
-      else applySubmitFailure(result);
+      else applySubmitFailure(result, options);
       // On entity-success-but-extension-failure the extension-error
       // banner is showing — don't notify (the caller navigates away on success
       // and would unmount it before the user sees the failure).

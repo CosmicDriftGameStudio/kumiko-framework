@@ -7,7 +7,7 @@ import * as z from "zod";
 import { refuseTokenSession } from "../../shared/index.ts";
 import { PAT_REVOKED_AGGREGATE_TYPE, PAT_REVOKED_EVENT_QN } from "../pat-revoked-event.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
-import { API_TOKEN_ENTITY_NAME, PatErrors } from "../web/constants.ts";
+import { API_TOKEN_ENTITY_NAME, API_TOKEN_SOURCE, PatErrors } from "../web/constants.ts";
 
 // Revoke one of the caller's own tokens. Ownership is enforced in the WHERE
 // (userId = caller), so a caller can't revoke another user's token and a miss
@@ -48,6 +48,7 @@ export const revokePatWrite = defineWriteHandler({
         payload: { userId: event.user.id, tokenIds: [event.payload.id] },
         expectedVersion: 0,
       });
+      await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
       return { isSuccess: true, data: { id: event.payload.id } };
     }
     return writeFailure(

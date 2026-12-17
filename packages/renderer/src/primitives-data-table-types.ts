@@ -18,6 +18,8 @@ export type DataTableProps = {
   readonly rowTone?: (row: ListRowViewModel) => SelectOptionTone | undefined;
   readonly rowMuted?: (row: ListRowViewModel) => boolean;
   readonly rowStruck?: (row: ListRowViewModel) => boolean;
+  /** A short word beside the row's title ("gone"); the row's badges lose their colour and grey stripes fill the row on the web. Renderers without it ignore it. */
+  readonly rowNote?: (row: ListRowViewModel) => string | undefined;
   /** Adds a light background in the row's tone color to the tone stripe. Renderers without it ignore it. */
   readonly rowFill?: (row: ListRowViewModel) => boolean;
   readonly onRowClick?: (row: ListRowViewModel) => void;

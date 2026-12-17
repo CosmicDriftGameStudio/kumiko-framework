@@ -280,6 +280,26 @@
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/* Grey diagonal stripes behind a row that is about to leave the list. Sticky cells are opaque and
+   paint the pattern themselves; anchored at the right edge it lines up with the row's own. The
+   stripe colour is opaque, so painting it twice does not darken it. */
+@layer utilities {
+  .row-hatch,
+  .row-hatch > td:last-child,
+  .row-hatch > td[style*="sticky"] {
+    --hatch: color-mix(in srgb, var(--color-border) 65%, var(--color-card));
+    background-image: linear-gradient(
+      135deg,
+      var(--hatch) 12.5%,
+      transparent 12.5% 50%,
+      var(--hatch) 50% 62.5%,
+      transparent 62.5%
+    );
+    background-position: right top;
+    background-size: 10px 10px;
+  }
+}
+
 /* Card chrome defaults (reproduce p-6 / rounded-xl / shadow-sm). In the base
    layer so the theme plugin (createThemePlugin, emitted later into the same
    layer) and an app's plain :root both override them; plain :root rather than

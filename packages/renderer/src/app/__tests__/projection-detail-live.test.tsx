@@ -43,13 +43,13 @@ function createLiveFeed(): { subscribe: LiveEventSubscriber; emit: (entity: stri
 
 const nav = { searchParams: {} } as unknown as NavApi;
 
-function screenWith(live: boolean): ProjectionDetailScreenDefinition {
+function screenWith(live: boolean | undefined): ProjectionDetailScreenDefinition {
   return {
     id: "run",
     type: "projectionDetail",
     query: "readiness:query:probe-run:latest-summary",
     singleton: true,
-    live,
+    ...(live !== undefined && { live }),
     layout: { sections: [] },
   };
 }
@@ -60,7 +60,7 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
-function renderDetail(live: boolean) {
+function renderDetail(live: boolean | undefined) {
   let calls = 0;
   const dispatcher = createMockDispatcher({
     query: (async () => {
@@ -94,8 +94,8 @@ describe("projectionDetail live", () => {
     jest.useRealTimers();
   });
 
-  test("an entity event refetches the record and reloads the related lists", async () => {
-    const { hook, feed, calls } = renderDetail(true);
+  test("by default an entity event refetches the record and reloads the related lists", async () => {
+    const { hook, feed, calls } = renderDetail(undefined);
     await advance(0);
     expect(hook.result.current.reloadNonce).toBe(0);
 
@@ -147,7 +147,7 @@ describe("projectionDetail live", () => {
     expect(renders).toBe(rendersBefore);
   });
 
-  test("without live an entity event changes nothing", async () => {
+  test("with live: false an entity event changes nothing", async () => {
     const { hook, feed, calls } = renderDetail(false);
     await advance(0);
 
@@ -158,7 +158,7 @@ describe("projectionDetail live", () => {
     expect(hook.result.current.reloadNonce).toBe(0);
   });
 
-  test("without live a reload after a write refetches the record and reloads the related lists once", async () => {
+  test("with live: false a reload after a write refetches the record and reloads the related lists once", async () => {
     const { hook, calls } = renderDetail(false);
     await advance(0);
 
@@ -171,7 +171,7 @@ describe("projectionDetail live", () => {
     expect(hook.result.current.reloadNonce).toBe(1);
   });
 
-  test("without live a record another hook on the same query loads reseeds the form", async () => {
+  test("with live: false a record another hook on the same query loads reseeds the form", async () => {
     let calls = 0;
     const dispatcher = createMockDispatcher({
       query: (async () => {

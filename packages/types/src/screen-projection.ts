@@ -374,9 +374,9 @@ export type ProjectionDetailScreenDefinition = {
    *  can reach the query — a stray id on the path is ignored, never
    *  forwarded. */
   readonly singleton?: boolean;
-  /** Refetches the record and its relatedList sections when their entity
-   *  changes (live SSE), for a screen that shows work a background job is
-   *  still doing. Needs queries named `<feature>:query:<entity>:<verb>`. */
+  /** The record and its relatedList sections refetch when an entity the query names in
+   *  `liveEntities` (or its own, from `<feature>:query:<entity>:<verb>`) changes. Default true;
+   *  `false` keeps the first answer until the screen is opened again. */
   readonly live?: boolean;
   readonly layout: EditLayout;
   /** Optional per-field label i18n key (field name → key), analogous to

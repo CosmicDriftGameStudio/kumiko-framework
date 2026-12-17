@@ -25,6 +25,7 @@ import { defaultLifetimeDays, mcpMaxDays, type PatConfigReader } from "../lifeti
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_ENTITY_NAME,
+  API_TOKEN_SOURCE,
   DEFAULT_MCP_TOKENS_PER_USER,
   MCP_PATH,
   MCP_TOKENS_PER_USER_KEY,
@@ -178,6 +179,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
         "pat:create",
       );
       await insertOne(ctx.db, apiTokenTable, row);
+      await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
       return {
         isSuccess: true,
         data: {

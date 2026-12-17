@@ -61,6 +61,7 @@ function DrawerFormLayout({
   secondaryActions,
   summary,
   topBanner,
+  liveNotice,
   headerRegion,
   testId,
   children,
@@ -74,6 +75,7 @@ function DrawerFormLayout({
   | "testId"
   | "summary"
   | "topBanner"
+  | "liveNotice"
   | "headerRegion"
 > & {
   readonly children: ReactNode;
@@ -124,6 +126,7 @@ function DrawerFormLayout({
           </ScreenFormContext.Provider>
         </InsideFormContext.Provider>
       </div>
+      <LiveNoticeSlot notice={liveNotice} />
       {(actions !== undefined || secondaryActions !== undefined) && (
         <div
           data-testid={testId !== undefined ? `${testId}-footer` : undefined}
@@ -137,17 +140,30 @@ function DrawerFormLayout({
   );
 }
 
+// Sibling right above the action bar: it never scrolls away, with the phone keyboard open either.
+function LiveNoticeSlot({ notice }: { readonly notice: ReactNode }): ReactNode {
+  if (notice === undefined) return null;
+  return <div className="shrink-0 px-6 py-2 max-sm:px-4">{notice}</div>;
+}
+
 function EmbeddedFormLayout({
   onSubmit,
   focusFirstErrorKey,
   actions,
   secondaryActions,
   unsavedCount,
+  liveNotice,
   testId,
   children,
 }: Pick<
   FormProps,
-  "onSubmit" | "focusFirstErrorKey" | "actions" | "secondaryActions" | "unsavedCount" | "testId"
+  | "onSubmit"
+  | "focusFirstErrorKey"
+  | "actions"
+  | "secondaryActions"
+  | "unsavedCount"
+  | "liveNotice"
+  | "testId"
 > & {
   readonly children: ReactNode;
 }): ReactNode {
@@ -162,6 +178,7 @@ function EmbeddedFormLayout({
       <FormSections chromeless stickyActions={undefined} fillHeight={false} screenForm>
         {children}
       </FormSections>
+      {liveNotice}
       {(actions !== undefined || secondaryActions !== undefined) && (
         <div
           data-testid={testId !== undefined ? `${testId}-footer` : undefined}
@@ -215,6 +232,7 @@ export function DefaultForm({
   sidebar,
   summary,
   topBanner,
+  liveNotice,
 }: FormProps): ReactNode {
   const insideDrawer = useInsideDrawer();
   const bodyWithTopBanner =
@@ -245,6 +263,7 @@ export function DefaultForm({
       >
         {headerRegion}
         <InsideFormContext.Provider value={true}>{bodyWithTopBanner}</InsideFormContext.Provider>
+        {liveNotice}
         {(secondaryActions !== undefined || actions !== undefined) && (
           <div className="flex items-center justify-end gap-2">
             {secondaryActions}
@@ -265,6 +284,7 @@ export function DefaultForm({
         secondaryActions={secondaryActions}
         summary={summary}
         topBanner={topBanner}
+        liveNotice={liveNotice}
         headerRegion={headerRegion}
         testId={testId}
       >
@@ -281,6 +301,7 @@ export function DefaultForm({
         actions={actions}
         secondaryActions={secondaryActions}
         unsavedCount={unsavedCount}
+        liveNotice={liveNotice}
         testId={testId}
       >
         {bodyWithTopBanner}
@@ -301,16 +322,19 @@ export function DefaultForm({
     </FormSections>
   );
   const footer = (
-    <FormFooter
-      actions={actions}
-      secondaryActions={secondaryActions}
-      testId={testId}
-      chromeless={chromeless === true}
-      stickyActions={stickyActions}
-      fillHeight={fillHeight}
-      {...(unsavedCount !== undefined && { unsavedCount })}
-      railed={sideRail !== undefined}
-    />
+    <>
+      <LiveNoticeSlot notice={liveNotice} />
+      <FormFooter
+        actions={actions}
+        secondaryActions={secondaryActions}
+        testId={testId}
+        chromeless={chromeless === true}
+        stickyActions={stickyActions}
+        fillHeight={fillHeight}
+        {...(unsavedCount !== undefined && { unsavedCount })}
+        railed={sideRail !== undefined}
+      />
+    </>
   );
 
   // Screen form: no card. A padded scroll surface holds the form column and,

@@ -20,6 +20,7 @@ import {
 import type { AppSchema, FeatureSchema } from "../app/feature-schema.ts";
 import { TimelineBodyProvider } from "../app/timeline-body.tsx";
 import { DispatcherProvider } from "../context/dispatcher-context.tsx";
+import { withOwnWriteMemory } from "../context/own-writes.ts";
 import { UserRolesProvider } from "../context/user-roles-context.tsx";
 import { CurrentUserProvider } from "../current-user.tsx";
 import { rendererWarn } from "../dev-console.ts";
@@ -407,9 +408,11 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
   );
   const dispatcher = useMemo(
     () =>
-      withSessionEndedDetection(
-        createLiveDispatcher({ baseUrl: serverUrl, fetch: withQueryTimeout(fetchWithToken) }),
-        sessionSignal,
+      withOwnWriteMemory(
+        withSessionEndedDetection(
+          createLiveDispatcher({ baseUrl: serverUrl, fetch: withQueryTimeout(fetchWithToken) }),
+          sessionSignal,
+        ),
       ),
     [serverUrl, fetchWithToken, sessionSignal],
   );

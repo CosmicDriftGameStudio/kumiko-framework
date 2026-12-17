@@ -23,6 +23,7 @@ import {
   renderBeforeFormSlot,
   renderSidebarSlot,
 } from "./render-edit-header-actions.tsx";
+import { renderLiveFocus, renderLiveNotice } from "./render-edit-live.tsx";
 import type { RenderEditModel } from "./render-edit-render-model.ts";
 import { renderEditSections } from "./render-edit-section-kinds.tsx";
 import { deriveWizardRail } from "./render-edit-wizard-rail.ts";
@@ -168,6 +169,7 @@ function buildFormChromeProps<TValues extends FormValues, TCtx>(
 ) {
   const { props, sections } = model.engine;
   const { summary } = props;
+  const liveNotice = renderLiveNotice(model);
   return {
     ...(props.screen.layout.width !== undefined && { width: props.screen.layout.width }),
     ...(formHeaderRegion !== undefined && { headerRegion: formHeaderRegion }),
@@ -175,6 +177,7 @@ function buildFormChromeProps<TValues extends FormValues, TCtx>(
     ...(sections.fillHeight && { fillHeight: sections.fillHeight }),
     ...(props.hideSectionTitles === true && { chromeless: true }),
     ...(summary !== undefined && { summary }),
+    ...(liveNotice !== undefined && { liveNotice }),
     ...(props.formErrorOnTop === true && { topBanner: renderFormErrorBanner(model) }),
   };
 }
@@ -224,6 +227,7 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
               {renderRootIssueBanners(model)}
               {renderExtensionErrorBanner(model)}
               {renderActionErrorBanner(model)}
+              {renderLiveFocus(model)}
               {renderDeleteDialog(model)}
             </RequiredMarkerScope>
           </FieldIconsHiddenProvider>

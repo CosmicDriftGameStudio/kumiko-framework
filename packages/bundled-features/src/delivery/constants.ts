@@ -8,6 +8,9 @@ export const DELIVERY_CHANNEL_EXTENSION = "deliveryChannel" as const;
 
 export const EMAIL_CHANNEL_NAME = "email" as const;
 
+// Every attempt is an event of this stream; the delivery log is its projection and listens to it.
+export const DELIVERY_ATTEMPT_AGGREGATE_TYPE = "deliveryAttempt" as const;
+
 export {
   DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT,
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,

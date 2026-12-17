@@ -109,7 +109,7 @@ export function useRelatedListRows(args: {
   // list's own entity has to arrive through the list's signal (one shared request with its siblings).
   const rowsQuery = useQuery<PagedRows>(section.query, payload, {
     enabled: !grouped,
-    live: !grouped,
+    live: true,
   });
   const ownRefetch = rowsQuery.refetch;
   const refetchOwn = useCallback(async () => {

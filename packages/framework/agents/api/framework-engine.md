@@ -1525,7 +1525,7 @@ type ProjectionDetailScreenDefinition = {
   focus?: boolean; // Focused shell while the record is open: the app header actions leave the shell header, and on phones a top bar with the record title, a back arrow to the parent list and the page-header overflow menu replaces it.
   idParam?: string; // Query-payload key for the row-id.
   singleton?: boolean; // The server determines the shown row from the caller's session/context instead of a row id in the path — a self-service screen ("my profile", "my data") that has no row to link to (unlike `EntityEditScreenDefinition.
-  live?: boolean; // Refetches the record and its relatedList sections when their entity changes (live SSE), for a screen that shows work a background job is still doing.
+  live?: boolean; // The record and its relatedList sections refetch when an entity the query names in `liveEntities` (or its own, from `<feature>:query:<entity>:<verb>`) changes.
   layout: EditLayout;
   fieldLabels?: Readonly<Record<string, string>>; // Optional per-field label i18n key (field name → key), analogous to entityEdit.fieldLabels.
   header?: RecordHeaderSpec; // Record header above the layout — title/subtitle/status name columns in the query row (not literals).

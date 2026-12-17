@@ -20,7 +20,7 @@ import {
 } from "@cosmicdrift/kumiko-renderer";
 import { formatMoney } from "@cosmicdrift/kumiko-renderer/headless";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { CustomFieldsHandlers, CustomFieldsQueries } from "./constants.ts";
 
 type FieldDefinitionRow = {
@@ -88,6 +88,8 @@ export function CustomFieldsFormSection({
     reportEmpty,
   });
   const [pending, setPending] = useState<Readonly<Record<string, string>>>({});
+  // What each edited field showed when the edit began: the saved value now differing means someone else wrote it meanwhile.
+  const seenAtFirstEdit = useRef<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
 
@@ -116,6 +118,14 @@ export function CustomFieldsFormSection({
   // standalone button when the section is mounted without a surrounding
   // composed form.
   const flushChanges = async (targetEntityId: string): Promise<ExtensionSubmitResult> => {
+    const movedOn = changedFields.filter(
+      (field) => seenAtFirstEdit.current[field.fieldKey] !== initialDisplay(field),
+    );
+    if (movedOn.length > 0) {
+      // Unversioned write: refuse once so the user sees it; the next save is a knowing overwrite.
+      for (const field of movedOn) seenAtFirstEdit.current[field.fieldKey] = initialDisplay(field);
+      return { isSuccess: false, errorKey: "custom-fields.errors.changedMeanwhile" };
+    }
     for (const field of changedFields) {
       const raw = pending[field.fieldKey] ?? "";
       const result =
@@ -143,6 +153,7 @@ export function CustomFieldsFormSection({
       }
     }
     setPending({});
+    seenAtFirstEdit.current = {};
     return { isSuccess: true };
   };
 
@@ -200,9 +211,10 @@ export function CustomFieldsFormSection({
               }),
             })}
           >
-            {renderInputFor(field, pending[field.fieldKey] ?? initialDisplay(field), (v) =>
-              setPending((p) => ({ ...p, [field.fieldKey]: v })),
-            )}
+            {renderInputFor(field, pending[field.fieldKey] ?? initialDisplay(field), (v) => {
+              seenAtFirstEdit.current[field.fieldKey] ??= initialDisplay(field);
+              setPending((p) => ({ ...p, [field.fieldKey]: v }));
+            })}
           </Field>
         );
       })}

@@ -10,6 +10,15 @@ export function rowToneFromField(field: string | undefined): DataTableProps["row
   };
 }
 
+/** Names a row a reload would drop, whatever the reason: the server does not tell every list which rows were deleted. */
+export function rowNoteWhenDropped(
+  droppedIds: ReadonlySet<string> | undefined,
+  note: string,
+): DataTableProps["rowNote"] {
+  if (droppedIds === undefined || droppedIds.size === 0) return undefined;
+  return (row) => (droppedIds.has(row.id) ? note : undefined);
+}
+
 /** Mutes a row whose `field` holds `true` or whose id a reload would drop. */
 export function rowMutedFromField(
   field: string | undefined,

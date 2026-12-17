@@ -626,6 +626,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Impostazioni",
   "config.settings.user": "Personale",
   "custom-fields.errors.saveFailed": "Salvataggio non riuscito.",
+  "custom-fields.errors.changedMeanwhile":
+    "Qualcun altro ha nel frattempo modificato un campo personalizzato. Controlla i valori e salva di nuovo per usare il tuo.",
   "custom-fields.form.createMode":
     "Salva prima l'entità per aggiungere valori ai campi personalizzati.",
   "custom-fields.form.save": "Salva i campi personalizzati",
@@ -1115,6 +1117,23 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "Il record è stato modificato nel frattempo. Ricarica e riprova.",
   "kumiko.form.extension.save-failed": "Non è stato possibile salvare un campo personalizzato.",
+  "kumiko.form.live.changed":
+    "Modificato nel frattempo: {fields}. Quello che hai inserito c'è ancora.",
+  "kumiko.form.live.changedNotSaved":
+    "Non ancora salvato. Modificato nel frattempo: {fields}. Quello che hai inserito c'è ancora.",
+  "kumiko.form.live.chooseFirst": "Scegli prima quale valore vale: {fields}.",
+  "kumiko.form.live.deleted":
+    "Questa voce è stata eliminata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Tieni il mio",
+  "kumiko.form.live.keepValue": "Tieni «{value}»",
+  "kumiko.form.live.locked":
+    "Questa voce è stata bloccata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
+  "kumiko.form.live.mineApplies": "Al salvataggio vale il tuo valore.",
+  "kumiko.form.live.takeTheirs": "Usa questo valore",
+  "kumiko.form.live.takeValue": "Usa «{value}»",
+  "kumiko.form.live.takenOver": "aggiornato",
+  "kumiko.form.live.theirValue": "Da qualcun altro: {value}",
   "kumiko.form.noUnsavedChanges": "Nessuna modifica non salvata",
   "kumiko.form.saved": "Salvato",
   "kumiko.form.on-this-page": "In questa pagina",
@@ -1155,6 +1174,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "Mostra {added} in più, {removed} in meno",
   "kumiko.list.newData.addedShort": "{count} in più",
   "kumiko.list.newData.removedShort": "{count} in meno",
+  "kumiko.list.newData.rowGone": "non più presente",
   "kumiko.list.no-results": "Nessun risultato per «{query}»",
   "kumiko.list.no-results.hint": "Controlla l’ortografia o prova con un altro termine.",
   "kumiko.list.related-list-truncated":

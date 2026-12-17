@@ -4,6 +4,7 @@ export {
   snapshotWithPayloadPatch,
 } from "./form-controller.ts";
 export type {
+  AdoptServerValuesResult,
   FieldConditionPredicate,
   FieldConditions,
   FieldConditionValue,

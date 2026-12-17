@@ -383,6 +383,71 @@ describe("CustomFieldsFormSection — clear-Pfad", () => {
   });
 });
 
+describe("CustomFieldsFormSection — a colleague saves while the form is open", () => {
+  const fieldRows: readonly FieldRow[] = [
+    {
+      id: "f1",
+      entityName: "component",
+      fieldKey: "vendor",
+      type: "text",
+      required: false,
+      displayOrder: 1,
+    },
+    {
+      id: "f2",
+      entityName: "component",
+      fieldKey: "tier",
+      type: "text",
+      required: false,
+      displayOrder: 2,
+    },
+  ];
+  const section = (initialValues: Record<string, unknown>) => (
+    <Wrapper>
+      <CustomFieldsFormSection
+        entityName="component"
+        entityId="row-42"
+        initialValues={initialValues}
+      />
+    </Wrapper>
+  );
+
+  test("an untouched field takes their value, an edited one keeps mine; only mine is written", async () => {
+    const user = userEvent.setup();
+    mockedQueryRows = fieldRows;
+    dispatchSpy.mockClear();
+    const { rerender } = render(section({ vendor: "Hetzner", tier: "gold" }));
+    const vendor = () => document.getElementById("custom-field-vendor") as HTMLInputElement;
+    const tier = () => document.getElementById("custom-field-tier") as HTMLInputElement;
+    await user.type(tier(), "!");
+    rerender(section({ vendor: "OVH", tier: "gold" }));
+    expect(vendor().value).toBe("OVH");
+    expect(tier().value).toBe("gold!");
+    await user.click(screen.getByTestId("custom-fields-form-save"));
+    await waitFor(() => expect(dispatchSpy).toHaveBeenCalledTimes(1));
+    expect(dispatchSpy).toHaveBeenCalledWith("custom-fields:write:set-custom-field", {
+      entityName: "component",
+      entityId: "row-42",
+      fieldKey: "tier",
+      value: "gold!",
+    });
+  });
+
+  test("both changed the same field: the first save is refused, the second is a knowing overwrite", async () => {
+    const user = userEvent.setup();
+    mockedQueryRows = fieldRows;
+    dispatchSpy.mockClear();
+    const { rerender } = render(section({ tier: "gold" }));
+    await user.type(document.getElementById("custom-field-tier") as HTMLInputElement, "!");
+    rerender(section({ tier: "silver" }));
+    await user.click(screen.getByTestId("custom-fields-form-save"));
+    await screen.findByTestId("custom-fields-form-save-error");
+    expect(dispatchSpy).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("custom-fields-form-save"));
+    await waitFor(() => expect(dispatchSpy).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe("CustomFieldsFormSection — boolean/date-Pfade", () => {
   test("boolean: existing value is displayed as a true/false string, Save coerces it to boolean", async () => {
     const user = userEvent.setup();

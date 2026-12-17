@@ -122,6 +122,9 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
         urlState,
         query,
       )}
+      {...(listRows.liveNotices && {
+        newData: { ...listRows.waiting, show: listRows.showNewData },
+      })}
       {...listTable.props}
       {...projectionFilterStateProps(
         filterFacets,

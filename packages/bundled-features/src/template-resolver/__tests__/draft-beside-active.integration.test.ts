@@ -227,6 +227,12 @@ describe("template-resolver :: draft beside the active version", () => {
     });
   });
 
+  test("overview declares the template-resource entity it reads", () => {
+    expect(stack.registry.getQueryHandler(TemplateResolverQueries.overview)?.liveEntities).toEqual([
+      templateResourceEntity.name,
+    ]);
+  });
+
   test("overview shows the served version and the draft beside it", async () => {
     await saveMail("lifecycle", "Noch ein Entwurf");
     const { rows } = await stack.http.queryOk<OverviewResponse>(

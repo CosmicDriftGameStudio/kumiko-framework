@@ -2,6 +2,7 @@ import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine
 import * as z from "zod";
 import { refuseTokenSession } from "../../shared/index.ts";
 import { revokePatTokensOfUserInTenant } from "../revoke-for-user.ts";
+import { API_TOKEN_SOURCE } from "../web/constants.ts";
 
 // Privileged-only: called by other features (tenant remove-member, auth-mfa admin-reset) as the system user, because the
 // pat-revoked event may only be appended from inside this feature. dispatchOnly keeps it off HTTP: no screen calls it.
@@ -23,6 +24,7 @@ export const revokePatForUserWrite = defineWriteHandler({
       event.payload.userId,
       event.user.tenantId,
     );
+    if (revoked > 0) await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
     return { isSuccess: true as const, data: { revoked } };
   },
 });
