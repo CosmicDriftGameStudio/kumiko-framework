@@ -136,8 +136,8 @@ createMcpServerFeature({
 });
 ```
 
-- `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource/api/mcp` return the protected resource metadata (RFC 9728): `resource` (the absolute URL of `/api/mcp`), `authorization_servers`, `scopes_supported`, `bearer_methods_supported: ["header"]` and `resource_documentation`. Anyone may read it.
-- Every 401 on `/api/mcp` (no token, invalid or expired token) carries `WWW-Authenticate: Bearer resource_metadata="https://<your-app>/.well-known/oauth-protected-resource"`, plus `scope="..."` when `scopesSupported` is set.
+- `GET /.well-known/oauth-protected-resource/api/mcp` returns the protected resource metadata (RFC 9728): `resource` (the absolute URL of `/api/mcp`), `authorization_servers`, `scopes_supported`, `bearer_methods_supported: ["header"]` and `resource_documentation`. Anyone may read it. The path carries the route path, as RFC 9728 requires for a resource that is not the origin root.
+- Every 401 on `/api/mcp` (no token, invalid or expired token) carries `WWW-Authenticate: Bearer resource_metadata="https://<your-app>/.well-known/oauth-protected-resource/api/mcp"`, plus `scope="..."` when `scopesSupported` is set.
 - The absolute URLs come from `auth.publicOrigin`. Without it the app refuses to start when `oauth` is set. The option is optional; without it nothing changes.
 
 This only announces the authorization server. The token a client then presents must still be one the route accepts; the app does not issue OAuth tokens itself. In Claude, a connector is added under claude.ai/customize/connectors with "Add" and then "Add custom connector".

@@ -12,9 +12,9 @@ export type McpOAuthDiscovery = {
   readonly resourceDocumentation?: string;
 };
 
-const METADATA_WELL_KNOWN = "/.well-known/oauth-protected-resource";
 const METADATA_CACHE_CONTROL = "public, max-age=300";
 const MCP_PATH = `/api${Routes.mcp}`;
+const METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`;
 
 function isHeaderSafe(value: string): boolean {
   return !/["\\\s]/.test(value);
@@ -61,16 +61,14 @@ export function mountMcpOAuthDiscovery(app: Hono, wiring: Pick<ServerWiring, "op
     }),
   };
   const challenge = [
-    `Bearer resource_metadata="${origin}${METADATA_WELL_KNOWN}"`,
+    `Bearer resource_metadata="${origin}${METADATA_PATH}"`,
     ...(scopes.length > 0 ? [`scope="${scopes.join(" ")}"`] : []),
   ].join(", ");
 
-  for (const path of [METADATA_WELL_KNOWN, `${METADATA_WELL_KNOWN}${MCP_PATH}`]) {
-    app.get(path, (c) => {
-      c.header("cache-control", METADATA_CACHE_CONTROL);
-      return c.json(metadata);
-    });
-  }
+  app.get(METADATA_PATH, (c) => {
+    c.header("cache-control", METADATA_CACHE_CONTROL);
+    return c.json(metadata);
+  });
 
   // Registered ahead of the auth chain: the 401 for a missing, invalid or expired token is
   // produced there, before the MCP route runs.

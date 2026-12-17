@@ -290,7 +290,6 @@ export function createMcpRouteHandler(
       inputSchema: tool.inputSchema,
       title: readableToolTitle(tool.name),
       annotations: {
-        title: readableToolTitle(tool.name),
         readOnlyHint: readOnly,
         ...(!readOnly && { destructiveHint: true }),
         openWorldHint: false,
