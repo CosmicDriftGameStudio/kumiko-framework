@@ -46,7 +46,7 @@ const leaseSchema = z.object({
 
 async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS_DIR === undefined) return;
-  await page.screenshot({ path: join(SHOTS_DIR, name) });
+  await page.screenshot({ path: join(SHOTS_DIR, name), animations: "disabled" });
 }
 
 async function shotOnPhone(page: Page, name: string): Promise<void> {
