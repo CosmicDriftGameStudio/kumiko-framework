@@ -6,7 +6,7 @@ New `@cosmicdrift/kumiko-bundled-features/mail-feedback-scaleway`: `createScalew
 
 <!-- kumiko-changes
 feature: mail-feedback-scaleway
-type: feature
+type: improvement
 title: Scaleway mail delivery events reach the delivery log
 detail: `createScalewayMailFeedbackRoutes({ topicArns })` mounts `POST /api/mail-feedback/scaleway`. It answers the topic subscription handshake, verifies each message's signature against Scaleway's CA chain, rejects every topic not listed in `topicArns` and maps the events `email_delivered`, `email_mailbox_not_found`, `email_dropped`, `email_blocklisted` and `email_spam` onto `delivery:write:record-mail-feedback`, using the `x-kumiko-attempt` mail header to find the delivery attempt.
 migration: None. To use it, pass the route list as `extraRoutes` and register the topic, subscription and webhook at Scaleway as described in docs/guides/mail-feedback.md.
