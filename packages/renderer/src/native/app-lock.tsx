@@ -17,6 +17,24 @@ import { useNativeTheme } from "./theme.tsx";
 /** True while the cover or the lock page is up; whatever opens by itself waits, or it would lie above the lock. */
 export const AppLockedContext = createContext(false);
 
+let lockEngagements = 0;
+
+/**
+ * The system draws its own question (`Alert`) in a window above the lock page and it cannot be closed
+ * from JS. The wrapped button does nothing once the lock page has engaged since this call, so nothing
+ * is confirmed without unlocking; a mere cover (short absence) does not count.
+ */
+export function untilLocked<A extends unknown[]>(
+  run: (...args: A) => void,
+  onSkipped?: () => void,
+): (...args: A) => void {
+  const engagementsAtCreation = lockEngagements;
+  return (...args) => {
+    if (lockEngagements === engagementsAtCreation) run(...args);
+    else onSkipped?.();
+  };
+}
+
 export type AppLockOption = {
   /** Time in the background after which returning asks for Face ID, fingerprint or the device passcode. */
   readonly afterSeconds: number;
@@ -163,6 +181,7 @@ export function AppLock(props: AppLockProps): ReactNode {
           left !== undefined &&
           elapsedMsBetween(left, clockRef.current()) >= afterSeconds * 1000
         ) {
+          lockEngagements += 1;
           setCancelled(false);
           setLocked(true);
         }

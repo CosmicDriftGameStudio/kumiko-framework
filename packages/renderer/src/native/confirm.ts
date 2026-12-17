@@ -1,5 +1,6 @@
 import { Alert, Platform } from "react-native";
 import { type AndroidDialogButton, showAndroidDialog } from "./android-dialog.tsx";
+import { untilLocked } from "./app-lock.tsx";
 import type { Translate } from "./data-table-text.ts";
 
 export type NativeConfirmSpec = {
@@ -40,6 +41,7 @@ function promptForWord(
   expected: string,
   t: Translate,
   retry: { readonly typed: string } | undefined,
+  answer: (typed?: string) => void,
 ): void {
   Alert.prompt(
     spec.title,
@@ -53,10 +55,7 @@ function promptForWord(
       {
         text: spec.confirmLabel,
         style: spec.destructive ? "destructive" : "default",
-        onPress: (typed?: string) => {
-          if (typedWordMatches(typed, expected)) spec.onConfirm();
-          else promptForWord(spec, expected, t, { typed: typed ?? "" });
-        },
+        onPress: answer,
       },
     ],
     "plain-text",
@@ -74,7 +73,7 @@ function showAndroidConfirm(spec: NativeConfirmSpec, t: Translate): void {
     {
       text: spec.confirmLabel,
       style: spec.destructive ? "destructive" : "default",
-      onPress: spec.onConfirm,
+      onPress: untilLocked(spec.onConfirm, spec.onCancel),
     },
   ];
   showAndroidDialog({
@@ -97,7 +96,13 @@ export function showNativeConfirm(spec: NativeConfirmSpec, t: Translate): void {
     return;
   }
   if (spec.typeToConfirm !== undefined) {
-    promptForWord(spec, spec.typeToConfirm, t, undefined);
+    const expected = spec.typeToConfirm;
+    // One guard for the first prompt and every repeat, so a lock engaged in between still counts.
+    const answer = untilLocked((typed?: string) => {
+      if (typedWordMatches(typed, expected)) spec.onConfirm();
+      else promptForWord(spec, expected, t, { typed: typed ?? "" }, answer);
+    }, spec.onCancel);
+    promptForWord(spec, expected, t, undefined, answer);
     return;
   }
   Alert.alert(spec.title, spec.message, [
@@ -109,7 +114,7 @@ export function showNativeConfirm(spec: NativeConfirmSpec, t: Translate): void {
     {
       text: spec.confirmLabel,
       style: spec.destructive ? "destructive" : "default",
-      onPress: spec.onConfirm,
+      onPress: untilLocked(spec.onConfirm, spec.onCancel),
     },
   ]);
 }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentType, type ReactNode, useState } from "react";
@@ -7,7 +7,9 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
-const { AppLock } = await import("../app-lock.tsx");
+const { AppLock, untilLocked } = await import("../app-lock.tsx");
+const { NativeDialog } = await import("../dialog.tsx");
+const { Alert } = await import("react-native");
 const { TextInput, Text, View } = await import("react-native");
 type AppStateStatus = import("react-native").AppStateStatus;
 type BiometricResult = import("../system-controls.ts").BiometricResult;
@@ -251,5 +253,87 @@ describe("app lock", () => {
     await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
     expect(screen.queryByTestId("app-cover")).toBeNull();
     expect(lock.auth.calls()).toBe(1);
+  });
+});
+
+describe("a system question that is open when the lock engages", () => {
+  test("its confirm does nothing after the lock page engaged and the cancel path runs", () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
+    const calls: string[] = [];
+    const confirm = untilLocked(
+      () => calls.push("confirm"),
+      () => calls.push("cancel"),
+    );
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    confirm();
+    expect(calls).toEqual(["cancel"]);
+  });
+
+  test("without a lock the confirm runs with its arguments", () => {
+    const received: string[] = [];
+    untilLocked((word: string) => received.push(word))("delete");
+    expect(received).toEqual(["delete"]);
+  });
+
+  test("a short absence only covers the app and the confirm still runs", () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
+    const calls: string[] = [];
+    const confirm = untilLocked(
+      () => calls.push("confirm"),
+      () => calls.push("cancel"),
+    );
+    leaveFor(lock, (AFTER_SECONDS - 1) * 1000);
+    confirm();
+    expect(calls).toEqual(["confirm"]);
+  });
+
+  describe("in the dialog", () => {
+    type AlertButton = { readonly text?: string; readonly onPress?: () => void };
+    let alertSpy: ReturnType<typeof spyOn<typeof Alert, "alert">>;
+    beforeEach(() => {
+      alertSpy = spyOn(Alert, "alert");
+    });
+    afterEach(() => alertSpy.mockRestore());
+
+    function confirmButton(): AlertButton {
+      const buttons: unknown = alertSpy.mock.calls[0]?.[2];
+      const button = Array.isArray(buttons) ? buttons[1] : undefined;
+      if (button === undefined) throw new Error("the alert has no confirm button");
+      return button;
+    }
+
+    test("confirming after the lock engaged neither confirms nor leaves the dialog open", () => {
+      const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
+      const events: string[] = [];
+      render(
+        <NativeDialog
+          open
+          onOpenChange={(open) => events.push(`open:${open}`)}
+          title="Delete?"
+          onConfirm={() => {
+            events.push("confirm");
+          }}
+        />,
+      );
+      leaveFor(lock, AFTER_SECONDS * 1000);
+      act(() => confirmButton().onPress?.());
+      expect(events).toEqual(["open:false"]);
+    });
+
+    test("confirming without a lock confirms", async () => {
+      const events: string[] = [];
+      render(
+        <NativeDialog
+          open
+          onOpenChange={() => {}}
+          title="Delete?"
+          onConfirm={() => {
+            events.push("confirm");
+          }}
+        />,
+      );
+      act(() => confirmButton().onPress?.());
+      await waitFor(() => expect(events).toEqual(["confirm"]));
+    });
   });
 });
