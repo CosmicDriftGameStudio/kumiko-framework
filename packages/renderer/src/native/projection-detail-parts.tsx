@@ -1,6 +1,6 @@
 import { isFormatSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import type { NavApi } from "../app/nav.tsx";
@@ -12,7 +12,7 @@ import {
   resolveHeaderSecondaryStatusText,
   resolveHeaderStatusText,
 } from "../app/projection-detail-header-model.ts";
-import { buildSubtitleParts } from "../app/projection-detail-navigation.ts";
+import { buildSubtitleParts, type SubtitlePartView } from "../app/projection-detail-navigation.ts";
 import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-states.tsx";
 import type { ReturnHost } from "../app/return-to.tsx";
 import { resolveRecordTitle } from "../components/render-edit-helpers.tsx";
@@ -51,6 +51,7 @@ const partStyles = createThemedStyles((colors) => {
     header: { marginHorizontal: 20, marginTop: Platform.OS === "android" ? 16 : 4, gap: 8 },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     subtitle: { fontSize: 15, color: colors.mutedForeground, ...font },
+    subtitleLink: { color: colors.primary },
     screenDescription: {
       marginHorizontal: 20,
       marginTop: 4,
@@ -154,15 +155,15 @@ function subtitleOf(
     readonly locale: string;
   },
   context: SubtitleContext,
-): string | undefined {
+): readonly SubtitlePartView[] {
   const { screen, record, translate, locale } = input;
   const subtitle = screen.header?.subtitle;
-  if (subtitle === undefined) return undefined;
+  if (subtitle === undefined) return [];
   if (typeof subtitle === "string") {
     const text = String(record[subtitle] ?? "");
-    return text === "" ? undefined : text;
+    return text === "" ? [] : [{ field: subtitle, text }];
   }
-  const parts = buildSubtitleParts(
+  return buildSubtitleParts(
     subtitle,
     record,
     context.nav,
@@ -172,10 +173,6 @@ function subtitleOf(
     translate,
     locale,
   );
-  if (parts.length === 0) return undefined;
-  return parts
-    .map((part) => (part.prefix === undefined ? part.text : `${part.prefix} ${part.text}`))
-    .join(" · ");
 }
 
 /** Status badges and the record's subtitle under the large title. */
@@ -194,7 +191,7 @@ export function DetailHeaderBlock(props: {
   const subtitle = subtitleOf(props, props.subtitleContext);
   const hasStatus = header?.status !== undefined && statusText !== "";
   const hasSecondary = header?.secondaryStatus !== undefined && secondaryText !== "";
-  if (!hasStatus && !hasSecondary && subtitle === undefined) return null;
+  if (!hasStatus && !hasSecondary && subtitle.length === 0) return null;
   return (
     <View style={styles.header} testID="projection-detail-header">
       {hasStatus || hasSecondary ? (
@@ -215,9 +212,26 @@ export function DetailHeaderBlock(props: {
           ) : null}
         </View>
       ) : null}
-      {subtitle === undefined ? null : (
+      {subtitle.length === 0 ? null : (
         <Text style={styles.subtitle} testID="projection-detail-subtitle">
-          {subtitle}
+          {subtitle.map((part, index) => (
+            <Fragment key={part.field}>
+              {index > 0 ? " · " : null}
+              {part.prefix === undefined ? null : `${part.prefix} `}
+              {part.onPress === undefined ? (
+                part.text
+              ) : (
+                <Text
+                  role="link"
+                  style={styles.subtitleLink}
+                  onPress={part.onPress}
+                  testID={`projection-detail-subtitle-${part.field}`}
+                >
+                  {part.text}
+                </Text>
+              )}
+            </Fragment>
+          ))}
         </Text>
       )}
     </View>

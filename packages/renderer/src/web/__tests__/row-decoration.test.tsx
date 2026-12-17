@@ -5,7 +5,7 @@ import type {
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { mergeRowDecoration, useRowDecoration } from "../../app/use-row-decoration.ts";
-import { DispatcherProvider, KumikoScreen } from "../../index.ts";
+import { DispatcherProvider, KumikoScreen, useQuery } from "../../index.ts";
 import {
   createMockDispatcher,
   type MockQueryHandler,
@@ -221,6 +221,39 @@ function renderHarness(
       view.rerender(tree(rows, resetKey, token)),
   };
 }
+
+// Shares the decoration's request, so the test sees when its refresh has failed.
+function Failure() {
+  const { error } = useQuery(DECORATION_QUERY, { ids: ["a"] });
+  return <p data-testid="error">{error?.code ?? ""}</p>;
+}
+
+describe("useRowDecoration after a failed refresh", () => {
+  test.each([
+    ["network_error", "kept"],
+    ["access_denied", "raw"],
+  ])("%s shows the rows %s", async (code, shown) => {
+    let failing = false;
+    const query: MockQueryHandler = async () =>
+      failing
+        ? { isSuccess: false, error: { code, httpStatus: 0, i18nKey: "", message: code } }
+        : { isSuccess: true, data: { rows: [{ id: "a", stage: "kept" }] } };
+    const dispatcher = createMockDispatcher({ query });
+    const tree = (rows: readonly HarnessRow[]) => (
+      <DispatcherProvider dispatcher={dispatcher}>
+        <Harness rows={rows} resetKey="k1" token={rows} />
+        <Failure />
+      </DispatcherProvider>
+    );
+    const view = render(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("kept"));
+
+    failing = true;
+    view.rerender(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe(code));
+    expect(screen.getByTestId("out").textContent).toBe(shown);
+  });
+});
 
 describe("useRowDecoration call count", () => {
   test("a new list answer with the same ids refetches once", async () => {

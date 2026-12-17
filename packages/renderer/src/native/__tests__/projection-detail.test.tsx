@@ -383,6 +383,38 @@ function inNativeDetail(calls: Calls, node: ReactNode, withHeader = true): React
 }
 
 describe("NativeProjectionDetail", () => {
+  test("a subtitle part with a target opens it, the others stay text", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    const linked: ProjectionDetailScreenDefinition = {
+      ...detailScreen,
+      header: {
+        title: "name",
+        subtitle: [
+          { field: "email" },
+          {
+            field: "company",
+            prefix: "Company",
+            navigate: { screen: "account-detail", entityId: "id" },
+          },
+        ],
+      },
+    };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={linked} entityId="c-1" />,
+      ),
+    );
+
+    const subtitle = await waitFor(() => screen.getByTestId("projection-detail-subtitle"));
+    expect(subtitle.textContent).toBe("ada@example.com · Company Analytical Engines");
+    expect(screen.queryByTestId("projection-detail-subtitle-email")).toBeNull();
+    fireEvent.click(screen.getByTestId("projection-detail-subtitle-company"));
+    expect(calls.navigations).toEqual([
+      expect.objectContaining({ screenId: "account-detail", entityId: "c-1" }),
+    ]);
+  });
+
   test("shows the record as grouped rows under a large navigation title", async () => {
     const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
     render(
