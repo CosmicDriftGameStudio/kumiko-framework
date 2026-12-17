@@ -35,7 +35,13 @@ const accountStyles = createThemedStyles((colors) => {
       paddingHorizontal: 16,
     },
     centered: { textAlign: "center" },
-    summaryTitle: { fontSize: 22, fontWeight: "600", color: colors.foreground, ...font },
+    summaryTitle: {
+      fontSize: 22,
+      fontWeight: "600",
+      color: colors.foreground,
+      textAlign: "center",
+      ...font,
+    },
   });
 });
 
