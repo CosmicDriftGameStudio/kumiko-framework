@@ -2727,6 +2727,7 @@ type ListSort = DataTableSort;
 ```ts
 type AnswerCount = {
   answerSeq: number;
+  answeredAt: number | null;
 };
 ```
 
