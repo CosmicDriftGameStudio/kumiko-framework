@@ -218,7 +218,12 @@ export function ProjectionDetailBody({
   if (unavailableState !== null) return unavailableState;
   // A failed refetch keeps the last good record on screen.
   const refetchErrorBanner = detailQuery.error
-    ? renderDetailQueryError(detailQuery.error, effectiveTranslate, detailQuery.refetch)
+    ? renderDetailQueryError(
+        detailQuery.error,
+        effectiveTranslate,
+        detailQuery.refetch,
+        detailQuery.answeredAt,
+      )
     : null;
   const record = detailQuery.data;
   if (!record) {

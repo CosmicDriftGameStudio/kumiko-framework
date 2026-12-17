@@ -29,6 +29,7 @@ import {
 import { deriveNativeFileDisplay } from "../headless/view-model/list-file-display.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { SectionProps } from "../primitives.tsx";
+import { fieldContactHref, formattedPhoneHref, openContactLink } from "./contact-link.ts";
 import { FileFieldRow, ImageFieldRow } from "./detail-field-row.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
@@ -285,15 +286,34 @@ export function ValueRow({
   value,
   testId,
   onPress,
+  contactHref,
 }: {
   readonly label: string;
   readonly value: string;
   readonly testId: string;
   /** Makes the row a link to the value's own record. */
   readonly onPress?: (() => void) | undefined;
+  /** A `tel:` or `mailto:` address the row opens with the phone's own apps. */
+  readonly contactHref?: string | undefined;
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
   const styles = useThemedStyles(partStyles);
+  if (onPress === undefined && contactHref !== undefined) {
+    return (
+      <Pressable
+        role="link"
+        accessibilityLabel={`${label}, ${value}`}
+        testID={testId}
+        style={base.row}
+        onPress={() => openContactLink(contactHref)}
+      >
+        <Text style={base.label}>{label}</Text>
+        <View style={base.value}>
+          <Text style={[base.valueText, styles.linkValue]}>{value}</Text>
+        </View>
+      </Pressable>
+    );
+  }
   if (onPress !== undefined) {
     return (
       <Pressable
@@ -363,6 +383,7 @@ export function MetricsGroup({
             testId={`projection-detail-metric-${metric.field}`}
             label={metricLabel(metric, record, translate)}
             value={value || EMPTY_VALUE_PLACEHOLDER}
+            contactHref={formattedPhoneHref(metric.format, record[metric.field])}
           />
         ))}
       </RuledRows>
@@ -394,6 +415,7 @@ export function FieldValueRow({
         testId={testId}
         label={field.label}
         value={fieldValueText(field, locale, translate)}
+        contactHref={fieldContactHref(field)}
       />
     );
   }

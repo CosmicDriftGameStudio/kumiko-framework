@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import type { DispatcherError, Translate } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { ErrorReference } from "./error-reference.tsx";
+import { StaleNoticeContext } from "./stale-notice-context.ts";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 export function QueryLoadingBanner(): ReactNode {
@@ -19,13 +20,37 @@ export function QueryErrorBanner({
   error,
   translate,
   onRetry,
+  answeredAt,
 }: {
   readonly error: DispatcherError;
   readonly translate: Translate;
   readonly onRetry: () => void | Promise<void>;
+  /** When the data still on screen was answered; with a network error the native app shows it as a calm offline line. */
+  readonly answeredAt?: number | null | undefined;
 }): ReactNode {
   const { Banner, Button } = usePrimitives();
   const t = useTranslation();
+  const formatClock = useContext(StaleNoticeContext);
+  const offlineSince =
+    formatClock !== undefined && answeredAt != null && error.code === "network_error"
+      ? formatClock(answeredAt)
+      : undefined;
+  if (offlineSince !== undefined) {
+    return (
+      <Banner
+        padded
+        variant="hint"
+        testId="kumiko-screen-offline"
+        actions={
+          <Button variant="secondary" size="sm" onClick={onRetry} testId="kumiko-screen-retry">
+            {t("kumiko.actions.retry")}
+          </Button>
+        }
+      >
+        {t("kumiko.native.stale.offlineAsOf", { time: offlineSince })}
+      </Banner>
+    );
+  }
   return (
     <Banner
       padded

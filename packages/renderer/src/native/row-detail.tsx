@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
+import { openContactLink } from "./contact-link.ts";
 import { FileRow } from "./file-rows.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
@@ -81,6 +82,23 @@ function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
           />
         ))}
       </View>
+    );
+  }
+  if (entry.contactHref !== undefined) {
+    const { contactHref } = entry;
+    return (
+      <Pressable
+        role="link"
+        accessibilityLabel={`${entry.label}, ${entry.value}`}
+        testID={`row-detail-entry-${entry.field}`}
+        style={styles.row}
+        onPress={() => openContactLink(contactHref)}
+      >
+        <Text style={styles.label}>{entry.label}</Text>
+        <View style={styles.value}>
+          <Text style={[styles.valueText, { color: theme.primary }]}>{entry.value}</Text>
+        </View>
+      </Pressable>
     );
   }
   return (

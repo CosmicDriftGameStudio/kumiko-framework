@@ -11,6 +11,7 @@ import {
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
 import { statusToneForOptionTone } from "../status-tone.ts";
+import { formattedPhoneHref } from "./contact-link.ts";
 import {
   cellText,
   detailText,
@@ -323,6 +324,7 @@ export function detailEntriesOf(
     )
     .map((col) => {
       const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
+      const contactHref = formattedPhoneHref(col.renderer, row.values[col.field]);
       return {
         field: col.field,
         label: col.label,
@@ -332,6 +334,7 @@ export function detailEntriesOf(
             ? statusToneOf(row, col)
             : undefined,
         ...(fileIds.length > 0 && { fileIds }),
+        ...(contactHref !== undefined && { contactHref }),
       };
     });
 }

@@ -9,6 +9,8 @@ export type RowDetailEntry = {
   readonly value: string;
   readonly tone: NativeToneName | undefined;
   readonly fileIds?: readonly string[];
+  /** `tel:` target of a column drawn with the `phone` format; the line then dials on a tap. */
+  readonly contactHref?: string;
 };
 
 export type RowDetail = {

@@ -238,7 +238,12 @@ export function useNativeDetailModel(input: {
     counts,
     refetchError:
       detailQuery.error && record !== null
-        ? renderDetailQueryError(detailQuery.error, translate, detailQuery.refetch)
+        ? renderDetailQueryError(
+            detailQuery.error,
+            translate,
+            detailQuery.refetch,
+            detailQuery.answeredAt,
+          )
         : null,
     reload,
     reloadNonce: data.reloadNonce,
