@@ -88,6 +88,7 @@ import {
   usePrimitives,
   useTranslation,
   withFreshSignInRetry,
+  withOwnWriteMemory,
   withSessionEndedDetection,
 } from "../../index.ts";
 import { createLiveDispatcher } from "../../live/index.ts";
@@ -537,9 +538,11 @@ export function createKumikoApp(options: CreateKumikoAppOptions = {}): { readonl
 
   const sessionEndedSignal = createSessionEndedSignal();
   const freshSignInChannel = createFreshSignInChannel();
-  const dispatcher = withSessionEndedDetection(
-    withFreshSignInRetry(options.dispatcher ?? createLiveDispatcher(), freshSignInChannel),
-    sessionEndedSignal,
+  const dispatcher = withOwnWriteMemory(
+    withSessionEndedDetection(
+      withFreshSignInRetry(options.dispatcher ?? createLiveDispatcher(), freshSignInChannel),
+      sessionEndedSignal,
+    ),
   );
   const draftStorage = options.draftStorage ?? createBrowserDraftStorage();
   const primitives: PrimitivesRegistry = { ...defaultPrimitives, ...(options.primitives ?? {}) };

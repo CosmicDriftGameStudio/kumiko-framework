@@ -1,7 +1,10 @@
 import { useEffect, useRef } from "react";
-import { useOwnWrites } from "../context/dispatcher-context.tsx";
+import { useDispatcher } from "../context/dispatcher-context.tsx";
+import { createStore } from "../headless/index.ts";
 import { NOTHING_WAITING, type WaitingChanges } from "./row-comparison.ts";
 import { useStoreSelector } from "./use-store.ts";
+
+const NOTHING_WRITTEN = createStore<ReadonlySet<string>>(new Set());
 
 function isOwnChange(waiting: WaitingChanges, recent: ReadonlySet<string>): boolean {
   // skip: no notice, or nothing written lately
@@ -16,7 +19,9 @@ function isOwnChange(waiting: WaitingChanges, recent: ReadonlySet<string>): bool
  * expected in the list at once: it is shown without a click, and the notice never appears.
  */
 export function useOwnChangesShown(waiting: WaitingChanges, show: () => unknown): WaitingChanges {
-  const isOwn = useStoreSelector(useOwnWrites().recent, (recent) => isOwnChange(waiting, recent));
+  const isOwn = useStoreSelector(useDispatcher().ownWrites ?? NOTHING_WRITTEN, (recent) =>
+    isOwnChange(waiting, recent),
+  );
   const showRef = useRef(show);
   showRef.current = show;
   useEffect(() => {

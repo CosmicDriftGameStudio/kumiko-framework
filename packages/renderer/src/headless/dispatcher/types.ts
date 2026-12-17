@@ -214,6 +214,10 @@ export type Dispatcher = {
   // internally but only exports the read view.
   readonly statusStore: Store<DispatcherStatus>;
 
+  // Values this session wrote or got back from a write in the last seconds, a record's id among them.
+  // Optional: only the dispatcher of a mounted app remembers them (withOwnWriteMemory).
+  readonly ownWrites?: Store<ReadonlySet<string>>;
+
   // --- Pending queues (only meaningful for savable; live returns []) ---
 
   pendingWrites(): readonly PendingWrite[];

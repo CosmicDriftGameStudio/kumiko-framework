@@ -1,7 +1,6 @@
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import type { Dispatcher, DispatcherStatus } from "../headless/index.ts";
 import { useStore } from "../hooks/use-store.ts";
-import { type OwnWrites, observeOwnWrites } from "./own-writes.ts";
 import { createQueryHub, type QueryHub } from "./query-hub.ts";
 import { createQueryPools } from "./query-pool.ts";
 
@@ -16,7 +15,6 @@ import { createQueryPools } from "./query-pool.ts";
 // status listeners). Tests wire a fake dispatcher in directly.
 
 const DispatcherContext = createContext<Dispatcher | null>(null);
-const OwnWritesContext = createContext<OwnWrites | null>(null);
 const QueryHubContext = createContext<QueryHub | null>(null);
 
 export type DispatcherProviderProps = {
@@ -28,12 +26,9 @@ export function DispatcherProvider({ dispatcher, children }: DispatcherProviderP
   // Pools live with the provider so every hook of one query name shares them.
   const [queryPools] = useState(createQueryPools);
   const queryHub = useMemo(() => createQueryHub(dispatcher, queryPools), [dispatcher, queryPools]);
-  const ownWrites = useMemo(() => observeOwnWrites(dispatcher), [dispatcher]);
   return (
-    <DispatcherContext value={ownWrites.dispatcher}>
-      <OwnWritesContext value={ownWrites}>
-        <QueryHubContext value={queryHub}>{children}</QueryHubContext>
-      </OwnWritesContext>
+    <DispatcherContext value={dispatcher}>
+      <QueryHubContext value={queryHub}>{children}</QueryHubContext>
     </DispatcherContext>
   );
 }
@@ -71,14 +66,6 @@ export function useOptionalDispatcher(): Dispatcher | undefined {
 // no flash on hydration.
 export function useDispatcherStatus(): DispatcherStatus {
   return useStore(useDispatcher().statusStore);
-}
-
-export function useOwnWrites(): OwnWrites {
-  const ownWrites = useContext(OwnWritesContext);
-  if (!ownWrites) {
-    throw new Error("useOwnWrites: no <DispatcherProvider> mounted above this component.");
-  }
-  return ownWrites;
 }
 
 export function useQueryHub(): QueryHub {

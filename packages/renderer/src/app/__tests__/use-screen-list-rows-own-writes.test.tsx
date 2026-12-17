@@ -3,7 +3,7 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DispatcherProvider, useDispatcher } from "../../context/dispatcher-context.tsx";
-import { OWN_WRITE_WINDOW_MS } from "../../context/own-writes.ts";
+import { OWN_WRITE_WINDOW_MS, withOwnWriteMemory } from "../../context/own-writes.ts";
 import { LIVE_REFETCH_COALESCE_MS } from "../../hooks/live-refetch-scheduler.ts";
 import { NOTHING_WAITING, type WaitingChanges } from "../../hooks/row-comparison.ts";
 import type { ListAggregates } from "../../hooks/use-list-aggregates.ts";
@@ -61,8 +61,9 @@ function setup(aggregates: ListAggregates = ungrouped) {
       data: isPlainObject(payload) ? payload["answer"] : {},
     }),
   });
+  const remembering = withOwnWriteMemory(dispatcher);
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
-    <DispatcherProvider dispatcher={dispatcher}>
+    <DispatcherProvider dispatcher={remembering}>
       <AppFeaturesProvider features={features}>
         <LiveEventsProvider value={subscribe}>{children}</LiveEventsProvider>
       </AppFeaturesProvider>

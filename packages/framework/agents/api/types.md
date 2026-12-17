@@ -2347,6 +2347,7 @@ type Dispatcher = {
   queryBatch?(queries: Command[], opts?: QueryOpts): Promise<QueryResult[]>;
   stream<TChunk = unknown>(type: string, payload: unknown, opts?: StreamOpts): AsyncGenerator<TChunk, void, undefined>;
   statusStore: Store<DispatcherStatus>;
+  ownWrites?: Store<ReadonlySet<string>>;
   pendingWrites(): PendingWrite[];
   pendingFiles(): PendingFile[];
 };
