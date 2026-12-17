@@ -49,9 +49,11 @@ appId: rocks.kumiko.nativeshell
 - extendedWaitUntil:
     notVisible: Abbrechen
     timeout: 10000
-# The list holds the maintenance this device just created behind its new-data notice; a tap shows it.
+# The list holds the maintenance this device just created behind its new-data notice; a list that
+# shows own entries right away has none, so the tap is optional.
 - tapOn:
     id: render-list-new-data
+    optional: true
 - extendedWaitUntil:
     visible: ".*${output.maintenanceTitle}.*"
     timeout: 10000

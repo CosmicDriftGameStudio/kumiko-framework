@@ -165,23 +165,22 @@ describe("push registration", () => {
         return { isSuccess: true, data: {} };
       },
     });
-    const signInAs = (roles: readonly string[]): void => {
-      render(
-        <SystemControlsContext value={{ push: pushBinding({ requestPermission }) }}>
-          <UserRolesProvider roles={roles}>
-            <DispatcherProvider dispatcher={dispatcher}>
-              <NativePushRegistration pushRoles={["Admin", "Owner"]} />
-            </DispatcherProvider>
-          </UserRolesProvider>
-        </SystemControlsContext>,
-      );
-    };
-    signInAs(["Editor"]);
+    const appFor = (roles: readonly string[]): ReactElement => (
+      <SystemControlsContext value={{ push: pushBinding({ requestPermission }) }}>
+        <UserRolesProvider roles={roles}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <NativePushRegistration pushRoles={["Admin", "Owner"]} />
+          </DispatcherProvider>
+        </UserRolesProvider>
+      </SystemControlsContext>
+    );
+    const { rerender } = render(appFor(["Editor"]));
     await act(async () => {});
     expect(requestPermission).not.toHaveBeenCalled();
     expect(writes).toHaveLength(0);
 
-    signInAs(["Editor", "Owner"]);
+    // A session restored offline learns its roles later, inside the same mounted tree.
+    rerender(appFor(["Editor", "Owner"]));
     await waitFor(() => expect(writes).toEqual([REGISTER_DEVICE_HANDLER]));
     expect(requestPermission).toHaveBeenCalledTimes(1);
   });

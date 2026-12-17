@@ -1,4 +1,8 @@
 // Maestro script (Rhino): resolves every open incident, so the start page reads all clear.
+// Local servers only: on a real tenant this would close incidents on the public status page.
+if (!/^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:|\/|$)/.test(SERVER)) {
+  throw new Error("resolve-all-incidents runs against a local server only, not " + SERVER);
+}
 var headers = { "content-type": "application/json", accept: "application/json" };
 var login = http.post(SERVER + "/api/auth/login", {
   headers: headers,
@@ -12,7 +16,7 @@ var auth = {
 };
 var list = http.post(SERVER + "/api/query", {
   headers: auth,
-  body: JSON.stringify({ type: "publicstatus:query:incident:list", payload: {} }),
+  body: JSON.stringify({ type: "publicstatus:query:incident:list", payload: { limit: 200 } }),
 });
 if (!list.ok) throw new Error("list failed: " + list.status);
 json(list.body).data.rows.forEach((row) => {

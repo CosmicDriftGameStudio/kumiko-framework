@@ -105,9 +105,11 @@ appId: rocks.kumiko.nativeshell
       id: toast
     timeout: 6000
 - takeScreenshot: 67-liste-nach-anlegen
-# The list holds the incident this device just created behind its new-data notice; a tap shows it.
+# The list holds the incident this device just created behind its new-data notice; a list that
+# shows own entries right away has none, so the tap is optional.
 - tapOn:
     id: render-list-new-data
+    optional: true
 - tapOn: ".*${output.incidentTitle}.*"
 - waitForAnimationToEnd
 - takeScreenshot: 68-detail
@@ -140,9 +142,11 @@ appId: rocks.kumiko.nativeshell
 - assertVisible: Behoben
 - takeScreenshot: 71-detail-nach-beheben
 - runFlow: back.yaml
-# The open list keeps the resolved row, dimmed, until the notice that it is gone is tapped.
+# The open list keeps the resolved row, dimmed, until the notice that it is gone is tapped;
+# a list that applies own changes right away shows no notice.
 - tapOn:
     id: render-list-new-data
+    optional: true
 - extendedWaitUntil:
     notVisible: ".*${output.incidentTitle}.*"
     timeout: 10000
