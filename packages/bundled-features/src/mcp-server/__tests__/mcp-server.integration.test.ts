@@ -1198,3 +1198,29 @@ describe("token audit under parallel calls", () => {
     expect(logged.map((row) => row.details.reason).sort()).toEqual(["wrong_kind", "wrong_route"]);
   });
 });
+
+describe("tool hints and discovery off", () => {
+  test("every tool has a title; write tools are destructive, read tools read-only", async () => {
+    const { json } = await rpc(suggestToken, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const tools = json["result"].tools as {
+      name: string;
+      title?: string;
+      annotations: { readOnlyHint: boolean; destructiveHint?: boolean };
+    }[];
+    expect(tools.length).toBeGreaterThan(0);
+    for (const tool of tools) expect([tool.name, typeof tool.title]).toEqual([tool.name, "string"]);
+    const write = tools.find((tool) => tool.name.includes("suggest_reply"));
+    expect(write?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    const read = tools.find((tool) => tool.name === "list_ticket");
+    expect(read?.annotations.readOnlyHint).toBe(true);
+    expect(read?.annotations.destructiveHint).toBeUndefined();
+  });
+
+  test("without the oauth option a 401 has no WWW-Authenticate and no metadata is served", async () => {
+    const res = await post("kmcp_unknown", { jsonrpc: "2.0", id: 1, method: "ping" });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBeNull();
+    const doc = await stack.app.request("/.well-known/oauth-protected-resource/api/mcp");
+    expect(doc.status).toBe(404);
+  });
+});

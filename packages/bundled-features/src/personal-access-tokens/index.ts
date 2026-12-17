@@ -21,6 +21,19 @@ export {
 } from "./revoke-for-tenant.ts";
 export { revokeAllPatTokensForUser } from "./revoke-for-user.ts";
 export { apiTokenEntity, apiTokenTable } from "./schema/api-token.ts";
+export type {
+  PatSystemFindByRawTokenPayload,
+  PatSystemFindByRawTokenResult,
+  PatSystemIsActivePayload,
+  PatSystemIsActiveResult,
+  PatSystemIssuePayload,
+  PatSystemIssueResult,
+  PatSystemRekeyPayload,
+  PatSystemRekeyResult,
+  PatSystemRevokePayload,
+  PatSystemRevokeResult,
+} from "./system-api.ts";
+export { PatSystemApi } from "./system-api.ts";
 export { touchTokenLastUsed } from "./touch-last-used.ts";
 export type { PatRateLimit } from "./web/constants.ts";
 export {
@@ -33,6 +46,8 @@ export {
   PatHandlers,
   type PatKind,
   PatQueries,
+  PatSystemHandlers,
+  PatSystemQueries,
 } from "./web/constants.ts";
 export type { PatScopeConfig, PatScopeDef } from "./web/scopes.ts";
 export { expandScopeEvents, expandScopes } from "./web/scopes.ts";

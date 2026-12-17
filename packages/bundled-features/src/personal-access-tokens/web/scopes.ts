@@ -56,3 +56,12 @@ export function expandScopes(config: PatScopeConfig, granted: readonly string[])
   }
   return [...out];
 }
+
+// True when the grant names a domain of the catalog at a level that domain offers.
+export function isGrantInCatalog(config: PatScopeConfig, grant: string): boolean {
+  const parsed = parseGrant(grant);
+  if (!parsed) return false;
+  const def = config[parsed.domain];
+  if (!def) return false;
+  return parsed.level === "read" || (parsed.level === "write" && def.write !== undefined);
+}

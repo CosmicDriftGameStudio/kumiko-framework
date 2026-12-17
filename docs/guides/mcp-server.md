@@ -120,7 +120,64 @@ An MCP token lives at most 90 days. The system config key `personal-access-token
 
 ## Protocol
 
-Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answers `-32600`), no OAuth. `GET /api/mcp` is 405. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` (one resource, `kumiko://manifest`, filtered like the tools, no screens). An unknown `protocolVersion` in `initialize` is answered with a supported one; an unknown `MCP-Protocol-Version` header on a later call is 400; a missing header is accepted.
+Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answers `-32600`). The route does not run an OAuth server itself; it can only point clients at one (see "Sign-in discovery for OAuth clients"). `GET /api/mcp` is 405. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` (one resource, `kumiko://manifest`, filtered like the tools, no screens). An unknown `protocolVersion` in `initialize` is answered with a supported one; an unknown `MCP-Protocol-Version` header on a later call is 400; a missing header is accepted.
+
+## Sign-in discovery for OAuth clients
+
+A client that signs in with OAuth (MCP Authorization spec 2025-11-25) first asks the route who may sign it in. The discovery answers only for the host in `auth.publicOrigin`. Set `oauth` so the app answers:
+
+```ts illustration
+createMcpServerFeature({
+  oauth: {
+    authorizationServers: ["https://auth.example.com"],
+    scopesSupported: ["mcp:read"],
+    resourceDocumentation: "https://example.com/docs/mcp",
+  },
+});
+```
+
+- `GET /.well-known/oauth-protected-resource/api/mcp` returns the protected resource metadata (RFC 9728): `resource` (the absolute URL of `/api/mcp`), `authorization_servers`, `scopes_supported`, `bearer_methods_supported: ["header"]` and `resource_documentation`. Anyone may read it. The path carries the route path, as RFC 9728 requires for a resource that is not the origin root.
+- Every 401 on `/api/mcp` (no token, invalid or expired token) carries `WWW-Authenticate: Bearer resource_metadata="https://<your-app>/.well-known/oauth-protected-resource/api/mcp"`, plus `scope="..."` when `scopesSupported` is set.
+- The absolute URLs come from `auth.publicOrigin`. Without it the app refuses to start when `oauth` is set. The option is optional; without it nothing changes.
+
+This only announces the authorization server. The token a client then presents must still be one the route accepts; the app does not issue OAuth tokens itself. In Claude, a connector is added under claude.ai/customize/connectors with "Add" and then "Add custom connector".
+
+Every tool in `tools/list` also carries a `title` and, for write tools, `destructiveHint: true`; read tools carry `readOnlyHint: true`.
+
+## Tokens from your own authorization server
+
+An app's own OAuth server (a feature with `r.httpRoute` for the authorization and token endpoints) can issue the access tokens as `mcp` tokens of the token feature. The token endpoint is called anonymously, so the calls run without a user session as the tenant's system user, with no HTTP detour. A route gets this only by naming the handlers it may reach (the runnable pattern is the recipe `samples/recipes/http-route-dispatch`):
+
+```ts illustration
+r.httpRoute({
+  method: "POST",
+  path: "/oauth/token",
+  anonymous: true,
+  systemDispatch: {
+    reason: "Token endpoint issues and rotates MCP tokens for an authorized user",
+    allow: [PatSystemApi.issue.qualifiedName, PatSystemApi.rekey.qualifiedName],
+  },
+  handler: async (c, deps) => {
+    const issued = await deps.dispatch.write(
+      PatSystemApi.issue,
+      { userId, scopes: ["parcels:read"], ttlSeconds: 86_400, label: "Claude" },
+      { as: "system", tenantId },
+    );
+    // refresh: PatSystemApi.rekey { tokenId, userId, ttlSeconds }
+    // logout / reuse detected: PatSystemApi.revoke { tokenId, userId }
+    // lookups: PatSystemApi.isActive { tokenId, userId }, PatSystemApi.findByRawToken { rawToken } (answers { tokenId, userId } or null)
+    return c.json(issued);
+  },
+});
+```
+
+- `systemDispatch` is the opt-in. Without it, `{ as: "system" }` throws at call time. With it, only the qualified names in `allow` are reachable, even if another handler is open to every caller. Boot fails on an empty `reason`, an empty `allow` or a name that is no registered handler, and each use is reported through the escape-hatch audit as an identity switch. The type of `deps.dispatch` still offers `as: "system"` on every route; the check is at runtime.
+- `issue` and `rekey` check that the user is an active member of the tenant and that the tenant has MCP switched on. `issue` also checks the scope catalog of the app, `mcpTokenMaxDays` and `mcpTokensPerUser` (only active tokens count). `rekey` swaps the secret of the same row: the old one stops working at once and the lifetime starts over, so one connection stays one row in "My tokens", shown with its `label`.
+- `rekey`, `revoke` and `isActive` take the `userId` that owns the token; a token of another user behaves like an unknown one (`tokenNotActive`, `{ revoked: false }`, `{ active: false }`), so a wrong `tokenId` cannot touch a foreign token. Take the `userId` from `findByRawToken` or from your own grant record.
+- `revoke` ends one MCP token only; an API token with the given id is left alone and the answer is `{ revoked: false }`.
+- The handlers are `dispatchOnly` and reachable only by the `system` role: `/api/write`, `/api/query` and agents do not see them. Every call sees only the tokens of the given tenant.
+- A token issued this way is a normal `mcp` token: `/api/mcp` only, its own tenant only, revocable in "My tokens" and in the admin list. The event trail is `pat-issued` (issue), `pat-rekeyed` (rekey) and `pat-revoked` (revoke); `pat-rekeyed` and `pat-revoked` both end running SSE connections that opened with the old secret.
+- `deps.dispatch.write` and `deps.dispatch.query` exist on every `r.httpRoute`. `{ as: "session" }` runs the call as the signed-in user and works only on a route with `anonymous: false`.
 
 ## Security
 

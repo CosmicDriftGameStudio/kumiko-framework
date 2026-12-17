@@ -12,8 +12,9 @@
 // feature (e.g. platform-specific static-serving logic).
 
 import type { Context } from "hono";
-import type { ContractQuery } from "./handler-contract.ts";
+import type { ContractQuery, ContractWrite } from "./handler-contract.ts";
 import type { RateLimitOption } from "./handlers.ts";
+import type { TenantId } from "./identifiers.ts";
 
 /** Subset of HTTP methods actively supported. Hono supports all methods,
  *  but these are the only ones a feature author is expected to declare. */
@@ -47,6 +48,10 @@ export type HttpRouteHandlerDeps = {
    *  from an external client and gets rejected by resolverTrust:
    *  "authoritative" anonymousAccess configs (see auth-middleware.ts). */
   readonly systemQuery: ContractQuery<[tenantId: import("./identifiers.ts").TenantId]>;
+  /** Write or query a handler in-process as the tenant's system user (only on a route with
+   *  `systemDispatch`, and only the handlers it allows) or as the request's session user; see
+   *  {@link HttpRouteDispatch}. */
+  readonly dispatch: HttpRouteDispatch;
   /** The tenant the server's own anonymous host resolution maps this request to:
    *  `anonymousAccess.defaultTenantId`, else the registered tenant resolver (e.g.
    *  host-routing) checked against `tenantExists`; null when it maps to none.
@@ -59,6 +64,22 @@ export type HttpRouteHandlerDeps = {
    *  this instead of parsing X-Forwarded-For itself, which trusts
    *  whichever hop count the deployment actually has in front of it. */
   readonly clientIp: string;
+};
+
+/** Who an in-process `deps.dispatch` call runs as. `system` is the tenant's system user and
+ *  exists only on a route that declares `systemDispatch`; it reaches only the handlers listed
+ *  in `allow`, whatever their own access rule says. `session` is the signed-in user of this
+ *  request and exists only on a route with `anonymous: false`. */
+export type HttpRouteCaller =
+  { readonly as: "system"; readonly tenantId: TenantId } | { readonly as: "session" };
+
+/** Runs a handler in-process through the same pipeline as `/api/write` and `/api/query`
+ *  (access check, validation, rate limits, one transaction, events, audit) without an HTTP
+ *  round trip. The handler's own access rule decides; a caller without access gets the
+ *  same refusal an HTTP caller would. */
+export type HttpRouteDispatch = {
+  readonly write: ContractWrite<[caller: HttpRouteCaller]>;
+  readonly query: ContractQuery<[caller: HttpRouteCaller]>;
 };
 
 export type HttpRouteHandler = (
@@ -86,6 +107,17 @@ export function isValidHttpRouteRateLimit(
   );
 }
 
+/** Opt-in of a route to in-process calls as the tenant's system user. Without it
+ *  `deps.dispatch` refuses `{ as: "system" }`. A handler outside `allow` is refused even when
+ *  its own access is open to every caller, so a route holds system rights only for the handlers
+ *  it names. The use is reported like an identity switch. */
+export type HttpRouteSystemDispatch = {
+  /** Why this route may act as the system user; checked like an escape-hatch reason. */
+  readonly reason: string;
+  /** Qualified names of the write and query handlers the system caller may reach. */
+  readonly allow: readonly string[];
+};
+
 export type HttpRouteDefinition = {
   /** HTTP method — mounted in Hono via app.{get,post,...}(path). */
   readonly method: HttpRouteMethod;
@@ -105,4 +137,7 @@ export type HttpRouteDefinition = {
    *  resolver (fail-open like the global L1 limiter: a limiter outage
    *  lets the request through, counted and logged). */
   readonly rateLimit?: HttpRouteRateLimit;
+  /** Lets the handler call `deps.dispatch` as `{ as: "system" }`, see
+   *  {@link HttpRouteSystemDispatch}. */
+  readonly systemDispatch?: HttpRouteSystemDispatch;
 };

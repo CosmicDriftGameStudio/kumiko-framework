@@ -75,6 +75,9 @@ export const PAT_FEATURE_I18N: Readonly<Record<string, LocalizedString>> = {
   "pat.errors.kindNotAllowed": {
     en: "This app does not offer tokens of this kind.",
   },
+  "pat.errors.notAMember": { en: "This user is not a member of the tenant." },
+  "pat.errors.unknownScope": { en: "This scope is not offered by the app." },
+  "pat.errors.tokenNotActive": { en: "This token is revoked, expired or unknown." },
   "pat.errors.mcpLifetimeTooLong": {
     en: "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",
   },

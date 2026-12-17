@@ -86,6 +86,8 @@ export const AUDIT_I18N: Readonly<Record<string, LocalizedString>> = {
   "audit.log.event.subject-forgotten": { en: "Person forgotten (data erased)" },
   "audit.log.event.forget-denied": { en: "Erasure request denied" },
   "audit.log.event.pat-revoked": { en: "Access token revoked" },
+  "audit.log.event.pat-issued": { en: "Access token issued by the app" },
+  "audit.log.event.pat-rekeyed": { en: "Access token renewed by the app" },
   "audit.log.event.mail-account-connected": { en: "Mail account connected" },
   "audit.log.event.mail-account-updated": { en: "Mail account updated" },
   "audit.log.event.mail-account-disconnected": { en: "Mail account disconnected" },

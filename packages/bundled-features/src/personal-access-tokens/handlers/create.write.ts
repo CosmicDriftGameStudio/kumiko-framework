@@ -1,34 +1,27 @@
-import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  defineWriteHandler,
-  type HandlerContext,
-  type SessionUser,
-} from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { insertOne } from "@cosmicdrift/kumiko-framework/db";
+import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { isMcpEnabledFor } from "../../audit/index.ts";
 import {
   encryptForDirectWrite,
   freshSignInFailure,
   refuseTokenSession,
-  unprocessable,
 } from "../../shared/index.ts";
-import { isExpiredAt } from "../expiry.ts";
 import { mintPatToken } from "../hash.ts";
-import { defaultLifetimeDays, mcpMaxDays, type PatConfigReader } from "../lifetime.ts";
+import { defaultLifetimeDays } from "../lifetime.ts";
+import {
+  isMcpOffForTenant,
+  mcpLifetimeDays,
+  mcpNotEnabled,
+  mcpTokenCapFailure,
+} from "../mcp-token-rules.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_ENTITY_NAME,
   API_TOKEN_SOURCE,
-  DEFAULT_MCP_TOKENS_PER_USER,
   MCP_PATH,
-  MCP_TOKENS_PER_USER_KEY,
   PAT_DEFAULT_KINDS,
   PAT_KINDS,
   PAT_MAX_EXPIRES_IN_DAYS,
@@ -46,60 +39,6 @@ function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
     new UnprocessableError(PatErrors.kindNotAllowed, {
       i18nKey: "pat.errors.kindNotAllowed",
       details: { kind, allowedKinds },
-    }),
-  );
-}
-
-function mcpNotEnabled() {
-  return unprocessable(PatErrors.mcpNotEnabled, "pat.errors.mcpNotEnabled");
-}
-
-// Boot guarantees that mcp-server is mounted.
-async function isMcpOffForTenant(ctx: Pick<HandlerContext, "hasFeature">) {
-  return !(await isMcpEnabledFor((feature) => ctx.hasFeature(feature)));
-}
-
-// Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
-async function mcpTokenCapFailure(
-  ctx: Pick<HandlerContext, "db" | "config">,
-  user: SessionUser,
-): Promise<WriteFailure | null> {
-  await ctx.db.advisoryXactLock(MCP_TOKEN_CAP_LOCK_NAMESPACE, user.id);
-  const configuredLimit = await ctx.config?.(MCP_TOKENS_PER_USER_KEY);
-  const maxTokens =
-    typeof configuredLimit === "number" ? configuredLimit : DEFAULT_MCP_TOKENS_PER_USER;
-  const own = await selectMany<{ expiresAt: { epochMilliseconds: number } | null }>(
-    ctx.db,
-    apiTokenTable,
-    { userId: user.id, tenantId: user.tenantId, kind: "mcp", revokedAt: null },
-  );
-  const active = own.filter((row) => !isExpiredAt(row.expiresAt)).length;
-  if (active < maxTokens) return null;
-  return writeFailure(
-    new UnprocessableError(PatErrors.mcpTokenLimitReached, {
-      i18nKey: "pat.errors.mcpTokenLimitReached",
-      i18nParams: { maxTokens },
-      details: { maxTokens },
-    }),
-  );
-}
-
-// pg_advisory_xact_lock namespace (int4): 'pmcp' as ASCII, disjoint from the other fixed advisory-lock keys.
-const MCP_TOKEN_CAP_LOCK_NAMESPACE = 0x706d6370;
-
-// A sent lifetime above the configured MCP maximum is refused; an absent one is capped to it.
-async function mcpLifetimeDays(
-  config: PatConfigReader,
-  requested: number | undefined,
-): Promise<number | WriteFailure> {
-  const maxDays = await mcpMaxDays(config);
-  if (requested === undefined) return defaultLifetimeDays("mcp", config);
-  if (requested <= maxDays) return requested;
-  return writeFailure(
-    new UnprocessableError(PatErrors.mcpLifetimeTooLong, {
-      i18nKey: "pat.errors.mcpLifetimeTooLong",
-      i18nParams: { maxDays },
-      details: { maxDays },
     }),
   );
 }

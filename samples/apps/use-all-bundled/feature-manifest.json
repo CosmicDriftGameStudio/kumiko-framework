@@ -2704,7 +2704,7 @@
     },
     {
       "name": "personal-access-tokens",
-      "description": "Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Tokens have a kind: `api` (prefix `kpat_`) or `mcp` (prefix `kmcp_`, own hash input, lifetime capped by `mcpTokenMaxDays`). Tenant admins list the tokens of their tenant and revoke one or all of them (`admin-list`, `admin-revoke`, `admin-revoke-all`); a destruction request revokes them and tenant destroy deletes them. Pass { toggleable: { default: false } } to tier-gate the whole feature.",
+      "description": "Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Tokens have a kind: `api` (prefix `kpat_`) or `mcp` (prefix `kmcp_`, own hash input, lifetime capped by `mcpTokenMaxDays`). Server-side code of another feature (an OAuth authorization server) mints, re-keys, revokes and looks up `mcp` tokens in-process through the `PatSystemApi` handlers (`dispatchOnly`, system role). Tenant admins list the tokens of their tenant and revoke one or all of them (`admin-list`, `admin-revoke`, `admin-revoke-all`); a destruction request revokes them and tenant destroy deletes them. Pass { toggleable: { default: false } } to tier-gate the whole feature.",
       "toggleableDefault": null,
       "requires": [
         "user",
@@ -2786,7 +2786,10 @@
         "personal-access-tokens:write:admin-revoke-all",
         "personal-access-tokens:write:create",
         "personal-access-tokens:write:revoke",
-        "personal-access-tokens:write:revoke-for-user"
+        "personal-access-tokens:write:revoke-for-user",
+        "personal-access-tokens:write:system-issue",
+        "personal-access-tokens:write:system-rekey",
+        "personal-access-tokens:write:system-revoke"
       ],
       "uiHints": {
         "displayLabel": "Personal Access Tokens",

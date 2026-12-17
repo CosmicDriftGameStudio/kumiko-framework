@@ -63,6 +63,9 @@ export const tokenAccessEnCatalog: Readonly<Record<string, string>> = {
     "You already have {maxTokens} active MCP tokens. Revoke one before creating another.",
   "pat.errors.mcpNotEnabled": "MCP is not enabled for your account.",
   "pat.errors.kindNotAllowed": "This app does not offer tokens of this kind.",
+  "pat.errors.notAMember": "This user is not a member of the tenant.",
+  "pat.errors.unknownScope": "This scope is not offered by the app.",
+  "pat.errors.tokenNotActive": "This token is revoked, expired or unknown.",
   "pat.errors.mcpLifetimeTooLong":
     "An MCP token may be valid for {maxDays} days at most. Choose a shorter lifetime.",
   "personal-access-tokens:entity:__action-form__:field:kind": "What is it for?",

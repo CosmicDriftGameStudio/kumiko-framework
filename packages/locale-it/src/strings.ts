@@ -3078,6 +3078,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.event.subject-forgotten": "Persona dimenticata (dati cancellati)",
   "audit.log.event.forget-denied": "Richiesta di cancellazione rifiutata",
   "audit.log.event.pat-revoked": "Token di accesso revocato",
+  "audit.log.event.pat-issued": "Token di accesso emesso dall'app",
+  "audit.log.event.pat-rekeyed": "Token di accesso rinnovato dall'app",
   "audit.log.event.mail-account-connected": "Account di posta collegato",
   "audit.log.event.mail-account-updated": "Account di posta aggiornato",
   "audit.log.event.mail-account-disconnected": "Account di posta scollegato",
@@ -4429,6 +4431,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.errors.mcpTokenLimitReached":
     "Hai già {maxTokens} token MCP attivi. Revoca un token prima di crearne un altro.",
   "pat.errors.mcpNotEnabled": "MCP non è attivato per il tuo account.",
+  "pat.errors.notAMember": "Questo utente non è membro dell'organizzazione.",
+  "pat.errors.unknownScope": "Questo ambito non è offerto dall'app.",
+  "pat.errors.tokenNotActive": "Questo token è revocato, scaduto o sconosciuto.",
   "pat.errors.kindNotAllowed": "Questa app non offre token di questo tipo.",
   "pat.errors.mcpLifetimeTooLong":
     "Un token MCP può essere valido al massimo {maxDays} giorni. Scegli una durata più breve.",

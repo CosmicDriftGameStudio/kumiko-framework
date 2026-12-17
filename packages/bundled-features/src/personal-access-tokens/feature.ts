@@ -22,9 +22,20 @@ import { createPatCreateFormQuery } from "./handlers/create-form.query.ts";
 import { listPatQuery } from "./handlers/list.query.ts";
 import { revokePatWrite } from "./handlers/revoke.write.ts";
 import { revokePatForUserWrite } from "./handlers/revoke-for-user.write.ts";
+import { systemFindByRawTokenPatQuery } from "./handlers/system-find-by-raw-token.query.ts";
+import { systemIsActivePatQuery } from "./handlers/system-is-active.query.ts";
+import { createPatSystemIssueHandler } from "./handlers/system-issue.write.ts";
+import { systemRekeyPatWrite } from "./handlers/system-rekey.write.ts";
+import { systemRevokePatWrite } from "./handlers/system-revoke.write.ts";
 import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "./i18n.ts";
 import { validateMcpKindMatchesServer } from "./kinds-check.ts";
 import { PAT_REVOKED_EVENT_SHORT, patRevokedSchema } from "./pat-revoked-event.ts";
+import {
+  PAT_ISSUED_EVENT_SHORT,
+  PAT_REKEYED_EVENT_SHORT,
+  patIssuedSchema,
+  patRekeyedSchema,
+} from "./pat-system-events.ts";
 import { createPatResolver } from "./resolver.ts";
 import { revokeAllPatTokensForUser } from "./revoke-for-user.ts";
 import { apiTokenEntity } from "./schema/api-token.ts";
@@ -91,7 +102,7 @@ export function createPersonalAccessTokensFeature(
   }
   return defineFeature(PAT_FEATURE, (r) => {
     r.describe(
-      "Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Tokens have a kind: `api` (prefix `kpat_`) or `mcp` (prefix `kmcp_`, own hash input, lifetime capped by `mcpTokenMaxDays`). Tenant admins list the tokens of their tenant and revoke one or all of them (`admin-list`, `admin-revoke`, `admin-revoke-all`); a destruction request revokes them and tenant destroy deletes them. Pass { toggleable: { default: false } } to tier-gate the whole feature.",
+      "Long-lived, revocable Personal Access Tokens for headless HTTP-API access. Stores SHA-256 token hashes in the `store_api_tokens` direct-write table; the plaintext is returned once at creation. `create`/`revoke`/`mine` manage a user's own tokens and `available-scopes` lists the app-declared scope catalog. Bearer tokens carrying the PAT prefix are resolved before jwt.verify (roles resolved live, granted scopes enforced fail-closed at the API boundary) — registered as an auth-foundation tokenVerifier provider, resolved generically by the middleware. Tokens have a kind: `api` (prefix `kpat_`) or `mcp` (prefix `kmcp_`, own hash input, lifetime capped by `mcpTokenMaxDays`). Server-side code of another feature (an OAuth authorization server) mints, re-keys, revokes and looks up `mcp` tokens in-process through the `PatSystemApi` handlers (`dispatchOnly`, system role). Tenant admins list the tokens of their tenant and revoke one or all of them (`admin-list`, `admin-revoke`, `admin-revoke-all`); a destruction request revokes them and tenant destroy deletes them. Pass { toggleable: { default: false } } to tier-gate the whole feature.",
     );
     r.uiHints({ displayLabel: "Personal Access Tokens", category: "identity", recommended: false });
     // Opt-in tier-gating (mirrors ledger/tags): when set, the feature declares
@@ -164,6 +175,8 @@ export function createPersonalAccessTokensFeature(
     // different path. No projection: the payload IS the read, consumed
     // directly off the event-store NOTIFY.
     r.defineEvent(PAT_REVOKED_EVENT_SHORT, patRevokedSchema, { piiFields: "none" });
+    r.defineEvent(PAT_ISSUED_EVENT_SHORT, patIssuedSchema, { piiFields: "none" });
+    r.defineEvent(PAT_REKEYED_EVENT_SHORT, patRekeyedSchema, { piiFields: "none" });
     r.bootCheck(({ features }) => validateScopeEventContracts(scopes, features));
     r.bootCheck(({ features }) => validateMcpKindMatchesServer(kinds, features));
 
@@ -173,6 +186,9 @@ export function createPersonalAccessTokensFeature(
       revokeForUser: r.writeHandler(revokePatForUserWrite),
       adminRevokeAll: r.writeHandler(adminRevokeAllPatWrite),
       adminRevoke: r.writeHandler(adminRevokePatWrite),
+      systemIssue: r.writeHandler(createPatSystemIssueHandler({ kinds, scopes })),
+      systemRekey: r.writeHandler(systemRekeyPatWrite),
+      systemRevoke: r.writeHandler(systemRevokePatWrite),
     };
     const queries = {
       mine: r.queryHandler(listPatQuery),
@@ -180,6 +196,8 @@ export function createPersonalAccessTokensFeature(
       adminList: r.queryHandler(adminListPatQuery),
       availability: r.queryHandler(availabilityQuery),
       availableScopes: r.queryHandler(buildAvailableScopesQuery(scopes)),
+      systemIsActive: r.queryHandler(systemIsActivePatQuery),
+      systemFindByRawToken: r.queryHandler(systemFindByRawTokenPatQuery),
     };
 
     // Declarative screens — list-with-revoke + mint-with-reveal. The app
