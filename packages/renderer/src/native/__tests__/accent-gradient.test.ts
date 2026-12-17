@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { contrastRatio, relativeLuminance } from "../app-theme.ts";
 import { accentGradientOf, turnHue } from "../notifications/accent-gradient.ts";
 
 describe("turnHue", () => {
@@ -16,12 +17,34 @@ describe("turnHue", () => {
 });
 
 describe("accentGradientOf", () => {
-  test("ends darker under a light label and lighter under a dark one", () => {
-    expect(accentGradientOf("#777777", false)).toEndWith("#696969 100%)");
-    expect(accentGradientOf("#777777", true)).toEndWith("#878787 100%)");
+  const endOf = (gradient: string | undefined): string =>
+    /(#[0-9a-f]{6}) 100%/.exec(gradient ?? "")?.[1] ?? "";
+  const contrast = (first: string, second: string): number =>
+    contrastRatio(relativeLuminance(first) ?? 0, relativeLuminance(second) ?? 0);
+
+  test("a label reads at the end at least as well as on the accent", () => {
+    const pairs = [
+      ["#007aff", "#ffffff"],
+      ["#9b2c23", "#ffffff"],
+      ["#c2410c", "#ffffff"],
+      ["#15803d", "#ffffff"],
+      ["#1a1c1e", "#ffffff"],
+      ["#000000", "#ffffff"],
+      ["#facc15", "#1a1c1e"],
+      ["#ecebe7", "#1a1a19"],
+    ] as const;
+    for (const [accent, label] of pairs) {
+      const end = endOf(accentGradientOf(accent, label));
+      expect(end).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrast(end, label)).toBeGreaterThanOrEqual(contrast(accent, label));
+    }
+  });
+
+  test("the system blue runs into a soft indigo", () => {
+    expect(endOf(accentGradientOf("#007aff", "#ffffff"))).toBe("#3b1ce3");
   });
 
   test("a colour that is not hex leaves the plain accent", () => {
-    expect(accentGradientOf("rebeccapurple", false)).toBeUndefined();
+    expect(accentGradientOf("rebeccapurple", "#ffffff")).toBeUndefined();
   });
 });

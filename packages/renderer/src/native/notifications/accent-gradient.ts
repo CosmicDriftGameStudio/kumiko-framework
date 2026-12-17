@@ -1,7 +1,10 @@
+import { contrastRatio, relativeLuminance } from "../app-theme.ts";
 import { channelsOf, mixHex } from "../surface-container.ts";
 
-const HUE_TURN_DEGREES = 28;
-const END_SHARE = 0.12;
+const HUE_TURN_DEGREES = 38;
+// A fully saturated end colour looks harsh beside the accent.
+const SOFTENING_SHARE = 0.22;
+const CONTRAST_STEPS = 10;
 
 /** The colour with its hue turned by `degrees`; greys stay grey, undefined for anything but a six-digit hex colour. */
 export function turnHue(color: string, degrees: number): string | undefined {
@@ -26,10 +29,22 @@ export function turnHue(color: string, degrees: number): string | undefined {
   return `#${turned.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** A gradient from the app's accent colour to its neighbour on the colour wheel; the end moves away from the label colour, so text stays readable. */
-export function accentGradientOf(accent: string, isDarkLabel: boolean): string | undefined {
-  const away = isDarkLabel ? "#ffffff" : "#000000";
-  const end = mixHex(turnHue(accent, HUE_TURN_DEGREES) ?? accent, away, END_SHARE);
-  if (end === undefined) return undefined;
-  return `linear-gradient(150deg, ${accent} 30%, ${end} 100%)`;
+function contrastBetween(first: string, second: string): number {
+  return contrastRatio(relativeLuminance(first) ?? 0, relativeLuminance(second) ?? 0);
+}
+
+/** A gradient from the app's accent colour to a soft neighbour on the colour wheel; a label on it reads nowhere worse than on the plain accent. */
+export function accentGradientOf(accent: string, label: string): string | undefined {
+  const turned = turnHue(accent, HUE_TURN_DEGREES);
+  const labelLuminance = relativeLuminance(label);
+  if (turned === undefined || labelLuminance === undefined) return undefined;
+  const soft = mixHex(turned, "#808080", SOFTENING_SHARE) ?? turned;
+  const away = labelLuminance > (relativeLuminance(accent) ?? 0) ? "#000000" : "#ffffff";
+  const ends = Array.from(
+    { length: CONTRAST_STEPS + 1 },
+    (_, step) => mixHex(soft, away, step / CONTRAST_STEPS) ?? soft,
+  );
+  const wanted = contrastBetween(accent, label);
+  const end = ends.find((candidate) => contrastBetween(candidate, label) >= wanted) ?? accent;
+  return `linear-gradient(150deg, ${accent} 25%, ${end} 100%)`;
 }

@@ -7,11 +7,12 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useTranslation } from "../../index.ts";
 import { fontFamilyStyle, mainButtonColors, type NativeTheme } from "../palette.ts";
-import { channelsOf, mixHex } from "../surface-container.ts";
+import { mixHex } from "../surface-container.ts";
 import { ControlSymbol } from "../system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "../theme.tsx";
 import { accentGradientOf } from "./accent-gradient.ts";
@@ -21,6 +22,9 @@ const BELL_SIZE = 62;
 const WAVES_SIZE = 190;
 const TILE_SYMBOL_SIZE = 28;
 const OUTCOME_SYMBOL_SIZE = 46;
+// From this system text size on, three tiles side by side would break words apart.
+const STACKED_TILES_FONT_SCALE = 1.3;
+const TITLE_MAX_FONT_SCALE = 1.4;
 const RING_MS = 3200;
 // A few rings catch the eye; an endless loop would nag and keep the screen busy.
 const RING_COUNT = 4;
@@ -42,18 +46,17 @@ const cardStyles = createThemedStyles((colors: NativeTheme) => {
   const { fill, label } = mainButtonColors(colors);
   const font = fontFamilyStyle(colors.fontFamily);
   const headingFont = fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily);
-  const isDarkLabel = (channelsOf(label)?.[0] ?? 255) < 128;
   return StyleSheet.create({
     card: {
       marginHorizontal: 16,
       marginTop: 20,
-      padding: 18,
+      padding: 14,
       borderRadius: 26,
       overflow: "hidden",
       backgroundColor: fill,
-      backgroundImage: accentGradientOf(fill, isDarkLabel),
+      backgroundImage: accentGradientOf(fill, label),
     },
-    head: { flexDirection: "row", alignItems: "center", minHeight: 104 },
+    head: { flexDirection: "row", alignItems: "center", minHeight: 112, paddingLeft: 4 },
     texts: { flex: 1, gap: 6 },
     lead: { fontSize: 14, fontWeight: "500", color: label, ...font },
     title: {
@@ -82,11 +85,12 @@ const cardStyles = createThemedStyles((colors: NativeTheme) => {
     },
     waveAtRest: { opacity: 0.16, transform: [{ scale: 0.72 }] },
     bell: { transformOrigin: "50% 10%" },
-    tiles: { flexDirection: "row", gap: 10, marginTop: 14 },
+    tiles: { flexDirection: "row", gap: 8, marginTop: 14 },
+    tilesStacked: { flexDirection: "column" },
     tile: {
       flex: 1,
       minHeight: 88,
-      paddingHorizontal: 4,
+      paddingHorizontal: 3,
       paddingVertical: 12,
       borderRadius: 18,
       alignItems: "center",
@@ -94,6 +98,17 @@ const cardStyles = createThemedStyles((colors: NativeTheme) => {
       gap: 8,
       backgroundColor: colors.card,
     },
+    tileStacked: {
+      flexGrow: 0,
+      flexShrink: 0,
+      flexBasis: "auto",
+      minHeight: 56,
+      flexDirection: "row",
+      justifyContent: "flex-start",
+      gap: 14,
+      paddingHorizontal: 18,
+    },
+    tileLabelStacked: { flexShrink: 1, textAlign: "left" },
     pressed: { opacity: 0.8, transform: [{ scale: 0.96 }] },
     tileLabel: {
       fontSize: 15,
@@ -258,6 +273,7 @@ export function TestQuestionCard({
 }): ReactNode {
   const t = useTranslation();
   const styles = useThemedStyles(cardStyles);
+  const stacked = useWindowDimensions().fontScale >= STACKED_TILES_FONT_SCALE;
   const tints = ANSWER_TINTS[useNativeTheme().dark ? "dark" : "light"];
   return (
     <View testID="notification-test-question" style={styles.card}>
@@ -266,33 +282,31 @@ export function TestQuestionCard({
           <Text style={styles.lead}>
             {t(`kumiko.native.notifications.question.home.${variant}.lead`, { when })}
           </Text>
-          <Text
-            role="heading"
-            style={styles.title}
-            numberOfLines={3}
-            adjustsFontSizeToFit
-            minimumFontScale={0.7}
-          >
+          <Text role="heading" style={styles.title} maxFontSizeMultiplier={TITLE_MAX_FONT_SCALE}>
             {t(`kumiko.native.notifications.question.home.${variant}.title`)}
           </Text>
         </View>
-        <RingingBell />
+        {stacked ? null : <RingingBell />}
       </View>
-      <View style={styles.tiles}>
+      <View style={[styles.tiles, stacked && styles.tilesStacked]}>
         {ANSWERS.map((answer) => (
           <Pressable
             key={answer}
             role="button"
             testID={`notification-test-answer-${answer}`}
             onPress={() => onAnswer(answer)}
-            style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.tile,
+              stacked && styles.tileStacked,
+              pressed && styles.pressed,
+            ]}
           >
             <ControlSymbol
               name={ANSWER_SYMBOLS[answer]}
               size={TILE_SYMBOL_SIZE}
               color={tints[answer]}
             />
-            <Text style={styles.tileLabel}>
+            <Text style={[styles.tileLabel, stacked && styles.tileLabelStacked]}>
               {t(`kumiko.native.notifications.question.home.answer.${answer}`)}
             </Text>
           </Pressable>
