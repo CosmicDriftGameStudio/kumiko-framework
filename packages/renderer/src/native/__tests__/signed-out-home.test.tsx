@@ -305,3 +305,18 @@ test("with signInBrand the sign-up page offers the way back to the sign-in", () 
   fireEvent.click(screen.getByTestId("email-request-have-account"));
   screen.getByTestId("login-email");
 });
+
+test.each([
+  ["android", true],
+  ["ios", false],
+] as const)("on %s the keyboard gets its room at the root: %s", (os, expected) => {
+  const real = Platform.OS;
+  Platform.OS = os;
+  try {
+    render(<KumikoNativeRoot serverUrl={SERVER} signedOutHome={Welcome} />);
+    const room = screen.queryByTestId("keyboard-room");
+    expect(room?.contains(screen.getByTestId("welcome")) ?? false).toBe(expected);
+  } finally {
+    Platform.OS = real;
+  }
+});

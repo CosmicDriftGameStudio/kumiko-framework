@@ -38,6 +38,7 @@ import {
   tokenNeedsRenewal,
 } from "./device-session.ts";
 import type { HomeCreateEntry } from "./home-create-menu.ts";
+import { KeyboardRoom } from "./keyboard-room.tsx";
 import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
 import type { DeviceSession, NativeSession } from "./native-session.ts";
 import type { OutboxSender } from "./outbox/outbox-runner.ts";
@@ -488,46 +489,48 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       <Root>
         <PageVisibilityProvider value={appVisibility}>
           <SafeAreaProvider>
-            <NativeAppThemeScope appTheme={appTheme}>
-              {restoring || lockAvailable === undefined || lockMissing ? (
-                <BlankSurface />
-              ) : session === undefined ? (
-                <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-                  <SignedOut
-                    props={props}
-                    endReason={endReason}
-                    passwordNeeded={passwordNeeded}
-                    onSignedIn={startSession}
-                  />
-                </LocaleProvider>
-              ) : (
-                <LockedWhenEnabled
-                  // A new sign-in means a new user: remount so nothing of the previous session lingers.
-                  key={epoch}
-                  biometrics={lockAvailable ? controls.biometrics : undefined}
-                  appLock={props.appLock}
-                  lockedAtStart={lockedAtStart}
-                  appName={props.appName}
-                  resolver={resolver}
-                  fallbackBundles={signInBundles}
-                  onSignOut={() => signOutFromLock(false)}
-                  onUnavailable={() => signOutFromLock(true)}
-                >
-                  <HomeStatusContext value={props.homeStatus}>
-                    <KumikoNativeApp
-                      {...props}
-                      serverUrl={serverUrl}
-                      getToken={getTokenOfThisSession}
-                      user={session.user}
-                      onSessionEnded={endSession}
-                      renewSession={renewSession}
-                      revokeSession={revokeSession}
-                      translations={translations}
+            <KeyboardRoom>
+              <NativeAppThemeScope appTheme={appTheme}>
+                {restoring || lockAvailable === undefined || lockMissing ? (
+                  <BlankSurface />
+                ) : session === undefined ? (
+                  <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
+                    <SignedOut
+                      props={props}
+                      endReason={endReason}
+                      passwordNeeded={passwordNeeded}
+                      onSignedIn={startSession}
                     />
-                  </HomeStatusContext>
-                </LockedWhenEnabled>
-              )}
-            </NativeAppThemeScope>
+                  </LocaleProvider>
+                ) : (
+                  <LockedWhenEnabled
+                    // A new sign-in means a new user: remount so nothing of the previous session lingers.
+                    key={epoch}
+                    biometrics={lockAvailable ? controls.biometrics : undefined}
+                    appLock={props.appLock}
+                    lockedAtStart={lockedAtStart}
+                    appName={props.appName}
+                    resolver={resolver}
+                    fallbackBundles={signInBundles}
+                    onSignOut={() => signOutFromLock(false)}
+                    onUnavailable={() => signOutFromLock(true)}
+                  >
+                    <HomeStatusContext value={props.homeStatus}>
+                      <KumikoNativeApp
+                        {...props}
+                        serverUrl={serverUrl}
+                        getToken={getTokenOfThisSession}
+                        user={session.user}
+                        onSessionEnded={endSession}
+                        renewSession={renewSession}
+                        revokeSession={revokeSession}
+                        translations={translations}
+                      />
+                    </HomeStatusContext>
+                  </LockedWhenEnabled>
+                )}
+              </NativeAppThemeScope>
+            </KeyboardRoom>
           </SafeAreaProvider>
         </PageVisibilityProvider>
       </Root>
