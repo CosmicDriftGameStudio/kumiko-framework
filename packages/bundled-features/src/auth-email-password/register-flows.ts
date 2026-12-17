@@ -33,6 +33,10 @@ import { createSignupRequestHandler } from "./handlers/signup-request.write.ts";
 import { createSwitchTenantMfaGateHandler } from "./handlers/switch-tenant-mfa-gate.write.ts";
 import { createVerifyEmailHandler } from "./handlers/verify-email.write.ts";
 
+import {
+  LOGIN_LINK_REQUESTED_EVENT_SHORT,
+  loginLinkRequestedSchema,
+} from "./login-link-requested-event.ts";
 import { SIGNUP_CONSENT_EVENT_SHORT, signupConsentEventSchema } from "./signup-consent.ts";
 
 type AuthRegistrar = FeatureRegistrar<"auth-email-password">;
@@ -75,7 +79,10 @@ export function registerLoginLinkHandlers(r: AuthRegistrar, opts: AuthEmailPassw
   if (!opts.loginLink) return;
   r.writeHandler(createIssueLoginLinkHandler(opts.loginLink));
   r.writeHandler(createLoginWithLinkHandler({ mfaStatusChecker: opts.mfaStatusChecker }));
-  r.writeHandler(createRequestLoginLinkHandler(opts.loginLink));
+  const requestedEvent = r.defineEvent(LOGIN_LINK_REQUESTED_EVENT_SHORT, loginLinkRequestedSchema, {
+    piiFields: "none",
+  });
+  r.writeHandler(createRequestLoginLinkHandler(opts.loginLink, requestedEvent));
   r.queryHandler(createLoginLinkInfoQuery(opts.loginLink));
 }
 

@@ -21,6 +21,7 @@ import {
 import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { readReturnToFromWindow } from "./auth-redirect.ts";
 import { EmailRequestScreen } from "./email-request-screen.tsx";
+import { type LoginLinkPrefill, readLoginLinkPrefill } from "./login-link-prefill.ts";
 
 export type LoginLinkScreenProps = {
   /** Override for the URL token. Default: `?token=...`. */
@@ -40,6 +41,7 @@ type InfoState =
 
 type LoginLinkBodyProps = Required<Omit<LoginLinkScreenProps, "token">> & {
   readonly token: string;
+  readonly prefill: LoginLinkPrefill;
   readonly infoState: InfoState;
   readonly refetchInfo: () => void;
 };
@@ -50,7 +52,8 @@ export function LoginLinkScreen({
   loginHref = "/login",
 }: LoginLinkScreenProps): ReactNode {
   const token = useUrlToken(tokenProp);
-  const props = { loggedInHref, loginHref, token };
+  const [prefill] = useState(readLoginLinkPrefill);
+  const props = { loggedInHref, loginHref, token, prefill };
   return token === "" ? (
     <LoginLinkBody {...props} infoState={{ kind: "unavailable" }} refetchInfo={() => undefined} />
   ) : (
@@ -81,6 +84,7 @@ function formatUntil(iso: string, locale: string): string {
 
 function LoginLinkBody({
   token,
+  prefill,
   loggedInHref,
   loginHref,
   infoState,
@@ -170,15 +174,17 @@ function LoginLinkBody({
     );
   }
 
-  return <ExpiredLinkView token={token} info={info} loginHref={loginHref} />;
+  return <ExpiredLinkView token={token} info={info} loginHref={loginHref} prefill={prefill} />;
 }
 
 function ExpiredLinkView({
   token,
   info,
   loginHref,
+  prefill,
 }: {
   readonly token: string;
+  readonly prefill: LoginLinkPrefill;
   readonly info: LoginLinkInfo | undefined;
   readonly loginHref: string;
 }): ReactNode {
@@ -189,6 +195,7 @@ function ExpiredLinkView({
         appName={info.appName}
         maskedEmail={info.maskedEmail}
         loginHref={loginHref}
+        source={prefill.source}
       />
     );
   }
@@ -210,7 +217,8 @@ function ExpiredLinkView({
         backToLogin: "auth.loginLink.backToLogin",
         rateLimitedWithMinutes: "auth.errors.rateLimitedRetry",
       }}
-      submitEmail={(email) => requestLoginLink(email)}
+      {...(prefill.email !== undefined && { initialEmail: prefill.email })}
+      submitEmail={(email) => requestLoginLink(email, prefill.source)}
     />
   );
 }
@@ -221,7 +229,9 @@ function NewLinkOffer({
   appName,
   maskedEmail,
   loginHref,
+  source,
 }: {
+  readonly source: string | undefined;
   readonly token: string;
   readonly appName: string | undefined;
   readonly maskedEmail: string;
@@ -237,7 +247,7 @@ function NewLinkOffer({
     if (sending) return;
     setSending(true);
     setError(null);
-    void requestLoginLinkByToken(token).then(
+    void requestLoginLinkByToken(token, source).then(
       (res) => {
         setSending(false);
         if (res.ok) setSent(true);

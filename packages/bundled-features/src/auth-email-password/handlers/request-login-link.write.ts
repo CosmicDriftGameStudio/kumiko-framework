@@ -2,10 +2,13 @@ import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import {
   createSystemUser,
   defineWriteHandler,
+  type EventDef,
+  emitEvent,
   type HandlerContext,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { generateId, LOGIN_LINK_SOURCE_PATTERN } from "@cosmicdrift/kumiko-framework/utils";
 import type { PayloadRateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 import type { Redis } from "ioredis";
 import * as z from "zod";
@@ -25,6 +28,10 @@ import {
   AUTH_EMAIL_RATE_LIMIT_MAX_REQUESTS,
   AUTH_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
 } from "../email-rate-limits.ts";
+import {
+  LOGIN_LINK_REQUESTED_AGGREGATE_TYPE,
+  type LoginLinkRequestedPayload,
+} from "../login-link-requested-event.ts";
 import { dispatchMagicLinkMail } from "../magic-link-mail.ts";
 import { AuthMailNotificationTypes } from "../mail-notifications.ts";
 import { AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES } from "../web/constants.ts";
@@ -41,6 +48,8 @@ const REQUESTED_LOGIN_LINK_MAX_MINUTES = 60;
 const RequestLoginLinkSchema = z.object({
   email: z.email().optional(),
   token: z.string().min(1).max(512).optional(),
+  // A bad label must not stop the mail, it is only left out of the event.
+  source: z.string().regex(LOGIN_LINK_SOURCE_PATTERN).optional().catch(undefined),
 });
 
 // The token buckets mirror the address ones: one caller cannot hammer a link, and the loose
@@ -62,7 +71,10 @@ const TOKEN_PAYLOAD_RATE_LIMITS: readonly PayloadRateLimitOption[] = [
 // Reachable through POST /api/write, so it carries neither the token nor the address.
 export type RequestLoginLinkData = { readonly kind: "login-link-requested" };
 
-export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
+export function createRequestLoginLinkHandler(
+  opts: LoginLinkOptions,
+  requestedEvent: EventDef<LoginLinkRequestedPayload>,
+) {
   const ttlMinutes = Math.min(
     opts.tokenTtlMinutes ?? AUTH_LOGIN_LINK_DEFAULT_TTL_MINUTES,
     REQUESTED_LOGIN_LINK_MAX_MINUTES,
@@ -96,7 +108,7 @@ export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
         );
       }
       const data: RequestLoginLinkData = { kind: "login-link-requested" };
-      const { email, token } = event.payload;
+      const { email, token, source } = event.payload;
       const systemUser = createSystemUser(event.user.tenantId);
 
       if (email === undefined) {
@@ -107,6 +119,7 @@ export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
           address !== null &&
           (await withinAccountMailBudget(ctx.services.redis, address.user.id))
         ) {
+          await recordLoginLinkRequested(ctx, requestedEvent, address.user.id, source);
           await mailFreshLink({
             ctx,
             redis: ctx.services.redis,
@@ -123,6 +136,7 @@ export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
       if (!user || user.isDeleted || !user.email || !gateEnforceAccountStatus(user).ok) {
         return { isSuccess: true, data };
       }
+      await recordLoginLinkRequested(ctx, requestedEvent, user.id, source);
       await mailFreshLink({
         ctx,
         redis: ctx.services.redis,
@@ -178,6 +192,21 @@ async function addressBehindDeadLink(
   if (await isLinkRevoked(redis, grant)) return null;
   const email = await decryptStoredUserEmail(user.email, "request-login-link");
   return email === null ? null : { user, email: normalizeEmail(email) };
+}
+
+// Runs before the link is stored and mailed: a failed append must not leave a mail behind.
+async function recordLoginLinkRequested(
+  ctx: HandlerContext,
+  requestedEvent: EventDef<LoginLinkRequestedPayload>,
+  userId: string,
+  source: string | undefined,
+): Promise<void> {
+  await emitEvent(ctx, requestedEvent, {
+    aggregateId: generateId(),
+    aggregateType: LOGIN_LINK_REQUESTED_AGGREGATE_TYPE,
+    payload: { userId, ...(source !== undefined && { source }) },
+    expectedVersion: 0,
+  });
 }
 
 async function mailFreshLink(args: {

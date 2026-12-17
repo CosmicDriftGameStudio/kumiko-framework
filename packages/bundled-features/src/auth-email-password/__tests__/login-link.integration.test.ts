@@ -36,6 +36,7 @@ import { userEntity, userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { withinAccountMailBudget } from "../handlers/request-login-link.write.ts";
+import { LOGIN_LINK_REQUESTED_EVENT_QN } from "../login-link-requested-event.ts";
 import {
   AuthErrors,
   AuthHandlers,
@@ -181,6 +182,13 @@ type WriteBody = { isSuccess: boolean; data?: Record<string, unknown> };
 async function requestLink(email: string): Promise<{ status: number; body: WriteBody }> {
   const res = await stack.http.raw("POST", "/api/auth/request-login-link", { email });
   return { status: res.status, body: (await res.json()) as WriteBody };
+}
+
+async function requestedEvents(): Promise<{ payload: Record<string, unknown> }[]> {
+  const events = await selectMany(stack.db, eventsTable, {});
+  return events
+    .filter((event) => event["type"] === LOGIN_LINK_REQUESTED_EVENT_QN)
+    .map((event) => ({ payload: event["payload"] as Record<string, unknown> }));
 }
 
 function tokenFromSentMail(): string {
@@ -375,6 +383,72 @@ describe("request-login-link", () => {
     // the issued one is used first.
     expect((await redeem(issued.token)).status).toBe(200);
     expect((await redeem(secondMailed)).status).toBe(200);
+  });
+});
+
+describe("login-link-requested event", () => {
+  test("a request by address records the account and the source, never the address", async () => {
+    const userId = await seedUser("dealer@example.com");
+
+    await stack.http.raw("POST", "/api/auth/request-login-link", {
+      email: "dealer@example.com",
+      source: "weekly-46",
+    });
+
+    const events = await requestedEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]?.payload).toEqual({ userId, source: "weekly-46" });
+    expect(JSON.stringify(events)).not.toContain("dealer@example.com");
+  });
+
+  test("a request by the token of a dead link records the account and the source", async () => {
+    const userId = await seedUser("byToken@example.com");
+    const { token } = await issueFor(userId);
+    expect((await redeem(token)).status).toBe(200);
+
+    await stack.http.raw("POST", "/api/auth/request-login-link", { token, source: "weekly-47" });
+
+    expect(emailTransport.sent).toHaveLength(1);
+    const events = await requestedEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]?.payload).toEqual({ userId, source: "weekly-47" });
+  });
+
+  test("an unknown address, an unknown token and a restricted account record nothing", async () => {
+    await seedUser("blocked2@example.com", USER_STATUS.Restricted);
+
+    await requestLink("ghost@example.com");
+    await requestLink("blocked2@example.com");
+    await stack.http.raw("POST", "/api/auth/request-login-link", {
+      token: randomBytes(32).toString("base64url"),
+      source: "weekly-46",
+    });
+
+    expect(emailTransport.sent).toHaveLength(0);
+    expect(await requestedEvents()).toHaveLength(0);
+  });
+
+  test("an invalid source still sends the mail and the event has no source", async () => {
+    const userId = await seedUser("badsource@example.com");
+
+    const res = await stack.http.raw("POST", "/api/auth/request-login-link", {
+      email: "badsource@example.com",
+      source: "not valid!",
+    });
+
+    expect(res.status).toBe(200);
+    expect(emailTransport.sent).toHaveLength(1);
+    const events = await requestedEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]?.payload).toEqual({ userId });
+  });
+
+  test("a request without a source records the event without one", async () => {
+    const userId = await seedUser("nosource@example.com");
+
+    await requestLink("nosource@example.com");
+
+    expect((await requestedEvents())[0]?.payload).toEqual({ userId });
   });
 });
 

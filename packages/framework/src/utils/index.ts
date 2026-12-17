@@ -5,6 +5,7 @@ export { type CsvDelimiter, type CsvParse, type CsvRecord, formatCsv, parseCsv }
 export { bytesToHex, type DigestAlgorithm, digestHex } from "./hex.ts";
 export { generateDeterministicId, generateId } from "./ids.ts";
 export { isPlainObject } from "./is-plain-object.ts";
+export { LOGIN_LINK_SOURCE_PATTERN } from "./login-link-source.ts";
 export { createLruCache, type LruCache, type LruCacheOptions } from "./lru-cache.ts";
 export { mapWithConcurrency } from "./map-with-concurrency.ts";
 export { parseStringArrayJson } from "./parse-string-array-json.ts";

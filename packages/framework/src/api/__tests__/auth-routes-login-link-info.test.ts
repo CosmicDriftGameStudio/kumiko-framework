@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import type { BatchResult, Dispatcher, WriteResult } from "../../pipeline/dispatcher.ts";
 import { createAuthRoutes, createInMemoryLoginRateLimiter } from "../auth-routes.ts";
+import { LoginLinkRequestBody } from "../auth-routes-shared.ts";
 import { createJwtHelper } from "../jwt.ts";
 
 const JWT_SECRET = "auth-routes-login-link-info-test-secret-min-32-chars";
@@ -101,5 +102,20 @@ describe("POST /auth/login-link-info", () => {
       }),
     );
     expect((await bare.request(infoRequest({ token: "t" }))).status).toBe(404);
+  });
+});
+
+describe("LoginLinkRequestBody source", () => {
+  test("a valid source is kept, an invalid one is dropped without voiding the body", () => {
+    expect(LoginLinkRequestBody.parse({ email: "a@example.com", source: "weekly-46" })).toEqual({
+      email: "a@example.com",
+      source: "weekly-46",
+    });
+    expect(LoginLinkRequestBody.parse({ email: "a@example.com", source: "no good!" })).toEqual({
+      email: "a@example.com",
+    });
+    expect(LoginLinkRequestBody.parse({ token: "t", source: "x".repeat(65) })).toEqual({
+      token: "t",
+    });
   });
 });

@@ -490,12 +490,21 @@ export async function fetchLoginLinkInfo(token: string): Promise<LoginLinkInfo |
 }
 
 // POST /api/auth/request-login-link. Silent success for every address; the new link only travels by mail.
-export async function requestLoginLink(email: string): Promise<AuthTokenResult> {
-  return postTokenRequest("/api/auth/request-login-link", { email });
+export async function requestLoginLink(email: string, source?: string): Promise<AuthTokenResult> {
+  return postTokenRequest("/api/auth/request-login-link", {
+    email,
+    ...(source !== undefined && { source }),
+  });
 }
 
 // POST /api/auth/request-login-link with the token of a used or expired link: the server mails a
 // new link to the address that link belonged to. Same silent answer for every token.
-export async function requestLoginLinkByToken(token: string): Promise<AuthTokenResult> {
-  return postTokenRequest("/api/auth/request-login-link", { token });
+export async function requestLoginLinkByToken(
+  token: string,
+  source?: string,
+): Promise<AuthTokenResult> {
+  return postTokenRequest("/api/auth/request-login-link", {
+    token,
+    ...(source !== undefined && { source }),
+  });
 }
