@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactElement, useState } from "react";
-import type { Dispatcher, DispatcherError, NavNode, QueryResult } from "../../headless/index.ts";
+import {
+  PageVisibilityProvider,
+  type PageVisibilityState,
+} from "../../context/page-visibility-context.tsx";
+import type {
+  Dispatcher,
+  DispatcherError,
+  NavNode,
+  QueryResult,
+  Store,
+} from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
   DispatcherProvider,
@@ -176,11 +187,60 @@ describe("pulling the start page menu down", () => {
   });
 });
 
+type Visibility = Store<PageVisibilityState> & { set: (next: PageVisibilityState) => void };
+
+function visibilityStore(): Visibility {
+  let state: PageVisibilityState = "visible";
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set: (next) => {
+      state = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+function statScreen(
+  stat: Record<string, unknown>,
+  extra: Partial<DashboardScreenDefinition> = {},
+): DashboardScreenDefinition {
+  return {
+    id: "home",
+    type: "dashboard",
+    panels: [
+      {
+        kind: "stat-group",
+        id: "kpis",
+        stats: [
+          {
+            kind: "stat",
+            id: "open",
+            label: "Open",
+            query: "demo:query:open",
+            valueField: "count",
+            ...stat,
+          },
+        ],
+      },
+    ],
+    ...extra,
+  } as DashboardScreenDefinition;
+}
+
 function StatusPage({
   dispatcher,
   pull,
   redraw,
+  screen: dashboard,
+  visibility,
 }: {
+  readonly screen: DashboardScreenDefinition;
+  readonly visibility: Visibility;
   readonly dispatcher: Dispatcher;
   readonly pull: Pull;
   readonly redraw: Pull;
@@ -190,56 +250,40 @@ function StatusPage({
   const refresh = useScreenRefresh(true);
   pull.current = () => refresh.pullToRefresh.props.onRefresh?.();
   return (
-    <LocaleProvider
-      resolver={createStaticLocaleResolver()}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher} retainedAnswers={5}>
-          <StaleNoticeProvider>
-            <PrimitivesProvider value={createNativePrimitives()}>
-              <GapCollectorProvider collector={createGapCollector()}>
-                <ScreenHeaderContext
-                  value={{
-                    setSpec: () => {},
-                    enableLargeTitle: () => {},
-                    setTitle: () => {},
-                  }}
-                >
-                  <ScreenRefreshContext value={refresh.registry}>
-                    <NativeDashboardBody
-                      featureName="demo"
-                      screen={{
-                        id: "home",
-                        type: "dashboard",
-                        panels: [
-                          {
-                            kind: "stat-group",
-                            id: "kpis",
-                            stats: [
-                              {
-                                kind: "stat",
-                                id: "open",
-                                label: "Open",
-                                query: "demo:query:open",
-                                valueField: "count",
-                              },
-                            ],
-                          },
-                        ],
-                      }}
-                      translate={(key) => key}
-                      asHome
-                      embedded
-                    />
-                  </ScreenRefreshContext>
-                </ScreenHeaderContext>
-              </GapCollectorProvider>
-            </PrimitivesProvider>
-          </StaleNoticeProvider>
-        </DispatcherProvider>
-      </NavProvider>
-    </LocaleProvider>
+    <PageVisibilityProvider value={visibility}>
+      <LocaleProvider
+        resolver={createStaticLocaleResolver()}
+        fallbackBundles={[kumikoDefaultTranslations]}
+      >
+        <NavProvider value={nav}>
+          <DispatcherProvider dispatcher={dispatcher} retainedAnswers={5}>
+            <StaleNoticeProvider>
+              <PrimitivesProvider value={createNativePrimitives()}>
+                <GapCollectorProvider collector={createGapCollector()}>
+                  <ScreenHeaderContext
+                    value={{
+                      setSpec: () => {},
+                      enableLargeTitle: () => {},
+                      setTitle: () => {},
+                    }}
+                  >
+                    <ScreenRefreshContext value={refresh.registry}>
+                      <NativeDashboardBody
+                        featureName="demo"
+                        screen={dashboard}
+                        translate={(key) => key}
+                        asHome
+                        embedded
+                      />
+                    </ScreenRefreshContext>
+                  </ScreenHeaderContext>
+                </GapCollectorProvider>
+              </PrimitivesProvider>
+            </StaleNoticeProvider>
+          </DispatcherProvider>
+        </NavProvider>
+      </LocaleProvider>
+    </PageVisibilityProvider>
   );
 }
 
@@ -252,7 +296,15 @@ describe("the status card after a pull", () => {
       const dispatcher = dispatcherOf(network);
       const pull: Pull = { current: undefined };
       const redraw: Pull = { current: undefined };
-      render(<StatusPage dispatcher={dispatcher} pull={pull} redraw={redraw} />);
+      render(
+        <StatusPage
+          screen={statScreen({})}
+          visibility={visibilityStore()}
+          dispatcher={dispatcher}
+          pull={pull}
+          redraw={redraw}
+        />,
+      );
       const card = await waitFor(() => screen.getByTestId("dashboard-home-status"));
       const before = card.textContent;
 
@@ -267,6 +319,56 @@ describe("the status card after a pull", () => {
       clock.mockReturnValue(morning + 5 * 60 * 60 * 1000);
       act(() => redraw.current?.());
       expect(screen.getByTestId("dashboard-home-status").textContent).toBe(afterPull);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
+describe("the status card tells the truth", () => {
+  test("a tile whose field is missing in the answer leaves the card away", async () => {
+    const network: Network = {
+      answer: () => ({ isSuccess: true, data: { other: 1, count: null } }),
+      asked: [],
+    };
+    render(
+      <StatusPage
+        screen={statScreen({ resultField: "count" })}
+        visibility={visibilityStore()}
+        dispatcher={dispatcherOf(network)}
+        pull={{ current: undefined }}
+        redraw={{ current: undefined }}
+      />,
+    );
+    await waitFor(() => expect(network.asked.length).toBeGreaterThan(0));
+    await act(async () => {});
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+  });
+
+  test("the time keeps running with the polling although the answer stays the same", async () => {
+    const morning = Date.UTC(2026, 0, 5, 8, 12);
+    const clock = spyOn(Date, "now").mockReturnValue(morning);
+    try {
+      const network: Network = { answer: answering(5), asked: [] };
+      const visibility = visibilityStore();
+      render(
+        <StatusPage
+          screen={statScreen({}, { refresh: { seconds: 5 } })}
+          visibility={visibility}
+          dispatcher={dispatcherOf(network)}
+          pull={{ current: undefined }}
+          redraw={{ current: undefined }}
+        />,
+      );
+      const before = (await waitFor(() => screen.getByTestId("dashboard-home-status"))).textContent;
+
+      // Coming back to the page polls once, without a loading flag and with the same answer.
+      clock.mockReturnValue(morning + 3 * 60 * 60 * 1000);
+      act(() => visibility.set("visible"));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("dashboard-home-status").textContent).not.toBe(before),
+      );
     } finally {
       clock.mockRestore();
     }

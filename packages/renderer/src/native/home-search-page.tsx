@@ -5,6 +5,7 @@ import type { NavTarget } from "../app/nav.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { AndroidPage, AndroidSearchBar } from "./android-page.tsx";
+import { OfflineNoticeProvider } from "./dashboard-offline-notice.tsx";
 import { searchHintOf } from "./header-bridge.ts";
 import { homeGroupsOf } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
@@ -57,31 +58,34 @@ export function HomeSearchPage({
         />
       }
     >
-      <RevealRowContext value={undefined}>
-        <HomeSections
-          dashboard={undefined}
-          groups={groups}
-          targets={targets}
-          sidebar={undefined}
-          onNavigate={close}
-        />
-        {searching ? (
-          <SearchResults
-            hits={hits}
-            features={features}
-            onOpen={(target) => {
-              close();
-              openTarget(target);
-            }}
+      {/* The page sits outside the start page's provider: it needs a line of its own. */}
+      <OfflineNoticeProvider>
+        <RevealRowContext value={undefined}>
+          <HomeSections
+            dashboard={undefined}
+            groups={groups}
+            targets={targets}
+            sidebar={undefined}
+            onNavigate={close}
           />
-        ) : null}
-        {nothingFound ? (
-          <SearchEmpty
-            label={t("kumiko.list.no-results", { query: query.trim() })}
-            hint={t("kumiko.list.no-results.hint")}
-          />
-        ) : null}
-      </RevealRowContext>
+          {searching ? (
+            <SearchResults
+              hits={hits}
+              features={features}
+              onOpen={(target) => {
+                close();
+                openTarget(target);
+              }}
+            />
+          ) : null}
+          {nothingFound ? (
+            <SearchEmpty
+              label={t("kumiko.list.no-results", { query: query.trim() })}
+              hint={t("kumiko.list.no-results.hint")}
+            />
+          ) : null}
+        </RevealRowContext>
+      </OfflineNoticeProvider>
     </AndroidPage>
   );
 }

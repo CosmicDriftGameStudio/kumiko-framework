@@ -30,11 +30,16 @@ export function DashboardRefreshProvider({
 export function useDashboardQuery<TData>(
   type: string,
   payload: Readonly<Record<string, unknown>>,
-  options: { readonly resultField?: string } = {},
+  options: {
+    readonly resultField?: string;
+    /** Redraw on every answer, even an unchanged one: for what shows when the answer came. */
+    readonly trackAnswers?: boolean;
+  } = {},
 ): UseQueryResult<TData> & { readonly answeredAt: number | null } {
   const refreshIntervalMs = useContext(RefreshIntervalContext);
   const result = useQuery<TData>(type, payload, {
     live: true,
+    ...(options.trackAnswers === true && { trackAnswers: true }),
     ...(options.resultField !== undefined && { resultField: options.resultField }),
     ...(refreshIntervalMs !== undefined && { refetchIntervalMs: refreshIntervalMs }),
   });

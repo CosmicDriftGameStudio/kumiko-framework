@@ -227,14 +227,18 @@ function StatTile({
     stat.query,
     // A navigate tile counts exactly what its target list can reproduce from the URL.
     stat.navigate === undefined ? panelPayload(stat, screenParams) : (stat.params ?? {}),
-    { ...(stat.resultField !== undefined && { resultField: stat.resultField }) },
+    {
+      trackAnswers: true,
+      ...(stat.resultField !== undefined && { resultField: stat.resultField }),
+    },
   );
   const record = data ?? {};
   const rawValue = record[stat.valueField];
   const numeric = typeof rawValue === "number" ? rawValue : undefined;
   const tone = statToneOf(stat, record);
   const label = statLabelOf(stat, record, numeric, wide, translate);
-  useStatReport(stat, answeredAt, numeric, tone, translate);
+  // No selected data, no report: a tile without its figure must not let the status card say all clear.
+  useStatReport(stat, data === null ? null : answeredAt, numeric, tone, translate);
 
   const valueText =
     numeric !== undefined
