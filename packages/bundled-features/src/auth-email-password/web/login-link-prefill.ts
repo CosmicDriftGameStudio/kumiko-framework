@@ -1,10 +1,8 @@
-import {
-  isLoginLinkSource,
-  LOGIN_LINK_SOURCE_QUERY_PARAM,
-} from "@cosmicdrift/kumiko-framework/utils";
+import { LOGIN_LINK_SOURCE_PATTERN } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 
 const EMAIL_PARAM = "email";
+const SOURCE_PARAM = "src";
 const MAX_EMAIL_LENGTH = 254;
 
 export type LoginLinkPrefill = {
@@ -28,11 +26,11 @@ export function readLoginLinkPrefill(): LoginLinkPrefill {
   const { search, hash } = window.location;
   const query = new URLSearchParams(search);
   const fragment = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
-  const source = query.get(LOGIN_LINK_SOURCE_QUERY_PARAM);
+  const source = query.get(SOURCE_PARAM);
   return {
     email:
       validEmailOrUndefined(fragment.get(EMAIL_PARAM)) ??
       validEmailOrUndefined(query.get(EMAIL_PARAM)),
-    source: isLoginLinkSource(source) ? source : undefined,
+    source: source !== null && LOGIN_LINK_SOURCE_PATTERN.test(source) ? source : undefined,
   };
 }

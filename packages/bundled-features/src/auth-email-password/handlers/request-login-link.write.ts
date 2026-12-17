@@ -119,6 +119,7 @@ export function createRequestLoginLinkHandler(
           address !== null &&
           (await withinAccountMailBudget(ctx.services.redis, address.user.id))
         ) {
+          await recordLoginLinkRequested(ctx, requestedEvent, address.user.id, source);
           await mailFreshLink({
             ctx,
             redis: ctx.services.redis,
@@ -127,7 +128,6 @@ export function createRequestLoginLinkHandler(
             email: address.email,
             ttlSeconds,
           });
-          await recordLoginLinkRequested(ctx, requestedEvent, address.user.id, source);
         }
         return { isSuccess: true, data };
       }
@@ -136,6 +136,7 @@ export function createRequestLoginLinkHandler(
       if (!user || user.isDeleted || !user.email || !gateEnforceAccountStatus(user).ok) {
         return { isSuccess: true, data };
       }
+      await recordLoginLinkRequested(ctx, requestedEvent, user.id, source);
       await mailFreshLink({
         ctx,
         redis: ctx.services.redis,
@@ -144,7 +145,6 @@ export function createRequestLoginLinkHandler(
         email: normalizeEmail(email),
         ttlSeconds,
       });
-      await recordLoginLinkRequested(ctx, requestedEvent, user.id, source);
       return { isSuccess: true, data };
     },
   });
@@ -194,6 +194,7 @@ async function addressBehindDeadLink(
   return email === null ? null : { user, email: normalizeEmail(email) };
 }
 
+// Runs before the link is stored and mailed: a failed append must not leave a mail behind.
 async function recordLoginLinkRequested(
   ctx: HandlerContext,
   requestedEvent: EventDef<LoginLinkRequestedPayload>,
