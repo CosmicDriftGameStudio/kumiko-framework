@@ -26,6 +26,7 @@ import {
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
+import { RowButton, rowButtonOf } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
 import {
   RowDetailContext,
@@ -400,6 +401,7 @@ function RowContent({
   checked,
   look,
   editedFields,
+  hasButton,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
@@ -410,13 +412,15 @@ function RowContent({
   readonly checked: boolean;
   readonly look: RowLook;
   readonly editedFields: ReadonlySet<string>;
+  /** The row ends with a button, which takes the place of the chevron. */
+  readonly hasButton: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   // A tap in select mode chooses the row and opens nothing.
-  const hasChevron = opens && !selecting && Platform.OS !== "android";
+  const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
   const tileNode =
     tile.initials !== "" && !checked ? (
       <InitialsAvatar initials={tile.initials} />
@@ -436,7 +440,7 @@ function RowContent({
         locale={locale}
         hasTile={tile.drawn}
         time={time}
-        atEdge={!hasChevron}
+        atEdge={!hasChevron && !hasButton}
         opens={opens}
         look={look}
         editedFields={editedFields}
@@ -701,6 +705,8 @@ export function ListRow({
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);
   const editedFields = new Set(editors.map((entry) => entry.field));
+  // While selecting, a tap anywhere on the row chooses it.
+  const button = selecting ? undefined : rowButtonOf(actions);
   const content = (
     <RowContent
       props={props}
@@ -712,9 +718,10 @@ export function ListRow({
       checked={checkedTile}
       look={look}
       editedFields={editedFields}
+      hasButton={button !== undefined}
     />
   );
-  // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
+  // The menu, button and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
   return (
     <View>
       <RowSwipe row={row} actions={actions} suspended={selecting} rowTitle={title}>
@@ -750,6 +757,14 @@ export function ListRow({
             {content}
           </RowBody>
           <RowCellEditors editors={editors} locked={selecting} rowTestId={rowTestId} />
+          {button !== undefined && (
+            <RowButton
+              key={button.id}
+              action={button}
+              row={row}
+              testId={`${rowTestId}-button-${button.id}`}
+            />
+          )}
           <RowTail
             rowTestId={rowTestId}
             title={title}
