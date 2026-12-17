@@ -1,4 +1,5 @@
 import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { conditionLeaves } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
@@ -51,7 +52,7 @@ function assertLockedWhenLeaf(
   const field = entity.fields[leafField];
   if (!field) {
     throw bootRuleError(ENTITY_STRUCTURE_RULES.lockedWhenUnknownField, {
-      message: `${where} is not a field of the entity (known: ${Object.keys(entity.fields).sort().join(", ")}).`,
+      message: `${where} is not a field of the entity (known: ${Object.keys(entity.fields).sort(compareByCodepoint).join(", ")}).`,
     });
   }
   if (isCiphertextAtRest(field)) {

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+
 // @runtime dev
 // biome-ignore-all lint/suspicious/noConsole: CLI script
 //
@@ -20,6 +21,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { syncLightboxAssets } from "./sync-lightbox-assets.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -241,7 +243,7 @@ function writeScreenshotManifest(): void {
       if (existsSync(enDir)) scenarios.push(entry.name);
     }
   }
-  scenarios.sort();
+  scenarios.sort(compareByCodepoint);
   const manifestPath = `${OUT_DIR}/screenshot-manifest.json`;
   writeFileSync(manifestPath, `${JSON.stringify({ scenarios }, null, 2)}\n`, "utf-8");
   console.log(`wrote ${manifestPath} (${scenarios.length} matrix scenarios)`);

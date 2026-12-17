@@ -87,5 +87,8 @@ export const TOKEN_REJECTION_REASONS = [
   "origin",
   "revoked",
   "expired",
+  "wrong_route",
+  "wrong_kind",
+  "kind_not_allowed",
 ] as const;
 export type TokenRejectionReason = (typeof TOKEN_REJECTION_REASONS)[number];

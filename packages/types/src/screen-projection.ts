@@ -4,7 +4,11 @@ import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { NamedFilterFacetOptions, NamedListFilterRef } from "./named-list-filters.ts";
 import type { IconKey, NavIconKey } from "./nav-icon.ts";
 import type { FormatSpec, PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
-import type { DashboardStatTone, ScreenVisibility } from "./screen-dashboard.ts";
+import type {
+  DashboardListRowLink,
+  DashboardStatTone,
+  ScreenVisibility,
+} from "./screen-dashboard.ts";
 import type {
   EditLayout,
   EntityEditAction,
@@ -160,6 +164,11 @@ export type ProjectionListScreenDefinition = {
   readonly rowDecoration?: ListRowDecoration;
   readonly rowRenderer?: PlatformComponent;
   readonly rowActions?: readonly ListRowAction[];
+  /** A tap or click anywhere on a row opens the screen the row names in `screenField` (qualified screen name), parametrized by the row's `paramsField` object like a column's `linkScreenField`. A row without a screen does nothing. Beats the app-wide `onRowClick`; not combined with a rowAction marked `rowClick: true`. */
+  readonly rowLink?: Pick<
+    Extract<DashboardListRowLink, { screenField: string }>,
+    "screenField" | "paramsField"
+  >;
   /** Layout of the row-action column — see `RowActionMode`. */
   readonly rowActionMode?: RowActionMode;
   /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */
@@ -365,9 +374,9 @@ export type ProjectionDetailScreenDefinition = {
    *  can reach the query — a stray id on the path is ignored, never
    *  forwarded. */
   readonly singleton?: boolean;
-  /** Refetches the record and its relatedList sections when their entity
-   *  changes (live SSE), for a screen that shows work a background job is
-   *  still doing. Needs queries named `<feature>:query:<entity>:<verb>`. */
+  /** The record and its relatedList sections refetch when an entity the query names in
+   *  `liveEntities` (or its own, from `<feature>:query:<entity>:<verb>`) changes. Default true;
+   *  `false` keeps the first answer until the screen is opened again. */
   readonly live?: boolean;
   readonly layout: EditLayout;
   /** Optional per-field label i18n key (field name → key), analogous to

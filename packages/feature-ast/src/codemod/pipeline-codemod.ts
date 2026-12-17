@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Glob } from "bun";
 import { type CallExpression, Node, Project, type SourceFile, SyntaxKind } from "ts-morph";
 
@@ -406,7 +407,7 @@ function findFiles(rootDir: string): string[] {
   for (const file of glob.scanSync(rootDir)) {
     files.push(join(rootDir, file));
   }
-  return files.sort();
+  return files.sort(compareByCodepoint);
 }
 
 export function scanForCandidates(rootDir: string): FileAnalysis[] {

@@ -69,17 +69,17 @@ export function globalIpRateLimit(opts: GlobalIpRateLimitOptions): MiddlewareHan
 
   return async (c, next) => {
     const rawIp = extractIp(c);
-    const ip = rawIp ? rateLimitKeyOfClientIp(rawIp) : rawIp;
-    if (!ip) {
+    const rateLimitIpKey = rawIp ? rateLimitKeyOfClientIp(rawIp) : rawIp;
+    if (!rateLimitIpKey) {
       // No IP and no override → can't bucket. Pass-through; deployments
       // that care about that hardening should pin extractIp explicitly.
       return next();
     }
 
     try {
-      const decision = await opts.resolver.check(`l1:${ip}`, { limit, windowSeconds });
+      const decision = await opts.resolver.check(`l1:${rateLimitIpKey}`, { limit, windowSeconds });
       if (!decision.allowed) {
-        return respondRateLimited(c, decision, `l1:${ip}`);
+        return respondRateLimited(c, decision, `l1:${rateLimitIpKey}`);
       }
       setRateLimitHeaders(c, decision);
     } catch (e) {
@@ -115,8 +115,9 @@ export function httpRouteRateLimit(opts: HttpRouteRateLimitOptions): MiddlewareH
   return async (c, next) => {
     const rawIp = opts.clientIpResolver.resolve(clientIpSourceFromHonoContext(c));
     if (!rawIp) return next();
-    const ip = rateLimitKeyOfClientIp(rawIp);
-    const bucket = rateLimit.per === "ip" ? `http:${ip}` : `http:${ip}:${routeKey}`;
+    const rateLimitIpKey = rateLimitKeyOfClientIp(rawIp);
+    const bucket =
+      rateLimit.per === "ip" ? `http:${rateLimitIpKey}` : `http:${rateLimitIpKey}:${routeKey}`;
     try {
       const decision = await opts.resolver.check(bucket, config);
       if (!decision.allowed) return respondRateLimited(c, decision, bucket);
@@ -164,10 +165,10 @@ export function authEndpointRateLimit(opts: AuthEndpointRateLimitOptions): Middl
 
     const rawIp = extractIp(c);
     if (!rawIp) return next();
-    const ip = rateLimitKeyOfClientIp(rawIp);
+    const rateLimitIpKey = rateLimitKeyOfClientIp(rawIp);
 
     const target = (await extractTarget?.(c)) ?? c.req.path;
-    const bucket = `l2:${ip}:${target}`;
+    const bucket = `l2:${rateLimitIpKey}:${target}`;
 
     try {
       const decision = await opts.resolver.check(bucket, { limit, windowSeconds });

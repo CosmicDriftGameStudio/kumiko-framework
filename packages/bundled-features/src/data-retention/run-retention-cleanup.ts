@@ -139,6 +139,8 @@ export interface RunRetentionCleanupArgs {
    *  undefined/no-KMS-configured skips erasure entirely — the row is still
    *  hard-deleted, only crypto-shredding of its DEK is not attempted. */
   readonly kms?: KmsAdapter;
+  /** Search index the hard-deleted rows' documents are removed from; without it they stay indexed. */
+  readonly searchAdapter?: SearchAdapter;
 }
 
 export interface RetentionCleanupSkip {
@@ -149,7 +151,8 @@ export interface RetentionCleanupSkip {
     | "missing_anonymize_fields"
     | "record_key_field_without_anonymize"
     | "missing_file_storage"
-    | "file_delete_failed";
+    | "file_delete_failed"
+    | "anonymize_failed";
 }
 
 export interface RunRetentionCleanupResult {
@@ -159,7 +162,7 @@ export interface RunRetentionCleanupResult {
   readonly anonymized: number;
   /**
    * Anomalies where the policy references a missing table column or anonymize has no anonymize
-   * fields.
+   * fields, and entities with rows that failed to anonymize and stay readable until a later run.
    */
   readonly skipped: readonly RetentionCleanupSkip[];
 }
@@ -245,6 +248,11 @@ async function eraseHardDeletedRowKeys(args: {
   readonly cause: RowForgetCause;
   readonly searchAdapter: SearchAdapter | undefined;
 }): Promise<void> {
+  // The forget already removed the projection row, so the subject purge below can no longer find
+  // this row to drop its search document; it is removed by id here.
+  if (args.searchAdapter) {
+    await args.searchAdapter.remove(args.tenantId, args.entityName, String(args.row["id"]));
+  }
   // skip: no KMS adapter, so there are no per-subject keys to erase
   if (!args.kms) return;
   const subjects = collectHardDeleteEraseSubjects(
@@ -336,19 +344,6 @@ export async function forgetRowAndEraseKeys(args: {
   });
 }
 
-// personal: "self" resolves to the user key user:<rowId>, which also protects data outside this
-// row, so only subjects of kind "record" are ever destroyed here.
-function resolveOwnRecordSubject(
-  entity: EntityDefinition,
-  fieldName: string,
-  entityName: string,
-  tenantId: TenantId,
-  row: Record<string, unknown>,
-): SubjectId | null {
-  const subject = resolveOwnRecordKeySubject(entity, fieldName, entityName, tenantId, row);
-  return subject?.kind === "record" ? subject : null;
-}
-
 // All record-keyed fields of a row share one key, so erasing it also destroys a field that has no
 // anonymize function and would silently lose its content; in that case the key stays. File fields
 // count too: events of the old PII backfill can still carry them encrypted, and a rebuild would
@@ -363,23 +358,25 @@ function ownKeyErasurePlan(
   const subjectsByKey = new Map<string, SubjectId>();
   let hasFieldWithoutAnonymize = false;
   for (const fieldName of collectPiiSubjectFields(entity)) {
-    const subject = resolveOwnRecordSubject(entity, fieldName, entityName, tenantId, row);
-    if (!subject) continue;
+    const subject = resolveOwnRecordKeySubject(entity, fieldName, entityName, tenantId, row);
+    // personal: "self" resolves to the user key user:<rowId>, which also protects data outside this
+    // row, so only subjects of kind "record" are ever destroyed here.
+    if (subject?.kind !== "record") continue;
     subjectsByKey.set(subjectIdToKey(subject), subject);
     if (!(fieldName in targets)) hasFieldWithoutAnonymize = true;
   }
   return { subjects: Array.from(subjectsByKey.values()), hasFieldWithoutAnonymize };
 }
 
-function reportRecordKeyFieldWithoutAnonymize(
+function reportSkipOncePerEntity(
   skipped: RetentionCleanupSkip[],
   entityName: string,
+  reason: RetentionCleanupSkip["reason"],
 ): void {
   const alreadyReported = skipped.some(
-    (skip) =>
-      skip.entityName === entityName && skip.reason === "record_key_field_without_anonymize",
+    (skip) => skip.entityName === entityName && skip.reason === reason,
   );
-  if (!alreadyReported) skipped.push({ entityName, reason: "record_key_field_without_anonymize" });
+  if (!alreadyReported) skipped.push({ entityName, reason });
 }
 
 // eraseKey runs last: it is final the moment it returns and no rollback brings the key back, and a
@@ -425,14 +422,20 @@ async function anonymizeRowAndEraseOwnKeys(args: {
         "retention sweep anonymizes rows of the tenant being swept, outside any request scope",
     });
   if (plan.hasFieldWithoutAnonymize) {
-    reportRecordKeyFieldWithoutAnonymize(args.skipped, args.entityName);
+    reportSkipOncePerEntity(args.skipped, args.entityName, "record_key_field_without_anonymize");
   }
   const kms = args.kms;
   try {
     // Always a sub-transaction: a swallowed SQL error must not leave an enclosing transaction aborted.
     return await runInSubTransaction(args.db, async (sp) => {
       const result = await update(tenantDbOn(sp));
-      if (!result.isSuccess) return { isSuccess: false };
+      if (!result.isSuccess) {
+        log.warn(
+          `anonymize tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} update rejected (${result.error.code}), left for the next run`,
+        );
+        reportSkipOncePerEntity(args.skipped, args.entityName, "anonymize_failed");
+        return { isSuccess: false };
+      }
       if (!kms || plan.subjects.length === 0 || plan.hasFieldWithoutAnonymize) {
         return { isSuccess: true };
       }
@@ -456,6 +459,7 @@ async function anonymizeRowAndEraseOwnKeys(args: {
     log.warn(
       `anonymize tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} failed, left for the next run: ${errorKindOf(err)}`,
     );
+    reportSkipOncePerEntity(args.skipped, args.entityName, "anonymize_failed");
     return { isSuccess: false };
   }
 }
@@ -492,6 +496,7 @@ async function purgeHardDeleteRowWithFiles(args: {
   readonly systemUser: SessionUser;
   readonly tdb: TenantDb;
   readonly kms: KmsAdapter | undefined;
+  readonly searchAdapter: SearchAdapter | undefined;
   readonly registry: Registry;
   readonly deleteWithoutFileStorage: boolean;
   readonly onSkip: (reason: "missing_file_storage" | "file_delete_failed") => void;
@@ -551,6 +556,7 @@ async function purgeHardDeleteRowWithFiles(args: {
       row: args.row,
       kms: args.kms,
       registry: args.registry,
+      searchAdapter: args.searchAdapter,
     })
   ).isSuccess;
 }
@@ -574,6 +580,7 @@ async function purgeHardDeleteRowsWithFiles(args: {
   readonly systemUser: SessionUser;
   readonly tdb: TenantDb;
   readonly kms: KmsAdapter | undefined;
+  readonly searchAdapter: SearchAdapter | undefined;
   readonly registry: Registry;
   readonly deleteWithoutFileStorage: boolean;
   readonly skipped: RetentionCleanupSkip[];
@@ -623,6 +630,7 @@ async function purgeHardDeleteRowsWithFiles(args: {
         systemUser: args.systemUser,
         tdb: args.tdb,
         kms: args.kms,
+        searchAdapter: args.searchAdapter,
         registry: args.registry,
         deleteWithoutFileStorage: args.deleteWithoutFileStorage,
         onSkip,
@@ -743,6 +751,7 @@ async function hardDeleteMatchingRows(args: {
   readonly systemUser: SessionUser;
   readonly tdb: TenantDb;
   readonly kms: KmsAdapter | undefined;
+  readonly searchAdapter: SearchAdapter | undefined;
   readonly registry: Registry;
   readonly fileHolders: readonly SingleFileHolder[];
   // A tenant being destroyed has nothing left to keep file bytes for; without storage the rows go
@@ -767,6 +776,7 @@ async function hardDeleteMatchingRows(args: {
         row: { id },
         kms: args.kms,
         registry: args.registry,
+        searchAdapter: args.searchAdapter,
       }),
     );
   }
@@ -788,6 +798,7 @@ async function hardDeleteMatchingRows(args: {
     systemUser: args.systemUser,
     tdb: args.tdb,
     kms: args.kms,
+    searchAdapter: args.searchAdapter,
     registry: args.registry,
     deleteWithoutFileStorage: args.deleteWithoutFileStorage,
     skipped: args.skipped,
@@ -877,6 +888,7 @@ export async function runRetentionCleanup(
           systemUser,
           tdb,
           kms,
+          searchAdapter: args.searchAdapter,
           registry,
           fileHolders,
           deleteWithoutFileStorage: false,
@@ -928,6 +940,7 @@ export async function runRetentionCleanup(
               systemUser,
               tdb,
               kms,
+              searchAdapter: args.searchAdapter,
               registry,
               fileHolders,
               deleteWithoutFileStorage: true,

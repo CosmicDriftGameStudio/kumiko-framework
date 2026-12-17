@@ -1,6 +1,7 @@
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { zodArrayMaximum, zodDef, zodShapeField } from "../../env/_zod-introspect.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { unwrapSchemaThroughPipesTo } from "../handler-field-references.ts";
 import { isKebabSegment, isValidQn, parseQn } from "../qualified-name.ts";
 import type { FeatureDefinition } from "../types/index.ts";
@@ -112,7 +113,7 @@ function validateBulkIdsField(
   }
   const field = Object.hasOwn(form.fields, idsField) ? form.fields[idsField] : undefined;
   if (field === undefined) {
-    const known = Object.keys(form.fields).sort().join(", ") || "(none)";
+    const known = Object.keys(form.fields).sort(compareByCodepoint).join(", ") || "(none)";
     throw bootRuleError(LIST_BULK_ACTION_RULES.formIdsFieldUnknown, {
       message:
         `${where} bulk action "${bulkId}" has idsField "${idsField}", which form "${screenId}" does ` +

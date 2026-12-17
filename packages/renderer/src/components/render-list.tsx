@@ -14,7 +14,7 @@ import { usePrimitives } from "../primitives.tsx";
 import { pageHelpButtonOf } from "./page-help-button.tsx";
 import { ListHeaderSlotMount, useListHeaderSlotRegistered } from "./render-list-header-slot.tsx";
 import { renderReferenceLookupBridges } from "./render-list-reference-bridge.tsx";
-import { rowMutedFromField, rowToneFromField } from "./render-list-row-tone.ts";
+import { rowMutedFromField, rowNoteWhenDropped, rowToneFromField } from "./render-list-row-tone.ts";
 import {
   tableChromeProps,
   tableFilterProps,
@@ -151,6 +151,8 @@ export function RenderList(props: RenderListProps): ReactNode {
     () => rowMutedFromField(screen.mutedRowField, droppedIds),
     [screen.mutedRowField, droppedIds],
   );
+  const goneLabel = translate("kumiko.list.newData.rowGone");
+  const rowNote = useMemo(() => rowNoteWhenDropped(droppedIds, goneLabel), [droppedIds, goneLabel]);
   const { localQ, setLocalQ } = useRenderListSearch(searchValue, onSearchChange);
   const { referenceRequests, handleLookupMap, enrichedVm } = useRenderListColumns({
     screen,
@@ -279,7 +281,14 @@ export function RenderList(props: RenderListProps): ReactNode {
           loadingMore,
           hasMore,
         })}
-        {...tableRowProps({ rowActions, rowActionMode, bulk, rowTone: effectiveRowTone, rowMuted })}
+        {...tableRowProps({
+          rowActions,
+          rowActionMode,
+          bulk,
+          rowTone: effectiveRowTone,
+          rowMuted,
+          rowNote,
+        })}
         {...tableFilterProps({
           filterFacets,
           filterValues,

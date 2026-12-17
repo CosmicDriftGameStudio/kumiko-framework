@@ -39,9 +39,7 @@ import { lifecycleMailStepTable } from "../state-table.ts";
 import { lifecycleMailStepDeleteHook, lifecycleMailStepExportHook } from "../user-data-hooks.ts";
 
 const TENANT: TenantId = testTenantId(960);
-const OWNER_ID = "00000000-0000-4000-8000-000000000960";
 const OWNER_EMAIL = "owner@lifecycle.test";
-const SECOND_OWNER_ID = "00000000-0000-4000-8000-000000000961";
 const SECOND_OWNER_EMAIL = "second@lifecycle.test";
 
 const WELCOME = "mailer:notify:welcome";
@@ -74,9 +72,9 @@ const captureEmailFeature = defineFeature("channel-email", (r) => {
     entity: "email",
     mode: "inline",
     resolve: async (userId) => {
-      if (userId === OWNER_ID) return OWNER_EMAIL;
+      if (userId === ownerId) return OWNER_EMAIL;
       if (userId === germanOwnerId) return "de@lifecycle.test";
-      return userId === SECOND_OWNER_ID && secondOwnerReachable ? SECOND_OWNER_EMAIL : null;
+      return userId === secondOwnerId && secondOwnerReachable ? SECOND_OWNER_EMAIL : null;
     },
     send: async (address, message) => {
       sent.push({
@@ -95,6 +93,8 @@ let stopped = false;
 let channelKilled = false;
 let secondOwnerReachable = true;
 let germanOwnerId: string | undefined;
+let ownerId = "";
+let secondOwnerId = "";
 let stack: TestStack;
 
 beforeAll(async () => {
@@ -167,7 +167,11 @@ beforeEach(async () => {
   secondOwnerReachable = true;
   germanOwnerId = undefined;
   await seedTenant(stack.db, { id: TENANT, key: "acme-lifecycle", name: "Acme Corp" });
-  await seedTenantMembership(stack.db, { userId: OWNER_ID, tenantId: TENANT, roles: ["Admin"] });
+  ownerId = (await seedUser(stack.db, { email: OWNER_EMAIL, displayName: "Owner" })).id;
+  secondOwnerId = (
+    await seedUser(stack.db, { email: SECOND_OWNER_EMAIL, displayName: "Second owner" })
+  ).id;
+  await seedTenantMembership(stack.db, { userId: ownerId, tenantId: TENANT, roles: ["Admin"] });
   const [row] = await selectMany<{ insertedAt: Temporal.Instant }>(stack.db, tenantTable, {
     id: TENANT,
   });
@@ -181,7 +185,7 @@ async function optIn(...notificationTypes: string[]): Promise<void> {
     await stack.http.writeOk(
       "delivery:write:set-preference",
       { notificationType, channel: "email", enabled: true },
-      createTestUser({ id: OWNER_ID, tenantId: TENANT }),
+      createTestUser({ id: ownerId, tenantId: TENANT }),
     );
   }
 }
@@ -195,7 +199,7 @@ async function stepStatuses(): Promise<Record<string, string>> {
   const rows = await selectMany<{ stepId: string; status: string }>(
     stack.db,
     lifecycleMailStepTable,
-    { tenantId: TENANT, userId: OWNER_ID },
+    { tenantId: TENANT, userId: ownerId },
   );
   return Object.fromEntries(rows.map((row) => [row.stepId, row.status]));
 }
@@ -251,7 +255,7 @@ describe("lifecycle-mails", () => {
 
   test("a transient failure for one owner leaves only that owner's step open", async () => {
     await seedTenantMembership(stack.db, {
-      userId: SECOND_OWNER_ID,
+      userId: secondOwnerId,
       tenantId: TENANT,
       roles: ["Admin"],
     });
@@ -292,7 +296,7 @@ describe("lifecycle-mails", () => {
     await stack.http.writeOk(
       "delivery:write:set-preference",
       { notificationType: NOTICE, channel: "email", enabled: false },
-      createTestUser({ id: OWNER_ID, tenantId: TENANT }),
+      createTestUser({ id: ownerId, tenantId: TENANT }),
     );
     clock.set(Temporal.Instant.from("2100-12-31T23:00:00Z"));
     await runJob();
@@ -308,7 +312,7 @@ describe("lifecycle-mails", () => {
   test("an owner the announcement could not reach gets it on a later run, but not after the window", async () => {
     stopped = true;
     await seedTenantMembership(stack.db, {
-      userId: SECOND_OWNER_ID,
+      userId: secondOwnerId,
       tenantId: TENANT,
       roles: ["Admin"],
     });
@@ -340,14 +344,14 @@ describe("lifecycle-mails", () => {
       const at = Temporal.Instant.from("2030-01-02T00:00:00Z");
       await db.insertOne(lifecycleMailStepTable, {
         tenantId: TENANT,
-        userId: OWNER_ID,
+        userId: ownerId,
         stepId: "welcome",
         status: "sent",
         at,
       });
       await db.insertOne(lifecycleMailStepTable, {
         tenantId: TENANT,
-        userId: SECOND_OWNER_ID,
+        userId: secondOwnerId,
         stepId: "welcome",
         status: "skipped",
         at,
@@ -356,7 +360,7 @@ describe("lifecycle-mails", () => {
 
     test("export lists step, status and time of the person only", async () => {
       await seedSteps();
-      const result = await lifecycleMailStepExportHook(hookCtx(OWNER_ID));
+      const result = await lifecycleMailStepExportHook(hookCtx(ownerId));
       expect(result?.entity).toBe("lifecycle-mail-step");
       expect(result?.rows).toHaveLength(1);
       expect(result?.rows[0]).toMatchObject({ stepId: "welcome", status: "sent" });
@@ -367,11 +371,11 @@ describe("lifecycle-mails", () => {
 
     test("deletion removes the person's rows and keeps the other owner's", async () => {
       await seedSteps();
-      await lifecycleMailStepDeleteHook(hookCtx(OWNER_ID), "delete");
+      await lifecycleMailStepDeleteHook(hookCtx(ownerId), "delete");
       const rows = await selectMany<{ userId: string }>(stack.db, lifecycleMailStepTable, {
         tenantId: TENANT,
       });
-      expect(rows.map((row) => row.userId)).toEqual([SECOND_OWNER_ID]);
+      expect(rows.map((row) => row.userId)).toEqual([secondOwnerId]);
     });
   });
 });

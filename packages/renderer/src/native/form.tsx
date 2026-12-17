@@ -187,6 +187,7 @@ export function NativeForm({
   hasUnsavedChanges,
   summary,
   topBanner,
+  liveNotice,
   sideRail,
   sidebar,
   focusFirstErrorKey,
@@ -226,6 +227,7 @@ export function NativeForm({
               <FormLeaveGuard dirty={placement.dirty} onSave={mainAction?.onPress} />
             )}
             <FormGaps sideRail={sideRail} />
+            {!(pinned && Platform.OS === "android") && liveNotice}
             <ScrollView
               {...rememberedScroll}
               style={styles.scroll}
@@ -246,6 +248,7 @@ export function NativeForm({
                 {!pinned && footer}
               </EmbeddedRowsContext>
             </ScrollView>
+            {pinned && Platform.OS === "android" && liveNotice}
             {pinned && footer}
           </View>
         </ShownNamesContext>

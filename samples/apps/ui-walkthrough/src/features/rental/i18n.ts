@@ -24,6 +24,7 @@ export const rentalTranslations: TranslationsByLocale = {
 
     "screen:lease-list.title": "Mietverträge",
     "screen:lease-list-short.title": "Mietverträge (gekündigt)",
+    "screen:lease-list-grouped.title": "Mietverträge nach Status",
     "screen:lease-succession-list.title": "Nachfolge",
     "screen:lease-edit.title": "Mietvertrag",
     "screen:lease-detail.title": "Mietvertrag",
@@ -57,6 +58,7 @@ export const rentalTranslations: TranslationsByLocale = {
     "rental.tab.account": "Mietkonto",
     "rental.tab.contractData": "Vertragsdaten",
     "rental.tab.notes": "Notizen",
+    "rental.tab.noteHistory": "Notizverlauf",
 
     "rental.action.open": "Öffnen",
     "rental.action.terminate": "Kündigung erfassen",
@@ -193,6 +195,7 @@ export const rentalTranslations: TranslationsByLocale = {
 
     "screen:lease-list.title": "Leases",
     "screen:lease-list-short.title": "Leases (terminated)",
+    "screen:lease-list-grouped.title": "Leases by status",
     "screen:lease-succession-list.title": "Succession",
     "screen:lease-edit.title": "Lease",
     "screen:lease-detail.title": "Lease",
@@ -226,6 +229,7 @@ export const rentalTranslations: TranslationsByLocale = {
     "rental.tab.account": "Rent account",
     "rental.tab.contractData": "Contract data",
     "rental.tab.notes": "Notes",
+    "rental.tab.noteHistory": "Note history",
 
     "rental.action.open": "Open",
     "rental.action.terminate": "Record notice",

@@ -481,3 +481,21 @@ describe("a list that is the screen", () => {
     screen.getByRole("textbox");
   });
 });
+
+describe("the title line", () => {
+  const titleWhiteSpace = (multiline: boolean): string => {
+    const columns = LEASE_COLUMNS.map((column) =>
+      column.field === "tenant" && multiline ? { ...column, multiline: true as const } : column,
+    );
+    render(<NativeDataTable columns={columns} rows={LEASE_ROWS} />);
+    return getComputedStyle(screen.getByText("Anna Becker")).whiteSpace;
+  };
+
+  test("a title stays on one line", () => {
+    expect(titleWhiteSpace(false)).toBe("nowrap");
+  });
+
+  test("a multiline title column wraps", () => {
+    expect(titleWhiteSpace(true)).not.toBe("nowrap");
+  });
+});

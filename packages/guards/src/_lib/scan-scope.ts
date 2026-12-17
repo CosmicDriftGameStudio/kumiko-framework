@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { join, sep } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Glob } from "bun";
 import { type RepoKind, repoKindSchema } from "../repo-manifest/index.ts";
 import type { RepoRoot } from "./roots";
@@ -185,7 +186,7 @@ function scanRoot(spec: ScanSpec, root: RepoRoot, options?: ScanOptions): RootSc
   const files = [...uniqueScopeHits, ...additionalHits.filter((hit) => !seen.has(hit.repoRel))]
     .filter((hit) => keepForSpec(hit, root, spec))
     .map((hit) => join(root.absPath, hit.repoRel))
-    .sort();
+    .sort(compareByCodepoint);
   return { root, files, sourceSurface: sourceSurfaceHits.length };
 }
 
@@ -209,5 +210,7 @@ export function scanFiles(
   roots: readonly RepoRoot[],
   options?: ScanOptions,
 ): string[] {
-  return [...new Set(scanRoots(spec, roots, options).flatMap((rootScan) => rootScan.files))].sort();
+  return [...new Set(scanRoots(spec, roots, options).flatMap((rootScan) => rootScan.files))].sort(
+    compareByCodepoint,
+  );
 }

@@ -19,6 +19,8 @@ import { type ConfigResolver, createConfigResolver } from "../../config/resolver
 import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers, ConfigQueries } from "../../config/web/constants.ts";
 import { createTenantFeature } from "../feature.ts";
+import { tenantInvitationEntity } from "../invitation-table.ts";
+import { tenantMembershipEntity } from "../membership-table.ts";
 import { tenantEntity } from "../schema/tenant.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
@@ -185,6 +187,11 @@ describe("scenario 5: tenant.list", () => {
     expect(rolesOf(stack.registry.getQueryHandler(TenantQueries.list)?.access)).toEqual([
       "SystemAdmin",
     ]);
+  });
+
+  test("the team list declares the tenant-scoped entities it reads", () => {
+    const declared = stack.registry.getQueryHandler(TenantQueries.teamList)?.liveEntities;
+    expect(declared).toEqual([tenantMembershipEntity.name, tenantInvitationEntity.name]);
   });
 
   test("without totalCount the shape carries no total field", async () => {

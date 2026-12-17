@@ -1,4 +1,5 @@
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { allRolesOf, buildFullMcpCatalog, buildMcpManifest, restrictToMcp } from "./catalog.ts";
 import { qnsOfTool } from "./policy.ts";
 
@@ -16,14 +17,14 @@ export type McpToolSnapshot = {
 };
 
 const byName = (a: { readonly name: string }, b: { readonly name: string }): number =>
-  a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  compareByCodepoint(a.name, b.name);
 
 function requiredOf(schema: Readonly<Record<string, unknown>>): readonly string[] {
   const required = schema["required"];
   return Array.isArray(required)
     ? required
         .filter((entry): entry is string => typeof entry === "string")
-        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort(compareByCodepoint)
     : [];
 }
 

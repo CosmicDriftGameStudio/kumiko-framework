@@ -83,7 +83,7 @@ export function FolderSection({
   const catalog = useQuery<FolderListResponse>(
     FoldersQueries.folderList,
     { limit: FOLDER_LIST_LIMIT },
-    { enabled },
+    { enabled, live: true, batch: true },
   );
   const assignments = useQuery<AssignmentListResponse>(
     FoldersQueries.assignmentList,
@@ -95,7 +95,7 @@ export function FolderSection({
         { field: "entityId", op: "eq", value: entityId },
       ],
     },
-    { enabled },
+    { enabled, live: true, batch: true },
   );
   const [newName, setNewName] = useState("");
   const refetch = async (): Promise<void> => {

@@ -179,6 +179,42 @@ describe("fcm transport", () => {
     expect(sendCalls(stuck.calls)).toHaveLength(2);
   });
 
+  test("a 401 response body is released before the retry", async () => {
+    let cancelled = false;
+    let tokens = 0;
+    const { transport } = setup((call) => {
+      if (isTokenCall(call)) return tokenReply(`access-${++tokens}`);
+      if (call.headers["Authorization"] !== "Bearer access-1") return jsonResponse({});
+      const body = new ReadableStream({
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(body, { status: 401 });
+    });
+    await transport.send(MESSAGE);
+    expect(cancelled).toBe(true);
+  });
+
+  test("data keys FCM reserves are dropped and logged, the rest still goes out", async () => {
+    const { transport, calls, warnings } = setup((call) =>
+      isTokenCall(call) ? tokenReply() : jsonResponse({}),
+    );
+    await transport.send({
+      ...MESSAGE,
+      data: {
+        from: "x",
+        "google.a": 1,
+        "gcm.b": 2,
+        message_type: "m",
+        notification: "n",
+        screen: "home",
+      },
+    });
+    expect(JSON.parse(sendCalls(calls)[0]?.body ?? "{}").message.data).toEqual({ screen: "home" });
+    expect(warnings).toContain("push.fcm data_key_reserved");
+  });
+
   test("429, 5xx and a network failure are retryable, rejected credentials are permanent", async () => {
     for (const status of [429, 500, 503]) {
       const { transport } = setup((call) =>

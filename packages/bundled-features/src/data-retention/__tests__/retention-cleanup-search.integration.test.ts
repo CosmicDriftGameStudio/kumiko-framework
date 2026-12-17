@@ -1,0 +1,100 @@
+// A retention hardDelete must drop the row's search document too; the sweep takes the adapter as an argument.
+
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
+import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  eventsTable,
+  runSeedWritesAt,
+  SEED_MODE_ENV,
+} from "@cosmicdrift/kumiko-framework/event-store";
+import { createInMemorySearchAdapter } from "@cosmicdrift/kumiko-framework/search";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
+import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import {
+  resetTestTables,
+  seedRowViaEventStore,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafeCreateEntityTable,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { runRetentionCleanup } from "../run-retention-cleanup.ts";
+
+const docEntity = createEntity({
+  name: "retention-search-doc",
+  table: "read_retention_search_docs",
+  fields: {
+    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
+  },
+  retention: { keepFor: "30d", strategy: "hardDelete" },
+});
+const fixtureFeature = defineFeature("retention-search-fixtures", (r) => {
+  r.entity(docEntity);
+});
+
+const writer = createTestUser({ id: 1, roles: ["TenantMember"] });
+const search = createInMemorySearchAdapter();
+
+let stack: TestStack;
+let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
+
+beforeAll(async () => {
+  stack = await setupTestStack({ features: [createDataRetentionFeature(), fixtureFeature] });
+  for (const entity of [tenantRetentionOverrideEntity, docEntity]) {
+    await unsafeCreateEntityTable(stack.db, entity);
+  }
+  now = getTemporal().Now.instant();
+});
+afterAll(async () => {
+  await stack.cleanup();
+});
+beforeEach(async () => {
+  await resetTestTables(stack.db, ["read_retention_search_docs", eventsTable]);
+});
+
+async function seedIndexedDoc(title: string, ageHours: number): Promise<string> {
+  const id = crypto.randomUUID();
+  await withEnv({ [SEED_MODE_ENV]: "1" }, () =>
+    runSeedWritesAt(now.subtract({ hours: ageHours }), () =>
+      seedRowViaEventStore(stack.db, buildEntityTable(docEntity), {
+        id,
+        title,
+        tenantId: writer.tenantId,
+      }),
+    ),
+  );
+  await search.index(writer.tenantId, {
+    entityType: docEntity.name,
+    entityId: id,
+    fields: { title },
+    weight: 1,
+  });
+  return id;
+}
+
+async function hitIds(): Promise<string[]> {
+  const hits = await search.search(writer.tenantId, "doc", { filterType: docEntity.name });
+  return hits.map((hit) => String(hit.entityId));
+}
+
+test("retention hard-delete removes the search document, the neighbour stays", async () => {
+  const expired = await seedIndexedDoc("expired doc", 24 * 60);
+  const live = await seedIndexedDoc("live doc", 1);
+  expect((await hitIds()).sort()).toEqual([expired, live].sort());
+
+  const result = await runRetentionCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    tenantId: writer.tenantId,
+    preloadedTenantPreset: null,
+    now,
+    searchAdapter: search,
+  });
+
+  expect(result.hardDeleted).toBe(1);
+  expect(await hitIds()).toEqual([live]);
+});

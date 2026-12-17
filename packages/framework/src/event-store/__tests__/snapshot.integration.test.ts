@@ -169,7 +169,8 @@ describe("snapshot-store — round-trip", () => {
        END $drop$`,
     );
     await raw.unsafe(`ALTER TABLE kumiko_snapshots ADD PRIMARY KEY (aggregate_id, version)`);
-    await ensureSnapshotTenantPrimaryKey(bun.db);
+    // Parallel pod boots all see the old key; without the lock the losers fail on the dropped name.
+    await Promise.all(Array.from({ length: 4 }, () => ensureSnapshotTenantPrimaryKey(bun.db)));
     await ensureSnapshotTenantPrimaryKey(bun.db);
     const keyColumns = await raw.unsafe(
       `SELECT a.attname AS name FROM pg_index i

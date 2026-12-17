@@ -22,6 +22,7 @@
 // for dev), they can build a composite meter that forwards to both —
 // PrometheusMeter is a leaf, not an aggregator.
 
+import { compareByCodepoint } from "../utils/compare.ts";
 import { validateLabelKey } from "./metric-validator.ts";
 import type {
   Counter,
@@ -40,7 +41,7 @@ const DEFAULT_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10
 // insertion order must hash to the same slot.
 function labelsKey(labels: MetricLabels | undefined): string {
   if (!labels) return "";
-  const keys = Object.keys(labels).sort();
+  const keys = Object.keys(labels).sort(compareByCodepoint);
   return keys.map((k) => `${k}=${String(labels[k])}`).join(",");
 }
 
@@ -249,7 +250,7 @@ export function serializeOpenMetrics(meter: PrometheusMeter): string {
   const snap = meter.snapshot();
   // Sort metric names for deterministic output — diff-friendly in tests,
   // Prometheus doesn't care but humans do.
-  const names = [...snap.keys()].sort();
+  const names = [...snap.keys()].sort(compareByCodepoint);
 
   for (const name of names) {
     const entry = snap.get(name);

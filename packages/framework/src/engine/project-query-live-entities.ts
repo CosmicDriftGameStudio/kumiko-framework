@@ -12,7 +12,8 @@ export function projectQueryLiveEntities(
     // The handler's own entity is implicit: the client cannot derive a camelCase
     // entity (driverNode) from the kebab QN segment, but SSE frames carry the entity name.
     const handlerEntity = registry.getHandlerEntity(queryQn);
-    const entities = new Set(handler.liveEntities ?? []);
+    // Sources ride the same list: the client subscribes by name and the frame's aggregateType is the source name.
+    const entities = new Set([...(handler.liveEntities ?? []), ...(handler.liveSources ?? [])]);
     if (handlerEntity !== undefined) entities.add(handlerEntity);
     if (entities.size === 0) continue;
     projected[queryQn] = [...entities];

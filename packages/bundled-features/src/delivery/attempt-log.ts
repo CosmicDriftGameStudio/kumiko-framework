@@ -8,7 +8,11 @@ import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { append, getStreamVersion } from "@cosmicdrift/kumiko-framework/event-store";
 import { runProjectionsForEvent } from "@cosmicdrift/kumiko-framework/pipeline";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { DELIVERY_ATTEMPT_EVENT, DELIVERY_CHANNEL_EXTENSION } from "./constants.ts";
+import {
+  DELIVERY_ATTEMPT_AGGREGATE_TYPE,
+  DELIVERY_ATTEMPT_EVENT,
+  DELIVERY_CHANNEL_EXTENSION,
+} from "./constants.ts";
 import { deliveryAttemptSchema } from "./events.ts";
 import { maskRecipientAddress, maskRecipientAddressOnce } from "./mask-recipient-address.ts";
 import { type DeliveryLogEntry, isDeliveryChannelPlugin } from "./types.ts";
@@ -72,7 +76,7 @@ async function writeAttemptEvent(
   });
   const stored = await append(db, {
     aggregateId: attemptId,
-    aggregateType: "deliveryAttempt",
+    aggregateType: DELIVERY_ATTEMPT_AGGREGATE_TYPE,
     tenantId,
     expectedVersion,
     type: DELIVERY_ATTEMPT_EVENT,

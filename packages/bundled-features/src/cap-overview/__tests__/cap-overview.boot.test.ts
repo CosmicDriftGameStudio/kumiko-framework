@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { access, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { access, type FeatureDefinition, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
@@ -50,6 +51,42 @@ describe("cap-overview boot", () => {
     expect(() => validateBoot(features)).not.toThrow();
   });
 
+  describe("tier binding", () => {
+    const house = testTenantId(9001);
+    const restrictions = { operator: [house] };
+    const tierMap = {
+      free: { features: [], caps: {} },
+      operator: { features: [], caps: {} },
+    };
+    const featuresWith = (capOverview: FeatureDefinition) => [
+      createConfigFeature(),
+      createTenantFeature(),
+      createComplianceProfilesFeature(),
+      createTenantLifecycleFeature(),
+      createTierEngineFeature({
+        tierMap,
+        defaultTier: "free",
+        tierTenantRestrictions: restrictions,
+      }),
+      createBillingFoundationFeature(),
+      capOverview,
+    ];
+
+    test("a tier-engine with restrictions and no tierBinding fails boot", () => {
+      expect(() =>
+        validateBoot(featuresWith(createCapOverviewFeature({ caps: [testCap] }))),
+      ).toThrow(/\[cap-overview\/tier-binding-missing\]/);
+    });
+
+    test("passing the tierBinding boots", () => {
+      const capOverview = createCapOverviewFeature({
+        caps: [testCap],
+        tierBinding: { restrictions, defaultTier: "free" },
+      });
+      expect(() => validateBoot(featuresWith(capOverview))).not.toThrow();
+    });
+  });
+
   test("registers all three queries and three screens", () => {
     const feature = createCapOverviewFeature({ caps: [testCap] });
     expect(feature.queryHandlers["tenant-caps:list"]).toBeDefined();
@@ -58,6 +95,15 @@ describe("cap-overview boot", () => {
     expect(feature.screens[TENANT_CAP_LIST_SCREEN_ID]?.type).toBe("projectionList");
     expect(feature.screens[MY_CAPS_SCREEN_ID]?.type).toBe("dashboard");
     expect(feature.screens[PLATFORM_TENANT_CAPS_SCREEN_ID]?.type).toBe("dashboard");
+  });
+
+  test("caps:usage is live for the tier assignment and for what the caps say they read", () => {
+    const feature = createCapOverviewFeature({
+      caps: [{ ...testCap, liveIfMounted: ["invoice", "app-record"] }, testCap],
+    });
+    const usage = feature.queryHandlers["caps:usage"];
+    expect(usage?.liveEntities).toEqual(["tier-assignment"]);
+    expect(usage?.liveIfMounted).toEqual(["invoice", "app-record"]);
   });
 
   test("default usage visibility is exactly the admin roles", () => {

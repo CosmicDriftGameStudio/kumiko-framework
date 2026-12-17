@@ -563,6 +563,7 @@ function resolveEffectiveRateLimits(
   if (declared.length > 0) return declared;
   if (!isSystemScope) return [];
   if (!resolver) return [];
+  if (requestContext.get()?.authStep === true) return [];
   if (isSystemIdentity(user)) return [];
   return [DEFAULT_SYSTEM_SCOPE_RATE_LIMIT];
 }

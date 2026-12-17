@@ -1,4 +1,4 @@
-import type { ExtraRouteDefinition } from "@cosmicdrift/kumiko-framework/api";
+import type { ExtraRouteDefinition, SseBroker } from "@cosmicdrift/kumiko-framework/api";
 import type { EffectiveFeaturesResolver } from "@cosmicdrift/kumiko-framework/engine";
 import {
   type AllInOneEntrypoint,
@@ -98,12 +98,14 @@ function prodJobOptions(
   composed: ProdComposedFeatures,
   connections: ProdConnections,
   config: ProdBootConfig,
+  sseBroker: SseBroker | undefined,
 ) {
   const queueNamePrefix = options.jobs?.queueNamePrefix;
   return {
-    ...jobRunLoggerCallbacks(composed.registry, connections.db),
+    ...jobRunLoggerCallbacks(composed.registry, connections.db, sseBroker),
     redisNamespace: connections.redisNamespace,
     maintenanceWindow: config.maintenanceWindow,
+    ...(sseBroker && { sseBroker }),
     ...(queueNamePrefix !== undefined && { queueNamePrefix }),
     ...(options.jobs?.getActiveTenantIds !== undefined && {
       getActiveTenantIds: options.jobs.getActiveTenantIds,
@@ -129,7 +131,13 @@ export function createProdEntrypoint(
 ): ProdEntrypoint {
   const runSingleInstance = options.runSingleInstance ?? options.eventDispatcher?.disabled !== true;
   const hasJobs = composed.registry.getAllJobs().size > 0;
-  const jobOptions = prodJobOptions(options, composed, connections, config);
+  const jobOptions = prodJobOptions(
+    options,
+    composed,
+    connections,
+    config,
+    entrypointOptions.sseBroker,
+  );
   const dispatcherTunables =
     options.eventDispatcher?.pollIntervalMs !== undefined
       ? { pollIntervalMs: options.eventDispatcher.pollIntervalMs }

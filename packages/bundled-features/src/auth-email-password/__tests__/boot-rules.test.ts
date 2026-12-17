@@ -4,6 +4,7 @@ import { bootRuleViolationOf } from "../../shared/__tests__/boot-rule-violation-
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import {
   assertCodeLoginHasNoEmailMfaFactor,
+  assertLoginLinkHasMfaChecker,
   assertSignupConsentTypesRequireOptIn,
 } from "../validate-options.ts";
 import { MIN_HMAC_SECRET_LENGTH } from "../web/constants.ts";
@@ -50,6 +51,23 @@ describe("auth-email-password code login with the e-mail MFA factor", () => {
   });
 });
 
+describe("auth-email-password login link next to auth-mfa", () => {
+  const mfa = { name: "auth-mfa", writeHandlers: {} } as unknown as FeatureDefinition;
+
+  test("without an mfaStatusChecker it violates the rule", () => {
+    const error = bootRuleViolationOf(() => assertLoginLinkHasMfaChecker([mfa], false));
+    expect(error.rule.id).toBe("auth-email-password/login-link-without-mfa-checker");
+  });
+
+  test("with the checker it is fine", () => {
+    expect(() => assertLoginLinkHasMfaChecker([mfa], true)).not.toThrow();
+  });
+
+  test("without auth-mfa no checker is needed", () => {
+    expect(() => assertLoginLinkHasMfaChecker([], false)).not.toThrow();
+  });
+});
+
 describe("auth-email-password signup consent notification types", () => {
   const fakeFeature = (requiresOptIn: boolean, unsubscribe = true) =>
     ({
@@ -71,6 +89,11 @@ describe("auth-email-password signup consent notification types", () => {
     expect(ruleOf(["promo:notify:nope"], [fakeFeature(true)]).message).toContain(
       "promo:notify:nope",
     );
+  });
+
+  test("a feature without any notifications violates the rule instead of crashing the boot", () => {
+    const bare = { name: "promo" } as unknown as FeatureDefinition;
+    expect(ruleOf(["promo:notify:news"], [bare]).message).toContain("promo:notify:news");
   });
 
   test("a type without requiresOptIn violates the rule", () => {
@@ -102,5 +125,28 @@ describe("auth-email-password signup consent boot wiring", () => {
       for (const check of feature.bootChecks) check({ features: [feature] });
     });
     expect(error.rule.id).toBe("auth-email-password/signup-consent-notification-types");
+  });
+});
+
+describe("auth-email-password login link boot wiring", () => {
+  const mfa = { name: "auth-mfa", writeHandlers: {} } as unknown as FeatureDefinition;
+  const loginLink = { appUrl: "https://app.example.com/login/link" };
+  const runBootChecks = (feature: ReturnType<typeof createAuthEmailPasswordFeature>) => {
+    for (const check of feature.bootChecks) check({ features: [feature, mfa] });
+  };
+
+  test("the feature stops the boot next to auth-mfa when no checker is wired", () => {
+    const error = bootRuleViolationOf(() =>
+      runBootChecks(createAuthEmailPasswordFeature({ loginLink })),
+    );
+    expect(error.rule.id).toBe("auth-email-password/login-link-without-mfa-checker");
+  });
+
+  test("with a checker the boot passes", () => {
+    const feature = createAuthEmailPasswordFeature({
+      loginLink,
+      mfaStatusChecker: async () => ({ required: false }),
+    });
+    expect(() => runBootChecks(feature)).not.toThrow();
   });
 });

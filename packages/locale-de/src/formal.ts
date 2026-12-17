@@ -314,6 +314,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die Abrechnung ist noch nicht aktiv. Ihr aktueller Tarif bleibt bestehen.",
   "billing-foundation.plans.cancelScheduled": "Ihr Abo endet am {date}.",
   "billing-foundation.plans.subscriptionPending": "Ihr Tarifwechsel wird gerade verarbeitet.",
+  "custom-fields.errors.changedMeanwhile":
+    "Jemand anderes hat ein Custom-Feld inzwischen geändert. Prüfen Sie die Werte und speichern Sie erneut, um Ihren zu übernehmen.",
   "custom-fields.form.createMode": "Speichern Sie zuerst den Eintrag, um Custom-Felder zu setzen.",
   "dispatcher.errors.network":
     "Netzwerkfehler. Bitte überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -371,6 +373,15 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ein offener Entwurf für dieses Formular gefunden. Möchten Sie ihn fortsetzen?",
   "kumiko.form.unsavedChangesActionConfirm":
     "Ungespeicherte Änderungen in diesem Formular gehen verloren, wenn Sie fortfahren.",
+  "kumiko.form.live.changed": "Inzwischen geändert: {fields}. Ihre Eingaben sind noch da.",
+  "kumiko.form.live.changedNotSaved":
+    "Noch nicht gespeichert. Inzwischen geändert: {fields}. Ihre Eingaben sind noch da.",
+  "kumiko.form.live.chooseFirst": "Bitte wählen Sie erst, welcher Wert gilt: {fields}.",
+  "kumiko.form.live.deleted":
+    "Dieser Eintrag wurde inzwischen gelöscht. Speichern geht nicht mehr, Ihre Eingaben stehen noch hier.",
+  "kumiko.form.live.locked":
+    "Dieser Eintrag wurde inzwischen gesperrt. Speichern geht nicht mehr, Ihre Eingaben stehen noch hier.",
+  "kumiko.form.live.mineApplies": "Beim Speichern gilt Ihr Wert.",
   "notesHistory.section.createMode": "Speichern Sie zuerst den Eintrag, um Notizen anzulegen.",
   "rateLimiting.errors.bucketOutsideTenant":
     "Sie können nur Rate-Limit-Buckets Ihres eigenen Mandanten oder Benutzers einsehen.",
@@ -744,6 +755,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.allowed.alarm.lead": "Ob Sie einer weckt, zeigt der Testalarm.",
   "kumiko.native.notifications.allowed.notice.lead":
     "Machen Sie einen Test, dann sehen Sie, ob sie ankommen.",
+  "kumiko.field.file-input.unreadable":
+    "{name} konnte nicht gelesen werden: Die Datei ist größer als 5 MB oder ließ sich nicht öffnen. Wählen Sie eine kleinere Datei.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Wenn alles passt, ist eine E-Mail an {email} unterwegs. Der Link darin öffnet die Website, dort legen Sie das neue Passwort fest.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

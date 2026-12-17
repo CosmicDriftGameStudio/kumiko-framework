@@ -10,6 +10,7 @@
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { CSRF_HEADER_NAME, readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
 import * as z from "zod";
+import { type LoginResponse, toLoginResponse } from "../../auth-foundation/web/index.ts";
 import { AuthHandlers, LOGIN_LINK_SESSION_EXCHANGE_METHOD } from "./constants.ts";
 import {
   failureFromErrorField,
@@ -25,7 +26,7 @@ import {
 } from "./static-client.ts";
 
 export type { KnownLoginFailureReason, LoginFailure } from "./login-failure.ts";
-export { parseRetryAfterSeconds };
+export { type LoginResponse, parseRetryAfterSeconds, toLoginResponse };
 
 export type TenantSummary = {
   readonly tenantId: string;
@@ -39,18 +40,6 @@ export type TenantSummary = {
 export type LoginRequest = {
   readonly email: string;
   readonly password: string;
-};
-
-export type LoginResponse = {
-  readonly token: string;
-  readonly user: {
-    readonly id: string;
-    readonly tenantId: string;
-    readonly roles: readonly string[];
-  };
-  // Present only when the server's auth.postAuthLanding resolver returned a
-  // valid path — see auth-routes.ts. Screens prefer this over loggedInHref.
-  readonly landingPath?: string;
 };
 
 export function csrfHeader(): Record<string, string> {
@@ -81,14 +70,6 @@ export type LoginResult =
   | { readonly kind: "mfa-challenge"; readonly challengeToken: string }
   | { readonly kind: "mfa-setup-required"; readonly preauthSetupToken: string }
   | { readonly kind: "failure"; readonly error: LoginFailure };
-
-export function toLoginResponse(
-  token: string,
-  user: LoginResponse["user"],
-  landingPath: unknown,
-): LoginResponse {
-  return typeof landingPath === "string" ? { token, user, landingPath } : { token, user };
-}
 
 // POST /api/auth/login. Success → token + user; MFA-enrolled user → a
 // challenge token the caller completes via auth-mfa's verify screen;
@@ -492,10 +473,17 @@ const LoginLinkInfoSchema = z.discriminatedUnion("state", [
 // Mirrors LoginLinkInfoData of login-link-info.query.ts.
 export type LoginLinkInfo = z.infer<typeof LoginLinkInfoSchema>;
 
+// A hung lookup must not keep the sign-in button disabled for a person holding a valid link.
+const LOGIN_LINK_INFO_TIMEOUT_MS = 5_000;
+
 // POST /api/auth/login-link-info. Describes the link without using it; null when the lookup is
 // unavailable (network, server without the route), so the page falls back to its plain form.
 export async function fetchLoginLinkInfo(token: string): Promise<LoginLinkInfo | null> {
-  const result = await postJson("/api/auth/login-link-info", { token });
+  const result = await postJson(
+    "/api/auth/login-link-info",
+    { token },
+    { timeoutMs: LOGIN_LINK_INFO_TIMEOUT_MS },
+  );
   if (result.kind !== "success") return null;
   const parsed = LoginLinkInfoSchema.safeParse(result.data["data"]);
   return parsed.success ? parsed.data : null;

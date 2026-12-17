@@ -100,6 +100,8 @@ describe("with-material3-theme plugin output", () => {
       plugin.pickerStylesSupported(Object.keys(plugin.colorRolesForMode("light", tokens)));
     expect(supported(exampleTokens)).toBe(true);
     expect(supported({})).toBe(false);
+    // `undefined` would trigger the default parameter and read app-tokens.json from disk; null exercises the path without any token data.
+    expect(supported(null)).toBe(false);
     expect(supported({ color: { light: { primary: "#336699" } } })).toBe(false);
     expect(
       supported({ color: { light: { primary: "#336699", bg: "#ffffff", fg: "#111111" } } }),

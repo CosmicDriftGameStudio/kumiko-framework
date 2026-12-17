@@ -1,6 +1,7 @@
 import type { EmbeddedSubFieldDef, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { ClaimKeyDefinition } from "@cosmicdrift/kumiko-types/handlers";
 import { buildEntityTable } from "../../db/table-builder.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import {
   type FromRule,
   type OwnershipMap,
@@ -281,7 +282,7 @@ function checkFromRuleRefs(rule: FromRule, roleName: string, args: OwnershipMapC
     // refPath is the qualified claim name ("feature:shortName").
     const claim = args.allClaimKeys.get(rule.refPath);
     if (!claim) {
-      const known = [...args.allClaimKeys.keys()].sort().join(", ") || "(none)";
+      const known = [...args.allClaimKeys.keys()].sort(compareByCodepoint).join(", ") || "(none)";
       throw bootRuleError(OWNERSHIP_RULES.unknownClaim, {
         message:
           `[Kumiko Ownership] ${args.scope} references unknown claim "${rule.refPath}" ` +
@@ -297,7 +298,7 @@ function checkFromRuleRefs(rule: FromRule, roleName: string, args: OwnershipMapC
   }
 
   if (!args.columnNames.has(rule.column)) {
-    const known = [...args.columnNames].sort().join(", ");
+    const known = [...args.columnNames].sort(compareByCodepoint).join(", ");
     throw bootRuleError(OWNERSHIP_RULES.unknownColumn, {
       message:
         `[Kumiko Ownership] ${args.scope} references column "${rule.column}" ` +
@@ -451,7 +452,7 @@ export function buildUnknownRoleMessage(
   scope: string,
   featureName: string,
 ): string {
-  const known = [...knownRoles].sort().join(", ");
+  const known = [...knownRoles].sort(compareByCodepoint).join(", ");
   return (
     `[Kumiko Ownership] ${scope} references unknown role "${roleName}" ` +
     `(feature: "${featureName}"). Roles are collected from handler access ` +

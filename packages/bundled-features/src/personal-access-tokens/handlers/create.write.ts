@@ -1,4 +1,3 @@
-import { MCP_FEATURE_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineWriteHandler,
@@ -13,7 +12,7 @@ import {
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { AUDIT_FEATURE } from "../../audit/index.ts";
+import { isMcpEnabledFor } from "../../audit/index.ts";
 import {
   encryptForDirectWrite,
   freshSignInFailure,
@@ -26,6 +25,7 @@ import { defaultLifetimeDays, mcpMaxDays, type PatConfigReader } from "../lifeti
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_ENTITY_NAME,
+  API_TOKEN_SOURCE,
   DEFAULT_MCP_TOKENS_PER_USER,
   MCP_PATH,
   MCP_TOKENS_PER_USER_KEY,
@@ -54,9 +54,9 @@ function mcpNotEnabled() {
   return unprocessable(PatErrors.mcpNotEnabled, "pat.errors.mcpNotEnabled");
 }
 
-// The route also refuses a tenant without audit, so both must be on. Boot guarantees that mcp-server is mounted.
+// Boot guarantees that mcp-server is mounted.
 async function isMcpOffForTenant(ctx: Pick<HandlerContext, "hasFeature">) {
-  return !((await ctx.hasFeature(MCP_FEATURE_NAME)) && (await ctx.hasFeature(AUDIT_FEATURE)));
+  return !(await isMcpEnabledFor((feature) => ctx.hasFeature(feature)));
 }
 
 // Runs in the write's transaction: count and insert share one lock per user, so parallel creates cannot both pass the cap.
@@ -179,6 +179,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
         "pat:create",
       );
       await insertOne(ctx.db, apiTokenTable, row);
+      await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
       return {
         isSuccess: true,
         data: {

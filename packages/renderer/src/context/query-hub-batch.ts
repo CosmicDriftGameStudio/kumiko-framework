@@ -81,14 +81,15 @@ export function createQueryBatchCollector(
 
 // One coalescing scheduler for all batched live entries: an event marks the affected
 // entries, and the single trailing run reloads exactly those, so they leave as one request.
-export function createBatchLiveReloader(reload: (key: string) => Promise<void>): {
+// A single marked key follows its own `batch` option: a batch of one only adds the envelope.
+export function createBatchLiveReloader(reload: (key: string, alone: boolean) => Promise<void>): {
   readonly forKey: (key: string) => LiveRefetchScheduler;
 } {
   const marked = new Set<string>();
   const shared = createLiveRefetchScheduler(async () => {
     const keys = [...marked];
     marked.clear();
-    await Promise.all(keys.map(reload));
+    await Promise.all(keys.map((key) => reload(key, keys.length === 1)));
   });
   return {
     forKey: (key) => ({

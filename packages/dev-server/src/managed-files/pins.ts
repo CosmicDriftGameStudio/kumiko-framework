@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 
 // peerDependencies stay out: libraries declare a lower bound (>=x.y.z) on purpose.
@@ -59,7 +60,7 @@ export function findKumikoPinErrors(packageJson: unknown): readonly string[] {
   for (const [scope, versions] of versionsByScope) {
     if (versions.size > 1) {
       errors.push(
-        `package.json: ${scope} packages are pinned to ${versions.size} versions (${[...versions].sort().join(", ")}). Use one version per scope.`,
+        `package.json: ${scope} packages are pinned to ${versions.size} versions (${[...versions].sort(compareByCodepoint).join(", ")}). Use one version per scope.`,
       );
     }
   }

@@ -26,6 +26,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Project } from "ts-morph";
 import { cliFlagsError, type GuardViolation, reportResults } from "./_lib/guard-kit";
 import { frameworkTsConfigPath, resolveRepoRoots } from "./_lib/roots";
@@ -158,7 +159,7 @@ function readBaselineFile(baselinePath: string): BaselineParse {
 // names. addSourceFileAtPath is idempotent, so a shared entry is parsed once.
 export function exportNamesForEntry(project: Project, absEntryPath: string): string[] {
   const sourceFile = project.addSourceFileAtPath(absEntryPath);
-  return [...sourceFile.getExportedDeclarations().keys()].sort();
+  return [...sourceFile.getExportedDeclarations().keys()].sort(compareByCodepoint);
 }
 
 // ── 2. Diff logic (pure) ─────────────────────────────────────────────────
@@ -439,7 +440,7 @@ export function evaluatePublicExportsChangelog(args: {
   const parsed = readBaselineFile(baselinePath);
   if (parsed.kind !== "ok") {
     console.error(
-      `  Baseline ${parsed.kind === "unreadable" ? "unreadable" : "format drift"}: ${parsed.detail}. Re-run with \`--write-baseline\`.`,
+      `  Baseline ${parsed.kind === "unreadable" ? "unreadable" : "format drift"} (${baselinePath}). Re-run with \`--write-baseline\`.`,
     );
     return { scans, baselineStatus: "format-drift", findings: [] };
   }

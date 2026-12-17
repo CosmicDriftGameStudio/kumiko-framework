@@ -37,6 +37,7 @@ import {
   leaseEditScreen,
   leaseHubScreen,
   leaseListEmptyScreen,
+  leaseListGroupedScreen,
   leaseListScreen,
   leaseListShortScreen,
   leaseSuccessionListScreen,
@@ -183,6 +184,7 @@ export const rentalFeature = defineFeature("rental", (r) => {
   r.screen(leaseHubScreen);
   r.screen(leaseDetailGapsScreen);
   r.screen(leaseListEmptyScreen);
+  r.screen(leaseListGroupedScreen);
   r.screen(leaseSuccessionListScreen);
   r.screen(rentalDashboardScreen);
   r.screen(adjustRentScreen);

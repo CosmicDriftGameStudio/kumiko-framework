@@ -2,6 +2,7 @@ import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
+import { USER_SESSION_SOURCE } from "../constants.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import { formatDeviceLabel, parsedDeviceSchema, parseUserAgent } from "../web/user-agent.ts";
 
@@ -24,6 +25,7 @@ export const createDetailQuery = (adminRoles: readonly string[] = access.admin) 
     name: "user-session:detail",
     schema: z.object({ id: z.uuid() }),
     access: { roles: adminRoles },
+    liveSources: [USER_SESSION_SOURCE],
     description:
       "Loads one session of the active tenant by its id with owner, timestamps and decrypted IP/user-agent; use it when an admin investigates a specific session found through the session list.",
     // Decrypted IP and user-agent.

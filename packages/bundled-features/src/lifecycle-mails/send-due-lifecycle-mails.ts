@@ -136,6 +136,7 @@ export async function sendDueLifecycleMails(
   ctx: JobContext,
   options: LifecycleMailsOptions,
 ): Promise<void> {
+  if (options.steps.length === 0 && (options.announcements ?? []).length === 0) return;
   const tenant = await fetchOne<{
     status: TenantLifecycleStatus;
     insertedAt: Temporal.Instant;

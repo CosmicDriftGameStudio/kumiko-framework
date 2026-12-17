@@ -57,8 +57,52 @@ export function createMenuButtonOf(
     : { key: "create", label: menuLabel, symbol: "plus", menu: entries, onPress: () => {} };
 }
 
-/** The floating button's targets: the plus menu's entries, one per list that can create a record. */
+/** An app's own entry of the start page's plus; `label` is an i18n key or plain text. */
+export type HomeCreateEntry = {
+  readonly screenId: string;
+  readonly label: string;
+  readonly iconKey?: string;
+};
+
+/** The start page's plus from the app's own entries instead of the lists: none, no plus; one, a plain button that opens it. */
+export function createButtonFromEntries(
+  entries: readonly HomeCreateEntry[],
+  translate: (key: string) => string,
+  menuLabel: string,
+  open: (screenId: string) => void,
+  symbolFor: (iconKey: string) => SFSymbol | undefined = () => undefined,
+): HeaderButtonSpec | undefined {
+  const [only, ...more] = entries;
+  if (only === undefined) return undefined;
+  if (more.length === 0) {
+    return {
+      key: `create:${only.screenId}`,
+      label: translate(only.label),
+      symbol: "plus",
+      ...(only.iconKey !== undefined && { iconKey: only.iconKey }),
+      onPress: () => open(only.screenId),
+    };
+  }
+  const menu = entries.map((entry) => {
+    const symbol = entry.iconKey === undefined ? undefined : symbolFor(entry.iconKey);
+    return {
+      key: `create:${entry.screenId}`,
+      label: translate(entry.label),
+      ...(symbol !== undefined && { symbol }),
+      ...(entry.iconKey !== undefined && { iconKey: entry.iconKey }),
+      onPress: () => open(entry.screenId),
+    };
+  });
+  return { key: "create", label: menuLabel, symbol: "plus", menu, onPress: () => {} };
+}
+
+/** The floating button's targets: the plus menu's entries, or the button itself when it opens one screen directly. */
 export function createFabTargetsOf(button: HeaderButtonSpec | undefined): readonly FabTarget[] {
+  if (button !== undefined && button.menu === undefined) {
+    return [
+      { key: button.key, label: button.label, iconKey: button.iconKey, onPress: button.onPress },
+    ];
+  }
   return (button?.menu ?? []).map((entry) => ({
     key: entry.key,
     label: entry.label,

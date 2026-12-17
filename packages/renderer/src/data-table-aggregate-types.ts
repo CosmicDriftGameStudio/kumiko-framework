@@ -34,6 +34,11 @@ export type DataTableServerGroups = {
   readonly totalCount: number;
   readonly onToggle: (key: string) => void;
   readonly onLoadMore: (key: string) => void;
+  /**
+   * Headings call this when they mount or come on screen. Renderers re-run it whenever the
+   * function's identity changes, so a provider must change the identity when the groups reset
+   * (filter, sort); a stable function means headings still on screen never report again.
+   */
   readonly onHeaderVisible: (key: string) => void;
 };
 

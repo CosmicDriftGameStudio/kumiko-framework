@@ -647,6 +647,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Paramètres",
   "config.settings.user": "Personnel",
   "custom-fields.errors.saveFailed": "Échec de l'enregistrement.",
+  "custom-fields.errors.changedMeanwhile":
+    "Quelqu'un d'autre a modifié entre-temps un champ personnalisé. Vérifiez les valeurs et enregistrez à nouveau pour appliquer la vôtre.",
   "custom-fields.form.createMode":
     "Enregistrez d'abord l'entité pour ajouter des valeurs de champs personnalisés.",
   "custom-fields.form.save": "Enregistrer les champs personnalisés",
@@ -1068,6 +1070,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-input.summary-rows": "{name} : {count} lignes de données",
   "kumiko.field.file-input.not-utf8":
     "{name} n’est pas un fichier texte UTF-8 et n’a pas été lu. Enregistrez le fichier en UTF-8 (par exemple CSV UTF-8) et choisissez-le à nouveau.",
+  "kumiko.field.file-input.unreadable":
+    "{name} n’a pas pu être lu : le fichier dépasse 5 Mo ou n’a pas pu être ouvert. Choisissez un fichier plus petit.",
   "kumiko.field.file-upload.attached": "Fichier joint",
   "kumiko.field.file-upload.change": "Modifier",
   "kumiko.field.file-upload.remove": "Supprimer",
@@ -1142,6 +1146,22 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "L'enregistrement a été modifié entre-temps. Rechargez et réessayez.",
   "kumiko.form.extension.save-failed": "Un champ personnalisé n'a pas pu être enregistré.",
+  "kumiko.form.live.changed": "Modifié entre-temps : {fields}. Vos saisies sont toujours là.",
+  "kumiko.form.live.changedNotSaved":
+    "Pas encore enregistré. Modifié entre-temps : {fields}. Vos saisies sont toujours là.",
+  "kumiko.form.live.chooseFirst": "Choisissez d'abord quelle valeur compte : {fields}.",
+  "kumiko.form.live.deleted":
+    "Cette entrée a été supprimée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Garder la mienne",
+  "kumiko.form.live.keepValue": "Garder « {value} »",
+  "kumiko.form.live.locked":
+    "Cette entrée a été verrouillée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
+  "kumiko.form.live.mineApplies": "Votre valeur comptera à l'enregistrement.",
+  "kumiko.form.live.takeTheirs": "Prendre cette valeur",
+  "kumiko.form.live.takeValue": "Prendre « {value} »",
+  "kumiko.form.live.takenOver": "mis à jour",
+  "kumiko.form.live.theirValue": "Par quelqu'un d'autre : {value}",
   "kumiko.form.noUnsavedChanges": "Aucune modification non enregistrée",
   "kumiko.form.saved": "Enregistré",
   "kumiko.form.on-this-page": "Sur cette page",
@@ -1183,6 +1203,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "Afficher {added} en plus, {removed} en moins",
   "kumiko.list.newData.addedShort": "{count} en plus",
   "kumiko.list.newData.removedShort": "{count} en moins",
+  "kumiko.list.newData.rowGone": "disparu",
   "kumiko.list.no-results": "Aucun résultat pour « {query} »",
   "kumiko.list.no-results.hint": "Vérifiez l’orthographe ou essayez un autre terme.",
   "kumiko.list.related-list-truncated":
@@ -1349,6 +1370,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.workspaces": "Espaces de travail",
   "kumiko.native.home.allClear": "Tout va bien",
   "kumiko.native.home.statusAsOf": "À jour à {time}",
+  "kumiko.native.stale.offlineAsOf": "Pas de connexion, à jour à {time}",
   "kumiko.native.home.create": "Créer",
   "kumiko.native.home.searchEmpty": "Aucun résultat",
   "kumiko.native.home.showAll": "Tout afficher",
@@ -1389,6 +1411,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.submit": "Envoyer le lien",
   "kumiko.native.emailRequest.sent":
     "Si tout est correct, un e-mail est en route vers {email}. Le lien ouvre le site web ; la connexion se fait ensuite ici, dans l'application.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Si tout est correct, un e-mail est en route vers {email}. Le lien ouvre le site web, où l'on définit le nouveau mot de passe.",
   "kumiko.native.emailRequest.resend": "Renvoyer",
   "kumiko.native.emailRequest.back": "Retour à la connexion",
   "kumiko.native.emailRequest.unexpected": "Cela n'a pas fonctionné. Réessayez plus tard.",
@@ -1442,6 +1466,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.reference.system-tenant": "Système",
   "kumiko.reference.system-user": "Système",
   "kumiko.reference.unknown-user": "Inconnu",
+  "kumiko.reference.unknown": "Non disponible",
   "kumiko.rowAction.failed": "Échec de l'action",
   "kumiko.rowAction.deleted": "Supprimé",
   "kumiko.rowAction.deletedNamed": "« {label} » supprimé",
@@ -4404,6 +4429,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Appel depuis un site web non autorisé",
   "audit.token.reason.revoked": "Le jeton a été révoqué",
   "audit.token.reason.expired": "Le jeton a expiré",
+  "audit.token.reason.wrong_route": "Jeton utilisé sur une route qui ne lui est pas destinée",
+  "audit.token.reason.wrong_kind": "Le jeton n'est pas un jeton MCP",
+  "audit.token.reason.kind_not_allowed": "L'application n'autorise plus ce type de jeton",
   "audit.token.rows.none": "rien lu",
   "audit.token.alert.title": "{name} : {count} appels refusés",
   "audit.token.alert.unknown": "Jeton inconnu {prefix}",

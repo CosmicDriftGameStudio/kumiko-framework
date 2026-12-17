@@ -3,7 +3,6 @@ import {
   EXT_PRINCIPAL_STATUS,
   isPrincipalStatusPlugin,
   type NotificationTemplateContext,
-  type NotificationTemplateFn,
   type Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -22,13 +21,6 @@ function validLocaleOrUndefined(value: unknown): string | undefined {
     : undefined;
 }
 
-// Outside the notification catalog only a function that declares a second parameter asks for
-// the recipient context, so one-parameter templates cost no profile read. Catalog notifications
-// always resolve it (see templateContextFor in delivery-service.ts).
-export function templateWantsContext(templateFn: NotificationTemplateFn | undefined): boolean {
-  return templateFn !== undefined && templateFn.length > 1;
-}
-
 export type TemplateContextResolver = {
   /** Context of one recipient; `userId` null (direct route) skips the user profile. */
   readonly forRecipient: (args: {
@@ -37,7 +29,7 @@ export type TemplateContextResolver = {
     readonly requestedLocale: string | undefined;
     readonly tenantLocale: () => Promise<string | number | boolean | undefined>;
   }) => Promise<NotificationTemplateContext>;
-  /** Context without a profile lookup, for templates that never read it. */
+  /** Context without a profile lookup, for renders that have no recipient (previews). */
   readonly withoutLookup: (requestedLocale: string | undefined) => NotificationTemplateContext;
 };
 
@@ -45,6 +37,11 @@ export function createTemplateContextResolver(
   registry: Registry,
   defaultLocale: string | undefined,
 ): TemplateContextResolver {
+  if (defaultLocale !== undefined && !isValidLocaleTag(defaultLocale)) {
+    throw new Error(
+      `delivery: defaultLocale "${defaultLocale}" is not a valid locale tag (expected e.g. "de" or "pt-BR")`,
+    );
+  }
   let i18n: ReturnType<typeof createDeclaredI18n> | undefined;
   const appDefault = validLocaleOrUndefined(defaultLocale) ?? FALLBACK_LOCALE;
 

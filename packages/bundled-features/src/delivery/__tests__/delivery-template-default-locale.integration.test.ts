@@ -5,6 +5,7 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
+  type NotificationTemplateFn,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -42,6 +43,14 @@ const probe = defineFeature("locale-probe", (r) => {
     templates: {
       inApp: (data, { t }) => ({ title: t("locale-probe.warning", { name: data["name"] }) }),
     },
+  });
+  // Wrapper: declared length is 0, yet the inner template reads the recipient context.
+  const innerWarning: NotificationTemplateFn = (data, { t }) => ({
+    title: t("locale-probe.warning", { name: data["name"] }),
+  });
+  r.notification({
+    name: "wrapped",
+    templates: { inApp: (...args) => innerWarning(...args) },
   });
   r.notification({
     name: "plain",
@@ -96,5 +105,23 @@ describe("defaultLocale option", () => {
 
     const rows = await selectMany(stack.db, inAppMessagesTable, { userId: id });
     expect(rows.map((row) => String(row["title"]))).toEqual(["Pumpe 3 braucht Aufmerksamkeit"]);
+  });
+
+  test("a wrapped template with zero declared parameters still gets the recipient's own locale", async () => {
+    const { id } = await seedUser(stack.db, {
+      email: "wrapped-en@default.test",
+      displayName: "x",
+      locale: "en",
+    });
+
+    await deliveryService.notify(
+      "locale-probe:notify:wrapped",
+      { to: id, data: { name: "Pump 3" }, immediate: true },
+      system,
+      tenantId,
+    );
+
+    const rows = await selectMany(stack.db, inAppMessagesTable, { userId: id });
+    expect(rows.map((row) => String(row["title"]))).toEqual(["Pump 3 needs attention"]);
   });
 });

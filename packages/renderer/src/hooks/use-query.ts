@@ -1,5 +1,6 @@
 import { type QueryContract, qualifiedNameOf } from "@cosmicdrift/kumiko-types/handler-contract";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useAppFeatures } from "../app/app-features-context.tsx";
 import { useQueryHub } from "../context/dispatcher-context.tsx";
 import { usePageVisibility } from "../context/page-visibility-context.tsx";
 import {
@@ -9,7 +10,7 @@ import {
   selectQueryData,
 } from "../context/query-hub.ts";
 import type { DispatcherError } from "../headless/index.ts";
-import { useLiveEntitiesForQuery } from "./live-query-entities.ts";
+import { useLiveEntitiesForQuery, warnDeadLiveQuery } from "./live-query-entities.ts";
 import { useRefetchEvents } from "./use-refetch-events.ts";
 
 export { entityFromQueryType } from "./live-query-entities.ts";
@@ -17,8 +18,8 @@ export { entityFromQueryType } from "./live-query-entities.ts";
 // React wrapper around the query hub of the DispatcherProvider. Hooks with the
 // same type and serialized payload share one state per key: one request on
 // mount, one per polling tick and live refetch, and a refetch from any hook
-// updates all of them. The state is held only while a hook is subscribed, so
-// there is no cache; `refetch` reloads after a mutation.
+// updates all of them. The state is held only while a hook is subscribed
+// (unless the provider asks the hub to retain answers); `refetch` reloads after a mutation.
 //
 // Cancellation lives in the hub: a newer fetch aborts the older one's network
 // call, and the last unsubscribe aborts whatever is still running.
@@ -32,6 +33,13 @@ export type UseQueryResult<TData> = {
   readonly error: DispatcherError | null;
   readonly loading: boolean;
   readonly refetch: () => Promise<void>;
+};
+
+type AnswerCount = {
+  // Counts answers when the hook was asked to `trackAnswers`, else 0.
+  readonly answerSeq: number;
+  // Time (ms) of the last successful answer for the shown data; null before the first one.
+  readonly answeredAt: number | null;
 };
 
 export type UseQueryOptions = {
@@ -61,23 +69,29 @@ export type UseQueryOptions = {
   // refetches included. For many small queries side by side, like menu counters; without
   // dispatcher or server support each one is its own request.
   readonly batch?: boolean;
+  // Re-renders on every successful answer, also one that equals the data already shown, and
+  // exposes the count as `answerSeq`. Without it an unchanged answer wakes nobody.
+  readonly trackAnswers?: boolean;
 };
+
+const NO_SUBSCRIPTION = (): (() => void) => () => {};
+const NO_ANSWERS = (): number => 0;
 
 export function useQuery<TPayload, TResult>(
   contract: QueryContract<TPayload, TResult>,
   payload: NoInfer<TPayload>,
   options?: UseQueryOptions,
-): UseQueryResult<TResult>;
+): UseQueryResult<TResult> & AnswerCount;
 export function useQuery<TData = unknown>(
   type: string,
   payload: unknown,
   options?: UseQueryOptions,
-): UseQueryResult<TData>;
+): UseQueryResult<TData> & AnswerCount;
 export function useQuery<TData>(
   target: string | QueryContract<unknown, TData>,
   payload: unknown,
   options: UseQueryOptions = {},
-): UseQueryResult<TData> {
+): UseQueryResult<TData> & AnswerCount {
   const type = qualifiedNameOf(target);
   const hub = useQueryHub();
   const {
@@ -87,6 +101,7 @@ export function useQuery<TData>(
     concurrency,
     resultField,
     batch = false,
+    trackAnswers = false,
   } = options;
   const validConcurrency = isValidConcurrency(concurrency) ? concurrency : undefined;
 
@@ -121,6 +136,17 @@ export function useQuery<TData>(
   if (state?.settled === true) lastSettled.current = state;
   const shown = state?.settled === true ? state : lastSettled.current;
 
+  const subscribeAnswers = useCallback(
+    (listener: () => void) =>
+      trackAnswers ? hub.subscribeAnswers(key, listener) : NO_SUBSCRIPTION(),
+    [hub, key, trackAnswers],
+  );
+  const readAnswerSeq = useCallback(
+    () => (trackAnswers ? hub.getAnswerSeq(key) : NO_ANSWERS()),
+    [hub, key, trackAnswers],
+  );
+  const answerSeq = useSyncExternalStore(subscribeAnswers, readAnswerSeq, readAnswerSeq);
+
   const refetch = useCallback((): Promise<void> => hub.load(key, "refetch"), [hub, key]);
 
   const pageVisibility = usePageVisibility();
@@ -145,6 +171,10 @@ export function useQuery<TData>(
   // Live mode: the hub opens one SSE subscription per key and refetches on events.
   const subscribeLive = useRefetchEvents();
   const liveEntities = useLiveEntitiesForQuery(type);
+  const features = useAppFeatures();
+  useEffect(() => {
+    if (live && enabled) warnDeadLiveQuery(type, features);
+  }, [live, enabled, type, features]);
   useEffect(() => {
     // skip: live mode or query disabled, no SSE subscription needed
     if (!live || !enabled) return;
@@ -157,6 +187,9 @@ export function useQuery<TData>(
     data: shown ? selectQueryData<TData>(shown, resultField) : null,
     error: shown?.error ?? null,
     loading: state === undefined ? enabled : state.loading,
+    // Read at render time: an error or any state change redraws, an unchanged answer wakes nobody.
+    answeredAt: state?.settled === true && state.hasData ? hub.getAnsweredAt(key) : null,
     refetch,
+    answerSeq,
   };
 }

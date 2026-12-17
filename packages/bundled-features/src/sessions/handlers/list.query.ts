@@ -8,6 +8,7 @@ import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
+import { USER_SESSION_SOURCE } from "../constants.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import { formatDeviceLabel, parsedDeviceSchema, parseUserAgent } from "../web/user-agent.ts";
 
@@ -37,6 +38,7 @@ export const createListQuery = (adminRoles: readonly string[] = access.admin) =>
       sortDirection: z.enum(["asc", "desc"]).optional(),
     }),
     access: { roles: adminRoles },
+    liveSources: [USER_SESSION_SOURCE],
     description:
       "Lists every session in the active tenant, live and revoked, sortable by id, user, creation, expiry or revocation, for an admin auditing who is signed in.",
     outputSchema: z.object({

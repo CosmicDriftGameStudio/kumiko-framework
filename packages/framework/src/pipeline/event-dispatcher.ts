@@ -156,6 +156,10 @@ export type EventConsumer = {
   // Optional batch fast-path for this turn's events — see
   // EventConsumerBatchHandler for the fallback and replay-safety contract.
   readonly batchHandler?: EventConsumerBatchHandler;
+  // Runs after a turn that processed events has committed (cursor and handler writes are durable),
+  // so a signal sent from here is never ahead of the data it announces. A throw is logged and
+  // changes nothing: the pass counts as successful, the cursor stays and no backoff starts.
+  readonly afterTurnCommit?: () => Promise<void>;
   readonly errorPolicy?: EventConsumerErrorPolicy;
   // Owning feature — when present, the dispatcher skips this consumer's
   // pass while the feature is globally disabled. Events remain in the store
@@ -809,6 +813,15 @@ export function createEventDispatcher(options: EventDispatcherOptions): EventDis
           persistedOutcome.pendingGaps.length,
         );
       });
+
+      if (processed > 0 && consumer.afterTurnCommit !== undefined) {
+        try {
+          await consumer.afterTurnCommit();
+        } catch (hookErr) {
+          const hookMsg = hookErr instanceof Error ? hookErr.message : String(hookErr);
+          logDispatcherError(`${consumer.name} afterTurnCommit failed: ${hookMsg}`);
+        }
+      }
 
       // Pass completed without throwing — clear any backoff from a prior
       // failure so the next unrelated outage gets its own fresh delay

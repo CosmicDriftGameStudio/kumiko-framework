@@ -167,10 +167,11 @@ function renderCardContent(
 // The title and emphasized lines set their own colour, so a wrapper colour alone does not reach them.
 const CARD_MUTED_TEXT = "text-muted-foreground [&_.text-foreground]:text-muted-foreground";
 
-// `contents`: the wrapper has no box, so a change of look never moves the card's parts.
+// `contents`: the wrapper has no box, so a change of look never moves the card's parts. It draws no decoration itself, and inline-block/flex parts (pills, emphasized lead) do not inherit one, so every descendant is struck.
 function cardTextLook(m: DataTableModel, row: ListRowViewModel): string | undefined {
-  if (m.rowStruck?.(row) === true) return cn("contents *:line-through", CARD_MUTED_TEXT);
-  return m.rowMuted?.(row) === true ? cn("contents", CARD_MUTED_TEXT) : undefined;
+  if (m.rowStruck?.(row) === true) return cn("contents **:line-through", CARD_MUTED_TEXT);
+  if (m.rowMuted?.(row) !== true) return undefined;
+  return cn("contents", CARD_MUTED_TEXT, m.rowNote?.(row) !== undefined && "*:grayscale");
 }
 
 type CardSectionsInput = {
@@ -236,6 +237,7 @@ function cardRowClassName(
     layout.menuBesideTitle && "flex-wrap gap-y-1",
     toneClass,
     fills && cardFillClass(rowTone?.(row)),
+    m.rowNote?.(row) !== undefined && "row-hatch",
     m.focusedRowId === row.id && ASSISTANT_FOCUS_CARD_CLASS,
     // A toned card already pads past its inner 4px stripe (see cardToneClass); a later pl-* would override it.
     !toned && cardLeftPadding(layout.leadingControls),

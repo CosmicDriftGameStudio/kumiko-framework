@@ -1324,6 +1324,49 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     expect(extrasCalls).toEqual([onCatalogTerms, onCatalogTerms]);
   });
 
+  test("create-checkout-session through a provider the catalog does not sell with keeps the catalog terms off", async () => {
+    trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
+    const twoProviders = await setupTestStack({
+      features: [
+        createConfigFeature(),
+        createTenantFeature(),
+        createComplianceProfilesFeature(),
+        createTenantLifecycleFeature(),
+        createBillingFoundationFeature({
+          baseUrl: "https://app.example.com",
+          catalog: catalog({
+            providerName: "mock-full-provider",
+            automaticTax: true,
+            ...trialCatalog,
+          }),
+          now: () => NOW,
+        }),
+        extrasProviderFeature("mock-full-provider", {
+          supportsAutomaticTax: true,
+          supportsTrialEnd: true,
+        }),
+        extrasProviderFeature("mock-uncatalogued-provider", {}),
+      ],
+    });
+    try {
+      await unsafeCreateEntityTable(twoProviders.db, tenantEntity);
+      await unsafeCreateEntityTable(twoProviders.db, tenantComplianceProfileEntity);
+      await twoProviders.http.writeOk(
+        "billing-foundation:write:create-checkout-session",
+        {
+          providerName: "mock-uncatalogued-provider",
+          priceId: "price_pro",
+          successUrl: "https://app.example.com/ok",
+          cancelUrl: "https://app.example.com/cancel",
+        },
+        adminFor(7320),
+      );
+      expect(extrasCalls).toEqual([{ priceId: "price_pro" }]);
+    } finally {
+      await twoProviders.cleanup();
+    }
+  });
+
   test("the catalog callback gets the buyer's tenant", async () => {
     const seen: string[] = [];
     const recording = await extrasStack(

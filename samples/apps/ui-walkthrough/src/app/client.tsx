@@ -5,6 +5,7 @@ import { emailPasswordClient } from "@cosmicdrift/kumiko-bundled-features/auth-e
 import { billingFoundationClient } from "@cosmicdrift/kumiko-bundled-features/billing-foundation/web";
 import { channelPushClient } from "@cosmicdrift/kumiko-bundled-features/channel-push/web";
 import { deliveryClient } from "@cosmicdrift/kumiko-bundled-features/delivery/web";
+import { notesHistoryClient } from "@cosmicdrift/kumiko-bundled-features/notes-history/web";
 import { textBlocksClient } from "@cosmicdrift/kumiko-bundled-features/template-resolver/web";
 import { documentDesignerClient } from "@cosmicdrift/kumiko-document-designer/web";
 import { localeDeClient } from "@cosmicdrift/kumiko-locale-de/web";
@@ -34,6 +35,7 @@ createKumikoApp({
     }),
     channelPushClient({ appName: "Kumiko Walkthrough" }),
     billingFoundationClient(),
+    notesHistoryClient(),
     textBlocksClient(),
     documentDesignerClient(),
   ],

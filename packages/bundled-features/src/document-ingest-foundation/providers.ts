@@ -4,6 +4,7 @@
 
 import type { FeatureDefinition, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { normalizeMimeType } from "@cosmicdrift/kumiko-framework/files";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { DOCUMENT_INGEST_REQUESTED_EVENT_QN } from "./events.ts";
 
@@ -70,7 +71,7 @@ export function resolveDocumentIngestProviders(
 
 export function listIngestibleMimeTypes(registry: Registry): readonly string[] {
   const usages = registry.getExtensionUsages(EXT_DOCUMENT_INGEST_PROVIDER);
-  return [...resolveDocumentIngestProviders(usages).keys()].sort();
+  return [...resolveDocumentIngestProviders(usages).keys()].sort(compareByCodepoint);
 }
 
 export type DocumentIngestProviderJobTrigger = {

@@ -162,6 +162,18 @@ describe("the Android bar", () => {
     expect(options.headerLeft).toBeUndefined();
   });
 
+  test("the search field and its icon take the theme's colors, on Android only", () => {
+    const spec = { search: { placeholder: "Suchen", onChangeText: () => {} } };
+    const colored = { ...latest, searchColors: { text: "#eeeeee", hint: "#999999" } };
+    expect(headerOptionsOf(spec, colored).headerSearchBarOptions).toMatchObject({
+      headerIconColor: "#eeeeee",
+      textColor: "#eeeeee",
+      hintTextColor: "#999999",
+    });
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    expect(headerOptionsOf(spec, colored).headerSearchBarOptions).not.toHaveProperty("textColor");
+  });
+
   test("off Android the options carry no bar items", () => {
     Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
     const options = headerOptionsOf(

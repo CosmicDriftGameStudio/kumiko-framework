@@ -91,6 +91,7 @@ export {
   ExtensionSectionsProvider,
   extensionSectionName,
   useExtensionSectionComponent,
+  useExtensionSectionName,
 } from "./app/extension-sections.tsx";
 export type {
   AppSchema,
@@ -197,6 +198,7 @@ export {
 export type { DraftStorage, DraftStorageProviderProps } from "./context/draft-storage-context.tsx";
 export { DraftStorageProvider, useDraftStorage } from "./context/draft-storage-context.tsx";
 export { EmbeddedScreenProvider, useIsEmbeddedScreen } from "./context/embedded-screen-context.tsx";
+export { withOwnWriteMemory } from "./context/own-writes.ts";
 export type { ScreenFocus } from "./context/screen-focus-context.tsx";
 export {
   ScreenFocusProvider,
@@ -225,6 +227,7 @@ export type {
   UseCompletionResult,
 } from "./hooks/use-ai-text.ts";
 export { AI_TEXT_RUN_QN, useAiTextAction, useCompletion } from "./hooks/use-ai-text.ts";
+export { CAPS_USAGE_QUERY } from "./hooks/use-create-cap-reached.ts";
 export { useDebouncedValue } from "./hooks/use-debounced-value.ts";
 export type { DebouncedWrite, DebouncedWriteResult } from "./hooks/use-debounced-write.ts";
 export { useDebouncedWrite } from "./hooks/use-debounced-write.ts";

@@ -1,6 +1,7 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 
 import type { DispatchWriteRef, JobTriggerEvent } from "@cosmicdrift/kumiko-types/handlers";
+import type { SseBroker } from "../api/sse-broker.ts";
 import type {
   AppContext,
   JobRunIn,
@@ -105,6 +106,9 @@ export type JobRunnerOptions = {
   registry: Registry;
   context: AppContext;
   redisUrl: string;
+  // Lets jobs announce changed data sources (ctx.services.liveSources). Absent: the service is
+  // absent too, jobs call it with `?.`.
+  sseBroker?: SseBroker | undefined;
   // Which lane this runner CONSUMES — i.e. starts a BullMQ worker for and
   // schedules cron/boot jobs on. Undefined = enqueuer-only: the runner
   // still holds queue-clients for BOTH lanes so dispatch()/handleEvent()

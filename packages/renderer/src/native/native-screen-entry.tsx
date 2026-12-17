@@ -4,6 +4,8 @@ import { hasRowClickTarget } from "../app/app-boot.ts";
 import type { AppSchema } from "../app/feature-schema.ts";
 import { ScreenGates } from "../app/kumiko-screen.tsx";
 import { type NavRoute, useNav } from "../app/nav.tsx";
+import { lastSegment } from "../app/qn.ts";
+import { findRowClickAction } from "../app/row-actions.ts";
 import { findEditScreenForEntity } from "../app/screen-lookup.ts";
 import {
   ErrorBoundary,
@@ -22,6 +24,27 @@ import { routeKey, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { SheetStackHost } from "./system-sheet.tsx";
 import { useThemedStyles } from "./theme.tsx";
+
+// A `rowClick` action wins over the entity's detail page, as in the browser. Only a detail page is
+// opened by the tap itself: a form or a drawer behind the row stays an action of the page drawn from it.
+function rowsOpenOwnPage(
+  features: AppSchema["features"],
+  screen: AppSchema["features"][number]["screens"][number],
+): boolean {
+  if (screen.type !== "entityList" && screen.type !== "projectionList") return false;
+  const rowClick = findRowClickAction(screen.rowActions);
+  if (rowClick === undefined)
+    return screen.type === "entityList" && hasDetailScreen(features, screen.entity);
+  if (rowClick.kind !== "navigate") return false;
+  if (rowClick.screen === undefined) return hasDetailScreen(features, rowClick.entity);
+  const targetId = lastSegment(rowClick.screen);
+  return features.some((feature) =>
+    feature.screens.some(
+      (candidate) =>
+        candidate.type === "projectionDetail" && lastSegment(candidate.id) === targetId,
+    ),
+  );
+}
 
 export function ScreenEntry({
   app,
@@ -96,9 +119,7 @@ export function ScreenEntry({
                 />
               </ScreenGates>
             ) : (
-              <RowsOpenOwnPageContext
-                value={screen.type === "entityList" && hasDetailScreen(features, screen.entity)}
-              >
+              <RowsOpenOwnPageContext value={rowsOpenOwnPage(features, screen)}>
                 <KumikoScreen
                   schema={owner}
                   qn={`${owner.featureName}:screen:${screen.id}`}

@@ -1,11 +1,10 @@
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import type { CapLimitContext } from "../cap-counter/index.ts";
+import { isTierAllowedForTenant, type TierTenantRestrictions } from "../tier-engine/index.ts";
 
 /** "cents" are EUR minor units and always render as a euro amount (e.g. "12,34 €"); caps in another
  *  currency are not supported. */
-import { isTierAllowedForTenant, type TierTenantRestrictions } from "../tier-engine/index.ts";
-
 export type CapUnit = "count" | "mb" | "tokens" | "cents";
 
 // Closed vocabulary for the dashboard cards' icon chip — cap-cards-panel.tsx
@@ -56,6 +55,9 @@ export type CapSpec = {
     db: TenantDb,
     tenantIds: readonly TenantId[],
   ) => Promise<Map<TenantId, number | null>>;
+  /** Entities and live sources `usage` and `limit` read: open usage cards refetch when one changes.
+   *  Names the app did not register are skipped. Omitted: the card shows the value from page load. */
+  readonly liveIfMounted?: readonly string[];
   readonly unit?: CapUnit;
   /** `false` shows the counter only: the limit is not sent to the client; enforcement stays with cap-counter. Default true. */
   readonly showLimit?: boolean;

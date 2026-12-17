@@ -5,9 +5,10 @@ import {
 } from "@cosmicdrift/kumiko-types/handlers";
 import { requestContext } from "../api/request-context.ts";
 import type { RequestContextData } from "../api/request-context-internals.ts";
-import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
+import { isAgentToolCallScope } from "../api/request-context-scopes.ts";
 
 import type { DbConnection, DbTx } from "../db/connection.ts";
+import { isTokenSession } from "../engine/cross-tenant.ts";
 import type {
   AppContext,
   HandlerContext,
@@ -24,6 +25,7 @@ import { resolveDbSource } from "./dispatch-context-helpers.ts";
 import type { DispatchContext, HandlerTransactionScope } from "./dispatch-shared.ts";
 import type { AfterCommitHook } from "./dispatcher-utils.ts";
 import { isEffectivelySystemScoped } from "./effective-system-scope.ts";
+import { createLiveSources } from "./live-sources.ts";
 import { createUserLiveSignals } from "./user-live-signals.ts";
 import type { WriteOrigin } from "./write-origin.ts";
 
@@ -72,7 +74,7 @@ export function resolveHandlerContextScope(input: {
       details: { reason: AgentReasons.toolNotAllowed, handler: type },
     });
   }
-  if (isSystem && isTokenBoundScope()) {
+  if (isSystem && isTokenSession(user)) {
     throw new AccessDeniedError({
       message: `"${type}" is a system-scope handler and cannot run inside a token session`,
       details: { reason: FrameworkReasons.tokenSessionTenantBound, handler: type },
@@ -159,6 +161,14 @@ export function buildRuntimeServices(
         scope.context.log ?? createFallbackLogger("dispatcher"),
         notifyCommitSink === undefined ? undefined : (hook) => notifyCommitSink.push(hook),
       ),
+      liveSources: createLiveSources({
+        sseBroker,
+        registry: scope.registry,
+        tenantId: scope.user.tenantId,
+        log: scope.context.log ?? createFallbackLogger("dispatcher"),
+        scheduleAfterCommit:
+          notifyCommitSink === undefined ? undefined : (hook) => notifyCommitSink.push(hook),
+      }),
     }),
     // One resolver for the lifecycle pipeline, MSP runner and ctx.hasFeature.
     ...(effectiveFeatures && { effectiveFeatures }),

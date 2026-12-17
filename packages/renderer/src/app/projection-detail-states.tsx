@@ -31,8 +31,16 @@ export function renderDetailQueryError(
   error: Parameters<typeof QueryErrorBanner>[0]["error"],
   translate: Translate,
   onRetry: () => Promise<void>,
+  answeredAt?: number | null,
 ): ReactNode {
-  return <QueryErrorBanner error={error} translate={translate} onRetry={onRetry} />;
+  return (
+    <QueryErrorBanner
+      error={error}
+      translate={translate}
+      onRetry={onRetry}
+      answeredAt={answeredAt}
+    />
+  );
 }
 
 type NotFoundModel = {

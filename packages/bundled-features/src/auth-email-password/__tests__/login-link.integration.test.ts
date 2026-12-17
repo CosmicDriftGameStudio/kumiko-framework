@@ -520,4 +520,14 @@ describe("login-link-info (peek) and new link by token", () => {
     expect(results.filter(Boolean)).toHaveLength(10);
     expect(results[10]).toBe(false);
   });
+
+  test("the per-account counter always carries a TTL, even one left without by an interrupted increment", async () => {
+    const userId = await seedUser("ana@example.com");
+    const key = `login-link:token-requests:${userId}`;
+    await stack.redis.redis.set(key, "3");
+    expect(await stack.redis.redis.ttl(key)).toBe(-1);
+
+    expect(await withinAccountMailBudget(stack.redis.redis, userId)).toBe(true);
+    expect(await stack.redis.redis.ttl(key)).toBeGreaterThan(0);
+  });
 });

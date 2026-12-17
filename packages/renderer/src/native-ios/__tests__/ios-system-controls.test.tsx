@@ -36,6 +36,7 @@ function MockDateTimePicker(props: {
   readonly minimumDate?: Date;
   readonly value: Date;
   readonly accessibilityLabel: string;
+  readonly accentColor?: string;
   readonly onValueChange: (event: { type: string }, date: Date) => void;
   readonly onDismiss?: () => void;
 }): ReactNode {
@@ -49,6 +50,7 @@ function MockDateTimePicker(props: {
       data-min={props.minimumDate?.getTime()}
       data-value={`${props.value.getFullYear()}-${props.value.getMonth() + 1}-${props.value.getDate()} ${props.value.getHours()}:${props.value.getMinutes()}`}
       data-label={props.accessibilityLabel}
+      data-accent={props.accentColor}
     >
       <button
         type="button"
@@ -208,6 +210,7 @@ describe("iosSystemControls DateTimePicker", () => {
         locale="de-DE"
         disabled
         accessibilityLabel="Start"
+        accentColor="#7c3aed"
         onChange={() => {}}
       />,
     );
@@ -219,6 +222,7 @@ describe("iosSystemControls DateTimePicker", () => {
     expect(picker.getAttribute("data-min")).toBe(String(new Date(2026, 0, 1).getTime()));
     expect(picker.getAttribute("data-value")).toBe("2026-6-8 0:30");
     expect(picker.getAttribute("data-label")).toBe("Start");
+    expect(picker.getAttribute("data-accent")).toBe("#7c3aed");
   });
 
   test("only a confirmed pick reaches onChange, a dismissal does not", () => {

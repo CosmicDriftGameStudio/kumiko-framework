@@ -78,11 +78,11 @@ export function TimelineLaneRow({
 }): ReactNode {
   const { Banner } = usePrimitives();
   const t = useTranslation();
-  const { data, error, loading, refetch } = useQuery<unknown>(lane.query, {
-    ...filterParams,
-    from: range.from,
-    to: range.to,
-  });
+  const { data, error, loading, refetch } = useQuery<unknown>(
+    lane.query,
+    { ...filterParams, from: range.from, to: range.to },
+    { live: true, batch: true },
+  );
   const timeZone = useLocale().timeZone();
   const answer = useMemo(
     () => (data === null ? undefined : parseLaneAnswer(data, timeZone)),

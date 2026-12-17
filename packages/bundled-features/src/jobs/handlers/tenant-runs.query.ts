@@ -2,6 +2,7 @@ import { scopeTenantDbToTenant, selectMany } from "@cosmicdrift/kumiko-framework
 import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { serializeJobSubject } from "@cosmicdrift/kumiko-framework/jobs";
 import * as z from "zod";
+import { TENANT_JOB_RUN_SOURCE } from "../live-sources.ts";
 import { parseSubject } from "../parse-subject.ts";
 import { type TenantJobRunStatus, tenantJobRunsTable } from "../tenant-job-run-table.ts";
 
@@ -33,6 +34,7 @@ export function createTenantRunsQuery(readRoles: readonly string[]) {
     access: {
       roles: [...new Set([...access.roles("User", "Editor", ...access.admin), ...readRoles])],
     },
+    liveSources: [TENANT_JOB_RUN_SOURCE],
     systemScope: true,
     handler: async (query, ctx) => {
       const { systemDb } = ctx;

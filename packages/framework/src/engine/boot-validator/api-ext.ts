@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { FRAMEWORK_OWNED_EXTENSIONS } from "../extension-names.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { API_EXT_RULES } from "./api-ext-rules.ts";
@@ -26,7 +27,7 @@ export function validateApiExposureMatching(
   collectBootRuleViolations(feature.usedApis, (apiName) => {
     const providerFeature = allExposedApis.get(apiName);
     if (!providerFeature) {
-      const known = [...allExposedApis.keys()].sort().join(", ") || "(none)";
+      const known = [...allExposedApis.keys()].sort(compareByCodepoint).join(", ") || "(none)";
       throw bootRuleError(API_EXT_RULES.unknownApi, {
         message: `[Feature ${feature.name}] r.usesApi("${apiName}") but no feature exposes that API. Known exposed APIs: ${known}`,
       });

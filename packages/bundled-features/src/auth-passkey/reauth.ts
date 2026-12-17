@@ -5,6 +5,7 @@ import {
   TENANT_MEMBERSHIPS_QUERY,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import {
@@ -78,29 +79,42 @@ const membershipTenantsSchema = z.array(z.object({ tenantId: z.string() }));
 
 // MFA enrollments are per tenant, but a passkey signs in without a second factor to whichever tenant
 // the user was last active in. A factor enrolled in any tenant of the user therefore has to confirm
-// adding a passkey, not only the one in the caller's session tenant.
+// adding a passkey, not only the one in the caller's session tenant. The code is checked against ONE
+// tenant (the caller's own if enrolled, else the first enrolled one in tenant-id order): trying it
+// everywhere would multiply the guess chance by the tenant count and spend attempts in foreign tenants.
 function acrossTenants(verify: PasskeyMfaVerifier): PasskeyMfaVerifier {
   return async (ctx, userId, tenantId, code) => {
-    const own = await verify(ctx, userId, tenantId, code);
-    if (own.enrolled && own.ok) return own;
-    const memberships = membershipTenantsSchema.safeParse(
-      await ctx.dispatch.queryAs(createSystemUser(tenantId), TENANT_MEMBERSHIPS_QUERY, { userId }),
-    );
-    if (!memberships.success) {
-      throw new Error("auth-passkey: the membership list of the user has an unexpected shape");
-    }
-    let firstEnrolled = own.enrolled ? own : undefined;
-    for (const membership of memberships.data) {
-      if (membership.tenantId === tenantId) continue;
-      const otherTenantId = parseTenantId(membership.tenantId);
-      if (otherTenantId === null) {
-        throw new Error("auth-passkey: a membership of the user names an invalid tenant id");
+    const own = await verify(ctx, userId, tenantId, undefined);
+    let chosenTenantId: TenantId | undefined = own.enrolled ? tenantId : undefined;
+    let chosen = own;
+    if (!own.enrolled) {
+      const memberships = membershipTenantsSchema.safeParse(
+        await ctx.dispatch.queryAs(createSystemUser(tenantId), TENANT_MEMBERSHIPS_QUERY, {
+          userId,
+        }),
+      );
+      if (!memberships.success) {
+        throw new Error("auth-passkey: the membership list of the user has an unexpected shape");
       }
-      const other = await verify(ctx, userId, otherTenantId, code);
-      if (other.enrolled && other.ok) return other;
-      if (other.enrolled && firstEnrolled === undefined) firstEnrolled = other;
+      const otherTenantIds = memberships.data
+        .map((membership) => membership.tenantId)
+        .filter((id) => id !== tenantId)
+        .sort(compareByCodepoint);
+      for (const id of otherTenantIds) {
+        const otherTenantId = parseTenantId(id);
+        if (otherTenantId === null) {
+          throw new Error("auth-passkey: a membership of the user names an invalid tenant id");
+        }
+        const probe = await verify(ctx, userId, otherTenantId, undefined);
+        if (probe.enrolled) {
+          chosenTenantId = otherTenantId;
+          chosen = probe;
+          break;
+        }
+      }
     }
-    return firstEnrolled ?? own;
+    if (chosenTenantId === undefined || code === undefined) return chosen;
+    return verify(ctx, userId, chosenTenantId, code);
   };
 }
 

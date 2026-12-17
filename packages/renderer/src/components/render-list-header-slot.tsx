@@ -1,6 +1,6 @@
 import type { EntityListScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type ReactNode, useEffect } from "react";
-import { extensionSectionName, useMountableSlot } from "../app/extension-sections.tsx";
+import { useExtensionSectionName, useMountableSlot } from "../app/extension-sections.tsx";
 import { rendererWarn } from "../dev-console.ts";
 
 // Header slot in the list toolbar (toolbarEnd): `screen.slots.header` is
@@ -16,7 +16,7 @@ import { rendererWarn } from "../dev-console.ts";
  */
 export function useListHeaderSlotRegistered(screen: EntityListScreenDefinition): boolean {
   const header = screen.slots?.header;
-  const name = header !== undefined ? extensionSectionName(header) : undefined;
+  const name = useExtensionSectionName(header);
   const { Component } = useMountableSlot(header);
   // A declared-but-unregistered header slot renders nothing; warn so the author finds the typo or the
   // missing clientFeatures.extensionSectionComponents entry (the toolbar has no room for a banner).

@@ -212,8 +212,9 @@ export const DASHBOARD_RULES = {
   },
   statGroupChildHideOnNarrow: {
     id: "dashboard/stat-group-child-hide-on-narrow",
-    summary: "A stat-group keeps at least one child on a phone: not every child sets hideOnNarrow.",
-    fix: "Set hideOnNarrow on the whole group instead, or keep one child visible.",
+    summary:
+      "A stat-group keeps at least one child on a phone: not every child sets hideOnNarrow, and not every child is left out of the native app by hideInNativeApp or hideOnNarrow: true.",
+    fix: "Set hideOnNarrow or hideInNativeApp on the whole group instead, or keep one child visible.",
   },
   listNarrowFieldUnknown: {
     id: "dashboard/list-narrow-field-unknown",

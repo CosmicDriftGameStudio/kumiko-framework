@@ -1,6 +1,8 @@
 import type { EditSectionSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { useEffect, useMemo, useState } from "react";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
+import type { Dispatcher, QueryResult } from "../headless/index.ts";
+import { isRecord } from "../headless/is-record.ts";
 import { liveEntitiesForQuery, subscribeToEntities } from "../hooks/live-query-entities.ts";
 import { createLiveRefetchScheduler } from "../hooks/live-refetch-scheduler.ts";
 import { buildRelatedListParentPayload } from "../hooks/related-list-parent-payload.ts";
@@ -12,6 +14,26 @@ type CountRequest = {
   readonly query: string;
   readonly payload: Readonly<Record<string, unknown>>;
 };
+
+// One request for all tabs when the dispatcher can batch; a lone tab is a plain query, a batch of one only adds the envelope.
+async function queryCounts(
+  dispatcher: Dispatcher,
+  requests: readonly CountRequest[],
+  signal: AbortSignal,
+): Promise<readonly QueryResult[]> {
+  if (dispatcher.queryBatch === undefined || requests.length < 2) {
+    return Promise.all(
+      requests.map((request) =>
+        dispatcher.query<unknown>(request.query, request.payload, { signal }),
+      ),
+    );
+  }
+  const results = await dispatcher.queryBatch(
+    requests.map((request) => ({ type: request.query, payload: request.payload })),
+    { signal },
+  );
+  return results;
+}
 
 // Tab badges come from each section's own query (`limit: 1, totalCount: true` → `total`), so
 // they match the tab's rows and refresh on the same live events.
@@ -54,18 +76,12 @@ export function useRelatedListTabCounts(args: {
     let latestLoad = 0;
     const load = async (): Promise<void> => {
       const thisLoad = ++latestLoad;
-      const results = await Promise.all(
-        requests.map((request) =>
-          dispatcher.query<{ readonly total?: number }>(request.query, request.payload, {
-            signal: ctrl.signal,
-          }),
-        ),
-      );
+      const results = await queryCounts(dispatcher, requests, ctrl.signal);
       // skip: unmounted or superseded while the queries were in flight
       if (ctrl.signal.aborted || thisLoad !== latestLoad) return;
       const next: Record<string, number> = {};
       results.forEach((result, index) => {
-        const total = result.isSuccess ? result.data?.total : undefined;
+        const total = result.isSuccess && isRecord(result.data) ? result.data["total"] : undefined;
         const request = requests[index];
         if (request !== undefined && typeof total === "number") next[request.sectionId] = total;
       });

@@ -418,6 +418,7 @@ describe("live signals inside one tenant", () => {
 
   // The stream ends the activity with a config-value change: a role that reads config
   // values must receive it, so reaching it proves everything before it was already filtered.
+  // Only a frame that carries its row may come later, and rows go to roles that read every row.
   // The storage provider selection is platform-level, so a SystemAdmin of the tenant writes it.
   async function adminActivityEndingInReadableSignal(tenant: InProcessSeededTenant): Promise<void> {
     const admin = tenant.admin.session;
@@ -468,7 +469,9 @@ describe("live signals inside one tenant", () => {
     const stream = await openSse(await loginCookie(tenant.admin.email, tenant.admin.password));
 
     await adminActivityEndingInReadableSignal(tenant);
+    // A frame that carries its row waits for the load, so frames of other entities may overtake it.
     await stream.readUntil("event: config-value");
+    await stream.readUntil("event: tag");
     await stream.close();
 
     const events = new Set(stream.frames().map((frame) => frame?.event));

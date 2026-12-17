@@ -6,8 +6,8 @@
 // Opt-in via greenmail (same as imap-live):
 //   docker start cdgs-greenmail
 //   # or: docker run -d --name cdgs-greenmail -p 3025:3025 -p 3143:3143 \
-//   #   -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.users=testuser:testpass@example.com" \
-//   #   greenmail/standalone:2.1.0
+//   #   -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.setup.starttlsenabled=false -Dgreenmail.users=testuser:testpass@example.com" \
+//   #   greenmail/standalone:2.1.18
 //
 // When greenmail is down the suite skips (visible), never fakes IMAP.
 

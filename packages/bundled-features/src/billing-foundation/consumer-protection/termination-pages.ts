@@ -267,10 +267,14 @@ export function terminationPagePath(
 
 // Switching the radio needs no JavaScript: the heading, lead, kind, earliest-date sentence and reason
 // follow the checked declaration type, and the server drops the termination-only fields for a withdrawal anyway.
-// The selector sits on body because the heading is outside the form.
+// The selector sits on body because the heading is outside the form. A browser without :has() keeps
+// the variant the server rendered: the wrapper class hides the other one by default.
 const WITHDRAWAL_CHECKED_SELECTOR =
   'body:has(input[name="declarationType"][value="withdrawal"]:checked)';
 const DECLARATION_TYPE_SWITCH_CSS = `${WITHDRAWAL_CHECKED_SELECTOR} .termination-only{display:none}body:not(:has(input[name="declarationType"][value="withdrawal"]:checked)) .withdrawal-only{display:none}`;
+const SERVER_VARIANT_HIDING_RULE =
+  ".decl-termination .withdrawal-only,.decl-withdrawal .termination-only";
+const DECLARATION_TYPE_CSS = `${SERVER_VARIANT_HIDING_RULE}{display:none}@supports selector(:has(a)){${SERVER_VARIANT_HIDING_RULE}{display:revert}${DECLARATION_TYPE_SWITCH_CSS}}`;
 
 function formPage(
   ctx: PageContext,
@@ -282,7 +286,8 @@ function formPage(
   const texts = terminationTexts(locale, ctx.addressForm);
   const { page } = texts;
   const title = values.declarationType === "withdrawal" ? page.withdrawalTitle : page.title;
-  const body = `<style>${DECLARATION_TYPE_SWITCH_CSS}</style>
+  const body = `<style>${DECLARATION_TYPE_CSS}</style>
+<div class="decl-${values.declarationType === "withdrawal" ? "withdrawal" : "termination"}">
 <div class="termination-only"><h1>${escapeHtml(page.title)}</h1>
 <p>${escapeHtml(page.lead)}</p></div>
 <div class="withdrawal-only"><h1>${escapeHtml(page.withdrawalTitle)}</h1>
@@ -308,7 +313,8 @@ ${textField("customerReference", page.customerReferenceLabel, values.customerRef
 ${textField("contractReference", page.contractReferenceLabel, values.contractReference, { maxlength: 200, hint: page.contractReferenceHint })}
 <p data-kumiko-field-group="reason" class="termination-only"><label>${escapeHtml(page.reasonLabel)} (${escapeHtml(page.reasonHint)})<br><textarea name="reason" rows="5" maxlength="2000">${escapeHtml(values.reason)}</textarea></label></p>
 <p><button type="submit" data-kumiko-button="review">${escapeHtml(page.reviewButton)}</button></p>
-</form>`;
+</form>
+</div>`;
   return htmlResponse(ctx, "form", title, body, status);
 }
 

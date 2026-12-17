@@ -6,8 +6,15 @@ const FOUR_CC_BYTES = 4;
 
 const CHILD_CONTAINER: Readonly<Record<string, string>> = { moov: "trak", trak: "mdia" };
 const SOUND_HANDLER = "soun";
+// Not a handler type: marks a container that reaches past the available bytes, so its tracks are unknown.
+const CUT_OFF_CONTAINER = "cut-off";
 
-type Box = { readonly type: string; readonly bodyStart: number; readonly end: number };
+type Box = {
+  readonly type: string;
+  readonly bodyStart: number;
+  readonly end: number;
+  readonly cutOff: boolean;
+};
 
 function* boxesBetween(view: DataView, start: number, end: number): Generator<Box> {
   let offset = start;
@@ -21,7 +28,12 @@ function* boxesBetween(view: DataView, start: number, end: number): Generator<Bo
       size32 === 0 ? end - offset : isLarge ? Number(view.getBigUint64(offset + 8)) : size32;
     if (size < headerBytes) return;
     const boxEnd = Math.min(offset + size, end);
-    yield { type: fourCcAt(view, offset + 4), bodyStart: offset + headerBytes, end: boxEnd };
+    yield {
+      type: fourCcAt(view, offset + 4),
+      bodyStart: offset + headerBytes,
+      end: boxEnd,
+      cutOff: size32 !== 0 && offset + size > end,
+    };
     offset = boxEnd;
   }
 }
@@ -37,6 +49,10 @@ function* boxesOfType(view: DataView, start: number, end: number, type: string):
 }
 
 function* trackHandlers(view: DataView, container: Box): Generator<string> {
+  if (container.cutOff) {
+    yield CUT_OFF_CONTAINER;
+    return;
+  }
   const childType = CHILD_CONTAINER[container.type];
   if (childType !== undefined) {
     for (const child of boxesOfType(view, container.bodyStart, container.end, childType)) {
@@ -50,7 +66,7 @@ function* trackHandlers(view: DataView, container: Box): Generator<string> {
   }
 }
 
-/** Whether every track of an ISO-BMFF file (mp4, mov, m4a) is a sound track. Needs the whole file: the index often sits at its end. */
+/** Whether every track of an ISO-BMFF file (mp4, mov, m4a) is a sound track. Needs the whole file: the index often sits at its end. A track directory cut off by the end of `bytes` counts as not sound-only. */
 export function hasOnlySoundTracks(bytes: Uint8Array): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let soundTracks = 0;

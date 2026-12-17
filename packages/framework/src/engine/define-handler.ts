@@ -24,6 +24,7 @@ import { isMemberResolutionPrincipal } from "../pipeline/dispatch-context-helper
 import type { ContainsSecret } from "../secrets/types.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
 import { DEFINITION_HANDLER_RULES } from "./boot-validator/definition-handlers-rules.ts";
+import { httpEntryFlags } from "./handler-definition-slots.ts";
 import { runPipeline } from "./run-pipeline.ts";
 import type {
   QueryHandlerDefinition,
@@ -114,9 +115,7 @@ function pickWriteHandlerSafetyFlags<
     ...(def.unsafeSkipTransitionGuard && { unsafeSkipTransitionGuard: true }),
     ...(def.escapeHatch && { escapeHatch: def.escapeHatch }),
     ...(def.systemScope === true && { systemScope: true as const }),
-    ...(def.dispatchOnly && { dispatchOnly: true }),
-    ...(def.runsWhenFeatureOff && { runsWhenFeatureOff: true }),
-    ...(def.tenantlessAnonymous && { tenantlessAnonymous: true }),
+    ...httpEntryFlags(def),
     ...(def.transaction && { transaction: def.transaction }),
   };
 }
@@ -350,6 +349,17 @@ export function isPagedQueryHandler(def: object): boolean {
 
 export function isEntityConventionQueryHandler(def: object): boolean {
   return propertyOf(def, ENTITY_CONVENTION_QUERY_BRAND) === true;
+}
+
+// On the handler function itself: the definition's brands survive `{ ...generated, handler: own }`, this one does not.
+const GENERATED_ENTITY_LIST_FN_BRAND = "__kumikoGeneratedEntityList";
+
+export function markGeneratedEntityListFn(handler: object): void {
+  Object.defineProperty(handler, GENERATED_ENTITY_LIST_FN_BRAND, { value: true });
+}
+
+export function isGeneratedEntityListFn(handler: object): boolean {
+  return propertyOf(handler, GENERATED_ENTITY_LIST_FN_BRAND) === true;
 }
 
 export function isEntityConventionCrossTenantHandler(def: object): boolean {

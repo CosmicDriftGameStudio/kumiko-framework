@@ -1,10 +1,12 @@
 appId: rocks.kumiko.nativeshell
 ---
 - runFlow: login.yaml
-- scrollUntilVisible:
-    element: Offene Vorfälle
-    timeout: 20000
-- tapOn: Offene Vorfälle
+# The section heading below the figures carries the same words, so the figure card is tapped by its id.
+- tapOn:
+    id: dashboard-stat-open-incidents
+- extendedWaitUntil:
+    visible: ".*Langsame API-Antworten.*"
+    timeout: 15000
 - takeScreenshot: 20-vorfaelle-vorher
 # The incident is opened over the API by a second session; the open list says so and shows it after a tap.
 - runScript:
@@ -32,6 +34,9 @@ appId: rocks.kumiko.nativeshell
 - takeScreenshot: 21b-konto-seite
 - tapOn:
     id: sign-out
+# The confirmation's button shares its label with the alert title, so it is tapped by position.
+- tapOn:
+    point: 68%,54%
 - extendedWaitUntil:
     visible: Anmelden
     timeout: 10000

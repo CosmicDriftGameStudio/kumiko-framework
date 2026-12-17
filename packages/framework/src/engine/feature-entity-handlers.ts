@@ -43,7 +43,7 @@ import {
 } from "./entity-handlers.ts";
 import { assertReason } from "./escape-hatch-reason.ts";
 import type { FeatureBuilderState } from "./feature-builder-state.ts";
-import { agentSlots, transactionPhaseSlots } from "./handler-definition-slots.ts";
+import { agentSlots, httpEntryFlags, transactionPhaseSlots } from "./handler-definition-slots.ts";
 import { resolveName } from "./handler-helpers.ts";
 import { isObjectArgument, throwObjectArgumentRequired } from "./object-form.ts";
 import { qualifyQueryName } from "./qualified-name.ts";
@@ -247,7 +247,7 @@ export function buildEntityHandlerMethods<TName extends string>(
         ...(def.rateLimit && { rateLimit: def.rateLimit }),
         ...(def.additionalRateLimits && { additionalRateLimits: def.additionalRateLimits }),
         ...(def.outputSchema && { outputSchema: def.outputSchema }),
-        ...(def.liveEntities && { liveEntities: def.liveEntities }),
+        ...liveSlots(def),
         ...(def.resultEntity && { resultEntity: def.resultEntity }),
         ...(def.unfilteredResult && { unfilteredResult: def.unfilteredResult }),
         ...(def.escapeHatch && { escapeHatch: def.escapeHatch }),
@@ -297,6 +297,20 @@ export function buildEntityHandlerMethods<TName extends string>(
   };
 }
 
+function liveSlots(
+  def: Pick<
+    QueryHandlerDefinition,
+    "liveEntities" | "liveSources" | "liveIfMounted" | "sharedAnswer"
+  >,
+) {
+  return {
+    ...(def.liveEntities && { liveEntities: def.liveEntities }),
+    ...(def.liveSources && { liveSources: def.liveSources }),
+    ...(def.liveIfMounted && { liveIfMounted: def.liveIfMounted }),
+    ...(def.sharedAnswer && { sharedAnswer: true as const }),
+  };
+}
+
 function queryHandlerBrands(def: object): Record<string, true> {
   return {
     ...(isPagedQueryHandler(def) && { [PAGED_QUERY_HANDLER_BRAND]: true as const }),
@@ -304,15 +318,5 @@ function queryHandlerBrands(def: object): Record<string, true> {
     ...(isEntityConventionCrossTenantHandler(def) && {
       [ENTITY_CONVENTION_CROSS_TENANT_BRAND]: true as const,
     }),
-  };
-}
-
-function httpEntryFlags(
-  def: Pick<WriteHandlerDefinition, "dispatchOnly" | "runsWhenFeatureOff" | "tenantlessAnonymous">,
-) {
-  return {
-    ...(def.dispatchOnly && { dispatchOnly: true }),
-    ...(def.runsWhenFeatureOff && { runsWhenFeatureOff: true }),
-    ...(def.tenantlessAnonymous && { tenantlessAnonymous: true }),
   };
 }

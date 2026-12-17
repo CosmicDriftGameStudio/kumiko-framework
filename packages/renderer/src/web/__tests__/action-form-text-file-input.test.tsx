@@ -80,6 +80,28 @@ describe("actionForm text field with fileInput", () => {
     expect(textarea().value).toBe("");
   });
 
+  test("a file over the size limit is refused before it is read", async () => {
+    renderForm();
+    pick("huge.csv", new Uint8Array(5 * 1024 * 1024 + 1));
+
+    await waitFor(() => screen.getByTestId("field-file-input-error-csv"));
+    expect(screen.getByTestId("field-file-input-error-csv").textContent).toContain("huge.csv");
+    expect(screen.getByTestId("field-file-input-error-csv").textContent).toContain("5 MB");
+    expect(textarea().value).toBe("");
+  });
+
+  test("a file the browser cannot open shows the error instead of failing silently", async () => {
+    renderForm();
+    const input = screen.getByTestId("field-file-input-csv-input") as HTMLInputElement;
+    const file = new File(["a;b"], "locked.csv", { type: "text/csv" });
+    file.arrayBuffer = () => Promise.reject(new Error("NotReadableError"));
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => screen.getByTestId("field-file-input-error-csv"));
+    expect(screen.getByTestId("field-file-input-error-csv").textContent).toContain("locked.csv");
+    expect(textarea().value).toBe("");
+  });
+
   test("a UTF-8 byte order mark does not end up in the value", async () => {
     renderForm();
     pick("bom.csv", new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x3b, 0x62]));

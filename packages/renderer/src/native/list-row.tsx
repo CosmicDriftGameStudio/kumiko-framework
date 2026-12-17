@@ -1,5 +1,5 @@
 import { cardColumnRoles, cardMetaLines } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
 import { fileIdsOf } from "../file-ids-of.ts";
@@ -11,6 +11,7 @@ import {
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
 import { statusToneForOptionTone } from "../status-tone.ts";
+import { formattedPhoneHref } from "./contact-link.ts";
 import {
   cellText,
   detailText,
@@ -121,6 +122,7 @@ const rowStyles = createThemedStyles((colors) => {
 type RowLook = {
   readonly muted: boolean;
   readonly struck: boolean;
+  readonly note: string | undefined;
   readonly fillTone: ReturnType<typeof statusToneForOptionTone>;
 };
 
@@ -129,6 +131,7 @@ function rowLookOf(props: DataTableProps, row: ListRowViewModel): RowLook {
   const declared = props.rowFill?.(row) === true ? props.rowTone?.(row) : undefined;
   return {
     struck,
+    note: props.rowNote?.(row),
     muted: struck || props.rowMuted?.(row) === true,
     fillTone: declared === undefined ? undefined : statusToneForOptionTone(declared),
   };
@@ -266,6 +269,7 @@ function RowText({
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's lead sentence and leading image are not drawn
+  const notePart = look.note === undefined ? [] : [{ key: "row-note", text: look.note }];
   const statusPart =
     roles.status === undefined || editedFields.has(roles.status.field)
       ? []
@@ -281,12 +285,18 @@ function RowText({
       ]}
     >
       <View style={styles.titleLine}>
-        <Text numberOfLines={1} style={[styles.title, styles.titleText, dimmed, struck]}>
+        <Text
+          numberOfLines={roles.title?.multiline === true ? 2 : 1}
+          style={[styles.title, styles.titleText, dimmed, struck]}
+        >
           {text(roles.title)}
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
-      <MetaLine parts={[...statusPart, ...metaColumns.map(metaPart)]} struck={look.struck} />
+      <MetaLine
+        parts={[...notePart, ...statusPart, ...metaColumns.map(metaPart)]}
+        struck={look.struck}
+      />
       {paragraphs.map((col) => (
         <Text key={col.field} style={[styles.paragraph, dimmed, struck]}>
           {text(col)}
@@ -297,7 +307,7 @@ function RowText({
 }
 
 export function detailEntriesOf(
-  props: DataTableProps,
+  props: Pick<DataTableProps, "columns">,
   row: ListRowViewModel,
   locale: string | undefined,
   t: ReturnType<typeof useTranslation>,
@@ -320,6 +330,7 @@ export function detailEntriesOf(
     )
     .map((col) => {
       const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
+      const contactHref = formattedPhoneHref(col.renderer, row.values[col.field]);
       return {
         field: col.field,
         label: col.label,
@@ -329,11 +340,14 @@ export function detailEntriesOf(
             ? statusToneOf(row, col)
             : undefined,
         ...(fileIds.length > 0 && { fileIds }),
+        ...(contactHref !== undefined && { contactHref }),
       };
     });
 }
 
 const PREVIEW_ROWS = 5;
+// Formats draw an empty value as one dash or another (placeholder, en dash, hyphen); none of them is worth a preview line.
+const DASH_ONLY = /^[\s\u2014\u2013-]*$/;
 
 /** The card above the row's hold menu: its title and the first filled columns, which the row itself cuts off. */
 export function rowPreviewOf(
@@ -341,7 +355,7 @@ export function rowPreviewOf(
   entries: readonly RowDetailEntry[],
 ): SystemMenuPreview | undefined {
   const rows = entries
-    .filter((entry) => entry.fileIds === undefined && entry.value !== EMPTY_VALUE_PLACEHOLDER)
+    .filter((entry) => entry.fileIds === undefined && !DASH_ONLY.test(entry.value))
     .slice(0, PREVIEW_ROWS)
     .map(({ label, value }) => ({ label, value }));
   return rows.length === 0 ? undefined : { title, rows };
@@ -485,21 +499,26 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
-  // A row action declared as the row click leads elsewhere, so there the page drawn from the row stays.
-  const opensOwnPage =
-    useContext(RowsOpenOwnPageContext) &&
-    props.rowActions?.some((action) => action.rowClick === true) !== true;
+  const opensOwnPage = useContext(RowsOpenOwnPageContext);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const detailOpener =
     actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;
   const hasHoldMenu = useSystemControls().Menu !== undefined && Platform.OS === "ios";
+  const { columns } = props;
+  const wantsPreview = hasHoldMenu && detailOpener !== undefined;
+  // Kept until the row's data changes; the relative times inside are as old as that render, which a
+  // preview shown on a press does not need to beat. Without memo it was rebuilt on every list render.
+  const preview = useMemo(
+    () =>
+      wantsPreview
+        ? rowPreviewOf(title, detailEntriesOf({ columns }, row, locale, t, Date.now()))
+        : undefined,
+    [wantsPreview, title, columns, row, locale, t],
+  );
   return {
     locale,
     actions,
-    preview:
-      hasHoldMenu && detailOpener !== undefined
-        ? rowPreviewOf(title, detailEntriesOf(props, row, locale, t, Date.now()))
-        : undefined,
+    preview,
     title,
     detailOpener,
     open: detailOpener ?? opener,

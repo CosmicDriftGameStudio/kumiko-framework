@@ -39,6 +39,7 @@
 // Exits non-zero if any sample produces tsc diagnostics; errors are grouped
 // per-workspace with a totals summary.
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import { spawnSync } from "node:child_process";
 import {
@@ -256,7 +257,7 @@ if (import.meta.main) {
     }
   }
 
-  for (const [name, lines] of [...byWorkspace.entries()].sort()) {
+  for (const [name, lines] of [...byWorkspace.entries()].sort(([a], [b]) => compareByCodepoint(a, b))) {
     console.log(`\n--- ${name} (${lines.length} errors) ---`);
     console.log(lines.join("\n"));
   }

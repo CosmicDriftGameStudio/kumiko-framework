@@ -16,6 +16,8 @@ import {
 export const leaseAkteQuery = defineQueryHandler({
   name: "lease:akte",
   schema: idPayloadSchema,
+  // The tab counters come from this query, so a new party or position has to wake it.
+  liveEntities: ["lease", "leaseParty", "leasePosition"],
   handler: async (query, ctx) => {
     const row = await leaseExecutor.detail({ id: query.payload.id }, query.user, ctx.db);
     if (!row) return failNotFound("lease", query.payload.id);

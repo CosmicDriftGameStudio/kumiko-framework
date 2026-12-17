@@ -7,11 +7,11 @@ import { runInSavepoint } from "../db/query.ts";
 import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import { createDerivativesContext } from "../derivatives/derivatives-context.ts";
 import { runsInLane } from "../engine/run-in.ts";
-import type { AppContext, Registry } from "../engine/types/index.ts";
-
+import type { AppContext, Registry, TenantId } from "../engine/types/index.ts";
 import { makeUpcastCtx, upcastStoredEvent } from "../event-store/upcaster.ts";
 import { createTenantFileContext } from "../files/file-handle.ts";
 import type { Lifecycle } from "../lifecycle/index.ts";
+import { createFallbackLogger } from "../logging/utils.ts";
 import type { ObservabilityProvider } from "../observability/index.ts";
 import {
   catchUpEventTypesOf,
@@ -23,6 +23,7 @@ import {
   type EventDispatcher,
 } from "../pipeline/event-dispatcher.ts";
 import { createJobTriggerEventConsumer } from "../pipeline/job-trigger-consumer.ts";
+import { pushSourceChanged } from "../pipeline/live-sources.ts";
 import {
   createCrossTenantApplyReporter,
   resolveCrossTenantTarget,
@@ -39,6 +40,7 @@ import {
 import type { ResolvedCacheSyncBus } from "../redis/cache-sync-bus.ts";
 import { deriveSearchAdapterConfig } from "../search/derive-search-adapter-config.ts";
 import type { SearchAdapter } from "../search/types.ts";
+import { collectDeclaredLiveSources } from "./entity-read-access.ts";
 import type { RedisSseBroker } from "./redis-sse-broker.ts";
 import type { ServerOptions } from "./server.ts";
 import type { SseBroker } from "./sse-broker.ts";
@@ -77,6 +79,7 @@ export function createServerEventDispatcher(deps: {
     baseDb,
     context,
     fileProviderResolver,
+    sseBroker,
   });
   const catchUpJobConsumers = buildCatchUpJobConsumers(options, baseDb);
   const consumers = [...systemConsumers, ...mspConsumers, ...catchUpJobConsumers];
@@ -205,6 +208,7 @@ function buildMultiStreamProjectionConsumers(
     readonly baseDb: DbConnection | undefined;
     readonly context: AppContext;
     readonly fileProviderResolver: AppContext["_fileProviderResolver"];
+    readonly sseBroker: SseBroker;
   },
 ): EventConsumer[] {
   const jobRunnerForTriggers = options.dispatcherOptions?.jobRunner;
@@ -232,10 +236,12 @@ function buildMultiStreamProjectionConsumers(
   const mspDefs = [...options.registry.getAllMultiStreamProjections().values()].filter((msp) =>
     runsInLane(msp.runIn, processLane),
   );
+  const declaredLiveSources = collectDeclaredLiveSources(options.registry);
   return mspDefs.map((msp) =>
     buildMultiStreamProjectionConsumer(msp, {
       registry: options.registry,
       mspJobs,
+      declaredLiveSources,
       ...deps,
     }),
   );
@@ -246,19 +252,39 @@ function buildMultiStreamProjectionConsumer(
   deps: {
     readonly registry: Registry;
     readonly mspJobs: MultiStreamApplyContext["jobs"] | undefined;
+    readonly declaredLiveSources: ReadonlySet<string>;
     readonly baseDb: DbConnection | undefined;
     readonly context: AppContext;
     readonly fileProviderResolver: AppContext["_fileProviderResolver"];
+    readonly sseBroker: SseBroker;
   },
 ): EventConsumer {
-  const { registry, mspJobs, baseDb, context, fileProviderResolver } = deps;
+  const { registry, mspJobs, baseDb, context, fileProviderResolver, sseBroker } = deps;
   const { crossTenant } = msp;
   // Resolve once at boot so an invalid target stops the app instead of the first event.
   if (crossTenant) resolveCrossTenantTarget(crossTenant);
   const reportForeignEvent =
     crossTenant && createCrossTenantApplyReporter(msp.name, crossTenant, context);
+  // Only a projection some query lists in liveSources pays for the bookkeeping and the frame.
+  const announcesChanges = deps.declaredLiveSources.has(msp.name);
+  const tenantsChangedSinceSignal = new Set<TenantId>();
+  const signalLog = context.log ?? createFallbackLogger("msp-live-source");
   return {
     name: msp.name,
+    ...(announcesChanges && {
+      // The query's refetch must find the committed rows, so the frame leaves only after the
+      // turn transaction committed, one per tenant however many events the turn applied.
+      afterTurnCommit: async () => {
+        for (const tenantId of [...tenantsChangedSinceSignal]) {
+          try {
+            await pushSourceChanged(sseBroker, tenantId, msp.name);
+            tenantsChangedSinceSignal.delete(tenantId);
+          } catch (err) {
+            signalLog.warn(`live source "${msp.name}" could not be pushed`, { err });
+          }
+        }
+      },
+    }),
     // Feature-toggle gating: carry the owning feature so the event-dispatcher
     // can pause this consumer when the feature is globally disabled. Events
     // queue up in the store and replay cleanly from the same cursor on resume.
@@ -329,8 +355,9 @@ function buildMultiStreamProjectionConsumer(
           }),
         });
         if (crossTenant && reportForeignEvent) {
-          reportForeignEvent(event.tenantId);
           await runInCrossTenantTarget(crossTenant, () => applyFn(upcastEvent, runner, applyCtx));
+          // After the apply: a retried poison event must not count once per attempt.
+          reportForeignEvent(event.tenantId);
           return;
         }
         await applyFn(upcastEvent, runner, applyCtx);
@@ -340,9 +367,14 @@ function buildMultiStreamProjectionConsumer(
       // which still has to persist the attempt count.
       if (turn) {
         await runInSavepoint(withExecutorManagedWrites(turn.tx), applyOn);
-        return;
+      } else {
+        await applyOn(withExecutorManagedWrites(baseDb));
       }
-      await applyOn(withExecutorManagedWrites(baseDb));
+      if (announcesChanges) {
+        tenantsChangedSinceSignal.add(
+          crossTenant ? resolveCrossTenantTarget(crossTenant) : event.tenantId,
+        );
+      }
     },
   };
 }

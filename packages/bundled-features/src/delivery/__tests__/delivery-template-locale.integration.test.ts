@@ -8,7 +8,7 @@ import {
   defineFeature,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   setupTestStack,
   type TestStack,
@@ -20,15 +20,35 @@ import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
+import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createTenantSettingsFeature } from "../../tenant-settings/index.ts";
+import { createTenantSettingsFeature, TenantSettingsConfig } from "../../tenant-settings/index.ts";
 import { createUserFeature, userEntity } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
+import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
+
+type RoutedMessage = { readonly title: unknown; readonly locale: string | undefined };
+const routed: RoutedMessage[] = [];
+
+// A channel addressed only through `route`, so the template runs without any user profile.
+const routeCapture = defineFeature("route-capture", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.applyExtension({
+    name: DELIVERY_CHANNEL_EXTENSION,
+    entity: "capture",
+    mode: "inline",
+    addressKind: "connection-name",
+    send: async (_address, message) => {
+      routed.push({ title: message.data?.["title"], locale: message.locale });
+      return { status: "sent" };
+    },
+  });
+});
 
 const probe = defineFeature("locale-probe", (r) => {
   r.requires({ features: ["delivery", "channel-in-app"] });
@@ -56,6 +76,12 @@ const probe = defineFeature("locale-probe", (r) => {
     },
   });
   r.notification({
+    name: "routed",
+    templates: {
+      capture: (data, { t }) => ({ title: t("locale-probe.warning", { name: data["name"] }) }),
+    },
+  });
+  r.notification({
     name: "plain",
     templates: { inApp: (data) => ({ title: `plain ${String(data["name"])}` }) },
   });
@@ -77,6 +103,7 @@ beforeAll(async () => {
       createUserFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
+      routeCapture,
       probe,
     ],
     extraContext: (deps) => {
@@ -184,5 +211,54 @@ describe("in-app template locale", () => {
     );
 
     expect(await titlesOf(recipient)).toEqual(["plain x"]);
+  });
+});
+
+describe("template locale from the tenant setting and for direct routes", () => {
+  const germanTenantId: TenantId = testTenantId(62);
+  const germanTenantSystem = createSystemUser(germanTenantId);
+
+  beforeAll(async () => {
+    await stack.http.writeOk(
+      ConfigHandlers.set,
+      { key: TenantSettingsConfig.locale, value: "de", scope: "tenant" },
+      createTestUser({ id: 6201, tenantId: germanTenantId, roles: ["TenantAdmin"] }),
+    );
+  });
+
+  test("a recipient without a locale gets the tenant's locale setting, not the app default", async () => {
+    const recipient = await seedRecipient("tenant-de@locale.test", undefined);
+
+    await deliveryService.notify(
+      "locale-probe:notify:warning",
+      { to: recipient, data: { name: "Pumpe 4" }, immediate: true },
+      germanTenantSystem,
+      germanTenantId,
+    );
+
+    expect(await titlesOf(recipient)).toEqual(["Pumpe 4 braucht Aufmerksamkeit"]);
+  });
+
+  test("a direct route renders with the notify locale, then the tenant's locale, without a profile lookup", async () => {
+    routed.length = 0;
+    const route = { capture: "ops" };
+
+    await deliveryService.notify(
+      "locale-probe:notify:routed",
+      { route, data: { name: "R1" }, locale: "en", immediate: true },
+      germanTenantSystem,
+      germanTenantId,
+    );
+    await deliveryService.notify(
+      "locale-probe:notify:routed",
+      { route, data: { name: "R2" }, immediate: true },
+      germanTenantSystem,
+      germanTenantId,
+    );
+
+    expect(routed).toEqual([
+      { title: "R1 needs attention", locale: "en" },
+      { title: "R2 braucht Aufmerksamkeit", locale: "de" },
+    ]);
   });
 });

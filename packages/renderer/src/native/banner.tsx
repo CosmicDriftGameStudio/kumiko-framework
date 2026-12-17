@@ -114,6 +114,7 @@ export function NativeBanner({
   padded,
   testId,
   id,
+  live,
 }: BannerProps): ReactNode {
   const styles = useThemedStyles(bannerStyles);
   const look = toneColors(useNativeTheme(), variant);
@@ -124,6 +125,7 @@ export function NativeBanner({
     <View
       ref={errorRef}
       role={variant === "error" ? "alert" : undefined}
+      aria-live={live}
       nativeID={id}
       testID={testId}
       style={[styles.band, compact ? styles.compact : undefined, { backgroundColor: look.surface }]}

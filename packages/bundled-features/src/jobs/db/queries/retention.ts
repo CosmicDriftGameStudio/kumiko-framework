@@ -47,21 +47,17 @@ export async function deleteStaleJobRuns(
   // Same window for the tenant-visible failure records: the run
   // they point at is gone by now, and a job whose subject never ran again
   // would otherwise keep its record forever.
-  const tenantFailuresResult = await deleteManyBatched(
-    db,
-    tenantJobFailuresTable,
-    { failedAt: { lt: cutoff } },
-    { limit: RETENTION_DELETE_BATCH_SIZE },
-  );
+  const failureWhere = { failedAt: { lt: cutoff } };
+  const tenantFailuresResult = await deleteManyBatched(db, tenantJobFailuresTable, failureWhere, {
+    limit: RETENTION_DELETE_BATCH_SIZE,
+  });
 
   // Only finished rows: active ones are the stale sweep's business, and a
   // still-running job older than the window must not vanish from the tenant.
-  const tenantRunsResult = await deleteManyBatched(
-    db,
-    tenantJobRunsTable,
-    { status: { in: ["completed", "failed"] }, updatedAt: { lt: cutoff } },
-    { limit: RETENTION_DELETE_BATCH_SIZE },
-  );
+  const runWhere = { status: { in: ["completed", "failed"] }, updatedAt: { lt: cutoff } };
+  const tenantRunsResult = await deleteManyBatched(db, tenantJobRunsTable, runWhere, {
+    limit: RETENTION_DELETE_BATCH_SIZE,
+  });
 
   return {
     runsDeleted: runsResult.deleted,

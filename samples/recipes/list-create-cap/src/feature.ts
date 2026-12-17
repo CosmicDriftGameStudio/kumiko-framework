@@ -21,6 +21,8 @@ export const taskCap: CapSpec = {
   label: "list-create-cap.caps.tasks",
   limit: () => TASK_LIMIT,
   usage: async (db, tenantId) => (await selectMany(db, taskTable, { tenantId: [tenantId] })).length,
+  // The greyed-out state follows a colleague's create or delete without a reload.
+  liveIfMounted: [taskEntity.name],
 };
 
 export const taskListFeature = defineFeature("list-create-cap", (r) => {

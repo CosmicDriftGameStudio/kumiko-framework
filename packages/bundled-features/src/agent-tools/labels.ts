@@ -1,13 +1,8 @@
 import type { TranslationEntry, TranslationKeys } from "@cosmicdrift/kumiko-framework/engine";
 import { translationValueOtherText } from "@cosmicdrift/kumiko-framework/ui-types";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 
 const FALLBACK_LOCALE = "en";
-
-// localeCompare depends on the runtime locale and ICU punctuation rules; qualified
-// names contain `:`, so compare by code point instead for deterministic ordering.
-export function compareIds(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 
 /** Requested locale, then English, then the first remaining locale in code-point
  *  order; `undefined` when the entry has no text at all (the key is then omitted). */
@@ -18,7 +13,7 @@ export function pickLabel(
   const nonEmpty = (value: string | undefined): string | undefined =>
     value !== undefined && value !== "" ? value : undefined;
   const firstLocale = Object.keys(labels)
-    .sort(compareIds)
+    .sort(compareByCodepoint)
     .find((key) => nonEmpty(labels[key]));
   const baseLanguage = locale.split("-")[0]?.toLowerCase();
   return (
@@ -91,7 +86,7 @@ function localePackageKeys(translations: TranslationKeys): Map<string, string[]>
   let index = localePackageKeysByTranslations.get(translations);
   if (index === undefined) {
     index = new Map<string, string[]>();
-    for (const key of Object.keys(translations).sort(compareIds)) {
+    for (const key of Object.keys(translations).sort(compareByCodepoint)) {
       if (!key.startsWith(LOCALE_PACKAGE_PREFIX)) continue;
       const name = key.slice(key.indexOf(":") + 1);
       index.set(name, [...(index.get(name) ?? []), key]);
@@ -117,7 +112,7 @@ export function localizedLabels(
         ...(packages.get(fullKey) ?? []),
         ...(plainKey ? (packages.get(plainKey) ?? []) : []),
       ]),
-    ].sort(compareIds),
+    ].sort(compareByCodepoint),
   ];
   const merged: Record<string, string> = {};
   for (const key of keys) {

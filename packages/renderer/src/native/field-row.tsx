@@ -31,6 +31,9 @@ export const fieldRowStyles = createThemedStyles((colors) => {
       maxWidth: "55%",
       gap: 8,
     },
+    // A switch is narrow: its name gets the rest of the row, otherwise long names wrap early or break inside a word.
+    labelBoxBesideSwitch: { flex: 1, maxWidth: "100%" },
+    valueSwitch: { flex: 0 },
     labelError: { color: colors.destructive },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
     locked: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
@@ -59,7 +62,7 @@ export function FieldRowLabel({
   const styles = useThemedStyles(fieldRowStyles);
   const t = useOptionalTranslation();
   return (
-    <View style={styles.labelBox}>
+    <View style={[styles.labelBox, chrome.shape === "switch" && styles.labelBoxBesideSwitch]}>
       <Text
         nativeID={chrome.labelId}
         onPress={onPress}
@@ -91,7 +94,9 @@ export function FieldRow({
   return (
     <View style={styles.row}>
       <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
-      <View style={styles.value}>{children}</View>
+      <View style={[styles.value, chrome.shape === "switch" && styles.valueSwitch]}>
+        {children}
+      </View>
     </View>
   );
 }

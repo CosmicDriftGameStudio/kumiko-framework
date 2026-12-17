@@ -145,6 +145,46 @@ describe("dashboard narrow rules", () => {
     );
   });
 
+  test("a stat-group whose children all leave the native app is rejected, a web-only narrow hide does not count", () => {
+    const group = (stats: readonly Record<string, unknown>[]) => ({
+      kind: "stat-group",
+      id: "inbox",
+      label: "shop:today:inbox",
+      layout: "cards",
+      stats,
+    });
+    expect(
+      ruleIdsOf([
+        dashboard([
+          group([
+            { ...STAT, hideInNativeApp: true },
+            { ...STAT, id: "other" },
+          ]),
+        ]),
+      ]),
+    ).toEqual([]);
+    expect(
+      ruleIdsOf([
+        dashboard([
+          group([
+            { ...STAT, hideInNativeApp: true },
+            { ...STAT, id: "other", hideOnNarrow: "web" },
+          ]),
+        ]),
+      ]),
+    ).toEqual([]);
+    expect(
+      ruleIdsOf([
+        dashboard([
+          group([
+            { ...STAT, hideInNativeApp: true },
+            { ...STAT, id: "other", hideInNativeApp: true },
+          ]),
+        ]),
+      ]),
+    ).toContain("dashboard/stat-group-child-hide-on-narrow");
+  });
+
   test("column side needs layout main-side and a group child has none", () => {
     const panels = [{ ...LIST, column: "side" }];
     const withLayout = (layout?: string) =>

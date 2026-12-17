@@ -4,7 +4,7 @@ import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { SessionErrors, USER_SESSION_ENTITY_NAME } from "../constants.ts";
+import { SessionErrors, USER_SESSION_ENTITY_NAME, USER_SESSION_SOURCE } from "../constants.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import {
   SESSION_REVOKED_AGGREGATE_TYPE,
@@ -62,6 +62,7 @@ export const revokeWrite = defineWriteHandler({
         payload: { userId: event.user.id, sessionIds: [event.payload.id] },
         expectedVersion: 0,
       });
+      await ctx.services.liveSources?.changed(USER_SESSION_SOURCE);
       return { isSuccess: true, data: { id: event.payload.id } };
     }
 

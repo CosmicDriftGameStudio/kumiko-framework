@@ -1436,6 +1436,7 @@ type JobRunnerOptions = {
   registry: Registry;
   context: AppContext;
   redisUrl: string;
+  sseBroker?: SseBroker | undefined;
   consumerLane?: JobRunIn | undefined;
   queueNamePrefix?: string | undefined;
   redisNamespace?: Pick<RedisNamespace, "keyPrefix" | "bullmqPrefix"> | undefined;
@@ -1593,6 +1594,7 @@ type EventConsumer = {
   name: string;
   handler: EventConsumerHandler;
   batchHandler?: EventConsumerBatchHandler;
+  afterTurnCommit?: () => Promise<void>;
   errorPolicy?: EventConsumerErrorPolicy;
   featureName?: string;
   delivery?: "shared" | "per-instance";
@@ -2018,7 +2020,7 @@ type DataTableServerGroups = { // Server-side grouping: groups are the load unit
   totalCount: number;
   onToggle: (key: string) => void;
   onLoadMore: (key: string) => void;
-  onHeaderVisible: (key: string) => void;
+  onHeaderVisible: (key: string) => void; // Headings call this when they mount or come on screen.
 };
 type DataTableTotals = {
   measures: DataTableMeasure[];
@@ -2345,6 +2347,7 @@ type Dispatcher = {
   queryBatch?(queries: Command[], opts?: QueryOpts): Promise<QueryResult[]>;
   stream<TChunk = unknown>(type: string, payload: unknown, opts?: StreamOpts): AsyncGenerator<TChunk, void, undefined>;
   statusStore: Store<DispatcherStatus>;
+  ownWrites?: Store<ReadonlySet<string>>;
   pendingWrites(): PendingWrite[];
   pendingFiles(): PendingFile[];
 };
@@ -2411,6 +2414,12 @@ type WriteResult<TData = unknown> =
 ## packages/renderer/src/headless/form/types.ts
 
 ```ts
+type AdoptServerValuesResult = {
+  adopted: string[]; // Fields whose value changed on screen because only the server side changed them.
+  conflicts: Readonly<Record<string, unknown>>; // Fields both sides changed differently, with the server's value; the form keeps its own.
+  settled: string[]; // Fields where my edit and the server's newest value are now the same: nothing is left to decide.
+  wasDirty: boolean; // The form held unsaved input when the merge ran (after a pending save settled).
+};
 type FieldConditionPredicate<TValues extends FormValues, TCtx> = (values: TValues, ctx: TCtx) => boolean;
 type FieldConditionValue<TValues extends FormValues, TCtx> = boolean | FieldConditionPredicate<TValues, TCtx>;
 type FieldConditions<TValues extends FormValues, TCtx = unknown> = {
@@ -2434,6 +2443,7 @@ type FormController<TValues extends FormValues> = {
   reset(): void;
   rebase(): void;
   rebaseFields(fields: string[]): void;
+  adoptServerValues(next: Partial<TValues>): Promise<AdoptServerValuesResult>;
   seedField(field: string, value: unknown): void;
   setCtx(ctx: unknown): void;
   submit<TData = unknown>(overrides?: SubmitOverrides<TValues>): Promise<SubmitResult<TData>>;
@@ -2718,6 +2728,15 @@ type DebouncedWriteResult = { // What a write must answer with; a dispatcher wri
 
 ```ts
 type ListSort = DataTableSort;
+```
+
+## packages/renderer/src/hooks/use-query.ts
+
+```ts
+type AnswerCount = {
+  answerSeq: number;
+  answeredAt: number | null;
+};
 ```
 
 ## packages/renderer/src/live/live-event-channel.ts
@@ -4689,6 +4708,7 @@ type ContextServices = { // Infrastructure the app wired at boot, as the handler
   redis?: Redis;
   cacheSync?: CacheSyncBus;
   userLiveSignals?: UserLiveSignals;
+  liveSources?: LiveSources;
   jobRunner?: JobRunnerRef;
   searchAdapter?: SearchAdapter;
   secrets?: SecretsContext;
@@ -4720,6 +4740,9 @@ type HandlerTenants = {
   writeTarget?: (tenantId: TenantId) => TenantWriteTarget; // Write target for ANOTHER tenant: a tenant-mode db bound to it plus the `streamTenantId` to hand the executor, so the event actor stays the operator.
 };
 type JobLifecycle = Pick<HandlerLifecycle, "signal">;
+type LiveSources = { // Announces a changed data source (a liveSources name) to a tenant: the caller's own, or in a job any tenant it names.
+  changed(sourceName: string, tenantId?: TenantId): Promise<void>; // Tells the tenant's open clients that `sourceName` changed, so queries that list it in liveSources refetch.
+};
 type UserLiveSignals = { // Addressed live signal: the SSE frame reaches only the listed users of the caller's own tenant.
   push(userIds: string[], signal: { type: string; entity?: string; id?: string; }): Promise<void>;
 };
@@ -4973,6 +4996,7 @@ type SharedContextFields = {
   redis?: Redis;
   cacheSync?: CacheSyncBus;
   userLiveSignals?: UserLiveSignals;
+  liveSources?: LiveSources;
   jobRunner?: JobRunnerRef;
   configResolver?: ConfigResolver;
   config?: ConfigAccessor;

@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "./compare-by-codepoint.ts";
 // Money amounts travel as integers in the currency's minor unit (10^currencyDecimals).
 // Client-safe on purpose: db/money.ts pulls in engine runtime values.
 
@@ -61,7 +62,7 @@ export function allocateMinorUnits(
   const remaining = totalMinor - parts.reduce((sum, part) => sum + part.floor, 0);
   const byRemainder = [...parts].sort((a, b) => {
     if (b.remainder !== a.remainder) return b.remainder - a.remainder;
-    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    return compareByCodepoint(a.key, b.key);
   });
   const bonusKeys = new Set(byRemainder.slice(0, remaining).map((part) => part.key));
   return new Map(parts.map((part) => [part.key, part.floor + (bonusKeys.has(part.key) ? 1 : 0)]));

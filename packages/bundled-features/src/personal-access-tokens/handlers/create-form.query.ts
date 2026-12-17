@@ -16,8 +16,12 @@ export function createPatCreateFormQuery(kinds: readonly PatKind[]) {
     },
     description: "Tells the calling user the default token lifetime shown in the create form.",
     agent: { expose: false },
+    // The one field value is sent whichever kind the user picks, so it has to be valid for the
+    // strictest offered kind (an mcp token must not outlive mcpTokenMaxDays).
     handler: async (_query, ctx) => ({
-      expiresInDays: await defaultLifetimeDays(kinds[0] ?? "api", ctx.config),
+      expiresInDays: Math.min(
+        ...(await Promise.all(kinds.map((kind) => defaultLifetimeDays(kind, ctx.config)))),
+      ),
     }),
   });
 }

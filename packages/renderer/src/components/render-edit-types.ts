@@ -71,6 +71,10 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  sections refetch, instead of the host remounting the whole form via `key`
    *  (which would drop unsaved input in sibling writeForm sections). */
   readonly refreshToken?: number;
+  /** A new `initial` (the host refetched the record someone else saved) is merged into the form
+   *  field by field instead of being ignored: untouched fields follow, fields both sides changed
+   *  keep the user's value and ask which one counts. The host must not remount the form for it. */
+  readonly adoptServerChanges?: boolean;
   /** Fires when the form gains or loses unsaved input (field changes or a
    *  dirty extension section). Lets a host such as a drawer guard closing. */
   readonly onDirtyChange?: (dirty: boolean) => void;

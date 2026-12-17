@@ -1,5 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import * as z from "zod";
+import { createMockDispatcher } from "../../../testing.ts";
+import type { WriteResult } from "../../dispatcher/index.ts";
 import { createFormController } from "../form-controller.ts";
 
 describe("createFormController — core state machine", () => {
@@ -262,5 +264,91 @@ describe("validate() scoping", () => {
     const snap = form.getSnapshot();
     expect(snap.errors["step1"]).toBeDefined();
     expect(snap.errors["step2"]).toBeDefined();
+  });
+});
+
+describe("createFormController: adoptServerValues", () => {
+  const money = (amount: number) => ({ amount, currency: "EUR" });
+
+  test("a field only they changed takes their value and baseline", async () => {
+    const form = createFormController({ initial: { title: "a", note: "n" } });
+    const result = await form.adoptServerValues({ title: "b", note: "n" });
+    expect(result).toEqual({ adopted: ["title"], conflicts: {}, settled: [], wasDirty: false });
+    expect(form.getSnapshot().values.title).toBe("b");
+    expect(form.getSnapshot().isDirty).toBe(false);
+  });
+
+  test("my edit survives, their other field arrives, and the baseline moves", async () => {
+    const form = createFormController({ initial: { title: "a", note: "n" } });
+    form.setField("note", "mine");
+    const result = await form.adoptServerValues({ title: "b", note: "n" });
+    expect(result.adopted).toEqual(["title"]);
+    expect(result.wasDirty).toBe(true);
+    expect(form.getSnapshot().values).toEqual({ title: "b", note: "mine" });
+    expect(form.getSnapshot().changes).toEqual({ note: "mine" });
+  });
+
+  test("both changed the same value: no conflict, baseline follows", async () => {
+    const form = createFormController({ initial: { title: "a" } });
+    form.setField("title", "b");
+    const result = await form.adoptServerValues({ title: "b" });
+    expect(result.conflicts).toEqual({});
+    expect(result.adopted).toEqual([]);
+    expect(form.getSnapshot().isDirty).toBe(false);
+  });
+
+  test("a later server value equal to mine reports the field as settled", async () => {
+    const form = createFormController({ initial: { title: "a" } });
+    form.setField("title", "mine");
+    await form.adoptServerValues({ title: "theirs" });
+    const result = await form.adoptServerValues({ title: "mine" });
+    expect(result.settled).toEqual(["title"]);
+    expect(result.conflicts).toEqual({});
+    expect(form.getSnapshot().isDirty).toBe(false);
+  });
+
+  test("both changed differently: mine stays, theirs is reported, baseline follows", async () => {
+    const form = createFormController({ initial: { title: "a" } });
+    form.setField("title", "mine");
+    const result = await form.adoptServerValues({ title: "theirs" });
+    expect(result.conflicts).toEqual({ title: "theirs" });
+    expect(form.getSnapshot().values.title).toBe("mine");
+    expect(form.getSnapshot().changes).toEqual({ title: "mine" });
+  });
+
+  test("objects compare by content: a fresh but equal money value changes nothing", async () => {
+    const form = createFormController({ initial: { price: money(5) } });
+    const result = await form.adoptServerValues({ price: money(5) });
+    expect(result).toEqual({ adopted: [], settled: [], conflicts: {}, wasDirty: false });
+  });
+
+  test("a different money value is a real change", async () => {
+    const form = createFormController({ initial: { price: money(5) } });
+    form.setField("price", money(7));
+    const result = await form.adoptServerValues({ price: money(9) });
+    expect(result.conflicts).toEqual({ price: money(9) });
+  });
+
+  test("a save in flight settles before the merge runs", async () => {
+    let release: (value: WriteResult) => void = () => undefined;
+    const dispatcher = createMockDispatcher({
+      write: () =>
+        new Promise<WriteResult>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const form = createFormController({
+      initial: { title: "a" },
+      submit: { dispatcher, type: "app:write:task:update" },
+    });
+    form.setField("title", "mine");
+    const saving = form.submit();
+    const merged = form.adoptServerValues({ title: "mine" });
+    expect(form.getSnapshot().initial.title).toBe("a");
+    release({ isSuccess: true, data: {} } as WriteResult);
+    await saving;
+    const result = await merged;
+    expect(result.wasDirty).toBe(false);
+    expect(form.getSnapshot().values.title).toBe("mine");
   });
 });

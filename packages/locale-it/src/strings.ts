@@ -633,6 +633,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "config.settings.title": "Impostazioni",
   "config.settings.user": "Personale",
   "custom-fields.errors.saveFailed": "Salvataggio non riuscito.",
+  "custom-fields.errors.changedMeanwhile":
+    "Qualcun altro ha nel frattempo modificato un campo personalizzato. Controlla i valori e salva di nuovo per usare il tuo.",
   "custom-fields.form.createMode":
     "Salva prima l'entità per aggiungere valori ai campi personalizzati.",
   "custom-fields.form.save": "Salva i campi personalizzati",
@@ -1050,6 +1052,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-input.summary-rows": "{name}: {count} righe di dati",
   "kumiko.field.file-input.not-utf8":
     "{name} non è un file di testo UTF-8 e non è stato letto. Salva il file come UTF-8 (ad esempio CSV UTF-8) e sceglilo di nuovo.",
+  "kumiko.field.file-input.unreadable":
+    "{name} non è stato possibile leggerlo: il file supera i 5 MB o non si è potuto aprire. Scegli un file più piccolo.",
   "kumiko.field.file-upload.attached": "File allegato",
   "kumiko.field.file-upload.change": "Cambia",
   "kumiko.field.file-upload.remove": "Rimuovi",
@@ -1125,6 +1129,23 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.form.error.version-conflict":
     "Il record è stato modificato nel frattempo. Ricarica e riprova.",
   "kumiko.form.extension.save-failed": "Non è stato possibile salvare un campo personalizzato.",
+  "kumiko.form.live.changed":
+    "Modificato nel frattempo: {fields}. Quello che hai inserito c'è ancora.",
+  "kumiko.form.live.changedNotSaved":
+    "Non ancora salvato. Modificato nel frattempo: {fields}. Quello che hai inserito c'è ancora.",
+  "kumiko.form.live.chooseFirst": "Scegli prima quale valore vale: {fields}.",
+  "kumiko.form.live.deleted":
+    "Questa voce è stata eliminata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
+  "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.keepMine": "Tieni il mio",
+  "kumiko.form.live.keepValue": "Tieni «{value}»",
+  "kumiko.form.live.locked":
+    "Questa voce è stata bloccata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
+  "kumiko.form.live.mineApplies": "Al salvataggio vale il tuo valore.",
+  "kumiko.form.live.takeTheirs": "Usa questo valore",
+  "kumiko.form.live.takeValue": "Usa «{value}»",
+  "kumiko.form.live.takenOver": "aggiornato",
+  "kumiko.form.live.theirValue": "Da qualcun altro: {value}",
   "kumiko.form.noUnsavedChanges": "Nessuna modifica non salvata",
   "kumiko.form.saved": "Salvato",
   "kumiko.form.on-this-page": "In questa pagina",
@@ -1165,6 +1186,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.list.newData.addedAndRemoved": "Mostra {added} in più, {removed} in meno",
   "kumiko.list.newData.addedShort": "{count} in più",
   "kumiko.list.newData.removedShort": "{count} in meno",
+  "kumiko.list.newData.rowGone": "non più presente",
   "kumiko.list.no-results": "Nessun risultato per «{query}»",
   "kumiko.list.no-results.hint": "Controlla l’ortografia o prova con un altro termine.",
   "kumiko.list.related-list-truncated":
@@ -1331,6 +1353,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.workspaces": "Aree di lavoro",
   "kumiko.native.home.allClear": "Tutto in regola",
   "kumiko.native.home.statusAsOf": "Aggiornato alle {time}",
+  "kumiko.native.stale.offlineAsOf": "Nessuna connessione, aggiornato alle {time}",
   "kumiko.native.home.create": "Crea nuovo",
   "kumiko.native.home.searchEmpty": "Nessun risultato",
   "kumiko.native.home.showAll": "Mostra tutto",
@@ -1371,6 +1394,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.submit": "Invia link",
   "kumiko.native.emailRequest.sent":
     "Se è tutto corretto, un'e-mail è in arrivo a {email}. Il link apre il sito web; l'accesso continua poi qui nell'app.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Se è tutto corretto, un'e-mail è in arrivo a {email}. Il link apre il sito web, dove si imposta la nuova password.",
   "kumiko.native.emailRequest.resend": "Invia di nuovo",
   "kumiko.native.emailRequest.back": "Torna all'accesso",
   "kumiko.native.emailRequest.unexpected": "Non ha funzionato. Riprova più tardi.",
@@ -1421,6 +1446,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.reference.system-tenant": "Sistema",
   "kumiko.reference.system-user": "Sistema",
   "kumiko.reference.unknown-user": "Sconosciuto",
+  "kumiko.reference.unknown": "Non disponibile",
   "kumiko.rowAction.failed": "Azione non riuscita",
   "kumiko.rowAction.deleted": "Eliminato",
   "kumiko.rowAction.deletedNamed": "«{label}» eliminato",
@@ -4354,6 +4380,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Chiamata da un sito web non autorizzato",
   "audit.token.reason.revoked": "Il token è stato revocato",
   "audit.token.reason.expired": "Il token è scaduto",
+  "audit.token.reason.wrong_route": "Token usato su una route a cui non è destinato",
+  "audit.token.reason.wrong_kind": "Il token non è un token MCP",
+  "audit.token.reason.kind_not_allowed": "L'app non consente più questo tipo di token",
   "audit.token.rows.none": "nulla letto",
   "audit.token.alert.title": "{name}: {count} chiamate rifiutate",
   "audit.token.alert.unknown": "Token sconosciuto {prefix}",

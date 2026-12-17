@@ -1,0 +1,13 @@
+appId: rocks.kumiko.nativeshell
+---
+# For entries at the far end of the menu: scrolling stops as soon as the entry shows, which is at the
+# bottom edge under the floating search field. That field takes the tap, so the list is lifted first.
+- scrollUntilVisible:
+    element: ${ITEM}
+    timeout: 20000
+- swipe:
+    start: 50%,75%
+    end: 50%,50%
+    duration: 600
+- waitForAnimationToEnd
+- tapOn: ${ITEM}

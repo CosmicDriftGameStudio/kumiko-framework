@@ -48,6 +48,34 @@ function setup(
 const acceptTicket = (id = "t1") => jsonResponse({ data: { status: "ok", id } });
 
 describe("expo push transport", () => {
+  test("an access token goes out as bearer header on sends and receipt requests, none without it", async () => {
+    const headersSeen: Record<string, string>[] = [];
+    const scheduled: (() => Promise<void>)[] = [];
+    const fetchWithHeaders = async (url: string, init: RequestInit) => {
+      headersSeen.push(init.headers as Record<string, string>);
+      return url.endsWith("/getReceipts") ? jsonResponse({ data: {} }) : acceptTicket();
+    };
+    const withToken = createExpoPushTransport({
+      accessToken: "expo-secret",
+      fetch: fetchWithHeaders,
+      schedule: (run) => scheduled.push(run),
+      log: { info: () => {}, warn: () => {} },
+    });
+    await withToken.send(MESSAGE);
+    await scheduled[0]?.();
+    expect(headersSeen).toHaveLength(2);
+    for (const headers of headersSeen) expect(headers["Authorization"]).toBe("Bearer expo-secret");
+
+    headersSeen.length = 0;
+    const anonymous = createExpoPushTransport({
+      fetch: fetchWithHeaders,
+      schedule: () => {},
+      log: { info: () => {}, warn: () => {} },
+    });
+    await anonymous.send(MESSAGE);
+    expect(headersSeen[0]).not.toHaveProperty("Authorization");
+  });
+
   test("without presentation the request body holds exactly token, title, body and data", async () => {
     const { transport, calls } = setup(() => acceptTicket());
     await transport.send({ ...MESSAGE, notificationType: "app:notify:alarm" });

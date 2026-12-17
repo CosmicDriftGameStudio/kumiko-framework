@@ -215,6 +215,13 @@ const narrowPanels: DashboardScreenDefinition = {
       hideOnNarrow: "web",
       blocks: [{ kind: "paragraph", text: "Hidden on a narrow web window only." }],
     },
+    {
+      kind: "text",
+      id: "browser-only",
+      label: "Browser only",
+      hideInNativeApp: true,
+      blocks: [{ kind: "paragraph", text: "Never in the app." }],
+    },
   ],
 };
 
@@ -233,6 +240,13 @@ describe("hideOnNarrow on the native start page", () => {
     await waitFor(() => screen.getByTestId("dashboard-panel-everywhere"));
     screen.getByTestId("dashboard-panel-no-phone");
     screen.getByTestId("dashboard-panel-web-only-narrow");
+  });
+
+  test.each([400, 1024])("hideInNativeApp leaves a panel out at width %d", async (width) => {
+    setWindowWidth(width);
+    render(inNativeDashboard([], createGapCollector(), true, dispatcher, narrowPanels));
+    await waitFor(() => screen.getByTestId("dashboard-panel-everywhere"));
+    expect(screen.queryByTestId("dashboard-panel-browser-only")).toBeNull();
   });
 });
 

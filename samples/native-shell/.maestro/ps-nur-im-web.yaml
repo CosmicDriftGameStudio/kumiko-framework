@@ -1,0 +1,14 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: login.yaml
+- runFlow:
+    file: open-nav-item.yaml
+    env:
+      ITEM: ".*URL & Domain.*"
+- extendedWaitUntil:
+    visible: Nur im Web verfügbar
+    timeout: 10000
+- assertVisible: Diese Seite gibt es nur im Web, nicht in der App.
+- assertVisible:
+    id: open-in-web-url-settings
+- takeScreenshot: 120-nur-im-web

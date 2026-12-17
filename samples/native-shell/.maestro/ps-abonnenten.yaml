@@ -1,0 +1,57 @@
+appId: rocks.kumiko.nativeshell
+---
+- runScript:
+    file: add-subscriber.js
+    env:
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- runFlow: login.yaml
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Abonnenten.*"
+- extendedWaitUntil:
+    visible: ".*${output.subscriberAddress}.*"
+    timeout: 15000
+- takeScreenshot: 100-abonnenten
+- tapOn: ".*${output.subscriberAddress}.*"
+- extendedWaitUntil:
+    visible:
+      id: row-detail-action-forget
+    timeout: 10000
+- takeScreenshot: 101-abonnent-detail
+# Deleting asks first; cancelling keeps the subscriber.
+- tapOn:
+    id: row-detail-action-forget
+- waitForAnimationToEnd
+- takeScreenshot: 102-abonnent-loeschen-abfrage
+- tapOn: Abbrechen
+- waitForAnimationToEnd
+- assertVisible: ".*${output.subscriberAddress}.*"
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible: ".*${output.subscriberAddress}.*"
+    timeout: 10000
+# Holding the row offers the same action in the system menu.
+- longPressOn: ".*${output.subscriberAddress}.*"
+- waitForAnimationToEnd
+- takeScreenshot: 103-abonnent-zeile-halten
+- tapOn: Löschen
+- waitForAnimationToEnd
+# The confirmation's button shares its label with the alert title, so it is tapped by position.
+- tapOn:
+    point: 68%,59%
+# With other rows around, the list keeps the forgotten row, dimmed, until the notice that it is gone
+# is tapped; an emptied list shows no notice.
+- runFlow:
+    when:
+      visible:
+        id: render-list-new-data
+    commands:
+      - tapOn:
+          id: render-list-new-data
+- extendedWaitUntil:
+    notVisible: ".*${output.subscriberAddress}.*"
+    timeout: 10000
+- takeScreenshot: 104-abonnent-weg

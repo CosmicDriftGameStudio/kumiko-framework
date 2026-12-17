@@ -49,6 +49,7 @@ export function useTimelineHeaderActions(
   const actionsRow = useQuery<unknown>(actionsQuery ?? "", windowPayload, {
     enabled: actionsQuery !== undefined && screen.actions !== undefined,
     live: true,
+    batch: true,
   });
   // While the answer for a new window or filter is pending, useQuery still returns the previous
   // key's row, so any wait locks the buttons, not only the wait for a first row. An error for the

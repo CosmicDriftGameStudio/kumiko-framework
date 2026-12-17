@@ -13,6 +13,7 @@
  * Exit 1 with the cycle path(s) on violation.
  */
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
@@ -95,7 +96,7 @@ export function findCycles(graph: PackageGraph): string[][] {
     const onStackAt = stack.indexOf(node);
     if (onStackAt !== -1) {
       const cycle = stack.slice(onStackAt);
-      const first = cycle.indexOf([...cycle].sort()[0] ?? node);
+      const first = cycle.indexOf([...cycle].sort(compareByCodepoint)[0] ?? node);
       const key = [...cycle.slice(first), ...cycle.slice(0, first)].join(" > ");
       if (!seenCycleKeys.has(key)) {
         seenCycleKeys.add(key);

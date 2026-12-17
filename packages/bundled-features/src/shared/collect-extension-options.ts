@@ -1,5 +1,21 @@
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 
+// Keeps each usage's options object as registered (identity, prototype), unlike collectExtensionOptions.
+export function validatedExtensionOptions<TOptions extends object>(
+  registry: Pick<Registry, "getExtensionUsages">,
+  extension: string,
+  isOptions: (candidate: unknown) => candidate is TOptions,
+): TOptions[] {
+  return registry.getExtensionUsages(extension).map((usage) => {
+    if (!isOptions(usage.options)) {
+      throw new Error(
+        `${extension} usage "${usage.entityName}" of feature "${usage.featureName ?? "unknown"}" has invalid options`,
+      );
+    }
+    return usage.options;
+  });
+}
+
 export function collectExtensionOptions<TOptions extends object>(
   registry: Registry,
   extension: string,

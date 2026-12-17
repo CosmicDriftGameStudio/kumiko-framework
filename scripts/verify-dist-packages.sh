@@ -221,18 +221,26 @@ fi
 # Only diagnostics located in third-party node_modules are ignored (unscoped and
 # scoped alike, e.g. @types/*); every other error counts: entry file, config/option
 # errors without a path, and @cosmicdrift .d.ts. kumiko-testing and kumiko-guards ship TS source (bun-types, .ts specifiers), so their own diagnostics are covered by the repo typecheck instead.
-diagnostics="$(grep -E 'error TS[0-9]+' <<<"$typecheck_output" || true)"
-own_errors="$({
-  grep -v 'node_modules/' <<<"$diagnostics" || true
-  grep -E 'node_modules/@cosmicdrift/[^(]*\([0-9]+,[0-9]+\): error TS' <<<"$diagnostics" | grep -vE '^[^(]*node_modules/@cosmicdrift/kumiko-(testing|guards)/[^(]*\([0-9]+,[0-9]+\): error TS' || true
-} | sed '/^$/d')"
-if [ -n "$own_errors" ]; then
-  sed -n "1,40p" <<<"$own_errors" | sed -E 's#^.*node_modules/##' >&2
-  problems+=("consumer-shaped tsc --noEmit: $(wc -l <<<"$own_errors" | tr -d ' ') errors outside third-party declarations")
-elif [ "$typecheck_status" -ge 2 ] && ! grep -qE 'error TS[0-9]+' <<<"$typecheck_output"; then
-  sed -n "1,40p" <<<"$typecheck_output" >&2
-  problems+=("consumer-shaped tsc --noEmit: exited $typecheck_status without diagnostics, typecheck did not run")
-fi
+# Optional fourth argument: extended regex of diagnostics to drop as known exceptions.
+report_own_type_errors() {
+  local label="$1" status="$2" output="$3" ignore="${4:-}" diagnostics own_errors
+  diagnostics="$(grep -E 'error TS[0-9]+' <<<"$output" || true)"
+  own_errors="$({
+    grep -v 'node_modules/' <<<"$diagnostics" || true
+    grep -E 'node_modules/@cosmicdrift/[^(]*\([0-9]+,[0-9]+\): error TS' <<<"$diagnostics" | grep -vE '^[^(]*node_modules/@cosmicdrift/kumiko-(testing|guards)/[^(]*\([0-9]+,[0-9]+\): error TS' || true
+  } | sed '/^$/d')"
+  if [ -n "$ignore" ]; then
+    own_errors="$(grep -vE "$ignore" <<<"$own_errors" || true)"
+  fi
+  if [ -n "$own_errors" ]; then
+    sed -n "1,40p" <<<"$own_errors" | sed -E 's#^.*node_modules/##' >&2
+    problems+=("$label: $(wc -l <<<"$own_errors" | tr -d ' ') errors outside third-party declarations")
+  elif [ "$status" -ge 2 ] && ! grep -qE 'error TS[0-9]+' <<<"$output"; then
+    sed -n "1,40p" <<<"$output" >&2
+    problems+=("$label: exited $status without diagnostics, typecheck did not run")
+  fi
+}
+report_own_type_errors "consumer-shaped tsc --noEmit" "$typecheck_status" "$typecheck_output"
 
 # Lives inside the scratch consumer so resolution goes through node_modules,
 # never through the workspace symlink (which Node would resolve to TS source).
@@ -287,7 +295,7 @@ for name in "${names[@]}"; do
 done
 
 # The React Native layer in the shape an app consumes it: its peers installed, no workspace in sight, bundled by Metro
-# for both platforms and typechecked against React Native's own types.
+# for both platforms and typechecked against React Native's own types with our declarations checked.
 metro_consumer="$scratch/metro-consumer"
 mkdir -p "$metro_consumer"
 jq --argjson deps "$deps" '
@@ -315,8 +323,13 @@ for platform in ios android; do
   fi
 done
 if [[ -x "$tsc_bin" ]]; then
-  metro_types="$(cd "$metro_consumer" && "$tsc_bin" --noEmit --strict --skipLibCheck --module ESNext --moduleResolution bundler --jsx react-jsx --target ES2023 --lib ES2023,DOM --types react-native entry-ios.tsx entry-android.tsx 2>&1)" \
-    || { sed -n "1,20p" <<<"$metro_types" >&2; problems+=("metro consumer: the React Native layer does not typecheck"); }
+  # Bun's SQL type reaches the native layer through the shared kumiko-types graph, in exactly these two declarations;
+  # React Native apps resolve it via skipLibCheck. The exception is pinned to these files, so a new `from "bun"`
+  # anywhere else in dist/native* still fails.
+  metro_bun_refs='@cosmicdrift/kumiko-types/dist/db-connection\.d\.ts\([0-9]+,[0-9]+\): error TS2307: Cannot find module '"'bun'"'|@cosmicdrift/kumiko-framework/dist/db/connection\.d\.ts\([0-9]+,[0-9]+\): error TS2503: Cannot find namespace '"'Bun'"
+  metro_status=0
+  metro_types="$(cd "$metro_consumer" && "$tsc_bin" --noEmit --strict --module ESNext --moduleResolution bundler --jsx react-jsx --target ES2023 --lib ES2023 --types react-native entry-ios.tsx entry-android.tsx 2>&1)" || metro_status=$?
+  report_own_type_errors "metro consumer: the React Native layer typecheck" "$metro_status" "$metro_types" "$metro_bun_refs"
 fi
 
 if [ "${#problems[@]}" -gt 0 ]; then

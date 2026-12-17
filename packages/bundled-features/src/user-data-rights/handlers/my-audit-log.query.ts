@@ -1,5 +1,5 @@
 import { selectMany, type WhereObject } from "@cosmicdrift/kumiko-framework/db";
-import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { defineQueryHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -75,9 +75,11 @@ export const myAuditLogQuery = defineQueryHandler({
 
     // The payload of an event can hold business data of its tenant (previous states of other
     // people, settings), which a user who left that tenant must no longer read. For former
-    // tenants only type and time stay visible.
-    const activeTenantIds = new Set(
-      (
+    // tenants only type and time stay visible. Tenant-agnostic aggregates (the user's own account)
+    // live on the system tenant, where nobody is a member, and always stay readable.
+    const activeTenantIds = new Set<string>([
+      SYSTEM_TENANT_ID,
+      ...(
         await selectMany<{ tenantId: string }>(
           ctx.db.unsafeRawAllTenants(),
           tenantMembershipsTable,
@@ -86,7 +88,7 @@ export const myAuditLogQuery = defineQueryHandler({
           },
         )
       ).map((membership) => membership.tenantId),
-    );
+    ]);
 
     const serialised = rows.map((r) =>
       activeTenantIds.has(r["tenantId"])

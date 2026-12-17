@@ -105,7 +105,12 @@ export function useRelatedListRows(args: {
     translate: args.translate,
   });
   const { grouped, refresh: refreshAggregates } = aggregates;
-  const rowsQuery = useQuery<PagedRows>(section.query, payload, { enabled: !grouped });
+  // Live on its own: the host reloads a list only when its record changed, so a change of the
+  // list's own entity has to arrive through the list's signal (one shared request with its siblings).
+  const rowsQuery = useQuery<PagedRows>(section.query, payload, {
+    enabled: !grouped,
+    live: true,
+  });
   const ownRefetch = rowsQuery.refetch;
   const refetchOwn = useCallback(async () => {
     refreshAggregates();

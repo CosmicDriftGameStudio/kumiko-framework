@@ -7,6 +7,7 @@
 // pure parse/validate so engine stays off the node:fs allowlist.
 
 import { isOneOf, isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { compareByCodepoint } from "../utils/compare.ts";
 
 export const CHANGELOG_TYPES = ["breaking", "improvement", "fix"] as const;
 export type ChangelogType = (typeof CHANGELOG_TYPES)[number];
@@ -106,7 +107,7 @@ function compareIdentifiers(a: string, b: string): number {
   const bNumeric = /^\d+$/.test(b);
   if (aNumeric && bNumeric) return Math.sign(Number(a) - Number(b));
   if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
-  return a < b ? -1 : a > b ? 1 : 0;
+  return compareByCodepoint(a, b);
 }
 
 // Semver precedence in plain TS because the engine also runs under Metro/React

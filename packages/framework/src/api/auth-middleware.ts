@@ -3,6 +3,10 @@ import type { Context, MiddlewareHandler, Next } from "hono";
 import { getCookie } from "hono/cookie";
 import { TENANT_TEARDOWN_STATUSES } from "../engine/active-membership.ts";
 import { createAnonymousUser } from "../engine/system-user.ts";
+import type {
+  IsTenantlessAnonymousHandler,
+  TenantlessEntryKind,
+} from "../engine/tenantless-anonymous.ts";
 import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
@@ -21,6 +25,7 @@ import {
 const USER_KEY = "pipelineUser";
 const AUTH_TRANSPORT_KEY = "authTransport";
 const TOKEN_VERIFIED_KEY = "tokenVerified";
+const TOKEN_CLAIMS_RESOLVED_KEY = "tokenClaimsResolved";
 const STALE_CREDENTIAL_KEY = "staleCredentialCode";
 const AUTH_TOKEN_EXPIRY_KEY = "authTokenExpiry";
 
@@ -127,12 +132,6 @@ export type AuthMiddlewareOptions = {
   // SYSTEM_TENANT_ID.
   readonly isTenantlessAnonymousHandler?: IsTenantlessAnonymousHandler;
 };
-
-export type TenantlessEntryKind = "write" | "query";
-export type IsTenantlessAnonymousHandler = (
-  kind: TenantlessEntryKind,
-  handlerQn: string,
-) => boolean;
 
 const TENANTLESS_ENTRY_KIND_BY_PATH: ReadonlyMap<string, TenantlessEntryKind> = new Map([
   [`/api${Routes.write}`, "write"],
@@ -517,10 +516,21 @@ function hasClaims(user: SessionUser): boolean {
 export function tokenClaimsMiddleware(resolveAuthClaims: AuthClaimsResolver): MiddlewareHandler {
   return async (c, next) => {
     const user: SessionUser | undefined = getUser(c);
-    if (c.get(TOKEN_VERIFIED_KEY) === true && user && !hasClaims(user)) {
+    if (
+      c.get(TOKEN_VERIFIED_KEY) === true &&
+      c.get(TOKEN_CLAIMS_RESOLVED_KEY) !== true &&
+      user &&
+      !hasClaims(user)
+    ) {
+      // A route that sits behind this guard twice must not run the hooks twice, even when
+      // the first run found no claims.
+      c.set(TOKEN_CLAIMS_RESOLVED_KEY, true);
       let claims: Record<string, unknown>;
       try {
-        claims = await resolveAuthClaims(user);
+        // The hooks answer for the owner as at login: the token's own scopes must not decide
+        // whether a lookup handler behind a claim is reachable.
+        const { pat: _pat, ...owner } = user;
+        claims = await resolveAuthClaims(owner);
       } catch (error) {
         // Never answer from a smaller claim set: rows an ownership rule hides without the claim
         // would read as "nothing there". Logged here because the resolver only sees hook failures

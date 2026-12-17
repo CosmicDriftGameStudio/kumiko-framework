@@ -6,12 +6,12 @@
 
 import { describe, expect, test } from "bun:test";
 import {
-  TIER_NOT_ALLOWED_FOR_TENANT,
   TierAssignmentSources,
   TierEngineQueries,
   tierAssignmentAggregateId,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import type { TenantId, WriteResult } from "@cosmicdrift/kumiko-framework/engine";
+import { tierRestrictionFailure } from "../../tier-engine/tier-tenant-restrictions.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import {
   createSubscriptionTierSync,
@@ -138,16 +138,9 @@ describe("syncTierFromSubscription with a tier bound to other tenants", () => {
           : { rows: [] },
       dispatchSystemWrite: async (): Promise<WriteResult> => {
         writes += 1;
-        return {
-          isSuccess: false,
-          error: {
-            code: "unprocessable",
-            httpStatus: 422,
-            i18nKey: "tier-admin.error.tierNotAllowedForTenant",
-            message: "reserved",
-            details: { reason: TIER_NOT_ALLOWED_FOR_TENANT },
-          },
-        };
+        const refused = tierRestrictionFailure({ pro: [] }, tenantId, "pro");
+        if (refused === null) throw new Error("tier pro must be reserved for no tenant");
+        return refused;
       },
     });
     expect(outcome?.code).toBe(TIER_SYNC_TIER_RESTRICTED);

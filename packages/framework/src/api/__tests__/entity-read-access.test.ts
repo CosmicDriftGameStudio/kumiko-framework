@@ -41,6 +41,37 @@ describe("entity read access keys", () => {
   });
 });
 
+describe("rows that belong to a host record", () => {
+  test("no role counts as reading every row, so signals name no ids", () => {
+    const registry = createRegistry([
+      defineFeature("remarks", (r) => {
+        r.entity(createEntity({ name: "host", table: "read_access_hosts", fields }));
+        r.entity(
+          createEntity({
+            name: "hostRemark",
+            table: "read_access_host_remarks",
+            fields: {
+              entityType: createTextField({ personal: false, reason: "test_fixture" }),
+              entityId: createTextField({ personal: false, reason: "test_fixture" }),
+            },
+            parentRef: {
+              entityTypeField: "entityType",
+              entityIdField: "entityId",
+              allowedTypes: ["host"],
+            },
+          }),
+        );
+      }),
+    ]);
+
+    const maps = collectEntityRowReadMaps(registry);
+
+    expect(maps.get("hostRemark")).toEqual({});
+    expect(maps.get("host-remark")).toEqual({});
+    expect(maps.has("host")).toBe(false);
+  });
+});
+
 const vaultEntity = createEntity({ name: "vault", table: "read_access_vaults", fields });
 
 type VaultQuery = { readonly name: string; readonly roles: readonly string[] };

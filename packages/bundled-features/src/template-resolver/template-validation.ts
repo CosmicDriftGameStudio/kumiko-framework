@@ -4,6 +4,7 @@ import type {
   TemplateVariableDef,
   TemplateVariables,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { Element as ScanElement } from "happy-dom";
 import * as z from "zod";
 import { conditionScopeElement, withParsedDocument } from "./document-sanitizer.ts";
@@ -276,10 +277,10 @@ export function validateTemplatePlaceholders(input: {
     .filter(([name, def]) => def.required === true && !scope.used.has(name))
     .map(([name]) => name);
   return {
-    unknown: [...scope.unknown].sort(),
-    missingRequired: missingRequired.sort(),
-    used: [...scope.used].sort(),
-    unknownResources: [...scope.unknownResources].sort(),
+    unknown: [...scope.unknown].sort(compareByCodepoint),
+    missingRequired: missingRequired.sort(compareByCodepoint),
+    used: [...scope.used].sort(compareByCodepoint),
+    unknownResources: [...scope.unknownResources].sort(compareByCodepoint),
   };
 }
 

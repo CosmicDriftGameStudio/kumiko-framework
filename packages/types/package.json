@@ -34,6 +34,10 @@
       "types": "./src/kebab-case.ts",
       "default": "./src/kebab-case.ts"
     },
+    "./compare-by-codepoint": {
+      "types": "./src/compare-by-codepoint.ts",
+      "default": "./src/compare-by-codepoint.ts"
+    },
     "./search-indexed-event-type": {
       "types": "./src/search-indexed-event-type.ts",
       "default": "./src/search-indexed-event-type.ts"
@@ -380,6 +384,10 @@
       "./kebab-case": {
         "types": "./dist/kebab-case.d.ts",
         "default": "./dist/kebab-case.js"
+      },
+      "./compare-by-codepoint": {
+        "types": "./dist/compare-by-codepoint.d.ts",
+        "default": "./dist/compare-by-codepoint.js"
       },
       "./search-indexed-event-type": {
         "types": "./dist/search-indexed-event-type.d.ts",

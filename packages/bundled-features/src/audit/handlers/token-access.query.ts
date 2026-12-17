@@ -1,4 +1,5 @@
 import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
 import { refuseTokenSession } from "../../shared/index.ts";
 import { type AccessLogDetails, accessLogTable } from "../access-log.ts";
@@ -8,8 +9,11 @@ import {
   TOKEN_SUBJECT_TYPE,
 } from "../web/constants.ts";
 
+const log = createFallbackLogger("token-access-query");
+
 const DEFAULT_LIMIT = 50;
 const MAX_SCAN_BATCHES = 20;
+const MAX_SEARCH_TOKEN_PAGES = 20;
 // Same cap as the `ids` parameter of the token list; a page holds at most `limit` (100) rows.
 const MAX_LABEL_IDS = 100;
 const OUTCOMES = ["ok", "error", "rejected"] as const;
@@ -45,21 +49,30 @@ const patListSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
-type TokenReader = (payload: Record<string, unknown>) => Promise<z.infer<typeof patListSchema>>;
+export type TokenReader = (
+  payload: Record<string, unknown>,
+) => Promise<z.infer<typeof patListSchema>>;
 
 // The name is stored encrypted, so the token list does the name search; only a search walks it.
-async function findSearchHits(readTokens: TokenReader, needle: string): Promise<Set<string>> {
+// Every page decrypts up to a page of names, so the walk stops after a few pages instead of reading the whole tenant.
+export async function findSearchHits(
+  readTokens: TokenReader,
+  needle: string,
+): Promise<{ readonly hits: Set<string>; readonly truncated: boolean }> {
   const hits = new Set<string>();
   let tokenCursor: string | null = null;
-  do {
+  let truncated = false;
+  for (let pageNumber = 0; pageNumber < MAX_SEARCH_TOKEN_PAGES; pageNumber++) {
     const page: z.infer<typeof patListSchema> = await readTokens({
       search: needle,
       ...(tokenCursor !== null && { cursor: tokenCursor }),
     });
     for (const t of page.rows) hits.add(t.id);
     tokenCursor = page.nextCursor;
-  } while (tokenCursor !== null);
-  return hits;
+    if (tokenCursor === null) break;
+    truncated = pageNumber === MAX_SEARCH_TOKEN_PAGES - 1;
+  }
+  return { hits, truncated };
 }
 
 // Labels only for the tokens on this page: one lookup by id instead of the whole token list.
@@ -199,8 +212,16 @@ export const tokenAccessQuery = defineQueryHandler({
     };
 
     const needle = p.search?.trim().toLowerCase();
-    const searchHits =
-      needle && patAvailable ? await findSearchHits(readTokens, needle) : new Set<string>();
+    const { hits: searchHits, truncated: searchTruncated } =
+      needle && patAvailable
+        ? await findSearchHits(readTokens, needle)
+        : { hits: new Set<string>(), truncated: false };
+    if (searchTruncated) {
+      log.warn("token name search stopped before the end of the token list", {
+        tenantId: query.user.tenantId,
+        pages: MAX_SEARCH_TOKEN_PAGES,
+      });
+    }
     const matchesSearch = (row: LogRow): boolean =>
       !needle || row.subjectId === needle || searchHits.has(row.subjectId);
     const { matched, cursor, exhausted } = await scanMatchingRows(
@@ -218,6 +239,7 @@ export const tokenAccessQuery = defineQueryHandler({
     return {
       rows: matched.map((r) => toAccessRow(r, labels)),
       nextCursor: exhausted ? null : (cursor ?? null),
+      ...(searchTruncated && { searchTruncated }),
     };
   },
 });

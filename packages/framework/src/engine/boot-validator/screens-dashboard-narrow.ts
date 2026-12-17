@@ -170,6 +170,14 @@ function validateStatGroupChildren(context: string, panel: DashboardStatGroupPan
       message: `${context} hides every child on narrow — set hideOnNarrow on the whole group instead.`,
     });
   }
+  // hideOnNarrow "web" keeps a child in the native app, so only `true` counts there.
+  const hiddenInNativeApp = (stat: DashboardStatGroupPanel["stats"][number]): boolean =>
+    stat.hideInNativeApp === true || stat.hideOnNarrow === true;
+  if (panel.stats.length > 0 && panel.stats.every(hiddenInNativeApp)) {
+    throw bootRuleError(DASHBOARD_RULES.statGroupChildHideOnNarrow, {
+      message: `${context} hides every child in the native app — set hideInNativeApp on the whole group instead.`,
+    });
+  }
   for (const stat of panel.stats) {
     if (stat.narrowLabel !== undefined && !isTitledStrip(panel)) {
       throw bootRuleError(DASHBOARD_RULES.statNarrowLabelOutsideGroup, {

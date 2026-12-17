@@ -38,6 +38,7 @@ import {
   type ParseError,
   parseFeatureFile,
 } from "@cosmicdrift/kumiko-feature-ast";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 // =============================================================================
@@ -140,7 +141,7 @@ export function buildFewShotCorpus(options: BuildFewShotCorpusOptions): FewShotC
     if (!existsSync(root)) continue;
     walkDir(root, featureFiles);
   }
-  featureFiles.sort();
+  featureFiles.sort(compareByCodepoint);
 
   const entries: FewShotEntry[] = [];
   const warnings: CorpusWarning[] = [];
@@ -354,7 +355,7 @@ function collectTags(patterns: readonly FeaturePattern[]): readonly string[] {
     const schema = PATTERN_LIBRARY[p.kind];
     if (schema) tags.add(schema.category);
   }
-  return [...tags].sort();
+  return [...tags].sort(compareByCodepoint);
 }
 
 function countPatternsByKind(

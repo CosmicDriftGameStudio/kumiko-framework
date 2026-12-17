@@ -1,7 +1,8 @@
 // Browser side of passkey registration and sign-in on the native WebAuthn JSON API
 // (PublicKeyCredential.parse*FromJSON, credential.toJSON()), no extra dependency.
 
-import { failureFromErrorField, type LoginResponse } from "../../auth-email-password/web/index.ts";
+import { failureFromErrorField } from "../../auth-email-password/web/index.ts";
+import type { LoginResponse } from "../../auth-foundation/web/index.ts";
 import { AuthPasskeyHandlers } from "./constants.ts";
 import {
   isPasskeySupported,

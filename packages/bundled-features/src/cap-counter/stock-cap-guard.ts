@@ -20,6 +20,7 @@ import {
   type WriteFailure,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { BeforeTransactionWhenNested } from "@cosmicdrift/kumiko-types/handlers";
 import type { ZodType } from "zod";
 import { enforceStockCap } from "./enforce-cap.ts";
@@ -64,7 +65,7 @@ function canonicalWhereJson(value: unknown): string {
   }
   const entries = Object.entries(value)
     .filter(([, nested]) => nested !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    .sort(([a], [b]) => compareByCodepoint(a, b));
   return `{${entries.map(([key, nested]) => `${JSON.stringify(key)}:${canonicalWhereJson(nested)}`).join(",")}}`;
 }
 

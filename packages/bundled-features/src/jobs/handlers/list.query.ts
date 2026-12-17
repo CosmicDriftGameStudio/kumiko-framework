@@ -7,6 +7,7 @@ import type { WhereObject, WhereOperator } from "@cosmicdrift/kumiko-types/where
 import * as z from "zod";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
 import { jobRunsTable } from "../job-run-table.ts";
+import { JOB_RUN_SOURCE } from "../live-sources.ts";
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -159,6 +160,7 @@ export const listQuery = defineQueryHandler({
     totalCount: z.boolean().optional(),
   }),
   access: { roles: ["SystemAdmin"] },
+  liveSources: [JOB_RUN_SOURCE],
   systemScope: true,
   handler: async (query, ctx) => {
     const { systemDb } = ctx;

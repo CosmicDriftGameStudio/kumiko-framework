@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isOneOf, isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { rendererWarn } from "../../dev-console.ts";
 import type { DeviceFile, NativeFileStore } from "../system-controls.ts";
@@ -185,7 +186,7 @@ async function writeItem(fileStore: NativeFileStore, item: OutboxItem): Promise<
 
 function byAge(a: OutboxItem, b: OutboxItem): number {
   if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  return compareByCodepoint(a.id, b.id);
 }
 
 function createOutboxStore(fileStore: NativeFileStore): OutboxStore {

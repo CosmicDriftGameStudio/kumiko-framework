@@ -2,6 +2,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -195,6 +196,20 @@ describe("my-audit-log", () => {
     expect(after.rows.find((r) => r.type === "user.x")?.payload).toEqual({ from: "tenantA" });
     expect(after.rows.find((r) => r.type === "user.y")?.payload).toBeNull();
     expect(JSON.stringify(after)).not.toContain("other-tenant-data");
+  });
+
+  test("an event of the user's own tenant-agnostic account keeps its payload", async () => {
+    await seedMembership(alice.id, tenantA);
+    await seedEvent(alice.id, SYSTEM_TENANT_ID, "user.profile-updated", { displayName: "Alice" });
+
+    const log = await stack.http.queryOk<{
+      rows: Array<{ aggregateId: string | null; version: number | null; payload: unknown }>;
+    }>(MY_AUDIT, {}, alice);
+
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]?.payload).toEqual({ displayName: "Alice" });
+    expect(log.rows[0]?.aggregateId).not.toBeNull();
+    expect(log.rows[0]?.version).toBe(1);
   });
 
   test("filter by eventType + payload is included", async () => {

@@ -10,7 +10,7 @@ export { createFcmPushTransport, type FcmPushTransportOptions } from "./fcm-tran
 export { createChannelPushFeature } from "./feature.ts";
 export { createPlatformPushTransport } from "./platform-transport.ts";
 export { createPushChannel, type PushChannelOptions } from "./push-channel.ts";
-export { tenantHasPushDevices } from "./tenant-devices.ts";
+export { pushDeviceUserIds, tenantHasPushDevices } from "./tenant-devices.ts";
 export { pushTokenHashOf } from "./token-hash.ts";
 export {
   createInMemoryPushTransport,

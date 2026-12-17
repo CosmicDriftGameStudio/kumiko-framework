@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import type { StatusBadgeProps } from "../primitives.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneColors } from "./tone-colors.ts";
+import { type NativeToneName, toneColors } from "./tone-colors.ts";
 
 const badgeStyles = createThemedStyles((colors) =>
   StyleSheet.create({
@@ -17,8 +17,12 @@ const badgeStyles = createThemedStyles((colors) =>
   }),
 );
 
-/** The text carries the meaning; the tone only tints it. */
-export function NativeStatusBadge({ value, tone = "muted", testId }: StatusBadgeProps): ReactNode {
+/** The text carries the meaning; the tone only tints it. Any native tone word, so list badge tones fit too. */
+export function NativeStatusBadge({
+  value,
+  tone = "muted",
+  testId,
+}: Omit<StatusBadgeProps, "tone"> & { readonly tone?: NativeToneName | undefined }): ReactNode {
   const styles = useThemedStyles(badgeStyles);
   const look = toneColors(useNativeTheme(), tone);
   return (

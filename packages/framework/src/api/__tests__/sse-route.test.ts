@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { Hono } from "hono";
 import * as z from "zod";
+import { table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
 import { tenantChannel } from "../../engine/constants.ts";
 import { defineFeature } from "../../engine/define-feature.ts";
 import { createEntity, createTextField } from "../../engine/factories.ts";
@@ -423,10 +424,27 @@ describe("sse-route frame naming", () => {
           access: { roles: ["Admin", "Driver"] },
           liveEntities: ["contract"],
         });
+        const started = r.defineEvent("plan-started", z.object({}), { piiFields: "none" });
+        r.projection({
+          name: "plan",
+          source: "subscription",
+          table: pgTable("read_sse_route_plans", { id: pgUuid("id").primaryKey() }),
+          apply: { [started.name]: async () => {} },
+        });
+        r.queryHandler({
+          name: "current-plan",
+          schema: z.object({}),
+          handler: async () => ({}),
+          access: { roles: ["Admin"] },
+          liveSources: ["subscription"],
+        });
       }),
     ]);
 
-    async function firstContractSignal(user: SessionUser): Promise<Record<string, unknown>> {
+    async function firstContractSignal(
+      user: SessionUser,
+      aggregateType = "contract",
+    ): Promise<Record<string, unknown>> {
       const { broker, send } = createSendCapturingBroker();
       const jwt = createJwtHelper(JWT_SECRET);
       const token = await jwt.sign(user);
@@ -450,10 +468,10 @@ describe("sse-route frame naming", () => {
       const sendEvent = await send;
       const reader = (await responsePromise).body!.getReader();
       sendEvent({
-        type: "contract.updated",
+        type: `${aggregateType}.updated`,
         data: {
           id: "unassigned-contract",
-          aggregateType: "contract",
+          aggregateType,
           version: 4,
           createdAt: "2026-01-01T00:00:00.000Z",
         },
@@ -466,6 +484,13 @@ describe("sse-route frame naming", () => {
     test("a role limited to its own rows gets the signal without id or version", async () => {
       const wire = await firstContractSignal(TestUsers.driver);
       expect(wire).toMatchObject({ aggregateType: "contract" });
+      expect(wire).not.toHaveProperty("id");
+      expect(wire).not.toHaveProperty("version");
+    });
+
+    test("an event stream named as live source signals without id or version, even to an admin", async () => {
+      const wire = await firstContractSignal(TestUsers.admin, "subscription");
+      expect(wire).toMatchObject({ aggregateType: "subscription" });
       expect(wire).not.toHaveProperty("id");
       expect(wire).not.toHaveProperty("version");
     });

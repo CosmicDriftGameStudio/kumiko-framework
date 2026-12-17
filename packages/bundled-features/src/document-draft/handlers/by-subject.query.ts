@@ -18,6 +18,7 @@ export function createBySubjectQuery(
     name: "by-subject",
     schema: BySubjectSchema,
     access,
+    liveEntities: [DOCUMENT_DRAFT_ENTITY],
     description:
       "Lists the drafts of one object (subjectType, subjectId), newest first, without their text: id, status, revision, version, template, file and creation time (insertedAt). Discarded drafts are left out.",
     handler: async (query, ctx) => {

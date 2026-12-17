@@ -22,6 +22,11 @@ export const AUTH_EMAIL_PASSWORD_BOOT_RULES = {
     summary: 'loginMethods with "code" is not combined with the e-mail factor of auth-mfa.',
     fix: 'Drop "code" from loginMethods or "email" from the auth-mfa factors: both prove the same mailbox, so the code would count as two factors.',
   },
+  loginLinkWithoutMfaChecker: {
+    id: "auth-email-password/login-link-without-mfa-checker",
+    summary: "The loginLink option next to auth-mfa comes with an mfaStatusChecker.",
+    fix: "Pass mfaStatusChecker (mfaStatusCheckerFromFeature()) to createAuthEmailPasswordFeature: the sign-in link is exempt from the MFA exchange check only because it runs that checker itself; without it, the mailbox alone would sign in past the second factor.",
+  },
   signupConsentNotificationTypes: {
     id: "auth-email-password/signup-consent-notification-types",
     summary:

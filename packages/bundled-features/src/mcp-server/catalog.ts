@@ -1,4 +1,5 @@
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import {
   type AgentManifest,
   buildAgentManifest,
@@ -28,7 +29,7 @@ export function allRolesOf(registry: Registry): readonly string[] {
       for (const role of access.roles) if (typeof role === "string") roles.add(role);
     }
   }
-  return [...roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return [...roles].sort(compareByCodepoint);
 }
 
 export function buildMcpManifest(

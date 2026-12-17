@@ -17,6 +17,7 @@ import {
 import type { AppSchema } from "../app/feature-schema.ts";
 import { type NavApi, type NavRoute, type NavTarget, resolveTarget, useNav } from "../app/nav.tsx";
 import { navigateWithReturnTo } from "../app/return-to.tsx";
+import { navigateTargetAllows } from "../app/screen-access.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { isCapReached, useCapUsage } from "../hooks/use-create-cap-reached.ts";
@@ -25,7 +26,12 @@ import { AccountRow } from "./account-row.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
-import { createFabTargetsOf, createMenuButtonOf } from "./home-create-menu.ts";
+import {
+  createButtonFromEntries,
+  createFabTargetsOf,
+  createMenuButtonOf,
+  type HomeCreateEntry,
+} from "./home-create-menu.ts";
 import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
 import { type HomeListTarget, homeListTargetOf } from "./home-lists.ts";
 import { homeStyles, RevealRowContext, SidebarLookContext } from "./home-parts.tsx";
@@ -218,11 +224,14 @@ export function HomeList({
   features,
   homeDashboard,
   sidebar,
+  createEntries,
 }: {
   readonly nodes: readonly NavNode[];
   readonly features: AppSchema["features"];
   /** Set when the start page is a dashboard: drawn above the menu, its entry left out of the groups. */
   readonly homeDashboard: HomeDashboard | undefined;
+  /** The app's own plus entries; set, they replace the ones derived from the lists. */
+  readonly createEntries?: readonly HomeCreateEntry[] | undefined;
   /** Set in the sidebar: the home dashboard is the first entry instead of a card above the menu. */
   readonly sidebar?: SidebarSelection | undefined;
 }): ReactNode {
@@ -246,17 +255,39 @@ export function HomeList({
     cappedEntities,
   );
   const capReachedLabel = t("kumiko.list.createCapReached");
+  const userRoles = useUserRoles();
   const createButton = useMemo(
     () =>
-      createMenuButtonOf(
-        lists,
-        t,
-        t("kumiko.native.home.create"),
-        openScreen,
-        sfSymbolFor,
-        (cap) => (isCapReached(capUsage, cap) ? capReachedLabel : undefined),
-      ),
-    [lists, t, openScreen, sfSymbolFor, capUsage, capReachedLabel],
+      createEntries === undefined
+        ? createMenuButtonOf(
+            lists,
+            t,
+            t("kumiko.native.home.create"),
+            openScreen,
+            sfSymbolFor,
+            (cap) => (isCapReached(capUsage, cap) ? capReachedLabel : undefined),
+          )
+        : createButtonFromEntries(
+            // hidden/visibleScreens do not apply: the app names these entries on purpose.
+            createEntries.filter((entry) =>
+              navigateTargetAllows({ screen: entry.screenId }, features, userRoles),
+            ),
+            t,
+            t("kumiko.native.home.create"),
+            openScreen,
+            sfSymbolFor,
+          ),
+    [
+      createEntries,
+      features,
+      userRoles,
+      lists,
+      t,
+      openScreen,
+      sfSymbolFor,
+      capUsage,
+      capReachedLabel,
+    ],
   );
   const collapsingTitle = useCollapsingTitle(!inSidebar);
   const HomeNotice = useContext(HomeNoticeContext);

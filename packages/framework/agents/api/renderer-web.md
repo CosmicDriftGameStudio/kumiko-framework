@@ -197,12 +197,12 @@ function useOnKeyChange<K extends string | number | boolean>(key: K | null, run:
 function usePresence(props: UsePresenceOptions): UsePresenceResult; // Announces the user on one record: a heartbeat right away and every 15 s, a leave when the record closes; pauses while the page is hidden.
 function usePresenceList(props: UsePresenceListOptions): UsePresenceListResult; // Who else is on each of the given rows, for badges in a list.
 function usePrimitives(): PrimitivesRegistry;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult>;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData>;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult>;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData>;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult>;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData>;
+function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount;
+function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount;
+function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount;
+function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount;
+function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount;
+function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount;
 function useResolvers(): ReadonlyMap<string, ResolverComponent>;
 function useShellFocusMode(): void; // Screen side: call while the screen is mounted to get the focused shell.
 function useStore<T>(store: Store<T>): T;
@@ -304,6 +304,7 @@ type BannerProps = { // Banner for an inline message or page state (for example,
   actionsPlacement?: "end" | "below"; // Where `actions` sit: `end` (default) right of the text, `below` under it.
   padded?: boolean; // Adds outer spacing around the banner for page states where it renders alone in the main area (KumikoScreen "not-found", "loading", etc.).
   testId?: string;
+  live?: "polite"; // Announces the banner to screen readers without interrupting them (a status, not an alert).
   id?: string; // Set when a `<Field>` wraps this Banner as its control (no actual input exists for the label to target — see render-field.tsx's unsupported-field-type fallback).
 };
 interface BooleanFieldProps extends FieldBase {
@@ -493,6 +494,7 @@ type DataTableProps = DataTableTableBlock & {
   rowTone?: (row: ListRowViewModel) => SelectOptionTone | undefined; // Tints a row; `rowMuted` greys it, `rowStruck` greys and strikes it except the row-action column.
   rowMuted?: (row: ListRowViewModel) => boolean;
   rowStruck?: (row: ListRowViewModel) => boolean;
+  rowNote?: (row: ListRowViewModel) => string | undefined; // A short word beside the row's title ("gone"); the row's badges lose their colour and grey stripes fill the row on the web.
   rowFill?: (row: ListRowViewModel) => boolean; // Adds a light background in the row's tone color to the tone stripe.
   onRowClick?: (row: ListRowViewModel) => void;
   sort?: DataTableSort | null; // Current sorting, or null when unsorted.
@@ -570,6 +572,7 @@ type DefaultAppShellProps = {
 type DispatcherProviderProps = {
   dispatcher: Dispatcher;
   children: ReactNode;
+  retainedAnswers?: number;
 };
 type DivergingBarChartProps = {
   rows: DivergingBarRow[];
@@ -765,6 +768,7 @@ type FormProps = { // Submit wrapper.
     subtitle?: string;
   }; // Drawer-hosted forms: context box above the fields.
   topBanner?: ReactNode; // Rendered above everything else in the form body (above `summary`), e.g. the submit error.
+  liveNotice?: ReactNode; // Notice that must stay in view while the form scrolls: web renders it directly above the action bar, native at the top (above the bar on Android with a pinned bottom bar).
   sectionNav?: FormSectionNavItem[]; // Titled sections for the "on this page" navigation next to a `screenForm`.
   sideRail?: ReactNode; // Columns of a `screenForm`: `sideRail` leads (wizard step navigation), `sidebar` follows from `xl` and replaces the section navigation.
   sidebar?: ReactNode;
@@ -1142,6 +1146,8 @@ type LiveEvent = {
     eventType: string;
     version?: number; // Absent on anonymous connections, like `id`.
     createdAt: string;
+    ids?: string[]; // Bundled frame of a bulk change: the changed ids, no `id`, `version` or `row`.
+    row?: Readonly<Record<string, unknown>>; // The changed row as the receiver may read it; only for connections that may read every row of the entity.
   };
 };
 type LiveEventSubscriber = (entityName: string, listener: (event: LiveEvent) => void) => () => void; // Subscribes to live events for an entity (aggregateType) and returns the unsubscribe function.
@@ -1511,6 +1517,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   onCancel?: () => void;
   onReload?: () => unknown; // Reloads the host record.
   refreshToken?: number; // Bumped by the host after it refetched `initial`.
+  adoptServerChanges?: boolean; // A new `initial` (the host refetched the record someone else saved) is merged into the form field by field instead of being ignored: untouched fields follow, fields both sides changed keep the user's value and ask which one counts.
   onDirtyChange?: (dirty: boolean) => void; // Fires when the form gains or loses unsaved input (field changes or a dirty extension section).
   onCopyLink?: () => Promise<void> | void; // Copy-link action — only set in update mode (create mode has no entity id yet, hence no permalink).
   actions?: RenderEditAction[]; // Header action buttons, rendered before the built-in copy-link/ delete/cancel/save controls.
@@ -2051,6 +2058,7 @@ type UseQueryOptions = {
   concurrency?: number;
   resultField?: string;
   batch?: boolean;
+  trackAnswers?: boolean;
 };
 type UseQueryResult<TData> = {
   data: TData | null;

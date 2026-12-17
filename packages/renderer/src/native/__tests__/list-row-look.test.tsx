@@ -56,6 +56,17 @@ describe("a list with entries a reload would add and drop", () => {
 });
 
 describe("a muted, struck or filled row", () => {
+  test("a row note leads the subtitle of its row only", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        rowNote={(row) => (row.id === "l2" ? "gone" : undefined)}
+      />,
+    );
+    expect(screen.getAllByText("gone")).toHaveLength(1);
+  });
+
   test("a muted row greys its title and a struck row also strikes it", () => {
     render(
       <NativeDataTable

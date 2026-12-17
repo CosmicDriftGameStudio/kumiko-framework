@@ -76,6 +76,7 @@ function renderDataRow(m: DataTableModel, row: ListRowViewModel): ReactNode {
         className={cn(
           "group/data-row",
           m.rowFill?.(row) === true ? rowFillClass(rowTone?.(row)) : rowToneClass(rowTone?.(row)),
+          m.rowNote?.(row) !== undefined && "row-hatch",
           opensOnClick && "cursor-pointer",
           m.focusedRowId === row.id && ASSISTANT_FOCUS_ROW_CLASS,
           "[&:has(+[data-reason-row])]:border-b-0",

@@ -12,6 +12,7 @@ import { AppState, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { AppTheme } from "../app/app-theme.ts";
 import type { ExtensionSectionsMap } from "../app/extension-sections.tsx";
+import { PageVisibilityProvider } from "../context/page-visibility-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
 import type { LocaleResolver } from "../headless/index.ts";
 import {
@@ -24,6 +25,7 @@ import type { AccountEntry } from "./account-context.ts";
 import { AndroidDialogHost } from "./android-dialog.tsx";
 import type { AppLink } from "./app-links.tsx";
 import { AppLock, type AppLockOption } from "./app-lock.tsx";
+import { createAppStateVisibilityStore } from "./app-state-visibility.ts";
 import { NativeAppThemeScope } from "./app-theme-scope.tsx";
 import { HomeStatusContext, type HomeStatusProps } from "./dashboard-status-card.tsx";
 import { deviceLocaleTag, resolveNativeLocale } from "./device-locale.ts";
@@ -35,6 +37,7 @@ import {
   singleFlight,
   tokenNeedsRenewal,
 } from "./device-session.ts";
+import type { HomeCreateEntry } from "./home-create-menu.ts";
 import { HomeNoticeContext } from "./home-screen-context.ts";
 import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
 import type { DeviceSession, NativeSession } from "./native-session.ts";
@@ -90,6 +93,8 @@ export type KumikoNativeRootProps = {
   readonly hiddenScreens?: readonly string[];
   /** Allow list of qualified screen names: when set, only these stay in the start page menu, the search and the plus menu; `hiddenScreens` still removes on top. Display only, not an access rule. */
   readonly visibleScreens?: readonly string[];
+  /** The start page's plus entries (iOS header, Android button), by short screen id, also of `appScreens`; set, they replace the ones derived from the lists. Empty: no plus; one entry: a tap opens it directly. An entry whose screen does not exist or the user may not open is left out; `hiddenScreens`/`visibleScreens` do not apply, the app names these on purpose. */
+  readonly homeCreateEntries?: readonly HomeCreateEntry[];
   /** Shown above the sign-in title. */
   readonly appName?: string;
   /** A logo or wordmark above the sign-in. When set, the sign-in, sign-up, password link and second factor show the brand card look. */
@@ -106,6 +111,8 @@ export type KumikoNativeRootProps = {
   readonly systemControls?: NativeSystemControls;
   /** Asks for Face ID, fingerprint or the device passcode at a start with a stored session and after `afterSeconds` in the background; while the app is away an opaque cover hides it. Needs `systemControls.biometrics`; default: no lock. */
   readonly appLock?: AppLockOption;
+  /** Roles that receive notifications: only they are asked for the permission at sign-in. Default: everyone, when `systemControls.push` is set. */
+  readonly pushRoles?: readonly string[];
   /** Senders of `useOutbox().enqueue` items by `kind`; the outbox needs `systemControls.fileStore`. */
   readonly outboxSenders?: Readonly<Record<string, OutboxSender>>;
   /** Pages only the phone app has, by short screen id; see `KumikoNativeAppProps.appScreens`. */
@@ -239,6 +246,8 @@ function useLockAvailability(
   }, [wanted, biometrics]);
   return available;
 }
+
+const appVisibility = createAppStateVisibilityStore();
 
 /** Sign-in, then the app. The session lives in memory; with `secureStorage` it also survives a restart and renews itself through a device secret. */
 export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
@@ -480,50 +489,52 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
   return (
     <SystemControlsContext value={controls}>
       <Root>
-        <SafeAreaProvider>
-          <NativeAppThemeScope appTheme={appTheme}>
-            {restoring || lockAvailable === undefined || lockMissing ? (
-              <BlankSurface />
-            ) : session === undefined ? (
-              <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
-                <SignedOut
-                  props={props}
-                  endReason={endReason}
-                  passwordNeeded={passwordNeeded}
-                  onSignedIn={startSession}
-                />
-              </LocaleProvider>
-            ) : (
-              <LockedWhenEnabled
-                // A new sign-in means a new user: remount so nothing of the previous session lingers.
-                key={epoch}
-                biometrics={lockAvailable ? controls.biometrics : undefined}
-                appLock={props.appLock}
-                lockedAtStart={lockedAtStart}
-                appName={props.appName}
-                resolver={resolver}
-                fallbackBundles={signInBundles}
-                onSignOut={() => signOutFromLock(false)}
-                onUnavailable={() => signOutFromLock(true)}
-              >
-                <HomeStatusContext value={props.homeStatus}>
-                  <HomeNoticeContext value={props.homeNotice}>
-                    <KumikoNativeApp
-                      {...props}
-                      serverUrl={serverUrl}
-                      getToken={getTokenOfThisSession}
-                      user={session.user}
-                      onSessionEnded={endSession}
-                      renewSession={renewSession}
-                      revokeSession={revokeSession}
-                      translations={translations}
-                    />
-                  </HomeNoticeContext>
-                </HomeStatusContext>
-              </LockedWhenEnabled>
-            )}
-          </NativeAppThemeScope>
-        </SafeAreaProvider>
+        <PageVisibilityProvider value={appVisibility}>
+          <SafeAreaProvider>
+            <NativeAppThemeScope appTheme={appTheme}>
+              {restoring || lockAvailable === undefined || lockMissing ? (
+                <BlankSurface />
+              ) : session === undefined ? (
+                <LocaleProvider resolver={resolver} fallbackBundles={signInBundles}>
+                  <SignedOut
+                    props={props}
+                    endReason={endReason}
+                    passwordNeeded={passwordNeeded}
+                    onSignedIn={startSession}
+                  />
+                </LocaleProvider>
+              ) : (
+                <LockedWhenEnabled
+                  // A new sign-in means a new user: remount so nothing of the previous session lingers.
+                  key={epoch}
+                  biometrics={lockAvailable ? controls.biometrics : undefined}
+                  appLock={props.appLock}
+                  lockedAtStart={lockedAtStart}
+                  appName={props.appName}
+                  resolver={resolver}
+                  fallbackBundles={signInBundles}
+                  onSignOut={() => signOutFromLock(false)}
+                  onUnavailable={() => signOutFromLock(true)}
+                >
+                  <HomeStatusContext value={props.homeStatus}>
+                    <HomeNoticeContext value={props.homeNotice}>
+                      <KumikoNativeApp
+                        {...props}
+                        serverUrl={serverUrl}
+                        getToken={getTokenOfThisSession}
+                        user={session.user}
+                        onSessionEnded={endSession}
+                        renewSession={renewSession}
+                        revokeSession={revokeSession}
+                        translations={translations}
+                      />
+                    </HomeNoticeContext>
+                  </HomeStatusContext>
+                </LockedWhenEnabled>
+              )}
+            </NativeAppThemeScope>
+          </SafeAreaProvider>
+        </PageVisibilityProvider>
       </Root>
     </SystemControlsContext>
   );

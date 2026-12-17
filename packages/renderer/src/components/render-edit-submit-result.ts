@@ -2,6 +2,7 @@ import type { DispatcherError, FormValues, SubmitResult } from "../headless/inde
 import { groupIssuesByPath } from "../headless/index.ts";
 import { hasIssueWithoutRenderedField } from "./render-edit-logic.ts";
 import type { RenderEditEngineBase } from "./render-edit-render-model.ts";
+import type { RenderEditSubmitOptions } from "./render-edit-submit.ts";
 
 export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   props,
@@ -30,6 +31,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   ): Promise<boolean> {
     state.setFormError(null);
     state.setExtraDeleteIssues([]);
+    form.live.clearAfterSave();
     if (!isNoOp) {
       submittedRef.current = true;
       await draftActions.discardDraft();
@@ -54,7 +56,43 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
     jumpToFirstErroringStep(Object.keys(controller.getSnapshot().errors));
   }
 
-  function handleSubmitError(error: DispatcherError): void {
+  // Someone saved first: fetch their version and merge it, so the next save carries the new
+  // version and the user keeps their input instead of being offered a discarding reload.
+  function mergesInsteadOfReloading(error: DispatcherError): boolean {
+    return (
+      props.adoptServerChanges === true &&
+      props.onReload !== undefined &&
+      error.code === "version_conflict" &&
+      form.live.canMergeAgain()
+    );
+  }
+
+  async function mergeAfterConflict(
+    options: RenderEditSubmitOptions<TValues> | undefined,
+  ): Promise<void> {
+    // The same save again: without its options a footer action would lose its patch, and "Save and
+    // close" on a wizard step would only step on.
+    form.live.beginConflictMerge(
+      () => void draft.refs.handleSubmitRef.current({ ...options, isRepeat: true }),
+    );
+    try {
+      await props.onReload?.();
+      form.live.finishConflictMerge();
+    } catch {
+      // The refetch failed: no merge will come, so no automatic second save may stay armed.
+      form.live.cancelConflictMerge();
+    }
+  }
+
+  function handleSubmitError(
+    error: DispatcherError,
+    options?: RenderEditSubmitOptions<TValues>,
+  ): void {
+    if (mergesInsteadOfReloading(error)) {
+      state.setFormError(null);
+      void mergeAfterConflict(options);
+      return;
+    }
     const fieldIssues = error.details?.fields ?? [];
     const issuePaths = fieldIssues.map((i) => i.path);
     state.setFocusFirstErrorKey((key) => key + 1);
@@ -88,9 +126,12 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   // Field errors flow via snapshot.errors into the individual fields.
   // Synchronous on purpose: awaiting here would defer the state updates by a
   // microtask and let React render intermediate states.
-  function applySubmitFailure(result: Exclude<SubmitResult<unknown>, { isSuccess: true }>): void {
+  function applySubmitFailure(
+    result: Exclude<SubmitResult<unknown>, { isSuccess: true }>,
+    options?: RenderEditSubmitOptions<TValues>,
+  ): void {
     if (result.validationBlocked) handleValidationBlocked();
-    else handleSubmitError(result.error);
+    else handleSubmitError(result.error, options);
   }
 
   return { handleSubmitSuccess, applySubmitFailure, handleSubmitError };

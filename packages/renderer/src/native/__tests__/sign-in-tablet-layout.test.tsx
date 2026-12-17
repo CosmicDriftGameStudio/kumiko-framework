@@ -80,10 +80,9 @@ describe("branded sign-in on wide windows", () => {
     const aside = screen.getByTestId("sign-in-aside");
     const card = screen.getByText("Card body");
     expect(aside.parentElement?.contains(card)).toBe(true);
-    // The tree keeps the aside first so rotation moves nothing; the reversed column draws the form on top.
-    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe(
-      "column-reverse",
-    );
+    // Reading order (VoiceOver, tab order) must match what is drawn: the form comes first in the tree too.
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
+    expect(card.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(getComputedStyle(aside).width).toBe("100%");
   });
 
@@ -91,9 +90,7 @@ describe("branded sign-in on wide windows", () => {
     setWindowWidth(1032, 1376);
     renderFrame();
     const aside = screen.getByTestId("sign-in-aside");
-    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe(
-      "column-reverse",
-    );
+    expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("column");
   });
 
   test("a portrait tablet starts at the top, about 8 percent of the window height down", () => {
@@ -170,13 +167,65 @@ describe("branded sign-in on wide windows", () => {
   });
 });
 
+describe("rotation", () => {
+  test("rotating a tablet from portrait to landscape keeps the same input node", () => {
+    setWindowWidth(820, 1180);
+    const handlers: Array<(change: { window: ScaledSize }) => void> = [];
+    const listen = spyOn(Dimensions, "addEventListener").mockImplementation((_type, handler) => {
+      handlers.push((change) => handler(change));
+      return { remove: () => {} };
+    });
+    try {
+      render(frame());
+      const before = screen.getByTestId("field");
+      setWindowWidth(1180, 820);
+      act(() => {
+        for (const handler of handlers) {
+          handler({ window: { width: 1180, height: 820, scale: 2, fontScale: 1 } });
+        }
+      });
+      const aside = screen.getByTestId("sign-in-aside");
+      expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("row");
+      expect(screen.getByTestId("field")).toBe(before);
+    } finally {
+      listen.mockRestore();
+    }
+  });
+});
+
 describe("two-column widths", () => {
   test("the aside and the card get pixel widths that fill the window, not flex", () => {
     setWindowWidth(1180);
     renderFrame();
     const aside = screen.getByTestId("sign-in-aside");
-    const main = aside.nextElementSibling as HTMLElement;
+    const main = screen.getByTestId("sign-in-main");
     expect(getComputedStyle(aside).width).toBe("440px");
     expect(getComputedStyle(main).width).toBe("560px");
+  });
+
+  test("below the capped width the panes split the window minus padding and gap", () => {
+    setWindowWidth(1000);
+    renderFrame();
+    const aside = getComputedStyle(screen.getByTestId("sign-in-aside")).width;
+    const main = getComputedStyle(screen.getByTestId("sign-in-main")).width;
+    const body = screen.getByTestId("sign-in-body").parentElement as HTMLElement;
+    expect(getComputedStyle(body).width).toBe("1000px");
+    expect(Number.parseFloat(aside) + Number.parseFloat(main)).toBe(1000 - 2 * 20 - 48);
+    expect(aside).toBe("401px");
+    expect(main).toBe("511px");
+  });
+
+  test("one column is as wide as a narrow window", () => {
+    setWindowWidth(400);
+    renderFrame();
+    const body = screen.getByTestId("sign-in-body").parentElement as HTMLElement;
+    expect(getComputedStyle(body).width).toBe("400px");
+  });
+
+  test("one column is capped at the page width on a wide window without an aside", () => {
+    setWindowWidth(900);
+    renderFrame(false);
+    const body = screen.getByTestId("sign-in-body").parentElement as HTMLElement;
+    expect(getComputedStyle(body).width).toBe("560px");
   });
 });

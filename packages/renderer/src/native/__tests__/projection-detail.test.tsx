@@ -16,6 +16,7 @@ import {
   PrimitivesProvider,
 } from "../../index.ts";
 import {
+  act,
   cleanup,
   createMockDispatcher,
   fireEvent,
@@ -42,6 +43,13 @@ const { NativeThemeProvider } = await import("../theme.tsx");
 
 afterEach(cleanup);
 
+function isShown(element: HTMLElement): boolean {
+  for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
+    if (getComputedStyle(node).display === "none") return false;
+  }
+  return true;
+}
+
 function StubNotes({ entityId, initialValues }: ExtensionSectionProps): ReactNode {
   return <Text testID="stub-notes">{`${entityId}|${String(initialValues?.["email"])}`}</Text>;
 }
@@ -50,6 +58,13 @@ function QuietSection({ reportEmpty }: ExtensionSectionProps): ReactNode {
   useEffect(() => {
     reportEmpty?.(true);
   }, [reportEmpty]);
+  return <Text testID="quiet-body">quiet</Text>;
+}
+
+let reportQuietEmpty: ((empty: boolean) => void) | undefined;
+
+function RevivingSection({ reportEmpty }: ExtensionSectionProps): ReactNode {
+  reportQuietEmpty = reportEmpty;
   return <Text testID="quiet-body">quiet</Text>;
 }
 
@@ -220,10 +235,32 @@ const usageScreen: ProjectionDetailScreenDefinition = {
   },
 };
 
+const ownedScreen: ProjectionDetailScreenDefinition = {
+  id: "owned-detail",
+  type: "projectionDetail",
+  query: "contacts:query:owned:detail",
+  idParam: "id",
+  metrics: [
+    { field: "total", label: "Total" },
+    { field: "unpaid", label: "Unpaid" },
+  ],
+  layout: {
+    sections: [
+      {
+        fields: [
+          // Unqualified on purpose: the screen's own feature owns the entity, as on the web.
+          { field: "accountId", refEntity: "account", refLabelField: "name" },
+          { field: "formerAccountId", refEntity: "account", refLabelField: "name" },
+        ],
+      },
+    ],
+  },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen],
+  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen, ownedScreen],
 };
 
 let changedStatus: string | undefined;
@@ -243,6 +280,24 @@ const dispatcher: Dispatcher = createMockDispatcher({
       return {
         isSuccess: true,
         data: { rows: [{ id: "t-1", name: "Call back" }], nextCursor: null, total: 1 },
+      };
+    }
+    if (qn === "contacts:query:owned:detail") {
+      return {
+        isSuccess: true,
+        data: {
+          id: "o-1",
+          accountId: "acc-7",
+          formerAccountId: "acc-gone",
+          total: 3,
+          unpaid: null,
+        },
+      };
+    }
+    if (qn === "contacts:query:account:list") {
+      return {
+        isSuccess: true,
+        data: { rows: [{ id: "acc-7", name: "Harbour Lofts" }], nextCursor: null },
       };
     }
     if (qn === "contacts:query:phased:detail") {
@@ -548,7 +603,7 @@ describe("NativeProjectionDetail", () => {
             schema={schema}
             screen={phasedScreen}
             entityId="c-1"
-            sectionId="contacts:query:task:list|||"
+            sectionId="contacts:query:task:list||||Tasks"
           />,
         )}
       </PrimitivesProvider>,
@@ -567,7 +622,7 @@ describe("NativeProjectionDetail", () => {
             schema={schema}
             screen={phasedScreen}
             entityId="c-1"
-            sectionId="contacts:query:draft:list|||"
+            sectionId="contacts:query:draft:list||||Drafts"
           />,
         )}
       </PrimitivesProvider>,
@@ -663,8 +718,29 @@ describe("NativeProjectionDetail", () => {
     const card = await waitFor(() => screen.getByTestId("projection-detail-extension-Notes"));
     expect(within(card).getByRole("heading").textContent).toBe("Notes");
     expect(within(card).getByTestId("stub-notes").textContent).toBe("c-1|ada@example.com");
-    await waitFor(() => expect(screen.queryByText("Quiet")).toBeNull());
-    expect(screen.queryByTestId("quiet-body")).toBeNull();
+    await waitFor(() =>
+      expect(isShown(screen.getByTestId("projection-detail-extension-Quiet"))).toBe(false),
+    );
+    expect(isShown(screen.getByTestId("quiet-body"))).toBe(false);
+  });
+
+  test("an extension section that reported itself empty comes back when it reports content again", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    reportQuietEmpty = undefined;
+    render(
+      inNativeDetail(
+        calls,
+        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: RevivingSection }}>
+          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
+        </ExtensionSectionsProvider>,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("quiet-body"));
+    act(() => reportQuietEmpty?.(true));
+    expect(isShown(screen.getByTestId("quiet-body"))).toBe(false);
+    act(() => reportQuietEmpty?.(false));
+    expect(isShown(screen.getByTestId("quiet-body"))).toBe(true);
+    expect(isShown(screen.getByTestId("projection-detail-extension-Quiet"))).toBe(true);
   });
 
   test("a short read-only list stands on the page with its rows instead of behind a row", async () => {
@@ -702,5 +778,26 @@ describe("NativeProjectionDetail", () => {
     expect(screen.queryByText("No steps")).toBeNull();
     fireEvent.click(screen.getByText("Change size"));
     expect(calls.navigations).toHaveLength(1);
+  });
+});
+
+describe("NativeProjectionDetail reference fields and metrics", () => {
+  test("a reference shows the name, never the stored id, and an empty metric is left out", async () => {
+    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={ownedScreen} entityId="o-1" />,
+      ),
+    );
+    const reference = await waitFor(() => screen.getByTestId("projection-detail-field-accountId"));
+    expect(reference.textContent).not.toContain("acc-7");
+    await waitFor(() => expect(reference.textContent).toContain("Harbour Lofts"));
+    // A record the lookup cannot find still says there is a value, without its id.
+    const former = screen.getByTestId("projection-detail-field-formerAccountId");
+    await waitFor(() => expect(former.textContent).toContain("kumiko.reference.unknown"));
+    expect(former.textContent).not.toContain("acc-gone");
+    screen.getByTestId("projection-detail-metric-total");
+    expect(screen.queryByTestId("projection-detail-metric-unpaid")).toBeNull();
   });
 });

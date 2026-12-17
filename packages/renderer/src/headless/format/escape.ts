@@ -113,8 +113,12 @@ export function isSameOriginFileUrl(value: string): boolean {
 }
 
 /** True for an absolute http(s) URL or a same-origin file link; for image elements built from row data.
- *  An absolute URL on `appOrigin` is held to the file routes like a relative path. */
-export function isHttpOrSameOriginFileUrl(value: unknown, appOrigin?: string): value is string {
+ *  An absolute URL on `appOrigin` is held to the file routes like a relative path. `appOrigin` is
+ *  required so no call site can forget it; pass `undefined` only where no app origin exists. */
+export function isHttpOrSameOriginFileUrl(
+  value: unknown,
+  appOrigin: string | undefined,
+): value is string {
   if (typeof value !== "string") return false;
   if (isSameOriginFileUrl(value)) return true;
   if (!isHttpUrl(value)) return false;

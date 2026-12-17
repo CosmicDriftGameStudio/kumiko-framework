@@ -158,7 +158,7 @@ export function useReferenceLookup(
     ids === undefined
       ? { limit: REFERENCE_LIST_LOOKUP_LIMIT }
       : referenceRowsByIdsPayload(ids, REFERENCE_LIST_LOOKUP_LIMIT),
-    { enabled: ids === undefined || ids.length > 0 },
+    { enabled: ids === undefined || ids.length > 0, live: true, batch: true },
   );
   const translate = useTranslation();
   const systemLabel = SYSTEM_REFERENCE_LABELS[`${featureName}:${refEntity}`];

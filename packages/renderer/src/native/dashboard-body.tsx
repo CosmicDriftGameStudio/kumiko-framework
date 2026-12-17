@@ -223,7 +223,7 @@ export function NativeDashboardBody({
   const { screenParams, recordMissing } = useNativeScreenParams(screen);
   const wide = useIsWideLayout();
   const panels = panelsInNarrowOrder(screen.panels, !wide).filter(
-    (panel) => wide || panel.hideOnNarrow !== true,
+    (panel) => panel.hideInNativeApp !== true && (wide || panel.hideOnNarrow !== true),
   );
   const blocks = dashboardBlocksOf(panels);
   const statusBlocks = blocks.filter((block) => block.kind === "stats");

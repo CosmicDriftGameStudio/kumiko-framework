@@ -1,6 +1,8 @@
 // Text-rendering helpers shared by the scaffold renderers: import blocks formatted like Biome's
 // output and the per-app derived tenant id.
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+
 export const MAX_LINE_WIDTH = 100;
 
 // Mirrors Biome's import sort so generated files pass `biome check` untouched:
@@ -9,7 +11,7 @@ function compareImportKeys(a: string, b: string): number {
   const lowerA = a.replace(/^type /, "").toLowerCase();
   const lowerB = b.replace(/^type /, "").toLowerCase();
   if (lowerA !== lowerB) return lowerA < lowerB ? -1 : 1;
-  return a < b ? -1 : a > b ? 1 : 0;
+  return compareByCodepoint(a, b);
 }
 
 function isRelativeSpecifier(specifier: string): boolean {

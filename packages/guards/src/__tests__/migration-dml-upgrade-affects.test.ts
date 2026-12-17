@@ -104,7 +104,7 @@ describe("upgrade entry for the Migration-DML Guard uses the guard's rule", () =
     ]);
   });
 
-  test("a baseline with headroom or a broken baseline file", async () => {
+  test("a baseline with headroom keeps the entry open because the guard fails it", async () => {
     const headroom = appWith({
       "kumiko/migrations/0001_seed.sql": 'INSERT INTO "read_x" (id)\nSELECT id FROM src;\n',
       ".kumiko-migration-dml-baseline.json": JSON.stringify({
@@ -112,12 +112,33 @@ describe("upgrade entry for the Migration-DML Guard uses the guard's rule", () =
         perFile: { "kumiko/migrations/0001_seed.sql": 5 },
       }),
     });
-    expect((await apply(headroom)).marker.resolvedManual).toEqual([
-      expect.objectContaining({ title: ENTRY.title, resolution: "not-applicable" }),
-    ]);
+    const { marker, log } = await apply(headroom);
+    expect(marker.pendingManual?.map((entry) => entry.title)).toEqual([ENTRY.title]);
+    expect(marker.resolvedManual ?? []).toEqual([]);
+    expect(log).toContain("has headroom");
+    expect(log).toContain("--write-baseline");
+    expect(log).not.toContain("not frozen");
+  });
+
+  test("a broken baseline file keeps the entry open", async () => {
     const broken = await apply(appWith({ ".kumiko-migration-dml-baseline.json": "{ nope" }));
     expect(broken.marker.pendingManual?.map((entry) => entry.title)).toEqual([ENTRY.title]);
     expect(broken.log).toContain("is unusable");
+  });
+
+  test("an unquoted INSERT frozen in the baseline is decided by the guard alone: not-applicable", async () => {
+    const cwd = appWith({
+      "kumiko/migrations/0001_seed.sql": "INSERT INTO read_x (id) SELECT id FROM src;\n",
+      ".kumiko-migration-dml-baseline.json": JSON.stringify({
+        format: 1,
+        perFile: { "kumiko/migrations/0001_seed.sql": 1 },
+      }),
+    });
+    const { marker } = await apply(cwd);
+    expect(marker.pendingManual ?? []).toEqual([]);
+    expect(marker.resolvedManual).toEqual([
+      expect.objectContaining({ title: ENTRY.title, resolution: "not-applicable" }),
+    ]);
   });
 
   test("a throwing detector keeps the entry open and logs the error", async () => {

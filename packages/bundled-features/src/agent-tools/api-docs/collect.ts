@@ -9,6 +9,7 @@ import {
   handlerFieldLabelKey,
   handlerTitleKey,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import {
   expandScopes,
   PAT_FEATURE,
@@ -17,7 +18,7 @@ import {
   patScopesFromFeature,
 } from "../../personal-access-tokens/index.ts";
 import { handlerInputJsonSchema } from "../handler-schema.ts";
-import { compareIds, entityFieldLabels, localizedLabels, pickLabel } from "../labels.ts";
+import { entityFieldLabels, localizedLabels, pickLabel } from "../labels.ts";
 import type { RegistryManifestView } from "../types.ts";
 import { collectApiDocsEvents } from "./collect-events.ts";
 import type { ApiExampleFile, WebhookExampleFile } from "./examples.ts";
@@ -148,10 +149,10 @@ export function collectApiDocsModel(
     if (!isTokenReachable(registry, qn, def)) continue;
     kinds.set(qn, { kind: "write", def });
   }
-  const allQns = [...kinds.keys()].sort(compareIds);
+  const allQns = [...kinds.keys()].sort(compareByCodepoint);
 
   const scopes: ApiDocsScope[] = Object.keys(scopeConfig)
-    .sort(compareIds)
+    .sort(compareByCodepoint)
     .map((domain) => ({
       domain,
       label: scopeConfig[domain]?.label ?? domain,

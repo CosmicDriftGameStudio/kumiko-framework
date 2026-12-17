@@ -1535,7 +1535,7 @@ type ProjectionDetailScreenDefinition = {
   focus?: boolean; // Focused shell while the record is open: the app header actions leave the shell header, and on phones a top bar with the record title, a back arrow to the parent list and the page-header overflow menu replaces it.
   idParam?: string; // Query-payload key for the row-id.
   singleton?: boolean; // The server determines the shown row from the caller's session/context instead of a row id in the path — a self-service screen ("my profile", "my data") that has no row to link to (unlike `EntityEditScreenDefinition.
-  live?: boolean; // Refetches the record and its relatedList sections when their entity changes (live SSE), for a screen that shows work a background job is still doing.
+  live?: boolean; // The record and its relatedList sections refetch when an entity the query names in `liveEntities` (or its own, from `<feature>:query:<entity>:<verb>`) changes.
   layout: EditLayout;
   fieldLabels?: Readonly<Record<string, string>>; // Optional per-field label i18n key (field name → key), analogous to entityEdit.fieldLabels.
   header?: RecordHeaderSpec; // Record header above the layout — title/subtitle/status name columns in the query row (not literals).
@@ -1585,6 +1585,7 @@ type ProjectionListScreenDefinition = {
   rowDecoration?: ListRowDecoration; // Computed row fields from an app query, merged into the query rows; see `ListRowDecoration`.
   rowRenderer?: PlatformComponent;
   rowActions?: ListRowAction[];
+  rowLink?: Pick<Extract<DashboardListRowLink, { screenField: string; }>, "screenField" | "paramsField">; // A tap or click anywhere on a row opens the screen the row names in `screenField` (qualified screen name), parametrized by the row's `paramsField` object like a column's `linkScreenField`.
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   toolbarActions?: ToolbarAction[];
@@ -1631,6 +1632,9 @@ type QueryHandlerDef = {
   additionalRateLimits?: PayloadRateLimitOption[]; // Per-payload-field limits, e.g. per case id and caller IP.
   outputSchema?: ZodType; // Zod schema of the handler's actual return value — the paged envelope `{ rows, nextCursor, total?
   liveEntities?: string[]; // Entities whose changes this query reflects.
+  liveSources?: string[]; // Multi-stream projections (qualified name as registered), r.storeTable table names or event streams without an entity (`subscription`) whose content this query reads.
+  liveIfMounted?: string[]; // Entities and sources of features an app may leave out: a name counts like one in `liveEntities`/`liveSources` when it is registered and is skipped when it is not.
+  sharedAnswer?: true; // Publishes this query's answer to anonymous visitors: the server computes it once per change and process and pushes it on /api/sse (`?answers=<query>`), instead of every browser refetching.
   resultEntity?: string; // The entity whose field read rules and writeOnly mask apply to this query's result (a row, an array of rows or `{ rows }`).
   unfilteredResult?: {
     reason: string;
@@ -1655,6 +1659,9 @@ type QueryHandlerDefinition<TName extends string = string, TSchema extends ZodTy
   handler: (query: QueryEvent<z.infer<TSchema>>, context: HandlerContext<TMap>) => Promise<TResult>;
   outputSchema?: ZodType; // Zod schema of `handler`'s actual return value — see QueryHandlerDef's doc (handlers.ts) for the boot-validator checks this unlocks.
   liveEntities?: string[]; // Entities whose changes this query reflects.
+  liveSources?: string[]; // Multi-stream projections (qualified name as registered), r.storeTable table names or event streams without an entity (`subscription`) whose content this query reads.
+  liveIfMounted?: string[]; // Entities and sources of features an app may leave out: a name counts like one in `liveEntities`/`liveSources` when it is registered and is skipped when it is not.
+  sharedAnswer?: true; // Publishes this query's answer to anonymous visitors: the server computes it once per change and process and pushes it on /api/sse (`?answers=<query>`), instead of every browser refetching.
   resultEntity?: string; // The entity whose field read rules and writeOnly mask apply to the result (a row, an array of rows or `{ rows }`).
   unfilteredResult?: {
     reason: string;

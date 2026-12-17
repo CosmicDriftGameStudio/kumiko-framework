@@ -1,6 +1,9 @@
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
-import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
+import {
+  SEARCH_INDEXED_EVENT_TYPE,
+  SOURCE_CHANGED_EVENT_TYPE,
+} from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   type AccessInvalidationScope,
@@ -849,6 +852,72 @@ export function createSearchIndexedPublisher(
   };
 }
 
+// Past this many distinct rows of one entity in a turn, per-row frames stop paying off: one
+// frame without id makes the client reload once instead of patching row by row.
+export const LIVE_SIGNAL_MAX_IDS = 20;
+
+// Up to this many distinct rows the collapsed frame still names every id, so open lists keep
+// their rows and show "n new, n gone" instead of reloading the page. Equals the client's
+// MAX_PATCHED_ROWS and the dispatcher's default batchSize; above it the frame names no ids.
+export const LIVE_SIGNAL_MAX_BUNDLED_IDS = 200;
+
+export type LiveSignalFrame = {
+  readonly tenantId: TenantId;
+  readonly type: string;
+  readonly data: Record<string, unknown>;
+};
+
+// Per tenant and aggregate type the newest event of each aggregate wins. Up to LIVE_SIGNAL_MAX_IDS
+// distinct aggregates keep one frame each; more collapse into one frame listing the ids (up to
+// LIVE_SIGNAL_MAX_BUNDLED_IDS) or, above that, naming only the type.
+export function bundleLiveSignalFrames(events: readonly StoredEvent[]): LiveSignalFrame[] {
+  const newestByTenantAndType = new Map<string, Map<string, StoredEvent>>();
+  for (const event of events) {
+    const key = JSON.stringify([event.tenantId, event.aggregateType]);
+    let newestById = newestByTenantAndType.get(key);
+    if (newestById === undefined) {
+      newestById = new Map();
+      newestByTenantAndType.set(key, newestById);
+    }
+    // Re-insert so the Map stays ordered by each id's newest event.
+    newestById.delete(event.aggregateId);
+    newestById.set(event.aggregateId, event);
+  }
+  const frames: LiveSignalFrame[] = [];
+  for (const newestById of newestByTenantAndType.values()) {
+    const newest = [...newestById.values()];
+    const last = newest[newest.length - 1];
+    if (last === undefined) continue;
+    if (newest.length > LIVE_SIGNAL_MAX_IDS) {
+      frames.push({
+        tenantId: last.tenantId,
+        type: SOURCE_CHANGED_EVENT_TYPE,
+        data: {
+          ...(newest.length <= LIVE_SIGNAL_MAX_BUNDLED_IDS && {
+            ids: newest.map((event) => event.aggregateId),
+          }),
+          aggregateType: last.aggregateType,
+          createdAt: last.createdAt,
+        },
+      });
+      continue;
+    }
+    for (const event of newest) {
+      frames.push({
+        tenantId: event.tenantId,
+        type: event.type,
+        data: {
+          id: event.aggregateId,
+          aggregateType: event.aggregateType,
+          version: event.version,
+          createdAt: event.createdAt,
+        },
+      });
+    }
+  }
+  return frames;
+}
+
 export function createSseBroadcastEventConsumer(sseBroker: SseBroker): EventConsumer {
   return {
     name: SSE_BROADCAST_CONSUMER_NAME,
@@ -871,6 +940,16 @@ export function createSseBroadcastEventConsumer(sseBroker: SseBroker): EventCons
           createdAt: event.createdAt,
         },
       });
+    },
+    // A turn of many events (an import) becomes a handful of frames; a throw falls back to
+    // the per-event handler above, so a half-pushed turn is only repeated, never lost.
+    batchHandler: async (events) => {
+      for (const frame of bundleLiveSignalFrames(events)) {
+        await sseBroker.pushToChannel(tenantChannel(frame.tenantId), {
+          type: frame.type,
+          data: frame.data,
+        });
+      }
     },
   };
 }

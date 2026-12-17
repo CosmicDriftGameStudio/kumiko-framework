@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  describeUnfingerprintableEvents,
   describeUnversionedEventSchemaChanges,
   eventSchemaFingerprintsOf,
   hasEventSchemaChanges,
@@ -130,6 +131,39 @@ function reportRemovedSoftDeletes(out: SchemaCliOut, tableNames: readonly string
   );
 }
 
+function reportUnfingerprintableEvents(
+  out: SchemaCliOut,
+  fingerprinted: ReturnType<typeof eventSchemaFingerprintsOf>,
+): void {
+  for (const line of describeUnfingerprintableEvents(fingerprinted.unfingerprintable)) {
+    out.err(line);
+  }
+}
+
+function reportNoSchemaChanges({
+  out,
+  snapshotPath,
+  prevSnapshot,
+  result,
+}: {
+  readonly out: SchemaCliOut;
+  readonly snapshotPath: string;
+  readonly prevSnapshot: ReturnType<typeof loadPreviousSnapshot>;
+  readonly result: GeneratedMigration;
+}): void {
+  out.log("  No schema changes detected — no new migration file written.");
+  if (hasEntityEventVersionChanges(prevSnapshot, result.snapshot)) {
+    writeSnapshotJson(snapshotPath, result.snapshot);
+    out.log("  Entity eventVersion changed — .snapshot.json updated, commit it.");
+  } else if (
+    prevSnapshot !== null &&
+    hasEventSchemaChanges(prevSnapshot.eventSchemas, result.snapshot.eventSchemas)
+  ) {
+    writeSnapshotJson(snapshotPath, result.snapshot);
+    out.log("  Event schema fingerprints changed — .snapshot.json updated, commit it.");
+  }
+}
+
 function acceptOrRefuseEventSchemaChanges(
   out: SchemaCliOut,
   result: GeneratedMigration,
@@ -161,8 +195,10 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
   const snapshotPath = join(migrationsDir, SNAPSHOT_FILENAME);
   const prevSnapshot = loadPreviousSnapshot(snapshotPath);
   const features = featureDefinitionsOf(schemaMod.features);
+  const fingerprinted = features === undefined ? undefined : eventSchemaFingerprintsOf(features);
+  if (fingerprinted !== undefined) reportUnfingerprintableEvents(out, fingerprinted);
   const result = generateMigration({
-    ...(features !== undefined && { eventSchemas: eventSchemaFingerprintsOf(features) }),
+    ...(fingerprinted !== undefined && { eventSchemas: fingerprinted.fingerprints }),
     metas: schemaMod.entityMetas,
     rowLevelSecurity: schemaMod.rowLevelSecurity,
     prevSnapshot,
@@ -182,17 +218,7 @@ export async function runGenerateCommand(ctx: SchemaCliContext): Promise<number>
     reportRemovedSoftDeletes(out, result.removedSoftDeletes);
 
   if (hasNoSchemaChanges(result)) {
-    out.log("  No schema changes detected — no new migration file written.");
-    if (hasEntityEventVersionChanges(prevSnapshot, result.snapshot)) {
-      writeSnapshotJson(snapshotPath, result.snapshot);
-      out.log("  Entity eventVersion changed — .snapshot.json updated, commit it.");
-    } else if (
-      prevSnapshot !== null &&
-      hasEventSchemaChanges(prevSnapshot.eventSchemas, result.snapshot.eventSchemas)
-    ) {
-      writeSnapshotJson(snapshotPath, result.snapshot);
-      out.log("  Event schema fingerprints changed — .snapshot.json updated, commit it.");
-    }
+    reportNoSchemaChanges({ out, snapshotPath, prevSnapshot, result });
     return 0;
   }
 

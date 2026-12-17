@@ -60,6 +60,7 @@ describe("baselineRatchet", () => {
     expect(violations[0]?.file).toBe("a.ts");
     expect(violations[0]?.message).toContain("without a baseline file");
     expect(violations[0]?.message).toContain("--write-baseline");
+    expect(violations[0]?.kind).toBe("regression");
   });
 
   test("check() with no baseline file and no findings passes silently", () => {
@@ -99,6 +100,7 @@ describe("baselineRatchet", () => {
         file: "a.ts",
         line: 42,
         message: "hit(s) over baseline: baseline=1 current=3 (+2). fix it",
+        kind: "regression",
       },
     ]);
   });
@@ -112,6 +114,7 @@ describe("baselineRatchet", () => {
     expect(violations[0]?.line).toBe(8);
     expect(violations[0]?.message).toContain("under baseline: baseline=3 current=1");
     expect(violations[0]?.message).toContain("--write-baseline");
+    expect(violations[0]?.kind).toBe("headroom");
   });
 
   test("check() reports a regression and a stale entry in the same run", () => {

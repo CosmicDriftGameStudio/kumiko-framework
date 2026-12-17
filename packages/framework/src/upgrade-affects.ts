@@ -119,22 +119,18 @@ function mentionedNeedles(
   return fromWalk === undefined ? undefined : new Set([...fromGit, ...fromWalk]);
 }
 
-// An `affects` needle with a detector is not text-matched: the detector decides, so the entry uses
-// the same rule as the guard that enforces it. It returns a message when the app is affected
+// An entry with a detector for any of its `affects` needles is not text-matched at all: the detector
+// decides, so the entry uses the same rule as the guard that enforces it. It returns a message when the app is affected
 // (the entry stays open and the message is logged), undefined when it is not.
 export type AffectsDetector = (targetDir: string) => string | undefined;
 export type AffectsDetectors = ReadonlyMap<string, AffectsDetector>;
 
 function notApplicableReason(affects: readonly string[], detectors: AffectsDetectors): string {
   const decided = affects.filter((needle) => detectors.has(needle));
-  const quoted = affects
-    .filter((needle) => !detectors.has(needle))
-    .map((needle) => `"${needle}"`)
-    .join(", ");
-  const parts = [
-    ...(quoted === "" ? [] : [`no file in the app mentions ${quoted}`]),
-    ...decided.map((needle) => `the "${needle}" check found nothing`),
-  ];
+  const parts =
+    decided.length > 0
+      ? decided.map((needle) => `the "${needle}" check found nothing`)
+      : [`no file in the app mentions ${affects.map((needle) => `"${needle}"`).join(", ")}`];
   return `${parts.join(", ")} (kumiko-upgrade affects scan)`.slice(0, MAX_RESOLVE_REASON_LENGTH);
 }
 
@@ -172,15 +168,17 @@ export function resolveUnaffectedEntries(
     (entry) => entry.affects !== undefined && entry.affects.length > 0,
   );
   if (scannable.length === 0) return resolved;
-  const textNeedles = [...new Set(scannable.flatMap(affectsNeedles))].filter(
-    (needle) => !detectors.has(needle),
-  );
+  const hasDetector = (entry: ChangelogEntry): boolean =>
+    affectsNeedles(entry).some((needle) => detectors.has(needle));
+  const textNeedles = [
+    ...new Set(scannable.filter((entry) => !hasDetector(entry)).flatMap(affectsNeedles)),
+  ];
   const mentioned =
     textNeedles.length === 0 ? new Set<string>() : mentionedNeedles(targetDir, textNeedles);
   if (mentioned === undefined) return resolved;
   for (const entry of scannable) {
     const affects = affectsNeedles(entry);
-    if (affects.some((needle) => mentioned.has(needle))) continue;
+    if (!hasDetector(entry) && affects.some((needle) => mentioned.has(needle))) continue;
     const detected = affects.flatMap((needle) => detectedBy(detectors.get(needle), targetDir));
     if (detected.length > 0) {
       for (const message of detected) {

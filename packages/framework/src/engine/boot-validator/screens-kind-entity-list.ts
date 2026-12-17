@@ -1,6 +1,7 @@
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { isListFilterAllowed } from "../../db/entity-field-encryption.ts";
 import { rowMetaFieldNames } from "../../db/table-builder.ts";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { qualifyEntityName } from "../qualified-name.ts";
 import { getAllowedFilterOps, isFieldFilterable } from "../screen-filter-ops.ts";
 import { normalizeListColumn } from "../screen-helpers.ts";
@@ -135,7 +136,7 @@ function validateEntityListDefaultSort(
     throw bootRuleError(SCREEN_KIND_RULES.defaultSortUnknownField, {
       message:
         `[Feature ${featureName}] Screen "${screenId}" (entityList) defaultSort references unknown ` +
-        `field "${sortField}". Known fields: ${[...fields.fieldNames].sort().join(", ")}`,
+        `field "${sortField}". Known fields: ${[...fields.fieldNames].sort(compareByCodepoint).join(", ")}`,
     });
   }
   // `sortable: true` is required so the UI never sorts on a column that has
@@ -177,7 +178,7 @@ function validateEntityListFilter(
     throw bootRuleError(SCREEN_KIND_RULES.filterUnknownField, {
       message:
         `[Feature ${featureName}] Screen "${screenId}" (entityList) filter references unknown ` +
-        `field "${filterField}". Known fields: ${[...fields.fieldNames].sort().join(", ")}`,
+        `field "${filterField}". Known fields: ${[...fields.fieldNames].sort(compareByCodepoint).join(", ")}`,
     });
   }
   if (!isListFilterAllowed(fields.entityDef, filterField, filter)) {
@@ -494,7 +495,7 @@ function validateEntityListCreateScreen(
       message:
         `[Feature ${ctx.feature.name}] Screen "${screenId}" (entityList) createScreen ` +
         `"${screen.createScreen}" does not resolve to a registered screen in this feature. ` +
-        `Known screens in this feature: ${Object.keys(ctx.feature.screens).sort().join(", ") || "(none)"}.`,
+        `Known screens in this feature: ${Object.keys(ctx.feature.screens).sort(compareByCodepoint).join(", ") || "(none)"}.`,
     });
   }
 }

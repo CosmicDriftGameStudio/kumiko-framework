@@ -12,6 +12,13 @@ appId: rocks.kumiko.nativeshell
       SERVER: ${SERVER}
       EMAIL: ${EMAIL}
       PASSWORD: ${PASSWORD}
+# The second session's maintenance arrives behind the list's new-data notice.
+- extendedWaitUntil:
+    visible:
+      id: render-list-new-data
+    timeout: 15000
+- tapOn:
+    id: render-list-new-data
 - extendedWaitUntil:
     visible: ".*${output.maintenanceTitle}.*"
     timeout: 15000

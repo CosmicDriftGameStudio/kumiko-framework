@@ -108,3 +108,20 @@ export const NOTICES_PEOPLE = {
   lena: { email: "lena@hv-berger.example", displayName: "Lena Fischer" },
   stefan: { email: "stefan@hv-berger.example", displayName: "Stefan Hoff" },
 } as const;
+
+// Lindner Hausverwaltung: the tenant of the live-changes e2e. Two people work in it at the same
+// time; no other spec reads or writes here, so the lists show only what that spec put there.
+export const LIVE_TENANT = {
+  tenantId: "00000000-0000-4000-8000-000000000031",
+  tenantKey: "lindner",
+  tenantName: "Lindner Hausverwaltung GmbH",
+} as const;
+export const LIVE_PASSWORD = "lindner-live-changes";
+export const LIVE_MANAGER = {
+  email: "m.schreiber@lindner-hausverwaltung.de",
+  name: "Marion Schreiber",
+} as const;
+export const LIVE_CLERK = {
+  email: "j.brandt@lindner-hausverwaltung.de",
+  name: "Jens Brandt",
+} as const;

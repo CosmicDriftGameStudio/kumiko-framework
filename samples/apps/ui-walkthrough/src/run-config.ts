@@ -19,6 +19,7 @@ import {
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
+import { createNotesHistoryFeature } from "@cosmicdrift/kumiko-bundled-features/notes-history";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createRendererPuppeteerClientFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-puppeteer-client";
@@ -141,6 +142,7 @@ export const APP_FEATURES = [
   // In-memory transport: the native app's devices register for real, nothing leaves the process.
   createChannelPushFeature({ transport: createInMemoryPushTransport() }),
   createAuditFeature(),
+  createNotesHistoryFeature({ parents: ["lease"] }),
 ] as const;
 
 // runDevApp auto-mounts config/user/tenant/auth-email-password when

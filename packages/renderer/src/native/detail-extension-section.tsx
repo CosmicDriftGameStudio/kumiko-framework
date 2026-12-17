@@ -1,13 +1,17 @@
 import { type ReactNode, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import {
-  extensionSectionName,
   useExtensionSectionHint,
+  useExtensionSectionName,
   useExtensionSectionOrFallback,
 } from "../app/extension-sections.tsx";
 import type { EditSectionViewModel } from "../headless/index.ts";
 import { BareSection, CardContent, DetailSectionCard } from "./detail-section-card.tsx";
 import { ReportGap } from "./placeholders.tsx";
 import type { NativeDetailModel } from "./projection-detail-model.tsx";
+
+// display: none, not unmounting: only a mounted section can report that it has content again.
+const hiddenStyle = StyleSheet.create({ hidden: { display: "none" } }).hidden;
 
 type ExtensionSection = Extract<EditSectionViewModel, { readonly kind: "extension" }>;
 
@@ -22,13 +26,12 @@ export function DetailExtensionSection({
   readonly record: Readonly<Record<string, unknown>>;
 }): ReactNode {
   const [empty, setEmpty] = useState(false);
-  const name = extensionSectionName(section.component);
+  const name = useExtensionSectionName(section.component);
   const Component = useExtensionSectionOrFallback(name);
   const hint = useExtensionSectionHint(name, section.component);
   const recordId = record["id"];
   const { reload } = model;
   if (Component === undefined) return <ReportGap name="ProjectionDetail extension" />;
-  if (empty) return null;
   const mounted = (
     <Component
       entityName={section.entityName ?? model.entityName}
@@ -41,21 +44,28 @@ export function DetailExtensionSection({
       hint={hint}
     />
   );
+  const hiding = empty ? hiddenStyle : undefined;
   if (section.title === "" || section.titleOnNarrow === false) {
-    return <BareSection>{mounted}</BareSection>;
+    return (
+      <View style={hiding}>
+        <BareSection>{mounted}</BareSection>
+      </View>
+    );
   }
   const built =
     section.actions === undefined || section.actions.length === 0
       ? undefined
       : model.buildSectionActions(section.actions);
   return (
-    <DetailSectionCard
-      title={section.title}
-      description={section.description}
-      actions={built}
-      testId={`projection-detail-extension-${section.title}`}
-    >
-      <CardContent>{mounted}</CardContent>
-    </DetailSectionCard>
+    <View style={hiding}>
+      <DetailSectionCard
+        title={section.title}
+        description={section.description}
+        actions={built}
+        testId={`projection-detail-extension-${section.title}`}
+      >
+        <CardContent>{mounted}</CardContent>
+      </DetailSectionCard>
+    </View>
   );
 }

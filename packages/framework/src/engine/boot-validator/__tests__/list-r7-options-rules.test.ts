@@ -177,3 +177,44 @@ describe("column emptyPlaceholder", () => {
     ).toEqual([]);
   });
 });
+
+describe("projection list rowLink", () => {
+  const withRowLink = (rowLink: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    projectionListFeature({ rowLink, ...extra });
+
+  test("two row fields that exist in the query output boot", () => {
+    expect(ruleIdsOf([withRowLink({ screenField: "name", paramsField: "id" })])).toEqual([]);
+  });
+
+  test("an empty or missing field name is rejected", () => {
+    expect(ruleIdsOf([withRowLink({ screenField: "" })])).toContain("list/guidance-field-empty");
+    expect(ruleIdsOf([withRowLink({ screenField: "name", paramsField: " " })])).toContain(
+      "list/guidance-field-empty",
+    );
+    expect(ruleIdsOf([withRowLink({})])).toContain("list/guidance-field-empty");
+  });
+
+  test("together with a rowAction marked rowClick it is rejected", () => {
+    const rowAction = {
+      kind: "navigate",
+      id: "open",
+      label: "open",
+      screen: "item-rows",
+      rowClick: true,
+    };
+    expect(
+      ruleIdsOf([withRowLink({ screenField: "name" }, { rowActions: [rowAction] })]),
+    ).toContain("list/row-link-with-row-click-action");
+  });
+
+  test("a field missing from the query output names the option and the field", () => {
+    const boot = (rowLink: Record<string, unknown>) => () =>
+      validateBootRaw(withBootValidatorFixture([withRowLink(rowLink)]));
+    expect(boot({ screenField: "nope" })).toThrow(
+      /rowLink\.screenField references field "nope" which is not present in query/,
+    );
+    expect(boot({ screenField: "name", paramsField: "nope" })).toThrow(
+      /rowLink\.paramsField references field "nope" which is not present in query/,
+    );
+  });
+});

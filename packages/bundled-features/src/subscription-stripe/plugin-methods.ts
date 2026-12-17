@@ -28,6 +28,7 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import type { HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { ConflictError, UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import Stripe from "stripe";
 import type { StripeCtxRuntime } from "./runtime.ts";
 import { isResourceMissingStripeError, mapStripeSubscriptionState } from "./verify-webhook.ts";
@@ -571,7 +572,7 @@ function isPlanTiersShareProductStripeError(error: unknown): boolean {
 function priceSetHash(prices: readonly Stripe.Price[]): string {
   const productPricePairs = prices
     .map((price) => `${resolveProductId(price.product)}:${price.id}`)
-    .sort();
+    .sort(compareByCodepoint);
   return createHash("sha256").update(productPricePairs.join(",")).digest("hex").slice(0, 16);
 }
 

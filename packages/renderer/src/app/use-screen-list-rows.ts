@@ -8,14 +8,16 @@ import {
   type RowIdOf,
   rowIdSet,
 } from "../hooks/infinite-rows.ts";
-import { payloadHasSearchTerm } from "../hooks/live-query-entities.ts";
 import type { ListAggregates } from "../hooks/use-list-aggregates.ts";
 import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
+import { useOwnChangesShown } from "../hooks/use-own-changes-shown.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import type { DataTableProps } from "../primitives.tsx";
+import type { ReferenceLink } from "./list-reference-links.ts";
 import { refetchAfterWrite } from "./row-actions.ts";
 import { type PagedRows, pageSizeOptionsFor } from "./screen-shared.tsx";
 import {
+  type ChangedRowPatch,
   NOTHING_WAITING,
   useChangedRowPatch,
   type WaitingChanges,
@@ -96,6 +98,8 @@ export type ScreenListRows = {
   readonly firstLoad: boolean;
   readonly error: DispatcherError | null;
   readonly hasData: boolean;
+  /** When the shown rows were answered; null for grouped lists and before the first answer. */
+  readonly answeredAt: number | null;
   readonly retry: () => Promise<void>;
   readonly infinite?: {
     readonly onReachEnd: () => void;
@@ -111,11 +115,51 @@ export type ScreenListRows = {
 };
 
 /** The rows the server answered with and a token that changes with every complete answer. */
-function answeredList(infinite: boolean, state: InfiniteState, data: PagedRows | null) {
+function answeredList(
+  infinite: boolean,
+  state: InfiniteState,
+  data: PagedRows | null,
+  answerToken: object,
+) {
   return infinite
     ? { rows: state.rows, answerToken: state.completeAnswer }
-    : { rows: data?.rows ?? NO_ROWS, answerToken: data };
+    : { rows: data?.rows ?? NO_ROWS, answerToken };
 }
+
+// The hub keeps the old data reference for an identical answer, so the answer count, not the
+// data, tells a new answer from the previous one. An object per answer (and per list) keeps the
+// identity semantics: a list visited twice never mistakes its earlier answer for the new one.
+function useAnswerToken(answerSeq: number, data: PagedRows | null, resetKey: string): object {
+  const last = useRef({ answerSeq, data, resetKey, token: {} });
+  if (
+    last.current.answerSeq !== answerSeq ||
+    last.current.data !== data ||
+    last.current.resetKey !== resetKey
+  ) {
+    last.current = { answerSeq, data, resetKey, token: {} };
+  }
+  return last.current.token;
+}
+
+const withTotal = (page: PagedRows | null, total: number | undefined): PagedRows | null =>
+  page === null || total === undefined ? page : { ...page, total };
+
+const heldByGroups = (
+  { calm }: ListAggregates,
+  reload: () => Promise<void>,
+): Pick<ChangedRowPatch, "waiting" | "showNewData" | "error"> =>
+  calm === undefined
+    ? { waiting: NOTHING_WAITING, showNewData: reload, error: null }
+    : { waiting: calm.waiting, showNewData: calm.show, error: calm.error };
+
+const isFirstLoad = (restoring: boolean, loading: boolean, data: PagedRows | null): boolean =>
+  restoring || (loading && data === null);
+
+const pageErrorOf = (
+  queryError: DispatcherError | null,
+  loadMoreError: DispatcherError | null,
+  compareError: DispatcherError | null,
+): DispatcherError | null => queryError ?? loadMoreError ?? compareError;
 
 const isAnswerPending = (loading: boolean, state: InfiniteState): boolean =>
   loading || state.loadingMore || state.reloadingPages;
@@ -130,6 +174,8 @@ export function useScreenListRows({
   rowDecoration,
   restoring = false,
   patchEntityName,
+  calmLive = false,
+  referenceLinks,
 }: {
   readonly queryType: string;
   readonly payload: Readonly<Record<string, unknown>>;
@@ -139,6 +185,10 @@ export function useScreenListRows({
   readonly restoring?: boolean;
   /** Entity of an entityList: live signals then swap changed rows instead of reloading the page. */
   readonly patchEntityName?: string | undefined;
+  /** A list without an entity (projection) still holds changes back and compares. */
+  readonly calmLive?: boolean;
+  /** Columns that name records of other entities: renaming one re-asks the rows that show it. */
+  readonly referenceLinks?: readonly ReferenceLink[];
 }): ScreenListRows {
   const { grouped, refresh: refreshAggregates } = aggregates;
   const dispatcher = useDispatcher();
@@ -149,15 +199,16 @@ export function useScreenListRows({
   const infiniteStateRef = useRef(state);
   infiniteStateRef.current = state;
   const loadMoreInFlight = useRef(false);
+  const reloadPagesInFlight = useRef(false);
 
   const readsOwnRows = !grouped && !restoring;
-  const patchesRows =
-    readsOwnRows && patchEntityName !== undefined && !payloadHasSearchTerm(payload);
+  const patchesRows = readsOwnRows && (patchEntityName !== undefined || calmLive);
   const rowsQuery = useQuery<PagedRows>(queryType, payload, {
     live: !patchesRows,
     enabled: readsOwnRows,
+    trackAnswers: true,
   });
-  const { data, loading, refetch } = rowsQuery;
+  const { data, loading, refetch, answerSeq } = rowsQuery;
   const queryHub = useQueryHub();
   const resetKeyRef = useRef(resetKey);
   resetKeyRef.current = resetKey;
@@ -165,21 +216,31 @@ export function useScreenListRows({
   payloadRef.current = payload;
 
   const lastDataRef = useRef<PagedRows | null>(null);
+  const lastAnswerSeqRef = useRef(0);
   useEffect(() => {
-    // skip: only a new first-page answer of an infinite list is merged
-    if (!infinite || data === null || data === lastDataRef.current) return;
+    // skip: only an answer of an infinite list is merged; seq 0 is the previous key's data still on show
+    if (!infinite || data === null || answerSeq === 0) return;
+    const sameAnswerAgain = data === lastDataRef.current;
+    // skip: neither new data nor a new answer
+    if (sameAnswerAgain && answerSeq === lastAnswerSeqRef.current) return;
     lastDataRef.current = data;
+    lastAnswerSeqRef.current = answerSeq;
     setInfiniteState((current) => {
       if (current.resetKey !== resetKey) return current;
       if (!current.laterPagesLoaded) {
         return {
           ...current,
-          rows: data.rows,
-          firstPageIds: rowIdSet(data.rows, rowIdOfListRow),
-          completeAnswer: data,
+          rows: sameAnswerAgain ? current.rows : data.rows,
+          firstPageIds: sameAnswerAgain
+            ? current.firstPageIds
+            : rowIdSet(data.rows, rowIdOfListRow),
+          // A fresh object per complete answer: an identical reload still clears the "new data" notice.
+          completeAnswer: { answer: data, answerSeq },
           nextCursor: data.nextCursor,
         };
       }
+      // skip: an identical first page changes nothing in the merged rows
+      if (sameAnswerAgain) return current;
       return {
         ...current,
         rows: mergeFreshFirstPage({
@@ -192,7 +253,7 @@ export function useScreenListRows({
         firstPageIds: rowIdSet(data.rows, rowIdOfListRow),
       };
     });
-  }, [data, infinite, resetKey]);
+  }, [data, answerSeq, infinite, resetKey]);
 
   const onReachEnd = useCallback(() => {
     const cursor = state.nextCursor;
@@ -233,6 +294,7 @@ export function useScreenListRows({
     }
     refreshAggregates();
     loadMoreInFlight.current = true;
+    reloadPagesInFlight.current = true;
     const requestKey = resetKeyRef.current;
     setInfiniteState((current) =>
       current.resetKey === requestKey ? { ...current, reloadingPages: true } : current,
@@ -259,6 +321,7 @@ export function useScreenListRows({
       });
     } finally {
       loadMoreInFlight.current = false;
+      reloadPagesInFlight.current = false;
       setInfiniteState((current) =>
         current.resetKey === requestKey ? { ...current, reloadingPages: false } : current,
       );
@@ -285,6 +348,8 @@ export function useScreenListRows({
       reloadAfterPageKey.current = resetKeyRef.current;
       return;
     }
+    // skip: every loaded page is already being reloaded, a second click would only refetch page one beside it
+    if (reloadPagesInFlight.current) return;
     if (!(await reloadLoadedPages())) await refetch();
   }, [reloadLoadedPages, refetch]);
   useEffect(() => {
@@ -306,7 +371,8 @@ export function useScreenListRows({
     await refetch();
   }, [grouped, refreshAggregates, resetKey, refetch]);
 
-  const answered = answeredList(infinite, state, data);
+  const answerTokenOfPage = useAnswerToken(answerSeq, data, resetKey);
+  const answered = answeredList(infinite, state, data, answerTokenOfPage);
   const patch = useChangedRowPatch({
     queryType,
     payload,
@@ -314,6 +380,7 @@ export function useScreenListRows({
     ...answered,
     pageLoading: isAnswerPending(loading, state),
     entityName: patchEntityName,
+    ...(referenceLinks !== undefined && { referenceLinks }),
     enabled: patchesRows,
     infinite,
     allLoaded: state.nextCursor === null,
@@ -321,34 +388,37 @@ export function useScreenListRows({
     reload: reloadAll,
   });
   const loadedRows = grouped ? aggregates.rows : patch.rows;
-  const pageWithPatchedTotal = useMemo(
-    () => (data === null || patch.total === undefined ? data : { ...data, total: patch.total }),
-    [data, patch.total],
-  );
+  const pageWithPatchedTotal = useMemo(() => withTotal(data, patch.total), [data, patch.total]);
   // Grouped rows are rebuilt on every render, so only a group refresh counts as a new answer.
   const answerToken = grouped ? aggregates.groupPages.refreshNonce : loadedRows;
-  const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey);
+  const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey, !grouped);
+
+  const held = grouped ? heldByGroups(aggregates, reloadAll) : patch;
+  const { showNewData } = held;
+  const waiting = useOwnChangesShown(queryType, held.waiting, showNewData);
 
   if (grouped) {
     return {
       rows,
       page: null,
       firstLoad: aggregates.loading,
-      error: aggregates.error,
+      error: aggregates.error ?? held.error,
       hasData: aggregates.serverGroups !== undefined,
+      answeredAt: null,
       retry,
       refreshAfterWrite,
-      waiting: NOTHING_WAITING,
-      liveNotices: false,
-      showNewData: reloadAll,
+      waiting,
+      liveNotices: aggregates.calm !== undefined,
+      showNewData,
     };
   }
   return {
     rows,
     page: pageWithPatchedTotal,
-    firstLoad: restoring || (loading && data === null),
-    error: rowsQuery.error ?? (infinite ? state.loadMoreError : null),
+    firstLoad: isFirstLoad(restoring, loading, data),
+    error: pageErrorOf(rowsQuery.error, infinite ? state.loadMoreError : null, patch.error),
     hasData: data !== null,
+    answeredAt: rowsQuery.answeredAt,
     retry,
     ...(infinite && {
       infinite: {
@@ -358,9 +428,9 @@ export function useScreenListRows({
       },
     }),
     refreshAfterWrite,
-    waiting: patch.waiting,
+    waiting,
     liveNotices: patchesRows,
-    showNewData: patch.showNewData,
+    showNewData,
   };
 }
 

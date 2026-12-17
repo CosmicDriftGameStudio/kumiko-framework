@@ -24,6 +24,7 @@ export {
   type CreateTierEngineOptions,
   createTierEngineFeature,
 } from "./feature.ts";
+export { tierTenantRestrictionsFromFeature } from "./feature-exports.ts";
 export { tierAssignmentTable } from "./table.ts";
 export {
   createTierOptionGate,

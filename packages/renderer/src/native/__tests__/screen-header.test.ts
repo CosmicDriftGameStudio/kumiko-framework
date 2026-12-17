@@ -36,6 +36,21 @@ describe("page look and large title", () => {
     });
     expect(largeTitleOptions("Offene Vorfälle").headerLargeTitleStyle).toEqual({});
   });
+
+  test("the size stops shrinking at 20 points, so a title past ~30 characters is still cut off", () => {
+    expect(largeTitleOptions("x".repeat(30)).headerLargeTitleStyle).toEqual({
+      fontSize: 20,
+      fontWeight: "bold",
+    });
+    expect(largeTitleOptions("x".repeat(31)).headerLargeTitleStyle).toEqual({
+      fontSize: 20,
+      fontWeight: "bold",
+    });
+    expect(largeTitleOptions("x".repeat(29)).headerLargeTitleStyle).toEqual({
+      fontSize: 21,
+      fontWeight: "bold",
+    });
+  });
 });
 
 describe("heading font in the header", () => {
