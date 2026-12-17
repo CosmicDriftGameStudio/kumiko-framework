@@ -100,7 +100,7 @@ export function deadLiveReason(
   if (declared.length > 0) return undefined;
   const entity = entityFromQueryType(type);
   if (entity === undefined) {
-    return `"${type}" is not a <feature>:query:<entity>:<verb> name and declares no liveEntities, so no event can match it`;
+    return `"${type}" is not a "feature:query:entity:verb" name and declares no liveEntities, so no event can match it`;
   }
   if (!entityNamesKnownTo(features).has(entity)) {
     return `"${entity}" is neither an entity nor a declared live entity of any feature in the app schema, so no event can match it`;

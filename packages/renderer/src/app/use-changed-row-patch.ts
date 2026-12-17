@@ -312,7 +312,7 @@ function keepsMembership(shown: Row, pushed: Row, columns: readonly string[]): b
 }
 
 function pushedRowOf(events: readonly LiveEvent[], id: string): Row | undefined {
-  const newest = events.findLast((event) => event.data.id === id);
+  const newest = events.filter((event) => event.data.id === id).at(-1);
   return newest?.data.row;
 }
 
