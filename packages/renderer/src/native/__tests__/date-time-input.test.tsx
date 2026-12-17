@@ -10,6 +10,8 @@ await import("../test-setup/react-native-web-alias.ts");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
+const { COLORS } = await import("../palette.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
 
 afterEach(() => {
   cleanup();
@@ -27,6 +29,7 @@ type FakePickerProps = {
   readonly maximumDate?: Temporal.PlainDateTime;
   readonly disabled?: boolean;
   readonly accessibilityLabel: string;
+  readonly accentColor?: string;
   readonly onChange: (next: Temporal.PlainDateTime) => void;
 };
 
@@ -39,6 +42,7 @@ function FakePicker(props: FakePickerProps): ReactNode {
       data-value={props.value.toString()}
       data-min={props.minimumDate?.toString()}
       data-max={props.maximumDate?.toString()}
+      data-accent={props.accentColor}
     >
       <button
         type="button"
@@ -319,6 +323,21 @@ describe("timestamp input with a system picker", () => {
     );
     await user.click(screen.getByRole("button", { name: "Choose" }));
     expect(wall).toHaveBeenCalledWith("2026-06-08T15:00");
+  });
+
+  test("date and time take the brand color in the brand look, else the color of the system", () => {
+    const field = (
+      <WithPicker>
+        <TimestampHarness initial="2026-06-08T10:00:00Z" onChange={() => {}} />
+      </WithPicker>
+    );
+    const { rerender } = render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>{field}</NativeThemeProvider>,
+    );
+    expect(screen.getByTestId("picker-date").dataset["accent"]).toBe(COLORS.primary);
+    expect(screen.getByTestId("picker-time").dataset["accent"]).toBe(COLORS.primary);
+    rerender(<NativeThemeProvider theme={COLORS}>{field}</NativeThemeProvider>);
+    expect(screen.getByTestId("picker-date").dataset["accent"]).toBeUndefined();
   });
 
   test("min and max reach the date picker", () => {

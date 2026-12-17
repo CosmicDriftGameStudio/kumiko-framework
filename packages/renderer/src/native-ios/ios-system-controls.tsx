@@ -346,6 +346,7 @@ function IosDateTimePicker({
   locale,
   disabled,
   accessibilityLabel,
+  accentColor,
   onChange,
 }: DateTimePickerControlProps): ReactNode {
   return (
@@ -359,6 +360,7 @@ function IosDateTimePicker({
       {...(maximumDate !== undefined && { maximumDate: toSystemDate(maximumDate) })}
       {...(locale !== undefined && { locale })}
       {...(disabled !== undefined && { disabled })}
+      {...(accentColor !== undefined && { accentColor })}
     />
   );
 }

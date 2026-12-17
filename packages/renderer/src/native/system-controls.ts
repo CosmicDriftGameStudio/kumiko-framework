@@ -193,6 +193,8 @@ export type NativeSystemControls = {
     readonly locale?: string;
     readonly disabled?: boolean;
     readonly accessibilityLabel: string;
+    /** The brand color for the chosen day; absent means the color of the system. */
+    readonly accentColor?: string;
     /** A picker that opens a dialog fills this with its opener, so a symbol beside it can open it too. */
     readonly openRef?: { current: (() => void) | undefined };
     readonly onChange: (next: Temporal.PlainDateTime) => void;
