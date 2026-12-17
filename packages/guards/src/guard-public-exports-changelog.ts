@@ -440,7 +440,7 @@ export function evaluatePublicExportsChangelog(args: {
   const parsed = readBaselineFile(baselinePath);
   if (parsed.kind !== "ok") {
     console.error(
-      `  Baseline ${parsed.kind === "unreadable" ? "unreadable" : "format drift"}: ${parsed.detail}. Re-run with \`--write-baseline\`.`,
+      `  Baseline ${parsed.kind === "unreadable" ? "unreadable" : "format drift"} (${baselinePath}). Re-run with \`--write-baseline\`.`,
     );
     return { scans, baselineStatus: "format-drift", findings: [] };
   }

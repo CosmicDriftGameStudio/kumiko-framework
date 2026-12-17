@@ -219,7 +219,9 @@ export function buildJobServiceFacets(
             key: string | ConfigKeyHandle,
           ): Promise<string | number | boolean | undefined> {
             reportEscapeHatch("cross-tenant-read", CROSS_TENANT_CONFIG_REASON);
-            return typeof key === "string" ? accessor(key) : accessor(key);
+            // Two calls because each overload of the accessor takes only one of the key kinds.
+            if (typeof key === "string") return accessor(key);
+            return accessor(key);
           }
           return auditedAccessor;
         }
