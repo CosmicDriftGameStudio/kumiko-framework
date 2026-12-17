@@ -1,5 +1,5 @@
 import { type RefObject, useContext, useEffect, useMemo, useRef } from "react";
-import type { HostInstance, ScrollViewInstance } from "react-native";
+import { type HostInstance, Keyboard, type ScrollViewInstance } from "react-native";
 import {
   type ErrorFieldRegistry,
   ErrorFieldRegistryContext,
@@ -34,6 +34,15 @@ async function isFullyShown(field: HostInstance, scroll: ScrollViewInstance): Pr
   return fieldFrame.top >= scrollFrame.top && fieldFrame.bottom <= scrollFrame.bottom;
 }
 
+// The keyboard lies over the form without shrinking it, so a target behind it still counts as shown, and
+// scrolling alone cannot lift one at the end of the form above it.
+async function dismissKeyboardOver(target: HostInstance): Promise<void> {
+  const keyboardTop = Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined;
+  if (keyboardTop === undefined) return;
+  const { bottom } = await frameInWindow(target);
+  if (bottom > keyboardTop) Keyboard.dismiss();
+}
+
 async function scrollToHighest(
   scroll: ScrollViewInstance,
   targets: readonly RefObject<HostInstance | null>[],
@@ -49,6 +58,7 @@ async function scrollToHighest(
   const placed = (await Promise.all(measured)).filter((entry) => entry !== undefined);
   const [highest] = [...placed].sort((a, b) => a.top - b.top);
   if (highest === undefined) return;
+  await dismissKeyboardOver(highest.node);
   // A field already in view stays where it is: moving it only makes the form jump under the finger.
   if (await isFullyShown(highest.node, scroll)) return;
   scroll.scrollTo({ y: Math.max(0, highest.top - TOP_MARGIN), animated: true });

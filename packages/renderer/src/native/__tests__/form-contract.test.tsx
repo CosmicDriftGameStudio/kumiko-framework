@@ -7,6 +7,7 @@ import { fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { defaultPrimitives } from "../../web/primitives/index.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Keyboard } = await import("react-native");
 const { NativeField } = await import("../field.tsx");
 const { NativeForm, NativeSection } = await import("../form.tsx");
 const { NativeBanner } = await import("../banner.tsx");
@@ -379,6 +380,69 @@ describe("Form native scroll to the first field with an error", () => {
       fireEvent.click(screen.getByText("bump"));
       await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
     } finally {
+      restore();
+    }
+  });
+
+  // react-native-web has no on-screen keyboard and no `metrics`.
+  function showKeyboardAt(screenY: number): {
+    dismiss: ReturnType<typeof spyOn>;
+    hide: () => void;
+  } {
+    const visible = spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    const dismiss = spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+    Object.defineProperty(Keyboard, "metrics", { value: () => ({ screenY }), configurable: true });
+    return {
+      dismiss,
+      hide: () => {
+        visible.mockRestore();
+        dismiss.mockRestore();
+        Reflect.deleteProperty(Keyboard, "metrics");
+      },
+    };
+  }
+
+  test.each([
+    {
+      name: "a banner behind the keyboard closes it",
+      banner: true,
+      top: 400,
+      closes: 1,
+      scrolls: 0,
+    },
+    {
+      name: "a banner above the keyboard leaves it open",
+      banner: true,
+      top: 100,
+      closes: 0,
+      scrolls: 0,
+    },
+    {
+      name: "a field behind the keyboard closes it",
+      banner: false,
+      top: 400,
+      closes: 1,
+      scrolls: 0,
+    },
+    {
+      name: "a banner further down closes it and scrolls",
+      banner: true,
+      top: 1000,
+      closes: 1,
+      scrolls: 1,
+    },
+  ])("$name", async ({ banner, top, closes, scrolls }) => {
+    const scroll = spyOnScroll();
+    render(<FormWithKey withError={!banner} banner={banner} />);
+    const restore = banner ? placeAtTop(screen.getByRole("alert"), top) : placeErrorField(top);
+    const keyboard = showKeyboardAt(300);
+    try {
+      fireEvent.click(screen.getByText("bump"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(keyboard.dismiss).toHaveBeenCalledTimes(closes);
+      expect(scroll).toHaveBeenCalledTimes(scrolls);
+    } finally {
+      keyboard.hide();
       restore();
     }
   });
