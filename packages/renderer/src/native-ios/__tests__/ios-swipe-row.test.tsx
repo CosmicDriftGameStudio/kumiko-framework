@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 const trigger = mock((_type: string) => {});
 mock.module("react-native-haptic-feedback", () => ({ default: { trigger } }));
+mock.module("react-native-screens", () => ({ FullWindowOverlay: () => null }));
 mock.module("@react-native-menu/menu", () => ({ MenuView: () => null }));
 // Test files can share a process: the Android control tests then load this mock too.
 mock.module("@react-native-community/datetimepicker", () => ({

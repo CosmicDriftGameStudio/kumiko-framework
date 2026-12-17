@@ -17,6 +17,7 @@ import ReanimatedSwipeable, {
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import HapticFeedback from "react-native-haptic-feedback";
 import Animated, { useAnimatedReaction, useAnimatedStyle } from "react-native-reanimated";
+import { FullWindowOverlay } from "react-native-screens";
 import { scheduleOnRN } from "react-native-worklets";
 import type {
   NativeSystemControls,
@@ -385,7 +386,14 @@ function IosRoot({ children }: { readonly children: ReactNode }): ReactNode {
   return <GestureHandlerRootView style={styles.fill}>{children}</GestureHandlerRootView>;
 }
 
-/** The iPhone controls: system menu, swipe row, haptics, gesture root. Add `Symbol` (expo-symbols) in the app. */
+// VoiceOver must not reach the covered app through the overlay, hence the modal container.
+function IosLockOverlay({ children }: { readonly children: ReactNode }): ReactNode {
+  return (
+    <FullWindowOverlay unstable_accessibilityContainerViewIsModal>{children}</FullWindowOverlay>
+  );
+}
+
+/** The iPhone controls: system menu, swipe row, haptics, gesture root, a lock layer above sheets. Add `Symbol` (expo-symbols) in the app. */
 export const iosSystemControls: NativeSystemControls = {
   Menu: IosMenu,
   SwipeRow: IosSwipeRow,
@@ -394,4 +402,5 @@ export const iosSystemControls: NativeSystemControls = {
   DateTimePicker: IosDateTimePicker,
   SegmentedControl: IosSegmentedControl,
   Root: IosRoot,
+  LockOverlay: IosLockOverlay,
 };

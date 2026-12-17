@@ -1,7 +1,7 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { type ComponentProps, type ReactNode, useCallback, useEffect, useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -185,11 +185,28 @@ function AndroidRoot({ children }: { readonly children: ReactNode }): ReactNode 
   return <GestureHandlerRootView style={styles.fill}>{children}</GestureHandlerRootView>;
 }
 
+const ignoreBackButton = (): void => undefined;
+
+function AndroidLockOverlay({ children }: { readonly children: ReactNode }): ReactNode {
+  return (
+    <Modal
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={ignoreBackButton}
+    >
+      {children}
+    </Modal>
+  );
+}
+
 /**
- * The Android controls: dialog date and time pickers, a swipe-to-delete row, haptics, gesture root. Add
+ * The Android controls: dialog date and time pickers, a swipe-to-delete row, haptics, gesture root, a lock layer above dialogs. Add
  * `Symbol` in the app, drawn from `materialSymbolFor`. No `Menu` or `Split`: the core draws its own for those.
  */
 export const androidSystemControls: NativeSystemControls = {
+  LockOverlay: AndroidLockOverlay,
   haptic: (kind) => HapticFeedback.trigger(HAPTIC_TYPE[kind]),
   SwipeRow: AndroidSwipeRow,
   Switch: AndroidSwitch,

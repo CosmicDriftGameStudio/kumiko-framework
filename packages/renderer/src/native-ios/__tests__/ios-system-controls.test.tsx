@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 const trigger = mock((_type: string) => {});
 mock.module("react-native-haptic-feedback", () => ({ default: { trigger } }));
+mock.module("react-native-screens", () => ({ FullWindowOverlay: () => null }));
 function MockMenuView({
   actions,
   onPressAction,

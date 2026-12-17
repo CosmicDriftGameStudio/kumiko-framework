@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { cleanup, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -86,6 +86,7 @@ function renderLock(options: {
   readonly lockedAtStart: boolean;
   readonly answers: BiometricResult[];
   readonly target?: string;
+  readonly Overlay?: ComponentType<{ readonly children: ReactNode }>;
 }) {
   const appState = fakeAppState();
   const clock = fakeClock();
@@ -97,6 +98,7 @@ function renderLock(options: {
     afterSeconds: AFTER_SECONDS,
     lockedAtStart: options.lockedAtStart,
     appName: "Field Notes",
+    ...(options.Overlay !== undefined && { Overlay: options.Overlay }),
     clock: clock.read,
     subscribeAppState: appState.subscribe,
     onSignOut: () => {
@@ -201,6 +203,41 @@ describe("app lock", () => {
   test("without biometrics or passcode the password is asked for", async () => {
     const lock = renderLock({ lockedAtStart: true, answers: ["unavailable"] });
     await waitFor(() => expect(lock.events.unavailable).toBe(1));
+  });
+
+  test("with a layer above the system's own windows, cover and lock page live in it and not in the page", async () => {
+    const { View } = await import("react-native");
+    const LockLayer = ({ children }: { readonly children: ReactNode }) => (
+      <View testID="lock-layer">{children}</View>
+    );
+    const lock = renderLock({
+      lockedAtStart: false,
+      answers: ["cancelled", "success"],
+      Overlay: LockLayer,
+    });
+    expect(screen.queryByTestId("lock-layer")).toBeNull();
+    fireEvent.change(screen.getByTestId("draft"), { target: { value: "open sheet text" } });
+    lock.appState.change("inactive");
+    expect(screen.getByTestId("app-cover").closest("[data-testid='lock-layer']")).not.toBeNull();
+    expect(screen.getByTestId("draft").closest("[data-testid='lock-layer']")).toBeNull();
+    lock.appState.change("active");
+    expect(screen.queryByTestId("lock-layer")).toBeNull();
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    await screen.findByTestId("app-lock-cancelled");
+    expect(screen.getByTestId("app-lock").closest("[data-testid='lock-layer']")).not.toBeNull();
+    expect(
+      screen.getByTestId("app-lock-unlock").closest("[data-testid='lock-layer']"),
+    ).not.toBeNull();
+    await userEvent.setup().click(screen.getByTestId("app-lock-unlock"));
+    await waitFor(() => expect(screen.queryByTestId("lock-layer")).toBeNull());
+    screen.getByDisplayValue("open sheet text");
+  });
+
+  test("without a layer the cover is a view in the page as before", () => {
+    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
+    lock.appState.change("inactive");
+    screen.getByTestId("app-cover");
+    expect(screen.queryByTestId("lock-layer")).toBeNull();
   });
 
   test("the system prompt sending the app to inactive is no absence", async () => {

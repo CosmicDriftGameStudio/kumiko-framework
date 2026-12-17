@@ -1,0 +1,13 @@
+---
+"@cosmicdrift/kumiko-renderer": patch
+---
+
+The app lock now covers sheets, the photo viewer and other system-presented screens: its cover and lock page sit in a layer above them (`LockOverlay` in `NativeSystemControls`, set by `iosSystemControls` with `FullWindowOverlay` from `react-native-screens` and by `androidSystemControls` with a modal that ignores the back button), so a locked or switched-away app shows nothing, and sheet and typed text are unchanged after unlocking. Locking closes the keyboard. Bindings without `LockOverlay` keep the plain cover view.
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
+title: The app lock also covers open sheets and the photo viewer
+detail: The cover and lock page of `appLock` were a view in the app root, so a native modal (sheet, photo viewer, row menu, system preview) stayed readable and usable without Face ID. They now sit in `NativeSystemControls.LockOverlay`: `iosSystemControls` uses `FullWindowOverlay` of `react-native-screens`, `androidSystemControls` a modal without animation whose back button does nothing. The app stays mounted underneath, so sheet and typed text are unchanged after unlocking; the keyboard is closed when the app locks or is covered. A binding without `LockOverlay` keeps the plain view. System alerts (`Alert`) live in their own window above the overlay and are not covered.
+migration: None for apps that spread `iosSystemControls` or `androidSystemControls`. Apps with their own controls can set `LockOverlay`.
+-->

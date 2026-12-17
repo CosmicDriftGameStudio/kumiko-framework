@@ -1,5 +1,13 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, type AppStateStatus, StyleSheet, View } from "react-native";
+import {
+  type ComponentType,
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { AppState, type AppStateStatus, Keyboard, StyleSheet, View } from "react-native";
 import { useTranslation } from "../index.ts";
 import { LinkButton, SignInFrame, SubmitButton } from "./sign-in-parts.tsx";
 import type { NativeBiometrics } from "./system-controls.ts";
@@ -40,6 +48,8 @@ export type AppLockProps = {
   readonly onSignOut: () => void;
   /** Biometrics and passcode are gone: the password has to be entered again. */
   readonly onUnavailable: () => void;
+  /** A layer above everything the system presents; without it cover and lock page are a view over the screen. */
+  readonly Overlay?: ComponentType<{ readonly children: ReactNode }>;
   readonly clock?: LockClock;
   readonly subscribeAppState?: AppStateSubscribe;
   readonly children: ReactNode;
@@ -163,6 +173,13 @@ export function AppLock(props: AppLockProps): ReactNode {
   }, [locked, covered, cancelled, unlock]);
 
   const hidden = locked || covered;
+
+  // The keyboard lives in a window of its own, above even the overlay.
+  useEffect(() => {
+    if (hidden) Keyboard.dismiss();
+  }, [hidden]);
+
+  const Overlay = props.Overlay ?? Fragment;
   return (
     <View style={styles.fill}>
       <View
@@ -174,20 +191,22 @@ export function AppLock(props: AppLockProps): ReactNode {
         {props.children}
       </View>
       {hidden ? (
-        <View
-          testID={locked ? "app-lock" : "app-cover"}
-          style={[StyleSheet.absoluteFill, { backgroundColor: background }]}
-        >
-          {locked && !covered ? (
-            <LockPage
-              appName={props.appName}
-              cancelled={cancelled}
-              busy={authenticating}
-              onUnlock={() => void unlock()}
-              onSignOut={props.onSignOut}
-            />
-          ) : null}
-        </View>
+        <Overlay>
+          <View
+            testID={locked ? "app-lock" : "app-cover"}
+            style={[StyleSheet.absoluteFill, { backgroundColor: background }]}
+          >
+            {locked && !covered ? (
+              <LockPage
+                appName={props.appName}
+                cancelled={cancelled}
+                busy={authenticating}
+                onUnlock={() => void unlock()}
+                onSignOut={props.onSignOut}
+              />
+            ) : null}
+          </View>
+        </Overlay>
       ) : null}
     </View>
   );
