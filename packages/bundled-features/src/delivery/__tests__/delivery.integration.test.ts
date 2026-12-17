@@ -544,22 +544,6 @@ describe("flow 1: handler sends notification via ctx.notify()", () => {
     expect(channels).toContain("push");
     expect(logs.every((l) => l["status"] === "sent")).toBe(true);
   });
-
-  test("the delivery log query listens to the attempt stream and a notify signals it", async () => {
-    expect(stack.registry.getQueryHandler(DeliveryQueries.log)?.liveSources).toEqual([
-      DELIVERY_ATTEMPT_AGGREGATE_TYPE,
-    ]);
-
-    await stack.eventDispatcher?.runOnce();
-    const before = stack.events.sse.length;
-    await stack.http.writeOk("app:write:assign-order", { orderId: 43, driverId: user1.id }, admin);
-    await stack.eventDispatcher?.runOnce();
-
-    const signals = stack.events.sse
-      .slice(before)
-      .filter((e) => e.data["aggregateType"] === DELIVERY_ATTEMPT_AGGREGATE_TYPE);
-    expect(signals.length).toBeGreaterThan(0);
-  });
 });
 
 // --- Flow 2: Inbox lifecycle — query, markRead, unreadCount ---
@@ -2916,5 +2900,24 @@ describe("flow 20: resubscribe endpoint", () => {
       user1,
     );
     expect(userError.code).toBe("access_denied");
+  });
+});
+
+// Last on purpose: it sends one more notification, and the flows above count theirs.
+describe("delivery log live signal", () => {
+  test("the delivery log query listens to the attempt stream and a notify signals it", async () => {
+    expect(stack.registry.getQueryHandler(DeliveryQueries.log)?.liveSources).toEqual([
+      DELIVERY_ATTEMPT_AGGREGATE_TYPE,
+    ]);
+
+    await stack.eventDispatcher?.runOnce();
+    const before = stack.events.sse.length;
+    await stack.http.writeOk("app:write:assign-order", { orderId: 43, driverId: user1.id }, admin);
+    await stack.eventDispatcher?.runOnce();
+
+    const signals = stack.events.sse
+      .slice(before)
+      .filter((e) => e.data["aggregateType"] === DELIVERY_ATTEMPT_AGGREGATE_TYPE);
+    expect(signals.length).toBeGreaterThan(0);
   });
 });
