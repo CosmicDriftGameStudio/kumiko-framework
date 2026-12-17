@@ -469,6 +469,38 @@ describe("home notice, question and permission", () => {
   });
 });
 
+describe("home notice, after the answer", () => {
+  test("yes says it works in the place of the question", async () => {
+    mount(<NotificationHomeNotice hasAlarms />, {
+      devices: [device({ lastTest: { ...OPEN_QUESTION, at: "2026-12-17T13:00:00Z" } })],
+    });
+    await screen.findByText("Did it ring?");
+    fireEvent.click(screen.getByTestId("notification-test-answer-rang"));
+    await screen.findByTestId("notification-test-outcome-rang");
+    expect(screen.queryByTestId("notification-test-outcome-help")).toBeNull();
+    expect(screen.queryByText("Did it ring?")).toBeNull();
+  });
+
+  test("no sound stays with the way to the help, and can be put off", async () => {
+    mount(<NotificationHomeNotice hasAlarms />, {
+      devices: [device({ lastTest: { ...OPEN_QUESTION, at: "2026-12-17T13:30:00Z" } })],
+    });
+    fireEvent.click(await screen.findByTestId("notification-test-answer-silent"));
+    await screen.findByTestId("notification-test-outcome-silent");
+    screen.getByText("Switch sound on");
+    fireEvent.click(screen.getByTestId("notification-test-outcome-dismiss"));
+    expect(screen.queryByTestId("notification-test-outcome-silent")).toBeNull();
+    expect(screen.queryByText("Did it ring?")).toBeNull();
+  });
+
+  test("the help for an answer given on the home screen opens without starting another test", async () => {
+    const writes: Calls = [];
+    mount(<SettingsScreen />, { writes, searchParams: { test: "nothing" } });
+    await screen.findByTestId("notification-test-nothing");
+    expect(writes).toEqual([]);
+  });
+});
+
 describe("devices list and help", () => {
   test("a device with the answer outstanding is yellow and asks to open the app there", async () => {
     mount(<DevicesScreen />, {

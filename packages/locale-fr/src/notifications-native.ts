@@ -55,9 +55,22 @@ export const notificationsNativeFr: Readonly<Record<string, string>> = {
     "Les notifications sont désactivées sur cet appareil.",
   "kumiko.native.notifications.reason.no_token":
     "Cet appareil n’est pas encore inscrit aux notifications.",
-  "kumiko.native.notifications.question.homeTitle": "Alarme de test : a-t-elle sonné ?",
-  "kumiko.native.notifications.question.homeLead":
-    "Touche ce qui s’est passé lors de ton dernier test.",
+  "kumiko.native.notifications.question.home.alarm.title": "Ça a sonné ?",
+  "kumiko.native.notifications.question.home.alarm.lead": "Alarme de test · {when}",
+  "kumiko.native.notifications.question.home.notice.title": "C’est bien arrivé ?",
+  "kumiko.native.notifications.question.home.notice.lead": "Notification de test · {when}",
+  "kumiko.native.notifications.question.home.answer.rang": "Oui",
+  "kumiko.native.notifications.question.home.answer.silent": "Sans son",
+  "kumiko.native.notifications.question.home.answer.nothing": "Rien reçu",
+  "kumiko.native.notifications.outcome.silent.title": "Il ne manque que le son",
+  "kumiko.native.notifications.outcome.silent.lead":
+    "Le plus souvent, l’appareil est en mode silencieux.",
+  "kumiko.native.notifications.outcome.silent.action": "Activer le son",
+  "kumiko.native.notifications.outcome.nothing.title": "On va trouver pourquoi",
+  "kumiko.native.notifications.outcome.nothing.lead":
+    "Le plus souvent, c’est l’un de trois réglages.",
+  "kumiko.native.notifications.outcome.nothing.action": "Vérifier maintenant",
+  "kumiko.native.notifications.outcome.later": "Plus tard",
   "kumiko.native.notifications.rang.title": "Super, ça marche",
   "kumiko.native.notifications.rang.lead": "Les notifications arrivent sur cet appareil.",
   "kumiko.native.notifications.silent.ios.step1.title": "Interrupteur silencieux désactivé",

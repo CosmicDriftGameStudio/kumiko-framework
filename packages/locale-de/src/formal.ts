@@ -17,8 +17,6 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.plan.noneLead":
     "Kein Gerät von Ihnen kann Mitteilungen empfangen. Unten steht, wie Sie sie einschalten.",
   "kumiko.native.notifications.plan.howToSwitchOn": "So schalten Sie sie ein",
-  "kumiko.native.notifications.question.homeLead":
-    "Tippen Sie an, was bei Ihrem letzten Test passiert ist.",
   "kumiko.native.notifications.silent.ios.note":
     "Der Knopf öffnet die Einstellungen von {app}. Den Schlaf-Fokus finden Sie eine Ebene höher unter „Fokus“.",
   "kumiko.native.notifications.silent.android.step1.text":

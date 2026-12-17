@@ -53,18 +53,23 @@ export function TestAlarmFlow({
   hasAlarm,
   onDone,
   onChanged,
+  answered,
 }: {
   readonly appName: string | undefined;
   readonly hasAlarm: boolean;
   readonly onDone: () => void;
   readonly onChanged: () => void;
+  /** The question was already answered elsewhere: opens on the help for that answer instead of starting a test. */
+  readonly answered?: TestAnswer | undefined;
 }): ReactNode {
   const t = useTranslation();
   const dispatcher = useDispatcher();
   const toast = useNativeToast();
-  const [phase, setPhase] = useState<Phase>({ kind: "starting" });
+  const [phase, setPhase] = useState<Phase>(
+    answered === undefined ? { kind: "starting" } : { kind: "answered", result: answered },
+  );
   const known = useQuery<DevicesData>(PUSH_QUERY_MY_DEVICES, {});
-  const startedRef = useRef(false);
+  const startedRef = useRef(answered !== undefined);
   const submittingRef = useRef(false);
 
   const start = useCallback(async (): Promise<void> => {

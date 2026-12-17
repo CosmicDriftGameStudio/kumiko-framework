@@ -10,6 +10,7 @@ import {
   MODE_LABEL_KEYS,
   type NotificationSettingsResult,
   type SettingsCategory,
+  type TestAnswer,
   viewOfCell,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useContext, useState } from "react";
@@ -20,6 +21,7 @@ import { Group, Row } from "../home-parts.tsx";
 import { HasAlarmsContext, LockScreenNoteContext, useAppName } from "./app-name.tsx";
 import { MailChoicePage } from "./mail-choice-page.tsx";
 import {
+  ANSWERS,
   CHANNEL_EMAIL,
   CHANNEL_PUSH,
   DELIVERY_QUERY_NOTIFICATION_SETTINGS,
@@ -45,7 +47,7 @@ import { TestAlarmFlow } from "./test-flow.tsx";
 type Page =
   | { readonly kind: "main" }
   | { readonly kind: "choice"; readonly category: string }
-  | { readonly kind: "test" };
+  | { readonly kind: "test"; readonly answered?: TestAnswer | undefined };
 
 export function NotificationSettingsScreen({
   extraGroups,
@@ -101,8 +103,13 @@ function SettingsBody({
   const t = useTranslation();
   const nav = useNav();
   const appName = useAppName();
-  const startsWithTest = nav.searchParams[START_TEST_PARAM] === "1";
-  const [page, setPage] = useState<Page>(startsWithTest ? { kind: "test" } : { kind: "main" });
+  const testParam = nav.searchParams[START_TEST_PARAM];
+  const answeredBefore = ANSWERS.find((answer) => answer === testParam);
+  const [page, setPage] = useState<Page>(
+    testParam === "1" || answeredBefore !== undefined
+      ? { kind: "test", answered: answeredBefore }
+      : { kind: "main" },
+  );
   const [pending, setPending] = useState<Readonly<Record<string, DeliveryMode>>>({});
   const { tenants } = data;
   const choiceCategory =
@@ -132,6 +139,7 @@ function SettingsBody({
         <TestAlarmFlow
           appName={appName}
           hasAlarm={hasAlarm}
+          answered={page.answered}
           onDone={() => setPage({ kind: "main" })}
           onChanged={() => void refetchDevices()}
         />

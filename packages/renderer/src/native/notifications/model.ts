@@ -16,7 +16,7 @@ export const PUSH_HANDLER_SIGN_OUT_DEVICE = "channel-push:write:sign-out-device"
 
 export const NOTIFICATION_SETTINGS_SCREEN_ID = "notification-settings";
 export const MY_DEVICES_SCREEN_ID = "my-devices";
-/** Search parameter that opens the settings screen straight on the test alarm. */
+/** Search parameter that opens the settings screen straight on the test alarm ("1") or on the help for an answer given elsewhere. */
 export const START_TEST_PARAM = "test";
 
 /** The answers to "did it ring?", in the order they are offered. */

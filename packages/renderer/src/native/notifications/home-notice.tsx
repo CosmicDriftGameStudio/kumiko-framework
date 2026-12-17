@@ -4,18 +4,17 @@ import { AppState } from "react-native";
 import {
   dispatcherErrorText,
   useDispatcher,
+  useLocale,
   useNav,
   useQuery,
   useTranslation,
 } from "../../index.ts";
 import { NativeBanner } from "../banner.tsx";
 import { NativeButton } from "../button.tsx";
-import { Group, Row } from "../home-parts.tsx";
 import { onDeviceReported } from "../push.tsx";
 import { useSystemControls } from "../system-controls.ts";
 import { useNativeToast } from "../toast.tsx";
 import {
-  ANSWERS,
   currentDeviceOf,
   NOTIFICATION_SETTINGS_SCREEN_ID,
   openQuestionOf,
@@ -24,7 +23,11 @@ import {
   START_TEST_PARAM,
 } from "./model.ts";
 import { openAppNotificationSettings } from "./open-app-settings.ts";
-import { PlainLine, platformOf } from "./parts.tsx";
+import { platformOf } from "./parts.tsx";
+import { testTimeText } from "./settings-text.ts";
+import { TestOutcomeCard, TestQuestionCard } from "./test-question-card.tsx";
+
+const GOOD_NEWS_MS = 5000;
 
 type Permission = "unknown" | "granted" | "denied";
 
@@ -142,6 +145,15 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
   const toast = useNativeToast();
   const devices = useQuery<DevicesData>(PUSH_QUERY_MY_DEVICES, {});
   const [answeredKey, setAnsweredKey] = useState<string | null>(null);
+  const [given, setGiven] = useState<TestAnswer | null>(null);
+  const { haptic } = useSystemControls();
+  const nav = useNav();
+  const locale = useLocale().locale();
+  useEffect(() => {
+    if (given !== "rang") return undefined;
+    const timer = setTimeout(() => setGiven(null), GOOD_NEWS_MS);
+    return () => clearTimeout(timer);
+  }, [given]);
   const submitting = useRef(false);
   const open = devices.data === null ? undefined : openQuestionOf(devices.data.rows);
   const testKey = open?.lastTest?.at ?? null;
@@ -157,7 +169,23 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
     },
     [],
   );
-  if (open === undefined || done || testKey === null) return null;
+  // A question that came in meanwhile goes before the result of the last one.
+  if (open === undefined || done || testKey === null) {
+    if (given === null) return null;
+    return (
+      <TestOutcomeCard
+        answer={given}
+        onDismiss={() => setGiven(null)}
+        onHelp={() => {
+          setGiven(null);
+          nav.navigate(
+            { screenId: NOTIFICATION_SETTINGS_SCREEN_ID },
+            { searchParams: { [START_TEST_PARAM]: given } },
+          );
+        }}
+      />
+    );
+  }
   const answer = (result: TestAnswer): void => {
     if (submitting.current) return;
     submitting.current = true;
@@ -166,6 +194,8 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
       .then((written) => {
         if (written.isSuccess) {
           setAnsweredKey(testKey);
+          setGiven(result);
+          if (result === "rang") haptic?.("success");
           return;
         }
         toast({
@@ -179,24 +209,6 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
       });
   };
   return (
-    <Group title={undefined}>
-      <PlainLine
-        testID="notification-test-question"
-        name={t("kumiko.native.notifications.question.homeTitle")}
-        subtitle={t("kumiko.native.notifications.question.homeLead")}
-        ruled={false}
-      />
-      {ANSWERS.map((value) => (
-        <Row
-          key={value}
-          testID={`notification-test-answer-${value}`}
-          label={t(`kumiko.native.notifications.answer.${variant}.${value}`)}
-          accent
-          ruled
-          chevron={false}
-          onPress={() => answer(value)}
-        />
-      ))}
-    </Group>
+    <TestQuestionCard variant={variant} when={testTimeText(testKey, t, locale)} onAnswer={answer} />
   );
 }

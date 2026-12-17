@@ -10,6 +10,9 @@ export type NativeSymbolName =
   | "chevron-up-down"
   | "plus-circle-fill"
   | "x-circle-fill"
+  | "check-circle-fill"
+  | "bell-fill"
+  | "bell-off-fill"
   | "waveform"
   | "sidebar-left";
 

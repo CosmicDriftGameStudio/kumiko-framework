@@ -18,6 +18,13 @@ function personOf(setter: PolicySetter | null): string | undefined {
   return setter?.kind === "person" ? setter.displayName : undefined;
 }
 
+/** When a test ran: the time of day while it is today's, else the date. */
+export function testTimeText(at: string | null, t: Translate, locale: string): string {
+  return isToday(at, Temporal.Now.instant())
+    ? t("kumiko.native.notifications.todayAt", { time: formatTime(at, locale) })
+    : formatDate(at, locale);
+}
+
 /** One line per administration with its value and, for a fixed default, who set it. */
 export function differenceLinesOf(
   entries: readonly CellEntry[],
@@ -139,9 +146,7 @@ export function useTestRowText(
     };
   }
   const at = latest.lastTest.at;
-  const when = isToday(at, Temporal.Now.instant())
-    ? t("kumiko.native.notifications.todayAt", { time: formatTime(at, locale) })
-    : formatDate(at, locale);
+  const when = testTimeText(at, t, locale);
   return {
     title,
     description: t(`kumiko.native.notifications.testRow.last.${lastTestKeyOf(latest.lastTest)}`, {
