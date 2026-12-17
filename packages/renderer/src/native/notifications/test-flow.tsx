@@ -231,6 +231,8 @@ function PlanView({
       ? ""
       : t("channel-push.devices.lastActive", { ago: agoText(row.lastActiveAt, now, t) });
   };
+  // Browsers never ring, so they are no device the person has to do something about.
+  const skipped = plan.notSent.filter((device) => device.reason !== "browser");
   const reasonOf = (reason: SkipReason): string =>
     reason === "permission_off" && hasAlarm
       ? t("kumiko.native.notifications.device.alarm.off")
@@ -268,25 +270,19 @@ function PlanView({
           ))}
         </Group>
       )}
-      {plan.notSent.length === 0 ? null : (
+      {skipped.length === 0 ? null : (
         <Group title={t("kumiko.native.notifications.plan.notGoesTo")}>
-          {plan.notSent.map((device, index) => (
+          {skipped.map((device, index) => (
             <Row
               key={device.sessionId}
               testID={`notification-test-skipped-${device.sessionId}`}
               label={nameOf(device)}
-              hint={[
-                reasonOf(device.reason),
-                device.reason === "browser"
-                  ? ""
-                  : t("kumiko.native.notifications.plan.howToSwitchOn"),
-              ]
-                .filter((line) => line !== "")
-                .join("\n")}
+              hint={reasonOf(device.reason)}
               hintAttention
+              hintNote={t("kumiko.native.notifications.plan.howToSwitchOn")}
               ruled={index > 0}
               onPress={() =>
-                device.reason !== "browser" && device.current
+                device.current
                   ? openAppNotificationSettings()
                   : nav.navigate({ screenId: MY_DEVICES_SCREEN_ID })
               }

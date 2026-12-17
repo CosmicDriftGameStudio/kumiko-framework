@@ -7,6 +7,7 @@ import { createMockDispatcher } from "../../testing.ts";
 import { cleanup, render, waitFor } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Platform } = await import("react-native");
 const { NativePushOpener, NativePushRegistration, REGISTER_DEVICE_HANDLER } = await import(
   "../push.tsx"
 );
@@ -91,6 +92,24 @@ describe("push registration", () => {
       type: REGISTER_DEVICE_HANDLER,
       payload: { platform: "ios", permission: "denied", deviceName: "iPhone 17" },
     });
+  });
+
+  test.each([
+    { isPad: false, word: "iPhone" },
+    { isPad: true, word: "iPad" },
+  ])("an app that names no device still reports $word", async ({ isPad, word }) => {
+    const previousOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    Object.defineProperty(Platform, "isPad", { value: isPad, configurable: true });
+    try {
+      const { writes, mount } = registered(pushBinding());
+      mount();
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]?.payload).toMatchObject({ deviceName: word });
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: previousOs, configurable: true });
+      Object.defineProperty(Platform, "isPad", { value: undefined, configurable: true });
+    }
   });
 
   test("a refused permission with a token the OS still has sends it only for cleanup", async () => {

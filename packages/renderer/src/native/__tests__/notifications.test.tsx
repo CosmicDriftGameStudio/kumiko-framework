@@ -142,6 +142,13 @@ function mount(
                 current: false,
                 reason: "permission_off",
               },
+              {
+                sessionId: "s-3",
+                name: "Chrome",
+                kind: "browser",
+                current: false,
+                reason: "browser",
+              },
             ],
           },
         };
@@ -250,6 +257,7 @@ describe("test alarm", () => {
       "Alarms switched off on the device",
     );
     screen.getByTestId("notification-test-goes-s-1");
+    expect(screen.queryByTestId("notification-test-skipped-s-3")).toBeNull();
   });
 });
 

@@ -46,11 +46,9 @@ export const notificationsNativeFr: Readonly<Record<string, string>> = {
     "Les notifications sont désactivées sur cet appareil.",
   "kumiko.native.notifications.reason.no_token":
     "Cet appareil n’est pas encore inscrit aux notifications.",
-  "kumiko.native.notifications.reason.browser":
-    "Les navigateurs ne reçoivent pas d’alarmes de test.",
   "kumiko.native.notifications.question.homeTitle": "Alarme de test : a-t-elle sonné ?",
   "kumiko.native.notifications.question.homeLead":
-    "Tu as lancé un test sur un autre appareil. Dis-nous ce que celui-ci a fait.",
+    "Tu as lancé un test. Dis-nous ce que cet appareil a fait.",
   "kumiko.native.notifications.rang.title": "Super, ça marche",
   "kumiko.native.notifications.rang.lead": "Les notifications arrivent sur cet appareil.",
   "kumiko.native.notifications.silent.ios.step1.title": "Interrupteur silencieux désactivé",

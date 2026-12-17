@@ -7,6 +7,12 @@ import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts"
 
 export const REGISTER_DEVICE_HANDLER = "channel-push:write:register-device";
 
+// Without a name the device list could only say "iOS".
+function appleDeviceWord(): string | undefined {
+  if (Platform.OS !== "ios") return undefined;
+  return Platform.isPad ? "iPad" : "iPhone";
+}
+
 /** Asks for permission once and tells the server this device's state and token. Best effort: the app runs the same without it. */
 export function NativePushRegistration(): ReactNode {
   const { push } = useSystemControls();
@@ -20,10 +26,10 @@ export function NativePushRegistration(): ReactNode {
     let reported: string | undefined;
     // Only a changed state is written, so coming to the foreground costs no request in the normal case.
     const report = async (payload: Record<string, unknown>): Promise<void> => {
-      const deviceName = push.getDeviceName?.();
+      const deviceName = push.getDeviceName?.() || appleDeviceWord();
       const body = {
         ...payload,
-        ...(deviceName !== undefined && deviceName !== "" && { deviceName }),
+        ...(deviceName !== undefined && { deviceName }),
       };
       const key = JSON.stringify(body);
       if (key === reported) return;

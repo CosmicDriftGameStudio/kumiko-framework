@@ -44,10 +44,9 @@ export const notificationsNativeEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.reason.permission_off": "Notifications are off on this device.",
   "kumiko.native.notifications.reason.no_token":
     "This device is not registered for notifications yet.",
-  "kumiko.native.notifications.reason.browser": "Browsers do not receive test alarms.",
   "kumiko.native.notifications.question.homeTitle": "Test alarm: did it ring?",
   "kumiko.native.notifications.question.homeLead":
-    "You started a test on another device. Tell us what this device did.",
+    "You started a test. Tell us what this device did.",
   "kumiko.native.notifications.rang.title": "Great, it works",
   "kumiko.native.notifications.rang.lead": "Notifications reach this device.",
   "kumiko.native.notifications.silent.ios.step1.title": "Silent switch off",

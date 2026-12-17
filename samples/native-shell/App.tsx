@@ -13,7 +13,7 @@ import {
   useNotificationsHint,
 } from "@cosmicdrift/kumiko-renderer/native";
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import { deviceControls } from "./device-controls.ts";
 import { APP_NAME, APP_THEME, HAS_ALARMS, LOCALE, SERVER_URL } from "./src/config.ts";
 import { logGapLine } from "./src/gap-log.ts";
@@ -49,6 +49,9 @@ const NOTIFICATION_SCREENS = createNotificationScreens({
   appName: APP_NAME,
   hasAlarms: HAS_ALARMS,
   lockScreenNote: LOCK_SCREEN_NOTE_KEY,
+  onRequestHelp: () => {
+    void Linking.openURL("mailto:support@example.com").catch(() => undefined);
+  },
 });
 
 const HomeNotice = (): ReactNode => <NotificationHomeNotice hasAlarms={HAS_ALARMS} />;

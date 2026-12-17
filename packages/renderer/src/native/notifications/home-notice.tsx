@@ -96,6 +96,7 @@ export function NotificationHomeNotice({
       <TestQuestion variant={variant} />
       {permission === "denied" && refusedOnServer ? (
         <NativeBanner
+          padded
           variant="error"
           title={t(`kumiko.native.notifications.denied.${variant}.title`, {
             device: t(`kumiko.native.notifications.deviceWord.${platform}`),
@@ -111,6 +112,7 @@ export function NotificationHomeNotice({
       ) : null}
       {permission === "granted" && wasDenied && !welcomeDismissed ? (
         <NativeBanner
+          padded
           variant="ok"
           title={t(`kumiko.native.notifications.allowed.${variant}.title`)}
           actions={
@@ -169,6 +171,7 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
   };
   return (
     <NativeBanner
+      padded
       variant="primary"
       title={t("kumiko.native.notifications.question.homeTitle")}
       actions={

@@ -197,6 +197,7 @@ function RowText({
   label,
   hint,
   hintAttention,
+  hintNote,
   singleLine,
   selected,
   onAccent,
@@ -206,6 +207,7 @@ function RowText({
   readonly label: string;
   readonly hint: string | undefined;
   readonly hintAttention: boolean;
+  readonly hintNote: string | undefined;
   readonly singleLine: boolean;
   readonly selected: boolean;
   readonly onAccent: boolean;
@@ -237,6 +239,7 @@ function RowText({
         stacked
       />
       <Text style={[styles.hint, hintAttention && styles.hintAttention]}>{hint}</Text>
+      {hintNote === undefined ? null : <Text style={styles.hint}>{hintNote}</Text>}
     </View>
   );
 }
@@ -254,6 +257,7 @@ export function Row({
   destructive = false,
   hint,
   hintAttention = false,
+  hintNote,
   accent = false,
   holdsControl = false,
 }: {
@@ -272,6 +276,8 @@ export function Row({
   /** A quiet second line under the label; `hintAttention` turns it red for something the person has to act on. */
   readonly hint?: string | undefined;
   readonly hintAttention?: boolean;
+  /** A quiet line below the hint, e.g. the way out of what a red hint reports. */
+  readonly hintNote?: string;
   /** The label in the accent colour, for a row that starts something instead of opening a page. */
   readonly accent?: boolean;
   /** The trailing control (a switch) is the one element screen readers find; a tap on the row still acts on it. */
@@ -305,6 +311,7 @@ export function Row({
         label={label}
         hint={hint}
         hintAttention={hintAttention}
+        hintNote={hintNote}
         singleLine={singleLine}
         selected={highlighted}
         onAccent={onAccent}
