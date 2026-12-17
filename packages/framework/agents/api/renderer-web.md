@@ -571,6 +571,7 @@ type DefaultAppShellProps = {
 type DispatcherProviderProps = {
   dispatcher: Dispatcher;
   children: ReactNode;
+  retainedAnswers?: number;
 };
 type DivergingBarChartProps = {
   rows: DivergingBarRow[];

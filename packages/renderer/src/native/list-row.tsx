@@ -11,6 +11,7 @@ import {
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
 import { statusToneForOptionTone } from "../status-tone.ts";
+import { formattedPhoneHref } from "./contact-link.ts";
 import {
   cellText,
   detailText,
@@ -284,7 +285,10 @@ function RowText({
       ]}
     >
       <View style={styles.titleLine}>
-        <Text numberOfLines={1} style={[styles.title, styles.titleText, dimmed, struck]}>
+        <Text
+          numberOfLines={roles.title?.multiline === true ? 2 : 1}
+          style={[styles.title, styles.titleText, dimmed, struck]}
+        >
           {text(roles.title)}
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
@@ -326,6 +330,7 @@ export function detailEntriesOf(
     )
     .map((col) => {
       const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
+      const contactHref = formattedPhoneHref(col.renderer, row.values[col.field]);
       return {
         field: col.field,
         label: col.label,
@@ -335,6 +340,7 @@ export function detailEntriesOf(
             ? statusToneOf(row, col)
             : undefined,
         ...(fileIds.length > 0 && { fileIds }),
+        ...(contactHref !== undefined && { contactHref }),
       };
     });
 }
@@ -493,10 +499,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
-  // A row action declared as the row click leads elsewhere, so there the page drawn from the row stays.
-  const opensOwnPage =
-    useContext(RowsOpenOwnPageContext) &&
-    props.rowActions?.some((action) => action.rowClick === true) !== true;
+  const opensOwnPage = useContext(RowsOpenOwnPageContext);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const detailOpener =
     actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;

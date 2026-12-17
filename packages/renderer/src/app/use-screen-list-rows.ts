@@ -98,6 +98,8 @@ export type ScreenListRows = {
   readonly firstLoad: boolean;
   readonly error: DispatcherError | null;
   readonly hasData: boolean;
+  /** When the shown rows were answered; null for grouped lists and before the first answer. */
+  readonly answeredAt: number | null;
   readonly retry: () => Promise<void>;
   readonly infinite?: {
     readonly onReachEnd: () => void;
@@ -402,6 +404,7 @@ export function useScreenListRows({
       firstLoad: aggregates.loading,
       error: aggregates.error ?? held.error,
       hasData: aggregates.serverGroups !== undefined,
+      answeredAt: null,
       retry,
       refreshAfterWrite,
       waiting,
@@ -415,6 +418,7 @@ export function useScreenListRows({
     firstLoad: isFirstLoad(restoring, loading, data),
     error: pageErrorOf(rowsQuery.error, infinite ? state.loadMoreError : null, patch.error),
     hasData: data !== null,
+    answeredAt: rowsQuery.answeredAt,
     retry,
     ...(infinite && {
       infinite: {

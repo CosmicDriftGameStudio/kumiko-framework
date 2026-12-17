@@ -63,6 +63,7 @@ import { GapBoardContext } from "./shell-shared.ts";
 import { type SchemaState, SchemaStatus } from "./shell-status.tsx";
 import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { revokeServerSession } from "./sign-out.ts";
+import { StaleNoticeProvider } from "./stale-notice-provider.tsx";
 import { type NativeFileStore, type NativeNetwork, useSystemControls } from "./system-controls.ts";
 import { nativeTextBundles } from "./text-bundles.ts";
 import { NativeTimelineBody } from "./timeline-body.tsx";
@@ -140,6 +141,8 @@ export type KumikoNativeAppProps = {
 };
 
 const GAP_LOG_DELAY_MS = 400;
+// Lists and pages opened before stay readable without network; memory only, never written to disk.
+const RETAINED_QUERY_ANSWERS = 60;
 const EMPTY_FEATURES: readonly FeatureSchema[] = [];
 const NO_TRANSLATIONS: readonly TranslationsByLocale[] = [];
 const NO_EXTENSION_SECTIONS: ExtensionSectionsMap = {};
@@ -506,54 +509,61 @@ export function KumikoNativeApp(props: KumikoNativeAppProps): ReactNode {
               <NativeFileServerContext value={fileServer}>
                 <UserRolesProvider roles={user.roles}>
                   <AppFeaturesProvider features={features}>
-                    <DispatcherProvider dispatcher={dispatcher}>
-                      <NativePushRegistration pushRoles={props.pushRoles} />
-                      <LiveEventsProvider value={liveEvents}>
-                        <DashboardBodyProvider value={NativeDashboardBody}>
-                          <TimelineBodyProvider value={NativeTimelineBody}>
-                            <ExtensionSectionsProvider value={extensionSections}>
-                              <ExtensionSectionFallbackContext value={WebOnlySection}>
-                                <CustomScreensProvider value={customScreenComponents}>
-                                  <WebOnlyScreensContext value={webOnlyScreenIds}>
-                                    <CurrentUserProvider user={account.currentUser}>
-                                      <OutboxProvider
-                                        userId={user.id}
-                                        tenantId={user.tenantId}
-                                        senders={props.outboxSenders}
-                                        dispatcher={dispatcher}
-                                        fileServer={fileServer}
-                                        fileStore={fileStore}
-                                        network={network}
-                                      >
-                                        <NativeActionNotifier>
-                                          <ListCreateInToolbarProvider value>
-                                            {schema.kind === "loaded" ? (
-                                              <NativeShell
-                                                {...props}
-                                                app={shownApp ?? schema.app}
-                                                user={account.user}
-                                                showGaps={showGaps}
-                                                onSignOut={signOut}
-                                                onPasswordChanged={endAfterPasswordChange}
-                                              />
-                                            ) : (
-                                              <SchemaStatus
-                                                state={schema}
-                                                onRetry={reload}
-                                                onSignOut={signOut}
-                                              />
-                                            )}
-                                          </ListCreateInToolbarProvider>
-                                        </NativeActionNotifier>
-                                      </OutboxProvider>
-                                    </CurrentUserProvider>
-                                  </WebOnlyScreensContext>
-                                </CustomScreensProvider>
-                              </ExtensionSectionFallbackContext>
-                            </ExtensionSectionsProvider>
-                          </TimelineBodyProvider>
-                        </DashboardBodyProvider>
-                      </LiveEventsProvider>
+                    <DispatcherProvider
+                      // The retained answers belong to one person in one tenant: a new one starts with an empty hub.
+                      key={`${user.id}\n${user.tenantId ?? ""}`}
+                      dispatcher={dispatcher}
+                      retainedAnswers={RETAINED_QUERY_ANSWERS}
+                    >
+                      <StaleNoticeProvider>
+                        <NativePushRegistration pushRoles={props.pushRoles} />
+                        <LiveEventsProvider value={liveEvents}>
+                          <DashboardBodyProvider value={NativeDashboardBody}>
+                            <TimelineBodyProvider value={NativeTimelineBody}>
+                              <ExtensionSectionsProvider value={extensionSections}>
+                                <ExtensionSectionFallbackContext value={WebOnlySection}>
+                                  <CustomScreensProvider value={customScreenComponents}>
+                                    <WebOnlyScreensContext value={webOnlyScreenIds}>
+                                      <CurrentUserProvider user={account.currentUser}>
+                                        <OutboxProvider
+                                          userId={user.id}
+                                          tenantId={user.tenantId}
+                                          senders={props.outboxSenders}
+                                          dispatcher={dispatcher}
+                                          fileServer={fileServer}
+                                          fileStore={fileStore}
+                                          network={network}
+                                        >
+                                          <NativeActionNotifier>
+                                            <ListCreateInToolbarProvider value>
+                                              {schema.kind === "loaded" ? (
+                                                <NativeShell
+                                                  {...props}
+                                                  app={shownApp ?? schema.app}
+                                                  user={account.user}
+                                                  showGaps={showGaps}
+                                                  onSignOut={signOut}
+                                                  onPasswordChanged={endAfterPasswordChange}
+                                                />
+                                              ) : (
+                                                <SchemaStatus
+                                                  state={schema}
+                                                  onRetry={reload}
+                                                  onSignOut={signOut}
+                                                />
+                                              )}
+                                            </ListCreateInToolbarProvider>
+                                          </NativeActionNotifier>
+                                        </OutboxProvider>
+                                      </CurrentUserProvider>
+                                    </WebOnlyScreensContext>
+                                  </CustomScreensProvider>
+                                </ExtensionSectionFallbackContext>
+                              </ExtensionSectionsProvider>
+                            </TimelineBodyProvider>
+                          </DashboardBodyProvider>
+                        </LiveEventsProvider>
+                      </StaleNoticeProvider>
                     </DispatcherProvider>
                   </AppFeaturesProvider>
                 </UserRolesProvider>

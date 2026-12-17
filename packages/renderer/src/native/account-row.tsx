@@ -27,8 +27,21 @@ const accountStyles = createThemedStyles((colors) => {
     texts: { flex: 1 },
     title: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
     subtitle: { fontSize: 14, color: colors.mutedForeground, ...font },
-    summary: { alignItems: "center", gap: 4, paddingTop: 24, paddingBottom: 8 },
-    summaryTitle: { fontSize: 22, fontWeight: "600", color: colors.foreground, ...font },
+    summary: {
+      alignItems: "center",
+      gap: 4,
+      paddingTop: 24,
+      paddingBottom: 8,
+      paddingHorizontal: 16,
+    },
+    centered: { textAlign: "center" },
+    summaryTitle: {
+      fontSize: 22,
+      fontWeight: "600",
+      color: colors.foreground,
+      textAlign: "center",
+      ...font,
+    },
   });
 });
 
@@ -106,7 +119,7 @@ export function AccountSummaryHeader(): ReactNode {
       <Avatar initials={summary.initials} size={PAGE_AVATAR} />
       <Text style={styles.summaryTitle}>{summary.title}</Text>
       {summary.subtitle === undefined ? null : (
-        <Text style={styles.subtitle}>{summary.subtitle}</Text>
+        <Text style={[styles.subtitle, styles.centered]}>{summary.subtitle}</Text>
       )}
     </View>
   );

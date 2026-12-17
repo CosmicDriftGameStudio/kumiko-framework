@@ -9,6 +9,8 @@ export type RowDetailEntry = {
   readonly value: string;
   readonly tone: NativeToneName | undefined;
   readonly fileIds?: readonly string[];
+  /** `tel:` target of a column drawn with the `phone` format; the line then dials on a tap. */
+  readonly contactHref?: string;
 };
 
 export type RowDetail = {
@@ -42,5 +44,5 @@ export function createRowDetailStore(): RowDetailStore {
 /** Set by the navigation: opens the detail page of a row. Absent outside a navigation, where rows keep their menu. */
 export const RowDetailContext = createContext<((detail: RowDetail) => void) | undefined>(undefined);
 
-/** True in an entity list whose entity has its own detail page: a tap opens that page, not one drawn from the row. */
+/** True in a list whose rows have a detail page of their own: a tap opens that page, not one drawn from the row. */
 export const RowsOpenOwnPageContext = createContext(false);

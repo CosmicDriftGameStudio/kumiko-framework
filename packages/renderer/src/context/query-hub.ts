@@ -37,6 +37,8 @@ export type QueryHub = {
   // Counts every successful answer, also one that equals the shown data and therefore wakes no
   // state listener. For code that must react to "an answer arrived" and not to "data changed".
   readonly getAnswerSeq: (key: string) => number;
+  // Time (ms) of the last successful answer, kept current also when the data stayed the same; null before the first.
+  readonly getAnsweredAt: (key: string) => number | null;
   readonly subscribeAnswers: (key: string, listener: () => void) => () => void;
   readonly load: (key: string, mode: QueryLoadMode) => Promise<void>;
   // Reloads every mounted query of this type whatever its payload; for a writer that sits beside the list it changes.
@@ -68,6 +70,7 @@ type Entry = {
   readonly request: QueryHubRequest;
   state: QueryEntryState;
   answerSeq: number;
+  answeredAt: number | null;
   readonly listeners: Set<() => void>;
   readonly answerListeners: Set<() => void>;
   refCount: number;
@@ -106,8 +109,26 @@ export function selectQueryData<TData>(
   return value as TData; // @cast-boundary engine-payload: hub caches untyped query results shared by hooks with different TData
 }
 
-export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): QueryHub {
+export type QueryHubOptions = {
+  // How many entries with data stay in memory after their last unsubscribe, oldest dropped first.
+  // RAM only, never persisted. 0 keeps the web behaviour: an entry lives while a hook uses it.
+  readonly retainedAnswers?: number;
+};
+
+// A refusal says the old data must not be shown any more, whatever it was answered before.
+function isAccessRefusal(error: DispatcherError): boolean {
+  return error.httpStatus === 401 || error.httpStatus === 403 || error.httpStatus === 404;
+}
+
+export function createQueryHub(
+  dispatcher: Dispatcher,
+  pools: QueryPools,
+  options: QueryHubOptions = {},
+): QueryHub {
+  const { retainedAnswers = 0 } = options;
   const entries = new Map<string, Entry>();
+  // Keys of entries nobody is subscribed to, in the order they were let go.
+  const retained = new Set<string>();
   const collector =
     dispatcher.queryBatch === undefined
       ? undefined
@@ -138,6 +159,7 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     // An unchanged answer keeps the old reference, so nobody redraws or reloads what depends on it.
     const data = state.hasData ? shareStructure(state.data, answer) : answer;
     entry.answerSeq += 1;
+    entry.answeredAt = Date.now();
     const unchanged =
       state.hasData &&
       state.data === data &&
@@ -176,7 +198,16 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
     }
     // skip: a cancelled request, the newer run replaces this result
     if (result.error.code === "aborted") return;
-    setState(entry, { ...entry.state, error: result.error, loading: false, settled: true });
+    settleFailure(entry, result.error);
+  }
+
+  function settleFailure(entry: Entry, error: DispatcherError): void {
+    if (retainedAnswers > 0 && isAccessRefusal(error)) {
+      entry.answeredAt = null;
+      setState(entry, { ...EMPTY_STATE, error, settled: true });
+      return;
+    }
+    setState(entry, { ...entry.state, error, loading: false, settled: true });
   }
 
   function start(entry: Entry, background: boolean, route: Route): Promise<void> {
@@ -218,6 +249,18 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
       entry.running?.ctrl.abort();
       entry.live?.scheduler.dispose();
       entry.live = undefined;
+      if (retainedAnswers > 0 && entry.state.hasData) {
+        // The next subscriber starts from the old data, a failure of the abandoned request must not show.
+        entry.state = { ...entry.state, error: null, loading: false };
+        retained.delete(key);
+        retained.add(key);
+        for (const oldest of retained) {
+          if (retained.size <= retainedAnswers) break;
+          retained.delete(oldest);
+          entries.delete(oldest);
+        }
+        return;
+      }
       entries.delete(key);
     });
   }
@@ -225,11 +268,15 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
   return {
     subscribe(key, request, listener) {
       let entry = entries.get(key);
-      if (entry === undefined) {
+      const wasRetained = retained.delete(key);
+      // A subscriber that loads on demand gets no reload, so it must not mistake old data for an answer.
+      const kept = wasRetained && request.autoLoad ? entry : undefined;
+      if (entry === undefined || wasRetained) {
         entry = {
           request,
-          state: EMPTY_STATE,
-          answerSeq: 0,
+          state: kept?.state ?? EMPTY_STATE,
+          answerSeq: kept?.answerSeq ?? 0,
+          answeredAt: kept?.answeredAt ?? null,
           listeners: new Set(),
           answerListeners: new Set(),
           refCount: 0,
@@ -252,6 +299,8 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
 
     getAnswerSeq: (key) => entries.get(key)?.answerSeq ?? 0,
 
+    getAnsweredAt: (key) => entries.get(key)?.answeredAt ?? null,
+
     subscribeAnswers(key, listener) {
       const entry = entries.get(key);
       if (entry === undefined) return () => {};
@@ -268,7 +317,9 @@ export function createQueryHub(dispatcher: Dispatcher, pools: QueryPools): Query
         // An idle entry (autoLoad off, never answered) belongs to an owner that loads it on demand.
         .filter(
           ([, entry]) =>
-            entry.request.type === type && (entry.request.autoLoad || entry.state.hasData),
+            entry.refCount > 0 &&
+            entry.request.type === type &&
+            (entry.request.autoLoad || entry.state.hasData),
         )
         .map(([key]) => key);
       await Promise.all(keys.map((key) => load(key, "refetch")));

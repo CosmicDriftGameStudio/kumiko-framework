@@ -86,7 +86,7 @@ export type ListColumnSpec =
       readonly narrowInline?: true;
       /** One line with a trailing ellipsis in the table; the full text is the cell's `title`. */
       readonly ellipsis?: true;
-      /** Free text: the cell wraps instead of ending in "…", and a line break (`\n`) in the value starts a new line (table and phone card). */
+      /** Free text: the cell wraps instead of ending in "…", and a line break (`\n`) in the value starts a new line (table and phone card). As the title of a native row it takes up to two lines. */
       readonly multiline?: true;
       /** Phone card: the column's line stands above the title (muted, e.g. "date, channel") instead of below it. Consecutive `narrowInline` columns share the line. */
       readonly cardAbove?: true;

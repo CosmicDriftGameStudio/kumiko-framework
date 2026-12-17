@@ -1358,6 +1358,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.workspaces": "Espaces de travail",
   "kumiko.native.home.allClear": "Tout va bien",
   "kumiko.native.home.statusAsOf": "À jour à {time}",
+  "kumiko.native.stale.offlineAsOf": "Pas de connexion, à jour à {time}",
   "kumiko.native.home.create": "Créer",
   "kumiko.native.home.searchEmpty": "Aucun résultat",
   "kumiko.native.home.showAll": "Tout afficher",

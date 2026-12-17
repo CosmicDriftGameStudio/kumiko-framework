@@ -41,7 +41,14 @@ export function renderQueryRetryBanner(
   error: NonNullable<ScreenListRows["error"]>,
   effectiveTranslate: Translate,
 ): ReactNode {
-  return <QueryErrorBanner error={error} translate={effectiveTranslate} onRetry={listRows.retry} />;
+  return (
+    <QueryErrorBanner
+      error={error}
+      translate={effectiveTranslate}
+      onRetry={listRows.retry}
+      answeredAt={listRows.answeredAt}
+    />
+  );
 }
 
 export function renderBadShapeBanner(
