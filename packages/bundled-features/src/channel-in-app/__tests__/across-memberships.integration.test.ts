@@ -38,7 +38,7 @@ const probe = defineFeature("across-probe", (r) => {
   r.writeHandler(
     defineWriteHandler({
       name: "deliver",
-      schema: z.object({ userId: z.string(), title: z.string() }),
+      schema: z.object({ userId: z.string(), title: z.string(), key: z.string().optional() }),
       access: { roles: ["User"] },
       handler: async (event, ctx) => {
         await inAppChannel.send(
@@ -54,6 +54,7 @@ const probe = defineFeature("across-probe", (r) => {
             registry: ctx.registry,
             sseBroker: undefined,
             tenantId: event.user.tenantId,
+            ...(event.payload.key !== undefined && { idempotencyKey: event.payload.key }),
           },
         );
         return { isSuccess: true as const, data: {} };
@@ -101,9 +102,13 @@ beforeEach(async () => {
   await seedTenantMembership(stack.db, { userId: bert.id, tenantId: FIRST, roles: ["User"] });
 });
 
-function deliverIn(tenantId: typeof FIRST, to: string, title: string) {
+function deliverIn(tenantId: typeof FIRST, to: string, title: string, key?: string) {
   const sender = createTestUser({ id: 50, roles: ["User"], tenantId });
-  return stack.http.writeOk("across-probe:write:deliver", { userId: to, title }, sender);
+  return stack.http.writeOk(
+    "across-probe:write:deliver",
+    { userId: to, title, ...(key !== undefined && { key }) },
+    sender,
+  );
 }
 
 const inbox = (user: typeof anna) =>
@@ -134,6 +139,18 @@ describe("channel-in-app across memberships", () => {
 
     expect((await inbox(anna)).rows.map((row) => row.title)).toEqual(["Mine"]);
     expect((await inbox(bert)).rows.map((row) => row.title)).toEqual(["For Bert"]);
+  });
+
+  test("the read state by key still answers, for the caller's tenant only", async () => {
+    await deliverIn(FIRST, anna.id, "From first", "key-first");
+    await deliverIn(SECOND, anna.id, "From second", "key-second");
+    const operator = createTestUser({ id: 60, roles: ["SystemAdmin"], tenantId: FIRST });
+    const result = await stack.http.queryOk<{ rows: { key: string; readAt: unknown }[] }>(
+      "channel-in-app:query:read-state-by-keys",
+      { keys: ["key-first", "key-second"] },
+      operator,
+    );
+    expect(result.rows).toEqual([{ key: "key-first", readAt: null }]);
   });
 
   test("mark-read and mark-all-read reach both administrations but not foreign messages", async () => {

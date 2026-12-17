@@ -18,8 +18,10 @@ export const readStateByKeysQuery = defineQueryHandler({
   description:
     "Returns when the in-app message sent under each given notify() idempotency key was read (null while unread), within the caller's tenant and without any message content; a job's system user reads its own tenant directly, a SystemAdmin queries the recipient's tenant by acting as a system user of it. Use it to show whether a recipient has seen a notification a feature sent under a known key.",
   handler: async (query, ctx) => {
+    // With acrossMemberships the feature is system-scoped and ctx.db refuses access.
+    const db = ctx.systemDb?.scopedTo(query.user.tenantId) ?? ctx.db;
     const rows = await selectMany<MessageRow>(
-      ctx.db,
+      db,
       inAppMessagesTable,
       { idempotencyKey: { in: query.payload.keys } },
       { orderBy: [{ col: "createdAt", direction: "asc" }] },

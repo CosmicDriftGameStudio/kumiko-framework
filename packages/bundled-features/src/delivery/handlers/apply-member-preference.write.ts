@@ -1,4 +1,4 @@
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { DELIVERY_MODES, type PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
@@ -17,7 +17,7 @@ export const applyMemberPreferenceWrite = defineWriteHandler({
     channel: z.string().min(1),
     mode: z.enum(DELIVERY_MODES),
   }),
-  access: { roles: access.privileged },
+  access: { roles: [SYSTEM_ROLE] },
   // Only reachable from setPreference with scope "all-memberships", which takes the userId
   // from the signed-in session and the tenant from that person's own memberships.
   agent: { expose: false },

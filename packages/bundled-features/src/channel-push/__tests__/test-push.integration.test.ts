@@ -3,8 +3,11 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
+import { TenantHandlers } from "../../tenant/index.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import {
   PUSH_TEST_JOB,
   PUSH_TEST_RATE_LIMIT,
@@ -121,6 +124,25 @@ describe("test alarm job", () => {
     });
     expect(rows[0]?.["lastTestOutcome"]).toBe("accepted");
     expect(rows[0]?.["lastTestAt"]).not.toBeNull();
+  });
+
+  test("a device in a disabled administration gets nothing", async () => {
+    const { userId, user: phone } = await signIn("disabled@example.com");
+    const disabled = testTenantId(77);
+    await seedTenant(ctx.stack.db, { id: disabled, key: "disabled", name: "Disabled" });
+    await seedTenantMembership(ctx.stack.db, { userId, tenantId: disabled, roles: ["User"] });
+    await register(phone, { platform: "ios", token: "token-phone" });
+    const oldUser = { id: userId, tenantId: disabled, roles: ["User"] };
+    const sid = await ctx.mintSession(oldUser, { ip: "127.0.0.1", userAgent: "test" });
+    await register({ ...oldUser, sid }, { platform: "android", token: "token-disabled" });
+    await ctx.stack.http.writeOk(
+      TenantHandlers.disable,
+      { id: disabled },
+      { id: crypto.randomUUID(), tenantId: DEVICE_TENANT, roles: ["SystemAdmin"] },
+    );
+
+    await runJobNow(userId);
+    expect(ctx.transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
   });
 
   test("a device signed out before the time comes gets nothing", async () => {

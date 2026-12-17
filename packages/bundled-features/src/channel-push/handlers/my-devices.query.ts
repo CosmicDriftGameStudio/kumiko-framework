@@ -1,8 +1,9 @@
 import { requireSystemDb } from "@cosmicdrift/kumiko-framework/db";
 import { definePagedQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { PUSH_NOTIFICATION_STATES } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { activeMemberTenantIds } from "../../tenant/index.ts";
-import { PUSH_DEVICE_PLATFORMS, PUSH_TEST_OUTCOMES } from "../constants.ts";
+import { PUSH_DEVICE_PLATFORMS, PUSH_TEST_ANSWERS, PUSH_TEST_OUTCOMES } from "../constants.ts";
 import { mergePhysicalDevices, ownDevicesOf } from "../own-devices.ts";
 
 // Rows are hand-assembled from sessions and push devices; no IP, no token.
@@ -30,12 +31,12 @@ export const myDevicesQuery = definePagedQueryHandler({
         current: z.boolean(),
         signedInAt: z.unknown(),
         lastActiveAt: z.unknown(),
-        notifications: z.enum(["on", "off_on_device", "unknown", "not_available"]),
+        notifications: z.enum(PUSH_NOTIFICATION_STATES),
         lastTest: z
           .object({
             at: z.unknown(),
             outcome: z.enum(PUSH_TEST_OUTCOMES).nullable(),
-            answer: z.enum(["rang", "silent", "nothing"]).nullable(),
+            answer: z.enum(PUSH_TEST_ANSWERS).nullable(),
             answerOpen: z.boolean(),
           })
           .nullable(),

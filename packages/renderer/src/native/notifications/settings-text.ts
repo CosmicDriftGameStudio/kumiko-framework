@@ -47,7 +47,7 @@ export function lockNoteOf(
       person === undefined
         ? t("delivery.settings.lockedRemoved")
         : t("delivery.settings.lockedBy", { person });
-    return only.state.own === null
+    return only.state.own === null || only.state.own === only.state.effective
       ? who
       : `${who} ${t("delivery.settings.lockedLifted", { mode: label(only.state.own) })}`;
   }

@@ -3,6 +3,7 @@ import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { failUnprocessable } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { liveSessionsOf, revokeOwnSession, sessionIdsOfSamePhone } from "../own-device-sessions.ts";
+import { mergePhysicalDevices, ownDevicesOf } from "../own-devices.ts";
 
 const CROSS_TENANT_REASON =
   "a person signs out their own other devices in every tenant they are signed in to; sessions are found by the caller's own userId";
@@ -31,17 +32,19 @@ export const signOutOtherDevicesWrite = defineWriteHandler({
     const others = (await liveSessionsOf(db, event.user.id)).filter(
       (session) => !keep.has(session.id),
     );
-    // One phone in two administrations counts once; the devices are named before the first revoke
-    // because a revoke removes the push device rows.
-    const devices = new Set<string>();
-    for (const session of others) {
-      const phone = await sessionIdsOfSamePhone(db, event.user.id, session.id);
-      devices.add([...phone].sort()[0] ?? session.id);
-    }
+    // One phone in two administrations counts once; counted before the first revoke because a revoke
+    // removes the push device rows.
+    const otherIds = new Set(others.map((session) => session.id));
+    const signedOut = mergePhysicalDevices(
+      (await ownDevicesOf(db, event.user.id, "channel-push:sign-out-other-devices")).filter(
+        (device) => otherIds.has(device.sessionId),
+      ),
+      undefined,
+    ).length;
     for (const session of others) {
       const failed = await revokeOwnSession(ctx, event.user, session);
       if (failed !== null) return failed;
     }
-    return { isSuccess: true as const, data: { signedOut: devices.size } };
+    return { isSuccess: true as const, data: { signedOut } };
   },
 });

@@ -261,6 +261,25 @@ describe("NotificationSettingsScreen", () => {
     screen.getByText("North HOA: Immediately, fixed for everyone");
   });
 
+  test("an own choice equal to the fixed default says nothing about lifting it", async () => {
+    mount(
+      fakeServer({
+        tenants: [BERGER],
+        seeds: {
+          "t1|action|email": {
+            own: "when-unread",
+            effective: "when-unread",
+            teamDefault: "when-unread",
+            locked: true,
+            lockedBy: THOMAS,
+          },
+        },
+      }),
+    );
+    await screen.findByText("Set by Thomas Berger. Ask Thomas Berger if you do not want this.");
+    expect(screen.queryByText(/If this is lifted/)).toBeNull();
+  });
+
   test("with one workspace a fixed default offers nothing below it and says what happens when lifted", async () => {
     const server = fakeServer({
       tenants: [BERGER],

@@ -168,7 +168,3 @@ export function mergePhysicalDevices(
   }
   return [...groups.values()].map((group) => mergeOnePhone(group, currentSessionId));
 }
-
-// The same phone signed in to two administrations is one device for a test alarm: one sound, not two.
-export const onePerPhysicalDevice = (devices: readonly OwnDevice[]): readonly OwnDevice[] =>
-  mergePhysicalDevices(devices, undefined);

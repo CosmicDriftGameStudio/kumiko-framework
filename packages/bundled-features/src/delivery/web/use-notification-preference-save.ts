@@ -10,11 +10,13 @@ import {
   type DeliveryMode,
   entriesOf,
   groupByPreviousMode,
-  type PreferenceTenantResult,
-  preferenceTypeOfCategory,
+  preferencePayload,
+  restoreModes,
   type SetPreferenceResult,
   type SettingsCategory,
+  savedText,
   type TenantRef,
+  writeOutcomeText,
   writeStatusOf,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { useState } from "react";
@@ -56,13 +58,10 @@ export function useNotificationPreferenceSave({
     mode: DeliveryMode,
     tenantIds: readonly string[] | null,
   ) =>
-    dispatcher.write<SetPreferenceResult>(DeliveryHandlers.setPreference, {
-      notificationType: preferenceTypeOfCategory(category),
-      channel,
-      mode,
-      scope: multi ? "all-memberships" : "current",
-      ...(multi && tenantIds !== null && { tenantIds }),
-    });
+    dispatcher.write<SetPreferenceResult>(
+      DeliveryHandlers.setPreference,
+      preferencePayload({ category, channel, mode, severalTenants: multi, tenantIds }),
+    );
 
   const undoOf =
     (
@@ -71,41 +70,25 @@ export function useNotificationPreferenceSave({
       previous: ReadonlyMap<DeliveryMode, readonly string[]>,
     ) =>
     async (): Promise<void> => {
-      const notRestored: PreferenceTenantResult[] = [];
-      for (const [mode, tenantIds] of previous) {
-        const result = await write(category.category, channel, mode, tenantIds);
-        if (!result.isSuccess) {
-          toast({
-            title: t("delivery.settings.undoFailedTitle"),
-            description: dispatcherErrorText(result.error, t),
-            variant: "bad",
-          });
-          await refetch();
-          return;
-        }
-        for (const entry of result.data.results ?? []) {
-          if (entry.status !== "written") notRestored.push(entry);
-        }
-      }
+      const restored = await restoreModes(previous, (mode, tenantIds) =>
+        write(category.category, channel, mode, tenantIds),
+      );
       await refetch();
-      if (notRestored.length === 0) {
+      if (!restored.isSuccess) {
+        toast({
+          title: t("delivery.settings.undoFailedTitle"),
+          description: dispatcherErrorText(restored.error, t),
+          variant: "bad",
+        });
+        return;
+      }
+      if (restored.notRestored.length === 0) {
         toast({ title: t("delivery.settings.undone") });
         return;
       }
-      const namesOf = (which: "locked" | "failed"): string =>
-        names(notRestored.filter((entry) => entry.status === which).map((e) => e.tenantName));
       toast({
         title: t("delivery.settings.undoFailedTitle"),
-        description: [
-          notRestored.some((entry) => entry.status === "locked")
-            ? t("delivery.settings.partialLocked", { names: namesOf("locked") })
-            : null,
-          notRestored.some((entry) => entry.status === "failed")
-            ? t("delivery.settings.partialFailed", { names: namesOf("failed") })
-            : null,
-        ]
-          .filter((line): line is string => line !== null)
-          .join(" "),
+        description: writeOutcomeText(restored.notRestored, names, t),
         variant: "warn",
       });
     };
@@ -148,8 +131,6 @@ export function useNotificationPreferenceSave({
     makeUndo: typeof undoOf,
   ): void => {
     const status = writeStatusOf(results, affected);
-    const listed = (which: "written" | "locked" | "failed"): readonly string[] =>
-      status.filter((entry) => entry.status === which).map((entry) => entry.tenantName);
     const written = new Set(
       status.filter((entry) => entry.status === "written").map((entry) => entry.tenantId),
     );
@@ -171,22 +152,11 @@ export function useNotificationPreferenceSave({
       });
       return;
     }
-    const lines = [
-      written.size > 0
-        ? t("delivery.settings.partialSaved", { names: names(listed("written")) })
-        : null,
-      listed("locked").length > 0
-        ? t("delivery.settings.partialLocked", { names: names(listed("locked")) })
-        : null,
-      listed("failed").length > 0
-        ? t("delivery.settings.partialFailed", { names: names(listed("failed")) })
-        : null,
-    ].filter((line): line is string => line !== null);
     toast({
       title: t(
         written.size > 0 ? "delivery.settings.partialTitle" : "delivery.settings.nothingSavedTitle",
       ),
-      description: lines.join(" "),
+      description: writeOutcomeText(status, names, t),
       variant: "warn",
       ...(action !== undefined && { action }),
       durationMs: UNDO_WINDOW_MS,
@@ -201,8 +171,5 @@ function savedTitle(t: Translate, wholeAccount: boolean, affected: readonly Tena
   if (affected.length === 1 && only !== undefined && !wholeAccount) {
     return t("delivery.settings.savedOnly", { name: only.tenantName });
   }
-  if (affected.length <= 1) return t("delivery.settings.savedSingle");
-  return affected.length === 2
-    ? t("delivery.settings.savedBoth")
-    : t("delivery.settings.savedAll", { count: affected.length });
+  return savedText(affected, t);
 }

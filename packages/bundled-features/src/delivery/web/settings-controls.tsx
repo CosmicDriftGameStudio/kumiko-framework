@@ -73,7 +73,7 @@ function LockNotes({
   if (locked.length === 0) return null;
   const [only] = entries;
   if (entries.length === 1 && only !== undefined) {
-    const { lockedBy, own } = only.state;
+    const { lockedBy, own, effective } = only.state;
     return (
       <>
         <Text variant="small">
@@ -81,7 +81,7 @@ function LockNotes({
             ? t("delivery.settings.lockedBy", { person: lockedBy.displayName })
             : t("delivery.settings.lockedRemoved")}
         </Text>
-        {own !== null && (
+        {own !== null && own !== effective && (
           <Text variant="small">{t("delivery.settings.lockedLifted", { mode: label(own) })}</Text>
         )}
       </>

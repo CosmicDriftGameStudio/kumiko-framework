@@ -293,3 +293,79 @@ export function agoText(
   const key = days === 0 ? "today" : days === 1 ? "yesterday" : "days";
   return t(`channel-push.devices.ago.${key}`, { count: days });
 }
+
+type Translate = (key: string, params?: Readonly<Record<string, string | number>>) => string;
+
+export function preferencePayload({
+  category,
+  channel,
+  mode,
+  severalTenants,
+  tenantIds,
+}: {
+  readonly category: string;
+  readonly channel: string;
+  readonly mode: DeliveryMode;
+  readonly severalTenants: boolean;
+  /** Null: every membership. */
+  readonly tenantIds: readonly string[] | null;
+}) {
+  return {
+    notificationType: preferenceTypeOfCategory(category),
+    channel,
+    mode,
+    scope: severalTenants ? ("all-memberships" as const) : ("current" as const),
+    ...(severalTenants && tenantIds !== null && { tenantIds }),
+  };
+}
+
+/** What was saved, what a fixed default kept and what failed, each with the workspaces it concerns. */
+export function writeOutcomeText(
+  results: readonly PreferenceTenantResult[],
+  nameList: (names: readonly string[]) => string,
+  t: Translate,
+): string {
+  const keys = {
+    written: "delivery.settings.partialSaved",
+    locked: "delivery.settings.partialLocked",
+    failed: "delivery.settings.partialFailed",
+  } as const;
+  return (["written", "locked", "failed"] as const)
+    .flatMap((status) => {
+      const names = results
+        .filter((entry) => entry.status === status)
+        .map((entry) => entry.tenantName);
+      return names.length === 0 ? [] : [t(keys[status], { names: nameList(names) })];
+    })
+    .join(" ");
+}
+
+export function savedText(affected: readonly TenantRef[], t: Translate): string {
+  if (affected.length <= 1) return t("delivery.settings.savedSingle");
+  return affected.length === 2
+    ? t("delivery.settings.savedBoth")
+    : t("delivery.settings.savedAll", { count: affected.length });
+}
+
+/** Writes the previous values back, one write per value; stops at the first refused write. */
+export async function restoreModes<WriteError>(
+  previous: ReadonlyMap<DeliveryMode, readonly string[]>,
+  write: (
+    mode: DeliveryMode,
+    tenantIds: readonly string[],
+  ) => Promise<
+    | { readonly isSuccess: true; readonly data: SetPreferenceResult }
+    | { readonly isSuccess: false; readonly error: WriteError }
+  >,
+): Promise<
+  | { readonly isSuccess: true; readonly notRestored: readonly PreferenceTenantResult[] }
+  | { readonly isSuccess: false; readonly error: WriteError }
+> {
+  const notRestored: PreferenceTenantResult[] = [];
+  for (const [mode, tenantIds] of previous) {
+    const result = await write(mode, tenantIds);
+    if (!result.isSuccess) return result;
+    notRestored.push(...(result.data.results ?? []).filter((entry) => entry.status !== "written"));
+  }
+  return { isSuccess: true, notRestored };
+}
