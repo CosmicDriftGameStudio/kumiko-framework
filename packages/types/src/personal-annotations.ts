@@ -8,9 +8,7 @@
 // must stay shreddable.
 export type EntityPiiAbsentSubject = "tenant" | "self";
 export type PersonalSubject =
-  | "self"
-  | { readonly of: string; readonly whenAbsent?: EntityPiiAbsentSubject }
-  | "tenant";
+  "self" | { readonly of: string; readonly whenAbsent?: EntityPiiAbsentSubject } | "tenant";
 export type Findability = "exact" | "fuzzy" | "none" | "secret";
 
 // Marks "no personal annotation given" — plain `Record<string, never>` would

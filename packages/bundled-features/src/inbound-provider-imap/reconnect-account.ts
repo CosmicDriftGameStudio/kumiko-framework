@@ -26,8 +26,7 @@ type ReconnectAccountRow = {
 };
 
 export type ReconnectAccountLookup =
-  | { readonly isSuccess: true; readonly row: ReconnectAccountRow }
-  | WriteFailure;
+  { readonly isSuccess: true; readonly row: ReconnectAccountRow } | WriteFailure;
 
 export async function findReconnectableAccount(
   db: Pick<TenantDb, "fetchOne">,

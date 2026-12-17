@@ -41,10 +41,7 @@ export function streamBackfillPendingId(part: StreamBackfillPart): string {
 }
 
 export type StreamBackfillPartOutcome =
-  | "feature-missing"
-  | "no-search-adapter"
-  | "completed"
-  | "failed";
+  "feature-missing" | "no-search-adapter" | "completed" | "failed";
 
 export type StreamTenantBackfillOutcome = {
   readonly user: StreamBackfillPartOutcome;

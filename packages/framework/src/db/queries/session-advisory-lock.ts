@@ -31,8 +31,7 @@ export async function withSessionAdvisoryLock<T>(
 }
 
 export type TryAdvisoryLockResult<T> =
-  | { readonly acquired: true; readonly value: T }
-  | { readonly acquired: false };
+  { readonly acquired: true; readonly value: T } | { readonly acquired: false };
 
 // Same session scoping as withSessionAdvisoryLock, but a peer holding the lock makes the
 // caller skip instead of wait: for work that only needs to run once across replicas.

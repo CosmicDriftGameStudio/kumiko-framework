@@ -2,8 +2,7 @@ import type { IconKey } from "@cosmicdrift/kumiko-types/nav-icon";
 import type { ListRowViewModel } from "./headless/index.ts";
 
 export type BulkRowOutcome =
-  | { readonly kind: "succeeded" }
-  | { readonly kind: "failed"; readonly message: string };
+  { readonly kind: "succeeded" } | { readonly kind: "failed"; readonly message: string };
 
 type DataTableBulkActionBase = {
   readonly id: string;

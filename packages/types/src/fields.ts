@@ -504,8 +504,7 @@ export type DecimalFieldDef = {
  *  variant (amount and currency-picker side by side) can still be added
  *  without a breaking change, once a multi-currency form actually exists. */
 export type MoneyCurrencySource =
-  | { readonly kind: "tenant" }
-  | { readonly kind: "literal"; readonly code: string };
+  { readonly kind: "tenant" } | { readonly kind: "literal"; readonly code: string };
 
 /** Qualified config key a `{ kind: "tenant" }` MoneyCurrencySource resolves
  *  against — the tenant-settings bundle's per-tenant currency. Lives here
@@ -664,8 +663,7 @@ export type EmbeddedSubFieldDef =
 export type EmbeddedFileSubFieldDef = Extract<EmbeddedSubFieldDef, { type: "images" | "files" }>;
 
 export type EmbeddedTotalDef =
-  | string
-  | { readonly label: string; readonly from: readonly string[] };
+  string | { readonly label: string; readonly from: readonly string[] };
 
 export type EmbeddedFieldDef = {
   readonly type: "embedded";

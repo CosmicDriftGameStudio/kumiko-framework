@@ -195,8 +195,7 @@ export type SessionAuthGateOptions = AuthGateOptions & {
 };
 
 type LoginRedirect =
-  | { readonly kind: "on-login-route" }
-  | { readonly kind: "redirect"; readonly url: string };
+  { readonly kind: "on-login-route" } | { readonly kind: "redirect"; readonly url: string };
 
 // @internal — exported for unit tests only.
 export function resolveLoginRedirect(

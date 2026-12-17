@@ -267,12 +267,7 @@ export type BootCheckFn = (ctx: BootCheckContext) => void;
 
 /** runProdApp options a stack can depend on; runProdApp checks the set at boot. */
 export type BootOptionName =
-  | "mail"
-  | "kmsMode"
-  | "fileStorage"
-  | "billing"
-  | "featureToggles"
-  | "rateLimit";
+  "mail" | "kmsMode" | "fileStorage" | "billing" | "featureToggles" | "rateLimit";
 
 export type StackBootRequirement = {
   readonly stack: string;

@@ -34,8 +34,7 @@ type ExportJob = {
   readonly errorMessage?: string | null;
 };
 type ExportStatusResult =
-  | { readonly hasJob: false }
-  | { readonly hasJob: true; readonly job: ExportJob };
+  { readonly hasJob: false } | { readonly hasJob: true; readonly job: ExportJob };
 
 // Dispatcher failures include i18nKey only when the handler sets one; read it
 // at the boundary with a generic fallback.

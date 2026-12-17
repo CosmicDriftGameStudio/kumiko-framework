@@ -59,8 +59,7 @@ describe("captureScreenshot", () => {
   // Fingerprint polls return a constant (page settled at once); scrollDeficit
   // polls pop the next scripted overflow value.
   type ScriptedDeficit =
-    | number
-    | { documentDeficit: number; containers: readonly (readonly [number, number])[] };
+    number | { documentDeficit: number; containers: readonly (readonly [number, number])[] };
 
   function recordingPage(deficits: ScriptedDeficit[]) {
     const calls = {

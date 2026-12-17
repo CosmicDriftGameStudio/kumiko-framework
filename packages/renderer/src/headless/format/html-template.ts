@@ -21,13 +21,7 @@ export function raw(html: string): RawHtml {
 }
 
 export type HtmlValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | RawHtml
-  | ReadonlyArray<HtmlValue>;
+  string | number | boolean | null | undefined | RawHtml | ReadonlyArray<HtmlValue>;
 
 function renderValue(value: HtmlValue): string {
   if (value === null || value === undefined) return "";

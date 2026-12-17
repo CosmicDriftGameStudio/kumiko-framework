@@ -54,8 +54,7 @@ export const whatsappRetentionCursorTable = deriveEntityTableMeta(whatsappRetent
 });
 
 type WhatsappStreamType =
-  | typeof WHATSAPP_MESSAGE_AGGREGATE_TYPE
-  | typeof WHATSAPP_STATUS_AGGREGATE_TYPE;
+  typeof WHATSAPP_MESSAGE_AGGREGATE_TYPE | typeof WHATSAPP_STATUS_AGGREGATE_TYPE;
 
 function isWhatsappStreamType(value: string): value is WhatsappStreamType {
   return value === WHATSAPP_MESSAGE_AGGREGATE_TYPE || value === WHATSAPP_STATUS_AGGREGATE_TYPE;

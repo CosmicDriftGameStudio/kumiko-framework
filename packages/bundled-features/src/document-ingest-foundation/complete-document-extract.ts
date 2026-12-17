@@ -9,8 +9,7 @@ import type { DocumentExtractMeta, IngestPage } from "./entity.ts";
 import { writeDocumentExtractForLiveFileRef } from "./write-document-extract.ts";
 
 export type CompleteDocumentExtractResult =
-  | AppendMissingExtractEventResult
-  | "skipped-file-ref-deleted";
+  AppendMissingExtractEventResult | "skipped-file-ref-deleted";
 
 // Providers deliver only pages and meta; the foundation writes the extract and its terminal event,
 // and catches up the event of an earlier delivery that died after writing the extract.

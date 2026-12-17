@@ -36,20 +36,14 @@ import type { BundleTier } from "./sub-processors.ts";
 // --- Profile-Schema ---
 
 export type ComplianceProfileKey =
-  | "eu-dsgvo"
-  | "swiss-dsg"
-  | "de-hr-dsgvo-hgb"
-  | "minimal-no-region";
+  "eu-dsgvo" | "swiss-dsg" | "de-hr-dsgvo-hgb" | "minimal-no-region";
 
 export type DurationSpec = { readonly days: number } | { readonly hours: number };
 
 export type RetentionSpec = DurationSpec | { readonly months: number } | { readonly years: number };
 
 export type AuthorityNotificationDeadline =
-  | DurationSpec
-  | "as-soon-as-feasible"
-  | "in-most-expedient-time"
-  | "manual";
+  DurationSpec | "as-soon-as-feasible" | "in-most-expedient-time" | "manual";
 
 export type UserNotificationRequiredPolicy =
   | "if-high-risk"

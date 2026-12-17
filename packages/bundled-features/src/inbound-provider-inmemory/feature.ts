@@ -41,8 +41,7 @@ type WatchHandlers = {
 };
 
 type LogEntry =
-  | { readonly message: RawInboundMessage }
-  | { readonly rejected: RejectedInboundMessage };
+  { readonly message: RawInboundMessage } | { readonly rejected: RejectedInboundMessage };
 
 type AccountState = {
   readonly log: LogEntry[];

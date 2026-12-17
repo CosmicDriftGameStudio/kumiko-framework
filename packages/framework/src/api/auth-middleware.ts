@@ -50,12 +50,7 @@ export type AuthTransport = "cookie" | "bearer";
 // can't keep a locked account authenticated. "not_a_member" = sid is live but
 // the user no longer holds a membership in the session's tenant.
 export type AuthSessionStatus =
-  | "live"
-  | "revoked"
-  | "expired"
-  | "missing"
-  | "blocked"
-  | "not_a_member";
+  "live" | "revoked" | "expired" | "missing" | "blocked" | "not_a_member";
 
 // A "live" result may carry roles re-derived from the DB instead of the JWT's
 // frozen roles claim. Bare "live" means the principal has no user row
@@ -63,8 +58,7 @@ export type AuthSessionStatus =
 // falls back to payload.roles. Lookup errors are not converted to "live": they
 // propagate and fail the request.
 export type AuthSessionCheckResult =
-  | AuthSessionStatus
-  | { readonly status: "live"; readonly roles: readonly string[] };
+  AuthSessionStatus | { readonly status: "live"; readonly roles: readonly string[] };
 
 export function sessionCheckStatus(result: AuthSessionCheckResult): AuthSessionStatus {
   return typeof result === "string" ? result : result.status;

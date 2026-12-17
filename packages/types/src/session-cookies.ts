@@ -13,9 +13,7 @@ export const TENANT_COOKIE_BASE = "kumiko_tenant";
 export const HOST_COOKIE_PREFIX = "__Host-";
 
 export type SessionCookieBase =
-  | typeof AUTH_COOKIE_BASE
-  | typeof CSRF_COOKIE_BASE
-  | typeof TENANT_COOKIE_BASE;
+  typeof AUTH_COOKIE_BASE | typeof CSRF_COOKIE_BASE | typeof TENANT_COOKIE_BASE;
 
 export type SessionCookieNames = {
   readonly auth: string;

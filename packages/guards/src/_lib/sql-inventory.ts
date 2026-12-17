@@ -25,11 +25,7 @@ function joinPath(base: string, ...segments: string[]): string {
 }
 
 export type SqlInventoryKind =
-  | "unsafe"
-  | "asRawClient"
-  | "tagged_write"
-  | "delete_from"
-  | "execute";
+  "unsafe" | "asRawClient" | "tagged_write" | "delete_from" | "execute";
 
 export type SqlInventoryHit = {
   readonly file: string;

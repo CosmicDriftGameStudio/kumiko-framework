@@ -31,8 +31,7 @@ export type WhatsappSendFailure =
   | { readonly code: "rejected"; readonly httpStatus: number; readonly metaCode: number | null };
 
 export type WhatsappSendResult =
-  | { readonly ok: true; readonly wamid: string }
-  | ({ readonly ok: false } & WhatsappSendFailure);
+  { readonly ok: true; readonly wamid: string } | ({ readonly ok: false } & WhatsappSendFailure);
 
 export type WhatsappMediaFailure =
   | WhatsappSendFailure

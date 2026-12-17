@@ -110,8 +110,7 @@ export type RebuildDeadLetterRow = {
 };
 
 export type ReplayDeadLetterResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 // Targeted replay of ONE quarantined event after the apply was fixed: the event is re-read from
 // the log (not from the payload copy, which a scrub may have dropped), upcast, and applied to the

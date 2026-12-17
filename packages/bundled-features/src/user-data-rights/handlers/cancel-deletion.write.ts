@@ -10,8 +10,7 @@ const APPEND_LIFECYCLE_EVENT_REASON =
   "appends the user lifecycle event on the SYSTEM_TENANT_ID user stream";
 
 export type CancelPendingDeletionResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: UnprocessableError };
+  { readonly ok: true } | { readonly ok: false; readonly error: UnprocessableError };
 
 // Shared by the session path (cancel-deletion) and the token path
 // (cancel-deletion-by-token) so both leave the user row in the same state.

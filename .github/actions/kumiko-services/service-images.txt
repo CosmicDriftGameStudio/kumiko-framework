@@ -1,9 +1,9 @@
 # Single place where CI service images are pinned: <key> <upstream-ref-with-tag> <index-digest>
 # Update = change the line (tag + multi-arch index digest from `docker buildx imagetools inspect <ref>`).
 # After merge, the "Mirror CI service images" workflow copies the new digest to GHCR.
-postgres docker.io/library/postgres:18.7-alpine sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
-redis docker.io/library/redis:8-alpine sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
-meilisearch docker.io/getmeili/meilisearch:v1.60 sha256:baad19324a589607f2d3782923ebbfecc20c1fd57e09a2491234256d35f269c3
+postgres docker.io/library/postgres:18.7-alpine sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+redis docker.io/library/redis:8-alpine sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+meilisearch docker.io/getmeili/meilisearch:v1.60 sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3
 rustfs docker.io/rustfs/rustfs:1.0.7 sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
-aws-cli docker.io/amazon/aws-cli:2.43.4 sha256:5fd62223d23c67e52e126f203861ff79c77c53522db4fabf02c6afeee92b96c0
+aws-cli docker.io/amazon/aws-cli:2.44.2 sha256:8e55a5c3781f1955396e0192a05385a2f654796a17f77dee5180ea34a7dac315
 greenmail docker.io/greenmail/standalone:2.1.18 sha256:11ba29c211422f2fcceeec22b963fa7cec888a6737a754bfefaf45ea5098a73a

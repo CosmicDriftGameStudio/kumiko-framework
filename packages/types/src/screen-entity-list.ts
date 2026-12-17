@@ -266,8 +266,7 @@ export type ScreenFilter = {
  *  Limitation: computed/templated values can't be expressed this way —
  *  that logic belongs server-side in the write handler. */
 export type RowFieldExtractor =
-  | { readonly pick: readonly string[] }
-  | { readonly map: Readonly<Record<string, string>> };
+  { readonly pick: readonly string[] } | { readonly map: Readonly<Record<string, string>> };
 
 /** How a row action renders inline in the row-action column. `"button"` is a
  *  bordered button (its colour follows the action's `style`), `"link"` a text

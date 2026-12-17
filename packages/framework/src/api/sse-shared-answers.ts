@@ -45,8 +45,7 @@ export type SharedAnswersOptions = {
 };
 
 export type SharedAnswerRequest =
-  | { readonly ok: true; readonly queries: readonly string[] }
-  | { readonly ok: false };
+  { readonly ok: true; readonly queries: readonly string[] } | { readonly ok: false };
 
 // One refusal for every cause, so the response never tells which queries exist.
 export function parseSharedAnswerRequest(

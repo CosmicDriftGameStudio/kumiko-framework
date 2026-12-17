@@ -513,11 +513,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   }
 
   type ChannelGate =
-    | "open"
-    | "channel_not_allowed"
-    | "channel_disabled"
-    | "preference_disabled"
-    | "rate_limited";
+    "open" | "channel_not_allowed" | "channel_disabled" | "preference_disabled" | "rate_limited";
   type PrefetchedRecipients = {
     readonly addresses: ReadonlyMap<string, string | null>;
     readonly gates: ReadonlyMap<string, ChannelGate>;

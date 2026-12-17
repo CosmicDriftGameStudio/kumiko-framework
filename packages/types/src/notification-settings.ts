@@ -47,8 +47,7 @@ const EMAIL_CHANNEL = "email";
 
 /** Who set a team default. "removed" covers a deleted or anonymised person and a default without author. */
 export type PolicySetter =
-  | { readonly kind: "person"; readonly displayName: string }
-  | { readonly kind: "removed" };
+  { readonly kind: "person"; readonly displayName: string } | { readonly kind: "removed" };
 
 /** One channel of one category in one tenant. */
 export type SettingsChannelState = {

@@ -333,8 +333,7 @@ export type MetricSpec = {
 
 /** An entry of `ProjectionDetailScreenDefinition.actions`: any record action, or a `download` that only a detail header can show. */
 export type ProjectionDetailAction =
-  | EntityEditAction
-  | (RowActionDownload & { readonly placement?: EntityEditActionPlacement });
+  EntityEditAction | (RowActionDownload & { readonly placement?: EntityEditActionPlacement });
 
 export type ProjectionDetailScreenDefinition = {
   readonly id: string;

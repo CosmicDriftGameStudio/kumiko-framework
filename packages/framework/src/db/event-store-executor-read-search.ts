@@ -318,8 +318,7 @@ export type ListSearchRequest = {
 };
 
 export type ListSearchOutcome =
-  | { readonly kind: "noMatches" }
-  | { readonly kind: "applied"; readonly searchTruncated: boolean };
+  { readonly kind: "noMatches" } | { readonly kind: "applied"; readonly searchTruncated: boolean };
 
 export async function applyListSearch(
   request: ListSearchRequest,

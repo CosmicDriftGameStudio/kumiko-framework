@@ -4,8 +4,7 @@ import { getZodRowShape } from "./zod-shape.ts";
 
 // "opaque": the decoration query declares no introspectable outputSchema, so any field name may be a decoration field.
 export type RowDecorationFields =
-  | { readonly kind: "known"; readonly names: ReadonlySet<string> }
-  | { readonly kind: "opaque" };
+  { readonly kind: "known"; readonly names: ReadonlySet<string> } | { readonly kind: "opaque" };
 
 export function resolveRowDecorationFields(
   features: Iterable<FeatureDefinition>,

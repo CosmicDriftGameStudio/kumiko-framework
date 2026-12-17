@@ -38,12 +38,7 @@ export type AiTextRunResult =
 // top for the ghost-text use-case specifically.
 
 export type AiTextActionState =
-  | "idle"
-  | "loading"
-  | "success"
-  | "error"
-  | "cap-exceeded"
-  | "unavailable";
+  "idle" | "loading" | "success" | "error" | "cap-exceeded" | "unavailable";
 
 export type UseAiTextActionResult = {
   readonly run: (payload: AiTextRunPayload) => Promise<AiTextRunResult | null>;

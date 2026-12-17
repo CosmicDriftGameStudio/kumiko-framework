@@ -96,14 +96,7 @@ export type EmptyStateProps = {
 
 /** Width class of a field cell inside a `flow` grid: sized by what the field holds. */
 export type FieldCellWidth =
-  | "text"
-  | "number"
-  | "money"
-  | "date"
-  | "timestamp"
-  | "select"
-  | "full"
-  | "toggle";
+  "text" | "number" | "money" | "date" | "timestamp" | "select" | "full" | "toggle";
 
 /** Span wrapper for a child within a grid. Web: `style={{gridColumn: span N}}`;
  *  native implementations calculate the width themselves. */

@@ -27,8 +27,7 @@ export type FormValues = Record<string, unknown>;
 // A scope entry is a top-level field or a dotted path into it, so a typo in a
 // wizard step's field list fails to compile instead of validating nothing.
 export type FormScopeKey<TValues extends FormValues> =
-  | (keyof TValues & string)
-  | `${keyof TValues & string}.${string}`;
+  (keyof TValues & string) | `${keyof TValues & string}.${string}`;
 
 // Per-field conditional rules (Kumiko's "visible/readonly/required as
 // functions" decision, 2026-03-30). A rule is either a static boolean or a
@@ -49,8 +48,7 @@ export type FieldConditionPredicate<TValues extends FormValues, TCtx> = (
 ) => boolean;
 
 export type FieldConditionValue<TValues extends FormValues, TCtx> =
-  | boolean
-  | FieldConditionPredicate<TValues, TCtx>;
+  boolean | FieldConditionPredicate<TValues, TCtx>;
 
 export type FieldConditions<TValues extends FormValues, TCtx = unknown> = {
   readonly visible?: FieldConditionValue<TValues, TCtx>;
