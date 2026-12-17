@@ -177,6 +177,8 @@ export function headerOptionsOf(
     readonly destructiveColor?: string;
     /** Theme accent (light/dark) of a prominent button's tint. */
     readonly accentColor?: string;
+    /** Android only: without them the system draws its own grey, which fades on a dark bar. */
+    readonly searchColors?: { readonly text: string; readonly hint: string };
     /** Android only: the bar's own back arrow stays hidden. */
     readonly hideBack?: boolean;
   },
@@ -195,6 +197,12 @@ export function headerOptionsOf(
             placement: spec.search.placement ?? "automatic",
             placeholder: spec.search.placeholder,
             onChangeText: (event) => latest.searchLatest(event.nativeEvent.text),
+            ...(Platform.OS === "android" &&
+              latest.searchColors !== undefined && {
+                headerIconColor: latest.searchColors.text,
+                textColor: latest.searchColors.text,
+                hintTextColor: latest.searchColors.hint,
+              }),
           },
   };
   const { closeLatest } = latest;
@@ -227,6 +235,7 @@ export function useHeaderBridge(
   // Part of `show`'s identity: a light/dark switch re-runs it (effect below) and the new tint reaches the bar.
   const destructiveColor = theme.destructive;
   const accentColor = theme.brandLook === true ? theme.primary : undefined;
+  const { foreground: searchText, mutedForeground: searchHint } = theme;
   const titleRef = useRef(title);
   titleRef.current = title;
   const [scrollY] = useState(() => new Animated.Value(0));
@@ -273,7 +282,7 @@ export function useHeaderBridge(
       }),
     };
     shownSpec.current = spec;
-    const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}`;
+    const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}${spec.search === undefined ? "" : searchText}`;
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
     navigation.setOptions(
@@ -283,6 +292,7 @@ export function useHeaderBridge(
         closeLatest: () => navigation.goBack?.(),
         destructiveColor,
         accentColor,
+        searchColors: { text: searchText, hint: searchHint },
         hideBack: hideBackOnBridge,
       }),
     );
@@ -293,6 +303,8 @@ export function useHeaderBridge(
     scrollY,
     destructiveColor,
     accentColor,
+    searchText,
+    searchHint,
     hideBackOnBridge,
   ]);
   useEffect(() => {
