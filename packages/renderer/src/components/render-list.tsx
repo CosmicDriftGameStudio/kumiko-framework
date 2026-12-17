@@ -63,6 +63,16 @@ export type { ToolbarActionButton };
 
 export type { RenderListProps } from "./render-list-types.ts";
 
+function headerSlotOf(notices: ReactNode, mounted: ReactNode): ReactNode {
+  if (notices === undefined) return mounted;
+  return (
+    <>
+      {notices}
+      {mounted}
+    </>
+  );
+}
+
 export function RenderList(props: RenderListProps): ReactNode {
   const {
     screen,
@@ -76,6 +86,7 @@ export function RenderList(props: RenderListProps): ReactNode {
     createDisabledReason,
     createLabel,
     newData,
+    notices,
     searchable = false,
     searchPlaceholder,
     description,
@@ -257,7 +268,10 @@ export function RenderList(props: RenderListProps): ReactNode {
         columns={enrichedVm.columns}
         rows={enrichedVm.rows}
         toolbarTitle={toolbarTitle}
-        headerSlot={headerSlotRegistered ? <ListHeaderSlotMount screen={screen} /> : undefined}
+        headerSlot={headerSlotOf(
+          notices,
+          headerSlotRegistered ? <ListHeaderSlotMount screen={screen} /> : undefined,
+        )}
         {...newDataNoticeProps(Button, translate, newData)}
         {...tableChromeProps({
           onRowClick,

@@ -9,9 +9,12 @@ import { useNav } from "./nav.tsx";
 export function ListNoticeBanner({
   notice,
   translate,
+  padded = true,
 }: {
   readonly notice: ListNotice | undefined;
   readonly translate: Translate;
+  /** Off where the host already insets its content, like the header of a native list. */
+  readonly padded?: boolean;
 }): ReactNode {
   const { Banner, Button } = usePrimitives();
   const nav = useNav();
@@ -19,7 +22,7 @@ export function ListNoticeBanner({
   const { link } = notice;
   return (
     <Banner
-      padded
+      padded={padded}
       variant={notice.tone === "warn" ? "warning" : "info"}
       testId="kumiko-list-notice"
       {...(link !== undefined && {

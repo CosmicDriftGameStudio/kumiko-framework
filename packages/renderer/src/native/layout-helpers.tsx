@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { NativeText } from "./text.tsx";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
 // Matches the web `sm` breakpoint; above it a tablet gets the contract's columns.
@@ -17,18 +18,53 @@ export function useIsWideLayout(): boolean {
   return useWindowDimensions().width >= WIDE_LAYOUT_MIN_WIDTH;
 }
 
-/** Strings and numbers become a styled `<Text>`; elements pass through. */
+function isPlainText(node: ReactNode): node is string | number {
+  return typeof node === "string" || typeof node === "number";
+}
+
+// A text primitive is a native `<Text>`, so it can stand inside the sentence around it.
+function isInlinePart(node: ReactNode): boolean {
+  return isPlainText(node) || (isValidElement(node) && node.type === NativeText);
+}
+
+/**
+ * Strings and numbers become a styled `<Text>`; elements pass through. Mixed children keep their order:
+ * a run of text and text primitives reads as one sentence, any other element stands between the runs.
+ */
 export function asText(
   node: ReactNode,
   style: StyleProp<TextStyle>,
   testId?: string | undefined,
 ): ReactNode {
-  return typeof node === "string" || typeof node === "number" ? (
-    <Text style={style} testID={testId}>
-      {node}
-    </Text>
-  ) : (
-    node
+  if (isPlainText(node)) {
+    return (
+      <Text style={style} testID={testId}>
+        {node}
+      </Text>
+    );
+  }
+  const parts = flattenChildren(node);
+  if (!parts.some(isPlainText)) return node;
+  const runs: { readonly key: string; readonly inline: boolean; readonly parts: ReactNode[] }[] =
+    [];
+  for (const part of parts) {
+    const inline = isInlinePart(part);
+    const last = runs[runs.length - 1];
+    if (inline && last?.inline === true) last.parts.push(part);
+    else runs.push({ key: `run-${runs.length}`, inline, parts: [part] });
+  }
+  return (
+    <>
+      {runs.map((run) =>
+        run.inline ? (
+          <Text key={run.key} style={style} testID={run.key === "run-0" ? testId : undefined}>
+            {run.parts}
+          </Text>
+        ) : (
+          run.parts
+        ),
+      )}
+    </>
   );
 }
 

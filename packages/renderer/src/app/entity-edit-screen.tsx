@@ -61,6 +61,7 @@ import {
   returnToWinsOverRedirect,
   useNavigateToListAfter,
 } from "./screen-shared.tsx";
+import { ScreenStateFrame } from "./screen-state-frame.tsx";
 
 // Shared by the update payload shape and the server-error path prefix so both can't drift.
 const UPDATE_CHANGES_KEY = "changes";
@@ -340,11 +341,13 @@ function EntityEditUpdateBody({
   }
   if (detailQuery.error && detailQuery.data === null) {
     return (
-      <QueryErrorBanner
-        error={detailQuery.error}
-        translate={effectiveTranslate}
-        onRetry={detailQuery.refetch}
-      />
+      <ScreenStateFrame>
+        <QueryErrorBanner
+          error={detailQuery.error}
+          translate={effectiveTranslate}
+          onRetry={detailQuery.refetch}
+        />
+      </ScreenStateFrame>
     );
   }
   // A failed refetch keeps the last good data on screen.
@@ -780,11 +783,13 @@ function EntityEditSingletonBody({
   }
   if (listQuery.error && listQuery.data === null) {
     return (
-      <QueryErrorBanner
-        error={listQuery.error}
-        translate={effectiveTranslate}
-        onRetry={listQuery.refetch}
-      />
+      <ScreenStateFrame>
+        <QueryErrorBanner
+          error={listQuery.error}
+          translate={effectiveTranslate}
+          onRetry={listQuery.refetch}
+        />
+      </ScreenStateFrame>
     );
   }
   // A failed refetch keeps the last good data on screen.

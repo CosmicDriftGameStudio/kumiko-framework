@@ -34,12 +34,14 @@ export type ProjectionListRenderModel = {
   readonly actions: ReturnType<typeof useProjectionListActions>;
   readonly pager: ReturnType<typeof listPager>;
   readonly wrappedOnRowClick: ((row: ListRowViewModel) => void) | undefined;
+  readonly notices: ReactNode | undefined;
 };
 
 export function renderQueryRetryBanner(
   listRows: ScreenListRows,
   error: NonNullable<ScreenListRows["error"]>,
   effectiveTranslate: Translate,
+  padded = true,
 ): ReactNode {
   return (
     <QueryErrorBanner
@@ -47,6 +49,7 @@ export function renderQueryRetryBanner(
       translate={effectiveTranslate}
       onRetry={listRows.retry}
       answeredAt={listRows.answeredAt}
+      padded={padded}
     />
   );
 }
@@ -73,6 +76,7 @@ export function renderProjectionList(model: ProjectionListRenderModel): ReactNod
   const { dateRangeFacets } = query;
   return (
     <RenderList
+      {...(model.notices !== undefined && { notices: model.notices })}
       screen={definitions.listScreen}
       entity={definitions.entity}
       rows={listRows.rows}
