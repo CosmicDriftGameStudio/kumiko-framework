@@ -384,6 +384,11 @@ describe("Form native scroll to the first field with an error", () => {
     }
   });
 
+  // Each measuring step is one timer turn (three in a row). Counting turns instead of milliseconds holds on a busy machine.
+  async function measuringSettled(): Promise<void> {
+    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
   // react-native-web has no on-screen keyboard and no `metrics`.
   function showKeyboardAt(screenY: number): {
     dismiss: ReturnType<typeof spyOn>;
@@ -438,7 +443,7 @@ describe("Form native scroll to the first field with an error", () => {
     const keyboard = showKeyboardAt(300);
     try {
       fireEvent.click(screen.getByText("bump"));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await measuringSettled();
       expect(keyboard.dismiss).toHaveBeenCalledTimes(closes);
       expect(scroll).toHaveBeenCalledTimes(scrolls);
     } finally {
