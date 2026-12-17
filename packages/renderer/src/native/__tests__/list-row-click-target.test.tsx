@@ -69,7 +69,7 @@ const schemaWith = (
 ): FeatureSchema => ({
   featureName: "tasks",
   entities: {
-    task: { fields: { title: { type: "text" } } },
+    task: { name: "task", fields: { title: { type: "text", allowPlaintext: "is_business_data" } } },
   },
   screens: [
     listScreen,
