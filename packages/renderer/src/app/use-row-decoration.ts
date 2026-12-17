@@ -79,7 +79,7 @@ function isAppendOf(previousIds: readonly string[], ids: readonly string[]): boo
  * the first send's size, because a decoration may count other records. Within one answer a live
  * swap of single rows asks only for the swapped ids (`trackSwaps` off for lists that rebuild
  * their rows every render). The shown decoration stays until the new answer is in.
- * Loading and error show the plain rows.
+ * Loading and a refused query show the plain rows.
  */
 export function useRowDecoration(
   decoration: ListRowDecoration | undefined,
@@ -166,9 +166,11 @@ export function useRowDecoration(
   }, [answerToken, ids, rows, resetKey, trackSwaps]);
 
   const fieldsById = accumulated.fieldsById;
-  const decorated = decoration !== undefined;
+  // Without a connection the list keeps its last rows, so their decoration stays with them.
+  const refused = error !== null && error.code !== "network_error";
+  const decorated = decoration !== undefined && !refused;
   return useMemo(
-    () => (!decorated || error !== null ? rows : applyDecorationFields(rows, fieldsById)),
-    [decorated, error, rows, fieldsById],
+    () => (decorated ? applyDecorationFields(rows, fieldsById) : rows),
+    [decorated, rows, fieldsById],
   );
 }
