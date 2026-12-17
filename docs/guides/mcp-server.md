@@ -126,7 +126,7 @@ Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answ
 
 A client that signs in with OAuth (MCP Authorization spec 2025-11-25) first asks the route who may sign it in. The discovery answers only for the host in `auth.publicOrigin`. Set `oauth` so the app answers:
 
-```ts
+```ts illustration
 createMcpServerFeature({
   oauth: {
     authorizationServers: ["https://auth.example.com"],
@@ -146,9 +146,9 @@ Every tool in `tools/list` also carries a `title` and, for write tools, `destruc
 
 ## Tokens from your own authorization server
 
-An app's own OAuth server (a feature with `r.httpRoute` for the authorization and token endpoints) can issue the access tokens as `mcp` tokens of the token feature. The token endpoint is called anonymously, so the calls run without a user session as the tenant's system user, with no HTTP detour. A route gets this only by naming the handlers it may reach:
+An app's own OAuth server (a feature with `r.httpRoute` for the authorization and token endpoints) can issue the access tokens as `mcp` tokens of the token feature. The token endpoint is called anonymously, so the calls run without a user session as the tenant's system user, with no HTTP detour. A route gets this only by naming the handlers it may reach (the runnable pattern is the recipe `samples/recipes/http-route-dispatch`):
 
-```ts
+```ts illustration
 r.httpRoute({
   method: "POST",
   path: "/oauth/token",
