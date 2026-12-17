@@ -36,14 +36,13 @@ export async function removeOtherOwnersOfToken(
   tokenHash: string,
 ): Promise<WriteFailure | null> {
   const systemDb = requireSystemDb(ctx, "channel-push");
-  // Without the lock, two sessions registering the same token at once both miss the other's
-  // uncommitted row and leave two devices behind.
-  await systemDb
-    .scopedTo(user.tenantId)
-    .advisoryXactLock(PUSH_DEVICE_TOKEN_LOCK_NAMESPACE, tokenHash);
   const everyTenantDb = systemDb.acknowledgeCrossTenant(
     "one physical device token may be held by sessions of other tenants after the device changed hands; entries are found by the token hash and each is removed in its own tenant",
   );
+  // Without the lock, two sessions registering the same token at once both miss the other's
+  // uncommitted row and leave two devices behind. Keyed by the token alone: the two sessions may
+  // belong to different tenants.
+  await everyTenantDb.advisoryXactLockByKey(PUSH_DEVICE_TOKEN_LOCK_NAMESPACE, tokenHash);
   const sameDevice = await selectMany<StoredDevice>(everyTenantDb, pushDeviceTable, { tokenHash });
   for (const stored of sameDevice) {
     if (!mustLoseDevice(stored, user)) continue;

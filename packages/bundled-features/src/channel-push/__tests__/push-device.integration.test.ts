@@ -906,6 +906,33 @@ describe("push to the devices of every administration", () => {
       expect(rows.map((row) => row.userId)).not.toContain(anna.userId);
     });
 
+    test("two people registering the same phone at once in two tenants leave exactly one device", async () => {
+      await h.seedUser("anna-race@example.com", PASSWORD);
+      const annaSession = await h.login("anna-race@example.com", PASSWORD);
+      const bert = await h.seedUser("bert-race@example.com", PASSWORD);
+      await seedTenantMembership(stack.db, {
+        userId: bert.userId,
+        tenantId: OTHER_TENANT,
+        roles: ["User"],
+      });
+      const bertSession = await withSession(bert.userId, OTHER_TENANT);
+
+      // Several rounds, because one lucky interleaving would hide a lock that only covers one tenant.
+      for (let round = 0; round < 8; round += 1) {
+        const token = `token-raced-across-${round}`;
+        const [annaResult] = await Promise.all([
+          registerDevice(annaSession.token, "ios", token),
+          stack.http.writeOk(
+            PushDeviceHandlers.registerDevice,
+            { platform: "ios", token },
+            bertSession,
+          ),
+        ]);
+        expect(annaResult.status).toBe(200);
+        expect(await selectMany(stack.db, pushDeviceTable, {})).toHaveLength(1);
+      }
+    });
+
     test("also when the new person has notifications off on that device", async () => {
       const { anna } = await bertOnAnnasOldPhone(true);
       await createPushChannel({ transport }).send(anna.userId, alarm, acrossContext());
