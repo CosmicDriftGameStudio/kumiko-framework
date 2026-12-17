@@ -151,6 +151,12 @@ function loggableArgKeys(input: Json, tool: ToolDefinition | undefined): string[
     .map((key) => key.slice(0, 64));
 }
 
+// Tool names carry no separate display title, so the name itself is made readable.
+function readableToolTitle(toolName: string): string {
+  const words = toolName.replace(/[_:-]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function failureOutcome(code: string | undefined): McpOutcome {
   if (code === "invalid_tool_call") return "invalid";
   if (code === "access_denied" || code === "forbidden") return "denied";
@@ -282,7 +288,13 @@ export function createMcpRouteHandler(
       name: tool.name,
       description: `${tool.description} ${DATA_NOT_INSTRUCTIONS_NOTICE}`,
       inputSchema: tool.inputSchema,
-      annotations: { readOnlyHint: readOnly, openWorldHint: false },
+      title: readableToolTitle(tool.name),
+      annotations: {
+        title: readableToolTitle(tool.name),
+        readOnlyHint: readOnly,
+        ...(!readOnly && { destructiveHint: true }),
+        openWorldHint: false,
+      },
     };
   }
 

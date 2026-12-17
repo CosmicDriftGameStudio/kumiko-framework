@@ -6,6 +6,7 @@ import type { AppContext, Registry, SessionUser } from "../engine/types/index.ts
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { Routes } from "./api-constants.ts";
 import { getUser } from "./auth-middleware.ts";
+import type { McpOAuthDiscovery } from "./mcp-oauth-discovery.ts";
 import { patError } from "./mcp-route-errors.ts";
 import { requestContext } from "./request-context.ts";
 import type { ServerWiring } from "./server-wiring.ts";
@@ -39,10 +40,13 @@ export type McpRouteHandlerFactory = (deps: McpRouteDeps) => McpRouteHandler;
  */
 export const EXT_MCP_HANDLER = "mcpHandler" as const;
 
-export type McpHandlerPlugin = { readonly createHandler: McpRouteHandlerFactory };
+export type McpHandlerPlugin = {
+  readonly createHandler: McpRouteHandlerFactory;
+  readonly oauth?: McpOAuthDiscovery;
+};
 
 // Extension-usage `options` is engine-payload (unknown), so validate structurally.
-function isMcpHandlerPlugin(v: unknown): v is McpHandlerPlugin {
+export function isMcpHandlerPlugin(v: unknown): v is McpHandlerPlugin {
   return (
     typeof v === "object" &&
     v !== null &&
