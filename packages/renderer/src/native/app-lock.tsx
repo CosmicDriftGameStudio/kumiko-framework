@@ -1,5 +1,6 @@
 import {
   type ComponentType,
+  createContext,
   Fragment,
   type ReactNode,
   useCallback,
@@ -12,6 +13,9 @@ import { useTranslation } from "../index.ts";
 import { LinkButton, SignInFrame, SubmitButton } from "./sign-in-parts.tsx";
 import type { NativeBiometrics } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
+
+/** True while the cover or the lock page is up; whatever opens by itself waits, or it would lie above the lock. */
+export const AppLockedContext = createContext(false);
 
 export type AppLockOption = {
   /** Time in the background after which returning asks for Face ID, fingerprint or the device passcode. */
@@ -188,7 +192,7 @@ export function AppLock(props: AppLockProps): ReactNode {
         importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
         pointerEvents={hidden ? "none" : "auto"}
       >
-        {props.children}
+        <AppLockedContext value={hidden}>{props.children}</AppLockedContext>
       </View>
       {hidden ? (
         <Overlay>

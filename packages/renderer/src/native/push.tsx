@@ -1,10 +1,11 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { useNav } from "../app/nav.tsx";
 import { lastSegment } from "../app/qn.ts";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { useUserRoles } from "../context/user-roles-context.tsx";
+import { AppLockedContext } from "./app-lock.tsx";
 import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts";
 
 export const REGISTER_DEVICE_HANDLER = "channel-push:write:register-device";
@@ -155,7 +156,7 @@ function knownScreen(features: readonly FeatureSchema[], screenId: string): bool
   );
 }
 
-/** Opens the screen a tapped notification names; data the app does not know, or a message of another administration, is ignored. Lives inside the navigation. */
+/** Opens the screen a tapped notification names; data the app does not know, or a message of another administration, is ignored. Behind the app lock it waits for the unlock. Lives inside the navigation. */
 export function NativePushOpener({
   features,
 }: {
@@ -165,6 +166,8 @@ export function NativePushOpener({
   const nav = useNav();
   const navRef = useRef(nav);
   navRef.current = nav;
+  const locked = useContext(AppLockedContext);
+  const [waiting, setWaiting] = useState<OpenedTarget | undefined>(undefined);
   useEffect(() => {
     if (push === undefined) return;
     return push.subscribeOpened((data) => {
@@ -174,11 +177,16 @@ export function NativePushOpener({
       if (data["tenantId"] !== undefined) return;
       const target = targetOf(data["target"]) ?? legacyTarget(data);
       if (target === undefined || !knownScreen(features, target.screenId)) return;
-      navRef.current.navigate({
-        screenId: target.screenId,
-        ...(target.entityId !== undefined && { entityId: target.entityId }),
-      });
+      setWaiting(target);
     });
   }, [push, features]);
+  useEffect(() => {
+    if (locked || waiting === undefined) return;
+    setWaiting(undefined);
+    navRef.current.navigate({
+      screenId: waiting.screenId,
+      ...(waiting.entityId !== undefined && { entityId: waiting.entityId }),
+    });
+  }, [locked, waiting]);
   return null;
 }

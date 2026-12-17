@@ -124,7 +124,7 @@ At a start without network the app opens from the stored user, and the first ans
 - At a start with a stored session, and when the app returns after at least `afterSeconds` in the background, a lock page with the app name and "Unlock" covers the app and the system prompt opens by itself. Cancelling leaves the page with "Unlock" and "Sign out"; on a device without biometrics and passcode a stored session never opens: the shell signs out and asks for the password.
 - Whenever the app leaves the foreground an opaque cover hides it, so the app switcher shows nothing; coming back sooner than `afterSeconds` only lifts the cover.
 - Cover and lock page sit in a layer above everything the system presents, so an open sheet or the photo viewer is covered too: `iosSystemControls` and `androidSystemControls` bring it as `LockOverlay` (`FullWindowOverlay` of `react-native-screens` on iOS); a binding without it draws a plain view over the screen. Locking closes the keyboard.
-- The app stays mounted and hidden from screen readers behind the lock: half-written input remains, and a tapped notification opens its screen underneath, visible after unlocking.
+- The app stays mounted and hidden from screen readers behind the lock: half-written input remains, and a tapped notification opens its screen after unlocking.
 - Right after a sign-in there is no lock. Without the prop there is no lock and no cover.
 
 On Android the cover comes with the `background` state, which can be after the system took the app switcher picture; an app that must hide its content there too sets the window's secure flag in its binding.
