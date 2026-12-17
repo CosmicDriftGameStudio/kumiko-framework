@@ -226,10 +226,10 @@ describe("a catalog mail speaks the recipient's language", () => {
     expect(sent[0]?.locale).toBe("de");
   });
 
-  test("without a catalog entry nothing changes: the language stays unresolved", async () => {
+  test("without a catalog entry a templated mail gets the person's language as well", async () => {
     await notifyDirect(PLAIN, await annaWithGerman());
 
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.locale).toBeUndefined();
+    expect(sent[0]?.locale).toBe("de");
   });
 });
