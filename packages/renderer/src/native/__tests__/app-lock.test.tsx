@@ -8,7 +8,7 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 await import("../test-setup/react-native-web-alias.ts");
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 const { AppLock } = await import("../app-lock.tsx");
-const { TextInput, Text } = await import("react-native");
+const { TextInput, Text, View } = await import("react-native");
 type AppStateStatus = import("react-native").AppStateStatus;
 type BiometricResult = import("../system-controls.ts").BiometricResult;
 type LockClockReading = import("../app-lock.tsx").LockClockReading;
@@ -16,6 +16,10 @@ type LockClockReading = import("../app-lock.tsx").LockClockReading;
 afterEach(cleanup);
 
 const AFTER_SECONDS = 60;
+
+function LockLayer({ children }: { readonly children: ReactNode }): ReactNode {
+  return <View testID="lock-layer">{children}</View>;
+}
 
 function fakeAppState(): {
   readonly subscribe: (listener: (state: AppStateStatus) => void) => () => void;
@@ -206,10 +210,6 @@ describe("app lock", () => {
   });
 
   test("with a layer above the system's own windows, cover and lock page live in it and not in the page", async () => {
-    const { View } = await import("react-native");
-    const LockLayer = ({ children }: { readonly children: ReactNode }) => (
-      <View testID="lock-layer">{children}</View>
-    );
     const lock = renderLock({
       lockedAtStart: false,
       answers: ["cancelled", "success"],

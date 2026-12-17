@@ -53,4 +53,5 @@ export const PLATFORM_SERVICE_KEYS: readonly (keyof NativeSystemControls)[] = [
   "startAudioRecording",
   "secureStorage",
   "push",
+  "LockOverlay",
 ];
