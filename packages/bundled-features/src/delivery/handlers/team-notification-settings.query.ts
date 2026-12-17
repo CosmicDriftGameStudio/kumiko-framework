@@ -1,5 +1,6 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
@@ -72,7 +73,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       // What applies to someone who never chose: the team default, else the catalog default.
       const teamMode = effectiveCategoryMode({ ...view, rows: [] });
       const deviating: Omit<TeamSettingsPerson, "displayName">[] = [];
-      for (const userId of [...rowsByMember.keys()].sort()) {
+      for (const userId of [...rowsByMember.keys()].sort(compareByCodepoint)) {
         const userRows = rowsByMember.get(userId) ?? [];
         const own = ownCategoryMode(userRows, info.category, EMAIL_CHANNEL_NAME);
         if (own === null || own === teamMode) continue;
