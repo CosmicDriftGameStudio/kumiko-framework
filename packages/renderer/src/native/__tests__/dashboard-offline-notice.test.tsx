@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
-import type { Dispatcher, DispatcherError, QueryResult } from "../../headless/index.ts";
+import {
+  PageVisibilityProvider,
+  type PageVisibilityState,
+} from "../../context/page-visibility-context.tsx";
+import type { Dispatcher, DispatcherError, QueryResult, Store } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import {
   DispatcherProvider,
@@ -29,6 +34,7 @@ const { StaleNoticeProvider } = await import("../stale-notice-provider.tsx");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 const { createGapCollector } = await import("../gaps.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { ScreenRefreshContext, useScreenRefresh } = await import("../screen-refresh.tsx");
 
 afterEach(cleanup);
 
@@ -194,5 +200,90 @@ describe("the start page without network", () => {
 
     await waitFor(() => expect(network.asked.length).toBeGreaterThan(2));
     expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull();
+  });
+});
+
+type Visibility = Store<PageVisibilityState> & { set: (next: PageVisibilityState) => void };
+
+function visibilityStore(): Visibility {
+  let state: PageVisibilityState = "visible";
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set: (next) => {
+      state = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+type Pull = { current: (() => void) | undefined };
+
+// Stands in for the home list, which owns the pull and the return from the background.
+function HomeHost({ pull, children }: { readonly pull: Pull; readonly children: ReactElement }) {
+  const refresh = useScreenRefresh(true);
+  pull.current = () => refresh.pullToRefresh.props.onRefresh?.();
+  return <ScreenRefreshContext value={refresh.registry}>{children}</ScreenRefreshContext>;
+}
+
+function hostedHome(network: Network, visibility: Visibility, pull: Pull): ReactElement {
+  return (
+    <PageVisibilityProvider value={visibility}>
+      <HomeHost pull={pull}>{homePage(network, true)}</HomeHost>
+    </PageVisibilityProvider>
+  );
+}
+
+describe("reloading the start page", () => {
+  test("pulling it down loads every query again and a network failure shows one line", async () => {
+    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
+    const pull: Pull = { current: undefined };
+    render(hostedHome(network, visibilityStore(), pull));
+    await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
+    expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull();
+    network.asked.length = 0;
+
+    network.answer = { isSuccess: false, error: NETWORK_ERROR };
+    act(() => pull.current?.());
+
+    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
+    expect([...new Set(network.asked)].sort()).toEqual(["demo:query:late", "demo:query:open"]);
+    expect(screen.getAllByTestId("kumiko-screen-offline")).toHaveLength(1);
+    expect(screen.getByTestId("dashboard-home").textContent).toContain("5");
+  });
+
+  test("pulling it down while the network is back takes the line away", async () => {
+    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
+    const pull: Pull = { current: undefined };
+    render(hostedHome(network, visibilityStore(), pull));
+    await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
+    network.answer = { isSuccess: false, error: NETWORK_ERROR };
+    act(() => pull.current?.());
+    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
+
+    network.answer = { isSuccess: true, data: { count: 8 } };
+    act(() => pull.current?.());
+    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-offline")).toBeNull());
+    expect(screen.getByTestId("dashboard-home").textContent).toContain("8");
+  });
+
+  test("coming back from the background loads it once more", async () => {
+    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
+    const visibility = visibilityStore();
+    render(hostedHome(network, visibility, { current: undefined }));
+    await waitFor(() => expect(screen.getByTestId("dashboard-home").textContent).toContain("5"));
+    act(() => visibility.set("hidden"));
+    network.asked.length = 0;
+    expect(network.asked).toHaveLength(0);
+
+    network.answer = { isSuccess: false, error: NETWORK_ERROR };
+    act(() => visibility.set("visible"));
+
+    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
+    expect([...new Set(network.asked)].sort()).toEqual(["demo:query:late", "demo:query:open"]);
   });
 });

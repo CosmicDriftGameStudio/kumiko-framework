@@ -12,6 +12,7 @@ import { evalVisibleWhen, type VisibleWhenVerdict } from "../app/visible-when.ts
 import { useLocale } from "../i18n.tsx";
 import { type UseQueryResult, useQuery } from "../index.ts";
 import { useReportOffline } from "./dashboard-offline-notice.tsx";
+import { useRegisterRefetch } from "./screen-refresh.tsx";
 
 const RefreshIntervalContext = createContext<number | undefined>(undefined);
 
@@ -37,6 +38,7 @@ export function useDashboardQuery<TData>(
     ...(options.resultField !== undefined && { resultField: options.resultField }),
     ...(refreshIntervalMs !== undefined && { refetchIntervalMs: refreshIntervalMs }),
   });
+  useRegisterRefetch(result.refetch);
   const speaksOffline = useReportOffline({
     error: result.error,
     hasData: result.data !== null,

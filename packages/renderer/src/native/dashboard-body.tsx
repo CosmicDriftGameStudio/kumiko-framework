@@ -2,8 +2,16 @@ import type {
   DashboardPanelDefinition,
   DashboardStatPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useContext, useEffect } from "react";
-import { ScrollView, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { type ReactElement, type ReactNode, useContext, useEffect } from "react";
+import {
+  type RefreshControlProps,
+  ScrollView,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 import type { DashboardBodyProps } from "../app/dashboard-body.tsx";
 import { dashboardDescription } from "../app/dashboard-description.ts";
 import { panelsInNarrowOrder } from "../app/dashboard-narrow-order.ts";
@@ -31,6 +39,7 @@ import { useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
+import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
 import { shellStyles } from "./shell-styles.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
 
@@ -190,17 +199,24 @@ function Scroller({
   embedded,
   testID,
   style,
+  pullToRefresh,
   children,
 }: {
   readonly embedded: boolean;
   readonly testID: string;
   readonly style: StyleProp<ViewStyle>;
+  readonly pullToRefresh: ReactElement<RefreshControlProps>;
   readonly children: ReactNode;
 }): ReactNode {
   return embedded ? (
     <View testID={testID}>{children}</View>
   ) : (
-    <ScrollView testID={testID} style={style} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView
+      testID={testID}
+      style={style}
+      contentInsetAdjustmentBehavior="automatic"
+      refreshControl={pullToRefresh}
+    >
       {children}
     </ScrollView>
   );
@@ -222,6 +238,9 @@ export function NativeDashboardBody({
   const header = useContext(ScreenHeaderContext);
   useEffect(() => header?.enableLargeTitle(), [header]);
   const { screenParams, recordMissing } = useNativeScreenParams(screen);
+  // On the start page the home list owns the pull and the return from the background.
+  const hostRefresh = useContext(ScreenRefreshContext);
+  const ownRefresh = useScreenRefresh(hostRefresh === undefined);
   const wide = useIsWideLayout();
   const panels = panelsInNarrowOrder(screen.panels, !wide).filter(
     (panel) => panel.hideInNativeApp !== true && (wide || panel.hideOnNarrow !== true),
@@ -239,32 +258,41 @@ export function NativeDashboardBody({
     screen.record?.query === undefined ? undefined : "dashboard-record",
   ].filter((name) => name !== undefined);
   return (
-    <DashboardRefreshProvider intervalMs={resolveRefreshIntervalMs(screen.refresh, null)}>
-      <StatBoardProvider>
-        <Scroller embedded={embedded} testID={`dashboard-${screen.id}`} style={shell.fill}>
-          <OfflineNoticeProvider>
-            {description === undefined ? null : <Text style={styles.footnote}>{description}</Text>}
-            {gaps.map((name) => (
-              <ReportGap key={name} name={name} />
-            ))}
-            {recordMissing
-              ? null
-              : blocks.map((block) => (
-                  <BlockView
-                    key={block.kind === "stats" ? block.id : block.panel.id}
-                    block={block}
-                    screenId={screen.id}
-                    withStatus={isHome && block === firstStatsBlock}
-                    statusStats={statusStats}
-                    screenParams={screenParams}
-                    translate={tr}
-                    narrow={!wide}
-                  />
-                ))}
-            <View style={styles.bottom} />
-          </OfflineNoticeProvider>
-        </Scroller>
-      </StatBoardProvider>
-    </DashboardRefreshProvider>
+    <ScreenRefreshContext value={hostRefresh ?? ownRefresh.registry}>
+      <DashboardRefreshProvider intervalMs={resolveRefreshIntervalMs(screen.refresh, null)}>
+        <StatBoardProvider>
+          <Scroller
+            embedded={embedded}
+            testID={`dashboard-${screen.id}`}
+            style={shell.fill}
+            pullToRefresh={ownRefresh.pullToRefresh}
+          >
+            <OfflineNoticeProvider>
+              {description === undefined ? null : (
+                <Text style={styles.footnote}>{description}</Text>
+              )}
+              {gaps.map((name) => (
+                <ReportGap key={name} name={name} />
+              ))}
+              {recordMissing
+                ? null
+                : blocks.map((block) => (
+                    <BlockView
+                      key={block.kind === "stats" ? block.id : block.panel.id}
+                      block={block}
+                      screenId={screen.id}
+                      withStatus={isHome && block === firstStatsBlock}
+                      statusStats={statusStats}
+                      screenParams={screenParams}
+                      translate={tr}
+                      narrow={!wide}
+                    />
+                  ))}
+              <View style={styles.bottom} />
+            </OfflineNoticeProvider>
+          </Scroller>
+        </StatBoardProvider>
+      </DashboardRefreshProvider>
+    </ScreenRefreshContext>
   );
 }

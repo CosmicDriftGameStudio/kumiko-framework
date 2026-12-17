@@ -265,7 +265,7 @@ describe("HomeList start page", () => {
         <HomeNoticeContext value={Notice}>{startPage([], [], withDashboard)}</HomeNoticeContext>,
       );
       const list = await screen.findByTestId("nav-list");
-      expect(list.firstElementChild?.querySelector('[data-testid="app-notice"]')).not.toBeNull();
+      expect(list.lastElementChild?.querySelector('[data-testid="app-notice"]')).not.toBeNull();
       cleanup();
     }
   });
@@ -499,7 +499,8 @@ describe("HomeList start page on Android", () => {
   test("with the floating button the scrolling menu keeps room below its last row", () => {
     render(startPage([], [], false));
     screen.getByTestId("fab");
-    const content = screen.getByTestId("nav-list").firstElementChild;
+    // react-native-web puts the refresh control before the content container.
+    const content = screen.getByTestId("nav-list").lastElementChild;
     expect(content === null ? "" : getComputedStyle(content).paddingBottom).toBe("96px");
   });
 

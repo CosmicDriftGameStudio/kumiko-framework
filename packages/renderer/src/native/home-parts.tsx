@@ -17,6 +17,7 @@ import type { HomeEntry, HomeGroup } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
 import { ROW_CONTENT_INSET, RowRule } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
+import { useRegisterRefetch } from "./screen-refresh.tsx";
 import {
   androidSectionHeading,
   brandSectionHeading,
@@ -365,11 +366,12 @@ function BadgePill({ badge }: { readonly badge: NonNullable<HomeEntry["badge"]> 
   const styles = useThemedStyles(homeStyles);
   const theme = useNativeTheme();
   const onAccent = useContext(SelectedRowContext);
-  const { data, error } = useQuery<Readonly<Record<string, unknown>>>(
+  const { data, error, refetch } = useQuery<Readonly<Record<string, unknown>>>(
     badge.query,
     {},
     { live: true, batch: true },
   );
+  useRegisterRefetch(refetch);
   const count = data?.[badge.field];
   if (error !== null || typeof count !== "number" || !(count > 0)) return null;
   const colors = toneColors(theme, toneNameOf(badge.tone ?? "negative") ?? "negative");
