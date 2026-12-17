@@ -11,7 +11,10 @@ const styles = StyleSheet.create({ edge: { paddingLeft: 8, paddingRight: 16 } })
 /** A phone row has room for one button, so it is the first `display: "button"` action; every action stays in the menu. */
 export function rowButtonOf(
   actions: readonly DataTableRowAction[],
+  selecting: boolean,
 ): DataTableRowAction | undefined {
+  // While selecting, a tap anywhere on the row chooses it.
+  if (selecting) return undefined;
   return actions.find((action) => action.display === "button" && action.rowClick !== true);
 }
 

@@ -384,9 +384,12 @@ describe("Form native scroll to the first field with an error", () => {
     }
   });
 
-  // Each measuring step is one timer turn (three in a row). Counting turns instead of milliseconds holds on a busy machine.
-  async function measuringSettled(): Promise<void> {
-    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+  // The form measures its target on the screen twice (against the keyboard, then in the viewport), and the viewport last; after that it has decided.
+  function hasDecided(target: Element): boolean {
+    const measured = spyOn(Element.prototype, "getBoundingClientRect").mock.contexts;
+    return (
+      measured.filter((element) => element === target).length === 2 && measured.at(-1) !== target
+    );
   }
 
   // react-native-web has no on-screen keyboard and no `metrics`.
@@ -439,11 +442,12 @@ describe("Form native scroll to the first field with an error", () => {
   ])("$name", async ({ banner, top, closes, scrolls }) => {
     const scroll = spyOnScroll();
     render(<FormWithKey withError={!banner} banner={banner} />);
-    const restore = banner ? placeAtTop(screen.getByRole("alert"), top) : placeErrorField(top);
+    const target = banner ? screen.getByRole("alert") : screen.getByRole("group", { name: "B" });
+    const restore = placeAtTop(target, top);
     const keyboard = showKeyboardAt(300);
     try {
       fireEvent.click(screen.getByText("bump"));
-      await measuringSettled();
+      await waitFor(() => expect(hasDecided(target)).toBe(true));
       expect(keyboard.dismiss).toHaveBeenCalledTimes(closes);
       expect(scroll).toHaveBeenCalledTimes(scrolls);
     } finally {

@@ -619,6 +619,7 @@ function RowTail({
   title,
   row,
   actions,
+  button,
   hasDetailOpener,
   selecting,
   ruleAt,
@@ -629,6 +630,7 @@ function RowTail({
   readonly title: string;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
+  readonly button: DataTableRowAction | undefined;
   readonly hasDetailOpener: boolean;
   readonly selecting: boolean;
   readonly ruleAt: "top" | "bottom" | undefined;
@@ -638,6 +640,14 @@ function RowTail({
   const styles = useThemedStyles(rowStyles);
   return (
     <>
+      {button !== undefined && (
+        <RowButton
+          key={button.id}
+          action={button}
+          row={row}
+          testId={`${rowTestId}-button-${button.id}`}
+        />
+      )}
       {actions.length > 0 && showsRowMenu(hasDetailOpener, selecting) && (
         <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
       )}
@@ -705,8 +715,7 @@ export function ListRow({
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);
   const editedFields = new Set(editors.map((entry) => entry.field));
-  // While selecting, a tap anywhere on the row chooses it.
-  const button = selecting ? undefined : rowButtonOf(actions);
+  const button = rowButtonOf(actions, selecting);
   const content = (
     <RowContent
       props={props}
@@ -757,19 +766,12 @@ export function ListRow({
             {content}
           </RowBody>
           <RowCellEditors editors={editors} locked={selecting} rowTestId={rowTestId} />
-          {button !== undefined && (
-            <RowButton
-              key={button.id}
-              action={button}
-              row={row}
-              testId={`${rowTestId}-button-${button.id}`}
-            />
-          )}
           <RowTail
             rowTestId={rowTestId}
             title={title}
             row={row}
             actions={actions}
+            button={button}
             hasDetailOpener={detailOpener !== undefined}
             selecting={selecting}
             ruleAt={ruleSideOf(first, last)}
