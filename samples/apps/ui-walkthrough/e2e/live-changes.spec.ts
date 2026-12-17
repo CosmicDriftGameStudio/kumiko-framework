@@ -317,7 +317,7 @@ test("list: a changed row swaps in place, new and dropped entries wait behind th
     await expect(showChanges).toContainText("1 neu, 1 weg");
     await expect(page.getByText("Praxis Dr. Albers")).toHaveCount(0);
     await expect(rowOf(page, krueger)).toBeVisible();
-    await expect(cellOf(page, krueger, "mieter")).toHaveClass(/line-through/);
+    await expect(cellOf(page, krueger, "mieter")).toHaveClass(/text-muted-foreground/);
     expect(await rowTop(page, ahlers)).toBe(ahlersTop);
     await shot(page, "09-liste-knopf");
     await shotOnPhone(page, "10-liste-knopf-mobil");

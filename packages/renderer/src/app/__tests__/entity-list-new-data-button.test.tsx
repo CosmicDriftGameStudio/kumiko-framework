@@ -38,7 +38,6 @@ const RowsAndToolbarEnd: ComponentType<DataTableProps> = (props) => (
         <li
           key={String(row["id"])}
           data-muted={String(props.rowMuted?.({ id: String(row["id"]), values: row }) === true)}
-          data-struck={String(props.rowStruck?.({ id: String(row["id"]), values: row }) === true)}
         >
           {String(row["id"])}
         </li>
@@ -148,7 +147,7 @@ function mountList(initial: readonly ServerRow[]) {
         data: {
           id,
           aggregateType: "unit",
-          eventType: `unit.${eventType}`,
+          eventType,
           createdAt: "2026-01-01T00:00:00.000Z",
         },
       });
@@ -157,8 +156,7 @@ function mountList(initial: readonly ServerRow[]) {
   return { server, change };
 }
 
-const isStruck = (id: string): boolean =>
-  screen.getByText(id).getAttribute("data-struck") === "true";
+const isMuted = (id: string): boolean => screen.getByText(id).getAttribute("data-muted") === "true";
 
 describe("entityList new-data button", () => {
   test('a new entry reads "Show 1 new entry", leaves the rows alone and goes away after the click', async () => {
@@ -181,10 +179,10 @@ describe("entityList new-data button", () => {
     expect(server.fullLoads).toBe(loadsBefore + 1);
   });
 
-  test("a deleted row stands struck and clickable-in-place until the reload, and the button says it is gone", async () => {
+  test("a deleted row stands grey and clickable-in-place until the reload, and the button says it is gone", async () => {
     const { server, change } = mountList([serverRow("unit-1"), serverRow("unit-2")]);
     await waitFor(() => screen.getByText("unit-2"));
-    expect(isStruck("unit-2")).toBe(false);
+    expect(isMuted("unit-2")).toBe(false);
 
     server.rows = [serverRow("unit-1")];
     change("unit-2", "deleted");
@@ -192,38 +190,26 @@ describe("entityList new-data button", () => {
     const button = await waitFor(() => screen.getByTestId("render-list-new-data"));
     expect(button.textContent).toBe("1 entry gone, refresh");
     expect(button.getAttribute("data-collapsed")).toBe("1 gone");
-    expect(isStruck("unit-2")).toBe(true);
-    expect(isStruck("unit-1")).toBe(false);
+    expect(isMuted("unit-2")).toBe(true);
+    expect(isMuted("unit-1")).toBe(false);
 
     fireEvent.click(button);
     await waitFor(() => expect(screen.queryByText("unit-2")).toBeNull());
     expect(screen.queryByTestId("render-list-new-data")).toBeNull();
   });
 
-  test("a row that only left the list stands grey, not struck: its record still exists", async () => {
-    const { server, change } = mountList([serverRow("unit-1"), serverRow("unit-2")]);
-    await waitFor(() => screen.getByText("unit-2"));
-
-    server.rows = [serverRow("unit-1")];
-    change("unit-2", "updated");
-
-    await waitFor(() => screen.getByTestId("render-list-new-data"));
-    expect(screen.getByText("unit-2").getAttribute("data-muted")).toBe("true");
-    expect(isStruck("unit-2")).toBe(false);
-  });
-
-  test("a deleted row that comes back is no longer struck and the button leaves", async () => {
+  test("a deleted row that comes back is no longer grey and the button leaves", async () => {
     const { server, change } = mountList([serverRow("unit-1"), serverRow("unit-2")]);
     await waitFor(() => screen.getByText("unit-2"));
 
     server.rows = [serverRow("unit-1")];
     change("unit-2", "deleted");
-    await waitFor(() => expect(isStruck("unit-2")).toBe(true));
+    await waitFor(() => expect(isMuted("unit-2")).toBe(true));
 
     server.rows = [serverRow("unit-1"), serverRow("unit-2", 2)];
     change("unit-2", "updated");
     await waitFor(() => expect(screen.queryByTestId("render-list-new-data")).toBeNull());
-    expect(isStruck("unit-2")).toBe(false);
+    expect(isMuted("unit-2")).toBe(false);
   });
 
   test('new and gone together read "Show 1 new, 1 gone" and collapse to "1 new, 1 gone"', async () => {
@@ -240,7 +226,7 @@ describe("entityList new-data button", () => {
       return found;
     });
     expect(button.getAttribute("data-collapsed")).toBe("1 new, 1 gone");
-    expect(isStruck("unit-2")).toBe(true);
+    expect(isMuted("unit-2")).toBe(true);
   });
 
   test('several new entries read "Show 2 new entries"', async () => {

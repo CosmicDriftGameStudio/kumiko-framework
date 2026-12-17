@@ -20,12 +20,3 @@ export function rowMutedFromField(
   return (row) =>
     (field !== undefined && row.values[field] === true) || (hasDropped && droppedIds.has(row.id));
 }
-
-/** Strikes a dropped row whose record was deleted; one that only left the list stays grey. */
-export function rowStruckWhenDeleted(
-  droppedIds: ReadonlySet<string> | undefined,
-  deletedIds: ReadonlySet<string>,
-): DataTableProps["rowStruck"] {
-  if (droppedIds === undefined || droppedIds.size === 0 || deletedIds.size === 0) return undefined;
-  return (row) => droppedIds.has(row.id) && deletedIds.has(row.id);
-}
