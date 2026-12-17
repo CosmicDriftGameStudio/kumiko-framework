@@ -51,6 +51,11 @@ export {
 } from "./handlers/login.write.ts";
 export type { LoginCodeOptions } from "./handlers/request-login-code.write.ts";
 export { LoginCodeNotificationType } from "./login-code-mail.ts";
+export {
+  LOGIN_LINK_REQUESTED_EVENT_QN,
+  type LoginLinkRequestedPayload,
+  loginLinkRequestedSchema,
+} from "./login-link-requested-event.ts";
 export { AuthMailNotificationTypes } from "./mail-notifications.ts";
 export {
   AUTH_SELF_REGISTRATION_FEATURE,

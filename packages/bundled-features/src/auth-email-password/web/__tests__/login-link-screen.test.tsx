@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { LoginLinkScreen } from "../login-link-screen.tsx";
@@ -229,5 +229,119 @@ describe("LoginLinkScreen when the link peek fails", () => {
     } finally {
       timeout.mockRestore();
     }
+  });
+});
+
+describe("LoginLinkScreen prefilled from its own URL", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  function openAt(url: string): void {
+    window.history.replaceState(null, "", url);
+  }
+
+  function emailField(): HTMLInputElement {
+    return screen.getByLabelText(/email/i) as HTMLInputElement;
+  }
+
+  function requestBodies(fetchMock: ReturnType<typeof linkFetch>): unknown[] {
+    return fetchMock.mock.calls
+      .filter((call) => (call as unknown[])[0] === "/api/auth/request-login-link")
+      .map((call) => JSON.parse(((call as unknown[])[1] as { body: string }).body));
+  }
+
+  test("the fragment fills the field and nothing is sent until the click", async () => {
+    const fetchMock = deadLinkFetch();
+    openAt("/login/link#email=dealer%40example.com");
+
+    renderWithProviders(<LoginLinkScreen token="" />);
+
+    expect(emailField().value).toBe("dealer@example.com");
+    expect(callsOtherThanInfo(fetchMock)).toBe(0);
+  });
+
+  test("the query is the fallback, the fragment wins when both are there", () => {
+    deadLinkFetch();
+    openAt("/login/link?email=query%40example.com");
+    const first = renderWithProviders(<LoginLinkScreen token="" />);
+    expect(emailField().value).toBe("query@example.com");
+    first.unmount();
+
+    openAt("/login/link?email=query%40example.com#email=fragment%40example.com");
+    renderWithProviders(<LoginLinkScreen token="" />);
+    expect(emailField().value).toBe("fragment@example.com");
+  });
+
+  test("an unencoded plus survives", () => {
+    deadLinkFetch();
+    openAt("/login/link#email=dealer+offers@example.com");
+
+    renderWithProviders(<LoginLinkScreen token="" />);
+
+    expect(emailField().value).toBe("dealer+offers@example.com");
+  });
+
+  test("an invalid or overlong address leaves the field empty", () => {
+    deadLinkFetch();
+    openAt("/login/link#email=not-an-address");
+    const first = renderWithProviders(<LoginLinkScreen token="" />);
+    expect(emailField().value).toBe("");
+    first.unmount();
+
+    openAt(`/login/link#email=${"a".repeat(250)}%40example.com`);
+    renderWithProviders(<LoginLinkScreen token="" />);
+    expect(emailField().value).toBe("");
+  });
+
+  test("the field stays editable", () => {
+    deadLinkFetch();
+    openAt("/login/link#email=dealer%40example.com");
+    renderWithProviders(<LoginLinkScreen token="" />);
+
+    fireEvent.change(emailField(), { target: { value: "other@example.com" } });
+
+    expect(emailField().value).toBe("other@example.com");
+  });
+
+  test("the click sends the address with the source", async () => {
+    const fetchMock = deadLinkFetch();
+    openAt("/login/link?src=weekly-46#email=dealer%40example.com");
+    renderWithProviders(<LoginLinkScreen token="" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send link" }));
+
+    await waitFor(() => expect(requestBodies(fetchMock)).toHaveLength(1));
+    expect(requestBodies(fetchMock)[0]).toEqual({
+      email: "dealer@example.com",
+      source: "weekly-46",
+    });
+  });
+
+  test("an invalid source is left out of the request", async () => {
+    const fetchMock = deadLinkFetch();
+    openAt("/login/link?src=bad%20value#email=dealer%40example.com");
+    renderWithProviders(<LoginLinkScreen token="" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send link" }));
+
+    await waitFor(() => expect(requestBodies(fetchMock)).toHaveLength(1));
+    expect(requestBodies(fetchMock)[0]).toEqual({ email: "dealer@example.com" });
+  });
+
+  test("a new link by the dead token carries the source", async () => {
+    const fetchMock = linkFetch({
+      state: "expired",
+      appName: "Acme Cars",
+      maskedEmail: "d***@a***.es",
+      reasonKey: "auth.loginLink.reason",
+    });
+    openAt("/login/link?src=weekly-46");
+    renderWithProviders(<LoginLinkScreen token="dead" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Email me a new link" }));
+
+    await waitFor(() => expect(requestBodies(fetchMock)).toHaveLength(1));
+    expect(requestBodies(fetchMock)[0]).toEqual({ token: "dead", source: "weekly-46" });
   });
 });

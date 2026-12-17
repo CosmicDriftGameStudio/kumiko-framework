@@ -11,6 +11,7 @@ import { NotFoundError } from "../errors/index.ts";
 import { toClientWriteErrorInfo, type WriteErrorInfo } from "../errors/write-error-info.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
+import { LOGIN_LINK_SOURCE_PATTERN } from "../utils/login-link-source.ts";
 import { MAX_RETURN_PATH_LENGTH } from "../utils/return-path-limit.ts";
 import { toContentfulStatus } from "./contentful-status.ts";
 
@@ -57,6 +58,8 @@ export const SignupRequestBody = z.object({
 export const LoginLinkRequestBody = z.object({
   email: z.email().optional(),
   token: z.string().min(1).max(512).optional(),
+  // Campaign label for the requested-event; a bad value is dropped, never a reason to send no mail.
+  source: z.string().regex(LOGIN_LINK_SOURCE_PATTERN).optional().catch(undefined),
 });
 
 // Shape guard for "handler not registered" — the only legitimate reason to

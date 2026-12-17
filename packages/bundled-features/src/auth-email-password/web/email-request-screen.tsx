@@ -21,6 +21,8 @@ export type EmailRequestScreenProps = {
   readonly loginHref: string;
   readonly fieldId: string;
   readonly textKeys: EmailRequestTextKeys;
+  /** Pre-filled address; the field stays editable and nothing is sent until the person submits. */
+  readonly initialEmail?: string;
   readonly submitEmail: (email: string) => Promise<AuthTokenResult>;
 };
 
@@ -32,11 +34,12 @@ export function EmailRequestScreen({
   loginHref,
   fieldId,
   textKeys,
+  initialEmail = "",
   submitEmail,
 }: EmailRequestScreenProps): ReactNode {
   const t = useTranslation();
   const { Form, Field, Input, Button, Link } = usePrimitives();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
