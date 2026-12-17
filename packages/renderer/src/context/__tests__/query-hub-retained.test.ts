@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { DispatcherError, QueryResult } from "../../headless/index.ts";
 import { createMockDispatcher } from "../../testing.ts";
 import { createQueryHub, type QueryHubRequest, queryHubKey } from "../query-hub.ts";
@@ -19,7 +19,7 @@ const FORBIDDEN: DispatcherError = {
 
 type Script = { next: QueryResult<unknown> | undefined; calls: string[] };
 
-function scriptedHub(retainedAnswers: number, clock: { now: number } = { now: 1000 }) {
+function scriptedHub(retainedAnswers: number) {
   const script: Script = { next: undefined, calls: [] };
   const dispatcher = createMockDispatcher({
     query: async (type, payload) => {
@@ -27,11 +27,8 @@ function scriptedHub(retainedAnswers: number, clock: { now: number } = { now: 10
       return script.next ?? { isSuccess: true, data: { type } };
     },
   });
-  const hub = createQueryHub(dispatcher, createQueryPools(), {
-    retainedAnswers,
-    now: () => clock.now,
-  });
-  return { hub, script, clock };
+  const hub = createQueryHub(dispatcher, createQueryPools(), { retainedAnswers });
+  return { hub, script };
 }
 
 function requestOf(type: string): QueryHubRequest {
@@ -53,7 +50,23 @@ async function close(unsubscribe: () => void): Promise<void> {
   await settle();
 }
 
+afterEach(() => {
+  setSystemTime();
+});
+
 describe("query hub retained answers", () => {
+  test("a subscriber that loads on demand starts empty", async () => {
+    const { hub, script } = scriptedHub(5);
+    await close(await open(hub, "f:query:a"));
+    const before = script.calls.length;
+    const request = { ...requestOf("f:query:a"), autoLoad: false };
+    const unsubscribe = hub.subscribe(keyOf("f:query:a"), request, () => {});
+    await settle();
+    expect(hub.getState(keyOf("f:query:a"))?.hasData).toBe(false);
+    expect(script.calls).toHaveLength(before);
+    unsubscribe();
+  });
+
   test("by default an entry is gone after the last unsubscribe", async () => {
     const { hub } = scriptedHub(0);
     await close(await open(hub, "f:query:a"));
@@ -61,11 +74,12 @@ describe("query hub retained answers", () => {
   });
 
   test("a retained entry shows its old data at once and keeps it when the reload fails", async () => {
-    const { hub, script, clock } = scriptedHub(5);
+    setSystemTime(1000);
+    const { hub, script } = scriptedHub(5);
     await close(await open(hub, "f:query:a"));
     expect(hub.getState(keyOf("f:query:a"))?.hasData).toBe(true);
 
-    clock.now = 2000;
+    setSystemTime(2000);
     script.next = { isSuccess: false, error: NETWORK_ERROR };
     const seen: Array<{ hasData: boolean; loading: boolean }> = [];
     const unsubscribe = hub.subscribe(keyOf("f:query:a"), requestOf("f:query:a"), () => {
@@ -85,10 +99,11 @@ describe("query hub retained answers", () => {
   });
 
   test("a new answer moves the answer time, also when the data is the same", async () => {
-    const { hub, clock } = scriptedHub(5);
+    setSystemTime(1000);
+    const { hub } = scriptedHub(5);
     const unsubscribe = await open(hub, "f:query:a");
     expect(hub.getAnsweredAt(keyOf("f:query:a"))).toBe(1000);
-    clock.now = 4000;
+    setSystemTime(4000);
     await hub.load(keyOf("f:query:a"), "refetch");
     expect(hub.getAnsweredAt(keyOf("f:query:a"))).toBe(4000);
     unsubscribe();

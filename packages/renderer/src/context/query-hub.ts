@@ -113,7 +113,6 @@ export type QueryHubOptions = {
   // How many entries with data stay in memory after their last unsubscribe, oldest dropped first.
   // RAM only, never persisted. 0 keeps the web behaviour: an entry lives while a hook uses it.
   readonly retainedAnswers?: number;
-  readonly now?: () => number;
 };
 
 // A refusal says the old data must not be shown any more, whatever it was answered before.
@@ -126,7 +125,7 @@ export function createQueryHub(
   pools: QueryPools,
   options: QueryHubOptions = {},
 ): QueryHub {
-  const { retainedAnswers = 0, now = Date.now } = options;
+  const { retainedAnswers = 0 } = options;
   const entries = new Map<string, Entry>();
   // Keys of entries nobody is subscribed to, in the order they were let go.
   const retained = new Set<string>();
@@ -160,7 +159,7 @@ export function createQueryHub(
     // An unchanged answer keeps the old reference, so nobody redraws or reloads what depends on it.
     const data = state.hasData ? shareStructure(state.data, answer) : answer;
     entry.answerSeq += 1;
-    entry.answeredAt = now();
+    entry.answeredAt = Date.now();
     const unchanged =
       state.hasData &&
       state.data === data &&
@@ -269,9 +268,10 @@ export function createQueryHub(
   return {
     subscribe(key, request, listener) {
       let entry = entries.get(key);
-      const kept = retained.has(key) ? entry : undefined;
-      if (kept !== undefined) retained.delete(key);
-      if (entry === undefined || kept !== undefined) {
+      const wasRetained = retained.delete(key);
+      // A subscriber that loads on demand gets no reload, so it must not mistake old data for an answer.
+      const kept = wasRetained && request.autoLoad ? entry : undefined;
+      if (entry === undefined || wasRetained) {
         entry = {
           request,
           state: kept?.state ?? EMPTY_STATE,

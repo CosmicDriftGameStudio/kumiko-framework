@@ -12,6 +12,7 @@ import {
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
+import type { DataTableProps } from "../../primitives.tsx";
 import {
   cleanup,
   createMockDispatcher,
@@ -238,20 +239,20 @@ describe("contact targets", () => {
   });
 
   test("a list column with the phone format dials on the page drawn from the row", () => {
-    const columns = [
-      { field: "name", label: "Name", type: "text" },
-      { field: "phone", label: "Phone", type: "text", renderer: { format: "phone" } },
-      { field: "city", label: "City", type: "text" },
+    const columns: DataTableProps["columns"] = [
+      { field: "name", label: "Name", type: "text", sortable: false },
+      {
+        field: "phone",
+        label: "Phone",
+        type: "text",
+        sortable: false,
+        renderer: { format: "phone" },
+      },
+      { field: "city", label: "City", type: "text", sortable: false },
     ];
     const row = { id: "r1", values: { name: "Ada", phone: "+49 30 99", city: "Berlin" } };
-    const entries = detailEntriesOf(
-      { columns } as never,
-      row,
-      "en-US",
-      ((key: string) => key) as never,
-      0,
-    );
-    expect(entries.find((entry) => entry.field === "phone")?.contactHref).toBe("tel:+4930" + "99");
+    const entries = detailEntriesOf({ columns }, row, "en-US", (key: string) => key, 0);
+    expect(entries.find((entry) => entry.field === "phone")?.contactHref).toBe("tel:+493099");
     expect(entries.find((entry) => entry.field === "city")?.contactHref).toBeUndefined();
   });
 });
