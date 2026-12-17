@@ -345,6 +345,33 @@ describe("the status card tells the truth", () => {
     expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
   });
 
+  test("a tile that loses its figure takes the card away; without network the card stays", async () => {
+    const network: Network = {
+      answer: () => ({ isSuccess: true, data: { count: { count: 0 } } }),
+      asked: [],
+    };
+    const pull: Pull = { current: undefined };
+    render(
+      <StatusPage
+        screen={statScreen({ resultField: "count" })}
+        visibility={visibilityStore()}
+        dispatcher={dispatcherOf(network)}
+        pull={pull}
+        redraw={{ current: undefined }}
+      />,
+    );
+    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+
+    network.answer = () => ({ isSuccess: false, error: NETWORK_ERROR });
+    act(() => pull.current?.());
+    await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
+    screen.getByTestId("dashboard-home-status");
+
+    network.answer = () => ({ isSuccess: true, data: { count: null } });
+    act(() => pull.current?.());
+    await waitFor(() => expect(screen.queryByTestId("dashboard-home-status")).toBeNull());
+  });
+
   test("the time keeps running with the polling although the answer stays the same", async () => {
     const morning = Date.UTC(2026, 0, 5, 8, 12);
     const clock = spyOn(Date, "now").mockReturnValue(morning);

@@ -106,7 +106,7 @@ function useStatReport(
   tone: ReturnType<typeof statToneOf>,
   translate: Translate,
 ): void {
-  const { report, register, forget } = useStatBoard();
+  const { report, unreport, register, forget } = useStatBoard();
   const { text: label, hasCount: labelHasCount } = countedLabelOf(
     translate,
     stat.narrowLabel ?? stat.label,
@@ -117,10 +117,13 @@ function useStatReport(
     return () => forget(stat.id);
   }, [stat.id, register, forget]);
   useEffect(() => {
-    if (answeredAt !== null) {
-      report(stat.id, { value: numeric, tone, label, labelHasCount, answeredAtMs: answeredAt });
+    if (answeredAt === null) {
+      // The figure is gone (empty field, refused access): an earlier report must not keep the card saying all clear.
+      unreport(stat.id);
+      return;
     }
-  }, [answeredAt, stat.id, numeric, tone, label, labelHasCount, report]);
+    report(stat.id, { value: numeric, tone, label, labelHasCount, answeredAtMs: answeredAt });
+  }, [answeredAt, stat.id, numeric, tone, label, labelHasCount, report, unreport]);
 }
 
 // A tone lights the symbol only while there is something to count.

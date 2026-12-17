@@ -9,6 +9,8 @@ type StatBoard = {
   readonly mounted: ReadonlySet<string>;
   readonly report: (statId: string, report: StatReport) => void;
   readonly register: (statId: string) => void;
+  /** A tile that lost its figure takes the report back and stays on the board as waiting. */
+  readonly unreport: (statId: string) => void;
   /** A tile leaving the screen takes its report with it. */
   readonly forget: (statId: string) => void;
 };
@@ -20,6 +22,7 @@ const StatBoardContext = createContext<StatBoard>({
   reports: NO_REPORTS,
   mounted: NO_TILES,
   report: () => {},
+  unreport: () => {},
   register: () => {},
   forget: () => {},
 });
@@ -30,6 +33,14 @@ export function StatBoardProvider({ children }: { readonly children: ReactNode }
   const [mounted, setMounted] = useState<ReadonlySet<string>>(NO_TILES);
   const report = useCallback((statId: string, next: StatReport) => {
     setReports((prev) => new Map(prev).set(statId, next));
+  }, []);
+  const unreport = useCallback((statId: string) => {
+    setReports((prev) => {
+      if (!prev.has(statId)) return prev;
+      const next = new Map(prev);
+      next.delete(statId);
+      return next;
+    });
   }, []);
   const register = useCallback((statId: string) => {
     setMounted((prev) => (prev.has(statId) ? prev : new Set(prev).add(statId)));
@@ -49,8 +60,8 @@ export function StatBoardProvider({ children }: { readonly children: ReactNode }
     });
   }, []);
   const board = useMemo(
-    () => ({ reports, mounted, report, register, forget }),
-    [reports, mounted, report, register, forget],
+    () => ({ reports, mounted, report, unreport, register, forget }),
+    [reports, mounted, report, unreport, register, forget],
   );
   return <StatBoardContext value={board}>{children}</StatBoardContext>;
 }

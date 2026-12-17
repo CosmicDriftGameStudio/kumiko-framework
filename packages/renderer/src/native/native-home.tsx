@@ -329,8 +329,8 @@ export function HomeList({
                 contentInsetAdjustmentBehavior="automatic"
                 keyboardShouldPersistTaps="handled"
               >
+                {collapsingTitle.largeTitle}
                 <OfflineNoticeProvider>
-                  {collapsingTitle.largeTitle}
                   {HomeNotice === undefined ? null : <HomeNotice />}
                   {searchInList ? (
                     <SidebarSearchRow
