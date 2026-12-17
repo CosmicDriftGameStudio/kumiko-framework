@@ -7,6 +7,7 @@ import type {
   ConfigSeedDef,
   ExtensionSelectorPanel,
   JobDefinition,
+  NotificationCatalogEntry,
   NotificationDataFn,
   NotificationLocalizedTemplate,
   NotificationRecipientFn,
@@ -256,6 +257,7 @@ export type FeatureRegistrar<TFeature extends string = string> = {
     readonly unsubscribe?: boolean;
     readonly requiresOptIn?: boolean;
     readonly tenantTransport?: boolean;
+    readonly catalog?: NotificationCatalogEntry;
   }): void;
 
   translations(def: TranslationsDef): void;

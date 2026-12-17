@@ -43,6 +43,7 @@ import {
   validateLiveEntities,
   validateMaxDefers,
   validateMaxPerTenant,
+  validateNotificationCatalogCategories,
   validateNotificationRecordMappings,
   validateNotificationRenamedFrom,
   validatePerTenantJobOptions,
@@ -94,6 +95,7 @@ export function createRegistry(rawFeatures: readonly FeatureDefinition[]): Regis
   resolveNotificationTriggersAndRegisterHooks(state);
   validateNotificationRecordMappings(state);
   validateNotificationRenamedFrom(state);
+  validateNotificationCatalogCategories(state);
   validateLifecycleHookTargets(state);
   validateEntityHookTargets(state, features);
   resolveJobTriggers(state);

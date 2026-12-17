@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
@@ -23,6 +24,33 @@ import { createDeliveryFeature } from "../feature.ts";
 import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 
+const SECURITY_TYPE = "retention:notify:sign-in";
+const RENAMED_SECURITY_TYPE = "retention:notify:old-sign-in";
+const NOTICE_TYPE = "retention:notify:news";
+
+const retentionFeature = defineFeature("retention", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.notification({
+    name: "sign-in",
+    renamedFrom: [RENAMED_SECURITY_TYPE],
+    catalog: {
+      kind: "security",
+      category: "sign-in",
+      channels: { inApp: "on" },
+      timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
+    name: "news",
+    catalog: {
+      kind: "notice",
+      category: "news",
+      channels: { inApp: "on" },
+      timeToLiveMinutes: 60,
+    },
+  });
+});
+
 let stack: TestStack;
 let db: DbConnection;
 let deliveryService: DeliveryService;
@@ -37,6 +65,7 @@ beforeAll(async () => {
       createTenantFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
+      retentionFeature,
     ],
     extraContext: { configResolver: createConfigResolver() },
   });
@@ -84,6 +113,63 @@ async function attemptCounts(): Promise<{ events: number; rows: number }> {
   const rows = await selectMany(db, deliveryAttemptsTable, {});
   return { events: events.length, rows: rows.length };
 }
+
+async function notifyAs(types: readonly string[]): Promise<void> {
+  for (const notificationType of types) {
+    await deliveryService.notify(
+      notificationType,
+      { to: admin.id, data: { title: "T", body: "B" } },
+      admin,
+      admin.tenantId,
+    );
+  }
+}
+
+async function remainingTypes(): Promise<string[]> {
+  const rows = await selectMany<{ notificationType: string }>(db, deliveryAttemptsTable, {});
+  return rows.map((row) => row.notificationType).sort();
+}
+
+describe("runAttemptLogRetention by kind", () => {
+  test("a security message outlives the period of the app, a notice does not", async () => {
+    await notifyAs([SECURITY_TYPE, RENAMED_SECURITY_TYPE, NOTICE_TYPE]);
+    await letConsumersCatchUp();
+    const hundredDaysLater = Temporal.Now.instant().add({ hours: 100 * ONE_DAY_HOURS });
+
+    await runAttemptLogRetention(db, {
+      olderThanDays: 90,
+      registry: stack.registry,
+      now: hundredDaysLater,
+    });
+
+    expect(await remainingTypes()).toEqual([RENAMED_SECURITY_TYPE, SECURITY_TYPE].sort());
+    expect(await attemptCounts()).toEqual({ events: 2, rows: 2 });
+  });
+
+  test("a security message goes after 3 years", async () => {
+    await notifyAs([SECURITY_TYPE, NOTICE_TYPE]);
+    await letConsumersCatchUp();
+    const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
+
+    await runAttemptLogRetention(db, { olderThanDays: 90, registry: stack.registry, now: later });
+
+    expect(await attemptCounts()).toEqual({ events: 0, rows: 0 });
+  });
+
+  test("a period of the app longer than 3 years also holds for security messages", async () => {
+    await notifyAs([SECURITY_TYPE]);
+    await letConsumersCatchUp();
+    const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
+
+    await runAttemptLogRetention(db, {
+      olderThanDays: 1200,
+      registry: stack.registry,
+      now: later,
+    });
+
+    expect(await attemptCounts()).toEqual({ events: 1, rows: 1 });
+  });
+});
 
 describe("runAttemptLogRetention", () => {
   test("keeps attempts younger than the cutoff", async () => {

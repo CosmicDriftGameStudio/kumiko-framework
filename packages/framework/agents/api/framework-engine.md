@@ -205,7 +205,7 @@ const DEFAULT_CURRENCIES: ["EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK
 const DEFAULT_LIST_LIMIT: 50;
 const DEFAULT_LOCALES: ["de", "en", "es"];
 const DELIVERY_FAILURE_CODES;
-const DELIVERY_SKIP_REASONS: ["channel_disabled", "preference_disabled", "rate_limited", "no_address", "unsubscribed", "duplicate_idempotency_key"];
+const DELIVERY_SKIP_REASONS;
 const EXT_ASSIGNABLE_ROLE: "assignableRole"; // `assignableRole` — an app declares a membership role as assignable: `r.applyExtension({ name: EXT_ASSIGNABLE_ROLE, entity: "<RoleName>", assignableFrom?
 const EXT_DERIVATIVE_OVERLAY_RESOLVER: "derivativeOverlayResolver"; // `derivativeOverlayResolver` — per-entityType "resolve this overlay dataToken to its real value" contract for `file-derivatives`' overlay compositing (QR codes on a public variant).
 const EXT_DERIVATIVE_PUBLIC_PREDICATE: "derivativePublicPredicate"; // `derivativePublicPredicate` — per-entityType "is this FileRef's derivative publicly readable?" gate for the anonymous variant route (file-derivatives).
@@ -230,6 +230,7 @@ const LIST_ALL_PAGES_DEFAULT_MAX_PAGES: 50;
 const LifecycleHookTypes: { preSave: "preSave"; postSave: "postSave"; preDelete: "preDelete"; postDelete: "postDelete"; postQuery: "postQuery"; };
 const MAX_LIST_LIMIT: 200;
 const MAX_TRANSFER_DEPTH: 5;
+const NOTIFICATION_KINDS: ["security", "alarm", "notice", "marketing"];
 const PII_DIRECT_NAME_HINTS: ReadonlySet<string>;
 const PII_USER_OWNED_NAME_HINTS: ReadonlySet<string>;
 const PII_USER_REFERENCE_NAME_HINTS: ReadonlySet<string>;
@@ -871,7 +872,7 @@ type FeatureRegistrar<TFeature extends string = string> = { // `TFeature` is the
   searchPayloadExtension(entity: NameOrRef, fn: SearchPayloadContributorFn): void;
   config<TKeys extends Readonly<Record<string, ConfigKeyDefinition<ConfigKeyType>>>>(definition: { keys: TKeys; seeds?: Readonly<Record<string, ConfigSeedDef>>; }): { [K in keyof TKeys]: ConfigKeyHandle<TKeys[K]["type"]>; };
   job(definition: JobDefinition): void;
-  notification(definition: { name: string; trigger?: { on: NameOrRef; }; recipient?: NotificationRecipientFn; data?: NotificationDataFn; templates?: Readonly<Record<string, NotificationTemplateFn>>; variables?: TemplateVariables; record?: NotificationRecordMapping; template?: Readonly<Record<string, NotificationTemplateBody>>; meta?: Readonly<Record<string, NotificationTemplateMeta>>; localizedTemplate?: () => NotificationLocalizedTemplate; renamedFrom?: string[]; systemOnly?: boolean; unsubscribe?: boolean; requiresOptIn?: boolean; tenantTransport?: boolean; }): void;
+  notification(definition: { name: string; trigger?: { on: NameOrRef; }; recipient?: NotificationRecipientFn; data?: NotificationDataFn; templates?: Readonly<Record<string, NotificationTemplateFn>>; variables?: TemplateVariables; record?: NotificationRecordMapping; template?: Readonly<Record<string, NotificationTemplateBody>>; meta?: Readonly<Record<string, NotificationTemplateMeta>>; localizedTemplate?: () => NotificationLocalizedTemplate; renamedFrom?: string[]; systemOnly?: boolean; unsubscribe?: boolean; requiresOptIn?: boolean; tenantTransport?: boolean; catalog?: NotificationCatalogEntry; }): void;
   translations(def: TranslationsDef): void;
   defineEvent<const TInner extends string, TPayload>(name: TInner, schema: ZodType<TPayload>, options: { version?: number; piiFields: EventPiiStance; migrations?: { fromVersion: number; toVersion: number; transform: EventUpcastFn | DeclarativeEventMigration; }[]; }): EventDef<TPayload, QualifiedEventName<TFeature, TInner>>;
   defineWebhookEvent(definition: { name: string; description: string; payload: z.ZodObject; version: number; wireName?: string; }): WebhookEventHandle;
@@ -1342,6 +1343,13 @@ type NavDefinition = {
   mergedScreens?: NavMergedScreen[]; // Screens that share this one row (set by `reparentAppSchemaNavs` through `mergeInto`, not authored by hand).
 };
 type NavIconKey = (typeof NAV_ICON_KEYS)[number];
+type NotificationCatalogEntry = {
+  kind: NotificationKind;
+  category: string;
+  channels: Readonly<Record<string, NotificationChannelDefault>>;
+  timeToLiveMinutes: number;
+  sound?: true;
+};
 type NotificationDefinition = {
   name: string;
   trigger?: {
@@ -1360,7 +1368,9 @@ type NotificationDefinition = {
   unsubscribe?: boolean;
   requiresOptIn?: boolean;
   tenantTransport?: boolean;
+  catalog?: NotificationCatalogEntry;
 };
+type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 type NotificationLocalizedTemplate = Readonly<Record<string, { body: string; meta: NotificationTemplateMeta; }>>;
 type NotificationRecordMapping = {
   entity: string;

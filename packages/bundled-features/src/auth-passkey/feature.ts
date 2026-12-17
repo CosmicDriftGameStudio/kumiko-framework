@@ -31,6 +31,9 @@ import { passkeyMineScreen, passkeyRenameScreen } from "./screens.ts";
 import { userPasskeyDeleteHook, userPasskeyExportHook } from "./user-data-hooks.ts";
 import { AUTH_PASSKEY_FEATURE, AuthPasskeyHandlers, AuthPasskeyQueries } from "./web/constants.ts";
 
+const CODE_MINUTES = 10;
+const THREE_DAYS_MINUTES = 3 * 24 * 60;
+
 export type { AuthPasskeyFeatureOptions } from "./config.ts";
 
 export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): FeatureDefinition {
@@ -98,11 +101,23 @@ export function createAuthPasskeyFeature(opts: AuthPasskeyFeatureOptions): Featu
 
     r.notification({
       name: "passkey-added",
+      catalog: {
+        kind: "security",
+        category: "account-access",
+        channels: { email: "on" },
+        timeToLiveMinutes: THREE_DAYS_MINUTES,
+      },
       variables: PASSKEY_ADDED_MAIL_VARIABLES,
       localizedTemplate: passkeyAddedLocalizedTemplate,
     });
     r.notification({
       name: "passkey-confirm-code",
+      catalog: {
+        kind: "security",
+        category: "sign-in",
+        channels: { email: "on" },
+        timeToLiveMinutes: CODE_MINUTES,
+      },
       variables: LOGIN_CODE_MAIL_VARIABLES,
       localizedTemplate: passkeyCodeLocalizedTemplate,
     });

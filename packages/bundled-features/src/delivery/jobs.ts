@@ -9,18 +9,22 @@
 // not fail. deliveryRenderJob and the legacy send payload shape drain them; new jobs never use them.
 
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import type {
-  DeliveryErrorCode,
-  JobContext,
-  JobHandlerFn,
-  Registry,
-  TenantId,
+import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  type DeliveryErrorCode,
+  EXT_PRINCIPAL_STATUS,
+  type JobContext,
+  type JobHandlerFn,
+  type Registry,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import * as z from "zod";
 import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
+import { tenantMembershipsTable } from "../tenant/index.ts";
+import { USER_STATUS, userTable } from "../user/index.ts";
 import {
   emailAttachmentRefSchema,
   MAX_EMAIL_ATTACHMENTS,
@@ -36,6 +40,15 @@ import {
   jobContentFieldSchema,
   openJobContent,
 } from "./job-content-seal.ts";
+import {
+  catalogEntryOf,
+  catalogPreferenceVerdict,
+  isExpired,
+  overridesOptOut,
+  preferenceTypeNamesFor,
+} from "./notification-catalog.ts";
+import { loadPreferencesByUser } from "./notification-preference-gate.ts";
+import { notificationTypeNames } from "./notification-type-aliases.ts";
 import {
   openRecipientAddress,
   type RecipientAddressField,
@@ -58,6 +71,9 @@ const jobBaseSchema = z.object({
   idempotencyKey: z.string().optional(),
   // The notify() key as given, for the channel context; idempotencyKey above is only the release key.
   notifyIdempotencyKey: z.string().optional(),
+  // Set only for notifications with a catalog entry; older payloads carry neither and skip the re-check.
+  queuedAt: z.number().optional(),
+  recipientIsUser: z.boolean().optional(),
 });
 
 type JobBase = z.infer<typeof jobBaseSchema>;
@@ -238,9 +254,81 @@ async function openSendContent(
   };
 }
 
+async function isRecipientDeleted(
+  db: DbConnection,
+  registry: Registry,
+  userId: string,
+): Promise<boolean> {
+  // skip: without the user feature there is no user table to ask
+  if (registry.getExtensionUsages(EXT_PRINCIPAL_STATUS).length === 0) return false;
+  const row = await fetchOne<{ status: string; isDeleted: boolean }>(db, userTable, {
+    id: userId,
+  });
+  return row === undefined || row.isDeleted || row.status === USER_STATUS.Deleted;
+}
+
+type SendSkipReason = Extract<
+  DeliveryErrorCode,
+  "expired" | "recipient_deleted" | "not_a_member" | "preference_disabled"
+>;
+
+// Time, membership and preferences change between queueing and sending; the same gate as at
+// queueing decides again, before the sealed content is opened.
+async function reasonToSkipBeforeSend(
+  p: JobBase,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+): Promise<SendSkipReason | undefined> {
+  const entry = catalogEntryOf(registry, p.notificationType);
+  // skip: no catalog entry, nothing to re-check
+  if (entry === undefined) return undefined;
+  if (p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) return "expired";
+  // skip: no user recipient (route address) or payload from before the re-check
+  if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
+
+  // Content is sealed under the app key, not the person's, so erasure alone does not stop this job.
+  // The grace period before deletion (deletionRequested) still counts as present.
+  if (await isRecipientDeleted(db, registry, p.recipientId)) return "recipient_deleted";
+
+  if (!overridesOptOut(entry)) {
+    // delivery requires tenant, so the membership table is always there.
+    const memberships = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
+      tenantId,
+      userId: p.recipientId,
+    });
+    if (memberships.length === 0) return "not_a_member";
+  }
+  const names = notificationTypeNames(registry, p.notificationType);
+  const byUser = await loadPreferencesByUser(
+    db,
+    tenantId,
+    [p.recipientId],
+    preferenceTypeNamesFor(names, entry),
+  );
+  const verdict = catalogPreferenceVerdict({
+    entry,
+    rows: byUser.get(p.recipientId) ?? [],
+    names,
+    channelName: p.channelName,
+  });
+  return verdict === "open" ? undefined : verdict;
+}
+
 async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext): Promise<void> {
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
+  const skipReason = await reasonToSkipBeforeSend(p, db, registry, tenantId);
+  if (skipReason !== undefined) {
+    // Ends the job as done: a retry would only reach the same verdict.
+    await appendAttemptEvent(
+      db,
+      registry,
+      p.deliveryAttemptId,
+      entryFor(p, "skipped", skipReason, null),
+    );
+    return;
+  }
   const channel = resolveChannel(registry, p.channelName);
   const channelCtx = buildChannelContext(
     db,

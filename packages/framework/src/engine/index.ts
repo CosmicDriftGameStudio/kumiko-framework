@@ -21,7 +21,9 @@ export type {
   JobDefinition,
   JobHandlerFn,
   JobTrigger,
+  NotificationCatalogEntry,
   NotificationDefinition,
+  NotificationKind,
   NotificationLocalizedTemplate,
   NotificationRecordMapping,
   NotificationTemplateBody,
@@ -36,6 +38,7 @@ export type {
   TranslationEntry,
   TranslationKeys,
 } from "@cosmicdrift/kumiko-types/config";
+export { NOTIFICATION_KINDS } from "@cosmicdrift/kumiko-types/config";
 export type { ConfigScope } from "@cosmicdrift/kumiko-types/config-scope";
 export type { KumikoEventTypeMap } from "@cosmicdrift/kumiko-types/event-type-map";
 export type {

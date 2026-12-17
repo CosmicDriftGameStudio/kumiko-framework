@@ -3702,6 +3702,7 @@ type MaxPerTenantOptions = {
   onLimit: "skip" | "defer";
   deferMs?: number | undefined;
 };
+type NotificationChannelDefault = "on" | "off";
 type NotificationDataFn = (result: SaveContext) => Record<string, unknown>;
 type NotificationRecipientFn = (result: SaveContext) => string | string[] | { tenant: string; } | null;
 type PluralForms = {

@@ -1,10 +1,14 @@
 import { DELIVERY_CHANNEL_EXTENSION } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import {
+  bootRuleError,
   defineFeature,
   EXT_USER_DATA,
   type FeatureDefinition,
+  QnTypes,
+  qn,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { SESSION_REVOKED_EVENT_QN } from "../sessions/index.ts";
+import { CHANNEL_PUSH_BOOT_RULES } from "./boot-rules.ts";
 import { removeDeadSessionDevicesJob } from "./dead-session-cleanup.job.ts";
 import { pushDeviceEntity } from "./entity.ts";
 import { registerDeviceWrite } from "./handlers/register-device.write.ts";
@@ -12,6 +16,8 @@ import { removeSessionDevicesWrite } from "./handlers/remove-session-devices.wri
 import { createPushChannel, type PushChannelOptions } from "./push-channel.ts";
 import { removeRevokedSessionDevicesJob } from "./revoke-cleanup.job.ts";
 import { pushDeviceDeleteHook, pushDeviceExportHook } from "./user-data-hooks.ts";
+
+const PUSH_CHANNEL_NAME = "push";
 
 export function createChannelPushFeature(options: PushChannelOptions): FeatureDefinition {
   const channel = createPushChannel(options);
@@ -21,7 +27,7 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
     // The revoke cleanup finds the devices of a revoked session across tenants.
     if (storesDevices) r.systemScope();
     r.describe(
-      'Delivers push notifications through a `PushTransport` (`createExpoPushTransport()` ships for the Expo push service, `createApnsPushTransport()` and `createFcmPushTransport()` send straight to Apple and Google, `createPlatformPushTransport({ ios, android })` picks one per device platform, or bring your own adapter, or use `createInMemoryPushTransport()` for tests) registered as the `push` channel in the delivery system. Without `resolveToken` the channel keeps one push device per session in the event-sourced `push-device` entity (`read_push_devices`, token encrypted under the user\'s key, part of the user\'s export and erasure): the signed-in app registers its OS token through `channel-push:write:register-device` (`{ platform: "ios" | "android", token }`, user and session taken from the caller, refused without a session), a repeat from the same session replaces the token, registering a token another session already holds (a device handed to a different user) removes the older entry, and a notification fans out to every device of the user in the tenant whose session is still live, neither revoked nor expired (`sent` when at least one transport call went through; a device that missed it for a passing reason is tried again on its own (`retryDelaysMs`), the others are not sent it twice; when none went through and at least one failure was not permanent the send throws `send_failed` and the delivery job tries again; `send_failed` without a retry when every failure was permanent; `no_address` when the user has no device). A device the transport rejects with `DeviceNotRegistered` while sending is removed, unless it registered a new token meanwhile; Expo receipts arrive later and still need `onDeviceNotRegistered` on `createExpoPushTransport`. A device that missed a notification other devices got is tried again after `retryDelaysMs` (default 2 and 10 seconds) with the device list read anew, so a signed-out device gets nothing. `tenantHasPushDevices(db, tenantId)` tells whether a tenant has any device, so an app can skip delivery when nobody uses the app. `presentation` on every shipped transport maps each message to how it is shown: `sound`, `priority`, `channelId` and `interruptionLevel` (`PushMessage.notificationType` tells what the message is); without it Expo plays no sound and its request body is unchanged. `createPlatformPushTransport({ ios, android })` picks a transport by the platform of the stored device, so it works in the device mode only: with `resolveToken` the message has no platform and is refused. When `sessions` announces a revoked session (logout, sign out everywhere) a job removes its devices, and a daily maintenance job removes the devices of expired or deleted sessions. Requires `delivery` and, in this mode, `sessions` and `jobs`. With `resolveToken` (userId to one token you store yourself) nothing is stored and the channel behaves as a plain token sender.',
+      "Delivers push notifications through a `PushTransport` (`createExpoPushTransport()` ships for the Expo push service, `createApnsPushTransport()` and `createFcmPushTransport()` send straight to Apple and Google, `createPlatformPushTransport({ ios, android })` picks one per device platform, or bring your own adapter, or use `createInMemoryPushTransport()` for tests) registered as the `push` channel in the delivery system. Without `resolveToken` the channel keeps one push device per session in the event-sourced `push-device` entity (`read_push_devices`, token encrypted under the user's key, part of the user's export and erasure): the signed-in app registers its OS token through `channel-push:write:register-device` (`{ platform: \"ios\" | \"android\", token }`, user and session taken from the caller, refused without a session), a repeat from the same session replaces the token, registering a token another session already holds (a device handed to a different user) removes the older entry, and a notification fans out to every device of the user in the tenant whose session is still live, neither revoked nor expired (`sent` when at least one transport call went through; a device that missed it for a passing reason is tried again on its own (`retryDelaysMs`), the others are not sent it twice; when none went through and at least one failure was not permanent the send throws `send_failed` and the delivery job tries again; `send_failed` without a retry when every failure was permanent; `no_address` when the user has no device). A device the transport rejects with `DeviceNotRegistered` while sending is removed, unless it registered a new token meanwhile; Expo receipts arrive later and still need `onDeviceNotRegistered` on `createExpoPushTransport`. A device that missed a notification other devices got is tried again after `retryDelaysMs` (default 2 and 10 seconds) with the device list read anew, so a signed-out device gets nothing. `tenantHasPushDevices(db, tenantId)` tells whether a tenant has any device, so an app can skip delivery when nobody uses the app. `presentation` on every shipped transport maps each message to how it is shown: `sound`, `priority`, `channelId` and `interruptionLevel` (`PushMessage.notificationType` tells what the message is); without it Expo plays no sound and its request body is unchanged. A notification with a catalog entry is sent differently: only its title, text, type and `data.target` (when it is a valid in-app target) reach Apple, Google or Expo, never the rest of `data`; the entry's `sound: true` (alarms only) rings with time-sensitive priority, a message without it is silent, and the entry's time to live becomes the expiry (`apns-expiration`, `android.ttl`, Expo `ttl`) so an outdated alarm is not delivered hours later. Such a notification that allows the push channel must declare `templates.push` (boot-checked), because the general title could carry names or amounts onto the lock screen. `createPlatformPushTransport({ ios, android })` picks a transport by the platform of the stored device, so it works in the device mode only: with `resolveToken` the message has no platform and is refused. When `sessions` announces a revoked session (logout, sign out everywhere) a job removes its devices, and a daily maintenance job removes the devices of expired or deleted sessions. Requires `delivery` and, in this mode, `sessions` and `jobs`. With `resolveToken` (userId to one token you store yourself) nothing is stored and the channel behaves as a plain token sender.",
     );
     r.uiHints({
       displayLabel: "Push Channel",
@@ -31,6 +37,22 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
     // jobs: without it no job runner starts, so the revoke and expiry cleanups never run.
     if (storesDevices) r.requires({ features: ["delivery", "sessions", "jobs"] });
     else r.requires({ features: ["delivery"] });
+
+    r.bootCheck(({ features }) => {
+      for (const feature of features) {
+        for (const [name, notification] of Object.entries(feature.notifications ?? {})) {
+          const { catalog, templates } = notification;
+          if (catalog === undefined || !Object.hasOwn(catalog.channels, PUSH_CHANNEL_NAME)) {
+            continue;
+          }
+          if (templates?.[PUSH_CHANNEL_NAME] !== undefined) continue;
+          const type = qn(feature.name, QnTypes.notify, name);
+          throw bootRuleError(CHANNEL_PUSH_BOOT_RULES.catalogPushNeedsTemplate, {
+            message: `[channel-push] notification "${type}" allows the push channel in its catalog entry but has no templates.push; without it the general title, which may carry names or amounts, would show on the lock screen. Add templates.push with a short text without personal data, or remove push from the channels.`,
+          });
+        }
+      }
+    });
 
     r.translations({
       keys: {

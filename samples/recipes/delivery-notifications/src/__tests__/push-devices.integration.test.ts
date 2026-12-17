@@ -155,7 +155,8 @@ describe("channel-push device mode", () => {
 
     expect((await assign("Printer on fire")).status).toBe(200);
     expect(pushTransport.sent.map((message) => message.token)).toEqual([DEVICE_TOKEN]);
-    expect(pushTransport.sent[0]?.body).toContain("Printer on fire");
+    expect(pushTransport.sent[0]?.body).toBe("A ticket was assigned to you.");
+    expect(pushTransport.sent[0]?.body).not.toContain("Printer on fire");
 
     const second = await login("device@example.com");
     expect(

@@ -1,6 +1,7 @@
 import { egress } from "@cosmicdrift/kumiko-framework/http";
 import { createFallbackLogger, errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
+import { presentationOf } from "./push-presentation.ts";
 import { pushTokenHashOf } from "./token-hash.ts";
 import {
   DEVICE_NOT_REGISTERED_CODE,
@@ -186,11 +187,12 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
-          ...presentation?.(message),
+          ...presentationOf(message, presentation),
           to: message.token,
           title: message.title,
           body: message.body,
           data: message.data,
+          ...(message.timeToLiveSeconds !== undefined && { ttl: message.timeToLiveSeconds }),
         }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });

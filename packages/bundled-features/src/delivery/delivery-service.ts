@@ -47,6 +47,13 @@ import {
 } from "./delivery-rate-limit.ts";
 import { sealJobContent } from "./job-content-seal.ts";
 import {
+  catalogEntryOf,
+  catalogPreferenceVerdict,
+  isChannelAllowedByCatalog,
+  overridesOptOut,
+  preferenceTypeNamesFor,
+} from "./notification-catalog.ts";
+import {
   hasExplicitOptIn,
   isChannelEnabledByPreferences,
   loadPreferencesByUser,
@@ -248,6 +255,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     recipientId: string | null;
     notificationType: string;
     priority: NotifyPriority;
+    recipientIsUser?: boolean;
   }): Promise<void> {
     const {
       run,
@@ -259,6 +267,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       recipientId,
       notificationType,
       priority,
+      recipientIsUser,
     } = args;
 
     if (channel.mode === "queued" && run.jobDispatcher && addressCipher) {
@@ -288,6 +297,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             priority,
             ...(run.jobIdempotencyKey !== undefined && { idempotencyKey: run.jobIdempotencyKey }),
             ...(run.idempotencyKey !== undefined && { notifyIdempotencyKey: run.idempotencyKey }),
+            ...(catalogEntryOf(registry, notificationType) !== undefined && {
+              queuedAt: Date.now(),
+              ...(recipientIsUser === true && { recipientIsUser: true }),
+            }),
           },
           { priority: deliveryPriorityRank[priority] },
         );
@@ -489,8 +502,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     priority: NotifyPriority,
     addresses: Iterable<string>,
   ): Promise<ReadonlySet<AddressOptOutKey>> {
-    // Critical priority skips address opt-outs, same rule as user preferences.
-    if (priority === "critical") return new Set();
+    if (bypassesOptOut(notificationType, priority)) return new Set();
     const addressHashes = new Set<string>();
     for (const address of addresses) {
       const addressHash = hashUnsubscribeAddress(address);
@@ -516,12 +528,33 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   const requiresOptIn = (notificationType: string) =>
     registry.getAllNotifications().get(notificationType)?.requiresOptIn === true;
 
+  // With a catalog entry only kind "security" overrides an opt-out; without one the caller's
+  // critical priority still does.
+  function bypassesOptOut(notificationType: string, priority: NotifyPriority): boolean {
+    const entry = catalogEntryOf(registry, notificationType);
+    return entry === undefined ? priority === "critical" : overridesOptOut(entry);
+  }
+
   const recipientChannelKey = (userId: string, channelName: string) => `${userId}|${channelName}`;
 
-  const isChannelSelected = (run: NotifyRun, channelName: string) =>
-    run.channelNames === undefined || run.channelNames.has(channelName);
+  // Without explicit channels a channel outside the catalog entry is no target at all and writes no
+  // attempt; one the caller named goes on to evaluateChannelGate and is logged as channel_not_allowed.
+  function isChannelSelected(
+    run: NotifyRun,
+    notificationType: string,
+    channelName: string,
+  ): boolean {
+    if (run.channelNames !== undefined) return run.channelNames.has(channelName);
+    const entry = catalogEntryOf(registry, notificationType);
+    return entry === undefined || isChannelAllowedByCatalog(entry, channelName);
+  }
 
-  type ChannelGate = "open" | "channel_disabled" | "preference_disabled" | "rate_limited";
+  type ChannelGate =
+    | "open"
+    | "channel_not_allowed"
+    | "channel_disabled"
+    | "preference_disabled"
+    | "rate_limited";
   type PrefetchedRecipients = {
     readonly addresses: ReadonlyMap<string, string | null>;
     readonly gates: ReadonlyMap<string, ChannelGate>;
@@ -543,8 +576,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     return verdict;
   }
 
-  // Kill switch, then the user's preference, then the rate limit — the order deliverToUser reports
-  // skips in. The rate limit consumes a token, so each recipient/channel pair is evaluated once.
+  // Catalog channel list, kill switch, then the user's preference, then the rate limit — the order
+  // deliverToUser reports skips in. The rate limit consumes a token, so each recipient/channel pair is evaluated once.
   async function evaluateChannelGate(
     run: NotifyRun,
     preferences: PreferencesByUser,
@@ -554,27 +587,41 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     channelName: string,
     priority: NotifyPriority,
   ): Promise<ChannelGate> {
+    const entry = catalogEntryOf(registry, notificationType);
+    if (entry !== undefined && !isChannelAllowedByCatalog(entry, channelName)) {
+      return "channel_not_allowed";
+    }
     if (await killSwitchVerdict(run, tenantId, channelName)) {
       return "channel_disabled";
     }
-    // Consent is not a preference: critical priority cannot send marketing without opt-in.
-    if (
-      requiresOptIn(notificationType) &&
-      !hasExplicitOptIn(registry, preferences.get(userId) ?? [], notificationType, channelName)
-    ) {
-      return "preference_disabled";
-    }
-    // Critical priority skips the preference check
-    if (
-      priority !== "critical" &&
-      !isChannelEnabledByPreferences(
-        preferences.get(userId) ?? [],
-        notificationTypeNames(registry, notificationType),
-        notificationType,
+    if (entry !== undefined) {
+      const verdict = catalogPreferenceVerdict({
+        entry,
+        rows: preferences.get(userId) ?? [],
+        names: notificationTypeNames(registry, notificationType),
         channelName,
-      )
-    ) {
-      return "preference_disabled";
+      });
+      if (verdict !== "open") return verdict;
+    } else {
+      // Consent is not a preference: critical priority cannot send marketing without opt-in.
+      if (
+        requiresOptIn(notificationType) &&
+        !hasExplicitOptIn(registry, preferences.get(userId) ?? [], notificationType, channelName)
+      ) {
+        return "preference_disabled";
+      }
+      // Critical priority skips the preference check
+      if (
+        priority !== "critical" &&
+        !isChannelEnabledByPreferences(
+          preferences.get(userId) ?? [],
+          notificationTypeNames(registry, notificationType),
+          notificationType,
+          channelName,
+        )
+      ) {
+        return "preference_disabled";
+      }
     }
     // Per recipient and channel on purpose: every call consumes a rate-limit token.
     if (rateLimit && !(await checkDeliveryRateLimit(rateLimit, tenantId, channelName))) {
@@ -602,7 +649,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.db,
       tenantId,
       userIds,
-      notificationTypeNames(registry, notificationType),
+      preferenceTypeNamesFor(
+        notificationTypeNames(registry, notificationType),
+        catalogEntryOf(registry, notificationType),
+      ),
     );
     const channelCtx = buildChannelContext(
       run.db,
@@ -617,7 +667,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     );
     for (const userId of userIds) {
       for (const channel of channels) {
-        if (!channel.resolve || !isChannelSelected(run, channel.name)) continue;
+        if (!channel.resolve || !isChannelSelected(run, notificationType, channel.name)) continue;
         const key = recipientChannelKey(userId, channel.name);
         try {
           const gate = await evaluateChannelGate(
@@ -669,7 +719,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
 
     for (const channel of channels) {
       // Route-only channel (no per-user address): not a user-notification target.
-      if (!channel.resolve || !isChannelSelected(run, channel.name)) continue;
+      if (!channel.resolve || !isChannelSelected(run, notificationType, channel.name)) continue;
 
       const prefetchKey = recipientChannelKey(userId, channel.name);
       const gate =
@@ -721,7 +771,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ? suppressed
           : await loadSuppressedAddresses(run, tenantId, notificationType, priority, [address]);
         if (
-          priority !== "critical" &&
+          !bypassesOptOut(notificationType, priority) &&
           isAddressSuppressed(suppressedForAddress, address, channel.name)
         ) {
           await logDelivery(run, {
@@ -762,6 +812,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           recipientId: userId,
           notificationType,
           priority,
+          recipientIsUser: true,
         });
       } catch (err) {
         logError.error(`${channel.name} channel_error: ${errorKindOf(err)}`, {
@@ -815,6 +866,33 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     for (const channel of channels) {
       const address = route[channel.name];
       if (!address) continue;
+      const catalogEntry = catalogEntryOf(registry, notificationType);
+      if (catalogEntry !== undefined && !isChannelAllowedByCatalog(catalogEntry, channel.name)) {
+        await logDelivery(run, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId,
+          recipientAddress: null,
+          status: "skipped",
+          error: "channel_not_allowed",
+          priority,
+        });
+        continue;
+      }
+      if (await killSwitchVerdict(run, tenantId, channel.name)) {
+        await logDelivery(run, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId,
+          recipientAddress: null,
+          status: "skipped",
+          error: "channel_disabled",
+          priority,
+        });
+        continue;
+      }
       // An address without an account can never have given the explicit consent.
       if (requiresOptIn(notificationType)) {
         await logDelivery(run, {
@@ -830,9 +908,11 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         continue;
       }
 
-      // Address opt-out (critical priority skips it, same rule as user
-      // preferences).
-      if (priority !== "critical" && isAddressSuppressed(suppressed, address, channel.name)) {
+      // Address opt-out; the same override rule as user preferences.
+      if (
+        !bypassesOptOut(notificationType, priority) &&
+        isAddressSuppressed(suppressed, address, channel.name)
+      ) {
         await logDelivery(run, {
           tenantId,
           notificationType,
@@ -941,10 +1021,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         userIds = to;
       }
 
-      const prefetched: PrefetchedRecipients =
-        priority === "critical" && !requiresOptIn(notificationType)
-          ? { addresses: new Map(), gates: new Map(), preferences: new Map() }
-          : await prefetchRecipients(run, userIds, tenantId, notificationType, priority);
+      const prefetched: PrefetchedRecipients = skipsPreferenceLookup(notificationType, priority)
+        ? { addresses: new Map(), gates: new Map(), preferences: new Map() }
+        : await prefetchRecipients(run, userIds, tenantId, notificationType, priority);
       const suppressed = await loadSuppressedAddresses(
         run,
         tenantId,
@@ -966,6 +1045,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         );
       }
     }
+  }
+
+  // Nothing to load when no stored preference can change the outcome.
+  function skipsPreferenceLookup(notificationType: string, priority: NotifyPriority): boolean {
+    const entry = catalogEntryOf(registry, notificationType);
+    if (entry !== undefined) return overridesOptOut(entry);
+    return priority === "critical" && !requiresOptIn(notificationType);
   }
 
   function dispatched(run: NotifyRun): NotifyDispatched {

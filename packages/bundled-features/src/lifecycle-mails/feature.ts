@@ -3,6 +3,7 @@ import {
   bootRuleError,
   defineFeature,
   EXT_TENANT_DATA,
+  EXT_USER_DATA,
   type FeatureDefinition,
   QnTypes,
   qn,
@@ -18,6 +19,7 @@ import {
   validateLifecycleAnnouncements,
   validateLifecycleSteps,
 } from "./step-plan.ts";
+import { lifecycleMailStepDeleteHook, lifecycleMailStepExportHook } from "./user-data-hooks.ts";
 
 const SEND_JOB_ESCAPE_HATCH_REASON =
   "reads the tenant's creation time and lifecycle status on the system tenant, where the global tenant row lives";
@@ -82,6 +84,12 @@ export function createLifecycleMailsFeature(options: LifecycleMailsOptions): Fea
       name: EXT_TENANT_DATA,
       entity: LIFECYCLE_MAIL_STATE_ENTITY,
       destroy: lifecycleMailStepDestroyHook,
+    });
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: LIFECYCLE_MAIL_STATE_ENTITY,
+      export: lifecycleMailStepExportHook,
+      delete: lifecycleMailStepDeleteHook,
     });
 
     r.job({

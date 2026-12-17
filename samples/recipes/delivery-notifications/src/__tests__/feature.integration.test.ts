@@ -168,8 +168,10 @@ describe("delivery-notifications sample", () => {
     );
     expect(push).toBeDefined();
     expect(push?.title).toBe("New ticket");
-    expect(push?.body).toContain("Login-Button");
-    expect(push?.body).toContain("critical");
+    expect(push?.body).toBe("A ticket was assigned to you.");
+    expect(push?.body).not.toContain("Login-Button");
+    expect(push?.sound).toBe(false);
+    expect(push?.timeToLiveSeconds).toBe(7 * 24 * 60 * 60);
 
     // --- Assert: DeliveryLog has entries for all 3 channels ---
     const logs = await selectMany(db, deliveryAttemptsTable, {

@@ -757,6 +757,23 @@ export function validateNotificationRecordMappings(state: RegistryState): void {
   }
 }
 
+export function validateNotificationCatalogCategories(state: RegistryState): void {
+  const ownerByCategory = new Map<string, { kind: string; notification: string }>();
+  for (const [qualifiedName, notifDef] of state.notificationMap) {
+    const { catalog } = notifDef;
+    if (catalog === undefined) continue;
+    const first = ownerByCategory.get(catalog.category);
+    if (first !== undefined && first.kind !== catalog.kind) {
+      throw new Error(
+        `Notification "${qualifiedName}" puts category "${catalog.category}" under kind "${catalog.kind}", but "${first.notification}" already uses it for kind "${first.kind}"; a category belongs to one kind, so rename the category of one of them`,
+      );
+    }
+    if (first === undefined) {
+      ownerByCategory.set(catalog.category, { kind: catalog.kind, notification: qualifiedName });
+    }
+  }
+}
+
 export function validateNotificationRenamedFrom(state: RegistryState): void {
   const ownerByAlias = new Map<string, string>();
   for (const [qualifiedName, notifDef] of state.notificationMap) {

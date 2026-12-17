@@ -2,13 +2,24 @@ import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
-import type { ChannelContext, ChannelMessage, DeliveryChannel } from "../delivery/index.ts";
+import { targetOfNotificationData } from "../channel-in-app/index.ts";
+import {
+  type ChannelContext,
+  type ChannelMessage,
+  catalogEntryOf,
+  type DeliveryChannel,
+} from "../delivery/index.ts";
 import { liveSessionIds } from "../sessions/index.ts";
 import { decryptStoredPii } from "../shared/index.ts";
 import { isPushDevicePlatform } from "./constants.ts";
 import { pushDeviceExecutor, pushDeviceTable } from "./executor.ts";
 import { pushTokenHashOf } from "./token-hash.ts";
-import { DEVICE_NOT_REGISTERED_CODE, isPushPermanentError, type PushTransport } from "./types.ts";
+import {
+  DEVICE_NOT_REGISTERED_CODE,
+  isPushPermanentError,
+  type PushMessage,
+  type PushTransport,
+} from "./types.ts";
 
 export type PushChannelOptions = {
   readonly transport: PushTransport;
@@ -24,6 +35,34 @@ export type PushChannelOptions = {
 
 const DEFAULT_RETRY_DELAYS_MS = [2_000, 10_000] as const;
 
+type PushContent = Omit<PushMessage, "token" | "platform">;
+
+// A catalog message carries the lock screen text only and the link: names and amounts in `data`
+// would reach Apple and Google.
+function pushContentOf(
+  message: ChannelMessage,
+  ctx: Pick<ChannelContext, "registry">,
+): PushContent {
+  const entry = catalogEntryOf(ctx.registry, message.notificationType);
+  if (entry === undefined) {
+    return {
+      title: message.title,
+      body: message.body,
+      data: message.data,
+      notificationType: message.notificationType,
+    };
+  }
+  const target = targetOfNotificationData(message.data);
+  return {
+    title: message.title,
+    body: message.body,
+    data: target === null ? undefined : { target },
+    notificationType: message.notificationType,
+    sound: entry.sound === true,
+    timeToLiveSeconds: entry.timeToLiveMinutes * 60,
+  };
+}
+
 function createResolvedTokenChannel(
   transport: PushTransport,
   resolveToken: NonNullable<PushChannelOptions["resolveToken"]>,
@@ -36,15 +75,9 @@ function createResolvedTokenChannel(
       return resolveToken(userId, ctx);
     },
 
-    async send(address, message) {
+    async send(address, message, ctx) {
       try {
-        await transport.send({
-          token: address,
-          title: message.title,
-          body: message.body,
-          data: message.data,
-          notificationType: message.notificationType,
-        });
+        await transport.send({ token: address, ...pushContentOf(message, ctx) });
       } catch (err) {
         // A returned failure ends the job; a throw would have it retried three times for nothing.
         if (isPushPermanentError(err)) return { status: "failed", error: "send_failed", address };
@@ -121,10 +154,7 @@ async function sendToDevice(
   try {
     await transport.send({
       token: device.token,
-      title: message.title,
-      body: message.body,
-      data: message.data,
-      notificationType: message.notificationType,
+      ...pushContentOf(message, ctx),
       ...(isPushDevicePlatform(device.platform) && { platform: device.platform }),
     });
     return "reached";

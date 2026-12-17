@@ -15,6 +15,8 @@ import { confirmationLabels } from "./confirmation-mail.ts";
 import { CONSENT_LOCALES, type ConsentLocale } from "./consent-text.ts";
 import { TERMINATION_TEXTS, terminationTexts } from "./termination-texts.ts";
 
+const ONE_WEEK_MINUTES = 7 * 24 * 60;
+
 // Slot syntax for the translated texts: `{name}` becomes a template variable.
 const OPERATOR_EMAIL_SLOT = "{operatorEmail}";
 
@@ -121,16 +123,34 @@ export function registerConsumerProtectionMails(
 ): void {
   r.notification({
     name: "contract-confirmation",
+    catalog: {
+      kind: "security",
+      category: "contract",
+      channels: { email: "on" },
+      timeToLiveMinutes: ONE_WEEK_MINUTES,
+    },
     variables: CONTRACT_CONFIRMATION_VARIABLES,
     localizedTemplate: () => contractConfirmationTemplate(addressForm),
   });
   r.notification({
     name: "contract-termination-receipt",
+    catalog: {
+      kind: "security",
+      category: "contract",
+      channels: { email: "on" },
+      timeToLiveMinutes: ONE_WEEK_MINUTES,
+    },
     variables: TERMINATION_RECEIPT_VARIABLES,
     localizedTemplate: () => terminationReceiptTemplate(addressForm),
   });
   r.notification({
     name: "contract-termination-operator-notice",
+    catalog: {
+      kind: "security",
+      category: "contract",
+      channels: { email: "on" },
+      timeToLiveMinutes: ONE_WEEK_MINUTES,
+    },
     variables: OPERATOR_NOTICE_VARIABLES,
     localizedTemplate: operatorNoticeTemplate,
   });

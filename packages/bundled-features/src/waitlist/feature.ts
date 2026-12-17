@@ -30,6 +30,8 @@ import {
   WAITLIST_PURGED_EVENT_SHORT,
 } from "./web/constants.ts";
 
+const ONE_DAY_MINUTES = 24 * 60;
+
 export function createWaitlistFeature(opts: WaitlistOptions = {}): FeatureDefinition {
   const entryEntity =
     opts.retention === undefined ? waitlistEntryEntity : createWaitlistEntryEntity(opts.retention);
@@ -45,11 +47,23 @@ export function createWaitlistFeature(opts: WaitlistOptions = {}): FeatureDefini
 
     r.notification({
       name: "confirmation",
+      catalog: {
+        kind: "notice",
+        category: "waitlist",
+        channels: { email: "on" },
+        timeToLiveMinutes: ONE_DAY_MINUTES,
+      },
       variables: WAITLIST_CONFIRMATION_VARIABLES,
       localizedTemplate: waitlistConfirmationTemplate,
     });
     r.notification({
       name: "admin-notice",
+      catalog: {
+        kind: "notice",
+        category: "incoming-requests",
+        channels: { email: "on" },
+        timeToLiveMinutes: ONE_DAY_MINUTES,
+      },
       variables: WAITLIST_ADMIN_NOTICE_VARIABLES,
       record: WAITLIST_ADMIN_NOTICE_RECORD,
       localizedTemplate: waitlistAdminNoticeTemplate,

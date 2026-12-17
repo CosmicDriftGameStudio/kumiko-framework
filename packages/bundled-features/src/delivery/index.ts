@@ -75,6 +75,7 @@ export {
   type UnsubscribeAddressPayload,
   unsubscribeAddressPayloadSchema,
 } from "./handlers/unsubscribe-address.write.ts";
+export { catalogEntryOf } from "./notification-catalog.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";

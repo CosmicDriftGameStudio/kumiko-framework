@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
@@ -56,5 +56,52 @@ describe("channel-push boot validation", () => {
       }),
     ];
     expect(() => validateBoot(features)).not.toThrow();
+  });
+
+  describe("catalog notifications that allow push", () => {
+    const pushFeature = createChannelPushFeature({
+      transport: createInMemoryPushTransport(),
+      resolveToken: async () => null,
+    });
+    const alarm = (withTemplate: boolean) =>
+      defineFeature("shop", (r) => {
+        r.requires({ features: ["delivery"] });
+        r.notification({
+          name: "payment-failed",
+          ...(withTemplate && { templates: { push: () => ({ title: "Payment failed" }) } }),
+          catalog: {
+            kind: "alarm",
+            category: "payments",
+            channels: { push: "on" },
+            timeToLiveMinutes: 30,
+          },
+        });
+      });
+
+    test("without templates.push the boot fails and names the notification", () => {
+      expect(() => validateBoot([...base, pushFeature, alarm(false)])).toThrow(
+        /shop:notify:payment-failed.*templates\.push/,
+      );
+    });
+
+    test("with templates.push it boots", () => {
+      expect(() => validateBoot([...base, pushFeature, alarm(true)])).not.toThrow();
+    });
+
+    test("a catalog entry without the push channel needs no push text", () => {
+      const inAppOnly = defineFeature("shop", (r) => {
+        r.requires({ features: ["delivery"] });
+        r.notification({
+          name: "tip",
+          catalog: {
+            kind: "notice",
+            category: "tips",
+            channels: { inApp: "on" },
+            timeToLiveMinutes: 30,
+          },
+        });
+      });
+      expect(() => validateBoot([...base, pushFeature, inAppOnly])).not.toThrow();
+    });
   });
 });

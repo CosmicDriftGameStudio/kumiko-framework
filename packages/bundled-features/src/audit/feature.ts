@@ -42,6 +42,8 @@ import {
 } from "./web/constants.ts";
 import { AUDIT_I18N } from "./web/i18n.ts";
 
+const ONE_DAY_MINUTES = 24 * 60;
+
 export type AuditFeatureOptions = {
   /** Object types (aggregateType + label key) the apps' own entities add to the Object facet of the audit screens. */
   readonly objectFacetOptions?: readonly AuditObjectFacetOption[];
@@ -144,6 +146,12 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
 
       r.notification({
         name: "token-alert",
+        catalog: {
+          kind: "notice",
+          category: "token-alerts",
+          channels: { inApp: "on" },
+          timeToLiveMinutes: ONE_DAY_MINUTES,
+        },
         templates: {
           inApp: tokenAlertTemplate,
         },

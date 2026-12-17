@@ -46,6 +46,7 @@ function ticketExecutor() {
 // --- Feature ---
 
 export const TICKET_ASSIGNED = qn("support", QnTypes.notify, "ticket-assigned");
+export const ACCESS_REVOKED = qn("support", QnTypes.notify, "access-revoked");
 
 export const supportFeature = defineFeature("support", (r) => {
   r.requires({ features: ["delivery"] });
@@ -67,17 +68,45 @@ export const supportFeature = defineFeature("support", (r) => {
       },
     },
     meta: { en: { subject: "Support ticket #{{ticketId}} ({{priority}})" } },
+    // A notice: the in-app entry stays, a person can switch email and push off, and a message
+    // not delivered within a week is dropped.
+    catalog: {
+      kind: "notice",
+      category: "tickets",
+      channels: { inApp: "on", email: "on", push: "on" },
+      timeToLiveMinutes: 7 * 24 * 60,
+    },
     // inApp and push build their own short text; email renders the stored
-    // template with the notify data as variables.
+    // template with the notify data as variables. A catalog notification that allows push needs
+    // templates.push, and the text shows on the lock screen: no names, amounts or bank data.
     templates: {
       inApp: (data) => ({
         title: `New ticket: ${data["title"]}`,
         body: (data["description"] as string) || "A ticket was assigned to you.",
       }),
-      push: (data) => ({
+      push: () => ({
         title: "New ticket",
-        body: `${data["title"]} (${data["priority"]})`,
+        body: "A ticket was assigned to you.",
       }),
+    },
+  });
+
+  // A security message: only email, always sent, no opt-out and no unsubscribe link, whatever
+  // priority the caller passes.
+  r.notification({
+    name: "access-revoked",
+    variables: { url: templateVariable.link({ required: true }) },
+    template: {
+      en: {
+        body: '<h1>Your support access was removed</h1><p><a data-button href="{{url}}">Review your account</a></p>',
+      },
+    },
+    meta: { en: { subject: "Your support access was removed" } },
+    catalog: {
+      kind: "security",
+      category: "account-security",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
     },
   });
 

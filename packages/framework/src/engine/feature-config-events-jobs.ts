@@ -4,6 +4,7 @@ import type {
   ConfigKeyType,
   ConfigSeedDef,
   JobDefinition,
+  NotificationCatalogEntry,
   NotificationDataFn,
   NotificationLocalizedTemplate,
   NotificationRecipientFn,
@@ -229,6 +230,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         readonly unsubscribe?: boolean;
         readonly requiresOptIn?: boolean;
         readonly tenantTransport?: boolean;
+        readonly catalog?: NotificationCatalogEntry;
       },
     ): void {
       const { name: notificationName, ...resolvedDefinition } = definition;
@@ -260,6 +262,9 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         ...(resolvedDefinition.unsubscribe === true ? { unsubscribe: true } : {}),
         ...(resolvedDefinition.requiresOptIn === true ? { requiresOptIn: true } : {}),
         ...(resolvedDefinition.tenantTransport === true ? { tenantTransport: true } : {}),
+        ...(resolvedDefinition.catalog !== undefined
+          ? { catalog: resolvedDefinition.catalog }
+          : {}),
       };
     },
     translations(def: TranslationsDef): void {

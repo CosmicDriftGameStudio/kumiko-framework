@@ -59,6 +59,9 @@ import { createHelpdeskScreens } from "./screens.ts";
 import { helpdeskDeleteHook, helpdeskExportHook } from "./user-data-hooks.ts";
 import { HELPDESK_FEATURE } from "./web/constants.ts";
 
+const ONE_DAY_MINUTES = 24 * 60;
+const THREE_DAYS_MINUTES = 3 * 24 * 60;
+
 const REPLY_CONTEXT_FIELDS = ["name", "email", "replyTo"];
 
 export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition {
@@ -113,6 +116,12 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
     // renamedFrom: preferences and opt-outs stored under the former contact feature keep applying.
     r.notification({
       name: "new-request",
+      catalog: {
+        kind: "notice",
+        category: "incoming-requests",
+        channels: { email: "on", ...(telegram && { telegram: "on" as const }) },
+        timeToLiveMinutes: ONE_DAY_MINUTES,
+      },
       renamedFrom: ["contact:notify:new-request"],
       variables: HELPDESK_NEW_REQUEST_VARIABLES,
       localizedTemplate: helpdeskNewRequestTemplate,
@@ -120,30 +129,60 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
     });
     r.notification({
       name: "confirmation",
+      catalog: {
+        kind: "notice",
+        category: "requests",
+        channels: { email: "on" },
+        timeToLiveMinutes: THREE_DAYS_MINUTES,
+      },
       renamedFrom: ["contact:notify:confirmation"],
       variables: HELPDESK_CONFIRMATION_VARIABLES,
       localizedTemplate: helpdeskConfirmationTemplate,
     });
     r.notification({
       name: "acknowledgement",
+      catalog: {
+        kind: "notice",
+        category: "requests",
+        channels: { email: "on" },
+        timeToLiveMinutes: THREE_DAYS_MINUTES,
+      },
       renamedFrom: ["contact:notify:acknowledgement"],
       variables: HELPDESK_ACKNOWLEDGEMENT_VARIABLES,
       localizedTemplate: helpdeskAcknowledgementTemplate,
     });
     r.notification({
       name: "reply",
+      catalog: {
+        kind: "notice",
+        category: "requests",
+        channels: { email: "on" },
+        timeToLiveMinutes: THREE_DAYS_MINUTES,
+      },
       renamedFrom: ["contact:notify:reply"],
       variables: HELPDESK_REPLY_VARIABLES,
       localizedTemplate: helpdeskReplyTemplate,
     });
     r.notification({
       name: "reply-in-app",
+      catalog: {
+        kind: "notice",
+        category: "requests",
+        channels: { inApp: "on" },
+        timeToLiveMinutes: THREE_DAYS_MINUTES,
+      },
       renamedFrom: ["contact:notify:reply-in-app"],
       templates: { inApp: inAppTemplate },
     });
     if (telegram) {
       r.notification({
         name: "test",
+        catalog: {
+          kind: "alarm",
+          category: "channel-test",
+          channels: { telegram: "on" },
+          timeToLiveMinutes: 2,
+        },
         renamedFrom: ["contact:notify:test"],
         variables: HELPDESK_TEST_VARIABLES,
         localizedTemplate: helpdeskTestTemplate,

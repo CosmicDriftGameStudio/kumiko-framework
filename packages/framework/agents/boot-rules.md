@@ -95,6 +95,12 @@
 | <a id="cap-overview-empty-caps"></a>`cap-overview/empty-caps` | createCapOverviewFeature receives at least one cap. | Pass a non-empty caps list. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 | <a id="cap-overview-unknown-list-cap"></a>`cap-overview/unknown-list-cap` | listCaps only references cap ids declared in caps. | Use ids from caps in listCaps. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 
+## channel-push
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="channel-push-catalog-push-needs-template"></a>`channel-push/catalog-push-needs-template` | A notification with a catalog entry that allows the push channel declares templates.push. | Add templates.push with a short text that carries no names, amounts or bank data: the general title would show on the lock screen. | `packages/bundled-features/src/channel-push/boot-rules.ts` |
+
 ## child-search
 
 | Rule | Summary | Fix | Source |

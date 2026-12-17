@@ -7,6 +7,9 @@ export type PushMessage = {
   readonly data: Readonly<Record<string, unknown>> | undefined;
   readonly notificationType?: string;
   readonly platform?: PushDevicePlatform;
+  // Set from a catalog entry: true rings, false stays silent, unset leaves it to `presentation`.
+  readonly sound?: boolean;
+  readonly timeToLiveSeconds?: number;
 };
 
 export type PushPresentation = {

@@ -10,6 +10,8 @@ import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
 import { createMailLocaleTemplates, mailParagraph } from "../shared/index.ts";
 import { TENANT_INACTIVITY_FEATURE } from "./constants.ts";
 
+const ONE_WEEK_MINUTES = 7 * 24 * 60;
+
 const WARNING_MAIL_NAME = "warning";
 
 export const InactivityWarningNotificationType = qn(
@@ -57,6 +59,12 @@ export const inactivityMailTemplateLocale = mailLocaleTemplates.templateLocale;
 export function registerInactivityMails(r: FeatureRegistrar): void {
   r.notification({
     name: WARNING_MAIL_NAME,
+    catalog: {
+      kind: "security",
+      category: "contract",
+      channels: { email: "on" },
+      timeToLiveMinutes: ONE_WEEK_MINUTES,
+    },
     variables: WARNING_VARIABLES,
     localizedTemplate: mailLocaleTemplates.localizedTemplate(WARNING_MAIL_NAME),
   });

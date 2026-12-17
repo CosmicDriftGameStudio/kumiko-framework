@@ -47,6 +47,10 @@ export const DeliveryErrors = {
   // available id generation, so an address can always still unsubscribe
   // (see MAX_ADDRESS_OPT_OUT_GENERATIONS in address-opt-out.ts).
   resubscribeLimitReached: "resubscribe_limit_reached",
+  // setPreference refusals for notifications with a catalog entry
+  unknownCategory: "unknown_category",
+  securityNotAdjustable: "security_not_adjustable",
+  inAppNoticeStays: "in_app_notice_stays",
 } as const;
 
 export const DeliveryStatus = {
