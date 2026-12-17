@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { useNav } from "../app/nav.tsx";
+import { lastSegment } from "../app/qn.ts";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts";
 
@@ -122,8 +123,15 @@ function legacyTarget(data: Readonly<Record<string, unknown>>): OpenedTarget | u
   return { screenId, ...(typeof id === "string" && id !== "" && { entityId: id }) };
 }
 
+// The server names a screen as "feature:screen:id", the schema on the device has the short id.
 function knownScreen(features: readonly FeatureSchema[], screenId: string): boolean {
-  return features.some((feature) => feature.screens.some((screen) => screen.id === screenId));
+  const shortId = lastSegment(screenId);
+  const featureName = screenId === shortId ? undefined : screenId.slice(0, screenId.indexOf(":"));
+  return features.some(
+    (feature) =>
+      (featureName === undefined || feature.featureName === featureName) &&
+      feature.screens.some((screen) => lastSegment(screen.id) === shortId),
+  );
 }
 
 /** Opens the screen a tapped notification names; data the app does not know, or a message of another administration, is ignored. Lives inside the navigation. */

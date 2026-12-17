@@ -20,7 +20,8 @@ afterEach(cleanup);
 const KNOWN_SCREEN = "contacts:screen:contact-detail";
 
 const detailScreen: ProjectionDetailScreenDefinition = {
-  id: KNOWN_SCREEN,
+  // The schema sent to the device has the short id, never the qualified one.
+  id: "contact-detail",
   type: "projectionDetail",
   query: "contacts:query:contact:detail",
   idParam: "id",
@@ -263,9 +264,17 @@ describe("opening a screen from a tapped notification", () => {
     expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN });
   });
 
+  test("the short screen name of older servers still opens", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ screen: "contact-detail", id: "c-1" });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: "contact-detail", entityId: "c-1" });
+  });
+
   test("a screen the app does not know is ignored", () => {
     const harness = openerHarness();
     render(harness.element);
+    harness.tap({ screen: "other:screen:contact-detail", id: "x" });
     harness.tap({ screen: "other:screen:nowhere", id: "x" });
     harness.tap({ screen: 7 });
     harness.tap({});
