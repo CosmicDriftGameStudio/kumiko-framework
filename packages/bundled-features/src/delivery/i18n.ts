@@ -149,6 +149,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.modeHint.neverPushOn": {
     en: "No email. You still get it on your phone and tablet.",
   },
+  "delivery.settings.modeHint.locked": { en: "Locked because it is fixed." },
   "delivery.settings.modeHint.neverAppOnly": { en: "No email. You only see this in the app." },
   "delivery.settings.differs": { en: "Different" },
   "delivery.settings.differLine": { en: "{workspace}: {mode}" },
@@ -193,7 +194,6 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.team.choseMoreMany": { en: "{count} of {total} have chosen more" },
   "delivery.team.changedByOne": { en: "{count} of {total} has changed it themselves" },
   "delivery.team.changedByMany": { en: "{count} of {total} have changed it themselves" },
-  "delivery.team.choseThemselves": { en: "Changed by themselves: {people}" },
   "delivery.team.personChoice": { en: "{name} “{mode}”" },
   "delivery.team.andMore": { en: "and {count} more" },
   "delivery.team.lockedApplies": { en: "Applies to all {count}." },

@@ -28,6 +28,7 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverPushOff":
     "Sin correo. Móvil y tableta también están desactivados: solo lo ves cuando miras en la aplicación.",
   "delivery.settings.modeHint.neverPushOn": "Sin correo. En el móvil y la tableta sigue llegando.",
+  "delivery.settings.modeHint.locked": "Bloqueado porque está fijado.",
   "delivery.settings.modeHint.neverAppOnly": "Sin correo. Solo lo ves en la aplicación.",
   "delivery.settings.differs": "Distinto",
   "delivery.settings.differLine": "{workspace}: {mode}",
@@ -66,7 +67,6 @@ export const notificationSettingsEs: Readonly<Record<string, string>> = {
   "delivery.team.choseMoreMany": "{count} de {total} han elegido más",
   "delivery.team.changedByOne": "{count} de {total} lo ha cambiado por su cuenta",
   "delivery.team.changedByMany": "{count} de {total} lo han cambiado por su cuenta",
-  "delivery.team.choseThemselves": "Cambiado por su cuenta: {people}",
   "delivery.team.personChoice": "{name} «{mode}»",
   "delivery.team.andMore": "y {count} más",
   "delivery.team.lockedApplies": "Se aplica a las {count} personas.",

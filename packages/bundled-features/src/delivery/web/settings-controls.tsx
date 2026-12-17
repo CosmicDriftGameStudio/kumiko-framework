@@ -166,7 +166,9 @@ export function EmailChoice({
   const { Field, Input } = usePrimitives();
   const modeLabel = useModeLabel();
   const { floor } = view;
+  const isBelowFloor = (mode: DeliveryMode): boolean => floor !== null && isWeaker(mode, floor);
   const modeHint = (mode: DeliveryMode): string => {
+    if (isBelowFloor(mode)) return t("delivery.settings.modeHint.locked");
     if (mode === "immediate") return t("delivery.settings.modeHint.immediate");
     if (mode === "when-unread") {
       return t("delivery.settings.modeHint.whenUnread", { minutes: WHEN_UNREAD_WAIT_MINUTES });
@@ -182,7 +184,7 @@ export function EmailChoice({
         value: mode,
         label: modeLabel(mode),
         description: modeHint(mode),
-        disabled: floor !== null && isWeaker(mode, floor),
+        disabled: isBelowFloor(mode),
       }),
     ),
   ];

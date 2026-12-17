@@ -319,6 +319,7 @@ describe("NotificationSettingsScreen", () => {
     await user.click(screen.getByTestId("combobox-notification-action-email"));
     const never = await screen.findByTestId("combobox-notification-action-email-option-never");
     expect(never.getAttribute("aria-disabled")).toBe("true");
+    expect(never.textContent).toContain("Locked because it is fixed.");
     const immediate = screen.getByTestId("combobox-notification-action-email-option-immediate");
     expect(immediate.getAttribute("aria-disabled")).not.toBe("true");
   });

@@ -228,7 +228,7 @@ test("team default: empty, then fixed for everyone", async ({ browser }) => {
   await expect(emailChoice).toBeVisible();
   const whoChanged = page.getByRole("button", { name: /selbst etwas geändert|mehr gewählt/ });
   for (const button of await whoChanged.all()) await button.click();
-  await expect(page.getByText(/Selbst geändert:/).first()).toBeVisible();
+  await expect(page.getByText(/Jonas Berger „Sofort“/).first()).toBeVisible();
   await shot(page, "t2-namen");
   await context.close();
 });
@@ -237,6 +237,8 @@ test("the fixed default shows in Anna's settings", async ({ page }) => {
   const { berger } = NOTICES_TENANTS;
   await login(page.request, NOTICES_PEOPLE.anna.email);
   await openSettings(page);
+  await expect(page.getByText(/festgelegt von Thomas Berger/).first()).toBeVisible();
+  await shot(page, "w2-verschieden");
   await page.locator("#notification-scope").click();
   await page.getByRole("option", { name: new RegExp(`Nur ${berger.tenantName}`) }).click();
   await expect(page.getByText(/Festgelegt von Thomas Berger/).first()).toBeVisible();

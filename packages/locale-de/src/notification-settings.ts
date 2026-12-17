@@ -31,6 +31,7 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
     "Keine E-Mail. Handy und Tablet sind auch aus: Das siehst du dann nur, wenn du in der App nachsiehst.",
   "delivery.settings.modeHint.neverPushOn":
     "Keine E-Mail. Aufs Handy und Tablet kommt es weiterhin.",
+  "delivery.settings.modeHint.locked": "Gesperrt, weil fest vorgegeben.",
   "delivery.settings.modeHint.neverAppOnly": "Keine E-Mail. Das siehst du nur in der App.",
   "delivery.settings.differs": "Verschieden",
   "delivery.settings.differLine": "{workspace}: {mode}",
@@ -70,7 +71,6 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.team.choseMoreMany": "{count} von {total} haben mehr gewählt",
   "delivery.team.changedByOne": "{count} von {total} hat selbst etwas geändert",
   "delivery.team.changedByMany": "{count} von {total} haben selbst etwas geändert",
-  "delivery.team.choseThemselves": "Selbst geändert: {people}",
   "delivery.team.personChoice": "{name} „{mode}“",
   "delivery.team.andMore": "und {count} weitere",
   "delivery.team.lockedApplies": "Gilt für alle {count}.",

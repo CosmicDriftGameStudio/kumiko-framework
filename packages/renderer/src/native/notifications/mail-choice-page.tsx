@@ -45,21 +45,23 @@ export function MailChoicePage({
   const t = useTranslation();
   const whenUnreadPossible = category.whenUnreadChannels.includes(CHANNEL_EMAIL);
   const modeLabel = (mode: DeliveryMode): string => t(MODE_LABEL_KEYS[mode]);
+  const { floor } = view;
+  const isBelowFloor = (mode: DeliveryMode): boolean => floor !== null && isWeaker(mode, floor);
   const hintOf = (mode: DeliveryMode): string => {
+    if (isBelowFloor(mode)) return t("delivery.settings.modeHint.locked");
     if (mode === "immediate") return t("delivery.settings.modeHint.immediate");
     if (mode === "when-unread") {
       return t("delivery.settings.modeHint.whenUnread", { minutes: WHEN_UNREAD_WAIT_MINUTES });
     }
     return t(neverHintKey(pushState));
   };
-  const { floor } = view;
   // Under a fixed default the weaker options stay in the list, locked, so the person sees why.
   const options = DELIVERY_MODES.filter((mode) => mode !== "when-unread" || whenUnreadPossible).map(
     (mode) => ({
       value: mode,
       label: modeLabel(mode),
       description: hintOf(mode),
-      disabled: busy || (floor !== null && isWeaker(mode, floor)),
+      disabled: busy || isBelowFloor(mode),
     }),
   );
   const lock = view.mode === null ? null : lockNoteOf(entries, modeLabel, t);

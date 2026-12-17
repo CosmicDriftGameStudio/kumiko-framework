@@ -244,9 +244,7 @@ function DeviatingPeople({
       {expanded && (
         <div className="basis-full rounded-md bg-muted/40 px-3 py-2">
           <Text variant="small">
-            {t("delivery.team.choseThemselves", {
-              people: more > 0 ? `${names} ${t("delivery.team.andMore", { count: more })}` : names,
-            })}
+            {more > 0 ? `${names} ${t("delivery.team.andMore", { count: more })}` : names}
           </Text>
         </div>
       )}

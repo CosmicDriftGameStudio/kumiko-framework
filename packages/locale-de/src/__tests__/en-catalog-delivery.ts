@@ -116,6 +116,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.modeHint.neverPushOff":
     "No email. Phone and tablet are off too: you only see this when you check the app.",
   "delivery.settings.modeHint.neverPushOn": "No email. You still get it on your phone and tablet.",
+  "delivery.settings.modeHint.locked": "Locked because it is fixed.",
   "delivery.settings.modeHint.neverAppOnly": "No email. You only see this in the app.",
   "delivery.settings.differs": "Different",
   "delivery.settings.differLine": "{workspace}: {mode}",
@@ -154,7 +155,6 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.team.choseMoreMany": "{count} of {total} have chosen more",
   "delivery.team.changedByOne": "{count} of {total} has changed it themselves",
   "delivery.team.changedByMany": "{count} of {total} have changed it themselves",
-  "delivery.team.choseThemselves": "Changed by themselves: {people}",
   "delivery.team.personChoice": "{name} “{mode}”",
   "delivery.team.andMore": "and {count} more",
   "delivery.team.lockedApplies": "Applies to all {count}.",
