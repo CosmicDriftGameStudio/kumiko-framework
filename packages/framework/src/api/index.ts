@@ -63,6 +63,7 @@ export {
 } from "./http-cache.ts";
 export type { JwtHelper } from "./jwt.ts";
 export { loadJwtSecretOrKeyring } from "./jwt.ts";
+export type { McpOAuthDiscovery } from "./mcp-oauth-discovery.ts";
 export type {
   McpHandlerPlugin,
   McpRouteDeps,

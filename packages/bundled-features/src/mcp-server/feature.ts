@@ -27,6 +27,7 @@ export function createMcpServerFeature(options: McpServerOptions = {}): FeatureD
       name: EXT_MCP_HANDLER,
       entity: MCP_SERVER_FEATURE_NAME,
       createHandler: (deps) => createMcpRouteHandler(deps, options),
+      ...(options.oauth !== undefined && { oauth: options.oauth }),
     });
   });
   optionsByFeature.set(feature, options);

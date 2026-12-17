@@ -18,6 +18,7 @@ import type { AnonymousAccessResolved } from "./auth-middleware.ts";
 import type { AuthRoutesConfig } from "./auth-routes.ts";
 import type { ExtraRouteDefinition } from "./extra-route.ts";
 import type { JwtHelper, JwtKeyring } from "./jwt.ts";
+import { mountMcpOAuthDiscovery } from "./mcp-oauth-discovery.ts";
 import { mountMcpRoute } from "./mcp-route.ts";
 import {
   DEFAULT_MAX_REQUEST_BYTES,
@@ -265,6 +266,8 @@ export function buildServer(options: ServerOptions): KumikoServer {
   installObservability(app, wiring.observability);
   // Before the auth chain, so its error responses pass the ciphertext tripwire too.
   installPiiLeakGuard(app);
+  // Before the auth chain: it adds the discovery header to the 401 the chain produces.
+  mountMcpOAuthDiscovery(app, wiring);
   // jwt first: the PAT route scope, PAT rate limit and csrf guards read the principal it resolves.
   const authGuards = installAuthGuardChain(app, wiring, {
     isPublicApiRequest,

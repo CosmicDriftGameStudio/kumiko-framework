@@ -120,7 +120,29 @@ An MCP token lives at most 90 days. The system config key `personal-access-token
 
 ## Protocol
 
-Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answers `-32600`), no OAuth. `GET /api/mcp` is 405. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` (one resource, `kumiko://manifest`, filtered like the tools, no screens). An unknown `protocolVersion` in `initialize` is answered with a supported one; an unknown `MCP-Protocol-Version` header on a later call is 400; a missing header is accepted.
+Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answers `-32600`). The route does not run an OAuth server itself; it can only point clients at one (see "Sign-in discovery for OAuth clients"). `GET /api/mcp` is 405. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` (one resource, `kumiko://manifest`, filtered like the tools, no screens). An unknown `protocolVersion` in `initialize` is answered with a supported one; an unknown `MCP-Protocol-Version` header on a later call is 400; a missing header is accepted.
+
+## Sign-in discovery for OAuth clients
+
+A client that signs in with OAuth (MCP Authorization spec 2025-11-25) first asks the route who may sign it in. Set `oauth` so the app answers:
+
+```ts
+createMcpServerFeature({
+  oauth: {
+    authorizationServers: ["https://auth.example.com"],
+    scopesSupported: ["mcp:read"],
+    resourceDocumentation: "https://example.com/docs/mcp",
+  },
+});
+```
+
+- `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource/api/mcp` return the protected resource metadata (RFC 9728): `resource` (the absolute URL of `/api/mcp`), `authorization_servers`, `scopes_supported`, `bearer_methods_supported: ["header"]` and `resource_documentation`. Anyone may read it.
+- Every 401 on `/api/mcp` (no token, invalid or expired token) carries `WWW-Authenticate: Bearer resource_metadata="https://<your-app>/.well-known/oauth-protected-resource"`, plus `scope="..."` when `scopesSupported` is set.
+- The absolute URLs come from `auth.publicOrigin`. Without it the app refuses to start when `oauth` is set. The option is optional; without it nothing changes.
+
+This only announces the authorization server. The token a client then presents must still be one the route accepts; the app does not issue OAuth tokens itself. In Claude, a connector is added under claude.ai/customize/connectors with "Add" and then "Add custom connector".
+
+Every tool in `tools/list` also carries a `title` and, for write tools, `destructiveHint: true`; read tools carry `readOnlyHint: true`.
 
 ## Security
 
