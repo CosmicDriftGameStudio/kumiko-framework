@@ -27,7 +27,7 @@ export function createStaleRunSweepJob(
     const { failedTenantIds, ...counts } = result;
     if (counts.runsMarkedFailed > 0)
       await ctx.services.liveSources?.changed(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
-    await signalTenants(ctx, TENANT_JOB_RUN_SOURCE, failedTenantIds);
+    await signalTenants(ctx.services.liveSources, TENANT_JOB_RUN_SOURCE, failedTenantIds);
     ctx.obs.log?.info?.(`[jobs:stale-run-sweep] complete: ${JSON.stringify(counts)}`);
   };
 }

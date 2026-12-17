@@ -46,8 +46,8 @@ import { runCompletedSchema, runFailedSchema, runStartedSchema } from "./events.
 import { parseJobInstant } from "./job-instant.ts";
 import { jobRunLogsTable, jobRunsTable } from "./job-run-table.ts";
 import {
-  JOB_RUN_LOG_SOURCE,
   JOB_RUN_SOURCE,
+  signalTenants,
   TENANT_JOB_FAILURE_SOURCE,
   TENANT_JOB_RUN_SOURCE,
 } from "./live-sources.ts";
@@ -528,10 +528,8 @@ async function isolateTenantFailureWrite(
 export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallbacks {
   const { db, liveSources } = opts;
 
-  async function announce(sourceName: string, tenantId: string): Promise<void> {
-    const parsed = parseTenantId(tenantId);
-    if (parsed !== null) await liveSources?.changed(sourceName, parsed);
-  }
+  const announce = (sourceName: string, tenantId: string): Promise<void> =>
+    signalTenants(liveSources, sourceName, [tenantId]);
 
   // A tenant write returns the tenant it changed; a failed or skipped write announces nothing.
   async function announceTenantWrite(
@@ -758,7 +756,6 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
       );
       await insertEncryptedRunLogs(db, runId, triggeredById, payload.logs);
       runIdByBullJobId.delete(runCacheKey(jobName, bullJobId)); // immediate cleanup on terminal callback
-      await announce(JOB_RUN_LOG_SOURCE, SYSTEM_TENANT_ID);
       await announce(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
     },
 
@@ -816,7 +813,6 @@ export function createJobRunLogger(opts: JobRunLoggerOptions): JobRunLoggerCallb
       );
       await insertEncryptedRunLogs(db, runId, triggeredById, payload.logs);
       runIdByBullJobId.delete(runCacheKey(jobName, bullJobId)); // immediate cleanup on terminal callback
-      await announce(JOB_RUN_LOG_SOURCE, SYSTEM_TENANT_ID);
       await announce(JOB_RUN_SOURCE, SYSTEM_TENANT_ID);
     },
   };

@@ -4,7 +4,6 @@ export { createJobRunLogger } from "./job-run-logger.ts";
 export type { JobLogLevel, JobRunStatus } from "./job-run-table.ts";
 export { jobRunLogsTable, jobRunsTable } from "./job-run-table.ts";
 export {
-  JOB_RUN_LOG_SOURCE,
   JOB_RUN_SOURCE,
   TENANT_JOB_FAILURE_SOURCE,
   TENANT_JOB_RUN_SOURCE,

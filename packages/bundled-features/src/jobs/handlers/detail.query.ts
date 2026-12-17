@@ -3,7 +3,7 @@ import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { decryptStoredPii, decryptStoredPiiValues } from "../../shared/index.ts";
 import { jobRunLogsTable, jobRunsTable } from "../job-run-table.ts";
-import { JOB_RUN_LOG_SOURCE, JOB_RUN_SOURCE } from "../live-sources.ts";
+import { JOB_RUN_SOURCE } from "../live-sources.ts";
 
 export const detailQuery = defineQueryHandler({
   name: "details",
@@ -15,7 +15,7 @@ export const detailQuery = defineQueryHandler({
   // contract). z.uuid() guards against accidental number-id passing.
   schema: z.object({ runId: z.uuid() }),
   access: { roles: ["SystemAdmin"] },
-  liveSources: [JOB_RUN_SOURCE, JOB_RUN_LOG_SOURCE],
+  liveSources: [JOB_RUN_SOURCE],
   systemScope: true,
   handler: async (query, ctx) => {
     const { systemDb } = ctx;
