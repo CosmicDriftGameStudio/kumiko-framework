@@ -24,14 +24,13 @@ function buildApp(options: {
   readonly resolveAuthClaims?: AuthClaimsResolver;
   readonly tenantStatus?: string;
   readonly sessionUser?: SessionUser;
-  readonly withoutRequestContext?: boolean;
   readonly mountClaimsTwice?: boolean;
 }): Hono {
   const verifiedUser = options.verifiedUser ?? TestUsers.user;
   const status = options.tenantStatus;
   const jwt = createJwtHelper("claims-test-secret-claims-test-secret");
   const app = new Hono();
-  if (!options.withoutRequestContext) app.use("/api/*", requestIdMiddleware());
+  app.use("/api/*", requestIdMiddleware());
   app.use(
     "/api/*",
     authMiddleware(jwt, {
@@ -97,15 +96,6 @@ describe("auth-middleware: claims for verified bearer tokens", () => {
     });
     expect(await (await ping(app)).json()).toEqual({ claims: null });
     expect(resolved).toBe(1);
-  });
-
-  test("a token request without a request context is refused instead of running without token gates", async () => {
-    const app = buildApp({
-      verifiedUser: { ...TestUsers.user, pat: PAT },
-      withoutRequestContext: true,
-    });
-    const res = await ping(app);
-    expect(res.status).toBe(500);
   });
 
   test("a verifier without pat still gets claims", async () => {

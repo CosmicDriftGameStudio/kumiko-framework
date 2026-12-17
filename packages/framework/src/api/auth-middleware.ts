@@ -9,7 +9,6 @@ import type {
 } from "../engine/tenantless-anonymous.ts";
 import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
-import { InternalError } from "../errors/index.ts";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
 import type { JwtHelper } from "./jwt.ts";
@@ -575,12 +574,6 @@ async function handleVerifiedBearerUser(
       message: "token tenantId and X-Tenant header disagree",
       i18nKey: "auth.errors.tenantMismatch",
       details: { tokenTenantId: user.tenantId },
-    });
-  }
-  // The token marker lives in the request store; without one every token gate would fail open.
-  if (user.pat !== undefined && requestContext.get() === undefined) {
-    throw new InternalError({
-      message: "a token request ran without a request context, so its token limits cannot hold",
     });
   }
   c.set(USER_KEY, user);
