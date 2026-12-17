@@ -2,6 +2,7 @@ import type { MutableRefObject } from "react";
 import type { DispatcherError, FormValues } from "../headless/index.ts";
 import { dryRunFieldIssues } from "./render-edit-helpers.tsx";
 import type { ResolvedRenderEditProps } from "./render-edit-render-model.ts";
+import type { RenderEditSubmitOptions } from "./render-edit-submit.ts";
 import type { RenderEditForm } from "./use-render-edit-form.ts";
 
 type ControlsOf<TValues extends FormValues> = Parameters<
@@ -40,7 +41,7 @@ export function buildControlsFor<TValues extends FormValues>({
   readonly patch: ControlsOf<TValues>["patch"];
   readonly validate: ControlsOf<TValues>["validate"];
   readonly handleSubmitRef: MutableRefObject<
-    (options?: { readonly saveNow?: boolean }) => Promise<void>
+    (options?: RenderEditSubmitOptions<TValues>) => Promise<void>
   >;
   readonly wizardNextRef: MutableRefObject<() => void>;
   readonly wizardBackRef: MutableRefObject<() => void>;

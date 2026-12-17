@@ -15,6 +15,7 @@ function isOwnChange(
   // skip: no notice, or nothing written lately
   if (waiting.count === 0 || recent.size === 0) return false;
   const ids = [...waiting.addedIds, ...waiting.removedIds];
+  // One own entry brings the others along: hidden behind the notice, the entry just saved would look lost.
   if (ids.some((id) => recent.has(id))) return true;
   // A new group or a mere move is only counted, not named: right after an own write to what the
   // list shows it is taken as that.

@@ -6,6 +6,7 @@ import {
   flushPendingDraftSave,
 } from "./render-edit-draft-save-helpers.ts";
 import type { ResolvedRenderEditProps } from "./render-edit-render-model.ts";
+import type { RenderEditSubmitOptions } from "./render-edit-submit.ts";
 import type { RenderEditForm } from "./use-render-edit-form.ts";
 import type { RenderEditState } from "./use-render-edit-state.ts";
 import { PATCH_DRAFT_SAVE_DEBOUNCE_MS } from "./use-wizard-form-draft.ts";
@@ -24,7 +25,7 @@ export type RenderEditRefs<TValues extends FormValues> = {
   readonly scopeFieldNamesRef: MutableRefObject<readonly string[] | undefined>;
   readonly saveDraftRef: MutableRefObject<(stepIndex: number) => void>;
   readonly handleSubmitRef: MutableRefObject<
-    (options?: { readonly saveNow?: boolean }) => Promise<void>
+    (options?: RenderEditSubmitOptions<TValues>) => Promise<void>
   >;
   readonly wizardNextRef: MutableRefObject<() => void>;
   readonly wizardBackRef: MutableRefObject<() => void>;
@@ -93,7 +94,7 @@ export function useRenderEditDraftSave<TValues extends FormValues, TCtx>(
   // `handleSubmit` (built in RenderEdit, render-edit.tsx) is a fresh closure over this render's
   // snapshot/extensionDirty, while the onControlsReady effect fires once per
   // mount — the ref lets controls.submit() always reach the current one.
-  const handleSubmitRef = useRef<(options?: { readonly saveNow?: boolean }) => Promise<void>>(
+  const handleSubmitRef = useRef<(options?: RenderEditSubmitOptions<TValues>) => Promise<void>>(
     async () => {},
   );
   const wizardNextRef = useRef<() => void>(() => {});

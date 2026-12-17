@@ -182,6 +182,20 @@ describe("what this session wrote itself", () => {
     expect(list.hook.result.current.list.waiting).toMatchObject({ added: 1, count: 1 });
   });
 
+  test("an own entry shows at once and brings along what already waited", async () => {
+    const list = setup();
+    await advance(0);
+    list.change([THEIRS, A, B], THEIRS);
+    await settle();
+    expect(list.hook.result.current.list.waiting.count).toBe(1);
+
+    await list.write({ answer: { id: NEW } });
+    list.change([NEW, THEIRS, A, B], NEW);
+    await settle();
+
+    expect(list.ids()).toEqual([NEW, THEIRS, A, B]);
+  });
+
   test("after the window a change to the same record counts as someone else's", async () => {
     const list = setup();
     await advance(0);

@@ -2,6 +2,7 @@ import type { DispatcherError, FormValues, SubmitResult } from "../headless/inde
 import { groupIssuesByPath } from "../headless/index.ts";
 import { hasIssueWithoutRenderedField } from "./render-edit-logic.ts";
 import type { RenderEditEngineBase } from "./render-edit-render-model.ts";
+import type { RenderEditSubmitOptions } from "./render-edit-submit.ts";
 
 export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   props,
@@ -66,8 +67,14 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
     );
   }
 
-  async function mergeAfterConflict(): Promise<void> {
-    form.live.beginConflictMerge(() => void draft.refs.handleSubmitRef.current());
+  async function mergeAfterConflict(
+    options: RenderEditSubmitOptions<TValues> | undefined,
+  ): Promise<void> {
+    // The same save again: without its options a footer action would lose its patch, and "Save and
+    // close" on a wizard step would only step on.
+    form.live.beginConflictMerge(
+      () => void draft.refs.handleSubmitRef.current({ ...options, isRepeat: true }),
+    );
     try {
       await props.onReload?.();
       form.live.finishConflictMerge();
@@ -77,10 +84,13 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
     }
   }
 
-  function handleSubmitError(error: DispatcherError): void {
+  function handleSubmitError(
+    error: DispatcherError,
+    options?: RenderEditSubmitOptions<TValues>,
+  ): void {
     if (mergesInsteadOfReloading(error)) {
       state.setFormError(null);
-      void mergeAfterConflict();
+      void mergeAfterConflict(options);
       return;
     }
     const fieldIssues = error.details?.fields ?? [];
@@ -116,9 +126,12 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   // Field errors flow via snapshot.errors into the individual fields.
   // Synchronous on purpose: awaiting here would defer the state updates by a
   // microtask and let React render intermediate states.
-  function applySubmitFailure(result: Exclude<SubmitResult<unknown>, { isSuccess: true }>): void {
+  function applySubmitFailure(
+    result: Exclude<SubmitResult<unknown>, { isSuccess: true }>,
+    options?: RenderEditSubmitOptions<TValues>,
+  ): void {
     if (result.validationBlocked) handleValidationBlocked();
-    else handleSubmitError(result.error);
+    else handleSubmitError(result.error, options);
   }
 
   return { handleSubmitSuccess, applySubmitFailure, handleSubmitError };

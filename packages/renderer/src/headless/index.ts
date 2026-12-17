@@ -107,6 +107,7 @@ export {
 } from "./pwa-service-worker-meta.ts";
 export type { Store, WritableStore } from "./store/index.ts";
 export { createStore, shallowEqual } from "./store/index.ts";
+export { structurallyEqual } from "./structurally-equal.ts";
 export type {
   CellLink,
   CellLinkItem,

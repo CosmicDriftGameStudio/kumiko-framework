@@ -32,6 +32,8 @@ export type RenderEditLive = {
   readonly finishConflictMerge: () => void;
   /** False after the one automatic second save failed too: the caller shows the normal error. */
   readonly canMergeAgain: () => boolean;
+  /** A save the user asked for may be repeated once again. */
+  readonly allowRepeatedSave: () => void;
   /** A saved form owes nobody a decision any more. */
   readonly clearAfterSave: () => void;
 };
@@ -208,6 +210,9 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
       mergeRef.current = null;
     },
     canMergeAgain: () => !autoRetriedRef.current,
+    allowRepeatedSave: () => {
+      autoRetriedRef.current = false;
+    },
     takeTheirs,
     keepMine,
     requestFocus: (field) => setFocusRequest((prev) => ({ field, nonce: (prev?.nonce ?? 0) + 1 })),

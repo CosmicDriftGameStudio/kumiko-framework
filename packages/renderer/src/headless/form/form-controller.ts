@@ -1,5 +1,6 @@
 import { type FieldIssue, generateRequestId, type WriteResult } from "../dispatcher/index.ts";
 import { createStore } from "../store/index.ts";
+import { structurallyEqual } from "../structurally-equal.ts";
 import type {
   AdoptServerValuesResult,
   FieldConditions,
@@ -123,26 +124,6 @@ export function stripUntouchedEmptyStrings<TValues extends FormValues>(
     }
   }
   return (out ?? v) as TValues;
-}
-
-// Money, lists and other object values compare by content: a refetch returns fresh references
-// for unchanged data.
-export function structurallyEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, index) => structurallyEqual(item, b[index]))
-    );
-  }
-  const keysA = Object.keys(a);
-  if (keysA.length !== Object.keys(b).length) return false;
-  return keysA.every(
-    (key) => Object.hasOwn(b, key) && structurallyEqual(Reflect.get(a, key), Reflect.get(b, key)),
-  );
 }
 
 // Shallow-freeze so accidental mutations on the snapshot (e.g. a test

@@ -41,7 +41,9 @@ export type GroupedLiveCompare = {
   readonly error: DispatcherError | null;
   /** The click: drops the outcome, also one still on its way. */
   readonly reset: () => void;
-  /** Reads what the current build shows: call it with every render. */
+  /** Remembers the build a comparison starts from: call it after every commit. */
+  readonly record: (build: ServerGroupsBuild) => void;
+  /** Reads what the current build shows. */
   readonly settle: (build: ServerGroupsBuild) => {
     readonly waiting: WaitingChanges;
     readonly totals: ListAggregateResult | undefined;
@@ -318,17 +320,6 @@ export function useGroupedLiveCompare(args: {
   const current = outcome !== null && outcome.base === args.groupsAnswer ? outcome : null;
   const settle = useCallback(
     (build: ServerGroupsBuild) => {
-      const base = latestRef.current.groupsAnswer;
-      factsRef.current =
-        base === undefined
-          ? null
-          : {
-              base,
-              targets: build.targets ?? [],
-              openKeys: new Set(
-                build.groups.filter((group) => !group.collapsed).map((group) => group.key),
-              ),
-            };
       // The waiting entries belong to the first pages they were counted on: a reloaded page voids them.
       const pagesStand =
         current !== null &&
@@ -343,6 +334,20 @@ export function useGroupedLiveCompare(args: {
     },
     [current],
   );
+  // Called after the commit: a render React throws away must not become the basis of a comparison.
+  const record = useCallback((build: ServerGroupsBuild) => {
+    const base = latestRef.current.groupsAnswer;
+    factsRef.current =
+      base === undefined
+        ? null
+        : {
+            base,
+            targets: build.targets ?? [],
+            openKeys: new Set(
+              build.groups.filter((group) => !group.collapsed).map((group) => group.key),
+            ),
+          };
+  }, []);
   const reset = useCallback(() => {
     epochRef.current += 1;
     signalledRef.current = false;
@@ -350,5 +355,5 @@ export function useGroupedLiveCompare(args: {
     setFailure(null);
   }, []);
   const error = failure !== null && failure.base === args.groupsAnswer ? failure.error : null;
-  return { view: current?.view ?? EMPTY_GROUP_VIEW, error, settle, reset };
+  return { view: current?.view ?? EMPTY_GROUP_VIEW, error, settle, record, reset };
 }

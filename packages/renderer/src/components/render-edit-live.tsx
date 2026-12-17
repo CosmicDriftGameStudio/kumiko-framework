@@ -24,7 +24,7 @@ function shownFields<TValues extends FormValues, TCtx>(
 }
 
 // A conflict on a field no section shows (hidden by a condition) cannot be decided by the user,
-// so it neither blocks the save nor appears in the banner.
+// so it neither blocks the save nor appears in the banner; `takeTheirsWhereHidden` settles it.
 export function undecidedFieldsInOrder<TValues extends FormValues, TCtx>(
   engine: RenderEditEngineBase<TValues, TCtx>,
 ): readonly ShownField[] {
@@ -58,6 +58,18 @@ export function refuseSaveWhileUndecided<TValues extends FormValues, TCtx>(
   engine.form.live.refuseSaveWhileUndecided();
   leadToField(engine, first);
   return true;
+}
+
+// Nobody can be asked about a hidden or read-only field, and sending the own value with the new
+// version would overwrite the colleague's unnoticed.
+export function takeTheirsWhereHidden<TValues extends FormValues, TCtx>(
+  engine: RenderEditEngineBase<TValues, TCtx>,
+): void {
+  const { live } = engine.form;
+  const askable = new Set(undecidedFieldsInOrder(engine).map(({ field }) => field.field));
+  for (const field of Object.keys(live.conflicts)) {
+    if (!askable.has(field)) live.takeTheirs(field);
+  }
 }
 
 // Remounted per request (key), so asking for the same field twice focuses it twice.

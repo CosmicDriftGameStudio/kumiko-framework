@@ -239,6 +239,10 @@ export function useListAggregates({
     : EMPTY_BUILD;
   const { groups, rows, requests } = built;
   const settled = calm ? compare.settle(built) : undefined;
+  const recordShown = compare.record;
+  useEffect(() => {
+    if (calm) recordShown(built);
+  });
   const resetCompare = compare.reset;
   // The reloaded answer may equal the old one: the waiting outcome must go with the click, not with the answer.
   const show = useCallback(async () => {

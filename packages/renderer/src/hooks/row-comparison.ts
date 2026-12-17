@@ -1,4 +1,4 @@
-import { structurallyEqual } from "../headless/form/form-controller.ts";
+import { structurallyEqual } from "../headless/index.ts";
 
 type Row = Readonly<Record<string, unknown>>;
 

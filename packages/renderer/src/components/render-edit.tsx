@@ -71,7 +71,8 @@ export function RenderEdit<TValues extends FormValues, TCtx = unknown>(
   draft.refs.handleSubmitRef.current = handleSubmit;
   draft.refs.wizardNextRef.current = state.isWizard ? nav.handleWizardNext : () => {};
   draft.refs.wizardBackRef.current = state.isWizard ? nav.handleWizardBack : () => {};
-  draft.refs.showSubmitErrorRef.current = createSubmitResultHandlers(base).handleSubmitError;
+  const { handleSubmitError } = createSubmitResultHandlers(base);
+  draft.refs.showSubmitErrorRef.current = (error) => handleSubmitError(error);
 
   const engine: RenderEditEngine<TValues, TCtx> = { ...base, handleSubmit };
   const layout = deriveLayoutFlags(engine);

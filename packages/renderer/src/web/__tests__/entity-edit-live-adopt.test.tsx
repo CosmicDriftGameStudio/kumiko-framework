@@ -10,15 +10,30 @@ afterEach(() => {
   cleanup();
 });
 
-type Record = { id: string; version: number; title: string; count: number; done: boolean };
+type Record = {
+  id: string;
+  version: number;
+  title: string;
+  count: number;
+  done: boolean;
+  price?: { readonly amount: number; readonly currency: string } | null;
+};
 
 const base: Record = { id: "task-1", version: 1, title: "Alpha", count: 1, done: false };
 
 function mountEditor(
-  options: { readonly lockedWhenDone?: boolean; readonly staleWrites?: number } = {},
+  options: {
+    readonly lockedWhenDone?: boolean;
+    readonly staleWrites?: number;
+    /** "count" is only on screen while the title is still "Alpha". */
+    readonly countNeedsAlpha?: boolean;
+    /** A price in the tenant's currency; the query for that currency never answers. */
+    readonly tenantPrice?: Record["price"];
+  } = {},
 ) {
   let staleLeft = options.staleWrites ?? 0;
-  let current: Record | null = base;
+  const withPrice = options.tenantPrice !== undefined;
+  let current: Record | null = withPrice ? { ...base, price: options.tenantPrice } : base;
   const writes: { type: string; payload: unknown }[] = [];
   const listeners: ((id: string | undefined) => void)[] = [];
   const subscribe: LiveEventSubscriber = (entity, listener) => {
@@ -37,7 +52,8 @@ function mountEditor(
   };
   let detailQueries = 0;
   const dispatcher = makeDispatcher({
-    query: async () => {
+    query: async (type) => {
+      if (type === "config:query:values") return new Promise<never>(() => {});
       detailQueries += 1;
       return { isSuccess: true, data: current };
     },
@@ -62,7 +78,29 @@ function mountEditor(
     ...baseSchema.entities["task"],
     ...(options.lockedWhenDone === true && { lockedWhen: { field: "done", eq: true } }),
   } as FeatureSchema["entities"][string];
-  const schema: FeatureSchema = { ...baseSchema, entities: { task: entity } };
+  if (withPrice) {
+    Object.assign(entity, {
+      fields: { ...entity.fields, price: { type: "money", currency: { kind: "tenant" } } },
+    });
+  }
+  const count =
+    options.countNeedsAlpha === true
+      ? { field: "count", visible: { field: "title", eq: "Alpha" } }
+      : "count";
+  const schema: FeatureSchema = {
+    ...baseSchema,
+    entities: { task: entity },
+    screens: baseSchema.screens.map((shown) =>
+      shown.type === "entityEdit"
+        ? {
+            ...shown,
+            layout: {
+              sections: [{ fields: ["title", count, "done", ...(withPrice ? ["price"] : [])] }],
+            },
+          }
+        : shown,
+    ),
+  };
   jest.useFakeTimers();
   render(
     <DispatcherProvider dispatcher={dispatcher}>
@@ -245,6 +283,47 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     await editor.flush();
     expect(editor.writes).toHaveLength(1);
     expect(screen.getByTestId("render-edit-live-notice").textContent).toContain("Not saved yet.");
+  });
+
+  test("a save of my own after the failed repeat merges and repeats again", async () => {
+    const editor = mountEditor({ staleWrites: 3 });
+    await editor.flush();
+    fireEvent.change(input("count"), { target: { value: "5" } });
+    for (const expected of [2, 4]) {
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("render-edit-submit"));
+      });
+      await editor.flush();
+      expect(editor.writes).toHaveLength(expected);
+    }
+  });
+
+  test("a field both changed that is no longer on screen keeps the colleague's value", async () => {
+    const editor = mountEditor({ countNeedsAlpha: true });
+    await editor.flush();
+    fireEvent.change(input("count"), { target: { value: "5" } });
+    fireEvent.change(input("title"), { target: { value: "Mine" } });
+    expect(screen.queryByTestId("field-count")).toBeNull();
+    editor.setRecord({ ...base, version: 2, count: 9 });
+    await editor.signal();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("render-edit-submit"));
+    });
+    await editor.flush();
+    expect(editor.writes).toHaveLength(1);
+    expect(editor.writes[0]?.payload).toMatchObject({ version: 2, changes: { title: "Mine" } });
+    expect(editor.writes[0]?.payload).not.toHaveProperty("changes.count");
+  });
+
+  test("a colleague emptying a tenant-currency price does not take the form and my input away", async () => {
+    const editor = mountEditor({ tenantPrice: { amount: 100, currency: "GBP" } });
+    await editor.flush();
+    fireEvent.change(input("count"), { target: { value: "5" } });
+    const typed = input("count");
+    editor.setRecord({ ...base, version: 2, price: null });
+    await editor.signal();
+    expect(input("count")).toBe(typed);
+    expect(input("count").value).toBe("5");
   });
 
   test("taking their value sets the field and ends the choice", async () => {

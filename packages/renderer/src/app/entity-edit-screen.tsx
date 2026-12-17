@@ -429,13 +429,11 @@ function EntityEditUpdateForm({
   // Seed the form with the server values for the entity's declared
   // fields; anything else (id, tenant_id, created_at…) stays out of
   // the form and lives in the closure. The record's `version` is
-  // captured once and stamped into every update payload — if a
-  // concurrent writer bumps it, the server returns a version-conflict
-  // error and the user reloads.
+  // stamped into every update payload — if a concurrent writer bumps it,
+  // the server returns a version-conflict and the form merges their record.
   const recordVersion = versionOf(record);
   // The controller freezes `buildPayload` at mount, so the version it stamps must come from a ref.
   const versionRef = useRef(recordVersion);
-  versionRef.current = Math.max(versionRef.current, recordVersion);
   const entityDefaultCurrency = entity.defaultCurrency ?? "EUR";
   // A money field declaring `currency: { kind: "tenant" }` resolves
   // its empty-value currency from the tenant-settings config key instead of
@@ -471,6 +469,7 @@ function EntityEditUpdateForm({
     }
     return out;
   }, [entity.fields, entityDefaultCurrency, moneyCurrencyOverrides, record]);
+  const shownInitialRef = useRef<typeof initial | null>(null);
 
   // Hand extension values (e.g. customFields jsonb) to the extension sections
   // so they show the existing data on edit instead of being write-only.
@@ -667,7 +666,13 @@ function EntityEditUpdateForm({
   // its real tenant currency is still in flight — wait instead. A
   // stored (non-empty) value is unaffected — it never reaches this branch's
   // fallback because `initial` above already prefers `record[name]`.
-  if (currencyLoading) {
+  // A colleague emptying such a field starts the fetch under an open form: it keeps its values and
+  // the version they belong to until the currency is known, instead of unmounting with the input.
+  if (!currencyLoading) {
+    versionRef.current = Math.max(versionRef.current, recordVersion);
+    shownInitialRef.current = initial;
+  }
+  if (shownInitialRef.current === null) {
     return <QueryLoadingBanner />;
   }
 
@@ -699,7 +704,7 @@ function EntityEditUpdateForm({
         screen={screen}
         entity={entity}
         featureName={schema.featureName}
-        initial={initial}
+        initial={shownInitialRef.current}
         {...(viewMode && { viewMode: true })}
         adoptServerChanges
         {...(recordGone && { submitBlocked: true })}

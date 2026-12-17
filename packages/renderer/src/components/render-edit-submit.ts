@@ -1,5 +1,5 @@
 import { type FormValues, type SubmitResult, snapshotWithPayloadPatch } from "../headless/index.ts";
-import { refuseSaveWhileUndecided } from "./render-edit-live.tsx";
+import { refuseSaveWhileUndecided, takeTheirsWhereHidden } from "./render-edit-live.tsx";
 import {
   createdEntityIdOf,
   isSubmitBlockedByLayoutCondition,
@@ -11,6 +11,8 @@ import { createSubmitResultHandlers } from "./render-edit-submit-result.ts";
 export type RenderEditSubmitOptions<TValues extends FormValues> = {
   readonly saveNow?: boolean;
   readonly payloadPatch?: Partial<TValues>;
+  /** The automatic second save after a version_conflict; only the user's own save earns a new one. */
+  readonly isRepeat?: boolean;
 };
 
 // Rebuilt every render on purpose: the closures read this render's props and
@@ -141,6 +143,8 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     if (isSubmitBlocked()) return;
     // skip: a field both sides changed still awaits its decision; the banner leads to it
     if (refuseSaveWhileUndecided(engine)) return;
+    takeTheirsWhereHidden(engine);
+    if (options?.isRepeat !== true) form.live.allowRepeatedSave();
     isSubmittingRef.current = true;
     state.setIsSubmitting(true);
     state.setExtensionErrorKey(null);
@@ -170,7 +174,7 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
           result.isNoOp === true,
           createdEntityIdOf(result.data),
         );
-      else applySubmitFailure(result);
+      else applySubmitFailure(result, options);
       // On entity-success-but-extension-failure the extension-error
       // banner is showing — don't notify (the caller navigates away on success
       // and would unmount it before the user sees the failure).
