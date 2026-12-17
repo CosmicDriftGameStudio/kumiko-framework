@@ -10,6 +10,7 @@ import {
 } from "../../index.ts";
 import { NativeBanner } from "../banner.tsx";
 import { NativeButton } from "../button.tsx";
+import { onDeviceReported } from "../push.tsx";
 import { useSystemControls } from "../system-controls.ts";
 import { useNativeToast } from "../toast.tsx";
 import {
@@ -74,9 +75,12 @@ export function NotificationHomeNotice({
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") read();
     });
+    // This device reports "off" or "on" at the same moment the app comes back, so the first read may be too early.
+    const stopListening = onDeviceReported(() => void refetchRef.current());
     return () => {
       alive = false;
       subscription.remove();
+      stopListening();
     };
   }, [check]);
 
@@ -135,14 +139,15 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
   const dispatcher = useDispatcher();
   const toast = useNativeToast();
   const devices = useQuery<DevicesData>(PUSH_QUERY_MY_DEVICES, {});
-  const [answered, setAnswered] = useState(false);
+  const [answeredKey, setAnsweredKey] = useState<string | null>(null);
   const submitting = useRef(false);
   const open = devices.data === null ? undefined : openQuestionOf(devices.data.rows);
   const testKey = open?.lastTest?.at ?? null;
   const shownKey = useRef<string | null>(null);
   // A question stays while the card is on screen; only leaving it (or answering) marks the test as asked.
   const done =
-    answered || (testKey !== null && testKey !== shownKey.current && askedAt.has(testKey));
+    testKey !== null &&
+    (testKey === answeredKey || (testKey !== shownKey.current && askedAt.has(testKey)));
   if (!done && testKey !== null && open !== undefined) shownKey.current = testKey;
   useEffect(
     () => () => {
@@ -158,7 +163,7 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
       .write(PUSH_HANDLER_ANSWER_TEST, { result })
       .then((written) => {
         if (written.isSuccess) {
-          setAnswered(true);
+          setAnsweredKey(testKey);
           return;
         }
         toast({

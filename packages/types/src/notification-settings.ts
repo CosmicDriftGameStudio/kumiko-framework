@@ -143,10 +143,11 @@ export function hasChannel(category: SettingsCategory, channel: string): boolean
   return category.channels.includes(channel);
 }
 
-// Mail-only categories and marketing are plain switches; everything with another channel is a row with the mail choice.
+// Mail-only categories and marketing by mail are plain mail switches; everything with another channel is a row with a switch per channel.
 export function isInstantCategory(category: SettingsCategory): boolean {
   return (
-    category.kind !== "marketing" && category.channels.some((channel) => channel !== EMAIL_CHANNEL)
+    category.channels.some((channel) => channel !== EMAIL_CHANNEL) &&
+    (category.kind !== "marketing" || !hasChannel(category, EMAIL_CHANNEL))
   );
 }
 

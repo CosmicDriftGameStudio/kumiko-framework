@@ -23,6 +23,7 @@ import {
 } from "../renderer-foundation/index.ts";
 import { FALLBACK_LOCALE } from "../template-resolver/index.ts";
 import type { EmailAttachmentRef, RenderedPdfAttachmentRef } from "./attachment-ref.ts";
+import { DELIVERY_CHANNEL_EXTENSION } from "./constants.ts";
 import type { AttachmentOrigin, ChannelContext, RenderedMail } from "./types.ts";
 
 export function createTemplateMailRenderer(
@@ -162,15 +163,6 @@ export function buildChannelContext(
 ): ChannelContext {
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
-    systemDb: createSystemDbView(
-      createTenantDb({
-        db,
-        tenantId,
-        mode: "system",
-        reason:
-          "a delivery channel reaches one recipient's own rows in the other tenants they belong to, for example push devices across administrations",
-      }),
-    ),
     registry,
     sseBroker,
     tenantId,
@@ -189,5 +181,30 @@ export function buildChannelContext(
         filesForTenant,
       ),
     }),
+  };
+}
+
+// Only a channel whose own feature declares r.systemScope() gets the cross-tenant reader; every other
+// channel, an app's own included, keeps the db of the message's tenant.
+export function withSystemDbFor(
+  ctx: ChannelContext,
+  db: DbConnection,
+  channelName: string,
+): ChannelContext {
+  const owner = ctx.registry
+    .getExtensionUsages(DELIVERY_CHANNEL_EXTENSION)
+    .find((usage) => usage.entityName === channelName)?.featureName;
+  if (owner === undefined || ctx.registry.getFeature(owner)?.systemScope !== true) return ctx;
+  return {
+    ...ctx,
+    systemDb: createSystemDbView(
+      createTenantDb({
+        db,
+        tenantId: ctx.tenantId,
+        mode: "system",
+        reason:
+          "a delivery channel of a system-scoped feature reaches one recipient's own rows in the other tenants they belong to, for example push devices across administrations",
+      }),
+    ),
   };
 }

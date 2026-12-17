@@ -8,6 +8,16 @@ import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts"
 
 export const REGISTER_DEVICE_HANDLER = "channel-push:write:register-device";
 
+const deviceReportedListeners = new Set<() => void>();
+
+/** Calls back after the server stored a changed state of this device; returns the unsubscribe. */
+export function onDeviceReported(listener: () => void): () => void {
+  deviceReportedListeners.add(listener);
+  return () => {
+    deviceReportedListeners.delete(listener);
+  };
+}
+
 // Without a name the device list could only say "iOS".
 function appleDeviceWord(): string | undefined {
   if (Platform.OS !== "ios") return undefined;
@@ -36,7 +46,9 @@ export function NativePushRegistration(): ReactNode {
       if (key === reported) return;
       try {
         const result = await dispatcherRef.current.write(REGISTER_DEVICE_HANDLER, body);
-        if (result.isSuccess) reported = key;
+        if (!result.isSuccess) return;
+        reported = key;
+        for (const listener of deviceReportedListeners) listener();
       } catch {
         // No push is no reason to stop the app; the next foreground tries again.
       }

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createRegistry, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import type { ChannelContext, ChannelMessage } from "../../delivery/index.ts";
 import { createPushChannel } from "../push-channel.ts";
@@ -116,6 +116,25 @@ describe("push channel with resolveToken", () => {
         timeToLiveSeconds: 600,
       },
     ]);
+  });
+
+  test("the time a message waited in the queue is taken off its time to live", async () => {
+    const now = Date.now();
+    const clock = spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const transport = createInMemoryPushTransport();
+      const channel = createPushChannel({ transport, resolveToken: async () => "t" });
+      const alarm = { ...message, notificationType: "probe:notify:outage" };
+      for (const waitedMinutes of [0, 9, 11]) {
+        await channel.send("t", alarm, {
+          ...unusedContext,
+          queuedAtEpochMs: now - waitedMinutes * 60_000,
+        });
+      }
+      expect(transport.sent.map((sent) => sent.timeToLiveSeconds)).toEqual([600, 60, 1]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("a notice is silent, and a target that is not well-formed leaves no data", async () => {

@@ -258,6 +258,7 @@ export function DeviceBlock({
           <Pressable
             role="button"
             testID={`${testID}-sign-out`}
+            accessibilityLabel={`${signOut.label}: ${name}`}
             onPress={signOut.onPress}
             hitSlop={8}
           >

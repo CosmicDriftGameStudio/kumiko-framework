@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { buildChannelContext } from "../../delivery/index.ts";
+import { buildChannelContext, withSystemDbFor } from "../../delivery/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import {
@@ -118,6 +118,36 @@ describe("devices across administrations", () => {
     expect(ctx.transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
   });
 
+  test("a phone signed in to both administrations can answer from either session", async () => {
+    const { userId, computer, phone } = await annaOnComputerAndPhone("anna-answer@example.com");
+    const samePhone: SignedInUser = {
+      id: userId,
+      tenantId: DEVICE_TENANT,
+      roles: ["User"],
+      sid: (await ctx.h.login("anna-answer@example.com", DEVICE_PASSWORD)).sid,
+    };
+    await ctx.stack.http.writeOk(
+      PushDeviceHandlers.registerDevice,
+      { platform: "android", token: "token-phone", deviceName: "Anna's phone" },
+      samePhone,
+    );
+    for (const answering of [phone, samePhone]) {
+      ctx.transport.sent.length = 0;
+      await ctx.runJob(PUSH_TEST_JOB, {
+        userId,
+        locale: "en",
+        sendAtMs: Temporal.Now.instant().epochMilliseconds - 1,
+      });
+      expect(ctx.transport.sent).toHaveLength(1);
+      await ctx.stack.http.writeOk(PushDeviceHandlers.answerTest, { result: "rang" }, answering);
+      const listed = await ctx.stack.http.queryOk<{
+        rows: { notifications: string; lastTest: { answer: string | null } | null }[];
+      }>(PushDeviceQueries.myDevices, {}, computer);
+      const phones = listed.rows.filter((row) => row.notifications === "on");
+      expect(phones.map((row) => row.lastTest?.answer)).toEqual(["rang"]);
+    }
+  });
+
   test("a test alarm that runs more than two minutes late sends nothing and asks no answer", async () => {
     const { userId, phone } = await annaOnComputerAndPhone("anna-late@example.com");
     await ctx.runJob(PUSH_TEST_JOB, {
@@ -155,7 +185,11 @@ describe("devices across administrations", () => {
     await createPushChannel({ transport: ctx.transport }).send(
       userId,
       { notificationType: "push-probe:notify:alarm", title: "Alarm", body: "down", data: {} },
-      buildChannelContext(ctx.stack.db, ctx.stack.registry, undefined, DEVICE_TENANT),
+      withSystemDbFor(
+        buildChannelContext(ctx.stack.db, ctx.stack.registry, undefined, DEVICE_TENANT),
+        ctx.stack.db,
+        "push",
+      ),
     );
     expect(ctx.transport.sent).toHaveLength(0);
 

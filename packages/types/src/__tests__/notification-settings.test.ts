@@ -3,6 +3,7 @@ import {
   agoText,
   type CellEntry,
   groupByPreviousMode,
+  isInstantCategory,
   isWeaker,
   type SettingsChannelState,
   strongerMode,
@@ -114,5 +115,26 @@ describe("agoText", () => {
   test("is empty without a moment", () => {
     expect(agoOf(null)).toBe("");
     expect(agoOf("not a date")).toBe("");
+  });
+});
+
+describe("isInstantCategory", () => {
+  const of = (kind: "marketing" | "notice", channels: readonly string[]) =>
+    isInstantCategory({
+      category: "offers",
+      kind,
+      labelKey: "offers.label",
+      hintKey: "offers.hint",
+      channels,
+      whenUnreadChannels: [],
+      rings: false,
+      perTenant: [],
+    });
+
+  test("marketing without mail is a row of its channel, never a mail switch", () => {
+    expect(of("marketing", ["push"])).toBe(true);
+    expect(of("marketing", ["push", "email"])).toBe(false);
+    expect(of("notice", ["push", "email"])).toBe(true);
+    expect(of("notice", ["email"])).toBe(false);
   });
 });

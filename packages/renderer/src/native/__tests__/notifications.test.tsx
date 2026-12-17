@@ -17,6 +17,7 @@ const { kumikoDefaultTranslations } = await import("../../i18n-defaults.ts");
 const { createNotificationScreens, NotificationHomeNotice, useNotificationsHint } = await import(
   "../notifications/index.tsx"
 );
+const { NativePushRegistration, REGISTER_DEVICE_HANDLER } = await import("../push.tsx");
 const { phonesWithoutAlarms } = await import("../notifications/model.ts");
 
 afterEach(cleanup);
@@ -386,6 +387,58 @@ describe("home notice, question and permission", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     await screen.findByText("Not now");
     screen.getByText("Yes");
+  });
+
+  test("a later test from another device is asked again after the first one was answered", async () => {
+    const writes: Calls = [];
+    const later = { ...OPEN_QUESTION, at: "2026-12-17T12:30:00Z" };
+    const first = { ...OPEN_QUESTION, at: "2026-12-17T12:00:00Z" };
+    const options = { writes, devices: [device({ lastTest: first })] };
+    mount(
+      <>
+        <NotificationHomeNotice />
+        <NativePushRegistration />
+      </>,
+      Object.assign(options, {
+        push: {
+          requestPermission: async () => true,
+          isPermissionGranted: async () => true,
+          getDeviceToken: async () => undefined,
+          subscribeOpened: () => () => {},
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByText("Yes"));
+    await waitFor(() => expect(screen.queryByText("Yes")).toBeNull());
+    options.devices = [device({ lastTest: later })];
+    fireEvent(document, new Event("visibilitychange"));
+    await screen.findByText("Yes");
+  });
+
+  test("the red card comes as soon as this device reported itself as off", async () => {
+    const writes: Calls = [];
+    const options = { writes, devices: [device({ notifications: "unknown" })] };
+    mount(
+      <>
+        <NotificationHomeNotice />
+        <NativePushRegistration />
+      </>,
+      Object.assign(options, {
+        push: {
+          requestPermission: async () => {
+            // The report comes after the first read of the device list.
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            options.devices = [device({ notifications: "off_on_device" })];
+            return false;
+          },
+          isPermissionGranted: async () => false,
+          getDeviceToken: async () => undefined,
+          subscribeOpened: () => () => {},
+        },
+      }),
+    );
+    await screen.findByText("Open settings");
+    expect(writes.map((call) => call.type)).toEqual([REGISTER_DEVICE_HANDLER]);
   });
 
   test("a first start with the system dialog open shows no card", async () => {

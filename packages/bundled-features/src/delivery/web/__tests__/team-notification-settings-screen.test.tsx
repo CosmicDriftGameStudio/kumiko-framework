@@ -70,6 +70,7 @@ function mount(
   categories: readonly TeamSettingsCategory[],
   recommendedTeamCategories?: readonly string[],
   memberCount = 8,
+  beforeRead: () => Promise<void> = async () => {},
 ) {
   const writes: { readonly type: string; readonly payload: unknown }[] = [];
   let current: TeamNotificationSettingsResult = {
@@ -102,7 +103,10 @@ function mount(
     };
   };
   const dispatcher = createMockDispatcher({
-    query: () => ({ isSuccess: true, data: current }),
+    query: async () => {
+      await beforeRead();
+      return { isSuccess: true, data: current };
+    },
     write: (type, payload) => {
       writes.push({ type, payload });
       applyPolicy(payload);
@@ -212,6 +216,28 @@ describe("TeamNotificationSettingsScreen", () => {
       mode: "immediate",
       locked: true,
     });
+  });
+
+  test("a row stays locked until it shows the saved value, so a quick second click cannot undo the first", async () => {
+    let finishRead: () => void = () => {};
+    let held: Promise<void> = Promise.resolve();
+    const { writes, user } = mount([category("digest")], undefined, 8, () => held);
+    await screen.findByText("Weekly summary");
+    held = new Promise((resolve) => {
+      finishRead = resolve;
+    });
+    await user.click(screen.getByTestId("combobox-team-digest-email"));
+    await user.click(await screen.findByTestId("combobox-team-digest-email-option-immediate"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const lock = () =>
+      screen.getByRole("switch", { name: "Weekly summary: Everyone may change it" });
+    await user.click(lock());
+    expect(writes).toHaveLength(1);
+    finishRead();
+    await waitFor(() => expect(lock().hasAttribute("disabled")).toBe(false));
+    await user.click(lock());
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.payload).toMatchObject({ mode: "immediate", locked: true });
   });
 
   test("a saved default can be taken back, also when there was none before", async () => {

@@ -33,7 +33,7 @@ import {
   toAttachmentRef,
 } from "./attachment-ref.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
-import { buildChannelContext } from "./channel-context.ts";
+import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import {
   DeliveryJobs,
   deliveryIdempotencyRedisKey,
@@ -436,7 +436,7 @@ async function sendStep(
     return undefined;
   }
   const channel = resolveChannel(registry, p.channelName);
-  const channelCtx = buildChannelContext(
+  const tenantCtx = buildChannelContext(
     db,
     registry,
     undefined,
@@ -447,6 +447,10 @@ async function sendStep(
     p.notifyIdempotencyKey,
     ctx.obs.log,
   );
+  const channelCtx = {
+    ...withSystemDbFor(tenantCtx, db, p.channelName),
+    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
+  };
 
   // A missing or rotated key must not hide the original failure, so the log row just omits the address.
   let opened: Awaited<ReturnType<typeof openSendContent>>;
@@ -541,7 +545,7 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
   const channel = resolveChannel(registry, p.channelName);
-  const channelCtx = buildChannelContext(
+  const tenantCtx = buildChannelContext(
     db,
     registry,
     undefined,
@@ -552,6 +556,7 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
     p.notifyIdempotencyKey,
     ctx.obs.log,
   );
+  const channelCtx = withSystemDbFor(tenantCtx, db, p.channelName);
 
   let rendered: RenderedMessage;
   try {

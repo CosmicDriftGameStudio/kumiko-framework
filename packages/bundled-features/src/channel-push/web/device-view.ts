@@ -1,23 +1,14 @@
 import {
   type DeviceRow,
-  hasInstant,
   isToday,
   isWithinMilliseconds,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 
 const RECENT_ACTIVITY_MS = 5 * 60 * 1000;
 
-export function isSignedInToday(row: DeviceRow, now: Temporal.Instant): boolean {
-  return isToday(row.signedInAt, now);
-}
-
 // Another device that signed in today is the one a person has to recognise at a glance.
 export function isNewToday(row: DeviceRow, now: Temporal.Instant): boolean {
-  return !row.current && isSignedInToday(row, now);
-}
-
-export function hasActivity(row: DeviceRow): boolean {
-  return hasInstant(row.lastActiveAt);
+  return !row.current && isToday(row.signedInAt, now);
 }
 
 export function isActiveNow(row: DeviceRow, now: Temporal.Instant): boolean {

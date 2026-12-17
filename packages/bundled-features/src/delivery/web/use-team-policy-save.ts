@@ -15,7 +15,7 @@ export function useTeamPolicySave({
   readonly memberCount: number;
   readonly refetch: () => Promise<void>;
 }): {
-  readonly busy: string | null;
+  readonly busy: ReadonlySet<string>;
   readonly save: (
     category: TeamSettingsCategory,
     mode: DeliveryMode,
@@ -26,7 +26,7 @@ export function useTeamPolicySave({
   const dispatcher = useDispatcher();
   const { toast } = useToast();
   const modeLabel = useModeLabel();
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
   const write = (category: string, mode: DeliveryMode | null, locked: boolean) =>
     dispatcher.write(DeliveryHandlers.setPolicy, {
@@ -51,15 +51,18 @@ export function useTeamPolicySave({
     toast({ title: t("delivery.settings.undone") });
   };
 
+  const release = (category: string): void =>
+    setBusy((current) => new Set([...current].filter((entry) => entry !== category)));
+
   const save = async (
     category: TeamSettingsCategory,
     mode: DeliveryMode,
     locked: boolean,
   ): Promise<boolean> => {
-    setBusy(category.category);
+    setBusy((current) => new Set([...current, category.category]));
     const result = await write(category.category, mode, locked);
-    setBusy(null);
     if (!result.isSuccess) {
+      release(category.category);
       toast({
         title: t("delivery.settings.saveFailedTitle"),
         description: dispatcherErrorText(result.error, t),
@@ -67,7 +70,9 @@ export function useTeamPolicySave({
       });
       return false;
     }
+    // The row stays locked until it shows the saved value; a click before that would write the old one back.
     await refetch();
+    release(category.category);
     toast({
       title: locked
         ? t("delivery.team.savedLocked", {

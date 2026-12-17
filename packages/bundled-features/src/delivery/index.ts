@@ -25,6 +25,7 @@ export {
   buildChannelContext,
   createEmailAttachmentReader,
   createTemplateMailRenderer,
+  withSystemDbFor,
 } from "./channel-context.ts";
 export {
   type ChatWebhookChannelOptions,

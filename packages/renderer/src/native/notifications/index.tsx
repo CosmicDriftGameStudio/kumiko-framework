@@ -16,7 +16,7 @@ import { NotificationSettingsScreen } from "./settings-screen.tsx";
 export function createNotificationScreens(options?: {
   readonly appName?: string;
   readonly extraGroups?: ReactNode;
-  /** Say "alarms" in the device list; the settings screen finds out itself from its categories. */
+  /** The app has alarms: both screens then say "alarms" and the settings name per topic whether it rings. */
   readonly hasAlarms?: boolean;
   /** The sentence under the push switches about the lock screen; only the app can promise it. A text or a translation key; without it the settings say nothing. */
   readonly lockScreenNote?: string;

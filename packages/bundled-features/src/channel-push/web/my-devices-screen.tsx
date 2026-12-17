@@ -12,16 +12,12 @@ import {
   type DevicesData,
   formatDate,
   formatTime,
+  hasInstant,
+  isToday,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useState } from "react";
 import { PushDeviceHandlers, PushDeviceQueries } from "./constants.ts";
-import {
-  hasActivity,
-  isActiveNow,
-  isNewToday,
-  isSignedInToday,
-  splitBrowserName,
-} from "./device-view.ts";
+import { isActiveNow, isNewToday, splitBrowserName } from "./device-view.ts";
 
 type Translate = ReturnType<typeof useTranslation>;
 
@@ -125,7 +121,7 @@ function DeviceRowView({
     appName === undefined
       ? t("channel-push.devices.kindApp")
       : t("channel-push.devices.kindAppNamed", { app: appName });
-  const ago = hasActivity(row) ? agoText(row.lastActiveAt, now, t, locale) : "";
+  const ago = hasInstant(row.lastActiveAt) ? agoText(row.lastActiveAt, now, t, locale) : "";
   const activity = isActiveNow(row, now)
     ? t("channel-push.devices.activeNow")
     : ago === ""
@@ -134,7 +130,7 @@ function DeviceRowView({
   const signedIn = [
     row.current ? t("channel-push.devices.thisDevice") : null,
     row.kind === "phone_or_tablet" ? appLabel : null,
-    isSignedInToday(row, now)
+    isToday(row.signedInAt, now)
       ? t("channel-push.devices.signedInToday", { time: formatTime(row.signedInAt, locale) })
       : t("channel-push.devices.signedInSince", { date: formatDate(row.signedInAt, locale) }),
     activity,

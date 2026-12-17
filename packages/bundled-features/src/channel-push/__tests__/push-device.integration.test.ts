@@ -40,6 +40,7 @@ import {
   createDeliveryTestContext,
   deliveryAttemptsTable,
   notificationPreferencesTable,
+  withSystemDbFor,
 } from "../../delivery/index.ts";
 import { createDeliveryNotifyFactory } from "../../delivery/notify-factory.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
@@ -59,7 +60,7 @@ import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
-import { PushDeviceHandlers } from "../constants.ts";
+import { PushDeviceHandlers, PushDeviceQueries } from "../constants.ts";
 import { pushDeviceEntity } from "../entity.ts";
 import { pushDeviceTable } from "../executor.ts";
 import { createChannelPushFeature } from "../feature.ts";
@@ -452,16 +453,20 @@ describe("channel-push devices", () => {
     const alarm = { notificationType: PROBE_NOTIFICATION, title: "Alarm", body: "down", data: {} };
 
     async function channelSend(userId: string) {
-      const ctx = buildChannelContext(
+      const ctx = withSystemDbFor(
+        buildChannelContext(
+          stack.db,
+          stack.registry,
+          undefined,
+          TENANT,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          recordingLogger,
+        ),
         stack.db,
-        stack.registry,
-        undefined,
-        TENANT,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        recordingLogger,
+        "push",
       );
       return { ctx, send: () => createPushChannel({ transport }).send(userId, alarm, ctx) };
     }
@@ -554,16 +559,20 @@ describe("channel-push devices", () => {
     const alarm = { notificationType: PROBE_NOTIFICATION, title: "Alarm", body: "down", data: {} };
 
     function channelContext() {
-      return buildChannelContext(
+      return withSystemDbFor(
+        buildChannelContext(
+          stack.db,
+          stack.registry,
+          undefined,
+          TENANT,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          recordingLogger,
+        ),
         stack.db,
-        stack.registry,
-        undefined,
-        TENANT,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        recordingLogger,
+        "push",
       );
     }
 
@@ -721,6 +730,36 @@ describe("devices without permission", () => {
     expect(row?.["tokenHash"]).toBeNull();
   });
 
+  test("whoever reports a token of another person only removes it there and learns nothing", async () => {
+    const anna = await h.seedUser("token-anna@example.com", PASSWORD);
+    const bert = await h.seedUser("token-bert@example.com", PASSWORD);
+    const annaSession = await h.login("token-anna@example.com", PASSWORD);
+    const bertSession = await h.login("token-bert@example.com", PASSWORD);
+    await register(annaSession.token, {
+      platform: "ios",
+      token: "token-of-anna",
+      deviceName: "Anna's phone",
+    });
+    const res = await register(bertSession.token, {
+      platform: "android",
+      token: "token-of-anna",
+      permission: "denied",
+    });
+    expect(res.status).toBe(200);
+
+    expect(await selectMany(stack.db, pushDeviceTable, { userId: anna.userId })).toHaveLength(0);
+    const [row] = await selectMany<Record<string, unknown>>(stack.db, pushDeviceTable, {
+      userId: bert.userId,
+    });
+    expect(row?.["token"]).toBeNull();
+    const list = await h.authedPost("/api/query", bertSession.token, {
+      type: PushDeviceQueries.myDevices,
+      payload: {},
+    });
+    expect(list.status).toBe(200);
+    expect(await list.text()).not.toContain("Anna");
+  });
+
   test("an old call without permission counts as allowed", async () => {
     await h.seedUser("legacy@example.com", PASSWORD);
     const session = await h.login("legacy@example.com", PASSWORD);
@@ -759,16 +798,20 @@ describe("push to the devices of every administration", () => {
   };
 
   function acrossContext(tenantId = TENANT) {
-    return buildChannelContext(
+    return withSystemDbFor(
+      buildChannelContext(
+        stack.db,
+        stack.registry,
+        undefined,
+        tenantId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        recordingLogger,
+      ),
       stack.db,
-      stack.registry,
-      undefined,
-      tenantId,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      recordingLogger,
+      "push",
     );
   }
 
@@ -801,6 +844,14 @@ describe("push to the devices of every administration", () => {
     expect([...byToken.keys()].sort()).toEqual(["token-phone", "token-tablet"]);
     expect(byToken.get("token-phone")?.data?.["tenantId"]).toBeUndefined();
     expect(byToken.get("token-tablet")?.data?.["tenantId"]).toBe(TENANT);
+  });
+
+  test("only a channel of a system-scoped feature gets the cross-tenant reader", () => {
+    const plain = buildChannelContext(stack.db, stack.registry, undefined, TENANT);
+    expect(plain.systemDb).toBeUndefined();
+    expect(withSystemDbFor(plain, stack.db, "push").systemDb).toBeDefined();
+    expect(withSystemDbFor(plain, stack.db, "inApp").systemDb).toBeUndefined();
+    expect(withSystemDbFor(plain, stack.db, "unknown").systemDb).toBeUndefined();
   });
 
   test("without the cross-tenant reader only the devices of the message tenant are reached", async () => {

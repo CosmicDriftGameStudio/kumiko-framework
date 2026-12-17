@@ -83,7 +83,7 @@ function TeamBody({
             key={category.category}
             category={category}
             memberCount={data.memberCount}
-            busy={busy === category.category}
+            busy={busy.has(category.category)}
             onSave={save}
           />
         ))}
@@ -94,7 +94,7 @@ function TeamBody({
           key={category.category}
           category={category}
           applied={isRecommendationApplied(category)}
-          busy={busy === category.category}
+          busy={busy.has(category.category)}
           onApply={() => void save(category, "when-unread", true)}
         />
       ))}

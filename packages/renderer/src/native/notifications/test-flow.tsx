@@ -66,6 +66,7 @@ export function TestAlarmFlow({
   const [phase, setPhase] = useState<Phase>({ kind: "starting" });
   const known = useQuery<DevicesData>(PUSH_QUERY_MY_DEVICES, {});
   const startedRef = useRef(false);
+  const submittingRef = useRef(false);
 
   const start = useCallback(async (): Promise<void> => {
     setPhase({ kind: "starting" });
@@ -127,7 +128,11 @@ export function TestAlarmFlow({
   }, [waitingPlan, dispatcher]);
 
   const answer = async (result: TestAnswer): Promise<void> => {
-    const written = await dispatcher.write(PUSH_HANDLER_ANSWER_TEST, { result });
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    const written = await dispatcher.write(PUSH_HANDLER_ANSWER_TEST, { result }).finally(() => {
+      submittingRef.current = false;
+    });
     if (!written.isSuccess) {
       toast({
         intent: "error",

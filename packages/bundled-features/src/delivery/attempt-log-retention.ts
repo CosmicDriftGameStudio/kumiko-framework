@@ -106,6 +106,21 @@ async function pruneScope(
   return { deletedEvents, deletedRows };
 }
 
+// An attempt event is stored before its projection row and not in one transaction, so a crash in
+// between leaves an event no row leads to. Its kind is unknown here, hence the longest cutoff.
+async function pruneRowless(
+  db: DbConnection,
+  options: AttemptLogRetentionOptions,
+  cutoff: Temporal.Instant,
+): Promise<number> {
+  const pruned = await pruneEvents(db, {
+    olderThan: cutoff,
+    aggregateTypes: ["deliveryAttempt"],
+    ...(options.registry !== undefined && { registry: options.registry }),
+  });
+  return pruned.deletedCount;
+}
+
 // Messages of kind "security" (also under a former name) stay for SECURITY_ATTEMPT_LOG_RETENTION_DAYS
 // unless the app's own period is longer; everything else goes after the period of the app.
 // Without a registry or a security notification the whole log goes after the period of the app.
@@ -117,7 +132,10 @@ export async function runAttemptLogRetention(
     options.registry === undefined ? [] : securityNotificationTypes(options.registry);
   const now = options.now ?? Temporal.Now.instant();
   const cutoff = cutoffOf(options, now);
-  if (securityTypes.length === 0) return pruneScope(db, options, { cutoff });
+  if (securityTypes.length === 0) {
+    const all = await pruneScope(db, options, { cutoff });
+    return { ...all, deletedEvents: all.deletedEvents + (await pruneRowless(db, options, cutoff)) };
+  }
   const securityCutoff = earlierOf(
     cutoff,
     now.subtract({ hours: SECURITY_ATTEMPT_LOG_RETENTION_DAYS * HOURS_PER_DAY }),
@@ -130,8 +148,9 @@ export async function runAttemptLogRetention(
     cutoff: securityCutoff,
     notificationType: securityTypes,
   });
+  const rowless = await pruneRowless(db, options, securityCutoff);
   return {
-    deletedEvents: others.deletedEvents + security.deletedEvents,
+    deletedEvents: others.deletedEvents + security.deletedEvents + rowless,
     deletedRows: others.deletedRows + security.deletedRows,
   };
 }

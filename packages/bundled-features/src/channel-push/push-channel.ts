@@ -41,11 +41,17 @@ const DEFAULT_RETRY_DELAYS_MS = [2_000, 10_000] as const;
 
 type PushContent = Omit<PushMessage, "token" | "platform">;
 
+function remainingSeconds(timeToLiveSeconds: number, queuedAtEpochMs: number | undefined): number {
+  if (queuedAtEpochMs === undefined) return timeToLiveSeconds;
+  const waitedSeconds = (Date.now() - queuedAtEpochMs) / 1000;
+  return Math.min(timeToLiveSeconds, Math.max(1, Math.ceil(timeToLiveSeconds - waitedSeconds)));
+}
+
 // A catalog message carries the lock screen text only and the link: names and amounts in `data`
 // would reach Apple and Google.
 function pushContentOf(
   message: ChannelMessage,
-  ctx: Pick<ChannelContext, "registry">,
+  ctx: Pick<ChannelContext, "registry" | "queuedAtEpochMs">,
 ): PushContent {
   const entry = catalogEntryOf(ctx.registry, message.notificationType);
   if (entry === undefined) {
@@ -63,7 +69,7 @@ function pushContentOf(
     data: target === null ? undefined : { target },
     notificationType: message.notificationType,
     sound: entry.sound === true,
-    timeToLiveSeconds: entry.timeToLiveMinutes * 60,
+    timeToLiveSeconds: remainingSeconds(entry.timeToLiveMinutes * 60, ctx.queuedAtEpochMs),
   };
 }
 
@@ -72,7 +78,7 @@ function pushContentOf(
 function pushContentForDevice(
   message: ChannelMessage,
   device: DeliverableDevice,
-  ctx: Pick<ChannelContext, "registry" | "tenantId">,
+  ctx: Pick<ChannelContext, "registry" | "tenantId" | "queuedAtEpochMs">,
 ): PushContent {
   const content = pushContentOf(message, ctx);
   if (device.tenantId === ctx.tenantId) return content;

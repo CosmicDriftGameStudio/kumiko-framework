@@ -35,7 +35,7 @@ export type RenderedMail = {
 
 export type ChannelContext = {
   readonly db: TenantDb;
-  // Same interface as ctx.systemDb in a handler. A channel reaches one recipient's rows in other
+  // Only set for a channel whose feature declares r.systemScope(). Such a channel reaches one recipient's rows in other
   // tenants through it (push devices across administrations) and must filter by the recipient.
   readonly systemDb?: UncheckedSystemDb;
   readonly registry: Registry;
@@ -51,6 +51,8 @@ export type ChannelContext = {
   readonly idempotencyKey?: string | undefined;
   // Identifies this notify() call across the channels it reaches; unlike the idempotencyKey it is always set by the service.
   readonly notifyCallId?: string | undefined;
+  // When a queued message was queued; its time to live counts from here, not from the send.
+  readonly queuedAtEpochMs?: number | undefined;
   // Lets a channel report a failure it handles itself without failing the whole delivery.
   readonly log?: Pick<Logger, "warn"> | undefined;
   // Renders a stored mail template, the tenant's own or the system fallback.

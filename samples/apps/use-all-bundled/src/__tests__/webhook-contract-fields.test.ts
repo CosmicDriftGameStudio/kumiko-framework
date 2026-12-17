@@ -30,7 +30,8 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "readiness/probe-run":
     "id status includePaid includeSystemProbes triggeredByUserId requestedAt startedAt finishedAt durationMs okCount failedCount skippedCount results",
   "delivery/notification-policy": "id category channel mode locked setByUserId",
-  "delivery/notification-preference": "id userId notificationType channel enabled onlyUnread",
+  "delivery/notification-preference":
+    "id userId notificationType channel enabled onlyUnread followsDefault",
   "delivery/notification-address-opt-out": "id notificationType channel",
   "files/fileRef": "id mimeType size contentSha256 entityType entityId fieldName",
   "tier-engine/tier-assignment": "id tier source",

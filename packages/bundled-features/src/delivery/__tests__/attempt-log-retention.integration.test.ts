@@ -192,6 +192,17 @@ describe("runAttemptLogRetention", () => {
     expect(await attemptCounts()).toEqual({ events: 0, rows: 0 });
   });
 
+  test("an attempt event that never got its projection row is pruned as well", async () => {
+    await notifyTwice();
+    await letConsumersCatchUp();
+    await resetTestTables(db, [deliveryAttemptsTable]);
+    const tomorrow = Temporal.Now.instant().add({ hours: ONE_DAY_HOURS });
+
+    await runAttemptLogRetention(db, { olderThan: tomorrow });
+
+    expect(await attemptCounts()).toEqual({ events: 0, rows: 0 });
+  });
+
   test("refuses to prune while an event consumer lags and deletes nothing", async () => {
     await notifyTwice();
     const tomorrow = Temporal.Now.instant().add({ hours: ONE_DAY_HOURS });

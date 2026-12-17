@@ -23,7 +23,7 @@ import { fileContextFromResolver } from "../file-foundation/index.ts";
 import { collectExtensionOptions, errorKindOf } from "../shared/index.ts";
 import { hashUnsubscribeAddress } from "./address-opt-out.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
-import { buildChannelContext } from "./channel-context.ts";
+import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs, deliveryPriorityRank } from "./constants.ts";
 import {
   type AddressOptOutKey,
@@ -641,7 +641,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       catalogEntryOf(registry, notificationType) === undefined
         ? []
         : await selectNotificationPolicies(run.db, tenantId);
-    const channelCtx = buildChannelContext(
+    const tenantCtx = buildChannelContext(
       run.db,
       registry,
       sseBroker,
@@ -670,7 +670,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           );
           gates.set(key, gate);
           if (gate !== "open") continue;
-          addresses.set(key, await channel.resolve(userId, channelCtx));
+          addresses.set(
+            key,
+            await channel.resolve(userId, withSystemDbFor(tenantCtx, run.db, channel.name)),
+          );
         } catch (err) {
           // The per-recipient delivery path resolves again and decides the outcome; this only surfaces the early failure.
           logError.warn("channel pre-resolve failed", {
@@ -694,7 +697,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     prefetched: PrefetchedRecipients,
     suppressed: ReadonlySet<AddressOptOutKey>,
   ): Promise<void> {
-    const channelCtx = buildChannelContext(
+    const tenantCtx = buildChannelContext(
       run.db,
       registry,
       sseBroker,
@@ -710,6 +713,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     for (const channel of channels) {
       // Route-only channel (no per-user address): not a user-notification target.
       if (!channel.resolve || !isChannelSelected(run, notificationType, channel.name)) continue;
+      const channelCtx = withSystemDbFor(tenantCtx, run.db, channel.name);
 
       const prefetchKey = recipientChannelKey(userId, channel.name);
       const gate =
@@ -833,7 +837,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     recipientId: string | null,
     run: NotifyRun,
   ): Promise<void> {
-    const channelCtx = buildChannelContext(
+    const tenantCtx = buildChannelContext(
       run.db,
       registry,
       sseBroker,
@@ -858,6 +862,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     for (const channel of channels) {
       const address = route[channel.name];
       if (!address) continue;
+      const channelCtx = withSystemDbFor(tenantCtx, run.db, channel.name);
       const catalogEntry = catalogEntryOf(registry, notificationType);
       if (catalogEntry !== undefined && !isChannelAllowedByCatalog(catalogEntry, channel.name)) {
         await logDelivery(run, {

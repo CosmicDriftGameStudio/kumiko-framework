@@ -3,11 +3,7 @@ import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { activeMembershipsOf } from "../../tenant/index.ts";
-import {
-  ACROSS_CROSS_TENANT_REASON,
-  ACROSS_DECRYPT_CONTEXT,
-  scopeOf,
-} from "../across-memberships.ts";
+import { ACROSS_CROSS_TENANT_REASON, ACROSS_DECRYPT_CONTEXT } from "../across-memberships.ts";
 import { inAppMessagesTable } from "../tables.ts";
 
 export const markReadAcrossMembershipsWrite = defineWriteHandler({
@@ -24,9 +20,8 @@ export const markReadAcrossMembershipsWrite = defineWriteHandler({
     "Marks one in-app message of the calling user as read by its numeric id, in any administration they belong to, failing with not-found when no such message belongs to the caller; use it when a user opens a single notification.",
   handler: async (event, ctx) => {
     const db = ctx.systemDb.acknowledgeCrossTenant(ACROSS_CROSS_TENANT_REASON);
-    const { tenantIds } = scopeOf(
-      await activeMembershipsOf(db, event.user.id, ACROSS_DECRYPT_CONTEXT),
-    );
+    const memberships = await activeMembershipsOf(db, event.user.id, ACROSS_DECRYPT_CONTEXT);
+    const tenantIds = memberships.map((membership) => membership.tenantId);
     const rows =
       tenantIds.length === 0
         ? []
@@ -34,7 +29,7 @@ export const markReadAcrossMembershipsWrite = defineWriteHandler({
             db,
             inAppMessagesTable,
             { isRead: true, readAt: Temporal.Now.instant() },
-            { id: event.payload.id, userId: event.user.id, tenantId: { in: [...tenantIds] } },
+            { id: event.payload.id, userId: event.user.id, tenantId: { in: tenantIds } },
           );
     if (rows.length === 0) {
       return writeFailure(new NotFoundError("inAppMessage", event.payload.id));
