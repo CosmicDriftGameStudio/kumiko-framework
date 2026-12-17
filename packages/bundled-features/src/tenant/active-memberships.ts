@@ -1,4 +1,4 @@
-import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import { type DbRunner, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { decryptTenantNames } from "./decrypt-tenant-names.ts";
 import { tenantMembershipsTable } from "./membership-table.ts";
 import { tenantTable } from "./schema/tenant.ts";
@@ -11,7 +11,7 @@ type TenantRow = { id: string; name?: unknown; isEnabled?: unknown; status?: unk
 // an input. Ended memberships have no row; a tenant that is disabled or being destroyed does not
 // count. Pass a db that can read across tenants.
 async function activeTenantRows(
-  db: TenantDb,
+  db: DbRunner | TenantDb,
   userId: string,
 ): Promise<readonly { tenantId: string; tenant: TenantRow | undefined }[]> {
   const memberships = await selectMany<{ tenantId: string }>(db, tenantMembershipsTable, {
@@ -30,7 +30,7 @@ async function activeTenantRows(
 }
 
 export async function activeMemberTenantIds(
-  db: TenantDb,
+  db: DbRunner | TenantDb,
   userId: string,
 ): Promise<ReadonlySet<string>> {
   return new Set((await activeTenantRows(db, userId)).map(({ tenantId }) => tenantId));

@@ -4,9 +4,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { TenantHandlers } from "../../tenant/index.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import {
   PUSH_TEST_JOB,
@@ -139,6 +141,29 @@ describe("test alarm job", () => {
       TenantHandlers.disable,
       { id: disabled },
       { id: crypto.randomUUID(), tenantId: DEVICE_TENANT, roles: ["SystemAdmin"] },
+    );
+
+    await runJobNow(userId);
+    expect(ctx.transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
+  });
+
+  test("a device in an administration being destroyed gets nothing, even while its session lives", async () => {
+    const { userId, user: phone } = await signIn("destroying@example.com");
+    const closing = testTenantId(78);
+    await seedTenant(ctx.stack.db, { id: closing, key: "closing", name: "Closing" });
+    await seedTenantMembership(ctx.stack.db, { userId, tenantId: closing, roles: ["User"] });
+    await register(phone, { platform: "ios", token: "token-phone" });
+    const closingUser = { id: userId, tenantId: closing, roles: ["User"] };
+    const sid = await ctx.mintSession(closingUser, { ip: "127.0.0.1", userAgent: "test" });
+    await register({ ...closingUser, sid }, { platform: "android", token: "token-closing" });
+    await updateRows(
+      ctx.stack.db,
+      tenantTable,
+      { status: "destroying" },
+      { id: closing },
+      {
+        projectionOnly: "test puts the tenant into destruction without ending its sessions",
+      },
     );
 
     await runJobNow(userId);

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -369,6 +370,30 @@ describe("the link switches off the whole topic", () => {
       enabled: true,
       onlyUnread: true,
     });
+  });
+
+  test("undo writes nothing where the person has left since, and restores the rest", async () => {
+    const anna = await person("Anna Weg", [tenantA, tenantB]);
+    await setMail(anna.id, tenantA, NOTICE, "immediate");
+    await setMail(anna.id, tenantB, NOTICE, "immediate");
+    const undoToken = undoTokenOf(
+      await (await confirmForm(await tokenFor(anna.id, tenantA))).text(),
+    );
+    await deleteRows(
+      stack.db,
+      tenantMembershipsTable,
+      { userId: anna.id, tenantId: tenantB },
+      {
+        projectionOnly: "test ends the membership between unsubscribe and undo",
+      },
+    );
+    const before = await prefRows(anna.id, tenantB);
+
+    expect((await undo(undoToken ?? "")).status).toBe(200);
+
+    expect(await prefRows(anna.id, tenantB)).toEqual(before);
+    const restored = await prefRows(anna.id, tenantA);
+    expect(restored.find((row) => row.notificationType === NOTICE)?.enabled).toBe(true);
   });
 
   test("a plain undo restores the topic default and names it on the button", async () => {

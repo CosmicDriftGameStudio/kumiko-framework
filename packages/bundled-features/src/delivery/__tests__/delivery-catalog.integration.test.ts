@@ -40,7 +40,8 @@ import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -197,6 +198,7 @@ beforeAll(async () => {
     },
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
     tenantMembershipsTable,
@@ -515,6 +517,30 @@ describe("re-check in the send job", () => {
       },
     );
     await runSendJobs();
+    expect(sentTo).toEqual([]);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
+  });
+
+  test("a tenant that is disabled between queueing and sending sends nothing", async () => {
+    await seedTenant(stack.db, { id: tenantId, key: "catalog", name: "Catalog" });
+    const userId = await newMember();
+    await queueNotice(userId);
+    const setEnabled = (isEnabled: boolean) =>
+      updateRows(
+        stack.db,
+        tenantTable,
+        { isEnabled },
+        { id: tenantId },
+        {
+          projectionOnly: "test disables the tenant between queueing and sending",
+        },
+      );
+    await setEnabled(false);
+    try {
+      await runSendJobs();
+    } finally {
+      await setEnabled(true);
+    }
     expect(sentTo).toEqual([]);
     expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
   });

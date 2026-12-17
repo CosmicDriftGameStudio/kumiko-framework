@@ -9,7 +9,7 @@
 // not fail. deliveryRenderJob and the legacy send payload shape drain them; new jobs never use them.
 
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
   type DeliveryErrorCode,
   EXT_PRINCIPAL_STATUS,
@@ -25,7 +25,7 @@ import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import * as z from "zod";
 import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
-import { tenantMembershipsTable } from "../tenant/index.ts";
+import { activeMemberTenantIds } from "../tenant/index.ts";
 import { USER_STATUS, userTable } from "../user/index.ts";
 import {
   emailAttachmentRefSchema,
@@ -355,11 +355,8 @@ async function recipientBlockReason(
   if (await isRecipientDeleted(db, registry, recipientId)) return "recipient_deleted";
   if (overridesOptOut(entry)) return undefined;
   // delivery requires tenant, so the membership table is always there.
-  const memberships = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
-    tenantId,
-    userId: recipientId,
-  });
-  return memberships.length === 0 ? "not_a_member" : undefined;
+  const memberOf = await activeMemberTenantIds(db, recipientId);
+  return memberOf.has(tenantId) ? undefined : "not_a_member";
 }
 
 async function preferenceGate(

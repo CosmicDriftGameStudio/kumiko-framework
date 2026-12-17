@@ -5,6 +5,7 @@ import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
 import { liveSessionIds } from "../sessions/index.ts";
 import { acknowledgedSystemDb, decryptStoredPii } from "../shared/index.ts";
+import { activeMemberTenantIds } from "../tenant/index.ts";
 import {
   PUSH_TEST_BODY_KEY,
   PUSH_TEST_MAX_LATENESS_MS,
@@ -74,7 +75,10 @@ export function createTestAlarmJob(options: {
     if (waitMs > 0 && ctx.canDefer) return ctx.defer(waitMs);
 
     const db: TenantDb = acknowledgedSystemDb(ctx, "channel-push", CROSS_TENANT_REASON);
-    const rows = await db.selectMany<TestDevice>(pushDeviceTable, { userId });
+    const memberOf = await activeMemberTenantIds(db, userId);
+    const rows = (await db.selectMany<TestDevice>(pushDeviceTable, { userId })).filter((row) =>
+      memberOf.has(row.tenantId),
+    );
     const live = await liveSessionIds(
       db,
       rows.map((row) => row.sessionId),

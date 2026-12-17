@@ -1,6 +1,7 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { activeMemberTenantIds } from "../../tenant/index.ts";
 import { catalogEntryOf } from "../notification-catalog.ts";
 import { currentNotificationType } from "../notification-type-aliases.ts";
 import { setPreferenceEnabled } from "../set-preference-enabled.ts";
@@ -37,6 +38,16 @@ export const resubscribeUserWrite = defineWriteHandler({
       });
     }
     const { tenantId } = event.user;
+    const answer = {
+      isSuccess: true,
+      data: { notificationType: event.payload.notificationType, channel: event.payload.channel },
+    } as const;
+    // The token may be older than the membership: where the person has left, nothing is written.
+    const memberOf = await activeMemberTenantIds(
+      ctx.systemDb.scopedTo(tenantId),
+      event.payload.userId,
+    );
+    if (!memberOf.has(tenantId)) return answer;
     const failure = await restoreCategory({
       db: ctx.systemDb.scopedTo(tenantId),
       actor: event.user,
@@ -47,9 +58,6 @@ export const resubscribeUserWrite = defineWriteHandler({
       restore,
     });
     if (failure !== undefined) return failure;
-    return {
-      isSuccess: true,
-      data: { notificationType: event.payload.notificationType, channel: event.payload.channel },
-    } as const;
+    return answer;
   },
 });
