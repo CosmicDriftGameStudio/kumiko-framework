@@ -4,7 +4,7 @@ import * as z from "zod";
 export const TOKEN_WRITE = "tokens:write:mint" as const;
 export const OTHER_WRITE = "tokens:write:other" as const;
 
-export const SYSTEM_TENANT_ID = "00000000-0000-4000-8000-000000000001";
+export const RECIPE_TENANT_ID = "00000000-0000-4000-8000-000000000001";
 
 export const tokensFeature = defineFeature("tokens", (r) => {
   // dispatchOnly: reachable by in-process callers only, /api/write answers 404.
@@ -42,7 +42,7 @@ export const tokensFeature = defineFeature("tokens", (r) => {
         await deps.dispatch.write(
           TOKEN_WRITE,
           { subject },
-          { as: "system", tenantId: SYSTEM_TENANT_ID },
+          { as: "system", tenantId: RECIPE_TENANT_ID },
         ),
       );
     },
@@ -58,7 +58,7 @@ export const tokensFeature = defineFeature("tokens", (r) => {
     },
     handler: async (c, deps) =>
       c.json(
-        await deps.dispatch.write(OTHER_WRITE, {}, { as: "system", tenantId: SYSTEM_TENANT_ID }),
+        await deps.dispatch.write(OTHER_WRITE, {}, { as: "system", tenantId: RECIPE_TENANT_ID }),
       ),
   });
 });

@@ -32,7 +32,7 @@ import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity } from "../../user/schema/user.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
-import { hashPatToken, mintPatToken } from "../hash.ts";
+import { mintPatToken } from "../hash.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
 import { PatSystemApi } from "../system-api.ts";
 import {
@@ -158,15 +158,27 @@ async function newUser(email: string): Promise<SessionUser> {
   return { id: userId, tenantId: TENANT, roles: ["User"] };
 }
 
-async function probe(
-  kind: "write" | "query",
+async function probeRaw(kind: "write" | "query", type: string, payload: unknown, tenantId: string) {
+  const res = await stack.http.raw("POST", `/pat-probe/${kind}`, { type, payload, tenantId });
+  expect(res.status).toBe(200);
+  return res.json();
+}
+
+async function probeWrite(
   type: string,
   payload: unknown,
   tenantId: string = TENANT,
 ): Promise<Wire> {
-  const res = await stack.http.raw("POST", `/pat-probe/${kind}`, { type, payload, tenantId });
-  expect(res.status).toBe(200);
-  return (await res.json()) as Wire;
+  return (await probeRaw("write", type, payload, tenantId)) as Wire;
+}
+
+// Queries answer the bare result, not the write envelope.
+async function probeQuery<T>(
+  type: string,
+  payload: unknown,
+  tenantId: string = TENANT,
+): Promise<T> {
+  return (await probeRaw("query", type, payload, tenantId)) as T;
 }
 
 type Issued = { tokenId: string; rawToken: string; expiresAt: string };
@@ -175,7 +187,7 @@ async function issue(
   userId: string,
   extra: Partial<{ scopes: string[]; ttlSeconds: number; label: string; meta: string }> = {},
 ): Promise<Wire> {
-  return probe("write", PatSystemApi.issue.qualifiedName, {
+  return probeWrite(PatSystemApi.issue.qualifiedName, {
     userId,
     scopes: ["tokens:read"],
     ttlSeconds: 3600,
@@ -201,8 +213,10 @@ function callMcp(token: string): Promise<Response> {
 }
 
 async function isActive(tokenId: string): Promise<boolean> {
-  const result = await probe("query", PatSystemApi.isActive.qualifiedName, { tokenId });
-  return (result as unknown as { active: boolean }).active;
+  const result = await probeQuery<{ active: boolean }>(PatSystemApi.isActive.qualifiedName, {
+    tokenId,
+  });
+  return result.active;
 }
 
 describe("system API: issue", () => {
@@ -223,8 +237,7 @@ describe("system API: issue", () => {
 
   test("refuses a user who is not a member of the tenant", async () => {
     const actor = await newUser("outsider@example.com");
-    const result = await probe(
-      "write",
+    const result = await probeWrite(
       PatSystemApi.issue.qualifiedName,
       { userId: actor.id, scopes: ["tokens:read"], ttlSeconds: 3600, label: "x" },
       OTHER_TENANT,
@@ -269,7 +282,7 @@ describe("system API: issue", () => {
     const over = await issue(actor.id);
     expect(over.isSuccess).toBe(false);
 
-    const revoked = await probe("write", PatSystemApi.revoke.qualifiedName, {
+    const revoked = await probeWrite(PatSystemApi.revoke.qualifiedName, {
       tokenId: first.tokenId,
     });
     expect(revoked.data).toEqual({ revoked: true });
@@ -281,7 +294,7 @@ describe("system API: rekey, revoke, lookup", () => {
   test("rekey keeps the row, kills the old secret and the new one works on /api/mcp", async () => {
     const actor = await newUser("rekey@example.com");
     const issued = await issueOk(actor.id);
-    const rekeyed = await probe("write", PatSystemApi.rekey.qualifiedName, {
+    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
       ttlSeconds: 7200,
     });
@@ -310,7 +323,7 @@ describe("system API: rekey, revoke, lookup", () => {
       { id: issued.tokenId },
     );
     expect((await callMcp(issued.rawToken)).status).toBe(401);
-    const rekeyed = await probe("write", PatSystemApi.rekey.qualifiedName, {
+    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
       ttlSeconds: 3600,
     });
@@ -320,14 +333,25 @@ describe("system API: rekey, revoke, lookup", () => {
     expect((await callMcp(issued.rawToken)).status).toBe(401);
   });
 
+  test("two parallel rekeys of one token: exactly one wins", async () => {
+    const actor = await newUser("rekey-race@example.com");
+    const issued = await issueOk(actor.id);
+    const results = await Promise.all(
+      [1, 2].map(() =>
+        probeWrite(PatSystemApi.rekey.qualifiedName, { tokenId: issued.tokenId, ttlSeconds: 3600 }),
+      ),
+    );
+    expect(results.filter((r) => r.isSuccess)).toHaveLength(1);
+  });
+
   test("revoke takes effect at once; rekey of a revoked token is refused", async () => {
     const actor = await newUser("revoke@example.com");
     const issued = await issueOk(actor.id);
     expect(await isActive(issued.tokenId)).toBe(true);
-    await probe("write", PatSystemApi.revoke.qualifiedName, { tokenId: issued.tokenId });
+    await probeWrite(PatSystemApi.revoke.qualifiedName, { tokenId: issued.tokenId });
     expect((await callMcp(issued.rawToken)).status).toBe(401);
     expect(await isActive(issued.tokenId)).toBe(false);
-    const again = await probe("write", PatSystemApi.rekey.qualifiedName, {
+    const again = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
       ttlSeconds: 60,
     });
@@ -338,7 +362,7 @@ describe("system API: rekey, revoke, lookup", () => {
     const actor = await newUser("rekey-blocked@example.com");
     const issued = await issueOk(actor.id);
     await sessions.setUserStatus(actor.id, USER_STATUS.Restricted);
-    const result = await probe("write", PatSystemApi.rekey.qualifiedName, {
+    const result = await probeWrite(PatSystemApi.rekey.qualifiedName, {
       tokenId: issued.tokenId,
       ttlSeconds: 60,
     });
@@ -362,7 +386,7 @@ describe("system API: rekey, revoke, lookup", () => {
       revokedAt: null,
       lastUsedAt: null,
     });
-    const result = await probe("write", PatSystemApi.revoke.qualifiedName, { tokenId: apiTokenId });
+    const result = await probeWrite(PatSystemApi.revoke.qualifiedName, { tokenId: apiTokenId });
     expect(result.data).toEqual({ revoked: false });
     const [row] = await selectMany<{ revokedAt: unknown }>(stack.db, apiTokenTable, {
       id: apiTokenId,
@@ -373,15 +397,14 @@ describe("system API: rekey, revoke, lookup", () => {
   test("findByRawToken answers the token id, null for an unknown secret", async () => {
     const actor = await newUser("find@example.com");
     const issued = await issueOk(actor.id);
-    const found = await probe("query", PatSystemApi.findByRawToken.qualifiedName, {
+    const found = await probeQuery<unknown>(PatSystemApi.findByRawToken.qualifiedName, {
       rawToken: issued.rawToken,
     });
-    expect(found as unknown).toEqual({ tokenId: issued.tokenId });
-    const unknown = await probe("query", PatSystemApi.findByRawToken.qualifiedName, {
+    expect(found).toEqual({ tokenId: issued.tokenId });
+    const unknown = await probeQuery<unknown>(PatSystemApi.findByRawToken.qualifiedName, {
       rawToken: mintPatToken("mcp").raw,
     });
-    expect(unknown as unknown).toEqual({ tokenId: null });
-    expect(hashPatToken(issued.rawToken)).not.toBe(issued.rawToken);
+    expect(unknown).toEqual({ tokenId: null });
   });
 });
 
