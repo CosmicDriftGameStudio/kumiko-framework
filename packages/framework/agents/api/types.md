@@ -293,6 +293,16 @@ type JwtPayload = {
 };
 ```
 
+## packages/framework/src/api/mcp-oauth-discovery.ts
+
+```ts
+type McpOAuthDiscovery = { // Lets MCP clients with an OAuth sign-in find the authorization server (RFC 9728, MCP Authorization spec).
+  authorizationServers: string[]; // Issuer URLs of the authorization servers that sign in users of this app.
+  scopesSupported?: string[];
+  resourceDocumentation?: string;
+};
+```
+
 ## packages/framework/src/api/mcp-route.ts
 
 ```ts
@@ -301,6 +311,7 @@ interface KumikoExtensionOptionsMap {
 }
 type McpHandlerPlugin = {
   createHandler: McpRouteHandlerFactory;
+  oauth?: McpOAuthDiscovery;
 };
 type McpRouteDeps = {
   registry: Registry;
@@ -5078,23 +5089,42 @@ type SearchPayloadContributorFn = (args: { entityName: string; entityId: EntityI
 ## packages/types/src/http-route.ts
 
 ```ts
+type HttpRouteCaller = // Who an in-process `deps.dispatch` call runs as.
+  | {
+    as: "system";
+    tenantId: TenantId;
+  }
+  | {
+    as: "session";
+  }
+;
 type HttpRouteDefinition = {
   method: HttpRouteMethod; // HTTP method — mounted in Hono via app.{get,post,...}(path).
   path: string; // URL path (Hono pattern, e.g. "/feed.xml" or "/og/:tenantId.png").
   anonymous: boolean; // true = public, no session required.
   handler: HttpRouteHandler; // Hono handler.
   rateLimit?: HttpRouteRateLimit; // Enforced before the route's guards through the server's rate-limit resolver (fail-open like the global L1 limiter: a limiter outage lets the request through, counted and logged).
+  systemDispatch?: HttpRouteSystemDispatch; // Lets the handler call `deps.dispatch` as `{ as: "system" }`, see {@link HttpRouteSystemDispatch}.
+};
+type HttpRouteDispatch = { // Runs a handler in-process through the same pipeline as `/api/write` and `/api/query` (access check, validation, rate limits, one transaction, events, audit) without an HTTP round trip.
+  write: ContractWrite<[ caller: HttpRouteCaller ]>;
+  query: ContractQuery<[ caller: HttpRouteCaller ]>;
 };
 type HttpRouteHandler = (c: Context<any, any>, deps: HttpRouteHandlerDeps) => Response | Promise<Response>;
 type HttpRouteHandlerDeps = { // Dependencies provided to the handler by the framework.
   app: Hono<any, any>; // The Hono app — the handler can use app.fetch(...) to call internal routes (e.g. /api/query with the full auth/anonymous chain).
   systemQuery: ContractQuery<[ tenantId: TenantId ]>; // Run a query handler in-process, forcing a SPECIFIC tenant — WITHOUT going through the public /api/query HTTP layer (no header parsing, no anonymousAccess tenant resolution).
+  dispatch: HttpRouteDispatch; // Write or query a handler in-process as the tenant's system user (only on a route with `systemDispatch`, and only the handlers it allows) or as the request's session user; see {@link HttpRouteDispatch}.
   hostTenantId: () => Promise<TenantId | null>; // The tenant the server's own anonymous host resolution maps this request to: `anonymousAccess.defaultTenantId`, else the registered tenant resolver (e.g. host-routing) checked against `tenantExists`; null when it maps to none.
   clientIp: string; // Caller IP resolved via the server's configured, trustedProxyHops-aware resolver (same one requestIdMiddleware uses for `/api/*`) — a route handler needing the caller's IP (rate limiting, audit) should read this instead of parsing X-Forwarded-For itself, which trusts whichever hop count the deployment actually has in front of it.
 };
 type HttpRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"; // Subset of HTTP methods actively supported.
 type HttpRouteRateLimit = Omit<RateLimitOption, "per"> & { // Same shape as a handler's `rateLimit`, restricted to the IP-keyed buckets: a route has no dispatcher identity to key on.
   per: "ip" | "ip+handler";
+};
+type HttpRouteSystemDispatch = { // Opt-in of a route to in-process calls as the tenant's system user.
+  reason: string; // Why this route may act as the system user; checked like an escape-hatch reason.
+  allow: string[]; // Qualified names of the write and query handlers the system caller may reach.
 };
 ```
 
