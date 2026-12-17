@@ -1005,6 +1005,15 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/http-route-dispatch": {
+      "name": "@cosmicdrift/kumiko-sample-http-route-dispatch",
+      "dependencies": {
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/i18n": {
       "name": "@cosmicdrift/kumiko-sample-i18n",
       "dependencies": {
@@ -1796,6 +1805,8 @@
     "@cosmicdrift/kumiko-sample-helpdesk": ["@cosmicdrift/kumiko-sample-helpdesk@workspace:samples/recipes/helpdesk"],
 
     "@cosmicdrift/kumiko-sample-host-routing": ["@cosmicdrift/kumiko-sample-host-routing@workspace:samples/recipes/host-routing"],
+
+    "@cosmicdrift/kumiko-sample-http-route-dispatch": ["@cosmicdrift/kumiko-sample-http-route-dispatch@workspace:samples/recipes/http-route-dispatch"],
 
     "@cosmicdrift/kumiko-sample-i18n": ["@cosmicdrift/kumiko-sample-i18n@workspace:samples/recipes/i18n"],
 

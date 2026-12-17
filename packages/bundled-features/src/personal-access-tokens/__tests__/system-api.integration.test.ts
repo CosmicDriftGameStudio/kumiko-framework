@@ -2,7 +2,7 @@
 // `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
-import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
@@ -298,6 +298,26 @@ describe("system API: rekey, revoke, lookup", () => {
     );
     expect(mine.rows.filter((r) => r.id === issued.tokenId)).toHaveLength(1);
     expect(mine.rows).toHaveLength(1);
+  });
+
+  test("rekey also works after the token expired: the refresh case", async () => {
+    const actor = await newUser("rekey-expired@example.com");
+    const issued = await issueOk(actor.id);
+    await updateMany(
+      stack.db,
+      apiTokenTable,
+      { expiresAt: getTemporal().Now.instant().subtract({ hours: 1 }) },
+      { id: issued.tokenId },
+    );
+    expect((await callMcp(issued.rawToken)).status).toBe(401);
+    const rekeyed = await probe("write", PatSystemApi.rekey.qualifiedName, {
+      tokenId: issued.tokenId,
+      ttlSeconds: 3600,
+    });
+    expect(rekeyed.isSuccess).toBe(true);
+    const next = rekeyed.data as { rawToken: string };
+    expect((await callMcp(next.rawToken)).status).toBe(200);
+    expect((await callMcp(issued.rawToken)).status).toBe(401);
   });
 
   test("revoke takes effect at once; rekey of a revoked token is refused", async () => {

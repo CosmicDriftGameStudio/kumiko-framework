@@ -6,7 +6,12 @@ import { unprocessable } from "../../shared/index.ts";
 import { resolveLiveTenantRoles } from "../../tenant/index.ts";
 import { isExpiredAt } from "../expiry.ts";
 import { mintPatToken } from "../hash.ts";
-import { isMcpOffForTenant, mcpLifetimeSecondsFailure, mcpNotEnabled } from "../mcp-token-rules.ts";
+import {
+  isMcpOffForTenant,
+  mcpLifetimeSecondsFailure,
+  mcpNotEnabled,
+  mcpTokenCapFailure,
+} from "../mcp-token-rules.ts";
 import {
   PAT_REKEYED_AGGREGATE_TYPE,
   PAT_REKEYED_EVENT_QN,
@@ -17,7 +22,7 @@ import { apiTokenTable } from "../schema/api-token.ts";
 import { patSystemRekeyPayloadSchema } from "../system-schemas.ts";
 import { API_TOKEN_SOURCE, PatErrors } from "../web/constants.ts";
 
-// Rotates the secret of a live MCP token in place: the row (and so the member's list entry) stays,
+// Rotates the secret of a not revoked MCP token (also an expired one) in place: the row (and so the member's list entry) stays,
 // the old plaintext stops working at once, and the lifetime starts over. Appends the pat-rekeyed
 // event, so a stream opened with the old secret ends like after a revoke. The member must still
 // belong to the tenant and MCP must still be on, as for issue.
@@ -38,13 +43,22 @@ export const systemRekeyPatWrite = defineWriteHandler({
       revokedAt: unknown;
       expiresAt: { epochMilliseconds: number } | null;
     }>(ctx.db, apiTokenTable, { id: tokenId, tenantId: event.user.tenantId });
-    if (row?.kind !== "mcp" || row.revokedAt !== null || isExpiredAt(row.expiresAt)) {
+    // An OAuth refresh usually arrives after the access token expired, so expired rows may be re-keyed.
+    if (row?.kind !== "mcp" || row.revokedAt !== null) {
       return unprocessable(PatErrors.tokenNotActive, "pat.errors.tokenNotActive");
     }
     if (await isMcpOffForTenant(ctx)) return mcpNotEnabled();
     const member = await resolveLiveTenantRoles(ctx.db, row.userId, event.user.tenantId);
     if (member.kind !== "active") {
       return unprocessable(PatErrors.notAMember, "pat.errors.notAMember");
+    }
+    // An expired token gave its slot back, so re-keying it takes one again.
+    if (isExpiredAt(row.expiresAt)) {
+      const capFailure = await mcpTokenCapFailure(ctx, {
+        id: row.userId,
+        tenantId: event.user.tenantId,
+      });
+      if (capFailure !== null) return capFailure;
     }
     const lifetimeFailure = await mcpLifetimeSecondsFailure(ctx.config, ttlSeconds);
     if (lifetimeFailure !== null) return lifetimeFailure;
