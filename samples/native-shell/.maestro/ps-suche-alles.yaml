@@ -1,0 +1,21 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: login.yaml
+# The search icon opens the field; the text label "Suchen" next to it does not take focus.
+- tapOn:
+    id: magnifyingglass
+- inputText: api
+- extendedWaitUntil:
+    visible: "Public API.*Aktiv"
+    timeout: 10000
+- assertVisible: "Langsame API-Antworten.*"
+- assertVisible: "API · .*"
+- assertVisible: Uptime-Monitore
+- takeScreenshot: 160-suche-ueber-alles
+# A hit opens the record it names.
+- tapOn: "Public API.*Aktiv"
+- extendedWaitUntil:
+    visible: Art der Prüfung
+    timeout: 10000
+- assertVisible: Public API
+- takeScreenshot: 161-suchtreffer-monitor

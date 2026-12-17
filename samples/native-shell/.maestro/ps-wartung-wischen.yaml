@@ -1,0 +1,36 @@
+appId: rocks.kumiko.nativeshell
+---
+- runScript:
+    file: maintenance-race.js
+    env:
+      STEP: schedule
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- runFlow: login.yaml
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Geplante Wartung.*"
+- extendedWaitUntil:
+    visible: ".*${output.maintenanceTitle}.*"
+    timeout: 15000
+- takeScreenshot: 140-wartung-liste
+# Swiping the row opens its actions; starting asks first.
+- swipe:
+    from:
+      text: ".*${output.maintenanceTitle}.*"
+    direction: LEFT
+- waitForAnimationToEnd
+- takeScreenshot: 141-wartung-wischen
+- tapOn: Starten
+- waitForAnimationToEnd
+- takeScreenshot: 142-wartung-starten-abfrage
+# The confirmation's button shares its label with the alert title, so it is tapped by position.
+- tapOn:
+    point: 68%,60%
+# The started maintenance leaves the planned list.
+- extendedWaitUntil:
+    notVisible: ".*${output.maintenanceTitle}.*"
+    timeout: 10000
+- takeScreenshot: 143-wartung-gestartet
