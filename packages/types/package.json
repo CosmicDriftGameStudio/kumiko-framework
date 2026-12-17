@@ -429,6 +429,10 @@
         "types": "./dist/demo-mode-types.d.ts",
         "default": "./dist/demo-mode-types.js"
       },
+      "./notification-settings": {
+        "types": "./dist/notification-settings.d.ts",
+        "default": "./dist/notification-settings.js"
+      },
       "./in-app-notification-types": {
         "types": "./dist/in-app-notification-types.d.ts",
         "default": "./dist/in-app-notification-types.js"
