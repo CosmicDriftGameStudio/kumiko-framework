@@ -85,7 +85,7 @@ function mountFeatureHttpRoute(
         dispatcher,
         clientIpResolver,
         route,
-        report: (tenantId) => reportSystemDispatch(route, tenantId, wiring.context),
+        context: wiring.context,
       }),
       hostTenantId: makeHostTenantId(c, wiring.options.anonymousAccess),
       clientIp: clientIpResolver.resolve(clientIpSourceFromHonoContext(c)),
@@ -187,6 +187,8 @@ export function makeSystemQuery(
   );
 }
 
+type DispatchContext = Pick<AppContext, "meter" | "log" | "_escapeHatchAuditSink">;
+
 type DispatchTarget = Pick<HttpRouteDefinition, "method" | "path" | "anonymous" | "systemDispatch">;
 
 function callerUser(
@@ -194,7 +196,7 @@ function callerUser(
   caller: HttpRouteCaller,
   route: DispatchTarget,
   qualifiedName: string,
-  report: (tenantId: TenantId) => void,
+  context: DispatchContext,
 ): SessionUser {
   if (caller.as === "system") {
     const optIn = route.systemDispatch;
@@ -208,7 +210,7 @@ function callerUser(
         `[kumiko] r.httpRoute ${route.method} ${route.path}: systemDispatch does not allow "${qualifiedName}"`,
       );
     }
-    report(caller.tenantId);
+    reportSystemDispatch(route, caller.tenantId, optIn.reason, context);
     return createSystemUser(caller.tenantId);
   }
   const user = route.anonymous ? undefined : getUser(c);
@@ -224,10 +226,9 @@ function callerUser(
 function reportSystemDispatch(
   route: DispatchTarget,
   tenantId: TenantId,
-  context: Pick<AppContext, "meter" | "log" | "_escapeHatchAuditSink">,
+  reason: string,
+  context: DispatchContext,
 ): void {
-  const reason = route.systemDispatch?.reason;
-  if (reason === undefined) return;
   createEscapeHatchReporter({
     handler: `${route.method} ${route.path}`,
     tenantId,
@@ -244,20 +245,20 @@ export function makeHttpRouteDispatch(args: {
   readonly dispatcher: Dispatcher;
   readonly clientIpResolver: ClientIpResolver | undefined;
   readonly route: DispatchTarget;
-  readonly report: (tenantId: TenantId) => void;
+  readonly context: DispatchContext;
 }): HttpRouteDispatch {
-  const { c, dispatcher, clientIpResolver, route, report } = args;
+  const { c, dispatcher, clientIpResolver, route, context } = args;
   const inRequestContext = <T>(run: () => Promise<T>): Promise<T> =>
     requestContext.run(requestContext.get() ?? buildRequestContextData(c, clientIpResolver), run);
   return {
     write: bindContractWrite<[caller: HttpRouteCaller]>((type, payload, caller) =>
       inRequestContext(() =>
-        dispatcher.write(type, payload, callerUser(c, caller, route, type, report)),
+        dispatcher.write(type, payload, callerUser(c, caller, route, type, context)),
       ),
     ),
     query: bindContractQuery<[caller: HttpRouteCaller]>((type, payload, caller) =>
       inRequestContext(() =>
-        dispatcher.query(type, payload, callerUser(c, caller, route, type, report)),
+        dispatcher.query(type, payload, callerUser(c, caller, route, type, context)),
       ),
     ),
   };

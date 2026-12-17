@@ -39,6 +39,7 @@ export const systemRekeyPatWrite = defineWriteHandler({
     const row = await fetchOne<{
       id: string;
       userId: string;
+      tokenHash: string;
       kind: string;
       revokedAt: unknown;
       expiresAt: { epochMilliseconds: number } | null;
@@ -69,7 +70,8 @@ export const systemRekeyPatWrite = defineWriteHandler({
       ctx.db,
       apiTokenTable,
       { tokenHash: hash, prefix, expiresAt, lastUsedAt: null },
-      { id: tokenId, tenantId: event.user.tenantId, revokedAt: null },
+      // The old hash is the compare-and-swap: of two parallel rekeys only one still matches.
+      { id: tokenId, tenantId: event.user.tenantId, tokenHash: row.tokenHash, revokedAt: null },
     );
     if (updated.length === 0) {
       return unprocessable(PatErrors.tokenNotActive, "pat.errors.tokenNotActive");
