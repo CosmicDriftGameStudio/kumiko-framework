@@ -1139,8 +1139,8 @@ export type QueryHandlerDef = {
    *  access to this query receive /api/sse change signals (no field values)
    *  for these entities. Every name must be a registered entity. */
   readonly liveEntities?: readonly string[];
-  /** Multi-stream projections (qualified name as registered) or r.storeTable table names whose
-   *  content this query reads. Their changes signal the same way liveEntities do, once the data is
+  /** Multi-stream projections (qualified name as registered), r.storeTable table names or event
+   *  streams without an entity (`subscription`) whose content this query reads. Their changes signal the same way liveEntities do, once the data is
    *  readable: a projection after its turn committed, a store table after the writer's commit.
    *  A source opens signals for roles that may call this query, never rows. */
   readonly liveSources?: readonly string[];

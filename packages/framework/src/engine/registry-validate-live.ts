@@ -18,15 +18,24 @@ export function resolveLiveIfMounted(state: RegistryState): void {
   }
 }
 
+// A stream without an entity (a subscription, a payment) feeds inline projections; its events
+// already signal under the stream's aggregate type, so that type is a name a query may listen to.
+function isProjectedStream(state: RegistryState, name: string): boolean {
+  if (state.entityMap.has(name)) return false;
+  return [...state.projectionMap.values()].some(({ source }) => [source].flat().includes(name));
+}
+
 const isLiveSource = (state: RegistryState, name: string): boolean =>
-  state.multiStreamProjectionMap.has(name) || state.storeTableMap.has(name);
+  state.multiStreamProjectionMap.has(name) ||
+  state.storeTableMap.has(name) ||
+  isProjectedStream(state, name);
 
 export function validateLiveSources(state: RegistryState): void {
   for (const [handlerQn, handler] of state.queryHandlerMap) {
     for (const sourceName of handler.liveSources ?? []) {
       if (isLiveSource(state, sourceName)) continue;
       throw new Error(
-        `Query handler "${handlerQn}" declares liveSources "${sourceName}" but no multi-stream projection or store table with that name is registered`,
+        `Query handler "${handlerQn}" declares liveSources "${sourceName}" but no multi-stream projection, store table or projected event stream with that name is registered`,
       );
     }
   }

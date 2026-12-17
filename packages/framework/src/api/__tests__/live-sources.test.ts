@@ -91,6 +91,30 @@ describe("liveSources boot validation", () => {
     expect(collectEntityReadAccess(registry).get(SUMMARY_SOURCE)).toEqual([{ roles: ["Admin"] }]);
   });
 
+  test("a stream without an entity that feeds an inline projection counts as a source", () => {
+    const feature = defineFeature("demo", (r) => {
+      const started = r.defineEvent("subscription-started", z.object({}), { piiFields: "none" });
+      r.projection({
+        name: "plan",
+        source: "subscription",
+        table: summaryTable,
+        apply: { [started.name]: async () => {} },
+      });
+      r.queryHandler({
+        name: "plan",
+        schema: z.object({}),
+        handler: async () => ({}),
+        access: { roles: ["Admin"] },
+        liveIfMounted: ["subscription", "payment"],
+      });
+    });
+    const registry = createRegistry([feature]);
+    expect(projectQueryLiveEntities(registry, "demo")).toEqual({
+      "demo:query:plan": ["subscription"],
+    });
+    expect(collectEntityReadAccess(registry).get("subscription")).toEqual([{ roles: ["Admin"] }]);
+  });
+
   test("boot fails when a source name equals an entity name", () => {
     const clashingTable = defineUnmanagedTable({
       tableName: "thing",
