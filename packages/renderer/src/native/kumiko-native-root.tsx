@@ -189,6 +189,7 @@ function LockedWhenEnabled({
   appLock,
   lockedAtStart,
   appName,
+  Overlay,
   resolver,
   fallbackBundles,
   onSignOut,
@@ -196,6 +197,7 @@ function LockedWhenEnabled({
   children,
 }: {
   readonly biometrics: NativeSystemControls["biometrics"];
+  readonly Overlay: NativeSystemControls["LockOverlay"];
   readonly appLock: AppLockOption | undefined;
   readonly lockedAtStart: boolean;
   readonly appName: string | undefined;
@@ -213,6 +215,7 @@ function LockedWhenEnabled({
         afterSeconds={appLock.afterSeconds}
         lockedAtStart={lockedAtStart}
         {...(appName !== undefined && { appName })}
+        {...(Overlay !== undefined && { Overlay })}
         onSignOut={onSignOut}
         onUnavailable={onUnavailable}
       >
@@ -513,6 +516,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                     appLock={props.appLock}
                     lockedAtStart={lockedAtStart}
                     appName={props.appName}
+                    Overlay={controls.LockOverlay}
                     resolver={resolver}
                     fallbackBundles={signInBundles}
                     onSignOut={() => signOutFromLock(false)}

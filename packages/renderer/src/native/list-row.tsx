@@ -42,7 +42,7 @@ import { ScreenIconContext } from "./screen-icon-context.ts";
 import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneColors, toneFill } from "./tone-colors.ts";
+import { toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
 const CIRCLE_SIZE = 24;
@@ -88,6 +88,7 @@ const rowStyles = createThemedStyles((colors) => {
     titleLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
     titleText: { flexShrink: 1 },
     meta: { fontSize: 14, color: colors.mutedForeground, ...font },
+    lead: { fontSize: 14, color: colors.foreground, ...font },
     trailing: {
       flexDirection: "row",
       alignItems: "center",
@@ -136,6 +137,21 @@ function rowLookOf(props: DataTableProps, row: ListRowViewModel): RowLook {
     muted: struck || props.rowMuted?.(row) === true,
     fillTone: declared === undefined ? undefined : statusToneForOptionTone(declared),
   };
+}
+
+function stringValueOf(row: ListRowViewModel, field: string | undefined): string {
+  const value = field === undefined ? undefined : row.values[field];
+  return typeof value === "string" ? value : "";
+}
+
+// The phone card shows the hint's short sentence when the column has one.
+function leadSentenceOf(
+  lead: ListColumnViewModel | undefined,
+  row: ListRowViewModel,
+  text: (col: ListColumnViewModel | undefined) => string,
+): string {
+  const short = stringValueOf(row, lead?.hint?.narrowField).trim();
+  return short === "" ? text(lead).trim() : short;
 }
 
 function MetaLine({
@@ -248,6 +264,7 @@ function RowText({
   readonly editedFields: ReadonlySet<string>;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
   const t = useTranslation();
   const roles = cardColumnRoles(columns);
   const text = (col: ListColumnViewModel | undefined): string =>
@@ -269,7 +286,9 @@ function RowText({
     showsParagraphs && col.multiline === true;
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
-  // The card's lead sentence and leading image are not drawn
+  // The card's leading image is not drawn.
+  const leadText = leadSentenceOf(roles.lead, row, text);
+  const leadTone = toneNameOf(stringValueOf(row, roles.lead?.hint?.toneField));
   const notePart = look.note === undefined ? [] : [{ key: "row-note", text: look.note }];
   const statusPart =
     roles.status === undefined || editedFields.has(roles.status.field)
@@ -294,6 +313,20 @@ function RowText({
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
+      {leadText === "" ? null : (
+        <Text
+          testID="row-lead"
+          numberOfLines={2}
+          style={[
+            styles.lead,
+            leadTone === undefined ? undefined : { color: toneColors(theme, leadTone).text },
+            dimmed,
+            struck,
+          ]}
+        >
+          {leadText}
+        </Text>
+      )}
       <MetaLine
         parts={[...notePart, ...statusPart, ...metaColumns.map(metaPart)]}
         struck={look.struck}

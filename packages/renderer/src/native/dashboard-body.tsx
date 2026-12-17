@@ -14,6 +14,7 @@ import type { Translate } from "../headless/index.ts";
 import { lastSegment, useTranslation } from "../index.ts";
 import { type DashboardBlock, dashboardBlocksOf } from "./dashboard-blocks.ts";
 import { ChartPanel } from "./dashboard-chart-panel.tsx";
+import { OfflineNoticeProvider } from "./dashboard-offline-notice.tsx";
 import { FeedPanel, GroupHeading, ListPanel } from "./dashboard-panel-rows.tsx";
 import {
   DashboardRefreshProvider,
@@ -241,25 +242,27 @@ export function NativeDashboardBody({
     <DashboardRefreshProvider intervalMs={resolveRefreshIntervalMs(screen.refresh, null)}>
       <StatBoardProvider>
         <Scroller embedded={embedded} testID={`dashboard-${screen.id}`} style={shell.fill}>
-          {description === undefined ? null : <Text style={styles.footnote}>{description}</Text>}
-          {gaps.map((name) => (
-            <ReportGap key={name} name={name} />
-          ))}
-          {recordMissing
-            ? null
-            : blocks.map((block) => (
-                <BlockView
-                  key={block.kind === "stats" ? block.id : block.panel.id}
-                  block={block}
-                  screenId={screen.id}
-                  withStatus={isHome && block === firstStatsBlock}
-                  statusStats={statusStats}
-                  screenParams={screenParams}
-                  translate={tr}
-                  narrow={!wide}
-                />
-              ))}
-          <View style={styles.bottom} />
+          <OfflineNoticeProvider>
+            {description === undefined ? null : <Text style={styles.footnote}>{description}</Text>}
+            {gaps.map((name) => (
+              <ReportGap key={name} name={name} />
+            ))}
+            {recordMissing
+              ? null
+              : blocks.map((block) => (
+                  <BlockView
+                    key={block.kind === "stats" ? block.id : block.panel.id}
+                    block={block}
+                    screenId={screen.id}
+                    withStatus={isHome && block === firstStatsBlock}
+                    statusStats={statusStats}
+                    screenParams={screenParams}
+                    translate={tr}
+                    narrow={!wide}
+                  />
+                ))}
+            <View style={styles.bottom} />
+          </OfflineNoticeProvider>
         </Scroller>
       </StatBoardProvider>
     </DashboardRefreshProvider>

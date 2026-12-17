@@ -1,9 +1,41 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, type AppStateStatus, StyleSheet, View } from "react-native";
+import {
+  type ComponentType,
+  createContext,
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { AppState, type AppStateStatus, Keyboard, StyleSheet, View } from "react-native";
 import { useTranslation } from "../index.ts";
 import { LinkButton, SignInFrame, SubmitButton } from "./sign-in-parts.tsx";
 import type { NativeBiometrics } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
+
+/** True while the cover or the lock page is up; whatever opens by itself waits, or it would lie above the lock. */
+export const AppLockedContext = createContext(false);
+
+let lockEngagements = 0;
+// Also a question that opens while the lock page is already up must not confirm.
+let lockPageUp = false;
+
+/**
+ * The system draws its own question (`Alert`) in a window above the lock page and it cannot be closed
+ * from JS. The wrapped button does nothing while the lock page is up or once it has engaged since this
+ * call, so nothing is confirmed without unlocking; a mere cover (short absence) does not count.
+ */
+export function untilLocked<A extends unknown[]>(
+  run: (...args: A) => void,
+  onSkipped?: () => void,
+): (...args: A) => void {
+  const engagementsAtCreation = lockEngagements;
+  return (...args) => {
+    if (!lockPageUp && lockEngagements === engagementsAtCreation) run(...args);
+    else onSkipped?.();
+  };
+}
 
 export type AppLockOption = {
   /** Time in the background after which returning asks for Face ID, fingerprint or the device passcode. */
@@ -40,6 +72,8 @@ export type AppLockProps = {
   readonly onSignOut: () => void;
   /** Biometrics and passcode are gone: the password has to be entered again. */
   readonly onUnavailable: () => void;
+  /** A layer above everything the system presents; without it cover and lock page are a view over the screen. */
+  readonly Overlay?: ComponentType<{ readonly children: ReactNode }>;
   readonly clock?: LockClock;
   readonly subscribeAppState?: AppStateSubscribe;
   readonly children: ReactNode;
@@ -100,6 +134,12 @@ export function AppLock(props: AppLockProps): ReactNode {
   const t = useTranslation();
   const [locked, setLocked] = useState(props.lockedAtStart);
   const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    lockPageUp = locked;
+    return () => {
+      lockPageUp = false;
+    };
+  }, [locked]);
   const [cancelled, setCancelled] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
   const authenticatingRef = useRef(false);
@@ -149,6 +189,7 @@ export function AppLock(props: AppLockProps): ReactNode {
           left !== undefined &&
           elapsedMsBetween(left, clockRef.current()) >= afterSeconds * 1000
         ) {
+          lockEngagements += 1;
           setCancelled(false);
           setLocked(true);
         }
@@ -163,6 +204,13 @@ export function AppLock(props: AppLockProps): ReactNode {
   }, [locked, covered, cancelled, unlock]);
 
   const hidden = locked || covered;
+
+  // The keyboard lives in a window of its own, above even the overlay.
+  useEffect(() => {
+    if (hidden) Keyboard.dismiss();
+  }, [hidden]);
+
+  const Overlay = props.Overlay ?? Fragment;
   return (
     <View style={styles.fill}>
       <View
@@ -171,23 +219,25 @@ export function AppLock(props: AppLockProps): ReactNode {
         importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
         pointerEvents={hidden ? "none" : "auto"}
       >
-        {props.children}
+        <AppLockedContext value={hidden}>{props.children}</AppLockedContext>
       </View>
       {hidden ? (
-        <View
-          testID={locked ? "app-lock" : "app-cover"}
-          style={[StyleSheet.absoluteFill, { backgroundColor: background }]}
-        >
-          {locked && !covered ? (
-            <LockPage
-              appName={props.appName}
-              cancelled={cancelled}
-              busy={authenticating}
-              onUnlock={() => void unlock()}
-              onSignOut={props.onSignOut}
-            />
-          ) : null}
-        </View>
+        <Overlay>
+          <View
+            testID={locked ? "app-lock" : "app-cover"}
+            style={[StyleSheet.absoluteFill, { backgroundColor: background }]}
+          >
+            {locked && !covered ? (
+              <LockPage
+                appName={props.appName}
+                cancelled={cancelled}
+                busy={authenticating}
+                onUnlock={() => void unlock()}
+                onSignOut={props.onSignOut}
+              />
+            ) : null}
+          </View>
+        </Overlay>
       ) : null}
     </View>
   );

@@ -7,6 +7,7 @@ import type { NativeSystemControls, SystemSwipeAction } from "../system-controls
 // One driver per platform: the contract test is the same, only the system package behind it differs.
 const trigger = mock((_type: string) => {});
 mock.module("react-native-haptic-feedback", () => ({ default: { trigger } }));
+mock.module("react-native-screens", () => ({ FullWindowOverlay: () => null }));
 
 const PICKED = new Date(2026, 5, 8, 9, 30);
 

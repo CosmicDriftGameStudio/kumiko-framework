@@ -253,6 +253,8 @@ export type NativeSystemControls = {
   readonly biometrics?: NativeBiometrics;
   readonly network?: NativeNetwork;
   readonly fileStore?: NativeFileStore;
+  /** A layer above everything the system presents (sheets, photo viewer, pickers) that fills the window; the app lock draws its cover and lock page in it. The core uses a plain view over the screen without it. */
+  readonly LockOverlay?: ComponentType<{ readonly children: ReactNode }>;
   /** Wraps the whole app, e.g. for a gesture root. */
   readonly Root?: ComponentType<{ readonly children: ReactNode }>;
 };

@@ -12,6 +12,7 @@ const { Platform } = await import("react-native");
 const { NativePushOpener, NativePushRegistration, REGISTER_DEVICE_HANDLER } = await import(
   "../push.tsx"
 );
+const { AppLockedContext } = await import("../app-lock.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
 type Push = NonNullable<import("../system-controls.ts").NativeSystemControls["push"]>;
 type OpenedListener = Parameters<Push["subscribeOpened"]>[0];
@@ -319,6 +320,18 @@ describe("opening a screen from a tapped notification", () => {
     const harness = openerHarness();
     render(harness.element);
     harness.tap({ screen: KNOWN_SCREEN, id: "c-1" });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN, entityId: "c-1" });
+  });
+
+  test("behind the app lock the screen opens once, after the unlock", () => {
+    const harness = openerHarness();
+    const view = render(<AppLockedContext value={true}>{harness.element}</AppLockedContext>);
+    harness.tap({ screen: KNOWN_SCREEN, id: "c-1" });
+    expect(harness.navigate).not.toHaveBeenCalled();
+    view.rerender(<AppLockedContext value={false}>{harness.element}</AppLockedContext>);
+    view.rerender(<AppLockedContext value={true}>{harness.element}</AppLockedContext>);
+    view.rerender(<AppLockedContext value={false}>{harness.element}</AppLockedContext>);
+    expect(harness.navigate).toHaveBeenCalledTimes(1);
     expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN, entityId: "c-1" });
   });
 

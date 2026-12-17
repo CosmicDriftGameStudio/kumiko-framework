@@ -3,6 +3,7 @@ import { Alert, Platform } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DialogProps } from "../primitives.tsx";
 import { type AndroidDialogButton, showAndroidDialog } from "./android-dialog.tsx";
+import { untilLocked } from "./app-lock.tsx";
 import { showNativeConfirm } from "./confirm.ts";
 import { SheetDialog } from "./dialog-sheet.tsx";
 import { isRenderedNode } from "./layout-helpers.tsx";
@@ -70,7 +71,10 @@ function SystemAlertDialog({
       {
         text: confirmLabel ?? t("kumiko.dialog.confirm"),
         style: variant === "danger" ? "destructive" : "default",
-        onPress: () => void confirm(),
+        onPress: untilLocked(
+          () => void confirm(),
+          () => onOpenChange(false),
+        ),
       },
     ];
     // A dialog without cancel must not close by a tap outside, which the Material dialog allows.
