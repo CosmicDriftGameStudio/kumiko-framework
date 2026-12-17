@@ -352,6 +352,17 @@ export function isEntityConventionQueryHandler(def: object): boolean {
   return propertyOf(def, ENTITY_CONVENTION_QUERY_BRAND) === true;
 }
 
+// On the handler function itself: the definition's brands survive `{ ...generated, handler: own }`, this one does not.
+const GENERATED_ENTITY_LIST_FN_BRAND = "__kumikoGeneratedEntityList";
+
+export function markGeneratedEntityListFn(handler: object): void {
+  Object.defineProperty(handler, GENERATED_ENTITY_LIST_FN_BRAND, { value: true });
+}
+
+export function isGeneratedEntityListFn(handler: object): boolean {
+  return propertyOf(handler, GENERATED_ENTITY_LIST_FN_BRAND) === true;
+}
+
 export function isEntityConventionCrossTenantHandler(def: object): boolean {
   return propertyOf(def, ENTITY_CONVENTION_CROSS_TENANT_BRAND) === true;
 }

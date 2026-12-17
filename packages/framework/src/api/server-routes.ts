@@ -24,6 +24,8 @@ import { deriveTenantLifecycleResolver } from "./server-middleware.ts";
 import type { ServerWiring } from "./server-wiring.ts";
 import type { ResolvedSessionCookies } from "./session-cookies.ts";
 import { createSseRoute } from "./sse-route.ts";
+import { createSseRowSource } from "./sse-row-source.ts";
+import { createSharedAnswers } from "./sse-shared-answers.ts";
 
 export function mountOperationalRoutes(
   app: Hono,
@@ -128,6 +130,12 @@ export function mountDispatcherRoutes(
       anonymousLiveEntities: collectAnonymousLiveEntities(options.registry),
       entityReadAccess: collectEntityReadAccess(options.registry),
       entityRowReadMaps: collectEntityRowReadMaps(options.registry),
+      rowSource: createSseRowSource({ registry: options.registry, query: dispatcher.query }),
+      sharedAnswers: createSharedAnswers({
+        registry: options.registry,
+        broker: sseBroker,
+        query: dispatcher.query,
+      }),
     }),
   );
 }

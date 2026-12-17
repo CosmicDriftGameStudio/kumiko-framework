@@ -74,9 +74,11 @@ function isAppendOf(previousIds: readonly string[], ids: readonly string[]): boo
 
 /**
  * Sends only ids that have no answer yet, so an infinite list asks once per new page and the
- * answers are kept across calls. `resetKey` drops them (filter or sort changed); a new list
- * answer that is not an append (reload after a write) asks for every id again, in batches of
- * the first send's size.
+ * answers are kept across calls. `resetKey` drops them (filter or sort changed). A new complete
+ * list answer that is not an append (reload after a write) asks for every id again, in batches of
+ * the first send's size, because a decoration may count other records. Within one answer a live
+ * swap of single rows asks only for the swapped ids (`trackSwaps` off for lists that rebuild
+ * their rows every render). The shown decoration stays until the new answer is in.
  * Loading and error show the plain rows.
  */
 export function useRowDecoration(
@@ -84,6 +86,7 @@ export function useRowDecoration(
   rows: readonly Row[],
   answerToken: unknown,
   resetKey: string,
+  trackSwaps = true,
 ): readonly Row[] {
   const ids = rows.flatMap((row) => {
     const id = rowId(row);
@@ -124,17 +127,43 @@ export function useRowDecoration(
   const previousListRef = useRef<{
     readonly token: unknown;
     readonly ids: readonly string[];
+    readonly rowById: ReadonlyMap<string, Row>;
   } | null>(null);
   useEffect(() => {
     const previous = previousListRef.current;
-    previousListRef.current = { token: answerToken, ids };
-    if (previous === null || previous.token === answerToken) return;
-    if (isAppendOf(previous.ids, ids)) return;
-    setStored((current) => ({
-      ...(current.resetKey === resetKey ? current : emptyAccumulated(resetKey)),
-      answeredIds: new Set(),
-    }));
-  }, [answerToken, ids, resetKey]);
+    const rowById = new Map<string, Row>();
+    for (const row of rows) {
+      const id = rowId(row);
+      if (id !== undefined) rowById.set(id, row);
+    }
+    previousListRef.current = { token: answerToken, ids, rowById };
+    // skip: first render has nothing to compare with
+    if (previous === null) return;
+    if (previous.token !== answerToken) {
+      // skip: an appended page asks for its new ids only
+      if (isAppendOf(previous.ids, ids)) return;
+      // A complete answer may change what a decoration counts about other records, so every id is asked again.
+      setStored((current) => ({
+        ...(current.resetKey === resetKey ? current : emptyAccumulated(resetKey)),
+        answeredIds: new Set(),
+      }));
+      return;
+    }
+    // skip: grouped rows are rebuilt on every render, object identity says nothing there
+    if (!trackSwaps) return;
+    // Same answer, but a live swap replaced some row objects: only those ids are asked again.
+    const swappedIds = ids.filter((id) => {
+      const before = previous.rowById.get(id);
+      return before !== undefined && before !== rowById.get(id);
+    });
+    if (swappedIds.length === 0) return;
+    setStored((current) => {
+      const base = current.resetKey === resetKey ? current : emptyAccumulated(resetKey);
+      const answeredIds = new Set(base.answeredIds);
+      for (const id of swappedIds) answeredIds.delete(id);
+      return { ...base, answeredIds };
+    });
+  }, [answerToken, ids, rows, resetKey, trackSwaps]);
 
   const fieldsById = accumulated.fieldsById;
   const decorated = decoration !== undefined;

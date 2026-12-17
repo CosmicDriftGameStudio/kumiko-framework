@@ -1,16 +1,28 @@
 import type { AccessRule } from "@cosmicdrift/kumiko-types/handlers";
 import type { OwnershipMap } from "@cosmicdrift/kumiko-types/ownership";
+import {
+  SEARCH_INDEXED_EVENT_TYPE,
+  SOURCE_CHANGED_EVENT_TYPE,
+} from "@cosmicdrift/kumiko-types/search-indexed-event-type";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { hasAccess } from "../engine/access.ts";
 import { tenantChannel } from "../engine/constants.ts";
 import { isAnonymousSessionUser } from "../engine/system-user.ts";
 import type { SessionUser } from "../engine/types/index.ts";
+import { stringifyJson } from "../utils/safe-json.ts";
 
 import { Routes } from "./api-constants.ts";
 import { getAuthTokenExpiry, getStaleCredentialCode, getUser } from "./auth-middleware.ts";
 import { clearSessionCookies, getSessionCookies } from "./session-cookies.ts";
 import { accessInvalidationCredentialFor, type SseBroker, type SseEvent } from "./sse-broker.ts";
+import type { SseRowSource } from "./sse-row-source.ts";
+import {
+  parseSharedAnswerRequest,
+  type SharedAnswers,
+  SSE_MAX_SHARED_ANSWERS_PER_CONNECTION,
+} from "./sse-shared-answers.ts";
 import { scheduleTokenExpiry } from "./token-expiry-timer.ts";
 import { createWebSocketConnectionLimiter } from "./websocket-route.ts";
 
@@ -63,6 +75,10 @@ export type SseRouteOptions = {
   readonly anonymousLiveEntities: ReadonlySet<string>;
   readonly entityReadAccess: ReadonlyMap<string, readonly AccessRule[]>;
   readonly entityRowReadMaps?: ReadonlyMap<string, OwnershipMap>;
+  // Absent: every entity frame stays a signal.
+  readonly rowSource?: SseRowSource;
+  // Absent: `?answers=` is refused for every name.
+  readonly sharedAnswers?: SharedAnswers;
   readonly now?: () => number;
 };
 
@@ -75,7 +91,22 @@ type AnonymousEntitySignalWire = {
 type EntitySignalWire = AnonymousEntitySignalWire & {
   readonly id: unknown;
   readonly version: unknown;
+  // Bundled frame (many changed rows): names the rows, carries none.
+  readonly ids?: readonly string[];
 };
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+// These frames are not one row's change, so a row load would only repeat work the index or source already did.
+function isRowlessEventType(eventType: string): boolean {
+  return (
+    eventType === SEARCH_INDEXED_EVENT_TYPE ||
+    eventType === SOURCE_CHANGED_EVENT_TYPE ||
+    eventType.endsWith(".deleted")
+  );
+}
 
 // Whitelist, never a spread: the wire frame is a signal without field
 // values even if a broker or pusher put a payload into event.data.
@@ -89,6 +120,7 @@ function toEntitySignalWire(
     eventType: event.type,
     version: data["version"],
     createdAt: data["createdAt"],
+    ...(isStringArray(data["ids"]) && { ids: data["ids"] }),
   };
 }
 
@@ -143,7 +175,12 @@ function readsEveryRow(user: SessionUser, rowReadMap: OwnershipMap | undefined):
   return user.roles.some((role) => rowReadMap[role] === "all");
 }
 
-type SseWireFrame = { readonly name: string; readonly data: unknown };
+type SseWireFrame = {
+  readonly name: string;
+  readonly data: unknown;
+  // Set only for a frame whose connection may receive the changed row with it.
+  readonly rowRequest?: { readonly id: string; readonly version: unknown };
+};
 
 function decideWireFrame(
   event: SseEvent,
@@ -159,6 +196,19 @@ function decideWireFrame(
       detail === "anonymous"
         ? toAnonymousEntitySignalWire(event, data)
         : toEntitySignalWire(event, data);
+    const id = event.data["id"];
+    if (
+      detail === "identified" &&
+      typeof id === "string" &&
+      !isRowlessEventType(event.type) &&
+      options.rowSource?.mayCarryRow(user, data.aggregateType) === true
+    ) {
+      return {
+        name: data.aggregateType,
+        data: signal,
+        rowRequest: { id, version: event.data["version"] },
+      };
+    }
     return { name: data.aggregateType, data: signal };
   }
   // skip: frames without an entity belong to their addressee only
@@ -174,6 +224,19 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
 
   route.get(Routes.sse, async (c) => {
     const user = getUser(c);
+    const askedAnswers = parseSharedAnswerRequest(c.req.query("answers"), options.sharedAnswers);
+    if (!askedAnswers.ok) {
+      return c.json(
+        {
+          error: {
+            code: "sse_invalid_answers",
+            httpStatus: 400,
+            message: `answers must name at most ${SSE_MAX_SHARED_ANSWERS_PER_CONNECTION} queries that publish shared answers`,
+          },
+        },
+        400,
+      );
+    }
     // Channel is server-derived from authenticated user — never trust client input.
     // Allowing ?channel=... would let any authenticated user subscribe to other tenants' feeds.
     const channel = tenantChannel(user.tenantId);
@@ -236,6 +299,70 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
               lastProgressAt = now();
             });
         };
+        const mayWriteFrame = (): boolean => {
+          // skip: the stream was torn down while the row was loading
+          if (stream.aborted || stream.closed) return false;
+          if (pendingWrites >= SSE_MAX_PENDING_WRITES_PER_CLIENT || isStalled()) {
+            // abort (not close) cancels the pending writes; close would queue behind them
+            stream.abort();
+            // skip: this client is gone, the frame has no audience
+            return false;
+          }
+          return true;
+        };
+        const emitSerializedFrame = (name: string, body: string): void => {
+          if (mayWriteFrame()) writeTracked(name, body);
+        };
+        const emitFrame = (name: string, data: unknown, fallback?: unknown): void => {
+          if (!mayWriteFrame()) return;
+          let body: string;
+          try {
+            body = stringifyJson(data);
+          } catch (err) {
+            // A row that cannot be serialised must not end the stream: the plain signal still tells the list to refetch.
+            if (fallback === undefined) throw err;
+            body = stringifyJson(fallback);
+          }
+          writeTracked(name, body);
+        };
+        // Frames of one entity wait for an earlier frame of that entity whose row is still loading,
+        // so a connection never sees a newer change of an entity before an older one.
+        const loadingByEntity = new Map<string, { tail: Promise<void>; pending: number }>();
+        const emitInOrder = (frame: SseWireFrame): void => {
+          const loading = loadingByEntity.get(frame.name);
+          const waitsForEarlierFrame = loading !== undefined && loading.pending > 0;
+          const rowSource = options.rowSource;
+          if (frame.rowRequest === undefined && !waitsForEarlierFrame) {
+            emitFrame(frame.name, frame.data);
+            return;
+          }
+          const entry = loading ?? { tail: Promise.resolve(), pending: 0 };
+          loadingByEntity.set(frame.name, entry);
+          if (entry.pending >= SSE_MAX_PENDING_WRITES_PER_CLIENT) {
+            // skip: a client that queues this many unsent frames is dropped like one that stopped reading
+            stream.abort();
+            return;
+          }
+          const rowLoad =
+            frame.rowRequest !== undefined && rowSource !== undefined
+              ? rowSource.loadRow(user, frame.name, frame.rowRequest.id, frame.rowRequest.version)
+              : Promise.resolve(undefined);
+          entry.pending += 1;
+          entry.tail = entry.tail
+            .then(() => rowLoad)
+            .then((row) => {
+              const withRow =
+                row !== undefined && isPlainObject(frame.data)
+                  ? { ...frame.data, row }
+                  : frame.data;
+              emitFrame(frame.name, withRow, frame.data);
+            })
+            .catch(closeStream)
+            .finally(() => {
+              entry.pending -= 1;
+              if (entry.pending === 0) loadingByEntity.delete(frame.name);
+            });
+        };
         const clientId = broker.addClient(
           channel,
           (event) => {
@@ -246,13 +373,7 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
               const frame = decideWireFrame(event, user, options);
               // skip: decideWireFrame withholds frames this user must not see
               if (!frame) return;
-              if (pendingWrites >= SSE_MAX_PENDING_WRITES_PER_CLIENT || isStalled()) {
-                // abort (not close) cancels the pending writes; close would queue behind them
-                stream.abort();
-                // skip: this client is gone, the frame has no audience
-                return;
-              }
-              writeTracked(frame.name, JSON.stringify(frame.data));
+              emitInOrder(frame);
             } catch {
               // skip: an unserializable frame ends this client's stream, not the broadcast
               closeStream();
@@ -260,6 +381,10 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
           },
           closeStream,
         );
+        const detachSharedAnswers =
+          options.sharedAnswers !== undefined && askedAnswers.queries.length > 0
+            ? options.sharedAnswers.attach(user.tenantId, askedAnswers.queries, emitSerializedFrame)
+            : () => {};
         const unsubscribeAccessInvalidation = broker.subscribeAccessInvalidation(
           user.id,
           closeStream,
@@ -277,6 +402,7 @@ export function createSseRoute(broker: SseBroker, options: SseRouteOptions) {
           resolveEnded();
           clearTimeout(expiryTimer);
           broker.removeClient(channel, clientId);
+          detachSharedAnswers();
           unsubscribeAccessInvalidation();
         };
 

@@ -1,16 +1,35 @@
 import { createJobRunLogger } from "@cosmicdrift/kumiko-bundled-features/jobs";
+import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
+import { type Registry, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import type { AppContext, JobRunIn } from "@cosmicdrift/kumiko-framework/engine/types";
 import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
-import { type Dispatcher, dispatcherToWriteRef } from "@cosmicdrift/kumiko-framework/pipeline";
+import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import {
+  createLiveSources,
+  type Dispatcher,
+  dispatcherToWriteRef,
+} from "@cosmicdrift/kumiko-framework/pipeline";
 
 export function jobRunLoggerCallbacks(
   registry: Registry,
   db: DbConnection,
+  sseBroker?: SseBroker,
 ): ReturnType<typeof createJobRunLogger> | undefined {
   if (registry.getFeature("jobs") === undefined) return undefined;
-  return createJobRunLogger({ db, registry });
+  return createJobRunLogger({
+    db,
+    registry,
+    ...(sseBroker !== undefined && {
+      liveSources: createLiveSources({
+        sseBroker,
+        registry,
+        tenantId: SYSTEM_TENANT_ID,
+        log: createFallbackLogger("job-run-logger"),
+        allowOtherTenants: true,
+      }),
+    }),
+  });
 }
 
 /** Dev-server parity: consume api + worker lanes when jobs are registered. */
@@ -24,13 +43,15 @@ export async function startDevJobRunners(opts: {
   // test DB); no silent default here so every caller is forced to pick a
   // prefix that isolates its own queues.
   readonly queueNamePrefix: string;
+  readonly sseBroker?: SseBroker;
 }): Promise<{ readonly runners: readonly JobRunner[]; readonly stop: () => Promise<void> }> {
   const jobs = [...opts.registry.getAllJobs().values()];
   if (opts.registry.getFeature("jobs") === undefined || jobs.length === 0) {
     return { runners: [], stop: async () => {} };
   }
 
-  const logger = createJobRunLogger({ db: opts.db, registry: opts.registry });
+  const logger = jobRunLoggerCallbacks(opts.registry, opts.db, opts.sseBroker);
+  if (logger === undefined) return { runners: [], stop: async () => {} };
   const runners: JobRunner[] = [];
   // `?? "worker"` mirrors job-runner's laneForJob: a job without an explicit
   // runIn is enqueued onto the worker lane, so filtering those out would leave
@@ -44,6 +65,7 @@ export async function startDevJobRunners(opts: {
       redisUrl: opts.redisUrl,
       queueNamePrefix: opts.queueNamePrefix,
       consumerLane: lane,
+      ...(opts.sseBroker && { sseBroker: opts.sseBroker }),
       ...logger,
     });
     // Without this, ctx.dispatch.write/ctx.dispatch.queryAs inside a dev-run job throw

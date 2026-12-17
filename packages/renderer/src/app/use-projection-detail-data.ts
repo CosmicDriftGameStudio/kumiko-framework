@@ -87,7 +87,7 @@ export function useProjectionDetailData(input: DetailDataInput) {
   // relatedList section's own independently-fetched rows must reflect it. A
   // query refetch alone only refreshes `record` below; bumping this as
   // <RenderEdit>'s refreshToken makes RelatedListSection's own useQuery
-  // re-run too (it has no `live` subscription of its own). Refetch instead of
+  // re-run too (its own live signal covers changes of its rows, not a write of this screen). Refetch instead of
   // remount (a `key`) so unsaved input in the other writeForm sections and
   // the related lists' local state survive.
   const [reloadNonce, setReloadNonce] = useState(0);

@@ -92,9 +92,15 @@ export type PatchPlan =
       readonly unloadedChangedIds: readonly string[];
     };
 
-function changedIdOf(event: LiveEvent, ownEntityNames: ReadonlySet<string>): string | undefined {
-  const { id, eventType, aggregateType } = event.data;
-  return eventType !== LIVE_RESYNC_EVENT_TYPE && ownEntityNames.has(aggregateType) ? id : undefined;
+// A bundled frame (bulk change) names its rows in `ids`; a single change names one in `id`.
+function changedIdsOf(
+  event: LiveEvent,
+  ownEntityNames: ReadonlySet<string>,
+): readonly string[] | undefined {
+  const { id, ids, eventType, aggregateType } = event.data;
+  if (eventType === LIVE_RESYNC_EVENT_TYPE || !ownEntityNames.has(aggregateType)) return undefined;
+  if (id !== undefined) return [id];
+  return ids;
 }
 
 export function planPatch(args: {
@@ -108,9 +114,9 @@ export function planPatch(args: {
   if (loadedRows.length === 0) return { kind: "reload" };
   const changedIds = new Set<string>(standingIds);
   for (const event of events) {
-    const id = changedIdOf(event, ownEntityNames);
-    if (id === undefined) return { kind: "reload" };
-    changedIds.add(id);
+    const ids = changedIdsOf(event, ownEntityNames);
+    if (ids === undefined) return { kind: "reload" };
+    for (const id of ids) changedIds.add(id);
   }
   const loadedById = new Map(loadedRows.map((row) => [row["id"], row]));
   const loadedChangedIds = [...changedIds].filter((id) => loadedById.has(id));
@@ -248,6 +254,123 @@ async function fetchChangedRows(
   };
 }
 
+// Payload keys that only narrow by `filters`, order the rows or page through them. Anything else
+// (search, a named or screen filter, trash view, ...) selects rows by a rule the pushed row cannot be judged against.
+const PUSHABLE_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
+  "filters",
+  "sort",
+  "sortDirection",
+  "limit",
+  "offset",
+  "cursor",
+  "totalCount",
+  "fields",
+  "includeDeleted",
+  "onlyDeleted",
+]);
+
+function payloadAllowsPushedRows(payload: Payload): boolean {
+  if (payload["includeDeleted"] === true || payload["onlyDeleted"] === true) return false;
+  // An explicitly undefined key narrows nothing and is not sent.
+  const setKeys = Object.keys(payload).filter((key) => payload[key] !== undefined);
+  if (!setKeys.every((key) => PUSHABLE_PAYLOAD_KEYS.has(key))) return false;
+  const { fields } = payload;
+  return fields === undefined || (Array.isArray(fields) && fields.every(isString));
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+// The server pushes rows of the entity's own generated list query only.
+const isOwnEntityList = (queryType: string, entityName: string): boolean =>
+  queryType.endsWith(`:query:${toKebab(entityName)}:list`);
+
+/** Columns whose value decides whether a row is listed and where; null when a rule cannot be judged from columns. */
+function membershipFields(payload: Payload): readonly string[] | null {
+  const names = new Set<string>();
+  const { filters, sort } = payload;
+  if (filters !== undefined) {
+    if (!Array.isArray(filters)) return null;
+    for (const filter of filters) {
+      const field = typeof filter === "object" && filter !== null ? filter["field"] : undefined;
+      if (typeof field !== "string") return null;
+      names.add(field);
+    }
+  }
+  if (typeof sort === "string") names.add(sort);
+  return [...names];
+}
+
+function keepsMembership(shown: Row, pushed: Row, columns: readonly string[]): boolean {
+  return columns.every(
+    (column) =>
+      column in shown &&
+      column in pushed &&
+      JSON.stringify(shown[column]) === JSON.stringify(pushed[column]),
+  );
+}
+
+function pushedRowOf(events: readonly LiveEvent[], id: string): Row | undefined {
+  const newest = events.filter((event) => event.data.id === id).at(-1);
+  return newest?.data.row;
+}
+
+type PushedRows = { readonly rows: readonly Row[]; readonly remainingIds: readonly string[] };
+
+/**
+ * Loaded changed rows the server already sent along. A row counts only when it still belongs to the
+ * shown list (same value in every filtered and sorted column) and carries every requested column;
+ * all other ids stay with the request.
+ */
+export function takePushedRows(
+  ctx: Pick<PatchContext, "payload" | "queryType" | "rows">,
+  entityName: string,
+  events: readonly LiveEvent[],
+  ids: readonly string[],
+): PushedRows {
+  const columns = membershipFields(ctx.payload);
+  if (
+    columns === null ||
+    !payloadAllowsPushedRows(ctx.payload) ||
+    !isOwnEntityList(ctx.queryType, entityName)
+  ) {
+    return { rows: [], remainingIds: ids };
+  }
+  const requested = Array.isArray(ctx.payload["fields"]) ? ctx.payload["fields"] : [];
+  const shownById = new Map(ctx.rows.map((row) => [row["id"], row]));
+  const rows: Row[] = [];
+  const remainingIds: string[] = [];
+  for (const id of ids) {
+    const pushed = pushedRowOf(events, id);
+    const shown = shownById.get(id);
+    const usable =
+      pushed !== undefined &&
+      shown !== undefined &&
+      pushed["id"] === id &&
+      versionOf(pushed) !== undefined &&
+      requested.every((column) => column in pushed) &&
+      keepsMembership(shown, pushed, columns);
+    if (usable) rows.push(pushed);
+    else remainingIds.push(id);
+  }
+  return { rows, remainingIds };
+}
+
+/** Takes the rows the server sent along and asks for the rest; null when the list has to reload. */
+async function changedRowsOf(
+  ctx: PatchContext,
+  entityName: string,
+  events: readonly LiveEvent[],
+  ids: readonly string[],
+): Promise<ChangedRows | null> {
+  const pushed = takePushedRows(ctx, entityName, events, ids);
+  if (pushed.remainingIds.length === 0) return { rows: pushed.rows, sortMovedIds: [] };
+  const fetched = await fetchChangedRows(ctx, pushed.remainingIds);
+  if (fetched === null) return null;
+  return { rows: [...pushed.rows, ...fetched.rows], sortMovedIds: fetched.sortMovedIds };
+}
+
 type PendingWork = {
   readonly events: readonly LiveEvent[];
   /** Judge the standing notice even without a new event. */
@@ -264,7 +387,7 @@ function workAfterReload(
   events: readonly LiveEvent[],
   ownEntityNames: ReadonlySet<string>,
 ): PendingWork {
-  const own = events.filter((event) => changedIdOf(event, ownEntityNames) !== undefined);
+  const own = events.filter((event) => changedIdsOf(event, ownEntityNames) !== undefined);
   return ctx.infinite && own.length < events.length ? { events: own, judgeNotice: true } : NO_WORK;
 }
 
@@ -464,18 +587,18 @@ export function useChangedRowPatch({
       }
       let changed = NO_CHANGED_ROWS;
       if (plan.loadedChangedIds.length > 0) {
-        const fetched = await fetchChangedRows(ctx, plan.loadedChangedIds);
+        const answered = await changedRowsOf(ctx, ctx.entityName, events, plan.loadedChangedIds);
         if (stale()) return;
-        if (fetched === null) {
+        if (answered === null) {
           await ctx.reloadFirstPage();
           return;
         }
-        changed = fetched;
+        changed = answered;
         setReplacementState((prev) => ({
           fieldsKey: ctx.fieldsKey,
           byId: mergeReplacements(
             prev.fieldsKey === ctx.fieldsKey ? prev.byId : NO_REPLACEMENTS,
-            fetched.rows,
+            changed.rows,
           ),
         }));
       }

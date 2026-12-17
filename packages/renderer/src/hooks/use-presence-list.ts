@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from "react";
 import { usePageVisibility } from "../context/page-visibility-context.tsx";
 import { useLiveEvents } from "../sse/live-events.tsx";
+import { createLiveRefetchScheduler } from "./live-refetch-scheduler.ts";
 import { isPermanentPresenceFailure, isPresenceSignalFor } from "./presence-signal.ts";
 import { useQuery } from "./use-query.ts";
 
@@ -54,11 +55,18 @@ export function usePresenceList({
   useEffect(() => {
     // skip: nothing to listen for while the list is off or has given up
     if (!active) return;
-    return subscribe(PRESENCE_CHANGED_EVENT, (event) => {
+    // Not useRefetchEvents: its return-from-hidden resync carries no `entity`, so it would never
+    // match here; the poll tick on return already catches up. Only a burst is coalesced.
+    const scheduler = createLiveRefetchScheduler(refetch);
+    const unsubscribe = subscribe(PRESENCE_CHANGED_EVENT, (event) => {
       if (isPresenceSignalFor(event.data, entity) && pageVisibility.getSnapshot() !== "hidden") {
-        void refetch();
+        scheduler.trigger();
       }
     });
+    return () => {
+      unsubscribe();
+      scheduler.dispose();
+    };
   }, [subscribe, pageVisibility, active, entity, refetch]);
 
   return { byId: gaveUp ? NO_ENTRIES : (query.data?.byId ?? NO_ENTRIES) };

@@ -13,8 +13,9 @@
 import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import { createContext, type ReactNode, useContext } from "react";
 
-// Signal only: the server sends no field values over /api/sse — consumers
-// refetch via query, which runs its own access check.
+// The signal names the change; the row is optional and absent whenever the server cannot prove
+// the receiver reads it like everyone else with the same roles. Consumers without a row refetch via
+// query, which runs its own access check.
 export type LiveEvent = {
   readonly type: string;
   readonly data: {
@@ -25,6 +26,10 @@ export type LiveEvent = {
     /** Absent on anonymous connections, like `id`. */
     readonly version?: number;
     readonly createdAt: string;
+    /** Bundled frame of a bulk change: the changed ids, no `id`, `version` or `row`. */
+    readonly ids?: readonly string[];
+    /** The changed row as the receiver may read it; only for connections that may read every row of the entity. */
+    readonly row?: Readonly<Record<string, unknown>>;
   };
 };
 

@@ -30,6 +30,8 @@ export type StaleRunSweepResult = {
   readonly runsMarkedFailed: number;
   readonly tenantRunsMarkedFailed: number;
   readonly tenantQueuedDropped: number;
+  // Tenants whose tenant-visible run rows changed, for the live signal.
+  readonly failedTenantIds: readonly string[];
 };
 
 // A queued tenant row can legitimately wait much longer than a run takes (backlog, delay/backoff,
@@ -95,22 +97,21 @@ export async function markStaleJobRunsFailed(
   // worker died is a failure, a queued row that never started (job lost from
   // Redis, enqueue hook without a run) would otherwise show "waiting" forever;
   // it is dropped once it has outlived the retention window.
-  const tenantRunsFailed = await updateMany(
+  const tenantRunsFailed = await updateMany<{ tenantId: string }>(
     db,
     tenantJobRunsTable,
     { status: "failed", finishedAt: now, updatedAt: now },
     { status: "running", startedAt: { lt: cutoff } },
   );
-  const tenantQueuedStale = await deleteManyBatched(
-    db,
-    tenantJobRunsTable,
-    { status: "queued", updatedAt: { lt: queuedCutoff } },
-    { limit: STALE_DELETE_BATCH_SIZE },
-  );
+  const queuedWhere = { status: "queued", updatedAt: { lt: queuedCutoff } };
+  const tenantQueuedStale = await deleteManyBatched(db, tenantJobRunsTable, queuedWhere, {
+    limit: STALE_DELETE_BATCH_SIZE,
+  });
 
   return {
     runsMarkedFailed,
     tenantRunsMarkedFailed: tenantRunsFailed.length,
     tenantQueuedDropped: tenantQueuedStale.deleted,
+    failedTenantIds: [...new Set(tenantRunsFailed.map((row) => row.tenantId))],
   };
 }

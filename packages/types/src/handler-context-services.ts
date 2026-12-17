@@ -28,6 +28,16 @@ export type UserLiveSignals = {
   ): Promise<void>;
 };
 
+/** Announces a changed data source (a liveSources name) to a tenant: the caller's own, or in a job
+ *  any tenant it names. */
+export type LiveSources = {
+  /** Tells the tenant's open clients that `sourceName` changed, so queries that list it in
+   *  liveSources refetch. Sent after the surrounding commit and dropped on a rollback. Throws for
+   *  a name that is no registered multi-stream projection or store table. `tenantId` is for jobs
+   *  that touched rows of other tenants; a handler naming a tenant other than its own throws. */
+  changed(sourceName: string, tenantId?: TenantId): Promise<void>;
+};
+
 /**
  * Infrastructure the app wired at boot, as the handler or job sees it. extraContext keys the
  * framework does not know land in `extensions`.
@@ -38,6 +48,8 @@ export type ContextServices = {
   readonly cacheSync?: CacheSyncBus;
   // Absent without an SSE broker; a failed push is logged and never throws.
   readonly userLiveSignals?: UserLiveSignals;
+  // Absent without an SSE broker.
+  readonly liveSources?: LiveSources;
   readonly jobRunner?: JobRunnerRef;
   readonly searchAdapter?: SearchAdapter;
   // Tenant-scoped secrets accessor. Present when the app wired a MasterKeyProvider at boot.

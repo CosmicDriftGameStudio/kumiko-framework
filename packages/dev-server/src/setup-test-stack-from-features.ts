@@ -95,7 +95,8 @@ export async function setupTestStackFromFeatures(
   const defaultRunLogger: NonNullable<NonNullable<TestStackOptions["jobs"]>["runLogger"]> = ({
     registry,
     db,
-  }) => jobRunLoggerCallbacks(registry, db);
+    sseBroker,
+  }) => jobRunLoggerCallbacks(registry, db, sseBroker);
   const jobs =
     stackOptions.jobs === undefined
       ? undefined

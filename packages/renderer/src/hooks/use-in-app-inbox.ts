@@ -7,9 +7,10 @@ import {
 } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
-import { useLiveEvents } from "../sse/live-events.tsx";
+import { createLiveRefetchScheduler } from "./live-refetch-scheduler.ts";
 import { useMutation } from "./use-mutation.ts";
 import { useQuery } from "./use-query.ts";
+import { useRefetchEvents } from "./use-refetch-events.ts";
 
 export const IN_APP_INBOX_PAGE_SIZE = 20;
 
@@ -28,7 +29,8 @@ export type InAppInbox = {
  *  The delivered signal refetches both; no polling. */
 export function useInAppInbox(open: boolean): InAppInbox {
   const dispatcher = useDispatcher();
-  const subscribe = useLiveEvents();
+  // A hidden tab loads nothing and catches up once on return; a burst of notifications is one reload.
+  const subscribe = useRefetchEvents();
   const count = useQuery<{ count: number }>(IN_APP_NOTIFICATION_QUERIES.unreadCount, {});
   const firstPage = useQuery<InAppInboxResult>(
     IN_APP_NOTIFICATION_QUERIES.inbox,
@@ -51,10 +53,18 @@ export function useInAppInbox(open: boolean): InAppInbox {
     await Promise.all([refetchCount(), open ? refetchFirstPage() : Promise.resolve()]);
   }, [refetchCount, refetchFirstPage, open]);
 
-  useEffect(
-    () => subscribe(IN_APP_NOTIFICATION_DELIVERED_EVENT, () => void refetchAll()),
-    [subscribe, refetchAll],
-  );
+  useEffect(() => {
+    const scheduler = createLiveRefetchScheduler(refetchAll);
+    const unsubscribe = subscribe(IN_APP_NOTIFICATION_DELIVERED_EVENT, () => {
+      // At once, not with the coalesced reload: an older page landing in between is already stale.
+      generation.current += 1;
+      scheduler.trigger();
+    });
+    return () => {
+      unsubscribe();
+      scheduler.dispose();
+    };
+  }, [subscribe, refetchAll]);
 
   const firstRows = firstPage.data?.rows ?? [];
   const nextCursor = olderCursor === undefined ? (firstPage.data?.nextCursor ?? null) : olderCursor;

@@ -6,7 +6,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { AccessDeniedError, FrameworkReasons } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { tierAssignmentTable } from "../../tier-engine/index.ts";
+import { tierAssignmentEntity, tierAssignmentTable } from "../../tier-engine/index.ts";
 import { boundTier, type CapSpec, type CapUsageWithMeta, type TierBinding } from "../types.ts";
 import { computeFraction, computeTone, computeUnclampedFraction } from "../web/usage-math.ts";
 
@@ -24,6 +24,8 @@ export function createCapsUsageQuery(
     schema: z.object({ tenantId: z.string().min(1).optional() }),
     access: { roles: usageRoles },
     systemScope: true,
+    liveEntities: [tierAssignmentEntity.name],
+    liveIfMounted: caps.flatMap((cap) => cap.liveIfMounted ?? []),
     handler: async (query, ctx) => {
       const { systemDb } = ctx;
       const override = query.payload.tenantId;

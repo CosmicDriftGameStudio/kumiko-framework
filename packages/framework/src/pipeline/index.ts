@@ -43,6 +43,7 @@ export { createIdempotencyGuard } from "./idempotency.ts";
 export { assertIrreversibleOperationAllowed } from "./irreversible-operation-gate.ts";
 export type { SystemHooks } from "./lifecycle-pipeline.ts";
 export { createLifecycleHooks } from "./lifecycle-pipeline.ts";
+export { createLiveSources } from "./live-sources.ts";
 export { rebuildMultiStreamProjection } from "./msp-rebuild.ts";
 export type { MultiStreamApplyContext } from "./multi-stream-apply-context.ts";
 export { createMultiStreamApplyContext } from "./multi-stream-apply-context.ts";

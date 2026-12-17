@@ -273,7 +273,11 @@ describe("CapCardsPanel", () => {
     const cards = screen.getAllByTestId("cap-card");
     expect(cards).toHaveLength(1);
     expect(cards[0]?.textContent).toContain("Apps");
-    expect(useQuerySpy).toHaveBeenCalledWith(CapOverviewContracts.capsUsage, { tenantId: "t-1" });
+    expect(useQuerySpy).toHaveBeenCalledWith(
+      CapOverviewContracts.capsUsage,
+      { tenantId: "t-1" },
+      { live: true },
+    );
   });
 
   test("a non-array capKeys restricts nothing", () => {
@@ -389,7 +393,11 @@ describe("CapCardsPanel", () => {
   test("a string tenantId in filterParams is passed through to useQuery", () => {
     renderPanel({ tenantId: "t-42" });
 
-    expect(useQuerySpy).toHaveBeenCalledWith(CapOverviewContracts.capsUsage, { tenantId: "t-42" });
+    expect(useQuerySpy).toHaveBeenCalledWith(
+      CapOverviewContracts.capsUsage,
+      { tenantId: "t-42" },
+      { live: true },
+    );
   });
 
   test("missing or non-string tenantId in filterParams omits the tenantId key", () => {

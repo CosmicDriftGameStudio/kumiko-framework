@@ -56,6 +56,9 @@ export type CapSpec = {
     db: TenantDb,
     tenantIds: readonly TenantId[],
   ) => Promise<Map<TenantId, number | null>>;
+  /** Entities and live sources `usage` and `limit` read: open usage cards refetch when one changes.
+   *  Names the app did not register are skipped. Omitted: the card shows the value from page load. */
+  readonly liveIfMounted?: readonly string[];
   readonly unit?: CapUnit;
   /** `false` shows the counter only: the limit is not sent to the client; enforcement stays with cap-counter. Default true. */
   readonly showLimit?: boolean;

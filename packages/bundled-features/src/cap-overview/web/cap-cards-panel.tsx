@@ -168,9 +168,11 @@ export function CapCardsPanel({ filterParams }: ExtensionSectionProps): ReactNod
   const { Banner } = usePrimitives();
   const tenantId =
     typeof filterParams?.["tenantId"] === "string" ? filterParams["tenantId"] : undefined;
-  const query = useQuery(CapOverviewContracts.capsUsage, {
-    ...(tenantId !== undefined && { tenantId }),
-  });
+  const query = useQuery(
+    CapOverviewContracts.capsUsage,
+    { ...(tenantId !== undefined && { tenantId }) },
+    { live: true },
+  );
 
   if (query.error !== null) {
     return (
