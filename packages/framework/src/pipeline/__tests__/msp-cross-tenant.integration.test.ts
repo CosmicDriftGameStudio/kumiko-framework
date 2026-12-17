@@ -2,6 +2,7 @@
 // a rebuild yields the same rows, and a tenant-handover reassigns the moved aggregate.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
@@ -24,6 +25,8 @@ const HOUSE_TENANT = testTenantId(900);
 const tenantA = testTenantId(1);
 const tenantB = testTenantId(2);
 const REASON = "operator figures: how many things each tenant registered";
+const REBUILD_PARITY_CLEAR =
+  "the parity check starts from an empty read table so a rebuild that writes nothing fails";
 
 // One row per thing, owned by its current tenant: a handover reassigns the owner, and a rebuild that
 // reads the moved event under its new tenant ends on the same row.
@@ -192,6 +195,9 @@ describe("r.multiStreamProjection crossTenant", () => {
       ].sort(),
     );
 
+    await deleteRows(stack.db, thingOwnerTable, {}, { projectionOnly: REBUILD_PARITY_CLEAR });
+    expect(await ownersByThing()).toEqual([]);
+
     const result = await rebuildMultiStreamProjection(MSP_NAME, {
       db: stack.db,
       registry: stack.registry,
@@ -221,6 +227,9 @@ describe("r.multiStreamProjection crossTenant", () => {
       `${stays}|${tenantA}|${HOUSE_TENANT}`,
     ].sort();
     expect(await ownersByThing()).toEqual(expected);
+
+    await deleteRows(stack.db, thingOwnerTable, {}, { projectionOnly: REBUILD_PARITY_CLEAR });
+    expect(await ownersByThing()).toEqual([]);
 
     await rebuildMultiStreamProjection(MSP_NAME, { db: stack.db, registry: stack.registry });
     expect(await ownersByThing()).toEqual(expected);
@@ -296,6 +305,9 @@ describe("r.multiStreamProjection crossTenant", () => {
         `${systemPointsAtHouse}|0`,
       ].sort(),
     );
+
+    await deleteRows(stack.db, thingLoadedTable, {}, { projectionOnly: REBUILD_PARITY_CLEAR });
+    expect(await loadedEvents()).toEqual([]);
 
     await rebuildMultiStreamProjection("xtmsp:projection:thing-loaded", {
       db: stack.db,
