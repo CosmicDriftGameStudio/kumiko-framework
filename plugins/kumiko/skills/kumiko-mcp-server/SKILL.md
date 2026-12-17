@@ -3,50 +3,33 @@ name: kumiko-mcp-server
 description: Turn a Kumiko app into an MCP server and connect it to Claude. Use when the user wants Claude, Claude Code or n8n to read or call the data and handlers of their Kumiko app, asks for an MCP connector, a personal access token (kmcp_), or mentions the mcp-server feature.
 ---
 
-Kumiko apps from version 0.429.0 can answer MCP at `POST /api/mcp`. The app's low-risk query handlers become tools, limited by token scopes and the token owner's roles. Check the installed framework version first; older apps need `bun kumiko-upgrade --apply` (see the `upgrade-kumiko` skill).
+Kumiko apps from version 0.429.0 can answer MCP at `POST /api/mcp`. The app's low-risk query handlers become tools, limited by token scopes and the token owner's roles. Check the installed framework version first; older apps need the `upgrade-kumiko` skill.
 
-The full guide is in the framework repository: https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/mcp-server.md. Read it for details such as write tools, token rules and error codes.
+For options, write tools, token rules and error codes read the `mcp-server` entry in `node_modules/@cosmicdrift/kumiko-framework/agents/features.md` and the factories in `agents/features-index.md`. Do not guess them.
 
 ## 1. Switch it on
 
-`mcp-server` needs `personal-access-tokens`, `agent-tools` and `audit` next to it. Look up the exact factories with `node_modules/@cosmicdrift/kumiko-framework/agents/features-index.md`. Mount them in `APP_FEATURES`:
+Mount `personal-access-tokens`, `agent-tools`, `audit` and `mcp-server` in `APP_FEATURES` (`mcp-server` needs the other three). `personal-access-tokens` takes `scopes`, which name the handlers a token may reach, for example `{ tasks: { label: "Tasks", read: ["tasks:query:*"] } }`, and `kinds`. Then add a nav entry for the screen `personal-access-tokens:screen:api-tokens` from one of the app's own features, run `bun run schema:generate add-mcp` and `bun run schema:apply`.
 
-```ts
-import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
-import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
-import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
-import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
-
-features: [
-  createPersonalAccessTokensFeature({
-    scopes: { tasks: { label: "Tasks", read: ["tasks:query:*"] } },
-    kinds: ["mcp"],
-  }),
-  createAgentToolsFeature(),
-  createAuditFeature(),
-  createMcpServerFeature(),
-]
-```
-
-A scope names the handlers a token may reach; replace `tasks` with the app's feature. If `personal-access-tokens` is already mounted, add `"mcp"` to its existing `kinds` (for example `["mcp", "api"]`) instead of replacing them: `kinds: ["mcp"]` alone stops every existing `api` token from working. Add a nav entry for the screen `personal-access-tokens:screen:api-tokens` from one of the app's own features, because it has no menu entry by itself. Mounting bundled features adds tables: run `bun run schema:generate add-mcp` and `bun run schema:apply`. If the app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP; otherwise calls end in 403 `feature_disabled`.
+Two traps:
+- If `personal-access-tokens` is already mounted, add `"mcp"` to its existing `kinds` (for example `["mcp", "api"]`). Setting `kinds: ["mcp"]` alone stops every existing `api` token.
+- If the app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP; otherwise calls end in 403 `feature_disabled`.
 
 ## 2. Create a token
 
-The user opens "My tokens" in the running app, creates a token of the kind "AI tools such as Claude or n8n (MCP)", picks the scopes and copies it. It starts with `kmcp_`, is shown once and lasts at most 90 days. Tell the user to keep it out of the repository and chat history. A token sees what its owner may see, so use an account with only the rights the client needs.
+The user opens "My tokens" in the running app, creates a token of the kind "AI tools such as Claude or n8n (MCP)", picks the scopes and copies it (`kmcp_...`, shown once, 90 days at most). A token sees what its owner may see, so use an account with only the rights the client needs. Never ask the user to paste the token into the chat, and never write it into a file.
 
 ## 3. Connect Claude
 
-- Claude Code: `claude mcp add --transport http <app-name> https://<your-app>/api/mcp --header "Authorization: Bearer <token>"`
-- Claude on the web and desktop: Settings, Connectors, add a custom connector with the URL `https://<your-app>/api/mcp`. Send the token as the request header `Authorization: Bearer <token>` (choose "API key", or "No sign-in" plus "Request headers", depending on the dialog). Claude on the web needs a public address; `localhost` does not work there.
-
-Never write the token into a file you create. Ask the user to paste it into the Claude dialog or the command themselves.
+- Claude Code: the user runs `claude mcp add --transport http <app-name> https://<your-app>/api/mcp --header "Authorization: Bearer $KUMIKO_MCP_TOKEN"` with the variable set in their own shell. Do not use `--scope project`: the header would land in the checked-in `.mcp.json`.
+- Claude on the web and desktop: Settings, Connectors, add a custom connector with the URL `https://<your-app>/api/mcp`. The dialog differs between accounts: take "API key", or "No sign-in" plus "Request headers", and send the token as `Authorization: Bearer <token>`. The app needs a public address; `localhost` does not work there.
 
 ## 4. Check
 
-Ask a question the scope covers. If the client lists no tools, test the server directly:
+Ask a question the scope covers. If the client lists no tools, the user tests the server themselves, with `KUMIKO_MCP_TOKEN` set in their shell:
 
 ```bash
-curl -s https://<your-app>/api/mcp -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -s https://<your-app>/api/mcp -H "Authorization: Bearer $KUMIKO_MCP_TOKEN" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-403 `pat_not_mcp` means the token is not of kind `mcp`. 403 `feature_disabled` means `mcp-server` or `audit` is off for the tenant. An empty list means no low-risk query is covered by both the scopes and the owner's roles.
+403 `pat_not_mcp`: the token is not of kind `mcp`. 403 `feature_disabled`: `mcp-server` or `audit` is off for the tenant. Empty list: no low-risk query is covered by both the scopes and the owner's roles.
