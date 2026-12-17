@@ -272,15 +272,16 @@ describe("mail choice page head", () => {
     fireEvent.click(await screen.findByTestId("notification-outage-email"));
     screen.getByText("Applies right now");
     expect((await screen.findByTestId("notification-mail-now-t-1")).textContent).toContain("Alpha");
-    const scope = screen.getByTestId("notification-mail-scope").textContent ?? "";
-    expect(scope).toBe("Your choice here applies to all administrations.");
+    screen.getByText("By email, for all administrations");
+    expect(screen.queryByTestId("notification-mail-fixed")).toBeNull();
   });
 
   test("adds that fixed values stay when an administration has one", async () => {
     mount(<SettingsScreen />, { settings: mailDiffersInBeta(true) });
     fireEvent.click(await screen.findByTestId("notification-outage-email"));
-    const scope = (await screen.findByTestId("notification-mail-scope")).textContent;
-    expect(scope).toBe("Your choice here applies to all administrations. What is fixed stays.");
+    expect((await screen.findByTestId("notification-mail-fixed")).textContent).toBe(
+      "Fixed defaults stay in force. Less is not possible there.",
+    );
     const rows = screen.getAllByTestId(/^notification-mail-now-/).map((row) => row.textContent);
     expect(rows).toHaveLength(2);
     expect(rows.filter((row) => row?.includes("fixed for everyone"))).toHaveLength(1);

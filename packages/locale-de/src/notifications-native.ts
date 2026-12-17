@@ -27,8 +27,9 @@ export const notificationsNativeDe: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.choice.differsHead": "Gilt im Moment",
   "kumiko.native.notifications.choice.nowSetBy": "{mode}, festgelegt von {person}",
   "kumiko.native.notifications.choice.nowFixed": "{mode}, für alle fest vorgegeben",
-  "kumiko.native.notifications.choice.appliesToAll": "Deine Wahl hier gilt für alle Verwaltungen.",
-  "kumiko.native.notifications.choice.fixedStays": "Was festgelegt ist, bleibt.",
+  "kumiko.native.notifications.choice.appliesToAll": "Per E-Mail, für alle Verwaltungen",
+  "kumiko.native.notifications.choice.fixedStays":
+    "Feste Vorgaben gelten weiter. Weniger geht dort nicht.",
   "kumiko.native.notifications.mailAlways": "E-Mails zu deinem Zugang und Vertrag kommen immer.",
   "kumiko.native.notifications.scopeTwo":
     "Gilt für beide Verwaltungen, einzeln stellst du sie am Computer ein.",
@@ -55,7 +56,7 @@ export const notificationsNativeDe: Readonly<Record<string, string>> = {
     "Dieses Gerät ist noch nicht für Mitteilungen angemeldet.",
   "kumiko.native.notifications.question.homeTitle": "Testalarm: Hat es geklingelt?",
   "kumiko.native.notifications.question.homeLead":
-    "Du hast einen Test gestartet. Sag uns, was dieses Gerät getan hat.",
+    "Tippe an, was bei deinem letzten Test passiert ist.",
   "kumiko.native.notifications.rang.title": "Super, das klappt",
   "kumiko.native.notifications.rang.lead": "Mitteilungen erreichen dieses Gerät.",
   "kumiko.native.notifications.silent.ios.step1.title": "Stummschalter aus",

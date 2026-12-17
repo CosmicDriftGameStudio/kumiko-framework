@@ -80,7 +80,13 @@ export function MailChoicePage({
           ))}
         </Group>
       ) : null}
-      <Group title={t("kumiko.native.notifications.mailGroup")}>
+      <Group
+        title={t(
+          view.mode === null
+            ? "kumiko.native.notifications.choice.appliesToAll"
+            : "kumiko.native.notifications.mailGroup",
+        )}
+      >
         <ChoiceList
           options={options}
           isSelected={(option) => option.value === view.mode}
@@ -90,14 +96,9 @@ export function MailChoicePage({
           }}
         />
       </Group>
-      {view.mode === null ? (
-        <Note testID="notification-mail-scope">
-          {[
-            t("kumiko.native.notifications.choice.appliesToAll"),
-            ...(entries.some((entry) => entry.state.locked)
-              ? [t("kumiko.native.notifications.choice.fixedStays")]
-              : []),
-          ].join(" ")}
+      {view.mode === null && entries.some((entry) => entry.state.locked) ? (
+        <Note testID="notification-mail-fixed">
+          {t("kumiko.native.notifications.choice.fixedStays")}
         </Note>
       ) : null}
       {lock === null ? null : <Note testID="notification-mail-lock">{lock}</Note>}

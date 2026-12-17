@@ -28,8 +28,9 @@ export const notificationsNativeEs: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.choice.nowSetBy": "{mode}, fijado por {person}",
   "kumiko.native.notifications.choice.nowFixed": "{mode}, fijado para todos",
   "kumiko.native.notifications.choice.appliesToAll":
-    "Tu elección aquí vale para todas las administraciones.",
-  "kumiko.native.notifications.choice.fixedStays": "Lo que está fijado se mantiene.",
+    "Por correo electrónico, en todas las administraciones",
+  "kumiko.native.notifications.choice.fixedStays":
+    "Los valores fijados siguen vigentes. Ahí no se puede elegir menos.",
   "kumiko.native.notifications.mailAlways":
     "Los correos sobre tu acceso y contrato siempre te llegan.",
   "kumiko.native.notifications.scopeTwo":
@@ -56,8 +57,7 @@ export const notificationsNativeEs: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.reason.no_token":
     "Este dispositivo aún no está registrado para notificaciones.",
   "kumiko.native.notifications.question.homeTitle": "Alarma de prueba: ¿sonó?",
-  "kumiko.native.notifications.question.homeLead":
-    "Iniciaste una prueba. Dinos qué hizo este dispositivo.",
+  "kumiko.native.notifications.question.homeLead": "Toca lo que pasó en tu última prueba.",
   "kumiko.native.notifications.rang.title": "Perfecto, funciona",
   "kumiko.native.notifications.rang.lead": "Las notificaciones llegan a este dispositivo.",
   "kumiko.native.notifications.silent.ios.step1.title": "Interruptor de silencio apagado",

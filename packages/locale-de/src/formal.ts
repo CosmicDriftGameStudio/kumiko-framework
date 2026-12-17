@@ -18,7 +18,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Kein Gerät von Ihnen kann Mitteilungen empfangen. Unten steht, wie Sie sie einschalten.",
   "kumiko.native.notifications.plan.howToSwitchOn": "So schalten Sie sie ein",
   "kumiko.native.notifications.question.homeLead":
-    "Sie haben einen Test gestartet. Sagen Sie uns, was dieses Gerät getan hat.",
+    "Tippen Sie an, was bei Ihrem letzten Test passiert ist.",
   "kumiko.native.notifications.silent.ios.note":
     "Der Knopf öffnet die Einstellungen von {app}. Den Schlaf-Fokus finden Sie eine Ebene höher unter „Fokus“.",
   "kumiko.native.notifications.silent.android.step1.text":
@@ -713,7 +713,6 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Damit Sie ein Alarm nachts weckt: Gerät nicht lautlos stellen und bei „Nicht stören“ Ausnahmen erlauben.",
   "kumiko.native.notifications.intro":
     "In {app} sehen Sie immer alles. Hier legen Sie fest, was zusätzlich kommt.",
-  "kumiko.native.notifications.choice.appliesToAll": "Ihre Wahl hier gilt für alle Verwaltungen.",
   "kumiko.native.notifications.silent.ios.step1.text":
     "Am iPhone links, oder im Kontrollzentrum die Glocke. Und stellen Sie die Lautstärke hoch.",
   "kumiko.native.notifications.scopeTwo":

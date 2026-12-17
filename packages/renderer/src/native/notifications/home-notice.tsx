@@ -10,8 +10,7 @@ import {
 } from "../../index.ts";
 import { NativeBanner } from "../banner.tsx";
 import { NativeButton } from "../button.tsx";
-import { ChoiceList } from "../choice-list.tsx";
-import { Group } from "../home-parts.tsx";
+import { Group, Row } from "../home-parts.tsx";
 import { onDeviceReported } from "../push.tsx";
 import { useSystemControls } from "../system-controls.ts";
 import { useNativeToast } from "../toast.tsx";
@@ -25,7 +24,7 @@ import {
   START_TEST_PARAM,
 } from "./model.ts";
 import { openAppNotificationSettings } from "./open-app-settings.ts";
-import { Note, platformOf } from "./parts.tsx";
+import { PlainLine, platformOf } from "./parts.tsx";
 
 type Permission = "unknown" | "granted" | "denied";
 
@@ -180,21 +179,24 @@ function TestQuestion({ variant }: { readonly variant: "alarm" | "notice" }): Re
       });
   };
   return (
-    <>
-      <Group title={t("kumiko.native.notifications.question.homeTitle")}>
-        <ChoiceList
-          options={ANSWERS.map((value) => ({
-            value,
-            label: t(`kumiko.native.notifications.answer.${variant}.${value}`),
-          }))}
-          isSelected={() => false}
-          onPick={(option) => {
-            const picked = ANSWERS.find((value) => value === option.value);
-            if (picked !== undefined) answer(picked);
-          }}
+    <Group title={undefined}>
+      <PlainLine
+        testID="notification-test-question"
+        name={t("kumiko.native.notifications.question.homeTitle")}
+        subtitle={t("kumiko.native.notifications.question.homeLead")}
+        ruled={false}
+      />
+      {ANSWERS.map((value) => (
+        <Row
+          key={value}
+          testID={`notification-test-answer-${value}`}
+          label={t(`kumiko.native.notifications.answer.${variant}.${value}`)}
+          accent
+          ruled
+          chevron={false}
+          onPress={() => answer(value)}
         />
-      </Group>
-      <Note>{t("kumiko.native.notifications.question.homeLead")}</Note>
-    </>
+      ))}
+    </Group>
   );
 }

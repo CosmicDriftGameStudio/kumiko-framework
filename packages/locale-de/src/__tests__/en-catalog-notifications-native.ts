@@ -25,9 +25,9 @@ export const notificationsNativeEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.choice.differsHead": "Applies right now",
   "kumiko.native.notifications.choice.nowSetBy": "{mode}, set by {person}",
   "kumiko.native.notifications.choice.nowFixed": "{mode}, fixed for everyone",
-  "kumiko.native.notifications.choice.appliesToAll":
-    "Your choice here applies to all administrations.",
-  "kumiko.native.notifications.choice.fixedStays": "What is fixed stays.",
+  "kumiko.native.notifications.choice.appliesToAll": "By email, for all administrations",
+  "kumiko.native.notifications.choice.fixedStays":
+    "Fixed defaults stay in force. Less is not possible there.",
   "kumiko.native.notifications.mailAlways":
     "Emails about your access and contract always come through.",
   "kumiko.native.notifications.scopeTwo":
@@ -53,8 +53,7 @@ export const notificationsNativeEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.reason.no_token":
     "This device is not registered for notifications yet.",
   "kumiko.native.notifications.question.homeTitle": "Test alarm: did it ring?",
-  "kumiko.native.notifications.question.homeLead":
-    "You started a test. Tell us what this device did.",
+  "kumiko.native.notifications.question.homeLead": "Tap what happened in your last test.",
   "kumiko.native.notifications.rang.title": "Great, it works",
   "kumiko.native.notifications.rang.lead": "Notifications reach this device.",
   "kumiko.native.notifications.silent.ios.step1.title": "Silent switch off",
