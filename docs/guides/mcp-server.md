@@ -144,6 +144,35 @@ This only announces the authorization server. The token a client then presents m
 
 Every tool in `tools/list` also carries a `title` and, for write tools, `destructiveHint: true`; read tools carry `readOnlyHint: true`.
 
+## Tokens aus einem eigenen Autorisierungsserver
+
+Ein eigener OAuth-Server der App (ein Feature mit `r.httpRoute` für Autorisierung und Token-Endpunkt) stellt die Zugriffstokens als `mcp`-Tokens des Token-Features aus. Der Token-Endpunkt wird anonym aufgerufen; die Aufrufe laufen deshalb ohne Nutzersitzung als Systemnutzer des Mandanten, ohne HTTP-Umweg:
+
+```ts
+r.httpRoute({
+  method: "POST",
+  path: "/oauth/token",
+  anonymous: true,
+  handler: async (c, deps) => {
+    const caller = { as: "system", tenantId } as const;
+    const issued = await deps.dispatch.write(
+      PatSystemApi.issue,
+      { userId, scopes: ["parcels:read"], ttlSeconds: 86_400, label: "Claude", meta: "claude.ai" },
+      caller,
+    );
+    // refresh: PatSystemApi.rekey { tokenId, ttlSeconds }
+    // logout / reuse detected: PatSystemApi.revoke { tokenId }
+    // lookups: PatSystemApi.isActive { tokenId }, PatSystemApi.findByRawToken { rawToken }
+    return c.json(issued);
+  },
+});
+```
+
+- `issue` prüft Mitgliedschaft im Mandanten, den Scope-Katalog der App, `mcpTokenMaxDays` und `mcpTokensPerUser` (nur aktive Tokens zählen). `rekey` tauscht das Geheimnis derselben Zeile aus, das alte gilt sofort nicht mehr und die Laufzeit beginnt neu; eine Verbindung bleibt eine Zeile in "Meine Tokens", mit `label` und `meta`.
+- Die Handler sind `dispatchOnly` und nur für die Rolle `system` zugänglich: `/api/write`, `/api/query` und Agenten erreichen sie nicht. Alle Aufrufe sehen nur die Tokens des angegebenen Mandanten.
+- Ein so ausgestelltes Token ist ein normales `mcp`-Token: nur `/api/mcp`, nur sein Mandant, widerrufbar in "Meine Tokens" und in der Admin-Liste. Widerruf und Rekey hängen das Ereignis `pat-revoked` an, laufende SSE-Verbindungen mit dem alten Geheimnis enden.
+- `deps.dispatch.write` und `deps.dispatch.query` gelten für jede `r.httpRoute`. `{ as: "session" }` führt den Aufruf als angemeldeter Nutzer aus und geht nur auf einer Route mit `anonymous: false`.
+
 ## Security
 
 - Browsers send `Origin`, MCP clients do not: a request without `Origin` passes, one with an `Origin` outside `originAllowlist` is 403. There is no CORS.

@@ -88,6 +88,14 @@ export const apiTokenEntity = createEntity({
       personal: false,
       reason: "technical_reference",
     }),
+    // Free text a server-side minter attaches to a token (for example the connecting client's name);
+    // null for tokens members create themselves.
+    meta: createTextField({
+      maxLength: 200,
+      access: { write: access.privileged },
+      personal: false,
+      reason: "technical_reference",
+    }),
     createdAt: createTimestampField({ required: true, access: { write: access.privileged } }),
     expiresAt: createTimestampField({ access: { write: access.privileged } }),
     revokedAt: createTimestampField({ access: { write: access.privileged } }),

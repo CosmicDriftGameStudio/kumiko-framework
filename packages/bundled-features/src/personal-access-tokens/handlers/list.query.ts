@@ -55,6 +55,7 @@ export const listPatQuery = definePagedQueryHandler({
         id: z.string(),
         name: z.string(),
         prefix: z.string(),
+        meta: z.string().nullable(),
         scopes: z.array(z.string()),
         status: z.enum(["active", "revoked", "expired"]),
         createdAt: z.unknown(),
@@ -73,6 +74,7 @@ export const listPatQuery = definePagedQueryHandler({
       id: string;
       name: string;
       prefix: string;
+      meta: string | null;
       scopes: string;
       createdAt: unknown;
       expiresAt: { epochMilliseconds: number } | null;
@@ -99,6 +101,7 @@ export const listPatQuery = definePagedQueryHandler({
       id: r.id,
       name: await decryptStoredPii(r.name, "name", "pat:list"),
       prefix: r.prefix,
+      meta: r.meta,
       scopes: parseScopeNames(r.scopes),
       status: tokenStatus(r),
       createdAt: r.createdAt,

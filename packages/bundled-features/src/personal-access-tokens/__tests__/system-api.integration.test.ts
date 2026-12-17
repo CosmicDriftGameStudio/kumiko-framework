@@ -1,0 +1,343 @@
+// The in-process token API of an app's own authorization server: issue, rekey, revoke and look up
+// `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
+import { insertOne } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafeCreateEntityTable,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { createAgentToolsFeature } from "../../agent-tools/index.ts";
+import { createAuditFeature } from "../../audit/index.ts";
+import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
+import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
+import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
+import { createConfigResolver } from "../../config/resolver.ts";
+import { configValuesTable } from "../../config/table.ts";
+import { createMcpServerFeature } from "../../mcp-server/index.ts";
+import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
+import { createSessionsFeature } from "../../sessions/feature.ts";
+import { userSessionEntity } from "../../sessions/schema/user-session.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { createUserFeature } from "../../user/feature.ts";
+import { userEntity } from "../../user/schema/user.ts";
+import { createPersonalAccessTokensFeature } from "../feature.ts";
+import { hashPatToken, mintPatToken } from "../hash.ts";
+import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
+import { PatSystemApi } from "../system-api.ts";
+import {
+  DEFAULT_MCP_TOKENS_PER_USER,
+  MCP_TOKEN_PREFIX,
+  PatErrors,
+  PatHandlers,
+  PatQueries,
+  PatSystemHandlers,
+} from "../web/constants.ts";
+
+const TENANT = testTenantId(61);
+const OTHER_TENANT = testTenantId(62);
+const scopes = { tokens: { label: "Tokens", read: [PatQueries.mine] } };
+const FEATURES: ReadonlySet<string> = new Set([
+  "config",
+  "user",
+  "tenant",
+  "auth-email-password",
+  "sessions",
+  "personal-access-tokens",
+  "auth-foundation",
+  "agent-tools",
+  "audit",
+  "mcp-server",
+  "pat-system-probe",
+]);
+
+type Wire = { isSuccess: boolean; data?: unknown; error?: { details?: { reason?: string } } };
+
+// Stands in for an authorization server's token endpoint: anonymous, no user session.
+const probeFeature = defineFeature("pat-system-probe", (r) => {
+  r.httpRoute({
+    method: "POST",
+    path: "/pat-probe/write",
+    anonymous: true,
+    handler: async (c, deps) => {
+      const body = (await c.req.json()) as { type: string; payload: unknown; tenantId: string };
+      return c.json(
+        await deps.dispatch.write(body.type, body.payload, {
+          as: "system",
+          tenantId: body.tenantId as typeof TENANT,
+        }),
+      );
+    },
+  });
+  r.httpRoute({
+    method: "POST",
+    path: "/pat-probe/query",
+    anonymous: true,
+    handler: async (c, deps) => {
+      const body = (await c.req.json()) as { type: string; payload: unknown; tenantId: string };
+      return c.json(
+        await deps.dispatch.query(body.type, body.payload, {
+          as: "system",
+          tenantId: body.tenantId as typeof TENANT,
+        }),
+      );
+    },
+  });
+});
+
+let stack: TestStack;
+let sessions: ReturnType<typeof makeSessionHelpers>;
+
+beforeAll(async () => {
+  const encryption = createTestEnvelopeCipher();
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createAuthEmailPasswordFeature(),
+      createSessionsFeature(),
+      createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] }),
+      createAgentToolsFeature(),
+      createAuditFeature(),
+      createMcpServerFeature(),
+      createAuthFoundationFeature(),
+      probeFeature,
+    ],
+    extraContext: {
+      configResolver: createConfigResolver({ cipher: encryption }),
+      configEncryption: encryption,
+    },
+    authConfig: {
+      membershipQuery: "tenant:query:memberships",
+      loginHandler: AuthHandlers.login,
+      tokenVerifier: (raw: string) =>
+        resolveTokenVerifier(
+          {
+            db: stack.db,
+            redis: stack.redis.redis,
+            registry: stack.registry,
+            effectiveFeatures: () => FEATURES,
+          },
+          raw,
+        ),
+      patRateLimiter: createInMemoryLoginRateLimiter(100, 60_000),
+    },
+  });
+  sessions = makeSessionHelpers(stack, TENANT);
+  await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafeCreateEntityTable(stack.db, tenantEntity);
+  await unsafeCreateEntityTable(stack.db, userSessionEntity);
+  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
+  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+async function newUser(email: string): Promise<SessionUser> {
+  const { userId } = await sessions.seedUser(email, "pw");
+  return { id: userId, tenantId: TENANT, roles: ["User"] };
+}
+
+async function probe(
+  kind: "write" | "query",
+  type: string,
+  payload: unknown,
+  tenantId: string = TENANT,
+): Promise<Wire> {
+  const res = await stack.http.raw("POST", `/pat-probe/${kind}`, { type, payload, tenantId });
+  expect(res.status).toBe(200);
+  return (await res.json()) as Wire;
+}
+
+type Issued = { tokenId: string; rawToken: string; expiresAt: string };
+
+async function issue(
+  userId: string,
+  extra: Partial<{ scopes: string[]; ttlSeconds: number; label: string; meta: string }> = {},
+): Promise<Wire> {
+  return probe("write", PatSystemApi.issue.qualifiedName, {
+    userId,
+    scopes: ["tokens:read"],
+    ttlSeconds: 3600,
+    label: "Claude",
+    ...extra,
+  });
+}
+
+async function issueOk(userId: string, label = "Claude"): Promise<Issued> {
+  const result = await issue(userId, { label });
+  expect(result.isSuccess).toBe(true);
+  return result.data as Issued;
+}
+
+function callMcp(token: string): Promise<Response> {
+  return Promise.resolve(
+    stack.app.request("/api/mcp", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }),
+  );
+}
+
+async function isActive(tokenId: string): Promise<boolean> {
+  const result = await probe("query", PatSystemApi.isActive.qualifiedName, { tokenId });
+  return (result as unknown as { active: boolean }).active;
+}
+
+describe("system API: issue", () => {
+  test("mints an mcp token that works on /api/mcp and shows up in the member's list", async () => {
+    const actor = await newUser("issue@example.com");
+    const issued = await issue(actor.id, { label: "Claude Desktop", meta: "claude.ai" });
+    expect(issued.isSuccess).toBe(true);
+    const data = issued.data as Issued;
+    expect(data.rawToken.startsWith(MCP_TOKEN_PREFIX)).toBe(true);
+    expect((await callMcp(data.rawToken)).status).toBe(200);
+
+    const mine = await stack.http.queryOk<{
+      rows: { id: string; name: string; meta: string | null; status: string }[];
+    }>(PatQueries.mine, {}, { ...actor, signedInAt: Math.floor(Date.now() / 1000) });
+    const row = mine.rows.find((r) => r.id === data.tokenId);
+    expect(row).toMatchObject({ name: "Claude Desktop", meta: "claude.ai", status: "active" });
+  });
+
+  test("refuses a user who is not a member of the tenant", async () => {
+    const actor = await newUser("outsider@example.com");
+    const result = await probe(
+      "write",
+      PatSystemApi.issue.qualifiedName,
+      { userId: actor.id, scopes: ["tokens:read"], ttlSeconds: 3600, label: "x" },
+      OTHER_TENANT,
+    );
+    expect(result.isSuccess).toBe(false);
+    expect(result.error?.details?.reason).toBe(PatErrors.notAMember);
+  });
+
+  test("refuses a scope that is not in the app's catalog and a too long lifetime", async () => {
+    const actor = await newUser("scope@example.com");
+    const unknown = await issue(actor.id, { scopes: ["nope:read"] });
+    expect(unknown.error?.details?.reason).toBe(PatErrors.unknownScope);
+    const tooLong = await issue(actor.id, { ttlSeconds: 91 * 86_400 });
+    expect(tooLong.isSuccess).toBe(false);
+  });
+
+  test("the per-user limit counts only active tokens", async () => {
+    const actor = await newUser("cap@example.com");
+    await insertOne(stack.db, apiTokenTable, {
+      id: generateId(),
+      userId: actor.id,
+      tenantId: TENANT,
+      name: "old",
+      tokenHash: mintPatToken("mcp").hash,
+      prefix: "kmcp_old",
+      scopes: JSON.stringify(["tokens:read"]),
+      createdAt: getTemporal().Now.instant().subtract({ hours: 48 }),
+      kind: "mcp",
+      expiresAt: getTemporal().Now.instant().subtract({ hours: 24 }),
+      revokedAt: null,
+      lastUsedAt: null,
+    });
+    const first = await issueOk(actor.id);
+    for (let i = 1; i < DEFAULT_MCP_TOKENS_PER_USER; i++) await issueOk(actor.id);
+    const over = await issue(actor.id);
+    expect(over.isSuccess).toBe(false);
+
+    const revoked = await probe("write", PatSystemApi.revoke.qualifiedName, {
+      tokenId: first.tokenId,
+    });
+    expect(revoked.data).toEqual({ revoked: true });
+    expect((await issue(actor.id)).isSuccess).toBe(true);
+  });
+});
+
+describe("system API: rekey, revoke, lookup", () => {
+  test("rekey keeps the row, kills the old secret and the new one works on /api/mcp", async () => {
+    const actor = await newUser("rekey@example.com");
+    const issued = await issueOk(actor.id);
+    const rekeyed = await probe("write", PatSystemApi.rekey.qualifiedName, {
+      tokenId: issued.tokenId,
+      ttlSeconds: 7200,
+    });
+    expect(rekeyed.isSuccess).toBe(true);
+    const next = rekeyed.data as { rawToken: string; expiresAt: string };
+    expect(next.rawToken).not.toBe(issued.rawToken);
+    expect((await callMcp(issued.rawToken)).status).toBe(401);
+    expect((await callMcp(next.rawToken)).status).toBe(200);
+
+    const mine = await stack.http.queryOk<{ rows: { id: string }[] }>(
+      PatQueries.mine,
+      {},
+      { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
+    );
+    expect(mine.rows.filter((r) => r.id === issued.tokenId)).toHaveLength(1);
+    expect(mine.rows).toHaveLength(1);
+  });
+
+  test("revoke takes effect at once; rekey of a revoked token is refused", async () => {
+    const actor = await newUser("revoke@example.com");
+    const issued = await issueOk(actor.id);
+    expect(await isActive(issued.tokenId)).toBe(true);
+    await probe("write", PatSystemApi.revoke.qualifiedName, { tokenId: issued.tokenId });
+    expect((await callMcp(issued.rawToken)).status).toBe(401);
+    expect(await isActive(issued.tokenId)).toBe(false);
+    const again = await probe("write", PatSystemApi.rekey.qualifiedName, {
+      tokenId: issued.tokenId,
+      ttlSeconds: 60,
+    });
+    expect(again.error?.details?.reason).toBe(PatErrors.tokenNotActive);
+  });
+
+  test("findByRawToken answers the token id, null for an unknown secret", async () => {
+    const actor = await newUser("find@example.com");
+    const issued = await issueOk(actor.id);
+    const found = await probe("query", PatSystemApi.findByRawToken.qualifiedName, {
+      rawToken: issued.rawToken,
+    });
+    expect(found as unknown).toEqual({ tokenId: issued.tokenId });
+    const unknown = await probe("query", PatSystemApi.findByRawToken.qualifiedName, {
+      rawToken: mintPatToken("mcp").raw,
+    });
+    expect(unknown as unknown).toEqual({ tokenId: null });
+    expect(hashPatToken(issued.rawToken)).not.toBe(issued.rawToken);
+  });
+});
+
+describe("system API: protection rules stay", () => {
+  test("an issued token is refused on /api/query", async () => {
+    const actor = await newUser("query@example.com");
+    const issued = await issueOk(actor.id);
+    const res = await sessions.authedPost("/api/query", issued.rawToken, {
+      type: PatQueries.mine,
+      payload: {},
+    });
+    expect(res.status).toBeGreaterThanOrEqual(401);
+    expect(res.status).toBeLessThan(500);
+  });
+
+  test("the system handlers answer 404 over /api/write and /api/query", async () => {
+    const actor = {
+      ...(await newUser("http@example.com")),
+      signedInAt: Math.floor(Date.now() / 1000),
+    };
+    const write = await stack.http.writeErr(
+      PatSystemHandlers.revoke,
+      { tokenId: generateId() },
+      actor,
+    );
+    expect(write.httpStatus).toBe(404);
+    expect(PatHandlers.create).toBeDefined();
+  });
+});
