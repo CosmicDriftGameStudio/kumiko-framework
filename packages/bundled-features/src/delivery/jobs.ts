@@ -14,7 +14,9 @@ import {
   type DeliveryErrorCode,
   EXT_PRINCIPAL_STATUS,
   type JobContext,
+  type JobDeferral,
   type JobHandlerFn,
+  type NotificationCatalogEntry,
   type Registry,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -33,7 +35,9 @@ import {
 import { appendAttemptEvent } from "./attempt-log.ts";
 import { buildChannelContext } from "./channel-context.ts";
 import { DeliveryJobs, deliveryIdempotencyRedisKey, deliveryPriorityRank } from "./constants.ts";
+import { selectNotificationPolicies } from "./db/queries/policies.ts";
 import { collectChannels } from "./delivery-service.ts";
+import { WHEN_UNREAD_WAIT_MS } from "./effective-delivery-mode.ts";
 import {
   channelMessageSchema,
   type DeliveryJobContent,
@@ -41,8 +45,9 @@ import {
   openJobContent,
 } from "./job-content-seal.ts";
 import {
+  catalogDeliveryMode,
   catalogEntryOf,
-  catalogPreferenceVerdict,
+  IN_APP_CHANNEL_NAME,
   isExpired,
   overridesOptOut,
   preferenceTypeNamesFor,
@@ -71,6 +76,8 @@ const jobBaseSchema = z.object({
   idempotencyKey: z.string().optional(),
   // The notify() key as given, for the channel context; idempotencyKey above is only the release key.
   notifyIdempotencyKey: z.string().optional(),
+  // Ties the send to the in-app message of the same notify() call.
+  notifyCallId: z.string().optional(),
   // Set only for notifications with a catalog entry; older payloads carry neither and skip the re-check.
   queuedAt: z.number().optional(),
   recipientIsUser: z.boolean().optional(),
@@ -269,8 +276,77 @@ async function isRecipientDeleted(
 
 type SendSkipReason = Extract<
   DeliveryErrorCode,
-  "expired" | "recipient_deleted" | "not_a_member" | "preference_disabled"
+  "expired" | "recipient_deleted" | "not_a_member" | "preference_disabled" | "already_read"
 >;
+
+type SendGate = SendSkipReason | { readonly waitMs: number } | undefined;
+
+// A message with no in-app counterpart (channel not mounted, skipped or failed) counts as unread:
+// a notification must never be lost.
+async function wasReadInApp(
+  db: DbConnection,
+  registry: Registry,
+  p: JobBase,
+  tenantId: TenantId,
+  userId: string,
+): Promise<boolean> {
+  if (p.notifyCallId === undefined) return false;
+  const inApp = collectChannels(registry).find((channel) => channel.name === IN_APP_CHANNEL_NAME);
+  const read = await inApp?.wasRead?.(db, { tenantId, userId, notifyCallId: p.notifyCallId });
+  return read === true;
+}
+
+async function recipientBlockReason(
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  recipientId: string,
+  entry: NotificationCatalogEntry,
+): Promise<SendSkipReason | undefined> {
+  // Content is sealed under the app key, not the person's, so erasure alone does not stop this job.
+  // The grace period before deletion (deletionRequested) still counts as present.
+  if (await isRecipientDeleted(db, registry, recipientId)) return "recipient_deleted";
+  if (overridesOptOut(entry)) return undefined;
+  // delivery requires tenant, so the membership table is always there.
+  const memberships = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
+    tenantId,
+    userId: recipientId,
+  });
+  return memberships.length === 0 ? "not_a_member" : undefined;
+}
+
+async function preferenceGate(
+  p: JobBase,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+  recipientId: string,
+  entry: NotificationCatalogEntry,
+  canWait: boolean,
+): Promise<SendGate> {
+  const names = notificationTypeNames(registry, p.notificationType);
+  const byUser = await loadPreferencesByUser(
+    db,
+    tenantId,
+    [recipientId],
+    preferenceTypeNamesFor(names, entry),
+  );
+  const mode = catalogDeliveryMode({
+    entry,
+    rows: byUser.get(recipientId) ?? [],
+    policies: await selectNotificationPolicies(db, tenantId),
+    names,
+    channelName: p.channelName,
+  });
+  if (mode === "never") return "preference_disabled";
+  if (mode === "immediate") return undefined;
+
+  const waitedMs = p.queuedAt === undefined ? WHEN_UNREAD_WAIT_MS : Date.now() - p.queuedAt;
+  if (waitedMs < WHEN_UNREAD_WAIT_MS && canWait) {
+    return { waitMs: Math.ceil(WHEN_UNREAD_WAIT_MS - waitedMs) };
+  }
+  return (await wasReadInApp(db, registry, p, tenantId, recipientId)) ? "already_read" : undefined;
+}
 
 // Time, membership and preferences change between queueing and sending; the same gate as at
 // queueing decides again, before the sealed content is opened.
@@ -279,7 +355,8 @@ async function reasonToSkipBeforeSend(
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
-): Promise<SendSkipReason | undefined> {
+  canWait: boolean,
+): Promise<SendGate> {
   const entry = catalogEntryOf(registry, p.notificationType);
   // skip: no catalog entry, nothing to re-check
   if (entry === undefined) return undefined;
@@ -287,38 +364,20 @@ async function reasonToSkipBeforeSend(
   // skip: no user recipient (route address) or payload from before the re-check
   if (p.recipientIsUser !== true || p.recipientId === null) return undefined;
 
-  // Content is sealed under the app key, not the person's, so erasure alone does not stop this job.
-  // The grace period before deletion (deletionRequested) still counts as present.
-  if (await isRecipientDeleted(db, registry, p.recipientId)) return "recipient_deleted";
-
-  if (!overridesOptOut(entry)) {
-    // delivery requires tenant, so the membership table is always there.
-    const memberships = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
-      tenantId,
-      userId: p.recipientId,
-    });
-    if (memberships.length === 0) return "not_a_member";
-  }
-  const names = notificationTypeNames(registry, p.notificationType);
-  const byUser = await loadPreferencesByUser(
-    db,
-    tenantId,
-    [p.recipientId],
-    preferenceTypeNamesFor(names, entry),
-  );
-  const verdict = catalogPreferenceVerdict({
-    entry,
-    rows: byUser.get(p.recipientId) ?? [],
-    names,
-    channelName: p.channelName,
-  });
-  return verdict === "open" ? undefined : verdict;
+  const blocked = await recipientBlockReason(db, registry, tenantId, p.recipientId, entry);
+  if (blocked !== undefined) return blocked;
+  return preferenceGate(p, db, registry, tenantId, p.recipientId, entry, canWait);
 }
 
-async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext): Promise<void> {
+async function sendStep(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+): Promise<JobDeferral | undefined> {
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
-  const skipReason = await reasonToSkipBeforeSend(p, db, registry, tenantId);
+  const gate = await reasonToSkipBeforeSend(p, db, registry, tenantId, ctx.canDefer);
+  if (typeof gate === "object") return ctx.defer(gate.waitMs);
+  const skipReason = gate;
   if (skipReason !== undefined) {
     // Ends the job as done: a retry would only reach the same verdict.
     await appendAttemptEvent(
@@ -327,7 +386,7 @@ async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext
       p.deliveryAttemptId,
       entryFor(p, "skipped", skipReason, null),
     );
-    return;
+    return undefined;
   }
   const channel = resolveChannel(registry, p.channelName);
   const channelCtx = buildChannelContext(
@@ -391,6 +450,7 @@ async function sendStep(p: z.infer<typeof sendJobPayloadSchema>, ctx: JobContext
   // A soft failure ends the job successfully, so no retry follows and the caller's
   // retry must not be skipped as a duplicate.
   if (result.status === "failed") await releaseIdempotencyKey(ctx, p);
+  return undefined;
 }
 
 function toSendRendered(rendered: RenderedMessage): LegacyRendered {

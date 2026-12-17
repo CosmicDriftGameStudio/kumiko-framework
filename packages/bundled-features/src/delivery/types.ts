@@ -46,6 +46,8 @@ export type ChannelContext = {
   readonly config?: ConfigAccessor | undefined;
   // The notify() idempotencyKey of the call, so a channel can store it next to what it sends.
   readonly idempotencyKey?: string | undefined;
+  // Identifies this notify() call across the channels it reaches; unlike the idempotencyKey it is always set by the service.
+  readonly notifyCallId?: string | undefined;
   // Lets a channel report a failure it handles itself without failing the whole delivery.
   readonly log?: Pick<Logger, "warn"> | undefined;
   // Renders a stored mail template, the tenant's own or the system fallback.
@@ -112,6 +114,15 @@ export type DeliveryChannel = {
     ctx: ChannelContext,
     rendered?: RenderedMessage,
   ): Promise<ChannelResult>;
+  // Whether the person has read what this channel stored for that notify() call. Absent = the
+  // channel cannot tell; no stored message counts as unread.
+  wasRead?(db: DbConnection, message: DeliveredMessageRef): Promise<boolean>;
+};
+
+export type DeliveredMessageRef = {
+  readonly tenantId: TenantId;
+  readonly userId: string;
+  readonly notifyCallId: string;
 };
 
 // --- Delivery Log Entry ---
@@ -152,6 +163,7 @@ function hasOptionalHooks(o: object): boolean {
   return (
     (!("render" in o) || o.render === undefined || typeof o.render === "function") &&
     (!("resolve" in o) || o.resolve === undefined || typeof o.resolve === "function") &&
+    (!("wasRead" in o) || o.wasRead === undefined || typeof o.wasRead === "function") &&
     (!("addressKind" in o) || o.addressKind === undefined || o.addressKind === "connection-name")
   );
 }

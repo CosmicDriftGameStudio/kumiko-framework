@@ -1,3 +1,4 @@
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { tenantChannel } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { IN_APP_NOTIFICATION_DELIVERED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
@@ -38,6 +39,7 @@ export const inAppChannel: DeliveryChannel = {
       notificationType: message.notificationType,
       ...texts,
       idempotencyKey: ctx.idempotencyKey ?? null,
+      notifyCallId: ctx.notifyCallId ?? null,
     });
 
     if (ctx.sseBroker) {
@@ -56,5 +58,14 @@ export const inAppChannel: DeliveryChannel = {
     }
 
     return { status: "sent", address };
+  },
+
+  async wasRead(db, { tenantId, userId, notifyCallId }) {
+    const messages = await selectMany<{ isRead: boolean }>(db, inAppMessagesTable, {
+      tenantId,
+      userId,
+      notifyCallId,
+    });
+    return messages.some((message) => message.isRead);
   },
 };

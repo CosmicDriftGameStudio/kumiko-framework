@@ -36,6 +36,7 @@ type PreferenceLookupRow = {
   readonly id: string;
   readonly version: number;
   readonly enabled: boolean;
+  readonly onlyUnread: boolean;
 };
 
 async function lookup(
@@ -59,6 +60,8 @@ export type UpsertPreferenceInput = {
   readonly notificationType: string;
   readonly channel: string;
   readonly enabled: boolean;
+  // Only meaningful together with enabled; absent means false.
+  readonly onlyUnread?: boolean;
 };
 
 // One row per (tenant, user, type, channel): folding the tuple into the
@@ -81,6 +84,10 @@ function preferenceAggregateId(
  * aggregate stream. Emits either `.created` (first time) or `.updated`
  * (subsequent) and converges a concurrent create-race onto the winner's row.
  */
+function isUnchanged(existing: PreferenceLookupRow, input: UpsertPreferenceInput): boolean {
+  return existing.enabled === input.enabled && existing.onlyUnread === (input.onlyUnread ?? false);
+}
+
 export async function upsertPreference(
   db: TenantDb,
   actor: SessionUser,
@@ -95,12 +102,12 @@ export async function upsertPreference(
   );
 
   if (existing) {
-    if (existing.enabled === input.enabled) return { isSuccess: true, data: input };
+    if (isUnchanged(existing, input)) return { isSuccess: true, data: input };
     const result = await executor.update(
       {
         id: existing.id,
         version: existing.version,
-        changes: { enabled: input.enabled },
+        changes: { enabled: input.enabled, onlyUnread: input.onlyUnread ?? false },
       },
       actor,
       db,
@@ -122,6 +129,7 @@ export async function upsertPreference(
       notificationType: input.notificationType,
       channel: input.channel,
       enabled: input.enabled,
+      onlyUnread: input.onlyUnread ?? false,
     },
     actor,
     db,
@@ -141,12 +149,12 @@ export async function upsertPreference(
     input.channel,
   );
   if (!afterRace) return created;
-  if (afterRace.enabled === input.enabled) return { isSuccess: true, data: input };
+  if (isUnchanged(afterRace, input)) return { isSuccess: true, data: input };
   const result = await executor.update(
     {
       id: afterRace.id,
       version: afterRace.version,
-      changes: { enabled: input.enabled },
+      changes: { enabled: input.enabled, onlyUnread: input.onlyUnread ?? false },
     },
     actor,
     db,

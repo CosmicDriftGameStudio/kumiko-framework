@@ -657,6 +657,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.error.rate_limited": "Ratenbegrenzung",
   "delivery.error.channel_not_allowed": "Kanal für diese Nachricht nicht vorgesehen",
   "delivery.error.expired": "Abgelaufen, bevor sie zugestellt werden konnte",
+  "delivery.error.already_read": "Schon gelesen",
   "delivery.error.not_a_member": "Person ist kein Mitglied mehr",
   "delivery.error.recipient_deleted": "Person wurde gelöscht",
   "delivery.error.no_address": "Keine Adresse",

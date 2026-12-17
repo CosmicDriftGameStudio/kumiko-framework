@@ -7,6 +7,7 @@ export type NotificationPreferenceRow = {
   readonly notificationType: string;
   readonly channel: string;
   readonly enabled: boolean;
+  readonly onlyUnread: boolean;
 };
 
 export async function selectNotificationPreferencesForUsers(
@@ -18,7 +19,7 @@ export async function selectNotificationPreferencesForUsers(
   if (userIds.length === 0) return [];
   return unsafeReadRetrying<NotificationPreferenceRow>(
     db,
-    `SELECT user_id AS "userId", notification_type AS "notificationType", channel, enabled
+    `SELECT user_id AS "userId", notification_type AS "notificationType", channel, enabled, only_unread AS "onlyUnread"
      FROM read_notification_preferences
      WHERE tenant_id = $1
        AND user_id = ANY($2::text[])

@@ -27,6 +27,10 @@ import {
 } from "./hooks/in-app-message.userdata-hook.ts";
 import { jobRunDeleteHook, jobRunExportHook } from "./hooks/job-run.userdata-hook.ts";
 import {
+  notificationPolicyDeleteHook,
+  notificationPolicyExportHook,
+} from "./hooks/notification-policy.userdata-hook.ts";
+import {
   notificationPreferenceDeleteHook,
   notificationPreferenceExportHook,
 } from "./hooks/notification-preference.userdata-hook.ts";
@@ -63,7 +67,7 @@ import {
 export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
   return defineFeature("user-data-rights-defaults", (r) => {
     r.describe(
-      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized, inviter link severed), `notification-preference` and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
+      "Registers ready-made `EXT_USER_DATA` export and delete hooks for the bundled entities that hold per-user data: `user` (delete strategy sets email to `deleted-<id>@anonymized.invalid`, nulls `passwordHash`, sets status to `Deleted`; anonymize strategy sets email to `anonymized-<id>@anonymized.invalid` without touching `passwordHash`), `fileRef` (delete removes both the DB row and the storage binary), plus — gated on the source feature being mounted — `user-session` (ip/userAgent, hard-delete), `api-token` (hard-delete = revoke), `in-app-message` (hard-delete), `tenant-invitation` (invitee email forgotten/pseudonymized, inviter link severed), `notification-preference`, `notification-policy` (only the name of the person who set it is removed; the team default stays) and user-scoped `config-value` (purged via the forget verb), plus export-only hooks for the events-only aggregates `delivery-attempt` (recipientAddress) and `job-run` (payload) whose erasure runs via crypto-shredding, `export-download-token` (download audit of the user's export links: issue and expiry time, use count, last source IP and user agent; delete purges the rows via the forget verb), and `download-attempt` (rejected export-download attempts of the user: result, path, source IP, user agent, time; delete purges the user's own attempts via the forget verb, token-path rows without an owner expire by retention). Mount this alongside `user-data-rights` for standard GDPR compliance; omit it only if your app needs custom anonymization logic for these entities.",
     );
     r.uiHints({
       displayLabel: "User Data Rights · Default Hooks",
@@ -134,6 +138,13 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
       entity: "notification-preference",
       export: notificationPreferenceExportHook,
       delete: notificationPreferenceDeleteHook,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "notification-policy",
+      export: notificationPolicyExportHook,
+      delete: notificationPolicyDeleteHook,
     });
 
     r.applyExtension({

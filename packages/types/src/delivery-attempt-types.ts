@@ -29,6 +29,7 @@ export const DELIVERY_SKIP_REASONS = [
   "duplicate_idempotency_key",
   "channel_not_allowed",
   "expired",
+  "already_read",
   "not_a_member",
   "recipient_deleted",
 ] as const;

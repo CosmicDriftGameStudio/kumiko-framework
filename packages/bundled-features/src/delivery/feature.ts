@@ -3,7 +3,6 @@ import {
   access,
   defineFeature,
   type FeatureDefinition,
-  i18nKey,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
 import type * as z from "zod";
@@ -12,13 +11,8 @@ import { resolveAttemptLogRetentionDays, runAttemptLogRetention } from "./attemp
 import {
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
   DELIVERY_ATTEMPT_EVENT,
-  DELIVERY_CHANNEL_CELL_COMPONENT,
   DELIVERY_CHANNEL_EXTENSION,
-  DELIVERY_ERROR_CELL_COMPONENT,
   DELIVERY_LOG_SCREEN_ID,
-  DELIVERY_STATUS_CELL_COMPONENT,
-  DELIVERY_TIME_CELL_COMPONENT,
-  DELIVERY_TYPE_CELL_COMPONENT,
   DeliveryJobNames,
   DeliveryQueries,
 } from "./constants.ts";
@@ -29,6 +23,7 @@ import { optedInUserIdsQuery } from "./handlers/opted-in-user-ids.query.ts";
 import { preferencesQuery } from "./handlers/preferences.query.ts";
 import { resubscribeAddressWrite } from "./handlers/resubscribe-address.write.ts";
 import { resubscribeUserWrite } from "./handlers/resubscribe-user.write.ts";
+import { setPolicyWrite } from "./handlers/set-policy.write.ts";
 import { setPreferenceWrite } from "./handlers/set-preference.write.ts";
 import {
   unsubscribeAddressPayloadSchema,
@@ -38,12 +33,15 @@ import { unsubscribePageChromeQuery } from "./handlers/unsubscribe-page-chrome.q
 import { unsubscribeUserWrite } from "./handlers/unsubscribe-user.write.ts";
 import { DELIVERY_I18N } from "./i18n.ts";
 import { deliveryRenderJob, deliverySendJob } from "./jobs.ts";
+import { DELIVERY_LOG_COLUMNS } from "./log-columns.ts";
 import type { DeliveryFeatureOptions } from "./options.ts";
 import {
   deliveryAttemptsTable,
   deliveryAttemptsTableMeta,
   notificationAddressOptOutEntity,
   notificationAddressOptOutsTable,
+  notificationPoliciesTable,
+  notificationPolicyEntity,
   notificationPreferenceEntity,
   notificationPreferencesTable,
 } from "./tables.ts";
@@ -71,6 +69,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     // the physical table, not on the entity fields, so the generator would
     // otherwise omit it → duplicate preference rows on concurrent upserts.
     r.entity({ ...notificationPreferenceEntity, backingTable: notificationPreferencesTable });
+    r.entity({ ...notificationPolicyEntity, backingTable: notificationPoliciesTable });
     // Same ride-along reason as notification-preference above: the
     // (tenant,addressHash,type,channel) uniqueIndex lives only on the
     // physical table.
@@ -216,6 +215,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     }
     const handlers = {
       setPreference: r.writeHandler(setPreferenceWrite),
+      setPolicy: r.writeHandler(setPolicyWrite),
       unsubscribeAddress: r.writeHandler(unsubscribeAddressWrite),
       unsubscribeUser: r.writeHandler(unsubscribeUserWrite),
       resubscribeAddress: r.writeHandler(resubscribeAddressWrite),
@@ -233,46 +233,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       id: DELIVERY_LOG_SCREEN_ID,
       type: "projectionList",
       query: DeliveryQueries.log,
-      columns: [
-        {
-          field: "createdAt",
-          label: i18nKey("delivery.log.col.createdAt"),
-          renderer: { react: { __component: DELIVERY_TIME_CELL_COMPONENT } },
-        },
-        {
-          field: "tenantId",
-          label: i18nKey("delivery.log.col.tenantId"),
-          refEntity: "tenant:tenant",
-          refLabelField: "name",
-        },
-        {
-          field: "type",
-          label: i18nKey("delivery.log.col.type"),
-          renderer: { react: { __component: DELIVERY_TYPE_CELL_COMPONENT } },
-        },
-        {
-          field: "channel",
-          label: i18nKey("delivery.log.col.channel"),
-          renderer: { react: { __component: DELIVERY_CHANNEL_CELL_COMPONENT } },
-        },
-        {
-          field: "recipientLabel",
-          label: i18nKey("delivery.log.col.recipient"),
-          hideOnNarrow: true,
-        },
-        {
-          field: "status",
-          label: i18nKey("delivery.log.col.status"),
-          hideOnNarrow: true,
-          renderer: { react: { __component: DELIVERY_STATUS_CELL_COMPONENT } },
-        },
-        {
-          field: "error",
-          label: i18nKey("delivery.log.col.error"),
-          hideOnNarrow: true,
-          renderer: { react: { __component: DELIVERY_ERROR_CELL_COMPONENT } },
-        },
-      ],
+      columns: DELIVERY_LOG_COLUMNS,
       // Cursor-based paging: deliveryAttemptsTable's id is an event-stream
       // aggregate id (not a sequential PK), so the "pages" default (offset +
       // COUNT(*)) has no cheap query-side implementation here — "infinite"

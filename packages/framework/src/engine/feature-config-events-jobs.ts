@@ -87,6 +87,26 @@ function assertScheduleTrigger(
 }
 
 // Builds config/secrets/claims/events/jobs/notifications registrar methods.
+// Boolean opt-ins are stored only when true, so an absent flag and an explicit false stay identical.
+function notificationFlags(definition: {
+  readonly systemOnly?: boolean;
+  readonly unsubscribe?: boolean;
+  readonly requiresOptIn?: boolean;
+  readonly tenantTransport?: boolean;
+}): {
+  systemOnly?: true;
+  unsubscribe?: true;
+  requiresOptIn?: true;
+  tenantTransport?: true;
+} {
+  return {
+    ...(definition.systemOnly === true ? { systemOnly: true } : {}),
+    ...(definition.unsubscribe === true ? { unsubscribe: true } : {}),
+    ...(definition.requiresOptIn === true ? { requiresOptIn: true } : {}),
+    ...(definition.tenantTransport === true ? { tenantTransport: true } : {}),
+  };
+}
+
 export function buildConfigEventsJobsMethods<TName extends string>(
   state: FeatureBuilderState,
   name: TName,
@@ -258,10 +278,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         ...(resolvedDefinition.renamedFrom !== undefined
           ? { renamedFrom: resolvedDefinition.renamedFrom }
           : {}),
-        ...(resolvedDefinition.systemOnly === true ? { systemOnly: true } : {}),
-        ...(resolvedDefinition.unsubscribe === true ? { unsubscribe: true } : {}),
-        ...(resolvedDefinition.requiresOptIn === true ? { requiresOptIn: true } : {}),
-        ...(resolvedDefinition.tenantTransport === true ? { tenantTransport: true } : {}),
+        ...notificationFlags(resolvedDefinition),
         ...(resolvedDefinition.catalog !== undefined
           ? { catalog: resolvedDefinition.catalog }
           : {}),

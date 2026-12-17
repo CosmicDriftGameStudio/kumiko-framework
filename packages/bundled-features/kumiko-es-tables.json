@@ -61,6 +61,10 @@
   },
   {
     "module": "delivery/tables",
+    "export": "notificationPoliciesTable"
+  },
+  {
+    "module": "delivery/tables",
     "export": "notificationPreferencesTable"
   },
   {

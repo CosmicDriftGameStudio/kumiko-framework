@@ -4,6 +4,7 @@ export const DELIVERY_FEATURE = "delivery" as const;
 
 export const DeliveryHandlers = {
   setPreference: "delivery:write:set-preference",
+  setPolicy: "delivery:write:set-policy",
   unsubscribeAddress: "delivery:write:unsubscribe-address",
   unsubscribeUser: "delivery:write:unsubscribe-user",
   resubscribeAddress: "delivery:write:resubscribe-address",
@@ -51,6 +52,11 @@ export const DeliveryErrors = {
   unknownCategory: "unknown_category",
   securityNotAdjustable: "security_not_adjustable",
   inAppNoticeStays: "in_app_notice_stays",
+  modeOrEnabled: "mode_or_enabled",
+  whenUnreadNotPossible: "when_unread_not_possible",
+  lockedByPolicy: "locked_by_policy",
+  policyKindNotAllowed: "policy_kind_not_allowed",
+  policyChannelNotAllowed: "policy_channel_not_allowed",
 } as const;
 
 export const DeliveryStatus = {

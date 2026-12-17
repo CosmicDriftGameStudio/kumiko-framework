@@ -52,6 +52,7 @@ const FINAL_SKIP_REASONS: ReadonlySet<string> = new Set([
   "duplicate_idempotency_key",
   "channel_not_allowed",
   "expired",
+  "already_read",
   "not_a_member",
   "recipient_deleted",
 ]);

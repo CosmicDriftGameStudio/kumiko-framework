@@ -92,6 +92,12 @@ describe("r.notification catalog entry", () => {
     },
   );
 
+  test.each(["notice", "alarm"] as const)("%s with requiresOptIn is rejected", (kind) => {
+    expect(register({ catalog: { ...notice, kind }, requiresOptIn: true })).toThrow(
+      /cannot use requiresOptIn: true.*"off"/,
+    );
+  });
+
   test("marketing without requiresOptIn is rejected", () => {
     expect(register({ catalog: marketing, unsubscribe: true })).toThrow(/requiresOptIn: true/);
   });

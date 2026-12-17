@@ -654,6 +654,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "delivery.error.rate_limited": "Limite di frequenza raggiunto",
   "delivery.error.channel_not_allowed": "Canale non previsto per questo messaggio",
   "delivery.error.expired": "Scaduto prima di poter essere consegnato",
+  "delivery.error.already_read": "Già letto",
   "delivery.error.not_a_member": "La persona non è più membro",
   "delivery.error.recipient_deleted": "La persona è stata eliminata",
   "delivery.error.no_address": "Nessun indirizzo",

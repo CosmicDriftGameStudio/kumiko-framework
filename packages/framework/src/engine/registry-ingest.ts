@@ -5,6 +5,11 @@ import { toKebab } from "./qualified-name.ts";
 import type { RegistryState } from "./registry-state.ts";
 import { mergeHookList, mergeHookListQualified, qualify } from "./registry-state.ts";
 import type { FeatureDefinition } from "./types/index.ts";
+import {
+  KEBAB_NOTIFICATION_NAME,
+  notificationLabel,
+  validateNotificationCatalog,
+} from "./validate-notification-catalog.ts";
 
 // Feature registration + entities (globally-unique, physical-table-checked) + relations
 // (additive per entity, duplicate-per-name guarded).
@@ -139,17 +144,12 @@ const RESERVED_TEMPLATE_VARIABLE_NAMES = new Set([
   "stepIs",
   "percent",
 ]);
-const KEBAB_NOTIFICATION_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function isTemplateVariableName(value: string): boolean {
   return (
     TEMPLATE_VARIABLE_NAME.test(value) &&
     !value.split(".").some((segment) => FORBIDDEN_TEMPLATE_VARIABLE_SEGMENTS.has(segment))
   );
-}
-
-function notificationLabel(featureName: string, notificationName: string): string {
-  return `Notification "${featureName}:notify:${notificationName}"`;
 }
 
 function assertTriggerGroupComplete(label: string, notifDef: NotificationDefinition): void {
@@ -222,69 +222,6 @@ export function validateNotificationTemplate(
           `${where} declares variable "${candidate}" which is not a valid placeholder name (letters, digits, underscore; no prototype segments)`,
         );
       }
-    }
-  }
-}
-
-export function validateNotificationCatalog(
-  featureName: string,
-  notificationName: string,
-  notifDef: NotificationDefinition,
-): void {
-  const { catalog } = notifDef;
-  // skip: a notification without a catalog entry keeps the pre-catalog behaviour
-  if (catalog === undefined) return;
-  const where = `${notificationLabel(featureName, notificationName)} catalog entry`;
-  if (!KEBAB_NOTIFICATION_NAME.test(catalog.category)) {
-    throw new Error(
-      `${where}: category "${catalog.category}" must be kebab-case (lowercase, digits, dashes); it is the word users see in their settings`,
-    );
-  }
-  if (!Number.isInteger(catalog.timeToLiveMinutes) || catalog.timeToLiveMinutes <= 0) {
-    throw new Error(
-      `${where}: timeToLiveMinutes must be a whole number above 0 (got ${String(catalog.timeToLiveMinutes)}); it is how long the message may wait before it is dropped as expired`,
-    );
-  }
-  const channelEntries = Object.entries(catalog.channels);
-  if (channelEntries.length === 0) {
-    throw new Error(
-      `${where}: channels is empty, so the notification could never be sent; list at least one channel with "on" or "off"`,
-    );
-  }
-  const hasChannel = (defaultState: "on" | "off") =>
-    channelEntries.some(([, state]) => state === defaultState);
-  if (catalog.sound !== undefined && catalog.kind !== "alarm") {
-    throw new Error(
-      `${where}: sound is only for kind "alarm" (got "${catalog.kind}"); a ringing message must be a real alarm, so remove sound or change the kind`,
-    );
-  }
-  if (catalog.kind === "security") {
-    if (hasChannel("off")) {
-      throw new Error(
-        `${where}: kind "security" cannot be switched off, so every channel must be "on"; remove the "off" channels from the entry`,
-      );
-    }
-    if (notifDef.unsubscribe === true || notifDef.requiresOptIn === true) {
-      throw new Error(
-        `${where}: kind "security" never carries an unsubscribe link or needs an opt-in; remove unsubscribe and requiresOptIn from the notification`,
-      );
-    }
-  }
-  if (catalog.kind === "marketing") {
-    if (notifDef.requiresOptIn !== true) {
-      throw new Error(
-        `${where}: kind "marketing" needs consent, so declare requiresOptIn: true on the notification`,
-      );
-    }
-    if (hasChannel("on")) {
-      throw new Error(
-        `${where}: kind "marketing" is off until the person agrees, so every channel must be "off"; set the "on" channels to "off"`,
-      );
-    }
-    if (catalog.channels["email"] !== undefined && notifDef.unsubscribe !== true) {
-      throw new Error(
-        `${where}: kind "marketing" with the email channel needs unsubscribe: true on the notification so the mail carries an unsubscribe link`,
-      );
     }
   }
 }

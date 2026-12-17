@@ -15,6 +15,7 @@ import { createExportQuery, DEFAULT_AUDIT_EXPORT_MAX_ROWS } from "./handlers/exp
 import { listQuery } from "./handlers/list.query.ts";
 import { listAllTenantsQuery } from "./handlers/list-all-tenants.query.ts";
 import { tokenAccessQuery } from "./handlers/token-access.query.ts";
+import { registerAuditNotifications } from "./register-notifications.ts";
 import { runEscapeHatchRetention } from "./run-escape-hatch-retention.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_COLUMNS,
@@ -29,7 +30,7 @@ import {
   auditLogObjectFacet,
   tokenAccessScreen,
 } from "./screens.ts";
-import { notifyAdminsOfTokenAbuse, tokenAlertTemplate } from "./token-alerts.ts";
+import { notifyAdminsOfTokenAbuse } from "./token-alerts.ts";
 import {
   AUDIT_LOG_ALL_TENANTS_DETAIL_SCREEN_ID,
   AUDIT_LOG_ALL_TENANTS_NAV_ID,
@@ -41,8 +42,6 @@ import {
   DEFAULT_MCP_ROW_BUDGET_PER_DAY,
 } from "./web/constants.ts";
 import { AUDIT_I18N } from "./web/i18n.ts";
-
-const ONE_DAY_MINUTES = 24 * 60;
 
 export type AuditFeatureOptions = {
   /** Object types (aggregateType + label key) the apps' own entities add to the Object facet of the audit screens. */
@@ -144,18 +143,7 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
         },
       });
 
-      r.notification({
-        name: "token-alert",
-        catalog: {
-          kind: "notice",
-          category: "token-alerts",
-          channels: { inApp: "on" },
-          timeToLiveMinutes: ONE_DAY_MINUTES,
-        },
-        templates: {
-          inApp: tokenAlertTemplate,
-        },
-      });
+      registerAuditNotifications(r);
       r.job({
         name: "token-alerts",
         trigger: { cron: "*/10 * * * *" },

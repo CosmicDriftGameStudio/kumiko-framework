@@ -154,6 +154,7 @@ export function buildChannelContext(
   filesForTenant?: (tenantId: string) => FileContext | undefined,
   idempotencyKey?: string,
   log?: Pick<Logger, "warn">,
+  notifyCallId?: string,
 ): ChannelContext {
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
@@ -163,6 +164,7 @@ export function buildChannelContext(
     secrets,
     config: tenantConfig,
     ...(idempotencyKey !== undefined && { idempotencyKey }),
+    ...(notifyCallId !== undefined && { notifyCallId }),
     ...(log !== undefined && { log }),
     renderMail: createTemplateMailRenderer(db, registry, tenantId, tenantConfig),
     ...(filesForTenant !== undefined && {

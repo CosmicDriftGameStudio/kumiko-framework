@@ -23,6 +23,7 @@ import type {
 import * as z from "zod";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
+import { collectChannels } from "../../delivery/delivery-service.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
@@ -48,6 +49,7 @@ const deliverProbeFeature = defineFeature("inapp-probe", (r) => {
         data: z.record(z.string(), z.unknown()).optional(),
         count: z.number().default(1),
         idempotencyKey: z.string().optional(),
+        notifyCallId: z.string().optional(),
       }),
       access: { roles: ["User"] },
       handler: async (event, ctx) => {
@@ -68,6 +70,7 @@ const deliverProbeFeature = defineFeature("inapp-probe", (r) => {
                 sseBroker: brokerForProbe,
                 tenantId: event.user.tenantId,
                 idempotencyKey: event.payload.idempotencyKey,
+                notifyCallId: event.payload.notifyCallId,
               },
             ),
           );
@@ -104,7 +107,12 @@ afterAll(async () => {
 async function deliver(
   userId: string,
   title: string,
-  extra: { data?: Record<string, unknown>; count?: number; idempotencyKey?: string } = {},
+  extra: {
+    data?: Record<string, unknown>;
+    count?: number;
+    idempotencyKey?: string;
+    notifyCallId?: string;
+  } = {},
   sender: typeof reader = reader,
 ): Promise<readonly string[]> {
   const result = await stack.http.writeOk<{ statuses: string[] }>(
@@ -273,5 +281,26 @@ describe("channel-in-app read state by idempotency key", () => {
       reader,
     );
     expect(res.status).toBe(403);
+  });
+});
+
+describe("read state for the mail that waits", () => {
+  // Through the mounted channel, so a registration that drops wasRead fails here.
+  function wasRead(userId: string, notifyCallId: string) {
+    const channel = collectChannels(stack.registry).find((entry) => entry.name === "inApp");
+    return channel?.wasRead?.(stack.db, { tenantId: reader.tenantId, userId, notifyCallId });
+  }
+
+  test("turns true once the person reads that message, for this call and person only", async () => {
+    await deliver(reader.id, "Waited", { notifyCallId: "call-a" });
+    await deliver(reader.id, "Other", { notifyCallId: "call-b" });
+    expect(await wasRead(reader.id, "call-a")).toBe(false);
+
+    const row = (await inbox(reader)).rows.find((entry) => entry.title === "Waited 1");
+    await stack.http.writeOk("channel-in-app:write:mark-read", { id: row?.id }, reader);
+
+    expect(await wasRead(reader.id, "call-a")).toBe(true);
+    expect(await wasRead(reader.id, "call-b")).toBe(false);
+    expect(await wasRead(stranger.id, "call-a")).toBe(false);
   });
 });

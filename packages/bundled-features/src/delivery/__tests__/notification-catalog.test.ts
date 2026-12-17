@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { NotificationCatalogEntry } from "@cosmicdrift/kumiko-types/config";
+import type { NotificationPolicyRow } from "../db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
 import {
+  DELIVERY_MODES,
+  type DeliveryMode,
+  effectiveDeliveryMode,
+} from "../effective-delivery-mode.ts";
+import {
+  catalogDeliveryMode,
   catalogPreferenceVerdict,
   categoryOfPreferenceType,
   categoryPreferenceType,
@@ -23,7 +30,16 @@ const row = (
   notificationType: string,
   channel: string,
   enabled: boolean,
-): NotificationPreferenceRow => ({ userId: "u1", notificationType, channel, enabled });
+  onlyUnread = false,
+): NotificationPreferenceRow => ({ userId: "u1", notificationType, channel, enabled, onlyUnread });
+
+const policy = (mode: DeliveryMode, locked: boolean, channel = "email"): NotificationPolicyRow => ({
+  category: "things",
+  channel,
+  mode,
+  locked,
+  setByUserId: "owner",
+});
 
 function verdict(
   kind: NotificationCatalogEntry["kind"],
@@ -31,7 +47,22 @@ function verdict(
   channelName: string,
   names: readonly string[] = [NAME],
 ) {
-  return catalogPreferenceVerdict({ entry: entry(kind), rows, names, channelName });
+  return catalogPreferenceVerdict({ entry: entry(kind), rows, policies: [], names, channelName });
+}
+
+function modeOf(
+  kind: NotificationCatalogEntry["kind"],
+  rows: readonly NotificationPreferenceRow[],
+  policies: readonly NotificationPolicyRow[] = [],
+  channelName = "email",
+) {
+  return catalogDeliveryMode({
+    entry: entry(kind),
+    rows,
+    policies,
+    names: [NAME],
+    channelName,
+  });
 }
 
 describe("category preference type", () => {
@@ -119,6 +150,171 @@ describe("catalogPreferenceVerdict", () => {
 
   test("in-app of an alarm can still be switched off", () => {
     expect(verdict("alarm", [row(NAME, "inApp", false)], "inApp")).toBe("preference_disabled");
+  });
+});
+
+describe("switched-off rows beat the category (not the exact row)", () => {
+  const category = "category:things";
+  test("a switched-off (name, *) row beats an enabled (category, channel) row", () => {
+    expect(verdict("notice", [row(NAME, "*", false), row(category, "email", true)], "email")).toBe(
+      "preference_disabled",
+    );
+  });
+
+  test("a switched-off (former name, *) row beats an enabled category row", () => {
+    expect(
+      verdict("notice", [row(FORMER, "*", false), row(category, "email", true)], "email", [
+        NAME,
+        FORMER,
+      ]),
+    ).toBe("preference_disabled");
+  });
+
+  test("an exact (name, channel) row is stronger than a switched-off (name, *) row", () => {
+    expect(verdict("notice", [row(NAME, "*", false), row(NAME, "email", true)], "email")).toBe(
+      "open",
+    );
+  });
+
+  test("an enabled (name, *) row does not beat a switched-off category row", () => {
+    expect(verdict("notice", [row(NAME, "*", true), row(category, "email", false)], "email")).toBe(
+      "preference_disabled",
+    );
+  });
+});
+
+describe("marketing consent on the category", () => {
+  const category = "category:things";
+  const consent = row(category, "email", true);
+
+  test.each([
+    ["(name, *)", row(NAME, "*", false)],
+    ["(category, *)", row(category, "*", false)],
+    ["(*, channel)", row("*", "email", false)],
+  ])("is void while %s is switched off", (_label, off) => {
+    expect(verdict("marketing", [consent, off], "email")).toBe("preference_disabled");
+  });
+
+  test("an exact name consent survives a switched-off wildcard", () => {
+    expect(
+      verdict("marketing", [row(NAME, "email", true), row("*", "email", false)], "email"),
+    ).toBe("open");
+  });
+
+  test("enabled wildcards never consent", () => {
+    for (const wildcard of [
+      row(NAME, "*", true),
+      row(category, "*", true),
+      row("*", "email", true),
+    ]) {
+      expect(verdict("marketing", [wildcard], "email")).toBe("preference_disabled");
+    }
+  });
+
+  test("a switched-off wildcard for another channel does not void it", () => {
+    expect(verdict("marketing", [consent, row("*", "push", false)], "email")).toBe("open");
+  });
+});
+
+describe("effectiveDeliveryMode", () => {
+  const own = [undefined, ...DELIVERY_MODES] as const;
+  const defaults = [undefined, ...DELIVERY_MODES] as const;
+  const strength = { never: 0, "when-unread": 1, immediate: 2 } as const;
+
+  test("every combination of own choice, team default, lock and catalog", () => {
+    for (const ownMode of own) {
+      for (const defaultMode of defaults) {
+        for (const locked of [false, true]) {
+          for (const catalog of DELIVERY_MODES) {
+            const teamDefault =
+              defaultMode === undefined ? undefined : { mode: defaultMode, locked };
+            const actual = effectiveDeliveryMode({ own: ownMode, teamDefault, catalog });
+            let expected: DeliveryMode;
+            if (teamDefault?.locked && ownMode !== undefined) {
+              expected =
+                strength[ownMode] >= strength[teamDefault.mode] ? ownMode : teamDefault.mode;
+            } else {
+              expected = ownMode ?? teamDefault?.mode ?? catalog;
+            }
+            expect(actual).toBe(expected);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe("catalogDeliveryMode with a team default and stored choices", () => {
+  test("a locked when-unread default lifts everyone without own choice", () => {
+    expect(modeOf("notice", [], [policy("when-unread", true)])).toBe("when-unread");
+  });
+
+  test("a person who chose immediate keeps it under a locked when-unread default", () => {
+    expect(modeOf("notice", [row(NAME, "email", true)], [policy("when-unread", true)])).toBe(
+      "immediate",
+    );
+  });
+
+  test("a lower own choice does not go below a locked default", () => {
+    expect(modeOf("notice", [row(NAME, "email", false)], [policy("when-unread", true)])).toBe(
+      "when-unread",
+    );
+  });
+
+  test("an unlocked default only replaces the catalog, never the own choice", () => {
+    expect(modeOf("notice", [], [policy("when-unread", false)])).toBe("when-unread");
+    expect(modeOf("notice", [row(NAME, "email", false)], [policy("when-unread", false)])).toBe(
+      "never",
+    );
+  });
+
+  test("the old own choice applies again once the default is gone", () => {
+    const own = [row(NAME, "email", true, true)];
+    expect(modeOf("notice", own, [policy("immediate", true)])).toBe("immediate");
+    expect(modeOf("notice", own, [])).toBe("when-unread");
+  });
+
+  test("a message that expires within the wait is sent at once instead of expiring unsent", () => {
+    const deliver = (timeToLiveMinutes: number) =>
+      catalogDeliveryMode({
+        entry: { ...entry("alarm"), timeToLiveMinutes },
+        rows: [],
+        policies: [policy("when-unread", true)],
+        names: [NAME],
+        channelName: "email",
+      });
+    expect(deliver(15)).toBe("immediate");
+    expect(deliver(16)).toBe("when-unread");
+  });
+
+  test("a stored only-unread row means when-unread on email", () => {
+    expect(modeOf("notice", [row(NAME, "email", true, true)])).toBe("when-unread");
+  });
+
+  test("only-unread is ignored where it cannot work", () => {
+    expect(modeOf("notice", [row(NAME, "push", true, true)], [], "push")).toBe("immediate");
+    expect(
+      catalogDeliveryMode({
+        entry: entry("notice", { email: "on" }),
+        rows: [row(NAME, "email", true, true)],
+        policies: [],
+        names: [NAME],
+        channelName: "email",
+      }),
+    ).toBe("immediate");
+  });
+
+  test("security and marketing ignore a team default", () => {
+    expect(modeOf("security", [], [policy("never", true)])).toBe("immediate");
+    expect(modeOf("marketing", [], [policy("immediate", true)])).toBe("never");
+  });
+
+  test("a default for another channel or category does not apply", () => {
+    expect(modeOf("notice", [], [policy("never", true, "push")], "email")).toBe("immediate");
+  });
+
+  test("a locked never default sets no floor", () => {
+    expect(modeOf("notice", [row(NAME, "email", true)], [policy("never", true)])).toBe("immediate");
   });
 });
 

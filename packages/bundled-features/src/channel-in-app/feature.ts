@@ -34,6 +34,7 @@ export function createChannelInAppFeature(): FeatureDefinition {
       mode: inAppChannel.mode,
       resolve: inAppChannel.resolve,
       send: inAppChannel.send,
+      wasRead: inAppChannel.wasRead,
     });
 
     r.job({

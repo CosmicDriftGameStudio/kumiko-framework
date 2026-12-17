@@ -12,7 +12,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import { createSystemDbView, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemDbView, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
@@ -34,6 +34,8 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { inAppChannel } from "../../channel-in-app/in-app-channel.ts";
+import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -43,6 +45,7 @@ import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
+import { WHEN_UNREAD_WAIT_MS } from "../effective-delivery-mode.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
 import {
@@ -74,6 +77,7 @@ const probeChannels = defineFeature("probe-channels", (r) => {
         sentTo.push(address);
         return { status: "sent" };
       },
+      ...(name === "inApp" && { wasRead: inAppChannel.wasRead }),
     });
   }
 });
@@ -147,8 +151,13 @@ const silentLog: Logger = {
   child: () => silentLog,
 };
 
-function jobContext(): JobContext {
+function jobContext(deferral?: { readonly delays: number[] }): JobContext {
   return {
+    canDefer: deferral !== undefined,
+    defer: (delayMs: number) => {
+      deferral?.delays.push(delayMs);
+      return { kind: "job-deferral", delayMs } as const;
+    },
     db: stack.db,
     registry: stack.registry,
     services: { extensions: {}, configEncryption: cipher },
@@ -192,6 +201,7 @@ beforeAll(async () => {
     tenantMembershipsTable,
     notificationPreferencesTable,
     notificationAddressOptOutsTable,
+    inAppMessagesTable,
   });
 });
 
@@ -263,6 +273,18 @@ const setPreference = (
   stack.http.write(
     "delivery:write:set-preference",
     { notificationType, channel, enabled },
+    createTestUser({ id: userId, tenantId }),
+  );
+
+const setPreferenceMode = (
+  userId: string,
+  notificationType: string,
+  channel: string,
+  mode: "immediate" | "when-unread" | "never",
+) =>
+  stack.http.write(
+    "delivery:write:set-preference",
+    { notificationType, channel, mode },
     createTestUser({ id: userId, tenantId }),
   );
 
@@ -577,5 +599,141 @@ describe("re-check in the send job", () => {
     );
     for (const payload of old) await deliverySendJob(payload, jobContext());
     expect(sentTo).toHaveLength(2);
+  });
+});
+
+describe("wildcard rows and category consent", () => {
+  test("a switched-off (name, *) row beats an enabled (category, email) row", async () => {
+    const userId = await newMember();
+    await setPreference(userId, "category:updates", "email", true);
+    await setPreference(userId, NOTICE, "*", false);
+    await notifyUser(NOTICE, userId);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:preference_disabled");
+    await runSendJobs();
+    expect(sentTo.filter((address) => address.endsWith("@email.test"))).toEqual([]);
+  });
+
+  test("an exact (name, email) row still beats a switched-off (name, *) row", async () => {
+    const userId = await newMember();
+    await setPreference(userId, NOTICE, "*", false);
+    await setPreference(userId, NOTICE, "email", true);
+    await notifyUser(NOTICE, userId);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("queued");
+  });
+
+  test("marketing consent on the category is void while a wildcard of the name is off", async () => {
+    const userId = await newMember();
+    await setPreference(userId, "category:promos", "push", true);
+    await setPreference(userId, MARKETING, "*", false);
+    await notifyUser(MARKETING, userId);
+    expect(await outcome(MARKETING, userId)).toEqual({ push: "skipped:preference_disabled" });
+  });
+});
+
+describe("only when unread", () => {
+  async function queueWhenUnread(): Promise<{ userId: string; emailJob: Dispatched }> {
+    const userId = await newMember();
+    expect((await setPreferenceMode(userId, NOTICE, "email", "when-unread")).ok).toBe(true);
+    await notifyUser(NOTICE, userId);
+    const emailJob = dispatched.find(
+      (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
+    );
+    if (emailJob === undefined) throw new Error("no email job was queued");
+    return { userId, emailJob };
+  }
+
+  async function markReadInApp(userId: string, notifyCallId: unknown): Promise<void> {
+    await insertOne(stack.db, inAppMessagesTable, {
+      tenantId,
+      userId,
+      notificationType: NOTICE,
+      title: "T",
+      body: "B",
+      isRead: true,
+      notifyCallId: String(notifyCallId),
+    });
+  }
+
+  test("the job waits the full time before it looks at the read state", async () => {
+    const { emailJob } = await queueWhenUnread();
+    const delays: number[] = [];
+    const result = await deliverySendJob(emailJob.payload, jobContext({ delays }));
+    expect(result).toMatchObject({ kind: "job-deferral" });
+    expect(delays).toHaveLength(1);
+    expect(delays[0]).toBeGreaterThan(WHEN_UNREAD_WAIT_MS - 60_000);
+    expect(delays[0]).toBeLessThanOrEqual(WHEN_UNREAD_WAIT_MS);
+    expect(sentTo).toEqual([]);
+  });
+
+  test("after the wait an unread message is sent by mail", async () => {
+    const { userId, emailJob } = await queueWhenUnread();
+    setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 1000));
+    const delays: number[] = [];
+    await deliverySendJob(emailJob.payload, jobContext({ delays }));
+    expect(delays).toEqual([]);
+    expect(sentTo).toEqual([`${userId}@email.test`]);
+  });
+
+  test("after the wait a message that was read in the app is not sent", async () => {
+    const { userId, emailJob } = await queueWhenUnread();
+    await markReadInApp(userId, emailJob.payload["notifyCallId"]);
+    setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 1000));
+    await deliverySendJob(emailJob.payload, jobContext({ delays: [] }));
+    expect(sentTo).toEqual([]);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:already_read");
+  });
+
+  test("reading another notification does not stop the mail", async () => {
+    const { userId, emailJob } = await queueWhenUnread();
+    await markReadInApp(userId, "some-other-call");
+    setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 1000));
+    await deliverySendJob(emailJob.payload, jobContext({ delays: [] }));
+    expect(sentTo).toEqual([`${userId}@email.test`]);
+  });
+
+  test("a job that cannot wait decides right away instead of failing", async () => {
+    const { userId, emailJob } = await queueWhenUnread();
+    await markReadInApp(userId, emailJob.payload["notifyCallId"]);
+    await deliverySendJob(emailJob.payload, jobContext());
+    expect(sentTo).toEqual([]);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:already_read");
+  });
+
+  test("when the message is expired by then it ends as expired, not as unread", async () => {
+    const { userId, emailJob } = await queueWhenUnread();
+    setSystemTime(new Date(Date.now() + 61 * 60_000));
+    await deliverySendJob(emailJob.payload, jobContext({ delays: [] }));
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:expired");
+  });
+
+  test("a person who switches back to immediate while the job waits gets the mail at once", async () => {
+    const { userId, emailJob } = await queueWhenUnread();
+    await setPreferenceMode(userId, NOTICE, "email", "immediate");
+    const delays: number[] = [];
+    await deliverySendJob(emailJob.payload, jobContext({ delays }));
+    expect(delays).toEqual([]);
+    expect(sentTo).toEqual([`${userId}@email.test`]);
+  });
+
+  test("when-unread is refused where it cannot work", async () => {
+    const userId = await newMember();
+    expect((await setPreferenceMode(userId, NOTICE, "push", "when-unread")).ok).toBe(false);
+    expect((await setPreferenceMode(userId, ALARM, "email", "when-unread")).ok).toBe(false);
+    expect(
+      (
+        await stack.http.write(
+          "delivery:write:set-preference",
+          { notificationType: NOTICE, channel: "email", enabled: true, mode: "never" },
+          createTestUser({ id: userId, tenantId }),
+        )
+      ).ok,
+    ).toBe(false);
+  });
+
+  test("old setPreference calls keep their behaviour", async () => {
+    const userId = await newMember();
+    await setPreference(userId, NOTICE, "email", false);
+    await notifyUser(NOTICE, userId);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:preference_disabled");
   });
 });

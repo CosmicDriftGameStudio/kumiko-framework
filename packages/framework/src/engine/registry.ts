@@ -43,7 +43,6 @@ import {
   validateLiveEntities,
   validateMaxDefers,
   validateMaxPerTenant,
-  validateNotificationCatalogCategories,
   validateNotificationRecordMappings,
   validateNotificationRenamedFrom,
   validatePerTenantJobOptions,
@@ -52,6 +51,7 @@ import {
   validateRequiredFeatures,
 } from "./registry-validate.ts";
 import type { FeatureDefinition, Registry } from "./types/index.ts";
+import { validateNotificationCatalogCategories } from "./validate-notification-catalog.ts";
 
 // This is where the magic happens. By "magic" I mean: precomputed maps.
 // I build everything once at boot (hooks, relations, searchable fields, ...)
