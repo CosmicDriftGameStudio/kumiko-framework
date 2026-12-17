@@ -45,13 +45,19 @@ export const applyAttemptFeedbackWrite = defineWriteHandler<
         const parsed = deliveryAttemptFeedbackSchema.safeParse(stored.payload);
         return parsed.success ? [parsed.data] : [];
       });
-    // A provider repeats reports; the same id or the same result twice is one event.
-    if (earlier.some((f) => f.providerEventId === providerEventId || f.outcome === outcome)) {
+    // A provider repeats reports: the same id or the same result twice is one event, unless the
+    // later report is the first to say that the mailbox does not exist.
+    const saysNothingNew = earlier.some(
+      (f) =>
+        f.providerEventId === providerEventId ||
+        (f.outcome === outcome && (f.blocksAddress || !blocksAddress)),
+    );
+    if (saysNothingNew) {
       return { isSuccess: true, data: { outcome: "duplicate" } };
     }
     await stream.appendOne({
       type: DELIVERY_ATTEMPT_FEEDBACK_EVENT,
-      payload: { outcome, providerEventId },
+      payload: { outcome, blocksAddress, providerEventId },
     });
 
     const db = ctx.systemDb.scopedTo(tenantId);

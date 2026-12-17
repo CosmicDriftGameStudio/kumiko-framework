@@ -23,7 +23,7 @@ import {
   deliveryAttemptFeedbackSchema,
   deliveryAttemptSchema,
 } from "./events.ts";
-import { addressBlocksQuery } from "./handlers/address-blocks.query.ts";
+import { createAddressBlocksQuery } from "./handlers/address-blocks.query.ts";
 import { createAddressHistoryQuery } from "./handlers/address-history.query.ts";
 import { applyAttemptFeedbackWrite } from "./handlers/apply-attempt-feedback.write.ts";
 import { applyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
@@ -128,7 +128,10 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     });
 
     r.defineEvent("attempt-feedback", deliveryAttemptFeedbackSchema, { piiFields: "none" });
-    r.defineEvent("address-looked-up", addressLookedUpSchema, { piiFields: "none" });
+    r.defineEvent("address-looked-up", addressLookedUpSchema, {
+      // Free text of the operator; it names no account, so only the tenant key can cover it.
+      piiFields: { reason: { personal: "tenant" } },
+    });
 
     // addressHash is the blind-index hash, never the plaintext address, so the payload carries no PII.
     r.defineEvent("address-unsubscribed", unsubscribeAddressPayloadSchema, {
@@ -255,7 +258,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       optedInUserIds: r.queryHandler(optedInUserIdsQuery),
       unsubscribePageChrome: r.queryHandler(unsubscribePageChromeQuery),
       unsubscribePlan: r.queryHandler(unsubscribePlanQuery),
-      addressBlocks: r.queryHandler(addressBlocksQuery),
+      addressBlocks: r.queryHandler(createAddressBlocksQuery(resolvedAccess)),
       holds: r.queryHandler(holdsQuery),
       addressHistory: r.queryHandler(createAddressHistoryQuery(resolvedAccess)),
       holdOptions: r.queryHandler(holdOptionsQuery),

@@ -307,10 +307,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ...(run.jobIdempotencyKey !== undefined && { idempotencyKey: run.jobIdempotencyKey }),
           ...(run.idempotencyKey !== undefined && { notifyIdempotencyKey: run.idempotencyKey }),
           notifyCallId: run.callId,
-          ...(catalogEntryOf(registry, notificationType) !== undefined && {
-            queuedAt: Date.now(),
-            ...(recipientIsUser === true && { recipientIsUser: true }),
-          }),
+          // Every type: a hold released with "discard" drops by queue time, catalog entry or not.
+          queuedAt: Date.now(),
+          ...(recipientIsUser === true &&
+            catalogEntryOf(registry, notificationType) !== undefined && { recipientIsUser: true }),
         },
         { priority: deliveryPriorityRank[priority] },
       );
@@ -503,7 +503,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     priority: NotifyPriority,
     addresses: Iterable<string>,
   ): Promise<ReadonlySet<AddressOptOutKey>> {
-    if (bypassesOptOut(notificationType, priority)) return new Set();
+    if (isSecurityMail(registry, notificationType, priority)) return new Set();
     const addressHashes = new Set<string>();
     for (const address of addresses) {
       const addressHash = hashUnsubscribeAddress(address);
@@ -531,8 +531,6 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
 
   // With a catalog entry only kind "security" overrides an opt-out; without one the caller's
   // critical priority still does.
-  const bypassesOptOut = (notificationType: string, priority: NotifyPriority) =>
-    isSecurityMail(registry, notificationType, priority);
 
   const recipientChannelKey = (userId: string, channelName: string) => `${userId}|${channelName}`;
 
@@ -796,7 +794,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ? suppressed
           : await loadSuppressedAddresses(run, tenantId, notificationType, priority, [address]);
         if (
-          !bypassesOptOut(notificationType, priority) &&
+          !isSecurityMail(registry, notificationType, priority) &&
           isAddressSuppressed(suppressedForAddress, address, channel.name)
         ) {
           await logDelivery(run, {
@@ -954,7 +952,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
 
       // Address opt-out; the same override rule as user preferences.
       if (
-        !bypassesOptOut(notificationType, priority) &&
+        !isSecurityMail(registry, notificationType, priority) &&
         isAddressSuppressed(suppressed, address, channel.name)
       ) {
         await logDelivery(run, {

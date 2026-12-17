@@ -9,6 +9,7 @@ import {
   type FeedbackHarness,
   NOTICE,
   notifyMember,
+  PLAIN,
   SECURITY,
   sentMails,
   setupFeedbackHarness,
@@ -124,6 +125,32 @@ describe("hold", () => {
     expect(sentMails).toHaveLength(1);
   });
 
+  test("discard also drops a message type without a catalog entry", async () => {
+    const { tenant, userId } = await scenario();
+    const { id } = await hold({ heldTenantId: tenant, notificationType: PLAIN });
+    await notifyMember(harness, tenant, PLAIN, userId);
+    await harness.runSendJobs(tenant);
+    await release(id, "discard");
+    await harness.runSendJobs(tenant);
+    expect(sentMails).toHaveLength(0);
+    expect(await attempt(tenant, PLAIN)).toMatchObject({ status: "skipped", error: "held" });
+  });
+
+  test.each([
+    { heldTenantId: "acme" },
+    { channel: "e-mail" },
+    { channel: "inApp" },
+    { notificationType: "fb:notify:nonsense" },
+    { notificationType: SECURITY },
+  ])("refuses a target that would hold nothing: %p", async (target) => {
+    const res = await harness.stack.http.write(
+      DeliveryHandlers.holdDelivery,
+      { reason: "Provider incident", ...target },
+      operator,
+    );
+    expect(res.status).toBe(400);
+  });
+
   test("a security mail goes out despite an active hold of everything", async () => {
     const { tenant, userId } = await scenario();
     const { id } = await hold({ everything: true });
@@ -131,6 +158,15 @@ describe("hold", () => {
     await harness.runSendJobs(tenant);
     expect(sentMails).toHaveLength(1);
     await release(id, "discard");
+  });
+
+  test("everything wins over a tenant chosen before it was switched on", async () => {
+    const { tenant, userId } = await scenario();
+    const { id } = await hold({ everything: true, heldTenantId: testTenantId(829) });
+    await notifyMember(harness, tenant, NOTICE, userId);
+    await harness.runSendJobs(tenant);
+    expect(sentMails).toHaveLength(0);
+    await release(id, "send");
   });
 
   test("a hold of another tenant does not touch this one", async () => {

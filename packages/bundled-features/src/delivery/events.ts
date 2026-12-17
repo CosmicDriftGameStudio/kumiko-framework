@@ -50,6 +50,7 @@ export type FeedbackOutcome = (typeof FEEDBACK_OUTCOMES)[number];
 
 export const deliveryAttemptFeedbackSchema = z.object({
   outcome: z.enum(FEEDBACK_OUTCOMES),
+  blocksAddress: z.boolean(),
   providerEventId: z.string().min(1).max(200),
 });
 

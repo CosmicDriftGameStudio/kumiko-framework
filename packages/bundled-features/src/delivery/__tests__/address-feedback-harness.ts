@@ -40,6 +40,8 @@ import { scopedForTest } from "./scoped-delivery-service.ts";
 
 export const NOTICE = "fb:notify:notice";
 export const SECURITY = "fb:notify:security";
+// Declared without a catalog entry, like the older notifications of an app.
+export const PLAIN = "fb:notify:plain";
 
 // One queued "email" channel that records what it sends; the job is run by the test itself.
 export const sentMails: { address: string; attemptId: string | undefined }[] = [];
@@ -89,6 +91,7 @@ const catalogFeature = defineFeature("fb", (r) => {
       timeToLiveMinutes: 60,
     },
   });
+  r.notification({ name: "plain" });
   r.notification({
     name: "security",
     catalog: {

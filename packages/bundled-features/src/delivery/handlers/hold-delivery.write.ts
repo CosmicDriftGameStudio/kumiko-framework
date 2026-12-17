@@ -3,14 +3,17 @@ import {
   access,
   createSystemUser,
   defineWriteHandler,
+  parseTenantId,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { ValidationError } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
 import { DeliveryErrors } from "../constants.ts";
 import { countWaitingAttempts, type DeliveryHoldRow } from "../delivery-hold.ts";
 import { deliveryHoldEntity, deliveryHoldsTable } from "../tables.ts";
+import { holdableNotificationTypes, queuedChannelNames } from "./hold-options.query.ts";
 
 export const holdExecutor = createEventStoreExecutor(deliveryHoldsTable, deliveryHoldEntity, {
   entityName: "delivery-hold",
@@ -27,6 +30,11 @@ const holdPayloadSchema = z.object({
   reason: z.string().trim().min(3).max(200),
 });
 
+const EVERYTHING: Pick<
+  z.infer<typeof holdPayloadSchema>,
+  "heldTenantId" | "channel" | "notificationType"
+> = {};
+
 export const holdDeliveryWrite = defineWriteHandler({
   name: "holdDelivery",
   schema: holdPayloadSchema,
@@ -36,7 +44,10 @@ export const holdDeliveryWrite = defineWriteHandler({
     "Pauses queued mails for one tenant, channel or notification type (or everything when everything is true); security mails and in-app messages keep going. Returns the hold id and how many queued messages wait.",
   systemScope: true,
   handler: async (event, ctx) => {
-    const { heldTenantId, channel, notificationType, everything, reason } = event.payload;
+    const { everything, reason } = event.payload;
+    // The form still sends a choice made before "everything" was switched on; everything wins.
+    const { heldTenantId, channel, notificationType } =
+      everything === true ? EVERYTHING : event.payload;
     if (
       heldTenantId === undefined &&
       channel === undefined &&
@@ -44,6 +55,23 @@ export const holdDeliveryWrite = defineWriteHandler({
       everything !== true
     ) {
       return unprocessable(DeliveryErrors.holdNeedsScope, "delivery.errors.holdNeedsScope");
+    }
+    // A mistyped target would pause nothing and still look like a hold that waits for mail.
+    const unknownTargets = [
+      heldTenantId !== undefined && parseTenantId(heldTenantId) === null && "heldTenantId",
+      channel !== undefined && !queuedChannelNames(ctx.registry).has(channel) && "channel",
+      notificationType !== undefined &&
+        !holdableNotificationTypes(ctx.registry).includes(notificationType) &&
+        "notificationType",
+    ].filter((path) => path !== false);
+    if (unknownTargets.length > 0) {
+      throw new ValidationError({
+        fields: unknownTargets.map((path) => ({
+          path,
+          code: "invalid_value",
+          i18nKey: "errors.validation.invalid_value",
+        })),
+      });
     }
     const db = ctx.systemDb.acknowledgeCrossTenant(HOLD_CROSS_TENANT_REASON);
     const id = generateId();

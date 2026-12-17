@@ -19,10 +19,11 @@ export function attemptRowWrite(
     p.channel,
     p.recipientAddress,
   );
-  const outcome = { status: p.status, error: p.error, confirmed: p.confirmed ?? null };
+  const outcome = { status: p.status, error: p.error };
   return {
     insert: {
       ...outcome,
+      confirmed: p.confirmed ?? null,
       notificationType: p.notificationType,
       channel: p.channel,
       recipientId: p.recipientId,
@@ -33,6 +34,8 @@ export function attemptRowWrite(
     },
     update: {
       ...outcome,
+      // A provider report can land before the job logs "sent"; it must not be wiped.
+      ...(p.confirmed !== undefined && { confirmed: p.confirmed }),
       // The "held" marker carries no address; it must not wipe the one the queued event set.
       ...(p.error !== "held" && { recipientAddress }),
       // A later event of the same attempt never overwrites the hash with null.

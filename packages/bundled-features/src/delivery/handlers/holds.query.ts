@@ -4,7 +4,7 @@ import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
 import { resolveUserDisplayNames } from "../../user/index.ts";
 import { countWaitingAttempts, type DeliveryHoldRow } from "../delivery-hold.ts";
-import { createNotificationLabeller } from "../notification-label.ts";
+import { createNotificationLabeller, declaredTextOr } from "../notification-label.ts";
 import { deliveryHoldsTable } from "../tables.ts";
 import { loadTenantNames } from "../tenant-names.ts";
 import { HOLD_CROSS_TENANT_REASON } from "./hold-delivery.write.ts";
@@ -58,7 +58,9 @@ export const holdsQuery = defineQueryHandler({
               hold.notificationType === null
                 ? text("delivery.holdForm.all.message")
                 : notificationLabel(hold.notificationType),
-            where: holdPlaceText(hold, tenantNames, text),
+            where: holdPlaceText(hold, tenantNames, text, (channel) =>
+              declaredTextOr(i18n, `delivery.channel.${channel}`, ctx.locale, channel),
+            ),
             reasonText: [hold.reason, setterNames.get(hold.setByUserId ?? "")]
               .filter((part) => part !== undefined)
               .join(" \u00b7 "),
@@ -82,19 +84,13 @@ function holdPlaceText(
   hold: DeliveryHoldRow,
   tenantNames: ReadonlyMap<string, string>,
   text: (key: string) => string,
+  channelLabel: (channel: string) => string,
 ): string {
   const tenant =
     hold.heldTenantId === null
       ? text("delivery.holdForm.all.tenant")
       : (tenantNames.get(hold.heldTenantId) ?? hold.heldTenantId);
   const channel =
-    hold.channel === null
-      ? text("delivery.holdForm.all.channel")
-      : textOrRaw(text, `delivery.channel.${hold.channel}`, hold.channel);
+    hold.channel === null ? text("delivery.holdForm.all.channel") : channelLabel(hold.channel);
   return `${tenant} \u00b7 ${channel}`;
-}
-
-function textOrRaw(text: (key: string) => string, key: string, fallback: string): string {
-  const value = text(key);
-  return value === key ? fallback : value;
 }

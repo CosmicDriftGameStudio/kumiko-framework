@@ -51,11 +51,6 @@ export const DELIVERY_LOG_COLUMNS = [
 ] as const satisfies readonly ListColumnSpec[];
 
 // Address history: the header names the person, so the recipient stays out.
-export const DELIVERY_HISTORY_COLUMNS = [
-  DELIVERY_LOG_COLUMNS[0],
-  DELIVERY_LOG_COLUMNS[1],
-  DELIVERY_LOG_COLUMNS[2],
-  DELIVERY_LOG_COLUMNS[3],
-  DELIVERY_LOG_COLUMNS[5],
-  { ...DELIVERY_LOG_COLUMNS[6], multiline: true },
-] as const satisfies readonly ListColumnSpec[];
+export const DELIVERY_HISTORY_COLUMNS: readonly ListColumnSpec[] = DELIVERY_LOG_COLUMNS.filter(
+  (column) => column.field !== "recipientLabel",
+).map((column) => (column.field === "error" ? { ...column, multiline: true } : column));

@@ -151,6 +151,17 @@ describe("feedback and block", () => {
     });
   });
 
+  test("a drop without a block, then 'mailbox not found' for the same mail: the address is blocked", async () => {
+    const tenant = testTenantId(809);
+    const [row] = await sendOne(tenant, NOTICE, "dropped@example.com");
+    const id = row?.id ?? "";
+    await feedback(id, "undeliverable", "x-1", false);
+    expect(await activeBlocks(tenant)).toEqual([]);
+    expect((await feedback(id, "undeliverable", "x-2", true)).outcome).toBe("recorded");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: true })]);
+    expect((await feedback(id, "undeliverable", "x-3", true)).outcome).toBe("duplicate");
+  });
+
   test("mailbox full and spam set their own failure codes and do not block", async () => {
     const tenant = testTenantId(804);
     const [full] = await sendOne(tenant, NOTICE, "full@example.com");

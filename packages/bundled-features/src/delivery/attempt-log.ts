@@ -8,7 +8,7 @@ import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { append, getStreamVersion } from "@cosmicdrift/kumiko-framework/event-store";
 import { runProjectionsForEvent } from "@cosmicdrift/kumiko-framework/pipeline";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { hashUnsubscribeAddress } from "./address-opt-out.ts";
+import { mailAddressHash } from "./address-block.ts";
 import {
   DELIVERY_ATTEMPT_AGGREGATE_TYPE,
   DELIVERY_ATTEMPT_EVENT,
@@ -58,12 +58,11 @@ export function projectedAttemptAddress(
 }
 
 // Kept apart from the masked address: the hash is what finds an attempt again by its address.
-function addressHashOf(registry: Registry, entry: DeliveryLogEntry): string | undefined {
+function addressHashOf(entry: DeliveryLogEntry): string | undefined {
   if (entry.addressHash !== undefined) return entry.addressHash;
-  if (entry.recipientAddress === null || addressIsConnectionName(registry, entry.channel)) {
-    return undefined;
-  }
-  return hashUnsubscribeAddress(entry.recipientAddress);
+  return entry.recipientAddress === null
+    ? undefined
+    : mailAddressHash(entry.channel, entry.recipientAddress);
 }
 
 // Shared append + inline-projection write (low-level append() does not
@@ -76,7 +75,7 @@ async function writeAttemptEvent(
   entry: DeliveryLogEntry,
 ): Promise<void> {
   const { tenantId, addressHash: _handoff, ...rest } = entry;
-  const addressHash = addressHashOf(registry, entry);
+  const addressHash = addressHashOf(entry);
   // Masked here, the only place attempt events are written, so no event or projection row ever holds the full address.
   // Schema-parse to match ctx.events.append's guarantee: a payload drift between
   // service/job + feature-registration fails loudly here instead of landing on

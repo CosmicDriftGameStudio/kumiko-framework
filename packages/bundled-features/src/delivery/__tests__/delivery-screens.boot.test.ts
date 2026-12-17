@@ -32,11 +32,13 @@ describe("delivery screens + handler access alignment", () => {
     expect(rolesOf(delivery.queryHandlers["log"]?.access)).toEqual([...access.admin]);
   });
 
-  test("access option narrows the delivery-log screen and its log handler together", () => {
+  test("access option narrows the delivery-log screen and every query behind its masks", () => {
     const delivery = createDeliveryFeature({ access: access.systemAdmin });
     const screen = delivery.screens[DELIVERY_LOG_SCREEN_ID];
     expect(rolesOf(screen?.access)).toEqual([...access.systemAdmin]);
-    expect(rolesOf(delivery.queryHandlers["log"]?.access)).toEqual([...access.systemAdmin]);
+    for (const query of ["log", "address-blocks", "address-history"]) {
+      expect(rolesOf(delivery.queryHandlers[query]?.access)).toEqual([...access.systemAdmin]);
+    }
   });
 
   test("access option leaves the preferences handler openToAll — that's per-user, not an admin surface", () => {
