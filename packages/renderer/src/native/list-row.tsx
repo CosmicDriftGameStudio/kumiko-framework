@@ -490,10 +490,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);
-  // A row action declared as the row click leads elsewhere, so there the page drawn from the row stays.
-  const opensOwnPage =
-    useContext(RowsOpenOwnPageContext) &&
-    props.rowActions?.some((action) => action.rowClick === true) !== true;
+  const opensOwnPage = useContext(RowsOpenOwnPageContext);
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const detailOpener =
     actions.length > 0 ? ((opensOwnPage ? opener : undefined) ?? openDetailPage) : undefined;
