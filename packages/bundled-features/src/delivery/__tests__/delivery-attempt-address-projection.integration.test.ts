@@ -1,9 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  append,
+  eventsTable,
+  runSeedWritesAt,
+  SEED_MODE_ENV,
+} from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetTestTables, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -110,5 +115,26 @@ describe("delivery-log projection masks the recipient address", () => {
     });
 
     expect(await projectedAddress(id)).toBeNull();
+  });
+});
+
+describe("delivery-log projection keeps the date of an attempt", () => {
+  test("a rebuild restores when the attempt was made, not when the rebuild ran", async () => {
+    const attemptedAt = Temporal.Instant.from("2026-01-15T09:30:00Z");
+    const id = await withEnv({ [SEED_MODE_ENV]: "1" }, () =>
+      runSeedWritesAt(attemptedAt, () => appendAttempt("email", null)),
+    );
+
+    await rebuildProjection("delivery:projection:delivery-log", {
+      db: stack.db,
+      registry: stack.registry,
+    });
+
+    const [row] = await selectMany<{ createdAt: Temporal.Instant }>(
+      stack.db,
+      deliveryAttemptsTable,
+      { id },
+    );
+    expect(row?.createdAt.toString()).toBe(attemptedAt.toString());
   });
 });

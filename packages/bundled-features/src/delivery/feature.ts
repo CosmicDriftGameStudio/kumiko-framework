@@ -150,6 +150,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
               priority: p.priority,
               confirmed: p.confirmed ?? null,
               idempotencyKey: p.idempotencyKey ?? null,
+              createdAt: event.createdAt,
             },
             {
               status: p.status,
