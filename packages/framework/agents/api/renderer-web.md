@@ -493,7 +493,7 @@ type DataTableProps = DataTableTableBlock & {
   rowTone?: (row: ListRowViewModel) => SelectOptionTone | undefined; // Tints a row; `rowMuted` greys it, `rowStruck` greys and strikes it except the row-action column.
   rowMuted?: (row: ListRowViewModel) => boolean;
   rowStruck?: (row: ListRowViewModel) => boolean;
-  rowNote?: (row: ListRowViewModel) => string | undefined; // A short word beside the row's title ("gone"); the row's badges lose their colour.
+  rowNote?: (row: ListRowViewModel) => string | undefined; // A short word beside the row's title ("gone"); the row's badges lose their colour and grey stripes fill the row on the web.
   rowFill?: (row: ListRowViewModel) => boolean; // Adds a light background in the row's tone color to the tone stripe.
   onRowClick?: (row: ListRowViewModel) => void;
   sort?: DataTableSort | null; // Current sorting, or null when unsorted.
