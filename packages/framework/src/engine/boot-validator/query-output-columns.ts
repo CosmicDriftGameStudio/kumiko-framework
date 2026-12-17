@@ -155,11 +155,7 @@ function checkProjectionListOutputColumns(
     (rule, field) =>
       `[Feature ${featureName}] Screen "${screenId}" (projectionList) ${rule} references field "${field}" which is not present in query "${screen.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
   );
-  const rowLinkRefs = [
-    { option: "rowLink.screenField", field: screen.rowLink?.screenField },
-    { option: "rowLink.paramsField", field: screen.rowLink?.paramsField },
-  ].flatMap(({ option, field }) => (field === undefined ? [] : [{ option, field }]));
-  for (const { option, field } of [...listGuidanceFieldRefs(screen), ...rowLinkRefs]) {
+  for (const { option, field } of listGuidanceFieldRefs(screen)) {
     checkFieldExists(
       rowShape,
       field,

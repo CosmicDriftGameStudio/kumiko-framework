@@ -82,3 +82,47 @@ describe("withQueryTimeout", () => {
     expect(timer.delays).toEqual([20_000]);
   });
 });
+
+describe("withQueryTimeout reading the answer", () => {
+  test("headers that arrive and a body that never ends still fail after 20 s", async () => {
+    const timer = manualWait();
+    const stalledBody = new ReadableStream<Uint8Array>({ start: () => {} });
+    let headersSent: () => void = () => {};
+    const sent = new Promise<void>((resolve) => {
+      headersSent = resolve;
+    });
+    const dispatcher = createLiveDispatcher({
+      baseUrl: "https://example.test",
+      fetch: withQueryTimeout(
+        async () => {
+          headersSent();
+          return new Response(stalledBody, { status: 200 });
+        },
+        { wait: timer.wait },
+      ),
+    });
+    const result = dispatcher.query("demo:query:list", {});
+    await sent;
+    timer.fire();
+    const settled = await result;
+    expect(settled.isSuccess ? undefined : settled.error.code).toBe("network_error");
+  });
+
+  test("a full answer comes through with its status, headers and body", async () => {
+    const send = withQueryTimeout(
+      async () => new Response('{"isSuccess":true}', { status: 200, headers: { "x-demo": "1" } }),
+      { wait: manualWait().wait },
+    );
+    const response = await send("https://example.test/api/query", {});
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-demo")).toBe("1");
+    expect(await response.text()).toBe('{"isSuccess":true}');
+  });
+
+  test("an answer without a body keeps its status", async () => {
+    const send = withQueryTimeout(async () => new Response(null, { status: 304 }), {
+      wait: manualWait().wait,
+    });
+    expect((await send("https://example.test/api/query", {})).status).toBe(304);
+  });
+});

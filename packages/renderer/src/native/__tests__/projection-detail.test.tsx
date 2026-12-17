@@ -231,7 +231,13 @@ const ownedScreen: ProjectionDetailScreenDefinition = {
   ],
   layout: {
     sections: [
-      { fields: [{ field: "accountId", refEntity: "contacts:account", refLabelField: "name" }] },
+      {
+        fields: [
+          // Unqualified on purpose: the screen's own feature owns the entity, as on the web.
+          { field: "accountId", refEntity: "account", refLabelField: "name" },
+          { field: "formerAccountId", refEntity: "account", refLabelField: "name" },
+        ],
+      },
     ],
   },
 };
@@ -262,7 +268,16 @@ const dispatcher: Dispatcher = createMockDispatcher({
       };
     }
     if (qn === "contacts:query:owned:detail") {
-      return { isSuccess: true, data: { id: "o-1", accountId: "acc-7", total: 3, unpaid: null } };
+      return {
+        isSuccess: true,
+        data: {
+          id: "o-1",
+          accountId: "acc-7",
+          formerAccountId: "acc-gone",
+          total: 3,
+          unpaid: null,
+        },
+      };
     }
     if (qn === "contacts:query:account:list") {
       return {
@@ -742,6 +757,10 @@ describe("NativeProjectionDetail reference fields and metrics", () => {
     const reference = await waitFor(() => screen.getByTestId("projection-detail-field-accountId"));
     expect(reference.textContent).not.toContain("acc-7");
     await waitFor(() => expect(reference.textContent).toContain("Harbour Lofts"));
+    // A record the lookup cannot find still says there is a value, without its id.
+    const former = screen.getByTestId("projection-detail-field-formerAccountId");
+    await waitFor(() => expect(former.textContent).toContain("kumiko.reference.unknown"));
+    expect(former.textContent).not.toContain("acc-gone");
     screen.getByTestId("projection-detail-metric-total");
     expect(screen.queryByTestId("projection-detail-metric-unpaid")).toBeNull();
   });

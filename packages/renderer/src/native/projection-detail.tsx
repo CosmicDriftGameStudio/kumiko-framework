@@ -147,6 +147,7 @@ function ExplainedFieldsCard({
               <GroupTitle title={group.title} inCard />
               <CardFieldRows
                 fields={group.fields}
+                featureName={model.featureName}
                 locale={model.locale}
                 translate={model.translate}
               />
@@ -209,6 +210,7 @@ function sectionBlocksOf(
             key={group.fields.map((field) => field.field).join("|")}
             title={group.title}
             fields={group.fields}
+            featureName={model.featureName}
             locale={model.locale}
             translate={model.translate}
           />

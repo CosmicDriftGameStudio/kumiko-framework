@@ -19,6 +19,7 @@ type RowGuidanceScreen = {
   readonly defaultNamedFilter?: string;
   readonly rowToneField?: string;
   readonly rowDecoration?: { readonly query: string };
+  readonly rowLink?: { readonly screenField?: string; readonly paramsField?: string };
 };
 
 // entityList passes the entity's field names, so row fields can be pinned; a

@@ -17,6 +17,7 @@ import {
 import type { AppSchema } from "../app/feature-schema.ts";
 import { type NavApi, type NavRoute, type NavTarget, resolveTarget, useNav } from "../app/nav.tsx";
 import { navigateWithReturnTo } from "../app/return-to.tsx";
+import { navigateTargetAllows } from "../app/screen-access.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { NavNode } from "../headless/index.ts";
 import { isCapReached, useCapUsage } from "../hooks/use-create-cap-reached.ts";
@@ -253,6 +254,7 @@ export function HomeList({
     cappedEntities,
   );
   const capReachedLabel = t("kumiko.list.createCapReached");
+  const userRoles = useUserRoles();
   const createButton = useMemo(
     () =>
       createEntries === undefined
@@ -265,13 +267,26 @@ export function HomeList({
             (cap) => (isCapReached(capUsage, cap) ? capReachedLabel : undefined),
           )
         : createButtonFromEntries(
-            createEntries,
+            // hidden/visibleScreens do not apply: the app names these entries on purpose.
+            createEntries.filter((entry) =>
+              navigateTargetAllows({ screen: entry.screenId }, features, userRoles),
+            ),
             t,
             t("kumiko.native.home.create"),
             openScreen,
             sfSymbolFor,
           ),
-    [createEntries, lists, t, openScreen, sfSymbolFor, capUsage, capReachedLabel],
+    [
+      createEntries,
+      features,
+      userRoles,
+      lists,
+      t,
+      openScreen,
+      sfSymbolFor,
+      capUsage,
+      capReachedLabel,
+    ],
   );
   const collapsingTitle = useCollapsingTitle(!inSidebar);
   const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);

@@ -127,6 +127,8 @@ export type ReferencePart = {
   readonly id: string;
   readonly label: string | undefined;
   readonly link: CellLink | undefined;
+  /** True while the lookup for an unresolved row is still running; false once it can no longer resolve. */
+  readonly pending: boolean;
 };
 
 // Resolves the referenced rows' labels via the same lookup query as ReferenceInput's combobox.
@@ -168,7 +170,7 @@ export function useReferenceParts(
   const systemLabel = SYSTEM_REFERENCE_LABELS[`${refFeature}:${refEntity}`];
   return ids.map((id) => {
     if (systemLabel !== undefined && (id === systemLabel.id || systemLabel.aliases?.includes(id))) {
-      return { id, label: t(systemLabel.labelKey), link: undefined };
+      return { id, label: t(systemLabel.labelKey), link: undefined, pending: false };
     }
     const row = rows.find((r) => String(r["id"] ?? "") === id);
     if (row === undefined) {
@@ -180,13 +182,14 @@ export function useReferenceParts(
         isCompleteRowPage(queryResult.data)
           ? t(unknownKey)
           : undefined;
-      return { id, label, link: undefined };
+      return { id, label, link: undefined, pending: queryResult.loading || storedResult.loading };
     }
     const rowLabel = row[labelKey];
     return {
       id,
       label: rowLabel === undefined || rowLabel === null ? undefined : String(rowLabel),
       link: resolveReferenceLink(refEntity, id),
+      pending: false,
     };
   });
 }

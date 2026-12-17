@@ -31,7 +31,13 @@ function renderGroup(field: ReturnType<typeof fieldOf>): void {
   render(
     <SystemControlsContext value={{ openFile }}>
       <NativeFileServerContext value={server}>
-        <FieldGroup title={undefined} fields={[field]} locale="de-DE" translate={(key) => key} />
+        <FieldGroup
+          title={undefined}
+          fields={[field]}
+          featureName="demo"
+          locale="de-DE"
+          translate={(key) => key}
+        />
       </NativeFileServerContext>
     </SystemControlsContext>,
   );
@@ -89,6 +95,7 @@ describe("an image field on a detail page", () => {
       <SystemControlsContext value={{ openFile }}>
         <NativeFileServerContext value={server}>
           <CardFieldRows
+            featureName="demo"
             fields={[
               fieldOf({
                 field: "photo",
@@ -125,6 +132,7 @@ describe("several images in one field", () => {
       <SystemControlsContext value={{ openFile }}>
         <NativeFileServerContext value={namedServer}>
           <FieldGroup
+            featureName="demo"
             title={undefined}
             fields={[
               fieldOf({ field: "photo", label: "Fotos", value, renderer: { format: "image" } }),
@@ -178,6 +186,7 @@ describe("a text field whose web cell is a React component", () => {
     });
     render(
       <FieldGroup
+        featureName="demo"
         title={undefined}
         fields={[status]}
         locale="de-DE"
@@ -201,6 +210,7 @@ describe("a yes/no field on a projection detail page", () => {
     ] as const) {
       render(
         <FieldGroup
+          featureName="demo"
           title={undefined}
           fields={[fieldOf({ field: "excluded", label: "Excluded", value })]}
           locale="de-DE"

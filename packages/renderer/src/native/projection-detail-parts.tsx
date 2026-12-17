@@ -27,6 +27,7 @@ import {
   type Translate,
 } from "../headless/index.ts";
 import { deriveNativeFileDisplay } from "../headless/view-model/list-file-display.ts";
+import { useTranslation } from "../i18n.tsx";
 import type { SectionProps } from "../primitives.tsx";
 import { FileFieldRow, ImageFieldRow } from "./detail-field-row.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
@@ -372,16 +373,19 @@ export function MetricsGroup({
 /** One read-only field of a detail page; a file or image field draws the file, every other one its text. */
 export function FieldValueRow({
   field,
+  featureName,
   locale,
   translate,
 }: {
   readonly field: EditFieldViewModel;
+  /** The screen's feature; an unqualified `refEntity` belongs to it, as on the web. */
+  readonly featureName: string;
   readonly locale: string;
   readonly translate: Translate;
 }): ReactNode {
   const testId = `projection-detail-field-${field.field}`;
   if (field.type === "reference" && field.refEntity !== undefined) {
-    return <ReferenceValueRow field={field} testId={testId} />;
+    return <ReferenceValueRow field={field} featureName={featureName} testId={testId} />;
   }
   const display = deriveNativeFileDisplay(field.renderer);
   if (display === undefined) {
@@ -409,23 +413,30 @@ export function FieldValueRow({
   );
 }
 
+const UNRESOLVED_REFERENCE_KEY = "kumiko.reference.unknown";
+
 /** A reference shows its record's name, never the raw id; with one linked record the row opens it. */
 function ReferenceValueRow({
   field,
+  featureName,
   testId,
 }: {
   readonly field: EditFieldViewModel;
+  readonly featureName: string;
   readonly testId: string;
 }): ReactNode {
-  const named = useReferenceParts(field, field.refFeature ?? "").filter(
-    (part) => part.label !== undefined,
-  );
-  const [only, ...more] = named;
+  const t = useTranslation();
+  // A record the lookup cannot name (deleted, no access, failed query) still says a value exists.
+  const shown = useReferenceParts(field, featureName).flatMap((part) => {
+    if (part.label !== undefined) return [{ label: part.label, link: part.link }];
+    return part.pending ? [] : [{ label: t(UNRESOLVED_REFERENCE_KEY), link: undefined }];
+  });
+  const [only, ...more] = shown;
   return (
     <ValueRow
       testId={testId}
       label={field.label}
-      value={named.map((part) => part.label).join(", ") || EMPTY_VALUE_PLACEHOLDER}
+      value={shown.map((part) => part.label).join(", ") || EMPTY_VALUE_PLACEHOLDER}
       onPress={more.length === 0 ? only?.link?.onPress : undefined}
     />
   );
@@ -434,12 +445,14 @@ function ReferenceValueRow({
 export function FieldGroup({
   title,
   fields,
+  featureName,
   locale,
   translate,
   footnote,
 }: {
   readonly title: string | undefined;
   readonly fields: readonly EditFieldViewModel[];
+  readonly featureName: string;
   readonly locale: string;
   readonly translate: Translate;
   readonly footnote?: string | undefined;
@@ -453,7 +466,13 @@ export function FieldGroup({
       <View style={base.group}>
         <RuledRows>
           {visible.map((field) => (
-            <FieldValueRow key={field.field} field={field} locale={locale} translate={translate} />
+            <FieldValueRow
+              key={field.field}
+              field={field}
+              featureName={featureName}
+              locale={locale}
+              translate={translate}
+            />
           ))}
         </RuledRows>
       </View>

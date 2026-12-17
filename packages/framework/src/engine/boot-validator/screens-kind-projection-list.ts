@@ -107,17 +107,11 @@ function validateProjectionListRowLink(
       message: `${where} sets rowLink together with a rowAction marked rowClick: true — both claim the click on the row body. Remove rowLink or the rowClick flag.`,
     });
   }
-  const fields = [
-    { option: "rowLink.screenField", field: rowLink.screenField },
-    { option: "rowLink.paramsField", field: rowLink.paramsField },
-  ];
-  for (const { option, field } of fields) {
-    const isMissing = option === "rowLink.screenField" && typeof field !== "string";
-    if (isMissing || (field !== undefined && field.trim().length === 0)) {
-      throw bootRuleError(LIST_ROW_GUIDANCE_RULES.guidanceFieldEmpty, {
-        message: `${where} sets ${option} to ${isMissing ? "nothing" : "an empty string"}. Name the row field holding the value (rowLink needs screenField) or remove rowLink.`,
-      });
-    }
+  // An empty name is caught with the other row-guidance fields (listGuidanceFieldRefs).
+  if (typeof rowLink.screenField !== "string") {
+    throw bootRuleError(LIST_ROW_GUIDANCE_RULES.guidanceFieldEmpty, {
+      message: `${where} sets rowLink.screenField to nothing. Name the row field holding the value (rowLink needs screenField) or remove rowLink.`,
+    });
   }
 }
 
