@@ -131,8 +131,12 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     expect(
       notice.parentElement?.nextElementSibling?.contains(screen.getByTestId("render-edit-submit")),
     ).toBe(true);
+    expect(notice.textContent).toContain("title (was: Alpha)");
+    expect(screen.getByTestId("render-edit-live-taken-title").textContent).toBe("updated");
+    expect(screen.queryByTestId("render-edit-live-taken-count")).toBeNull();
     fireEvent.click(screen.getByTestId("render-edit-live-dismiss"));
     expect(screen.queryByTestId("render-edit-live-notice")).toBeNull();
+    expect(screen.queryByTestId("render-edit-live-taken-title")).toBeNull();
   });
 
   test("both changed the same field: mine stays, theirs is shown, saving waits for the choice", async () => {
@@ -155,6 +159,9 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     expect(document.activeElement).toBe(screen.getByTestId("render-edit-live-take-title"));
 
     fireEvent.click(screen.getByTestId("render-edit-live-keep-title"));
+    expect(screen.getByTestId("render-edit-live-mine-title").textContent).toBe(
+      "Your value applies when you save.",
+    );
     await act(async () => {
       fireEvent.click(screen.getByTestId("render-edit-submit"));
     });

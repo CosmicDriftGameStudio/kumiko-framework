@@ -4,6 +4,8 @@ import type { RenderEditEngineBase, RenderEditModel } from "./render-edit-render
 import { displayTextOf } from "./render-field-control.tsx";
 import type { RenderEditLive } from "./use-render-edit-live-adopt.ts";
 
+const MAX_BEFORE_LENGTH = 40;
+
 type ShownField = { readonly field: EditFieldViewModel; readonly stepIndex: number };
 
 // Fields in section order, so "the first undecided one" is the first one the user meets.
@@ -87,12 +89,23 @@ export function renderLiveNotice<TValues extends FormValues, TCtx>(
   const { Banner, Button, Text } = state.primitives;
   const { translate } = state;
   const undecided = undecidedFieldsInOrder(engine);
-  const labelOf = (name: string): string =>
-    shownFields(engine).find(({ field }) => field.field === name)?.field.label ?? name;
   const refused = live.saveRefused && undecided.length > 0;
+  const nameField = (name: string): string => {
+    const field = shownFields(engine).find((shown) => shown.field.field === name)?.field;
+    if (field === undefined) return name;
+    if (refused || !(name in live.takenOver) || name in live.conflicts) return field.label;
+    const before = displayTextOf(
+      { ...field, value: live.takenOver[name] },
+      state.appLocale,
+      translate,
+    );
+    // A long text would bury the names of the other fields.
+    if (before === "" || before.length > MAX_BEFORE_LENGTH) return field.label;
+    return translate("kumiko.form.live.fieldBefore", { field: field.label, value: before });
+  };
   if (live.notice.length === 0 && !refused) return undefined;
   const fieldNames = refused ? undecided.map(({ field }) => field.field) : live.notice;
-  const fields = fieldNames.map(labelOf).join(", ");
+  const fields = fieldNames.map(nameField).join(", ");
   // A field on another tab or step is reached from here; one on screen has its own buttons.
   const links = undecided
     .filter((shown) => !isOnCurrentScreen(engine, shown))
@@ -135,30 +148,51 @@ export function renderLiveNotice<TValues extends FormValues, TCtx>(
   );
 }
 
-// Their value in the read-view format, and the two ways to settle it; typing in the field above
-// settles nothing.
-export function liveConflictAppendix<TValues extends FormValues, TCtx>(
+// Beside the label, so marking a field moves nothing while the user types further down.
+export function liveTakenOverMark<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+  field: EditFieldViewModel,
+): ReactNode | undefined {
+  const { state, form } = model.engine;
+  if (!(field.field in form.live.takenOver) || field.field in form.live.conflicts) return undefined;
+  const { Text } = state.primitives;
+  return (
+    <Text variant="small" testId={`render-edit-live-taken-${field.field}`}>
+      {state.translate("kumiko.form.live.takenOver")}
+    </Text>
+  );
+}
+
+// Under the field: their value and the two ways to settle it (typing above settles nothing), then
+// what keeping the own value means for the save.
+export function liveFieldAppendix<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
   field: EditFieldViewModel,
 ): ReactNode | undefined {
   const { state, form } = model.engine;
   const { live } = form;
-  if (!(field.field in live.conflicts)) return undefined;
   const { Button, Grid, Text } = state.primitives;
   const { translate } = state;
+  if (!(field.field in live.conflicts)) {
+    return live.keptMine.has(field.field) ? (
+      <Text variant="muted" testId={`render-edit-live-mine-${field.field}`}>
+        {translate("kumiko.form.live.mineApplies")}
+      </Text>
+    ) : undefined;
+  }
   const theirs = displayTextOf(
     { ...field, value: live.conflicts[field.field] },
     state.appLocale,
     translate,
   );
   return (
-    <Grid columns="auto" tight>
+    <Grid columns={1} tight>
       <Text variant="muted" testId={`render-edit-live-theirs-${field.field}`}>
         {translate("kumiko.form.live.theirValue", { value: theirs })}
       </Text>
       <Button
         type="button"
-        variant="link"
+        variant="secondary"
         size="sm"
         onClick={() => live.takeTheirs(field.field)}
         ref={(button: HTMLButtonElement | null) => {
@@ -171,7 +205,7 @@ export function liveConflictAppendix<TValues extends FormValues, TCtx>(
       </Button>
       <Button
         type="button"
-        variant="link"
+        variant="secondary"
         size="sm"
         onClick={() => live.keepMine(field.field)}
         testId={`render-edit-live-keep-${field.field}`}

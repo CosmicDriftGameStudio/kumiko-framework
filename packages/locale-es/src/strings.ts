@@ -1118,11 +1118,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.form.live.deleted":
     "Esta entrada se eliminó entretanto. Ya no se puede guardar, tus datos siguen aquí.",
   "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.fieldBefore": "{field} (antes: {value})",
   "kumiko.form.live.keepMine": "Mantener el mío",
   "kumiko.form.live.locked":
     "Esta entrada se bloqueó entretanto. Ya no se puede guardar, tus datos siguen aquí.",
+  "kumiko.form.live.mineApplies": "Al guardar vale tu valor.",
   "kumiko.form.live.takeTheirs": "Usar este valor",
-  "kumiko.form.live.theirValue": "Ahora pone: {value}",
+  "kumiko.form.live.takenOver": "actualizado",
+  "kumiko.form.live.theirValue": "Otra persona lo ha cambiado a: {value}",
   "kumiko.form.noUnsavedChanges": "Sin cambios sin guardar",
   "kumiko.form.saved": "Guardado",
   "kumiko.form.on-this-page": "En esta página",

@@ -358,6 +358,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Dieser Eintrag wurde inzwischen gelöscht. Speichern geht nicht mehr, Ihre Eingaben stehen noch hier.",
   "kumiko.form.live.locked":
     "Dieser Eintrag wurde inzwischen gesperrt. Speichern geht nicht mehr, Ihre Eingaben stehen noch hier.",
+  "kumiko.form.live.mineApplies": "Beim Speichern gilt Ihr Wert.",
   "notesHistory.section.createMode": "Speichern Sie zuerst den Eintrag, um Notizen anzulegen.",
   "rateLimiting.errors.bucketOutsideTenant":
     "Sie können nur Rate-Limit-Buckets Ihres eigenen Mandanten oder Benutzers einsehen.",

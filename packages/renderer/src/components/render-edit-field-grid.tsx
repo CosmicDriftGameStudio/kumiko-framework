@@ -5,7 +5,7 @@ import { statusToneForOptionTone } from "../status-tone.ts";
 import { fieldCellWidth, GridCellForField } from "./grid-cell-for-field.tsx";
 import { RenderEditActionButton } from "./render-edit-action-button.tsx";
 import { fieldApprovalAppendix, isApprovalLockedField } from "./render-edit-field-approval.tsx";
-import { liveConflictAppendix } from "./render-edit-live.tsx";
+import { liveFieldAppendix, liveTakenOverMark } from "./render-edit-live.tsx";
 import type {
   FieldsSection,
   RenderEditModel,
@@ -150,7 +150,8 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
     const field = facts ? spanLongValue(rawField, columns) : rawField;
     const appendix = appendixCellProps(props, field, snapshot.values, state.primitives.StatusBadge);
     const approvalAppendix = fieldApprovalAppendix(model, field);
-    const liveAppendix = liveConflictAppendix(model, field);
+    const liveAppendix = liveFieldAppendix(model, field);
+    const takenOverMark = liveTakenOverMark(model, field);
     const valueActions = fieldValueActions(model, field);
     return (
       <GridCellForField
@@ -180,6 +181,14 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
         GridCell={GridCell}
         featureName={props.featureName}
         {...appendix}
+        {...(takenOverMark !== undefined && {
+          labelAppendix: (
+            <>
+              {takenOverMark}
+              {appendix.labelAppendix}
+            </>
+          ),
+        })}
         {...((approvalAppendix !== undefined || liveAppendix !== undefined) && {
           fieldAppendix: (
             <>

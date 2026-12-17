@@ -1123,11 +1123,14 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.form.live.deleted":
     "Questa voce è stata eliminata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
   "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.fieldBefore": "{field} (prima: {value})",
   "kumiko.form.live.keepMine": "Tieni il mio",
   "kumiko.form.live.locked":
     "Questa voce è stata bloccata nel frattempo. Non si può più salvare, quello che hai inserito c'è ancora.",
+  "kumiko.form.live.mineApplies": "Al salvataggio vale il tuo valore.",
   "kumiko.form.live.takeTheirs": "Usa questo valore",
-  "kumiko.form.live.theirValue": "Ora c'è scritto: {value}",
+  "kumiko.form.live.takenOver": "aggiornato",
+  "kumiko.form.live.theirValue": "Modificato da qualcun altro in: {value}",
   "kumiko.form.noUnsavedChanges": "Nessuna modifica non salvata",
   "kumiko.form.saved": "Salvato",
   "kumiko.form.on-this-page": "In questa pagina",

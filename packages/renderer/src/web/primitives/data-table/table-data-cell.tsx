@@ -106,7 +106,8 @@ function cellTextClass(
     !isRowActionColumn(col) &&
     m.cellEditor?.(row, col.field) === undefined
   ) {
-    return "text-muted-foreground line-through";
+    // The decoration does not reach into the opener button, an inline-block.
+    return "text-muted-foreground line-through [&_button]:line-through";
   }
   if (col.concealed === true || col.tone === "muted") return "text-muted-foreground";
   if (col.emphasis === true) return "font-semibold text-foreground";

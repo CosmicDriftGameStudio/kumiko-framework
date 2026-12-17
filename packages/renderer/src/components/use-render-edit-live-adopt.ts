@@ -6,6 +6,10 @@ export type RenderEditLive = {
   readonly notice: readonly string[];
   /** Fields both sides changed differently, with the colleague's value, until one side is chosen. */
   readonly conflicts: Readonly<Record<string, unknown>>;
+  /** Value before the colleague's change, of each field taken over while this form held input; until the notice is dismissed. */
+  readonly takenOver: Readonly<Record<string, unknown>>;
+  /** Fields whose conflict the user settled for their own value, until the save. */
+  readonly keptMine: ReadonlySet<string>;
   /** Set once a save was refused because of undecided fields. */
   readonly saveRefused: boolean;
   readonly focusRequest: { readonly field: string; readonly nonce: number } | null;
@@ -31,6 +35,7 @@ export type RenderEditLive = {
 };
 
 const NO_CONFLICTS: Readonly<Record<string, unknown>> = {};
+const NONE_KEPT: ReadonlySet<string> = new Set();
 
 // Merges each newer `initial` (a refetch of the record someone else saved) into the form without
 // touching what the user typed; the key of the host stays, so focus, caret and input survive.
@@ -41,6 +46,8 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
 ): RenderEditLive {
   const [notice, setNotice] = useState<readonly string[]>([]);
   const [conflicts, setConflicts] = useState<Readonly<Record<string, unknown>>>(NO_CONFLICTS);
+  const [takenOver, setTakenOver] = useState<Readonly<Record<string, unknown>>>(NO_CONFLICTS);
+  const [keptMine, setKeptMine] = useState(NONE_KEPT);
   const [saveRefused, setSaveRefused] = useState(false);
   const takeButtons = useRef(new Map<string, HTMLButtonElement>());
   const [focusRequest, setFocusRequest] = useState<RenderEditLive["focusRequest"]>(null);
@@ -77,6 +84,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   useEffect(() => {
     // skip: same record object as before, nothing new arrived
     if (lastInitialRef.current === initial) return;
+    const before = lastInitialRef.current;
     lastInitialRef.current = initial;
     // skip: the host did not opt in, `initial` stays the mount-time snapshot
     if (!enabled) return;
@@ -100,6 +108,10 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
           setNotSavedYet(true);
         }
         if (foundFields.length > 0 || settled.length > 0) {
+          setKeptMine(
+            (prev) =>
+              new Set([...prev].filter((field) => !(field in found) && !settled.includes(field))),
+          );
           setConflicts((prev) =>
             Object.fromEntries(
               Object.entries({ ...prev, ...found }).filter(([field]) => !settled.includes(field)),
@@ -109,6 +121,12 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
         // A clean form takes the new values silently: nobody lost or typed anything.
         const named = wasDirty || merge !== null ? [...adopted, ...foundFields] : foundFields;
         if (named.length > 0) setNotice((prev) => [...new Set([...prev, ...named])]);
+        if (wasDirty || merge !== null) {
+          setTakenOver((prev) => ({
+            ...Object.fromEntries(adopted.map((field) => [field, before[field]])),
+            ...prev,
+          }));
+        }
       });
   }, [initial, enabled, controller]);
 
@@ -131,6 +149,14 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
     [controller, dropConflict],
   );
 
+  const keepMine = useCallback(
+    (field: string): void => {
+      setKeptMine((prev) => new Set([...prev, field]));
+      dropConflict(field);
+    },
+    [dropConflict],
+  );
+
   const refuseSaveWhileUndecided = useCallback((): boolean => {
     if (Object.keys(conflictsRef.current).length === 0) return false;
     setSaveRefused(true);
@@ -140,6 +166,8 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   const clearAfterSave = useCallback((): void => {
     setNotice([]);
     setConflicts(NO_CONFLICTS);
+    setTakenOver(NO_CONFLICTS);
+    setKeptMine(NONE_KEPT);
     setSaveRefused(false);
     setNotSavedYet(false);
     autoRetriedRef.current = false;
@@ -152,11 +180,14 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   return {
     notice,
     conflicts,
+    takenOver,
+    keptMine,
     saveRefused,
     focusRequest,
     takeButtons,
     dismissNotice: () => {
       setNotice([]);
+      setTakenOver(NO_CONFLICTS);
       setNotSavedYet(false);
     },
     notSavedYet,
@@ -169,7 +200,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
     },
     canMergeAgain: () => !autoRetriedRef.current,
     takeTheirs,
-    keepMine: dropConflict,
+    keepMine,
     requestFocus: (field) => setFocusRequest((prev) => ({ field, nonce: (prev?.nonce ?? 0) + 1 })),
     refuseSaveWhileUndecided,
     clearAfterSave,

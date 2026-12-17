@@ -1139,11 +1139,14 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.form.live.deleted":
     "Cette entrée a été supprimée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
   "kumiko.form.live.dismiss": "OK",
+  "kumiko.form.live.fieldBefore": "{field} (avant : {value})",
   "kumiko.form.live.keepMine": "Garder la mienne",
   "kumiko.form.live.locked":
     "Cette entrée a été verrouillée entre-temps. L'enregistrement n'est plus possible, vos saisies sont toujours là.",
+  "kumiko.form.live.mineApplies": "Votre valeur comptera à l'enregistrement.",
   "kumiko.form.live.takeTheirs": "Prendre cette valeur",
-  "kumiko.form.live.theirValue": "Il y a maintenant : {value}",
+  "kumiko.form.live.takenOver": "mis à jour",
+  "kumiko.form.live.theirValue": "Modifié par quelqu'un d'autre en : {value}",
   "kumiko.form.noUnsavedChanges": "Aucune modification non enregistrée",
   "kumiko.form.saved": "Enregistré",
   "kumiko.form.on-this-page": "Sur cette page",

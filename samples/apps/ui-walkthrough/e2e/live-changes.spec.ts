@@ -232,7 +232,7 @@ test("form: a field both changed keeps the input, shows the other value and must
     await expect(frist).toHaveValue("6 Monate");
     await expect(fieldInput(page, "einheit")).toHaveValue("Praxis 2. OG");
     await expect(page.getByTestId("render-edit-live-theirs-kuendigungsfrist")).toHaveText(
-      "Dort steht jetzt: 1 Monat",
+      "Von jemand anderem geändert in: 1 Monat",
     );
     await expect(page.getByTestId("render-edit-live-take-kuendigungsfrist")).toHaveText(
       "Diesen Wert nehmen",
@@ -259,6 +259,9 @@ test("form: a field both changed keeps the input, shows the other value and must
 
     await page.getByTestId("render-edit-live-keep-kuendigungsfrist").click();
     await expect(page.getByTestId("render-edit-live-theirs-kuendigungsfrist")).toHaveCount(0);
+    await expect(page.getByTestId("render-edit-live-mine-kuendigungsfrist")).toHaveText(
+      "Beim Speichern gilt dein Wert.",
+    );
     await shot(page, "06b-konflikt-entschieden.png");
 
     await page.getByTestId("render-edit-submit").click();
@@ -319,7 +322,7 @@ test("list: a changed row swaps in place, new and dropped entries wait behind th
     await expect(showChanges).toContainText("1 neu, 1 weg");
     await expect(page.getByText("Praxis Dr. Albers")).toHaveCount(0);
     await expect(rowOf(page, krueger)).toBeVisible();
-    await expect(cellOf(page, krueger, "mieter")).toHaveClass(/text-muted-foreground/);
+    await expect(cellOf(page, krueger, "mieter")).toHaveClass(/line-through/);
     expect(await rowTop(page, ahlers)).toBe(ahlersTop);
     await shot(page, "09-liste-knopf.png");
     await shotOnPhone(page, "10-liste-knopf-mobil.png");
@@ -332,7 +335,7 @@ test("list: a changed row swaps in place, new and dropped entries wait behind th
   });
 });
 
-test("searched list: a row that no longer matches stays faded until the button is pressed", async ({
+test("searched list: a row that no longer matches stays struck until the button is pressed", async ({
   page,
   browser,
   baseURL,
@@ -364,7 +367,7 @@ test("searched list: a row that no longer matches stays faded until the button i
     const showChanges = page.getByTestId("render-list-new-data");
     await expect(showChanges).toContainText("1 neu, 1 weg");
     await expect(rowOf(page, petersen)).toBeVisible();
-    await expect(cellOf(page, petersen, "mieter")).toHaveClass(/text-muted-foreground/);
+    await expect(cellOf(page, petersen, "mieter")).toHaveClass(/line-through/);
     await expect(rowOf(page, bergmann)).toHaveCount(0);
     await shot(page, "13-suche-verblasst.png");
 

@@ -14,7 +14,11 @@ import { usePrimitives } from "../primitives.tsx";
 import { pageHelpButtonOf } from "./page-help-button.tsx";
 import { ListHeaderSlotMount, useListHeaderSlotRegistered } from "./render-list-header-slot.tsx";
 import { renderReferenceLookupBridges } from "./render-list-reference-bridge.tsx";
-import { rowMutedFromField, rowToneFromField } from "./render-list-row-tone.ts";
+import {
+  rowMutedFromField,
+  rowStruckFromDropped,
+  rowToneFromField,
+} from "./render-list-row-tone.ts";
 import {
   tableChromeProps,
   tableFilterProps,
@@ -147,10 +151,8 @@ export function RenderList(props: RenderListProps): ReactNode {
     [rowTone, screen.rowToneField],
   );
   const droppedIds = newData?.removedIds;
-  const rowMuted = useMemo(
-    () => rowMutedFromField(screen.mutedRowField, droppedIds),
-    [screen.mutedRowField, droppedIds],
-  );
+  const rowMuted = useMemo(() => rowMutedFromField(screen.mutedRowField), [screen.mutedRowField]);
+  const rowStruck = useMemo(() => rowStruckFromDropped(droppedIds), [droppedIds]);
   const { localQ, setLocalQ } = useRenderListSearch(searchValue, onSearchChange);
   const { referenceRequests, handleLookupMap, enrichedVm } = useRenderListColumns({
     screen,
@@ -279,7 +281,14 @@ export function RenderList(props: RenderListProps): ReactNode {
           loadingMore,
           hasMore,
         })}
-        {...tableRowProps({ rowActions, rowActionMode, bulk, rowTone: effectiveRowTone, rowMuted })}
+        {...tableRowProps({
+          rowActions,
+          rowActionMode,
+          bulk,
+          rowTone: effectiveRowTone,
+          rowMuted,
+          rowStruck,
+        })}
         {...tableFilterProps({
           filterFacets,
           filterValues,

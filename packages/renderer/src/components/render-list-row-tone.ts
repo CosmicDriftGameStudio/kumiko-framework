@@ -10,13 +10,15 @@ export function rowToneFromField(field: string | undefined): DataTableProps["row
   };
 }
 
-/** Mutes a row whose `field` holds `true` or whose id a reload would drop. */
-export function rowMutedFromField(
-  field: string | undefined,
-  droppedIds?: ReadonlySet<string>,
-): DataTableProps["rowMuted"] {
-  const hasDropped = droppedIds !== undefined && droppedIds.size > 0;
-  if (field === undefined && !hasDropped) return undefined;
-  return (row) =>
-    (field !== undefined && row.values[field] === true) || (hasDropped && droppedIds.has(row.id));
+/** Mutes a row whose `field` holds `true`. */
+export function rowMutedFromField(field: string | undefined): DataTableProps["rowMuted"] {
+  return field === undefined ? undefined : (row) => row.values[field] === true;
+}
+
+/** Strikes a row a reload would drop; grey alone is easy to miss on a phone card. */
+export function rowStruckFromDropped(
+  droppedIds: ReadonlySet<string> | undefined,
+): DataTableProps["rowStruck"] {
+  if (droppedIds === undefined || droppedIds.size === 0) return undefined;
+  return (row) => droppedIds.has(row.id);
 }
