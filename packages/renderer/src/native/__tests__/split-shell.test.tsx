@@ -24,6 +24,7 @@ import {
   waitFor,
 } from "../../web/__tests__/test-utils.tsx";
 import type { NativeFileServer } from "../file-server.ts";
+import type { HomeCreateEntry } from "../home-create-menu.ts";
 import type { NativeSystemControls } from "../system-controls.ts";
 import {
   activateNativeStack,
@@ -184,6 +185,7 @@ function shell(
   visibleScreens?: readonly string[],
   customScreens: Readonly<Record<string, () => ReactNode>> = {},
   fileServer?: NativeFileServer,
+  homeCreateEntries?: readonly HomeCreateEntry[],
 ): ReactElement {
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
@@ -208,6 +210,7 @@ function shell(
                           appName="Ops"
                           {...(hiddenScreens !== undefined && { hiddenScreens })}
                           {...(visibleScreens !== undefined && { visibleScreens })}
+                          {...(homeCreateEntries !== undefined && { homeCreateEntries })}
                           onSignOut={onSignOut}
                         />
                       </DashboardBodyProvider>
@@ -312,6 +315,27 @@ describe("wide window", () => {
     const probe = await waitFor(() => screen.getByTestId("probe"));
     expect(probe.getAttribute("data-file-server")).toBe("true");
     expect(probe.getAttribute("data-controls")).toBe("true");
+  });
+
+  test("a single own plus entry opens its screen on the first tap, without a menu", async () => {
+    setWindowWidth(WIDE);
+    render(
+      shell(
+        { Split: RecordingSplit },
+        () => {},
+        { features: [feature] },
+        ["admin"],
+        undefined,
+        undefined,
+        {},
+        undefined,
+        [{ screenId: "notes", label: "Write a note" }],
+      ),
+    );
+    const plus = screen.getByTestId("sidebar-create");
+    expect(plus.getAttribute("aria-label")).toBe("Write a note");
+    fireEvent.click(plus);
+    await waitFor(() => expect(isSelected("nav-ops:nav:notes")).toBe(true));
   });
 
   test("picking an entry replaces the detail; the sidebar stays and marks the pick", async () => {

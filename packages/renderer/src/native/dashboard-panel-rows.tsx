@@ -33,7 +33,7 @@ import {
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
-import { RowRule } from "./layout-helpers.tsx";
+import { RowRule, useIsWideLayout } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import {
   androidSectionHeading,
@@ -234,6 +234,7 @@ export function ListPanel({
   const locale = useLocale().locale();
   const resolveScreenLink = useScreenLinkResolver();
   const openFooter = useFooterTarget(panel.footerLink);
+  const wide = useIsWideLayout();
   const { data, error, refetch } = useDashboardQuery<ListEnvelope>(
     panel.query,
     panelPayload(panel, screenParams),
@@ -249,7 +250,7 @@ export function ListPanel({
     );
   }
   if (data === null) return null;
-  const rows = (data.rows ?? []).slice(0, panel.narrow?.limit);
+  const rows = (data.rows ?? []).slice(0, wide ? undefined : panel.narrow?.limit);
   const columns = panelColumnsOf(panel);
   const layout = panelRowLayoutOf(columns);
   if (rows.length === 0) {
@@ -271,7 +272,7 @@ export function ListPanel({
         const timeColumn = layout.lines.find(
           (column) => panelTimeText(column, row, locale, translate, nowMs) !== undefined,
         );
-        const detail = panelDetailText(columns, row);
+        const detail = panelDetailText(columns, row, wide);
         const lines = [
           ...layout.lines
             .filter((column) => column !== timeColumn)
@@ -314,7 +315,7 @@ export function ListPanel({
             )}
             <View style={styles.texts}>
               <Text style={styles.title} numberOfLines={2}>
-                {panelTitleText(panel, layout.title, row, locale, translate)}
+                {panelTitleText(panel, layout.title, row, locale, translate, wide)}
               </Text>
               {badges.length === 0 ? null : (
                 <View style={styles.badges}>

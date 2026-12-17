@@ -86,16 +86,18 @@ export function panelRowLayoutOf(columns: readonly PanelColumn[]): PanelRowLayou
   };
 }
 
-/** The row's title: a `cardTitle` column wins; otherwise the phone card's `narrow.titleField`, like the web card. */
+/** The row's title: a `cardTitle` column wins; otherwise, on a phone, `narrow.titleField` like the web card. */
 export function panelTitleText(
   panel: Pick<DashboardListPanel, "narrow">,
   title: PanelColumn | undefined,
   values: Readonly<Record<string, unknown>>,
   locale: string,
   t: Translate,
+  wide: boolean,
 ): string {
   const { narrow } = panel;
   if (
+    !wide &&
     title?.cardTitle !== true &&
     narrow?.titleField !== undefined &&
     (narrow.layout ?? "cards") === "cards"
@@ -106,14 +108,15 @@ export function panelTitleText(
   return title === undefined ? "" : panelCellText(title, values, locale, t);
 }
 
-/** The muted detail line of a hint column, preferring its shorter phone variant like the web card. */
+/** The muted detail line of a hint column; a phone prefers its shorter variant like the web card. */
 export function panelDetailText(
   columns: readonly PanelColumn[],
   values: Readonly<Record<string, unknown>>,
+  wide: boolean,
 ): string | undefined {
   for (const { hint } of columns) {
     if (hint === undefined) continue;
-    const field = hint.narrowDetailField ?? hint.detailField;
+    const field = wide ? hint.detailField : (hint.narrowDetailField ?? hint.detailField);
     const text = field === undefined ? undefined : nonEmptyString(values[field]);
     if (text !== undefined) return text;
   }

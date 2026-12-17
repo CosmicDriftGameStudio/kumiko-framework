@@ -142,7 +142,7 @@ Below `lg` the columns stack; below `sm` the order follows `narrowOrder`. Panel 
 
 A list column with `display: "button"` draws its screen link as an outline button; `variant: "primary"` fills it. The variant needs `display: "button"` and applies to dashboard list panels only.
 
-In the native app a list panel row takes its title from the `cardTitle` column, else from `narrow.titleField` (layout `"cards"`), else from the first column that is neither badge nor button nor link column (`linkScreenField`), on at most two lines. A `display: "badge"` column becomes a small tinted badge (tone from `badgeToneField`), a `display: "button"` or `linkScreenField` column a tappable text action under the row; an action whose screen does not resolve or whose text is empty is left out. The hint's `narrowDetailField ?? detailField` is a muted line, `narrow.limit` caps the rows, and a timestamp column stays on the right.
+In the native app a list panel row takes its title from the `cardTitle` column, else on a phone from `narrow.titleField` (layout `"cards"`), else from the first column that is neither badge nor button nor link column (`linkScreenField`), on at most two lines. A `display: "badge"` column becomes a small tinted badge (tone from `badgeToneField`), a `display: "button"` or `linkScreenField` column a tappable text action under the row; an action whose screen does not resolve or whose text is empty is left out. The hint's detail is a muted line (`narrowDetailField ?? detailField` on a phone), `narrow.limit` caps the rows on a phone, and a timestamp column stays on the right.
 
 ## Stat groups: `subtitle`, `span` and strip icons
 
