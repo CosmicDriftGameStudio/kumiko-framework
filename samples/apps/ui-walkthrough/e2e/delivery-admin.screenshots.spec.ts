@@ -1,8 +1,8 @@
 // @runtime test
 // The support desk's masks for delivery: log, address search, history of an address, blocked
-// addresses, held deliveries, and the hint in the person's own settings. Runs only with
-// SCREENSHOT_DIR set. The pictures show the seeded data and must run before delivery-admin.spec.ts
-// lifts the block and the hold.
+// addresses, held deliveries, and the hint in the person's own settings, then the two flows that
+// change that data: lift the block, let the held mail go out. One serial file, because the pictures
+// and their checks need the seeded block and hold, and a second file would run beside this one.
 
 import {
   captureScreenshot,
@@ -96,4 +96,33 @@ test("m7 own settings warn about the bouncing address", async ({ page }) => {
   await page.goto("/notification-settings");
   await expect(page.getByText("E-Mails an deine Adresse kommen zurück")).toBeVisible();
   await shot(page, "m7-einstellungen-adresse-gesperrt");
+});
+
+test("search an address, read the history, lift the block", async ({ page }) => {
+  await loginAs(page, PLATFORM_ADMIN_EMAIL, PLATFORM_ADMIN_PASSWORD);
+  await page.goto("/delivery-log");
+  await page.getByRole("button", { name: "Nach Adresse suchen" }).click();
+  await page.getByLabel("E-Mail-Adresse").fill(TENANT_ADMIN_EMAIL);
+  await page.getByLabel("Anlass").fill("Anruf, Mail nicht angekommen");
+  await page.getByRole("button", { name: "Suchen" }).click();
+
+  await expect(page.getByText("Gesperrt, weil E-Mails zurückkamen").first()).toBeVisible();
+  await expect(page.getByText("Unzustellbar").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Sperre aufheben" }).first().click();
+  await page.getByRole("button", { name: "Sperre aufheben" }).last().click();
+  await expect(page.getByText("Erreichbar").first()).toBeVisible();
+});
+
+test("hold a kind of mail and let the waiting ones go out", async ({ page }) => {
+  await loginAs(page, PLATFORM_ADMIN_EMAIL, PLATFORM_ADMIN_PASSWORD);
+  await page.goto("/delivery-holds");
+  await expect(page.getByText("Anmeldecodes und Sicherheitsmails gehen immer raus.")).toBeVisible();
+  await page.getByRole("button", { name: "Weiter senden" }).first().click();
+  await expect(
+    page.getByText(/Wartende Nachrichten: 1\. Jede geht in den nächsten 10 Minuten einmal raus/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Weiter senden" }).last().click();
+  // The seeded ended hold plus the one just released.
+  await expect(page.getByText("Läuft wieder")).toHaveCount(2);
 });

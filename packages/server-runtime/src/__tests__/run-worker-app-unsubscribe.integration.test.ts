@@ -12,6 +12,8 @@ import {
   createDeliveryFeature,
   DELIVERY_CHANNEL_EXTENSION,
   deliveryAttemptsTable,
+  deliveryHoldsTable,
+  notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
   notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
@@ -124,6 +126,8 @@ beforeAll(async () => {
       configValuesTable,
       tenantMembershipsTable,
       deliveryAttemptsTable,
+      deliveryHoldsTable,
+      notificationAddressBlocksTable,
       notificationAddressOptOutsTable,
       notificationPreferencesTable,
     });

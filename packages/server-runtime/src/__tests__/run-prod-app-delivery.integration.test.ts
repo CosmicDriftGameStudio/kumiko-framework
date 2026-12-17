@@ -18,6 +18,8 @@ import {
 import {
   createDeliveryFeature,
   deliveryAttemptsTable,
+  deliveryHoldsTable,
+  notificationAddressBlocksTable,
   notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import {
@@ -169,6 +171,8 @@ beforeAll(async () => {
       notificationPreferencesTable,
       tenant_secrets: tenantSecretsTable,
       store_delivery_attempts: deliveryAttemptsTable,
+      deliveryHoldsTable,
+      notificationAddressBlocksTable,
     });
     await unsafeEnsureEntityTable(db, tenantEntity, "tenant");
   } finally {

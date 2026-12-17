@@ -93,6 +93,8 @@ export {
 } from "./system-channel-context.ts";
 export {
   deliveryAttemptsTable,
+  deliveryHoldsTable,
+  notificationAddressBlocksTable,
   notificationAddressOptOutEntity,
   notificationAddressOptOutsTable,
   notificationPoliciesTable,
