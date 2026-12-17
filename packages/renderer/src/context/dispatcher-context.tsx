@@ -20,12 +20,21 @@ const QueryHubContext = createContext<QueryHub | null>(null);
 export type DispatcherProviderProps = {
   readonly dispatcher: Dispatcher;
   readonly children: ReactNode;
+  // Query answers kept in memory after their screen closes, see `QueryHubOptions`. Default 0: none.
+  readonly retainedAnswers?: number;
 };
 
-export function DispatcherProvider({ dispatcher, children }: DispatcherProviderProps): ReactNode {
+export function DispatcherProvider({
+  dispatcher,
+  children,
+  retainedAnswers = 0,
+}: DispatcherProviderProps): ReactNode {
   // Pools live with the provider so every hook of one query name shares them.
   const [queryPools] = useState(createQueryPools);
-  const queryHub = useMemo(() => createQueryHub(dispatcher, queryPools), [dispatcher, queryPools]);
+  const queryHub = useMemo(
+    () => createQueryHub(dispatcher, queryPools, { retainedAnswers }),
+    [dispatcher, queryPools, retainedAnswers],
+  );
   return (
     <DispatcherContext value={dispatcher}>
       <QueryHubContext value={queryHub}>{children}</QueryHubContext>

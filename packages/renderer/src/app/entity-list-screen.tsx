@@ -877,6 +877,7 @@ function EntityListBody({
       error={listRows.error}
       translate={effectiveTranslate}
       onRetry={listRows.retry}
+      answeredAt={listRows.answeredAt}
     />
   ) : null;
 

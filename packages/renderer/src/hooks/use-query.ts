@@ -18,8 +18,8 @@ export { entityFromQueryType } from "./live-query-entities.ts";
 // React wrapper around the query hub of the DispatcherProvider. Hooks with the
 // same type and serialized payload share one state per key: one request on
 // mount, one per polling tick and live refetch, and a refetch from any hook
-// updates all of them. The state is held only while a hook is subscribed, so
-// there is no cache; `refetch` reloads after a mutation.
+// updates all of them. The state is held only while a hook is subscribed
+// (unless the provider asks the hub to retain answers); `refetch` reloads after a mutation.
 //
 // Cancellation lives in the hub: a newer fetch aborts the older one's network
 // call, and the last unsubscribe aborts whatever is still running.
@@ -35,8 +35,12 @@ export type UseQueryResult<TData> = {
   readonly refetch: () => Promise<void>;
 };
 
-// Counts answers when the hook was asked to `trackAnswers`, else 0.
-type AnswerCount = { readonly answerSeq: number };
+type AnswerCount = {
+  // Counts answers when the hook was asked to `trackAnswers`, else 0.
+  readonly answerSeq: number;
+  // Time (ms) of the last successful answer for the shown data; null before the first one.
+  readonly answeredAt: number | null;
+};
 
 export type UseQueryOptions = {
   // When false, skips the automatic fetch-on-mount and re-fetch on
@@ -183,6 +187,8 @@ export function useQuery<TData>(
     data: shown ? selectQueryData<TData>(shown, resultField) : null,
     error: shown?.error ?? null,
     loading: state === undefined ? enabled : state.loading,
+    // Read at render time: an error or any state change redraws, an unchanged answer wakes nobody.
+    answeredAt: state?.settled === true && state.hasData ? hub.getAnsweredAt(key) : null,
     refetch,
     answerSeq,
   };
