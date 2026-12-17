@@ -26,6 +26,7 @@ import {
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
+import { RowButton, rowButtonOf } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
 import {
   RowDetailContext,
@@ -400,6 +401,7 @@ function RowContent({
   checked,
   look,
   editedFields,
+  hasButton,
 }: {
   readonly props: DataTableProps;
   readonly row: ListRowViewModel;
@@ -410,13 +412,15 @@ function RowContent({
   readonly checked: boolean;
   readonly look: RowLook;
   readonly editedFields: ReadonlySet<string>;
+  /** The row ends with a button, which takes the place of the chevron. */
+  readonly hasButton: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   // A tap in select mode chooses the row and opens nothing.
-  const hasChevron = opens && !selecting && Platform.OS !== "android";
+  const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
   const tileNode =
     tile.initials !== "" && !checked ? (
       <InitialsAvatar initials={tile.initials} />
@@ -436,7 +440,7 @@ function RowContent({
         locale={locale}
         hasTile={tile.drawn}
         time={time}
-        atEdge={!hasChevron}
+        atEdge={!hasChevron && !hasButton}
         opens={opens}
         look={look}
         editedFields={editedFields}
@@ -615,6 +619,7 @@ function RowTail({
   title,
   row,
   actions,
+  button,
   hasDetailOpener,
   selecting,
   ruleAt,
@@ -625,6 +630,7 @@ function RowTail({
   readonly title: string;
   readonly row: ListRowViewModel;
   readonly actions: readonly DataTableRowAction[];
+  readonly button: DataTableRowAction | undefined;
   readonly hasDetailOpener: boolean;
   readonly selecting: boolean;
   readonly ruleAt: "top" | "bottom" | undefined;
@@ -634,6 +640,14 @@ function RowTail({
   const styles = useThemedStyles(rowStyles);
   return (
     <>
+      {button !== undefined && (
+        <RowButton
+          key={button.id}
+          action={button}
+          row={row}
+          testId={`${rowTestId}-button-${button.id}`}
+        />
+      )}
       {actions.length > 0 && showsRowMenu(hasDetailOpener, selecting) && (
         <RowMenu title={title} row={row} actions={actions} testId={rowTestId} />
       )}
@@ -701,6 +715,7 @@ export function ListRow({
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);
   const editedFields = new Set(editors.map((entry) => entry.field));
+  const button = rowButtonOf(actions, selecting);
   const content = (
     <RowContent
       props={props}
@@ -712,9 +727,10 @@ export function ListRow({
       checked={checkedTile}
       look={look}
       editedFields={editedFields}
+      hasButton={button !== undefined}
     />
   );
-  // The menu and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
+  // The menu, button and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.
   return (
     <View>
       <RowSwipe row={row} actions={actions} suspended={selecting} rowTitle={title}>
@@ -755,6 +771,7 @@ export function ListRow({
             title={title}
             row={row}
             actions={actions}
+            button={button}
             hasDetailOpener={detailOpener !== undefined}
             selecting={selecting}
             ruleAt={ruleSideOf(first, last)}

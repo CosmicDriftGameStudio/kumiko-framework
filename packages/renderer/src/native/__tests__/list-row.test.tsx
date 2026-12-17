@@ -499,3 +499,55 @@ describe("the title line", () => {
     expect(titleWhiteSpace(true)).not.toBe("nowrap");
   });
 });
+
+describe('a row action with display: "button"', () => {
+  const checkIn = {
+    id: "check-in",
+    label: "Check in",
+    style: "primary",
+    display: "button",
+  } as const;
+
+  test("stands on the row, runs with one tap and opens nothing", async () => {
+    const openDetail = mock((_detail: RowDetail) => {});
+    let finish = (): void => {};
+    const onTrigger = mock(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(
+      <RowDetailContext value={openDetail}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS.slice(0, 1)}
+          rowActions={[{ ...checkIn, onTrigger }]}
+        />
+      </RowDetailContext>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Check in"));
+    await user.click(screen.getByText("Check in"));
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+    expect(openDetail).not.toHaveBeenCalled();
+
+    await act(async () => finish());
+    await user.click(screen.getByText("Check in"));
+    expect(onTrigger).toHaveBeenCalledTimes(2);
+  });
+
+  test("shows the first one the row offers; other actions stay off the row", () => {
+    render(
+      <RowDetailContext value={() => {}}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={LEASE_ROWS.slice(0, 1)}
+          rowActions={[
+            { id: "print", label: "Drucken", onTrigger: () => {} },
+            { ...checkIn, isVisible: () => false, onTrigger: () => {} },
+            { ...checkIn, id: "undo", label: "Undo", onTrigger: () => {} },
+          ]}
+        />
+      </RowDetailContext>,
+    );
+    screen.getByText("Undo");
+    expect(screen.queryByText("Check in")).toBeNull();
+    expect(screen.queryByText("Drucken")).toBeNull();
+  });
+});
