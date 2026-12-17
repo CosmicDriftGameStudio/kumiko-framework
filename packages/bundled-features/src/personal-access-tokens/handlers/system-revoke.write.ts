@@ -1,27 +1,27 @@
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import * as z from "zod";
 import { appendRevokedEventsInHandler, type RevokedRow } from "../revoked-token-events.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
+import { patSystemRevokePayloadSchema } from "../system-schemas.ts";
 import { API_TOKEN_SOURCE } from "../web/constants.ts";
 
 // runsWhenFeatureOff: a revocation only removes access, like revoke-for-user.
 export const systemRevokePatWrite = defineWriteHandler({
   name: "system-revoke",
-  schema: z.object({ tokenId: z.uuid() }),
+  schema: patSystemRevokePayloadSchema,
   access: { roles: [SYSTEM_ROLE] },
   dispatchOnly: true,
   runsWhenFeatureOff: true,
   agent: { expose: false },
   description:
-    "Revokes one token of the tenant for server-side code such as an authorization server, whoever holds it; answers revoked false when it was already revoked or does not exist; not reachable over HTTP.",
+    "Revokes one MCP token of the tenant for server-side code such as an authorization server, whoever holds it; answers revoked false when it was already revoked, is no MCP token or does not exist; not reachable over HTTP.",
   handler: async (event, ctx) => {
     const updated = await updateMany<RevokedRow>(
       ctx.db,
       apiTokenTable,
       { revokedAt: Temporal.Now.instant() },
-      { id: event.payload.tokenId, tenantId: event.user.tenantId, revokedAt: null },
+      { id: event.payload.tokenId, tenantId: event.user.tenantId, kind: "mcp", revokedAt: null },
     );
     await appendRevokedEventsInHandler(ctx.events, updated);
     if (updated.length > 0) await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);

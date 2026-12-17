@@ -1005,6 +1005,8 @@ export const ACCESS_INVALIDATION_CONSUMER_NAME = "system:consumer:access-invalid
 
 const SESSION_REVOKED_EVENT_TYPE = "sessions:event:session-revoked";
 const PAT_REVOKED_EVENT_TYPE = "personal-access-tokens:event:pat-revoked";
+// A re-keyed token ends the streams of its old secret like a revoke; same payload shape.
+const PAT_REKEYED_EVENT_TYPE = "personal-access-tokens:event:pat-rekeyed";
 const TENANT_MEMBERSHIP_UPDATED_EVENT_TYPE = "tenant-membership.updated";
 const TENANT_MEMBERSHIP_DELETED_EVENT_TYPE = "tenant-membership.deleted";
 
@@ -1151,7 +1153,7 @@ export function createAccessInvalidationEventConsumer(
         await publish(userId, readSessionRevokedScope(event.payload));
       }
 
-      if (event.type === PAT_REVOKED_EVENT_TYPE) {
+      if (event.type === PAT_REVOKED_EVENT_TYPE || event.type === PAT_REKEYED_EVENT_TYPE) {
         const userId = event.payload["userId"];
         // skip: malformed pat-revoked payload — same fail-open reasoning as
         // session-revoked above.

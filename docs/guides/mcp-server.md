@@ -144,21 +144,24 @@ This only announces the authorization server. The token a client then presents m
 
 Every tool in `tools/list` also carries a `title` and, for write tools, `destructiveHint: true`; read tools carry `readOnlyHint: true`.
 
-## Tokens aus einem eigenen Autorisierungsserver
+## Tokens from your own authorization server
 
-Ein eigener OAuth-Server der App (ein Feature mit `r.httpRoute` für Autorisierung und Token-Endpunkt) stellt die Zugriffstokens als `mcp`-Tokens des Token-Features aus. Der Token-Endpunkt wird anonym aufgerufen; die Aufrufe laufen deshalb ohne Nutzersitzung als Systemnutzer des Mandanten, ohne HTTP-Umweg:
+An app's own OAuth server (a feature with `r.httpRoute` for the authorization and token endpoints) can issue the access tokens as `mcp` tokens of the token feature. The token endpoint is called anonymously, so the calls run without a user session as the tenant's system user, with no HTTP detour. A route gets this only by naming the handlers it may reach:
 
 ```ts
 r.httpRoute({
   method: "POST",
   path: "/oauth/token",
   anonymous: true,
+  systemDispatch: {
+    reason: "Token endpoint issues and rotates MCP tokens for an authorized user",
+    allow: [PatSystemApi.issue.qualifiedName, PatSystemApi.rekey.qualifiedName],
+  },
   handler: async (c, deps) => {
-    const caller = { as: "system", tenantId } as const;
     const issued = await deps.dispatch.write(
       PatSystemApi.issue,
       { userId, scopes: ["parcels:read"], ttlSeconds: 86_400, label: "Claude", meta: "claude.ai" },
-      caller,
+      { as: "system", tenantId },
     );
     // refresh: PatSystemApi.rekey { tokenId, ttlSeconds }
     // logout / reuse detected: PatSystemApi.revoke { tokenId }
@@ -168,10 +171,13 @@ r.httpRoute({
 });
 ```
 
-- `issue` prüft Mitgliedschaft im Mandanten, den Scope-Katalog der App, `mcpTokenMaxDays` und `mcpTokensPerUser` (nur aktive Tokens zählen). `rekey` tauscht das Geheimnis derselben Zeile aus, das alte gilt sofort nicht mehr und die Laufzeit beginnt neu; eine Verbindung bleibt eine Zeile in "Meine Tokens", mit `label` und `meta`.
-- Die Handler sind `dispatchOnly` und nur für die Rolle `system` zugänglich: `/api/write`, `/api/query` und Agenten erreichen sie nicht. Alle Aufrufe sehen nur die Tokens des angegebenen Mandanten.
-- Ein so ausgestelltes Token ist ein normales `mcp`-Token: nur `/api/mcp`, nur sein Mandant, widerrufbar in "Meine Tokens" und in der Admin-Liste. Widerruf und Rekey hängen das Ereignis `pat-revoked` an, laufende SSE-Verbindungen mit dem alten Geheimnis enden.
-- `deps.dispatch.write` und `deps.dispatch.query` gelten für jede `r.httpRoute`. `{ as: "session" }` führt den Aufruf als angemeldeter Nutzer aus und geht nur auf einer Route mit `anonymous: false`.
+- `systemDispatch` is the opt-in. Without it, `{ as: "system" }` throws at call time. With it, only the qualified names in `allow` are reachable, even if another handler is open to every caller. Boot fails on an empty `reason`, an empty `allow` or a name that is no registered handler, and each use is reported through the escape-hatch audit as an identity switch. The type of `deps.dispatch` still offers `as: "system"` on every route; the check is at runtime.
+- `issue` and `rekey` check that the user is an active member of the tenant and that the tenant has MCP switched on. `issue` also checks the scope catalog of the app, `mcpTokenMaxDays` and `mcpTokensPerUser` (only active tokens count). `rekey` swaps the secret of the same row: the old one stops working at once and the lifetime starts over, so one connection stays one row in "My tokens", with its `label` and `meta`.
+- `meta` is a short connection label: at most 60 characters, letters, digits, spaces and `.-_()`; anything else is refused.
+- `revoke` ends one MCP token only; an API token with the given id is left alone and the answer is `{ revoked: false }`.
+- The handlers are `dispatchOnly` and reachable only by the `system` role: `/api/write`, `/api/query` and agents do not see them. Every call sees only the tokens of the given tenant.
+- A token issued this way is a normal `mcp` token: `/api/mcp` only, its own tenant only, revocable in "My tokens" and in the admin list. The event trail is `pat-issued` (issue), `pat-rekeyed` (rekey) and `pat-revoked` (revoke); `pat-rekeyed` and `pat-revoked` both end running SSE connections that opened with the old secret.
+- `deps.dispatch.write` and `deps.dispatch.query` exist on every `r.httpRoute`. `{ as: "session" }` runs the call as the signed-in user and works only on a route with `anonymous: false`.
 
 ## Security
 

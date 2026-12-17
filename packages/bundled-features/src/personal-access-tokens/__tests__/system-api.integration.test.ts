@@ -2,7 +2,7 @@
 // `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
-import { insertOne } from "@cosmicdrift/kumiko-framework/db";
+import { insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
@@ -30,7 +30,7 @@ import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
+import { USER_STATUS, userEntity } from "../../user/schema/user.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
 import { hashPatToken, mintPatToken } from "../hash.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
@@ -39,9 +39,9 @@ import {
   DEFAULT_MCP_TOKENS_PER_USER,
   MCP_TOKEN_PREFIX,
   PatErrors,
-  PatHandlers,
   PatQueries,
   PatSystemHandlers,
+  PatSystemQueries,
 } from "../web/constants.ts";
 
 const TENANT = testTenantId(61);
@@ -63,12 +63,18 @@ const FEATURES: ReadonlySet<string> = new Set([
 
 type Wire = { isSuccess: boolean; data?: unknown; error?: { details?: { reason?: string } } };
 
+const SYSTEM_DISPATCH = {
+  reason: "Test token endpoint that mints and rotates MCP tokens without a user session",
+  allow: [...Object.values(PatSystemHandlers), ...Object.values(PatSystemQueries)],
+};
+
 // Stands in for an authorization server's token endpoint: anonymous, no user session.
 const probeFeature = defineFeature("pat-system-probe", (r) => {
   r.httpRoute({
     method: "POST",
     path: "/pat-probe/write",
     anonymous: true,
+    systemDispatch: SYSTEM_DISPATCH,
     handler: async (c, deps) => {
       const body = (await c.req.json()) as { type: string; payload: unknown; tenantId: string };
       return c.json(
@@ -83,6 +89,7 @@ const probeFeature = defineFeature("pat-system-probe", (r) => {
     method: "POST",
     path: "/pat-probe/query",
     anonymous: true,
+    systemDispatch: SYSTEM_DISPATCH,
     handler: async (c, deps) => {
       const body = (await c.req.json()) as { type: string; payload: unknown; tenantId: string };
       return c.json(
@@ -234,6 +241,13 @@ describe("system API: issue", () => {
     expect(tooLong.isSuccess).toBe(false);
   });
 
+  test("refuses a connection label with markup characters or more than 60 characters", async () => {
+    const actor = await newUser("meta@example.com");
+    expect((await issue(actor.id, { meta: "<script>alert(1)</script>" })).isSuccess).toBe(false);
+    expect((await issue(actor.id, { meta: "x".repeat(61) })).isSuccess).toBe(false);
+    expect((await issue(actor.id, { meta: "Claude (web) v1.2_a-b" })).isSuccess).toBe(true);
+  });
+
   test("the per-user limit counts only active tokens", async () => {
     const actor = await newUser("cap@example.com");
     await insertOne(stack.db, apiTokenTable, {
@@ -300,6 +314,42 @@ describe("system API: rekey, revoke, lookup", () => {
     expect(again.error?.details?.reason).toBe(PatErrors.tokenNotActive);
   });
 
+  test("rekey is refused once the member is no longer active in the tenant", async () => {
+    const actor = await newUser("rekey-blocked@example.com");
+    const issued = await issueOk(actor.id);
+    await sessions.setUserStatus(actor.id, USER_STATUS.Restricted);
+    const result = await probe("write", PatSystemApi.rekey.qualifiedName, {
+      tokenId: issued.tokenId,
+      ttlSeconds: 60,
+    });
+    expect(result.error?.details?.reason).toBe(PatErrors.notAMember);
+  });
+
+  test("revoke leaves a token of another kind alone", async () => {
+    const actor = await newUser("revoke-api@example.com");
+    const apiTokenId = generateId();
+    await insertOne(stack.db, apiTokenTable, {
+      id: apiTokenId,
+      userId: actor.id,
+      tenantId: TENANT,
+      name: "api",
+      tokenHash: mintPatToken("api").hash,
+      prefix: "kapi_x",
+      scopes: JSON.stringify(["tokens:read"]),
+      createdAt: getTemporal().Now.instant(),
+      kind: "api",
+      expiresAt: getTemporal().Now.instant().add({ hours: 24 }),
+      revokedAt: null,
+      lastUsedAt: null,
+    });
+    const result = await probe("write", PatSystemApi.revoke.qualifiedName, { tokenId: apiTokenId });
+    expect(result.data).toEqual({ revoked: false });
+    const [row] = await selectMany<{ revokedAt: unknown }>(stack.db, apiTokenTable, {
+      id: apiTokenId,
+    });
+    expect(row?.revokedAt).toBeNull();
+  });
+
   test("findByRawToken answers the token id, null for an unknown secret", async () => {
     const actor = await newUser("find@example.com");
     const issued = await issueOk(actor.id);
@@ -338,6 +388,11 @@ describe("system API: protection rules stay", () => {
       actor,
     );
     expect(write.httpStatus).toBe(404);
-    expect(PatHandlers.create).toBeDefined();
+    const query = await stack.http.queryErr(
+      PatSystemQueries.findByRawToken,
+      { rawToken: mintPatToken("mcp").raw },
+      actor,
+    );
+    expect(query.httpStatus).toBe(404);
   });
 });

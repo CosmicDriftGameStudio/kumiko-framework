@@ -13,6 +13,7 @@ import { apiTokenTable } from "./schema/api-token.ts";
 import {
   DEFAULT_MCP_TOKENS_PER_USER,
   MCP_TOKENS_PER_USER_KEY,
+  PAT_MAX_EXPIRES_IN_DAYS,
   PatErrors,
 } from "./web/constants.ts";
 
@@ -79,6 +80,9 @@ export async function mcpLifetimeDays(
 }
 
 const SECONDS_PER_DAY = 86_400;
+
+// Hard ceiling of any token lifetime in seconds; the configured mcpTokenMaxDays only narrows it.
+export const MAX_TTL_SECONDS = PAT_MAX_EXPIRES_IN_DAYS * SECONDS_PER_DAY;
 
 export async function mcpLifetimeSecondsFailure(
   config: PatConfigReader,

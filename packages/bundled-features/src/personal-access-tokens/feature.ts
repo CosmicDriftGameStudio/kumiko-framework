@@ -30,6 +30,12 @@ import { systemRevokePatWrite } from "./handlers/system-revoke.write.ts";
 import { PAT_FEATURE_I18N, patScopeOptionTranslations } from "./i18n.ts";
 import { validateMcpKindMatchesServer } from "./kinds-check.ts";
 import { PAT_REVOKED_EVENT_SHORT, patRevokedSchema } from "./pat-revoked-event.ts";
+import {
+  PAT_ISSUED_EVENT_SHORT,
+  PAT_REKEYED_EVENT_SHORT,
+  patIssuedSchema,
+  patRekeyedSchema,
+} from "./pat-system-events.ts";
 import { createPatResolver } from "./resolver.ts";
 import { revokeAllPatTokensForUser } from "./revoke-for-user.ts";
 import { apiTokenEntity } from "./schema/api-token.ts";
@@ -169,6 +175,8 @@ export function createPersonalAccessTokensFeature(
     // different path. No projection: the payload IS the read, consumed
     // directly off the event-store NOTIFY.
     r.defineEvent(PAT_REVOKED_EVENT_SHORT, patRevokedSchema, { piiFields: "none" });
+    r.defineEvent(PAT_ISSUED_EVENT_SHORT, patIssuedSchema, { piiFields: "none" });
+    r.defineEvent(PAT_REKEYED_EVENT_SHORT, patRekeyedSchema, { piiFields: "none" });
     r.bootCheck(({ features }) => validateScopeEventContracts(scopes, features));
     r.bootCheck(({ features }) => validateMcpKindMatchesServer(kinds, features));
 

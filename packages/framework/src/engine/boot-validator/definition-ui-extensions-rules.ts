@@ -142,6 +142,16 @@ export const DEFINITION_UI_EXTENSION_RULES = {
     summary: "HTTP route rateLimit has a positive integer limit and windowSeconds.",
     fix: "Set limit and windowSeconds to positive integers.",
   },
+  httpRouteSystemDispatchInvalid: {
+    id: "http-route/system-dispatch-invalid",
+    summary: "HTTP route systemDispatch carries a valid reason and a non-empty allow list.",
+    fix: "Write a reason that explains why the route acts as the system user and list the handler names in allow.",
+  },
+  httpRouteSystemDispatchUnknownHandler: {
+    id: "http-route/system-dispatch-unknown-handler",
+    summary: "HTTP route systemDispatch.allow names only registered write or query handlers.",
+    fix: "Correct the qualified handler name or register the handler.",
+  },
   httpRouteDuplicate: {
     id: "http-route/duplicate",
     summary: "HTTP routes are unique per method and path within a feature.",
