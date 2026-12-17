@@ -720,6 +720,8 @@
 | <a id="http-route-path-not-absolute"></a>`http-route/path-not-absolute` | HTTP route paths start with a slash. | Prefix the route path with "/". | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
 | <a id="http-route-path-reserved"></a>`http-route/path-reserved` | HTTP route paths stay out of the reserved /api namespace. | Pick a path outside /api or use a query or write handler. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
 | <a id="http-route-rate-limit-invalid"></a>`http-route/rate-limit-invalid` | HTTP route rateLimit has a positive integer limit and windowSeconds. | Set limit and windowSeconds to positive integers. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+| <a id="http-route-system-dispatch-invalid"></a>`http-route/system-dispatch-invalid` | HTTP route systemDispatch carries a valid reason and a non-empty allow list. | Write a reason that explains why the route acts as the system user and list the handler names in allow. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
+| <a id="http-route-system-dispatch-unknown-handler"></a>`http-route/system-dispatch-unknown-handler` | HTTP route systemDispatch.allow names only registered write or query handlers. | Correct the qualified handler name or register the handler. | `packages/framework/src/engine/boot-validator/definition-ui-extensions-rules.ts` |
 
 ## i18n
 

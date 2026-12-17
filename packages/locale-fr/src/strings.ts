@@ -4472,6 +4472,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.errors.mcpTokenLimitReached":
     "Vous avez déjà {maxTokens} jetons MCP actifs. Révoquez-en un avant d'en créer un autre.",
   "pat.errors.mcpNotEnabled": "MCP n'est pas activé pour votre compte.",
+  "pat.errors.notAMember": "Cet utilisateur n'est pas membre de l'organisation.",
+  "pat.errors.unknownScope": "Cette portée n'est pas proposée par l'application.",
+  "pat.errors.tokenNotActive": "Ce jeton est révoqué, expiré ou inconnu.",
   "pat.errors.kindNotAllowed": "Cette application ne propose pas de jetons de ce type.",
   "pat.errors.mcpLifetimeTooLong":
     "Un jeton MCP est valable {maxDays} jours au maximum. Choisissez une durée plus courte.",
