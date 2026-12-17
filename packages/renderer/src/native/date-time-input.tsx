@@ -156,6 +156,7 @@ function PickerPair({
   readonly dateOpenRef: OpenRef;
 }): ReactNode {
   const styles = useThemedStyles(dateTimeStyles);
+  const theme = useNativeTheme();
   const t = useTranslation();
   const timeOpenRef = useRef<(() => void) | undefined>(undefined);
   // The time dialog opens in the same tick as the date lands, before this render sees it.
@@ -175,7 +176,12 @@ function PickerPair({
     ...(minimumDate !== undefined && isSameDay(value, minimumDate) && { minimumDate }),
     ...(maximumDate !== undefined && isSameDay(value, maximumDate) && { maximumDate }),
   };
-  const shared = { value, locale, ...(disabled !== undefined && { disabled }) };
+  const shared = {
+    value,
+    locale,
+    ...(disabled !== undefined && { disabled }),
+    ...(theme.brandLook === true && { accentColor: theme.primary }),
+  };
   return (
     <View style={styles.pickers}>
       <DateTimePicker
