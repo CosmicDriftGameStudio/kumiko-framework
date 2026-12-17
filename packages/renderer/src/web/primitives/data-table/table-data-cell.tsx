@@ -161,7 +161,9 @@ function CellCopyButton({
 }
 
 export function RowNote({ note }: { readonly note: string }): ReactNode {
-  return <span className="rounded-full border px-2 py-0.5 text-xs font-medium">{note}</span>;
+  return (
+    <span className="rounded-full border bg-card px-2 py-0.5 text-xs font-medium">{note}</span>
+  );
 }
 
 function TrailingRowNote({

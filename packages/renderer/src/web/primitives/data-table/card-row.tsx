@@ -237,6 +237,7 @@ function cardRowClassName(
     layout.menuBesideTitle && "flex-wrap gap-y-1",
     toneClass,
     fills && cardFillClass(rowTone?.(row)),
+    m.rowNote?.(row) !== undefined && "row-hatch",
     m.focusedRowId === row.id && ASSISTANT_FOCUS_CARD_CLASS,
     // A toned card already pads past its inner 4px stripe (see cardToneClass); a later pl-* would override it.
     !toned && cardLeftPadding(layout.leadingControls),

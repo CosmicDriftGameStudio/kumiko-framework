@@ -13,7 +13,7 @@ Screens keep up with other people's changes without moving under the reader: an 
 feature: renderer
 type: improvement
 title: An open form shows what someone else saved
-detail: When another user saves the record being edited, the form shows "Changed meanwhile" with the fields, takes over the values the user has not touched and keeps the rest. A field both changed shows the other value below the input and has to be decided before saving. A waiting row that leaves the list says "gone" beside its title (`rowNote` on `DataTable`). A save refused because the record moved on (`version_conflict`) no longer offers "Reload": the form merges the newer record and saves once more by itself unless a field needs a decision, so `render-edit-form-error-reload` is gone from entityEdit forms that edit a stored record. An own `Form` primitive renders the notice from the new `liveNotice` slot.
+detail: When another user saves the record being edited, the form shows "Changed meanwhile" with the fields, takes over the values the user has not touched and keeps the rest. A field both changed shows the other value below the input and has to be decided before saving. A waiting row that leaves the list says "gone" beside its title (`rowNote` on `DataTable`) and on the web carries grey diagonal stripes. A save refused because the record moved on (`version_conflict`) no longer offers "Reload": the form merges the newer record and saves once more by itself unless a field needs a decision, so `render-edit-form-error-reload` is gone from entityEdit forms that edit a stored record. An own `Form` primitive renders the notice from the new `liveNotice` slot.
 -->
 
 <!-- kumiko-changes

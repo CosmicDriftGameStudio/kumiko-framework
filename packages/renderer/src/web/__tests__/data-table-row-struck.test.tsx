@@ -73,6 +73,8 @@ describe("DataTable rowNote", () => {
     expect(screen.getByTestId("cell-r1-car").className).toContain("grayscale");
     expect(screen.getByTestId("cell-r2-name").textContent).toBe("Open offer");
     expect(screen.getByTestId("cell-r2-car").className).not.toContain("grayscale");
+    expect(screen.getByTestId("cell-r1-car").closest(".row-hatch")).not.toBeNull();
+    expect(screen.getByTestId("cell-r2-car").closest(".row-hatch")).toBeNull();
   });
 
   test("on cards the note stands beside the title of its row only", () => {
@@ -82,6 +84,8 @@ describe("DataTable rowNote", () => {
       expect(note.parentElement?.parentElement?.textContent).toContain("Gone offer");
       expect(note.closest("[class*='grayscale']")).not.toBeNull();
       expect(screen.getByText("Open offer").closest("[class*='grayscale']")).toBeNull();
+      expect(note.closest(".row-hatch")).not.toBeNull();
+      expect(screen.getByText("Open offer").closest(".row-hatch")).toBeNull();
     });
   });
 });
