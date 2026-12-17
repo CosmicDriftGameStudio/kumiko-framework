@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { act } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { UserRolesProvider } from "../../context/user-roles-context.tsx";
 import { DispatcherProvider, type FeatureSchema, type NavApi, NavProvider } from "../../index.ts";
 import { createMockDispatcher } from "../../testing.ts";
 import { cleanup, render, waitFor } from "../../web/__tests__/test-utils.tsx";
@@ -153,6 +154,35 @@ describe("push registration", () => {
     mount();
     await act(async () => {});
     expect(subscribeTokenChanged).not.toHaveBeenCalled();
+  });
+
+  test("with pushRoles only a user holding one of them is asked and registered", async () => {
+    const requestPermission = mock(async () => true);
+    const writes: string[] = [];
+    const dispatcher = createMockDispatcher({
+      write: (type) => {
+        writes.push(type);
+        return { isSuccess: true, data: {} };
+      },
+    });
+    const appFor = (roles: readonly string[]): ReactElement => (
+      <SystemControlsContext value={{ push: pushBinding({ requestPermission }) }}>
+        <UserRolesProvider roles={roles}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <NativePushRegistration pushRoles={["Admin", "Owner"]} />
+          </DispatcherProvider>
+        </UserRolesProvider>
+      </SystemControlsContext>
+    );
+    const { rerender } = render(appFor(["Editor"]));
+    await act(async () => {});
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+
+    // A session restored offline learns its roles later, inside the same mounted tree.
+    rerender(appFor(["Editor", "Owner"]));
+    await waitFor(() => expect(writes).toEqual([REGISTER_DEVICE_HANDLER]));
+    expect(requestPermission).toHaveBeenCalledTimes(1);
   });
 
   test("without a push binding nothing is written", async () => {

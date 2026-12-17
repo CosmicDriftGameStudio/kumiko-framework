@@ -1,0 +1,17 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: login.yaml
+- runFlow:
+    file: open-nav-item.yaml
+    env:
+      ITEM: Fußzeile
+- extendedWaitUntil:
+    visible: Inhalt der Fußzeile
+    timeout: 10000
+- assertVisible: "Link 1 · Text"
+- takeScreenshot: 121-fusszeile
+- tapOn: Text der Fußzeile
+- inputText: Alle Angaben ohne Gewähr.
+- hideKeyboard
+- assertVisible: Alle Angaben ohne Gewähr.
+- takeScreenshot: 121b-fusszeile-text

@@ -1,0 +1,25 @@
+appId: rocks.kumiko.nativeshell
+---
+- runScript:
+    file: open-incident.js
+    env:
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- runFlow: login.yaml
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Alle offenen Vorfälle.*"
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 15000
+- assertVisible: ".*Langsame API-Antworten.*"
+- tapOn:
+    id: magnifyingglass
+- inputText: Langsame
+- extendedWaitUntil:
+    notVisible: ".*${output.incidentTitle}.*"
+    timeout: 10000
+- assertVisible: ".*Langsame API-Antworten.*"
+- takeScreenshot: 162-suche-in-liste

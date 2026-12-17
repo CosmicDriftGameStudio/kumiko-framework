@@ -43,7 +43,7 @@ appId: rocks.kumiko.nativeshell
 - tapOn: Abbrechen
 - waitForAnimationToEnd
 - takeScreenshot: 62b-zeile-wieder-zu
-- tapOn: Vorfall öffnen
+- tapOn: Vorfall melden
 - extendedWaitUntil:
     visible: Schweregrad
     timeout: 10000
@@ -53,7 +53,7 @@ appId: rocks.kumiko.nativeshell
 - extendedWaitUntil:
     notVisible: Schweregrad
     timeout: 5000
-- tapOn: Vorfall öffnen
+- tapOn: Vorfall melden
 - extendedWaitUntil:
     visible: Schweregrad
     timeout: 10000
@@ -99,12 +99,17 @@ appId: rocks.kumiko.nativeshell
       - tapOn: Zurück
       - waitForAnimationToEnd
 - takeScreenshot: 66-neuer-vorfall-ausgefuellt
-- tapOn: Öffnen
+- tapOn: Vorfall melden
 - extendedWaitUntil:
     visible:
       id: toast
     timeout: 6000
 - takeScreenshot: 67-liste-nach-anlegen
+# The list holds the incident this device just created behind its new-data notice; a list that
+# shows own entries right away has none, so the tap is optional.
+- tapOn:
+    id: render-list-new-data
+    optional: true
 - tapOn: ".*${output.incidentTitle}.*"
 - waitForAnimationToEnd
 - takeScreenshot: 68-detail
@@ -130,11 +135,22 @@ appId: rocks.kumiko.nativeshell
     visible:
       id: toast
     timeout: 6000
-# Like on the web, the form returns to the list it was opened from; the resolved incident is gone there.
+# The form returns to the incident's detail page, which now reads resolved.
+- extendedWaitUntil:
+    visible: Bisherige Updates
+    timeout: 10000
+- assertVisible: Behoben
+- takeScreenshot: 71-detail-nach-beheben
+- runFlow: back.yaml
+# The open list keeps the resolved row, dimmed, until the notice that it is gone is tapped;
+# a list that applies own changes right away shows no notice.
+- tapOn:
+    id: render-list-new-data
+    optional: true
 - extendedWaitUntil:
     notVisible: ".*${output.incidentTitle}.*"
     timeout: 10000
-- takeScreenshot: 71-offene-liste-nach-beheben
+- takeScreenshot: 71b-offene-liste-nach-beheben
 - runFlow: back.yaml
 # The entry sits far down the menu; the tap has to wait until the scroll momentum has settled.
 - scrollUntilVisible:

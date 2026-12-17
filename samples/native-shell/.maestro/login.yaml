@@ -42,7 +42,7 @@ appId: rocks.kumiko.nativeshell
 # dismissed by its X at the right edge; release builds have no toast, so this stays optional.
 - runFlow:
     when:
-      visible: "Open debugger to view warnings.*"
+      visible: ".*Open debugger to view warnings.*"
     commands:
       - tapOn:
           point: 92%,93%
