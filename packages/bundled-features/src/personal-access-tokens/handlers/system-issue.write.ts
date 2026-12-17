@@ -3,7 +3,6 @@ import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/e
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import * as z from "zod";
 import { encryptForDirectWrite, unprocessable } from "../../shared/index.ts";
 import { resolveLiveTenantRoles } from "../../tenant/index.ts";
 import { mintPatToken } from "../hash.ts";
@@ -13,17 +12,20 @@ import {
   mcpNotEnabled,
   mcpTokenCapFailure,
 } from "../mcp-token-rules.ts";
+import {
+  PAT_ISSUED_AGGREGATE_TYPE,
+  PAT_ISSUED_EVENT_QN,
+  patIssuedSchema,
+} from "../pat-system-events.ts";
 import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
+import { patSystemIssuePayloadSchema } from "../system-schemas.ts";
 import {
   API_TOKEN_ENTITY_NAME,
   API_TOKEN_SOURCE,
-  PAT_MAX_EXPIRES_IN_DAYS,
   PatErrors,
   type PatKind,
 } from "../web/constants.ts";
 import { isGrantInCatalog, type PatScopeConfig } from "../web/scopes.ts";
-
-const MAX_TTL_SECONDS = PAT_MAX_EXPIRES_IN_DAYS * 86_400;
 
 // For another feature's server-side code: mints an MCP token for a member of the tenant the call
 // runs in. The same rules as the create form apply (tenant membership, scope catalog, lifetime
@@ -34,13 +36,7 @@ export function createPatSystemIssueHandler(opts: {
 }) {
   return defineWriteHandler({
     name: "system-issue",
-    schema: z.object({
-      userId: z.string().min(1).max(36),
-      scopes: z.array(z.string().min(1)).min(1),
-      ttlSeconds: z.number().int().positive().max(MAX_TTL_SECONDS),
-      label: z.string().min(1).max(120),
-      meta: z.string().min(1).max(200).optional(),
-    }),
+    schema: patSystemIssuePayloadSchema,
     access: { roles: [SYSTEM_ROLE] },
     dispatchOnly: true,
     agent: { expose: false },
@@ -98,6 +94,13 @@ export function createPatSystemIssueHandler(opts: {
         "pat:system-issue",
       );
       await insertOne(ctx.db, apiTokenTable, row);
+      await ctx.events.unsafeAppend({
+        aggregateId: generateId(),
+        aggregateType: PAT_ISSUED_AGGREGATE_TYPE,
+        type: PAT_ISSUED_EVENT_QN,
+        payload: patIssuedSchema.parse({ userId, tokenId, ...(meta !== undefined && { meta }) }),
+        expectedVersion: 0,
+      });
       await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
       return {
         isSuccess: true as const,

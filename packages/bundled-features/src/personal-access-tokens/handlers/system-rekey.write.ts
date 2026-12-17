@@ -1,26 +1,29 @@
 import { fetchOne, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
+import { resolveLiveTenantRoles } from "../../tenant/index.ts";
 import { isExpiredAt } from "../expiry.ts";
 import { mintPatToken } from "../hash.ts";
-import { mcpLifetimeSecondsFailure } from "../mcp-token-rules.ts";
-import { appendRevokedEventsInHandler, type RevokedRow } from "../revoked-token-events.ts";
+import { isMcpOffForTenant, mcpLifetimeSecondsFailure, mcpNotEnabled } from "../mcp-token-rules.ts";
+import {
+  PAT_REKEYED_AGGREGATE_TYPE,
+  PAT_REKEYED_EVENT_QN,
+  patRekeyedSchema,
+} from "../pat-system-events.ts";
+import type { RevokedRow } from "../revoked-token-events.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
-import { API_TOKEN_SOURCE, PAT_MAX_EXPIRES_IN_DAYS, PatErrors } from "../web/constants.ts";
-
-const MAX_TTL_SECONDS = PAT_MAX_EXPIRES_IN_DAYS * 86_400;
+import { patSystemRekeyPayloadSchema } from "../system-schemas.ts";
+import { API_TOKEN_SOURCE, PatErrors } from "../web/constants.ts";
 
 // Rotates the secret of a live MCP token in place: the row (and so the member's list entry) stays,
-// the old plaintext stops working at once, and the lifetime starts over. Appends the pat-revoked
-// event, so a stream opened with the old secret ends like after a revoke.
+// the old plaintext stops working at once, and the lifetime starts over. Appends the pat-rekeyed
+// event, so a stream opened with the old secret ends like after a revoke. The member must still
+// belong to the tenant and MCP must still be on, as for issue.
 export const systemRekeyPatWrite = defineWriteHandler({
   name: "system-rekey",
-  schema: z.object({
-    tokenId: z.uuid(),
-    ttlSeconds: z.number().int().positive().max(MAX_TTL_SECONDS),
-  }),
+  schema: patSystemRekeyPayloadSchema,
   access: { roles: [SYSTEM_ROLE] },
   dispatchOnly: true,
   agent: { expose: false },
@@ -38,6 +41,11 @@ export const systemRekeyPatWrite = defineWriteHandler({
     if (row?.kind !== "mcp" || row.revokedAt !== null || isExpiredAt(row.expiresAt)) {
       return unprocessable(PatErrors.tokenNotActive, "pat.errors.tokenNotActive");
     }
+    if (await isMcpOffForTenant(ctx)) return mcpNotEnabled();
+    const member = await resolveLiveTenantRoles(ctx.db, row.userId, event.user.tenantId);
+    if (member.kind !== "active") {
+      return unprocessable(PatErrors.notAMember, "pat.errors.notAMember");
+    }
     const lifetimeFailure = await mcpLifetimeSecondsFailure(ctx.config, ttlSeconds);
     if (lifetimeFailure !== null) return lifetimeFailure;
 
@@ -52,7 +60,13 @@ export const systemRekeyPatWrite = defineWriteHandler({
     if (updated.length === 0) {
       return unprocessable(PatErrors.tokenNotActive, "pat.errors.tokenNotActive");
     }
-    await appendRevokedEventsInHandler(ctx.events, updated);
+    await ctx.events.unsafeAppend({
+      aggregateId: generateId(),
+      aggregateType: PAT_REKEYED_AGGREGATE_TYPE,
+      type: PAT_REKEYED_EVENT_QN,
+      payload: patRekeyedSchema.parse({ userId: row.userId, tokenIds: [tokenId] }),
+      expectedVersion: 0,
+    });
     await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
     return { isSuccess: true as const, data: { rawToken: raw, expiresAt: expiresAt.toString() } };
   },

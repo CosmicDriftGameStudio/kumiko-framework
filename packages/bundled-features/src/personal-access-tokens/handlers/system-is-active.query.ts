@@ -1,12 +1,12 @@
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
-import * as z from "zod";
 import { isExpiredAt } from "../expiry.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
+import { patSystemIsActivePayloadSchema } from "../system-schemas.ts";
 
 export const systemIsActivePatQuery = defineQueryHandler({
   name: "system-is-active",
-  schema: z.object({ tokenId: z.uuid() }),
+  schema: patSystemIsActivePayloadSchema,
   access: { roles: [SYSTEM_ROLE] },
   dispatchOnly: true,
   agent: { expose: false },

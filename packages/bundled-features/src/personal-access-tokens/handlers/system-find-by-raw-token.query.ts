@@ -1,15 +1,15 @@
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
-import * as z from "zod";
 import { hashPatToken } from "../hash.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
+import { patSystemFindByRawTokenPayloadSchema } from "../system-schemas.ts";
 import { MCP_TOKEN_PREFIX } from "../web/constants.ts";
 
 // Compares hashes only, through the same unique-index point read the resolver uses: the plaintext
 // is never stored and no comparison runs on it.
 export const systemFindByRawTokenPatQuery = defineQueryHandler({
   name: "system-find-by-raw-token",
-  schema: z.object({ rawToken: z.string().min(1).max(256) }),
+  schema: patSystemFindByRawTokenPayloadSchema,
   access: { roles: [SYSTEM_ROLE] },
   dispatchOnly: true,
   agent: { expose: false },

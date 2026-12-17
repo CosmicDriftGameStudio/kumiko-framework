@@ -3069,6 +3069,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.log.event.subject-forgotten": "Persona dimenticata (dati cancellati)",
   "audit.log.event.forget-denied": "Richiesta di cancellazione rifiutata",
   "audit.log.event.pat-revoked": "Token di accesso revocato",
+  "audit.log.event.pat-issued": "Token di accesso emesso dall'app",
+  "audit.log.event.pat-rekeyed": "Token di accesso rinnovato dall'app",
   "audit.log.event.mail-account-connected": "Account di posta collegato",
   "audit.log.event.mail-account-updated": "Account di posta aggiornato",
   "audit.log.event.mail-account-disconnected": "Account di posta scollegato",

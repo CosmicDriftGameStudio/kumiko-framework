@@ -1,32 +1,33 @@
 import { queryContract, writeContract } from "@cosmicdrift/kumiko-types/handler-contract";
+import type * as z from "zod";
+import type {
+  patSystemFindByRawTokenPayloadSchema,
+  patSystemFindByRawTokenResultSchema,
+  patSystemIsActivePayloadSchema,
+  patSystemIsActiveResultSchema,
+  patSystemIssuePayloadSchema,
+  patSystemIssueResultSchema,
+  patSystemRekeyPayloadSchema,
+  patSystemRekeyResultSchema,
+  patSystemRevokePayloadSchema,
+  patSystemRevokeResultSchema,
+} from "./system-schemas.ts";
 import { PatSystemHandlers, PatSystemQueries } from "./web/constants.ts";
 
-export type PatSystemIssuePayload = {
-  readonly userId: string;
-  /** Granted scopes as `<domain>:read` or `<domain>:write`, from the app's scope catalog. */
-  readonly scopes: readonly string[];
-  readonly ttlSeconds: number;
-  /** Shown to the member as the token's name. */
-  readonly label: string;
-  /** Shown next to the name, for example the connecting client's name. */
-  readonly meta?: string;
-};
-export type PatSystemIssueResult = {
-  readonly tokenId: string;
-  readonly rawToken: string;
-  readonly expiresAt: string;
-};
-export type PatSystemRekeyPayload = { readonly tokenId: string; readonly ttlSeconds: number };
-export type PatSystemRekeyResult = { readonly rawToken: string; readonly expiresAt: string };
-export type PatSystemRevokePayload = { readonly tokenId: string };
-export type PatSystemRevokeResult = { readonly revoked: boolean };
-export type PatSystemIsActivePayload = { readonly tokenId: string };
-export type PatSystemIsActiveResult = { readonly active: boolean };
-export type PatSystemFindByRawTokenPayload = { readonly rawToken: string };
-export type PatSystemFindByRawTokenResult = { readonly tokenId: string | null };
+export type PatSystemIssuePayload = z.infer<typeof patSystemIssuePayloadSchema>;
+export type PatSystemIssueResult = z.infer<typeof patSystemIssueResultSchema>;
+export type PatSystemRekeyPayload = z.infer<typeof patSystemRekeyPayloadSchema>;
+export type PatSystemRekeyResult = z.infer<typeof patSystemRekeyResultSchema>;
+export type PatSystemRevokePayload = z.infer<typeof patSystemRevokePayloadSchema>;
+export type PatSystemRevokeResult = z.infer<typeof patSystemRevokeResultSchema>;
+export type PatSystemIsActivePayload = z.infer<typeof patSystemIsActivePayloadSchema>;
+export type PatSystemIsActiveResult = z.infer<typeof patSystemIsActiveResultSchema>;
+export type PatSystemFindByRawTokenPayload = z.infer<typeof patSystemFindByRawTokenPayloadSchema>;
+export type PatSystemFindByRawTokenResult = z.infer<typeof patSystemFindByRawTokenResultSchema>;
 
 // The in-process API of the MCP tokens for another feature's server-side code (for example an
-// authorization server). Every call runs as the tenant's system user, e.g. from an r.httpRoute:
+// authorization server). Every call runs as the tenant's system user, from an r.httpRoute that
+// declares systemDispatch with these qualified names in allow:
 // deps.dispatch.write(PatSystemApi.issue, payload, { as: "system", tenantId }).
 // The handlers are dispatchOnly, so /api/write and /api/query answer 404 for them.
 export const PatSystemApi = {

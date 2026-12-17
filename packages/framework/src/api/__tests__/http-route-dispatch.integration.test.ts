@@ -10,6 +10,12 @@ import { TestUsers } from "../../seeding/seed-users.ts";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001" as TenantId;
 
+const SYSTEM_DISPATCH = {
+  reason: "Test route that doubles a number as the system user",
+  allow: ["route-dispatch:write:system-only"],
+};
+let openWriteRuns = 0;
+
 const feature = defineFeature("route-dispatch", (r) => {
   r.writeHandler({
     name: "system-only",
@@ -27,10 +33,47 @@ const feature = defineFeature("route-dispatch", (r) => {
     access: { roles: ["Admin"] },
     handler: async () => ({ isSuccess: true as const, data: { ok: true } }),
   });
+  r.writeHandler({
+    name: "open-write",
+    schema: z.object({}),
+    access: { openToAll: { reason: "Test handler every signed-in caller may reach" } },
+    handler: async () => {
+      openWriteRuns += 1;
+      return { isSuccess: true as const, data: { ok: true } };
+    },
+  });
+  r.httpRoute({
+    method: "POST",
+    path: "/dispatch-system-unlisted",
+    anonymous: true,
+    systemDispatch: SYSTEM_DISPATCH,
+    handler: async (c, deps) =>
+      c.json(
+        await deps.dispatch.write(
+          "route-dispatch:write:open-write",
+          {},
+          { as: "system", tenantId: TENANT_ID },
+        ),
+      ),
+  });
+  r.httpRoute({
+    method: "POST",
+    path: "/dispatch-system-no-optin",
+    anonymous: true,
+    handler: async (c, deps) =>
+      c.json(
+        await deps.dispatch.write(
+          "route-dispatch:write:system-only",
+          { n: 1 },
+          { as: "system", tenantId: TENANT_ID },
+        ),
+      ),
+  });
   r.httpRoute({
     method: "POST",
     path: "/dispatch-system",
     anonymous: true,
+    systemDispatch: SYSTEM_DISPATCH,
     handler: async (c, deps) =>
       c.json(
         await deps.dispatch.write(
@@ -47,6 +90,10 @@ const feature = defineFeature("route-dispatch", (r) => {
     method: "POST",
     path: "/dispatch-system-admin",
     anonymous: true,
+    systemDispatch: {
+      reason: "Test route that tries a handler for admins only",
+      allow: ["route-dispatch:write:admin-only"],
+    },
     handler: async (c, deps) =>
       c.json(
         await deps.dispatch.write(
@@ -86,20 +133,35 @@ afterAll(async () => {
 });
 
 describe("r.httpRoute deps.dispatch", () => {
-  test("system caller writes in-process into a dispatchOnly handler", async () => {
+  test("a listed handler runs in-process and stays closed over /api/write", async () => {
     const res = await stack.app.request("/dispatch-system", { method: "POST" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ isSuccess: true, data: { doubled: 42 } });
-    const http = await stack.http.raw("POST", "/api/write", {
-      type: "route-dispatch:write:system-only",
-      payload: { n: 1 },
-    });
-    expect(http.status).not.toBe(200);
+    const http = await stack.http.writeErr(
+      "route-dispatch:write:system-only",
+      { n: 1 },
+      TestUsers.admin,
+    );
+    expect(http.httpStatus).toBe(404);
   });
 
-  test("system caller is refused by a handler that names only user roles", async () => {
+  test("a handler outside allow is refused even when it is open to every caller", async () => {
+    const before = openWriteRuns;
+    const res = await stack.app.request("/dispatch-system-unlisted", { method: "POST" });
+    expect(res.status).toBe(500);
+    expect(openWriteRuns).toBe(before);
+  });
+
+  test("a route without systemDispatch has no system caller", async () => {
+    const res = await stack.app.request("/dispatch-system-no-optin", { method: "POST" });
+    expect(res.status).toBe(500);
+  });
+
+  test("a listed handler that names only user roles still refuses the system caller", async () => {
     const res = await stack.app.request("/dispatch-system-admin", { method: "POST" });
-    expect(((await res.json()) as { isSuccess: boolean }).isSuccess).toBe(false);
+    const body = (await res.json()) as { isSuccess: boolean; error?: { httpStatus?: number } };
+    expect(body.isSuccess).toBe(false);
+    expect(JSON.stringify(body)).toContain("access_denied");
   });
 
   test("session caller on an anonymous route is a programming error, not a silent anonymous call", async () => {

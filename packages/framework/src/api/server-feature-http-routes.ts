@@ -8,8 +8,10 @@ import type {
   HttpRouteRateLimit,
 } from "@cosmicdrift/kumiko-types/http-route";
 import type { Context, Hono, MiddlewareHandler } from "hono";
-import { createAnonymousUser, createSystemUser } from "../engine/system-user.ts";
-import type { TenantId } from "../engine/types/index.ts";
+import { createAnonymousUser, createSystemUser, SYSTEM_USER_ID } from "../engine/system-user.ts";
+import type { AppContext, TenantId } from "../engine/types/index.ts";
+import { createFallbackLogger } from "../logging/utils.ts";
+import { createEscapeHatchReporter } from "../observability/escape-hatch-report.ts";
 import { bindContractQuery, bindContractWrite } from "../pipeline/contract-dispatch.ts";
 import type { Dispatcher } from "../pipeline/dispatcher.ts";
 import { httpRouteRateLimit } from "../rate-limit/index.ts";
@@ -24,7 +26,12 @@ export function mountFeatureHttpRoutes(
   app: Hono,
   wiring: Pick<
     ServerWiring,
-    "options" | "dispatcher" | "clientIpResolver" | "rateLimitResolver" | "observability"
+    | "options"
+    | "dispatcher"
+    | "clientIpResolver"
+    | "rateLimitResolver"
+    | "observability"
+    | "context"
   >,
   sessionOnlyHttpRouteGuards: readonly MiddlewareHandler[],
 ): void {
@@ -49,7 +56,12 @@ function mountFeatureHttpRoute(
   route: HttpRouteDefinition,
   wiring: Pick<
     ServerWiring,
-    "options" | "dispatcher" | "clientIpResolver" | "rateLimitResolver" | "observability"
+    | "options"
+    | "dispatcher"
+    | "clientIpResolver"
+    | "rateLimitResolver"
+    | "observability"
+    | "context"
   >,
   sessionOnlyHttpRouteGuards: readonly MiddlewareHandler[],
 ): void {
@@ -68,7 +80,13 @@ function mountFeatureHttpRoute(
       // comes from bypassing the HTTP layer entirely; no elevated
       // role is needed or wanted on top of that.
       systemQuery: makeSystemQuery(c, dispatcher, clientIpResolver),
-      dispatch: makeHttpRouteDispatch(c, dispatcher, clientIpResolver, route.anonymous),
+      dispatch: makeHttpRouteDispatch({
+        c,
+        dispatcher,
+        clientIpResolver,
+        route,
+        report: (tenantId) => reportSystemDispatch(route, tenantId, wiring.context),
+      }),
       hostTenantId: makeHostTenantId(c, wiring.options.anonymousAccess),
       clientIp: clientIpResolver.resolve(clientIpSourceFromHonoContext(c)),
     });
@@ -169,9 +187,31 @@ export function makeSystemQuery(
   );
 }
 
-function callerUser(c: Context, caller: HttpRouteCaller, routeIsAnonymous: boolean): SessionUser {
-  if (caller.as === "system") return createSystemUser(caller.tenantId);
-  const user = routeIsAnonymous ? undefined : getUser(c);
+type DispatchTarget = Pick<HttpRouteDefinition, "method" | "path" | "anonymous" | "systemDispatch">;
+
+function callerUser(
+  c: Context,
+  caller: HttpRouteCaller,
+  route: DispatchTarget,
+  qualifiedName: string,
+  report: (tenantId: TenantId) => void,
+): SessionUser {
+  if (caller.as === "system") {
+    const optIn = route.systemDispatch;
+    if (optIn === undefined) {
+      throw new Error(
+        `[kumiko] r.httpRoute ${route.method} ${route.path}: dispatch as "system" needs a systemDispatch declaration on the route`,
+      );
+    }
+    if (!optIn.allow.includes(qualifiedName)) {
+      throw new Error(
+        `[kumiko] r.httpRoute ${route.method} ${route.path}: systemDispatch does not allow "${qualifiedName}"`,
+      );
+    }
+    report(caller.tenantId);
+    return createSystemUser(caller.tenantId);
+  }
+  const user = route.anonymous ? undefined : getUser(c);
   if (user === undefined) {
     throw new Error(
       '[kumiko] r.httpRoute: dispatch as "session" needs a route with anonymous: false',
@@ -180,24 +220,44 @@ function callerUser(c: Context, caller: HttpRouteCaller, routeIsAnonymous: boole
   return user;
 }
 
+// Same trail as an identity switch: every system call of a route shows up in the escape-hatch audit.
+function reportSystemDispatch(
+  route: DispatchTarget,
+  tenantId: TenantId,
+  context: Pick<AppContext, "meter" | "log" | "_escapeHatchAuditSink">,
+): void {
+  const reason = route.systemDispatch?.reason;
+  if (reason === undefined) return;
+  createEscapeHatchReporter({
+    handler: `${route.method} ${route.path}`,
+    tenantId,
+    actor: SYSTEM_USER_ID,
+    sink: context._escapeHatchAuditSink,
+    log: context.log ?? createFallbackLogger("http-route"),
+    ...(context.meter && { meter: context.meter }),
+  })("identity-switch", reason, { id: SYSTEM_USER_ID, tenantId });
+}
+
 // Same request-context wrap as makeSystemQuery, so per-IP rate limits on the dispatched handler count.
-export function makeHttpRouteDispatch(
-  c: Context,
-  dispatcher: Dispatcher,
-  clientIpResolver: ClientIpResolver | undefined,
-  routeIsAnonymous: boolean,
-): HttpRouteDispatch {
+export function makeHttpRouteDispatch(args: {
+  readonly c: Context;
+  readonly dispatcher: Dispatcher;
+  readonly clientIpResolver: ClientIpResolver | undefined;
+  readonly route: DispatchTarget;
+  readonly report: (tenantId: TenantId) => void;
+}): HttpRouteDispatch {
+  const { c, dispatcher, clientIpResolver, route, report } = args;
   const inRequestContext = <T>(run: () => Promise<T>): Promise<T> =>
     requestContext.run(requestContext.get() ?? buildRequestContextData(c, clientIpResolver), run);
   return {
     write: bindContractWrite<[caller: HttpRouteCaller]>((type, payload, caller) =>
       inRequestContext(() =>
-        dispatcher.write(type, payload, callerUser(c, caller, routeIsAnonymous)),
+        dispatcher.write(type, payload, callerUser(c, caller, route, type, report)),
       ),
     ),
     query: bindContractQuery<[caller: HttpRouteCaller]>((type, payload, caller) =>
       inRequestContext(() =>
-        dispatcher.query(type, payload, callerUser(c, caller, routeIsAnonymous)),
+        dispatcher.query(type, payload, callerUser(c, caller, route, type, report)),
       ),
     ),
   };

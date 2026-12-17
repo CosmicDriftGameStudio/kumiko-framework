@@ -44,6 +44,7 @@ import { validateFieldApproval } from "./field-approval.ts";
 import { validateFieldConditions } from "./field-conditions.ts";
 import { validateHandlerFieldReferences } from "./handler-field-references.ts";
 import { validateHandlerSystemScope } from "./handler-system-scope.ts";
+import { validateHttpRouteSystemDispatch } from "./http-route-system-dispatch.ts";
 import { validateJobRunAs } from "./job-run-as.ts";
 import { validateLockedWhen } from "./locked-when.ts";
 import { validateNavs } from "./nav.ts";
@@ -187,6 +188,10 @@ const FEATURE_CHECKS: readonly FeatureCheck[] = [
   },
   { check: "validateJobRunAs", run: (f, c) => validateJobRunAs(f, c.knownRoles) },
   { check: "validateHandlerSystemScope", run: (f) => validateHandlerSystemScope(f) },
+  {
+    check: "validateHttpRouteSystemDispatch",
+    run: (f, c) => validateHttpRouteSystemDispatch(f, c.allWriteHandlerQns, c.queryHandlerQns),
+  },
   { check: "validateReadGates", run: (f, c) => validateReadGates(f, c.featureMap) },
   {
     check: "validateFieldApproval",

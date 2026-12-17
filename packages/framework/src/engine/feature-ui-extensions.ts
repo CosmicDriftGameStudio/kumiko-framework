@@ -634,6 +634,19 @@ export function buildUiExtensionsMethods<TName extends string>(
             `positive integer limit and windowSeconds.`,
         });
       }
+      const systemDispatch = definition.systemDispatch;
+      if (systemDispatch !== undefined) {
+        const problem =
+          reasonProblem(systemDispatch.reason) ??
+          (systemDispatch.allow.length === 0 || systemDispatch.allow.some((qn) => qn === "")
+            ? "allow needs at least one qualified handler name"
+            : undefined);
+        if (problem !== undefined) {
+          throw bootRuleError(DEFINITION_UI_EXTENSION_RULES.httpRouteSystemDispatchInvalid, {
+            message: `[Feature ${name}] httpRoute "${definition.method} ${definition.path}" declares an invalid systemDispatch: ${problem}`,
+          });
+        }
+      }
       const key = `${definition.method} ${definition.path}`;
       if (state.httpRoutes[key]) {
         throw bootRuleError(DEFINITION_UI_EXTENSION_RULES.httpRouteDuplicate, {
