@@ -1220,7 +1220,7 @@ describe("tool hints and discovery off", () => {
     const res = await post("kmcp_unknown", { jsonrpc: "2.0", id: 1, method: "ping" });
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toBeNull();
-    const doc = await stack.app.request("/.well-known/oauth-protected-resource");
+    const doc = await stack.app.request("/.well-known/oauth-protected-resource/api/mcp");
     expect(doc.status).toBe(404);
   });
 });

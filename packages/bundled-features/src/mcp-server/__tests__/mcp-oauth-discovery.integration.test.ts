@@ -1,5 +1,5 @@
-// A token reads what its owner sees in the UI: the auth claims an ownership rule depends on are
-// resolved live on every token request, over the real HTTP stack (/api/query and /api/mcp).
+// An app with the `oauth` option answers every 401 on /api/mcp with a pointer to its protected
+// resource metadata, and serves that document anonymously (RFC 9728).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
@@ -121,7 +121,7 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
-const CHALLENGE = `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource", scope="mcp:read"`;
+const CHALLENGE = `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp", scope="mcp:read"`;
 
 describe("OAuth discovery", () => {
   test("a call without a token is 401 and points at the metadata document", async () => {
@@ -160,11 +160,8 @@ describe("OAuth discovery", () => {
     expect(res.headers.get("www-authenticate")).toBe(CHALLENGE);
   });
 
-  test.each([
-    "/.well-known/oauth-protected-resource",
-    "/.well-known/oauth-protected-resource/api/mcp",
-  ])("%s serves the metadata anonymously", async (path) => {
-    const res = await stack.app.request(path);
+  test("the metadata document is served anonymously", async () => {
+    const res = await stack.app.request("/.well-known/oauth-protected-resource/api/mcp");
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("public, max-age=300");
     expect(await res.json()).toEqual({
