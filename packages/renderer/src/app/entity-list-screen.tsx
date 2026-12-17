@@ -83,6 +83,11 @@ import {
   isEntityEditScreenOfEntity,
   useNavigateToCreateFor,
 } from "./screen-shared.tsx";
+import {
+  placeListNotices,
+  ScreenStateFrame,
+  useNoticesInListHeader,
+} from "./screen-state-frame.tsx";
 import { useTextFileSaver, useUrlDownloader } from "./text-file-saver-context.tsx";
 import { buildProjectionToolbarActions } from "./toolbar-actions.ts";
 import { buildTrashFacet, TRASH_FACET_FIELD, withTrashValue } from "./trash-facet.ts";
@@ -521,6 +526,7 @@ function EntityListBody({
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
 }): ReactNode {
   const isEmbeddedScreen = useIsEmbeddedScreen();
+  const noticesInListHeader = useNoticesInListHeader();
   const featureName = schema.featureName;
   const resolvedCreate = useNavigateToCreateFor(
     schema,
@@ -864,7 +870,7 @@ function EntityListBody({
   }
   if (listRows.error && !listRows.hasData) {
     return (
-      <>
+      <ScreenStateFrame>
         <QueryErrorBanner
           error={listRows.error}
           translate={effectiveTranslate}
@@ -875,7 +881,7 @@ function EntityListBody({
           translate={effectiveTranslate}
           onRemove={() => urlState.setNamedFilter(undefined)}
         />
-      </>
+      </ScreenStateFrame>
     );
   }
   // A failed refetch keeps the last good data on screen.
@@ -885,8 +891,22 @@ function EntityListBody({
       translate={effectiveTranslate}
       onRetry={listRows.retry}
       answeredAt={listRows.answeredAt}
+      padded={!noticesInListHeader}
     />
   ) : null;
+  const listNotice = (
+    <ListNoticeBanner
+      notice={screen.notice}
+      translate={effectiveTranslate}
+      padded={!noticesInListHeader}
+    />
+  );
+  const notices = placeListNotices({
+    inHeader: noticesInListHeader,
+    error: refetchErrorBanner,
+    notice: listNotice,
+    hasNotice: screen.notice !== undefined,
+  });
 
   // RenderList's onRowClick is a 1-arg callback; KumikoScreen's
   // 2-arg shape (row, entityName) is the public surface — thread the
@@ -937,7 +957,7 @@ function EntityListBody({
 
   return (
     <>
-      {refetchErrorBanner}
+      {notices.errorAbove}
       <ListGroupPageBridges {...listTable.aggregates.groupPages} />
       <ReferenceFacetBridges
         specs={entityFacetSpecs}
@@ -956,8 +976,9 @@ function EntityListBody({
         onValueCounts={handleFacetValueCounts}
         refreshNonce={facetCountRefreshNonce}
       />
-      <ListNoticeBanner notice={screen.notice} translate={effectiveTranslate} />
+      {notices.noticeAbove}
       <RenderList
+        {...(notices.header !== undefined && { notices: notices.header })}
         screen={screen}
         entity={entity}
         rows={listRows.rows}

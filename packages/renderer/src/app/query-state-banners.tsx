@@ -21,10 +21,13 @@ export function QueryErrorBanner({
   translate,
   onRetry,
   answeredAt,
+  padded = true,
 }: {
   readonly error: DispatcherError;
   readonly translate: Translate;
   readonly onRetry: () => void | Promise<void>;
+  /** Off where the host already insets its content, like the header of a native list. */
+  readonly padded?: boolean;
   /** When the data still on screen was answered; with a network error the native app shows it as a calm offline line. */
   readonly answeredAt?: number | null | undefined;
 }): ReactNode {
@@ -38,7 +41,7 @@ export function QueryErrorBanner({
   if (offlineSince !== undefined) {
     return (
       <Banner
-        padded
+        padded={padded}
         variant="hint"
         testId="kumiko-screen-offline"
         actions={
@@ -53,7 +56,7 @@ export function QueryErrorBanner({
   }
   return (
     <Banner
-      padded
+      padded={padded}
       variant="error"
       testId="kumiko-screen-error"
       actions={
