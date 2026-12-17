@@ -613,6 +613,7 @@ type DrawerPanelProps = {
   panelClassName?: string; // Extra classes for the panel, merged over the built-in ones.
   fillBody?: boolean; // The body becomes a plain flex column with no padding or scrolling of its own, for children that bring their own scroll area and pinned footer.
   onEscapeKeyDown?: (event: KeyboardEvent) => void; // Escape handler; `event.preventDefault()` keeps the drawer open.
+  initialFocus?: "container" | "first"; // Where focus lands when the drawer opens.
 };
 type EditorActionTestIds = {
   discard: string;
