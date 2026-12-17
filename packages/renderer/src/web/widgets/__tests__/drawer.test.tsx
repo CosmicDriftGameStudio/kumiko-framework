@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
 import { Drawer } from "../drawer.tsx";
 
@@ -1059,8 +1060,11 @@ describe("Drawer initial focus", () => {
     expect(document.activeElement?.tagName).not.toBe("BUTTON");
   });
 
-  test("default: focus stays inside the panel and Tab reaches a control", () => {
+  test("default: Tab from the panel reaches the first control", async () => {
+    const user = userEvent.setup();
     render(withActions());
+    await user.tab();
+    expect(document.activeElement?.tagName).toBe("BUTTON");
     expect(screen.getByTestId("drawer").contains(document.activeElement)).toBe(true);
   });
 
