@@ -8,7 +8,11 @@ import { createEntity, createTextField } from "../../engine/factories.ts";
 import { projectQueryLiveEntities } from "../../engine/project-query-live-entities.ts";
 import { createRegistry } from "../../engine/registry.ts";
 import { collectAnonymousLiveEntities } from "../anonymous-live-entities.ts";
-import { collectEntityQueryAccess, collectEntityReadAccess } from "../entity-read-access.ts";
+import {
+  collectEntityQueryAccess,
+  collectEntityReadAccess,
+  collectEntityRowReadMaps,
+} from "../entity-read-access.ts";
 
 const summaryTable = pgTable("read_live_sources_summary", {
   id: pgUuid("id").primaryKey(),
@@ -113,6 +117,8 @@ describe("liveSources boot validation", () => {
       "demo:query:plan": ["subscription"],
     });
     expect(collectEntityReadAccess(registry).get("subscription")).toEqual([{ roles: ["Admin"] }]);
+    // No row rule exists for the stream, so no role counts as reading every row of it.
+    expect(collectEntityRowReadMaps(registry).get("subscription")).toEqual({});
   });
 
   test("boot fails when a source name equals an entity name", () => {

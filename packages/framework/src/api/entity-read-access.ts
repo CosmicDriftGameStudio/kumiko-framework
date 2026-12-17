@@ -152,5 +152,8 @@ export function collectEntityRowReadMaps(registry: Registry): ReadonlyMap<string
       mapsByEntity.set(aggregateType, readMap);
     }
   }
+  // A live source has no row rules at all, and a raw event stream named as one carries its
+  // stream id: the empty map keeps id and version off the wire for every role.
+  for (const sourceName of collectDeclaredLiveSources(registry)) mapsByEntity.set(sourceName, {});
   return mapsByEntity;
 }
