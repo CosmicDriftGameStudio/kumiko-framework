@@ -33,6 +33,13 @@ detail: The sections of a detail page refetch in one batch with the rest of the 
 <!-- kumiko-changes
 feature: renderer
 type: improvement
+title: Detail pages are live by default
+detail: A projectionDetail screen refetches its record, tab counters and related lists when an entity named by its query changes. It used to need `live: true` on the screen; `live: false` now switches it off.
+-->
+
+<!-- kumiko-changes
+feature: renderer
+type: improvement
 title: What you save yourself is in the list at once
 detail: A list that stays open under a form (native app, drawer) showed your own new entry only behind "Show 1 new entry". Entries this session wrote in the last ten seconds now appear, change or leave without a click; the button stays for changes by others.
 -->
