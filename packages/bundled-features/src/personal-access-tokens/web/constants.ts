@@ -45,8 +45,6 @@ export const MCP_PATH = "/api/mcp";
 // default is a standing-credential risk; the existing 3650-day cap still
 // lets callers who genuinely want a long-lived token pass it explicitly.
 export const PAT_DEFAULT_EXPIRES_IN_DAYS = 90;
-// Longest connection label a server-side minter may attach to a token.
-export const PAT_META_MAX_LENGTH = 60;
 
 export const PAT_MAX_EXPIRES_IN_DAYS = 3650;
 

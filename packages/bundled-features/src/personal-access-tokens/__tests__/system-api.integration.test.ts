@@ -185,7 +185,7 @@ type Issued = { tokenId: string; rawToken: string; expiresAt: string };
 
 async function issue(
   userId: string,
-  extra: Partial<{ scopes: string[]; ttlSeconds: number; label: string; meta: string }> = {},
+  extra: Partial<{ scopes: string[]; ttlSeconds: number; label: string }> = {},
 ): Promise<Wire> {
   return probeWrite(PatSystemApi.issue.qualifiedName, {
     userId,
@@ -222,17 +222,17 @@ async function isActive(tokenId: string): Promise<boolean> {
 describe("system API: issue", () => {
   test("mints an mcp token that works on /api/mcp and shows up in the member's list", async () => {
     const actor = await newUser("issue@example.com");
-    const issued = await issue(actor.id, { label: "Claude Desktop", meta: "claude.ai" });
+    const issued = await issue(actor.id, { label: "Claude Desktop" });
     expect(issued.isSuccess).toBe(true);
     const data = issued.data as Issued;
     expect(data.rawToken.startsWith(MCP_TOKEN_PREFIX)).toBe(true);
     expect((await callMcp(data.rawToken)).status).toBe(200);
 
     const mine = await stack.http.queryOk<{
-      rows: { id: string; name: string; meta: string | null; status: string }[];
+      rows: { id: string; name: string; status: string }[];
     }>(PatQueries.mine, {}, { ...actor, signedInAt: Math.floor(Date.now() / 1000) });
     const row = mine.rows.find((r) => r.id === data.tokenId);
-    expect(row).toMatchObject({ name: "Claude Desktop", meta: "claude.ai", status: "active" });
+    expect(row).toMatchObject({ name: "Claude Desktop", status: "active" });
   });
 
   test("refuses a user who is not a member of the tenant", async () => {
@@ -252,13 +252,6 @@ describe("system API: issue", () => {
     expect(unknown.error?.details?.reason).toBe(PatErrors.unknownScope);
     const tooLong = await issue(actor.id, { ttlSeconds: 91 * 86_400 });
     expect(tooLong.isSuccess).toBe(false);
-  });
-
-  test("refuses a connection label with markup characters or more than 60 characters", async () => {
-    const actor = await newUser("meta@example.com");
-    expect((await issue(actor.id, { meta: "<script>alert(1)</script>" })).isSuccess).toBe(false);
-    expect((await issue(actor.id, { meta: "x".repeat(61) })).isSuccess).toBe(false);
-    expect((await issue(actor.id, { meta: "Claude (web) v1.2_a-b" })).isSuccess).toBe(true);
   });
 
   test("the per-user limit counts only active tokens", async () => {

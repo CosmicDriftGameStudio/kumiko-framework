@@ -8,7 +8,6 @@ export const PAT_ISSUED_AGGREGATE_TYPE = "api-token-issuance" as const;
 export const patIssuedSchema = z.object({
   userId: z.string().min(1),
   tokenId: z.uuid(),
-  meta: z.string().optional(),
 });
 
 export const PAT_REKEYED_EVENT_SHORT = "pat-rekeyed" as const;

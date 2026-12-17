@@ -51,7 +51,7 @@ export function createPatSystemIssueHandler(opts: {
           }),
         );
       }
-      const { userId, scopes, ttlSeconds, label, meta } = event.payload;
+      const { userId, scopes, ttlSeconds, label } = event.payload;
       const tenantId = event.user.tenantId;
       if (await isMcpOffForTenant(ctx)) return mcpNotEnabled();
       const unknownScope = scopes.find((grant) => !isGrantInCatalog(opts.scopes, grant));
@@ -89,7 +89,6 @@ export function createPatSystemIssueHandler(opts: {
           expiresAt,
           revokedAt: null,
           lastUsedAt: null,
-          ...(meta !== undefined && { meta }),
         },
         "pat:system-issue",
       );
@@ -98,7 +97,7 @@ export function createPatSystemIssueHandler(opts: {
         aggregateId: generateId(),
         aggregateType: PAT_ISSUED_AGGREGATE_TYPE,
         type: PAT_ISSUED_EVENT_QN,
-        payload: patIssuedSchema.parse({ userId, tokenId, ...(meta !== undefined && { meta }) }),
+        payload: patIssuedSchema.parse({ userId, tokenId }),
         expectedVersion: 0,
       });
       await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
