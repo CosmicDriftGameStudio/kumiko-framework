@@ -1,4 +1,5 @@
 import { parseRefTarget } from "@cosmicdrift/kumiko-framework/ui-types";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { LiveEvent } from "../sse/live-events.tsx";
 import { toKebab } from "./qn.ts";
@@ -50,7 +51,7 @@ export function referenceEntityNames(links: readonly ReferenceLink[]): readonly 
     names.add(entity);
     names.add(toKebab(entity));
   }
-  return [...names].sort();
+  return [...names].sort(compareByCodepoint);
 }
 
 function idsOfEvent(event: LiveEvent): readonly string[] | undefined {

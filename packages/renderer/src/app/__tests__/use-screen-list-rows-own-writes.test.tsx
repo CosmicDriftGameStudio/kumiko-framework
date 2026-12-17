@@ -249,6 +249,6 @@ describe("what this session wrote itself", () => {
     await advance(0);
     await list.write({ id: A, title: "Ausfall", password: "geheim", answer: {} });
 
-    expect([...(list.remembered() ?? [])].sort()).toEqual([A, ENTITY].sort());
+    expect(list.remembered()).toEqual(new Set([ENTITY, A]));
   });
 });
