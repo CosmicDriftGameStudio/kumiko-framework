@@ -10,6 +10,12 @@ export const DeliveryHandlers = {
   unsubscribeUser: "delivery:write:unsubscribe-user",
   resubscribeAddress: "delivery:write:resubscribe-address",
   resubscribeUser: "delivery:write:resubscribe-user",
+  recordMailFeedback: "delivery:write:record-mail-feedback",
+  applyAttemptFeedback: "delivery:write:apply-attempt-feedback",
+  liftAddressBlock: "delivery:write:lift-address-block",
+  lookUpAddress: "delivery:write:look-up-address",
+  holdDelivery: "delivery:write:hold-delivery",
+  releaseHold: "delivery:write:release-hold",
 } as const;
 
 // Stable path: links signed against it keep working. The unsubscribe route is
@@ -32,9 +38,21 @@ export const DeliveryQueries = {
   notificationSettings: "delivery:query:notification-settings",
   teamNotificationSettings: "delivery:query:team-notification-settings",
   unsubscribePlan: "delivery:query:unsubscribe-plan",
+  addressBlocks: "delivery:query:address-blocks",
+  holds: "delivery:query:holds",
+  addressHistory: "delivery:query:address-history",
+  holdOptions: "delivery:query:hold-options",
 } as const;
 
 export const DELIVERY_LOG_SCREEN_ID = "delivery-log" as const;
+export const DeliveryScreens = {
+  log: DELIVERY_LOG_SCREEN_ID,
+  lookUpAddress: "delivery-address-search",
+  addressHistory: "delivery-address-history",
+  blockedAddresses: "delivery-blocked-addresses",
+  holds: "delivery-holds",
+  holdForm: "delivery-hold-form",
+} as const;
 export const NOTIFICATION_SETTINGS_SCREEN_ID = "notification-settings" as const;
 export const TEAM_NOTIFICATION_SETTINGS_SCREEN_ID = "team-notification-settings" as const;
 
@@ -67,6 +85,10 @@ export const DeliveryErrors = {
   tenantIdsNeedAllMemberships: "tenant_ids_need_all_memberships",
   policyKindNotAllowed: "policy_kind_not_allowed",
   policyChannelNotAllowed: "policy_channel_not_allowed",
+  addressSearchNeedsKey: "address_search_needs_key",
+  holdNeedsScope: "hold_needs_scope",
+  holdNotFound: "hold_not_found",
+  holdAlreadyReleased: "hold_already_released",
 } as const;
 
 export const DeliveryStatus = {
@@ -79,6 +101,10 @@ export const DeliveryStatus = {
 export type DeliveryStatusValue = (typeof DeliveryStatus)[keyof typeof DeliveryStatus];
 
 export const DELIVERY_ATTEMPT_EVENT = "delivery:event:attempt" as const;
+
+export const DELIVERY_ATTEMPT_FEEDBACK_EVENT = "delivery:event:attempt-feedback" as const;
+
+export const DELIVERY_ADDRESS_LOOKED_UP_EVENT = "delivery:event:address-looked-up" as const;
 
 export const DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT = "delivery:event:address-unsubscribed" as const;
 

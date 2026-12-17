@@ -68,6 +68,8 @@ export type SettingsChannelState = {
 export type SettingsTenantState = {
   readonly tenantId: string;
   readonly channels: readonly SettingsChannelState[];
+  /** True when mails to the person's own address came back in this tenant and the address is blocked. */
+  readonly emailBlocked: boolean;
 };
 
 export type SettingsCategory = {
@@ -123,6 +125,19 @@ export type CellEntry = {
   readonly tenant: TenantRef;
   readonly state: SettingsChannelState;
 };
+
+/** The administrations in view where mails to the person's own address came back. */
+export function tenantsWithBlockedMail(
+  data: NotificationSettingsResult,
+  tenants: readonly TenantRef[],
+): readonly TenantRef[] {
+  const blockedIds = new Set(
+    data.categories.flatMap((category) =>
+      category.perTenant.filter((state) => state.emailBlocked).map((state) => state.tenantId),
+    ),
+  );
+  return tenants.filter((tenant) => blockedIds.has(tenant.tenantId));
+}
 
 export function entriesOf(
   category: SettingsCategory,

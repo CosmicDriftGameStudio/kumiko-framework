@@ -4,6 +4,7 @@
 import { authMailEnCatalog } from "./en-catalog-auth-mail.ts";
 import { channelPushEnCatalog } from "./en-catalog-channel-push.ts";
 import { deliveryEnCatalog } from "./en-catalog-delivery.ts";
+import { deliveryAdminEnCatalog } from "./en-catalog-delivery-admin.ts";
 import { documentDesignerEnCatalog } from "./en-catalog-document-designer.ts";
 import { featureNamespacedEnCatalog } from "./en-catalog-feature-namespaced.ts";
 import { inboundMailEnCatalog } from "./en-catalog-inbound-mail.ts";
@@ -22,6 +23,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   ...authMailEnCatalog,
   ...inboundMailEnCatalog,
   ...deliveryEnCatalog,
+  ...deliveryAdminEnCatalog,
   ...channelPushEnCatalog,
   "audit.errors.systemScopeRequiresSystemAdmin": "Only SystemAdmin may read system events.",
   "audit.log.col.actor": "Actor",
@@ -1169,6 +1171,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.event.custom-field-cleared": "Custom field value cleared",
   "audit.log.event.field-definition-deleted": "Custom field deleted",
   "audit.log.event.secret-read": "Secret read",
+  "audit.log.event.mail-address-looked-up": "Mails of an address looked up",
   "audit.log.event.session-revoked": "Session ended",
   "audit.log.event.member-signed-out": "Member's sessions ended",
   "audit.log.event.subject-forgotten": "Person forgotten (data erased)",

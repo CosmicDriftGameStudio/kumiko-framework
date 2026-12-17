@@ -6,6 +6,9 @@ import type {
   SettingsChannelState,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
+import { decryptStoredPii, normalizeEmail } from "../../shared/index.ts";
+import { userTable } from "../../user/index.ts";
+import { mailAddressHash } from "../address-block.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import {
   readOwnMemberships,
@@ -21,7 +24,7 @@ import {
   hasOwnCategoryChoice,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
-import { notificationPreferencesTable } from "../tables.ts";
+import { notificationAddressBlocksTable, notificationPreferencesTable } from "../tables.ts";
 
 export const notificationSettingsQuery = defineQueryHandler({
   name: "notification-settings",
@@ -59,6 +62,19 @@ export const notificationSettingsQuery = defineQueryHandler({
       policies.map((row) => row.setByUserId),
     );
     const names = await resolvePersonNames(prefDb, setterIds);
+
+    const ownAddressHash = await readOwnAddressHash(prefDb, userId);
+    const blockedTenants = new Set(
+      ownAddressHash === undefined
+        ? []
+        : (
+            await selectMany<{ tenantId: string }>(prefDb, notificationAddressBlocksTable, {
+              tenantId: tenantIds,
+              active: true,
+              addressHash: ownAddressHash,
+            })
+          ).map((block) => block.tenantId),
+    );
 
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
@@ -101,7 +117,7 @@ export const notificationSettingsQuery = defineQueryHandler({
                 lockedBy: policy === undefined ? null : setterOf(names, policy.setByUserId),
               };
             });
-            return { tenantId, channels };
+            return { tenantId, channels, emailBlocked: blockedTenants.has(tenantId) };
           }),
         });
       }
@@ -114,3 +130,14 @@ export const notificationSettingsQuery = defineQueryHandler({
     };
   },
 });
+
+// Only the signed-in person's own address is hashed, so the block lookup never touches anyone else's data.
+async function readOwnAddressHash(
+  db: Parameters<typeof selectMany>[0],
+  userId: string,
+): Promise<string | undefined> {
+  const [row] = await selectMany<{ email: string }>(db, userTable, { id: userId });
+  if (row === undefined) return undefined;
+  const email = await decryptStoredPii(row.email, "email", "delivery:own-address-block");
+  return mailAddressHash("email", normalizeEmail(email));
+}

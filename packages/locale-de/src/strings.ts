@@ -2,6 +2,7 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
+import { deliveryAdminDe } from "./delivery-admin";
 import { deviceListDe } from "./device-list";
 import { notificationSettingsDe } from "./notification-settings";
 import { notificationsNativeDe } from "./notifications-native";
@@ -9,6 +10,7 @@ import { notificationsNativeDe } from "./notifications-native";
 export const localeDeBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeDe,
   ...deviceListDe,
+  ...deliveryAdminDe,
   ...notificationSettingsDe,
   "account-security:nav.accountSecurity": "Konto & Sicherheit",
   "branding:entity:__config-edit__:field:accentColor": "Akzentfarbe",
@@ -645,12 +647,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Gespeichert: {stored}. Das Feld nutzt jetzt {currency}; ein neuer Betrag wird in {currency} gespeichert.",
   "delivery.log.col.createdAt": "Zeit",
-  "delivery.log.col.error": "Fehler",
-  "delivery.status.queued": "In Warteschlange",
+  "delivery.log.col.error": "Grund",
+  "delivery.status.queued": "Wartet",
   "delivery.status.sent": "Gesendet",
   "delivery.status.failed": "Fehlgeschlagen",
-  "delivery.status.skipped": "Übersprungen",
-  "delivery.status.sentUnconfirmed": "Gesendet (unbestätigt)",
+  "delivery.status.skipped": "Nicht gesendet",
   "delivery.error.timeout": "Zeitüberschreitung",
   "delivery.error.network_error": "Netzwerkfehler",
   "delivery.error.redirect_blocked": "Weiterleitung blockiert",
@@ -669,6 +670,12 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.error.already_read": "Schon gelesen",
   "delivery.error.not_a_member": "Person ist kein Mitglied mehr",
   "delivery.error.recipient_deleted": "Person wurde gelöscht",
+  "delivery.error.undeliverable": "Postfach gibt es nicht oder nimmt nichts an",
+  "delivery.error.mailbox_full": "Postfach voll",
+  "delivery.error.marked_as_spam": "Als Spam eingestuft",
+  "delivery.error.address_blocked": "Adresse gesperrt, E-Mails kamen zurück",
+  "delivery.error.blocked_address_daily_limit": "Tagesgrenze für eine gesperrte Adresse erreicht",
+  "delivery.error.held": "Der Versand ist angehalten",
   "delivery.error.no_address": "Keine Adresse",
   "delivery.error.unsubscribed": "Abgemeldet",
   "delivery.error.duplicate_idempotency_key": "Doppelte Anfrage",
@@ -690,8 +697,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.log.col.channel": "Kanal",
   "delivery.log.col.recipient": "Empfänger",
   "delivery.log.col.status": "Status",
-  "delivery.log.col.tenantId": "Mandant",
-  "delivery.log.col.type": "Typ",
+  "delivery.log.col.tenantId": "Verwaltung",
+  "delivery.log.col.type": "Nachricht",
   "delivery:nav.deliveryLog": "Zustellungen",
   "dispatcher.errors.aborted": "Anfrage abgebrochen.",
   "dispatcher.errors.network":
@@ -1730,7 +1737,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "billing-foundation:notify.contract-termination-operator-notice.label":
     "Kündigungshinweis an den Betreiber",
   "screen:branding-settings.title": "Branding",
-  "screen:delivery-log.title": "Zustellprotokoll",
+  "screen:delivery-log.title": "Zustellungen",
   "screen:download-attempt-list.title": "Download-Versuche",
   "screen:export-job-detail.title": "Export-Job",
   "screen:export-job-list.title": "DSGVO-Exporte",
@@ -3088,6 +3095,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.log.event.custom-field-cleared": "Benutzerdefiniertes Feld geleert",
   "audit.log.event.field-definition-deleted": "Benutzerdefiniertes Feld gelöscht",
   "audit.log.event.secret-read": "Geheimnis gelesen",
+  "audit.log.event.mail-address-looked-up": "Mails einer Adresse nachgesehen",
   "audit.log.event.session-revoked": "Sitzung beendet",
   "audit.log.event.member-signed-out": "Sitzungen beendet",
   "audit.log.event.subject-forgotten": "Person vergessen (Daten gelöscht)",

@@ -19,9 +19,16 @@ import type { FileContext } from "@cosmicdrift/kumiko-framework/files";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { assertNotifyTargetsOwnTenant } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { EnvelopeCipher, SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import type { Redis } from "ioredis";
 import { fileContextFromResolver } from "../file-foundation/index.ts";
 import { collectExtensionOptions, errorKindOf } from "../shared/index.ts";
+import {
+  blockedAddressEntry,
+  isSecurityMail,
+  loadBlockedAddresses,
+  mailAddressHash,
+} from "./address-block.ts";
 import { hashUnsubscribeAddress } from "./address-opt-out.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
@@ -33,6 +40,7 @@ import {
 } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
+import { isHeldNow } from "./delivery-hold.ts";
 import {
   claimDeliveryIdempotency,
   jobIdempotencyKeyFor,
@@ -197,9 +205,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       : { ...entry, idempotencyKey: run.idempotencyKey };
   }
 
-  async function logDelivery(run: NotifyRun, entry: DeliveryLogEntry): Promise<void> {
+  async function logDelivery(
+    run: NotifyRun,
+    entry: DeliveryLogEntry,
+    chosenAttemptId?: string,
+  ): Promise<void> {
     const stamped = withIdempotencyKey(run, entry);
-    const attemptId = await logAttempt(run.db, registry, stamped);
+    const attemptId = await logAttempt(run.db, registry, stamped, chosenAttemptId);
     recordDelivery(run, stamped, attemptId);
   }
 
@@ -295,10 +307,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ...(run.jobIdempotencyKey !== undefined && { idempotencyKey: run.jobIdempotencyKey }),
           ...(run.idempotencyKey !== undefined && { notifyIdempotencyKey: run.idempotencyKey }),
           notifyCallId: run.callId,
-          ...(catalogEntryOf(registry, notificationType) !== undefined && {
-            queuedAt: Date.now(),
-            ...(recipientIsUser === true && { recipientIsUser: true }),
-          }),
+          // Every type: a hold released with "discard" drops by queue time, catalog entry or not.
+          queuedAt: Date.now(),
+          ...(recipientIsUser === true &&
+            catalogEntryOf(registry, notificationType) !== undefined && { recipientIsUser: true }),
         },
         { priority: deliveryPriorityRank[priority] },
       );
@@ -335,10 +347,13 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     } = args;
     // Inline (inApp), no job runner, or no address cipher: render and send synchronously so no
     // plaintext address lands in a job payload.
+    // Chosen before the send: a mail carries it as a header and the log row is written under it.
+    const attemptId = generateId();
+    const sendCtx = { ...channelCtx, deliveryAttemptId: attemptId };
     let rendered: RenderedMessage | undefined;
     if (channel.render) {
       try {
-        rendered = await channel.render(message, channelCtx);
+        rendered = await channel.render(message, sendCtx);
       } catch (err) {
         await logInlineFailure(run, args, "render_failed", err);
         // skip: logInlineFailure recorded and logged the failure
@@ -347,7 +362,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     }
     let result: ChannelResult;
     try {
-      result = await channel.send(address, message, channelCtx, rendered);
+      result = await channel.send(address, message, sendCtx, rendered);
     } catch (err) {
       await logInlineFailure(run, args, "send_failed", err);
       // skip: logInlineFailure recorded and logged the failure
@@ -367,7 +382,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     // The message is out: a throwing log write must not reach the caller's catch, which
     // would book "failed" and free the idempotency key so a retry sends it twice.
     try {
-      await logDelivery(run, sentEntry);
+      await logDelivery(run, sentEntry, attemptId);
     } catch (err) {
       logError.error(`${channel.name} sent but attempt log failed: ${errorKindOf(err)}`, {
         notificationType,
@@ -380,9 +395,32 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   async function deliverViaChannel(args: DeliverArgs): Promise<void> {
     if (args.channel.mode === "queued" && args.run.jobDispatcher && addressCipher) {
       await enqueueSend(args);
+    } else if (await heldWithoutJobRunner(args)) {
+      const addressHash = mailAddressHash(args.channel.name, args.address);
+      await logDelivery(args.run, {
+        tenantId: args.tenantId,
+        notificationType: args.notificationType,
+        channel: args.channel.name,
+        recipientId: args.recipientId,
+        recipientAddress: null,
+        status: "skipped",
+        error: "held",
+        priority: args.priority,
+        ...(addressHash !== undefined && { addressHash }),
+      });
     } else {
       await sendInline(args);
     }
+  }
+
+  // Without a job runner nothing can wait, so a hold on a queued channel skips the message.
+  async function heldWithoutJobRunner(args: DeliverArgs): Promise<boolean> {
+    if (args.channel.mode !== "queued") return false;
+    return isHeldNow(args.run.db, registry, {
+      tenantId: args.tenantId,
+      channel: args.channel.name,
+      notificationType: args.notificationType,
+    });
   }
 
   // Resolved per recipient for every template: arity cannot tell whether a wrapped, bound or
@@ -465,7 +503,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     priority: NotifyPriority,
     addresses: Iterable<string>,
   ): Promise<ReadonlySet<AddressOptOutKey>> {
-    if (bypassesOptOut(notificationType, priority)) return new Set();
+    if (isSecurityMail(registry, notificationType, priority)) return new Set();
     const addressHashes = new Set<string>();
     for (const address of addresses) {
       const addressHash = hashUnsubscribeAddress(address);
@@ -493,10 +531,6 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
 
   // With a catalog entry only kind "security" overrides an opt-out; without one the caller's
   // critical priority still does.
-  function bypassesOptOut(notificationType: string, priority: NotifyPriority): boolean {
-    const entry = catalogEntryOf(registry, notificationType);
-    return entry === undefined ? priority === "critical" : overridesOptOut(entry);
-  }
 
   const recipientChannelKey = (userId: string, channelName: string) => `${userId}|${channelName}`;
 
@@ -689,6 +723,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     run: NotifyRun,
     prefetched: PrefetchedRecipients,
     suppressed: ReadonlySet<AddressOptOutKey>,
+    blocked: ReadonlySet<string>,
   ): Promise<void> {
     const tenantCtx = buildChannelContext(
       run.db,
@@ -759,7 +794,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ? suppressed
           : await loadSuppressedAddresses(run, tenantId, notificationType, priority, [address]);
         if (
-          !bypassesOptOut(notificationType, priority) &&
+          !isSecurityMail(registry, notificationType, priority) &&
           isAddressSuppressed(suppressedForAddress, address, channel.name)
         ) {
           await logDelivery(run, {
@@ -772,6 +807,22 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             error: "unsubscribed",
             priority,
           });
+          continue;
+        }
+
+        const blockedForAddress = wasPrefetched
+          ? blocked
+          : await loadBlockedAddresses(run.db, tenantId, [address]);
+        const blockedEntry = await blockedAddressEntry(run.db, registry, blockedForAddress, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId: userId,
+          address,
+          priority,
+        });
+        if (blockedEntry !== undefined) {
+          await logDelivery(run, blockedEntry);
           continue;
         }
 
@@ -849,6 +900,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       priority,
       Object.values(route),
     );
+    const blocked = await loadBlockedAddresses(run.db, tenantId, Object.values(route));
 
     // Direct routing skips preferences (no user account) but NOT rate limit
     // — direct sends can still be abused (webhook replays, test harnesses).
@@ -900,7 +952,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
 
       // Address opt-out; the same override rule as user preferences.
       if (
-        !bypassesOptOut(notificationType, priority) &&
+        !isSecurityMail(registry, notificationType, priority) &&
         isAddressSuppressed(suppressed, address, channel.name)
       ) {
         await logDelivery(run, {
@@ -914,6 +966,19 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           error: "unsubscribed",
           priority,
         });
+        continue;
+      }
+
+      const blockedEntry = await blockedAddressEntry(run.db, registry, blocked, {
+        tenantId,
+        notificationType,
+        channel: channel.name,
+        recipientId,
+        address,
+        priority,
+      });
+      if (blockedEntry !== undefined) {
+        await logDelivery(run, blockedEntry);
         continue;
       }
 
@@ -1022,6 +1087,12 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         [...prefetched.addresses.values()].filter((address): address is string => !!address),
       );
 
+      const blocked = await loadBlockedAddresses(
+        run.db,
+        tenantId,
+        [...prefetched.addresses.values()].filter((address): address is string => !!address),
+      );
+
       for (const userId of userIds) {
         await deliverToUser(
           userId,
@@ -1032,6 +1103,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           run,
           prefetched,
           suppressed,
+          blocked,
         );
       }
     }

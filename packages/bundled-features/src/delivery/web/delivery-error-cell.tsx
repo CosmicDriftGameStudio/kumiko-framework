@@ -12,5 +12,7 @@ export function DeliveryErrorCell({ row }: ColumnRendererProps): ReactNode {
   if (typeof error !== "string" || error === "") return null;
   const http = HTTP_ERROR_CODE_PATTERN.exec(error);
   if (http) return t("delivery.error.http", { status: http[1] });
+  // A push without an address means no device is signed in, not a missing address.
+  if (error === "no_address" && row["channel"] === "push") return t("delivery.error.noDevice");
   return translateOrRaw(t, `delivery.error.${error}`, error);
 }

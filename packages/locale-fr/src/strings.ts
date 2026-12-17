@@ -2,6 +2,7 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
+import { deliveryAdminFr } from "./delivery-admin";
 import { deviceListFr } from "./device-list";
 import { notificationSettingsFr } from "./notification-settings";
 import { notificationsNativeFr } from "./notifications-native";
@@ -9,6 +10,7 @@ import { notificationsNativeFr } from "./notifications-native";
 export const localeFrBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeFr,
   ...deviceListFr,
+  ...deliveryAdminFr,
   ...notificationSettingsFr,
   "account-security:nav.accountSecurity": "Compte et sécurité",
   "branding:entity:__config-edit__:field:accentColor": "Couleur d'accentuation",
@@ -656,12 +658,11 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Enregistré : {stored}. Le champ utilise désormais {currency} ; un nouveau montant est enregistré en {currency}.",
   "delivery.log.col.createdAt": "Heure",
-  "delivery.log.col.error": "Erreur",
-  "delivery.status.queued": "En file d'attente",
+  "delivery.log.col.error": "Motif",
+  "delivery.status.queued": "En attente",
   "delivery.status.sent": "Envoyé",
   "delivery.status.failed": "Échec",
-  "delivery.status.skipped": "Ignoré",
-  "delivery.status.sentUnconfirmed": "Envoyé (non confirmé)",
+  "delivery.status.skipped": "Non envoyé",
   "delivery.error.timeout": "Délai dépassé",
   "delivery.error.network_error": "Erreur réseau",
   "delivery.error.redirect_blocked": "Redirection bloquée",
@@ -680,6 +681,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.error.already_read": "Déjà lu",
   "delivery.error.not_a_member": "La personne n'est plus membre",
   "delivery.error.recipient_deleted": "La personne a été supprimée",
+  "delivery.error.undeliverable": "La boîte aux lettres n'existe pas ou n'accepte rien",
+  "delivery.error.mailbox_full": "Boîte aux lettres pleine",
+  "delivery.error.marked_as_spam": "Classé comme spam",
+  "delivery.error.address_blocked": "L'adresse est bloquée parce que des e-mails ont été renvoyés",
+  "delivery.error.blocked_address_daily_limit":
+    "Limite quotidienne atteinte pour une adresse bloquée",
+  "delivery.error.held": "L'envoi est suspendu",
   "delivery.error.no_address": "Aucune adresse",
   "delivery.error.unsubscribed": "Désabonné",
   "delivery.error.duplicate_idempotency_key": "Requête en double",
@@ -701,8 +709,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.log.col.channel": "Canal",
   "delivery.log.col.recipient": "Destinataire",
   "delivery.log.col.status": "Statut",
-  "delivery.log.col.tenantId": "Organisation",
-  "delivery.log.col.type": "Type",
+  "delivery.log.col.tenantId": "Administration",
+  "delivery.log.col.type": "Message",
   "delivery:nav.deliveryLog": "Envois",
   "dispatcher.errors.aborted": "La requête a été annulée.",
   "dispatcher.errors.network": "Erreur réseau. Vérifiez votre connexion et réessayez.",
@@ -3098,6 +3106,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.log.event.custom-field-cleared": "Valeur de champ personnalisé effacée",
   "audit.log.event.field-definition-deleted": "Champ personnalisé supprimé",
   "audit.log.event.secret-read": "Secret lu",
+  "audit.log.event.mail-address-looked-up": "E-mails d’une adresse consultés",
   "audit.log.event.session-revoked": "Session terminée",
   "audit.log.event.member-signed-out": "Sessions terminées",
   "audit.log.event.subject-forgotten": "Personne oubliée (données effacées)",

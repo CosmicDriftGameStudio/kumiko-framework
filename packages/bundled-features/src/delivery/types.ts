@@ -53,6 +53,8 @@ export type ChannelContext = {
   readonly notifyCallId?: string | undefined;
   // When a queued message was queued; its time to live counts from here, not from the send.
   readonly queuedAtEpochMs?: number | undefined;
+  // The attempt this send is logged under; a mail channel stamps it on the message so a provider report finds it again.
+  readonly deliveryAttemptId?: string | undefined;
   // Lets a channel report a failure it handles itself without failing the whole delivery.
   readonly log?: Pick<Logger, "warn"> | undefined;
   // Renders a stored mail template, the tenant's own or the system fallback.
@@ -143,6 +145,8 @@ export type DeliveryLogEntry = {
   readonly priority: NotifyPriority;
   readonly confirmed?: false;
   readonly idempotencyKey?: string;
+  // For entries without a stored address (a blocked address): the hash the address search finds the row by.
+  readonly addressHash?: string;
 };
 
 // --- Delivery Service ---

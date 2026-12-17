@@ -11,6 +11,7 @@ import {
   type NotificationSettingsResult,
   type SettingsCategory,
   type TestAnswer,
+  tenantsWithBlockedMail,
   viewOfCell,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useContext, useState } from "react";
@@ -402,6 +403,21 @@ function ChoiceRoute({
   );
 }
 
+function MailBlockedNote({ data }: { readonly data: NotificationSettingsResult }): ReactNode {
+  const t = useTranslation();
+  const blocked = tenantsWithBlockedMail(data, data.tenants);
+  if (blocked.length === 0) return null;
+  return (
+    <Note testID="notification-mail-blocked-note" attention>
+      {data.tenants.length > 1
+        ? t("delivery.settings.emailBlockedIn", {
+            names: blocked.map((tenant) => tenant.tenantName).join(", "),
+          })
+        : t("delivery.settings.emailBlocked")}
+    </Note>
+  );
+}
+
 function MainPage({
   data,
   devices,
@@ -473,6 +489,7 @@ function MainPage({
           />
         </Group>
       ) : null}
+      <MailBlockedNote data={data} />
       {data.always.length > 0 ? (
         <Note testID="notification-always-note">{t("kumiko.native.notifications.mailAlways")}</Note>
       ) : null}

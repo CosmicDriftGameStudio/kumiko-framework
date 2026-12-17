@@ -4,6 +4,7 @@ import {
   isInstantCategory,
   type NotificationSettingsResult,
   type TenantRef,
+  tenantsWithBlockedMail,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Bell } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
@@ -49,6 +50,22 @@ export function NotificationSettingsScreen({
   );
 }
 
+// With several workspaces in view the notice says which of them it is about.
+function blockedNoticeText(
+  data: NotificationSettingsResult,
+  selected: readonly TenantRef[],
+  multi: boolean,
+  t: (key: string, params?: Record<string, string>) => string,
+  names: (list: readonly string[]) => string,
+): string | undefined {
+  const blocked = tenantsWithBlockedMail(data, selected);
+  if (blocked.length === 0) return undefined;
+  if (!multi || selected.length < 2) return t("delivery.settings.emailBlocked");
+  return t("delivery.settings.emailBlockedIn", {
+    names: names(blocked.map((tenant) => tenant.tenantName)),
+  });
+}
+
 function SettingsBody({
   data,
   refetch,
@@ -60,7 +77,7 @@ function SettingsBody({
 }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const { Text, Heading } = usePrimitives();
+  const { Text, Heading, Banner } = usePrimitives();
   const [scope, setScope] = useState(ALL_SCOPE);
 
   const { tenants } = data;
@@ -74,6 +91,8 @@ function SettingsBody({
   const context = { tenants, selected, pending };
   const instant = data.categories.filter(isInstantCategory);
   const digest = data.categories.filter((category) => !isInstantCategory(category));
+
+  const emailBlockedText = blockedNoticeText(data, selected, multi, t, names);
 
   return (
     <div className="flex max-w-4xl flex-col gap-6 p-6">
@@ -102,6 +121,8 @@ function SettingsBody({
           {t("delivery.settings.headingFor", { name: selected[0].tenantName })}
         </Heading>
       )}
+
+      {emailBlockedText !== undefined && <Banner variant="error">{emailBlockedText}</Banner>}
 
       {instant.length > 0 && (
         <InstantSection categories={instant} context={context} onSave={save} />

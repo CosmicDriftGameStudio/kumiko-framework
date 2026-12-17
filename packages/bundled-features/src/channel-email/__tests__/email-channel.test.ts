@@ -533,3 +533,42 @@ describe("email channel placeholder addresses on .invalid", () => {
     expect(transport.sent).toHaveLength(0);
   });
 });
+
+describe("attempt header", () => {
+  const baseMessage: ChannelMessage = { notificationType: "x", title: "t", body: "b", data: {} };
+  const attemptCtx = {
+    registry: createRegistry([]),
+    deliveryAttemptId: "11111111-1111-4111-8111-111111111111",
+  } as unknown as ChannelContext;
+
+  test("the app transport mail carries the attempt id", async () => {
+    const transport = createInMemoryTransport();
+    await channelWith(transport).send("a@example.com", baseMessage, attemptCtx, rendered);
+    expect(transport.sent[0]?.headers).toEqual({
+      "X-Kumiko-Attempt": "11111111-1111-4111-8111-111111111111",
+    });
+  });
+
+  test("headers from caller data cannot set or override it, whatever the case", async () => {
+    const transport = createInMemoryTransport();
+    const message: ChannelMessage = {
+      ...baseMessage,
+      data: { headers: { "x-kumiko-attempt": "forged", "In-Reply-To": "<a@b>" } },
+    };
+    await channelWith(transport).send("a@example.com", message, attemptCtx, rendered);
+    expect(transport.sent[0]?.headers).toEqual({
+      "In-Reply-To": "<a@b>",
+      "X-Kumiko-Attempt": "11111111-1111-4111-8111-111111111111",
+    });
+  });
+
+  test("without an attempt id the caller's forged header is still dropped", async () => {
+    const transport = createInMemoryTransport();
+    const message: ChannelMessage = {
+      ...baseMessage,
+      data: { headers: { "X-KUMIKO-ATTEMPT": "forged" } },
+    };
+    await channelWith(transport).send("a@example.com", message, ctx, rendered);
+    expect(transport.sent[0]?.headers ?? {}).toEqual({});
+  });
+});

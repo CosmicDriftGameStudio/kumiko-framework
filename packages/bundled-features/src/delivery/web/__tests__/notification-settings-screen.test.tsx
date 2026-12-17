@@ -66,6 +66,7 @@ function fakeServer(options: {
   readonly seeds: Seeds;
   readonly failWrites?: boolean;
   readonly withPush?: boolean;
+  readonly blockedTenantIds?: readonly string[];
 }) {
   const cells = new Map<string, CellSeed>(Object.entries(options.seeds));
   const writes: { readonly type: string; readonly payload: Record<string, unknown> }[] = [];
@@ -87,6 +88,7 @@ function fakeServer(options: {
     rings: kind === "alarm",
     perTenant: options.tenants.map((tenant) => ({
       tenantId: tenant.tenantId,
+      emailBlocked: options.blockedTenantIds?.includes(tenant.tenantId) ?? false,
       channels: channels.map((channel) => {
         const cell = cellOf(tenant.tenantId, id, channel);
         return {
@@ -576,6 +578,26 @@ describe("NotificationSettingsScreen", () => {
     mount(fakeServer({ tenants: [BERGER], seeds: {} }));
     await screen.findByRole("img", { name: "Notifications list" });
     expect(document.body.textContent?.toLowerCase()).not.toContain("bell");
+  });
+
+  test("a blocked own address shows a notice, only for the chosen workspace", async () => {
+    mount(fakeServer({ tenants: twoTenants, seeds: {}, blockedTenantIds: ["t2"] }));
+    await screen.findByText("Action needed");
+    screen.getByText(
+      "Emails to your address come back (North HOA). Check the address in your account.",
+    );
+  });
+
+  test("a blocked own address in the one chosen workspace keeps the short notice", async () => {
+    mount(fakeServer({ tenants: [NORTH], seeds: {}, blockedTenantIds: ["t2"] }));
+    await screen.findByText("Action needed");
+    screen.getByText("Emails to your address come back. Check the address in your account.");
+  });
+
+  test("a reachable own address shows no notice", async () => {
+    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
+    await screen.findByText("Action needed");
+    expect(screen.queryByText(/Emails to your address come back/)).toBeNull();
   });
 
   test("the devices card appears only with a devicesSummary", async () => {

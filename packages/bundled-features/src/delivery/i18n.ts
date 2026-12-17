@@ -6,6 +6,7 @@ import {
   handlerFieldLabelKey,
   handlerTitleKey,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { DELIVERY_ADMIN_I18N } from "./admin-i18n.ts";
 import {
   DeliveryStatus,
   type DeliveryStatusValue,
@@ -26,6 +27,9 @@ const ERROR_LABELS = {
   render_failed: "Rendering failed",
   send_failed: "Sending failed",
   channel_error: "Channel error",
+  undeliverable: "The mailbox does not exist or accepts nothing",
+  mailbox_full: "Mailbox full",
+  marked_as_spam: "Marked as spam",
   channel_disabled: "Channel disabled",
   preference_disabled: "Disabled in preferences",
   rate_limited: "Rate limited",
@@ -34,16 +38,19 @@ const ERROR_LABELS = {
   already_read: "Already read in the app",
   not_a_member: "Person is no longer a member",
   recipient_deleted: "Person was deleted",
+  address_blocked: "The address is blocked because mails bounced",
+  blocked_address_daily_limit: "Daily limit for a blocked address reached",
+  held: "Sending is on hold",
   no_address: "No address",
   unsubscribed: "Unsubscribed",
   duplicate_idempotency_key: "Duplicate request",
 } as const satisfies Record<DeliveryFailureCode | DeliverySkipReason, string>;
 
 const STATUS_LABELS = {
-  queued: "Queued",
+  queued: "Waiting",
   sent: "Sent",
   failed: "Failed",
-  skipped: "Skipped",
+  skipped: "Not sent",
 } as const satisfies Record<DeliveryStatusValue, string>;
 
 function labelKeys(
@@ -96,23 +103,47 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.errors.resubscribeLimitReached": {
     en: "This address cannot be subscribed again here",
   },
+  [handlerTitleKey(H.recordMailFeedback)]: { en: "Record mail feedback" },
+  [handlerTitleKey(H.applyAttemptFeedback)]: { en: "Apply mail feedback to an attempt" },
+  [handlerTitleKey(H.liftAddressBlock)]: { en: "Lift address block" },
+  [handlerFieldLabelKey(H.liftAddressBlock, "addressHash")]: { en: "Address" },
+  [handlerFieldLabelKey(H.liftAddressBlock, "tenantId")]: { en: "Tenant" },
+  [handlerTitleKey(H.lookUpAddress)]: { en: "Find an address in the delivery log" },
+  [handlerFieldLabelKey(H.lookUpAddress, "address")]: { en: "Email address" },
+  [handlerFieldLabelKey(H.lookUpAddress, "reason")]: { en: "Reason for the search" },
+  [handlerTitleKey(H.holdDelivery)]: { en: "Hold delivery" },
+  [handlerFieldLabelKey(H.holdDelivery, "heldTenantId")]: { en: "Tenant" },
+  [handlerFieldLabelKey(H.holdDelivery, "channel")]: { en: "Channel" },
+  [handlerFieldLabelKey(H.holdDelivery, "notificationType")]: { en: "Notification type" },
+  [handlerFieldLabelKey(H.holdDelivery, "everything")]: { en: "Everything" },
+  [handlerFieldLabelKey(H.holdDelivery, "reason")]: { en: "Reason" },
+  [handlerTitleKey(H.releaseHold)]: { en: "Release hold" },
+  [handlerFieldLabelKey(H.releaseHold, "mode")]: { en: "What waited" },
+  "delivery.errors.addressSearchNeedsKey": {
+    en: "Searching by address needs the address blind-index key, which is not configured",
+  },
+  "delivery.errors.holdNeedsScope": {
+    en: "Name a tenant, a channel or a notification type, or hold everything",
+  },
+  "delivery.errors.holdNotFound": { en: "This hold does not exist" },
+  "delivery.errors.holdAlreadyReleased": { en: "This hold is already released" },
   "screen:delivery-log.title": { en: "Delivery log" },
   "delivery:nav.deliveryLog": { en: "Delivery" },
   "delivery.log.col.createdAt": { en: "Time" },
-  "delivery.log.col.tenantId": { en: "Tenant" },
-  "delivery.log.col.type": { en: "Type" },
+  "delivery.log.col.tenantId": { en: "Workspace" },
+  "delivery.log.col.type": { en: "Message" },
   "delivery.log.col.channel": { en: "Channel" },
   "delivery.log.col.recipient": { en: "Recipient" },
   "delivery.log.col.status": { en: "Status" },
-  "delivery.log.col.error": { en: "Error" },
+  "delivery.log.col.error": { en: "Reason" },
   ...labelKeys("delivery.status", Object.values(DeliveryStatus), STATUS_LABELS),
   ...labelKeys(
     "delivery.error",
     [...DELIVERY_FAILURE_CODES, ...DELIVERY_SKIP_REASONS],
     ERROR_LABELS,
   ),
-  "delivery.status.sentUnconfirmed": { en: "Sent (unconfirmed)" },
   "delivery.error.http": { en: "HTTP {status}" },
+  ...DELIVERY_ADMIN_I18N,
   "delivery.settings.introBefore": {
     en: "In the app you always see everything, at the top right at",
   },

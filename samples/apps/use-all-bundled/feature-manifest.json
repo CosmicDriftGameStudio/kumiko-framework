@@ -1167,7 +1167,13 @@
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [
+        "delivery:write:apply-attempt-feedback",
         "delivery:write:apply-member-preference",
+        "delivery:write:hold-delivery",
+        "delivery:write:lift-address-block",
+        "delivery:write:look-up-address",
+        "delivery:write:record-mail-feedback",
+        "delivery:write:release-hold",
         "delivery:write:resubscribe-address",
         "delivery:write:resubscribe-user",
         "delivery:write:set-policy",

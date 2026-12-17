@@ -18,6 +18,9 @@ export const DELIVERY_FAILURE_CODES = [
   "render_failed",
   "send_failed",
   "channel_error",
+  "undeliverable",
+  "mailbox_full",
+  "marked_as_spam",
 ] as const;
 
 export const DELIVERY_SKIP_REASONS = [
@@ -32,6 +35,9 @@ export const DELIVERY_SKIP_REASONS = [
   "already_read",
   "not_a_member",
   "recipient_deleted",
+  "address_blocked",
+  "blocked_address_daily_limit",
+  "held",
 ] as const;
 
 export type DeliveryFailureCode = (typeof DELIVERY_FAILURE_CODES)[number];

@@ -57,6 +57,14 @@
   },
   {
     "module": "delivery/tables",
+    "export": "deliveryHoldsTable"
+  },
+  {
+    "module": "delivery/tables",
+    "export": "notificationAddressBlocksTable"
+  },
+  {
+    "module": "delivery/tables",
     "export": "notificationAddressOptOutsTable"
   },
   {

@@ -19,32 +19,38 @@ export const DELIVERY_LOG_COLUMNS = [
     label: i18nKey("delivery.log.col.tenantId"),
     refEntity: "tenant:tenant",
     refLabelField: "name",
+    hideOnNarrow: true,
   },
   {
     field: "type",
     label: i18nKey("delivery.log.col.type"),
+    narrowInline: true,
     renderer: { react: { __component: DELIVERY_TYPE_CELL_COMPONENT } },
   },
   {
     field: "channel",
     label: i18nKey("delivery.log.col.channel"),
+    narrowInline: true,
     renderer: { react: { __component: DELIVERY_CHANNEL_CELL_COMPONENT } },
   },
   {
     field: "recipientLabel",
     label: i18nKey("delivery.log.col.recipient"),
-    hideOnNarrow: true,
+    narrowInline: true,
   },
   {
     field: "status",
     label: i18nKey("delivery.log.col.status"),
-    hideOnNarrow: true,
     renderer: { react: { __component: DELIVERY_STATUS_CELL_COMPONENT } },
   },
   {
     field: "error",
     label: i18nKey("delivery.log.col.error"),
-    hideOnNarrow: true,
     renderer: { react: { __component: DELIVERY_ERROR_CELL_COMPONENT } },
   },
 ] as const satisfies readonly ListColumnSpec[];
+
+// Address history: the header names the person, so the recipient stays out.
+export const DELIVERY_HISTORY_COLUMNS: readonly ListColumnSpec[] = DELIVERY_LOG_COLUMNS.filter(
+  (column) => column.field !== "recipientLabel",
+).map((column) => (column.field === "error" ? { ...column, multiline: true } : column));

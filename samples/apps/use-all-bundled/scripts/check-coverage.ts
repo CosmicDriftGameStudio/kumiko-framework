@@ -30,6 +30,7 @@ const FRAMEWORK_ROOT = resolve(ROOT, "..", "..", "..");
 const EXPECTED_HELD_BACK = new Set([
   "foundation-shared", // utilities (requireDefined/requireNonEmpty), kein feature
   "page-render", // shared HTML render/cache helpers (legal/managed-pages), kein defineFeature
+  "mail-feedback-scaleway", // webhook route factory for extraRoutes, kein defineFeature
 ]);
 
 // Sub-paths in bundled-features's package.json exports (./tenant/seeding,

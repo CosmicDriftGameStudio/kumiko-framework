@@ -35,9 +35,27 @@ export const deliveryAttemptSchema = z.object({
   confirmed: z.literal(false).optional(),
   // The notify() idempotencyKey, so callers can find their attempts again; set on the first event of an attempt only.
   idempotencyKey: z.string().optional(),
+  // Blind-index hash of the full address; stays when the person is forgotten, so the address search still finds the attempt.
+  addressHash: z.string().optional(),
 });
 
 export type DeliveryAttemptPayload = z.infer<typeof deliveryAttemptSchema>;
 
 // No payload: the event only marks the attempt row's address as erased.
 export const deliveryAttemptAddressErasedSchema = z.object({});
+
+// What a mail provider reported about one attempt after it was accepted.
+export const FEEDBACK_OUTCOMES = ["delivered", "undeliverable", "mailbox_full", "spam"] as const;
+export type FeedbackOutcome = (typeof FEEDBACK_OUTCOMES)[number];
+
+export const deliveryAttemptFeedbackSchema = z.object({
+  outcome: z.enum(FEEDBACK_OUTCOMES),
+  blocksAddress: z.boolean(),
+  providerEventId: z.string().min(1).max(200),
+});
+
+// The address itself is never stored; who searched and when is in the event metadata.
+export const addressLookedUpSchema = z.object({
+  addressHash: z.string().min(1),
+  reason: z.string().min(3).max(200),
+});

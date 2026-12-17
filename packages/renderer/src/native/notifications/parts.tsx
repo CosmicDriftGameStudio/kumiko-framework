@@ -19,6 +19,7 @@ const partStyles = createThemedStyles((colors) => {
       paddingBottom: 4,
       ...font,
     },
+    noteAttention: { color: colors.destructive },
     title: {
       fontSize: 28,
       fontWeight: "700",
@@ -64,13 +65,16 @@ const partStyles = createThemedStyles((colors) => {
 export function Note({
   children,
   testID,
+  attention = false,
 }: {
   readonly children: string;
   readonly testID?: string;
+  /** Red, for something the person has to act on. */
+  readonly attention?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(partStyles);
   return (
-    <Text testID={testID} style={styles.note}>
+    <Text testID={testID} style={[styles.note, attention && styles.noteAttention]}>
       {children}
     </Text>
   );
