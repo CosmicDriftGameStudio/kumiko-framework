@@ -90,6 +90,40 @@ function noticeOf(
   return undefined;
 }
 
+const serverGroupsOf = (
+  field: string,
+  groups: DataTableServerGroups["groups"],
+  handlers: Pick<DataTableServerGroups, "onToggle" | "onLoadMore" | "onHeaderVisible">,
+): DataTableServerGroups => ({
+  field,
+  groups,
+  totalCount: groups.reduce((sum, group) => sum + group.count, 0),
+  ...handlers,
+});
+
+/** What a calm list holds back; undefined for a list that reloads itself. */
+const calmOf = (
+  settled: { readonly waiting: WaitingChanges } | undefined,
+  show: () => Promise<void>,
+  error: DispatcherError | null,
+): ListAggregates["calm"] =>
+  settled === undefined ? undefined : { waiting: settled.waiting, show, error };
+
+const declaredGroupingOf = (table: ListAggregatesArgs["table"], groupField: string) =>
+  table?.grouping?.field === groupField ? table.grouping : undefined;
+
+const isAwaitingGroups = (
+  grouped: boolean,
+  answer: ListAggregateResult | undefined,
+  error: DispatcherError | null,
+): boolean => grouped && answer === undefined && error === null;
+
+const tableTotalsOf = (
+  specs: Parameters<typeof measuresOf>[0],
+  answer: ListAggregateResult | undefined,
+): DataTableTotals | undefined =>
+  answer === undefined ? undefined : { measures: measuresOf(specs, answer.groups[0]) };
+
 type MeasureRequest = { readonly field: string; readonly kind: string };
 
 /** The groups and totals aggregate queries plus a refresh that reloads both. */
@@ -156,7 +190,6 @@ export function useListAggregates({
   calm = false,
   linkedEntities,
 }: ListAggregatesArgs): ListAggregates {
-  const grouping = table?.grouping;
   const totalSpecs = useMemo(() => table?.totals ?? [], [table?.totals]);
   const base = useMemo(() => withoutListPaging(payload), [payload]);
   const baseKey = JSON.stringify(base);
@@ -194,7 +227,7 @@ export function useListAggregates({
     ? buildServerGroups({
         answer: groupsAnswer.groups,
         groupField,
-        declared: grouping?.field === groupField ? grouping : undefined,
+        declared: declaredGroupingOf(table, groupField),
         state,
         base,
         pageSize,
@@ -212,22 +245,12 @@ export function useListAggregates({
     resetCompare();
     refresh();
   }, [resetCompare, refresh]);
-  const serverGroups: DataTableServerGroups | undefined = active
-    ? {
-        field: groupField,
-        groups,
-        totalCount: groups.reduce((sum, group) => sum + group.count, 0),
-        onToggle,
-        onLoadMore,
-        onHeaderVisible,
-      }
+  const serverGroups = active
+    ? serverGroupsOf(groupField, groups, { onToggle, onLoadMore, onHeaderVisible })
     : undefined;
-  const shownTotals = settled?.totals ?? totalsAnswer;
-  const totals: DataTableTotals | undefined =
-    shownTotals !== undefined
-      ? { measures: measuresOf(totalSpecs, shownTotals.groups[0]) }
-      : undefined;
+  const totals = tableTotalsOf(totalSpecs, settled?.totals ?? totalsAnswer);
   const notice = noticeOf(groupsAnswer, totalsAnswer);
+  const calmChanges = calmOf(settled, show, compare.error);
 
   return {
     grouped,
@@ -243,11 +266,9 @@ export function useListAggregates({
       resetKey: state.resetKey,
       live: !calm,
     },
-    ...(settled !== undefined && {
-      calm: { waiting: settled.waiting, show, error: compare.error },
-    }),
+    ...(calmChanges !== undefined && { calm: calmChanges }),
     refresh,
-    loading: grouped && groupsAnswer === undefined && groupsError === null,
+    loading: isAwaitingGroups(grouped, groupsAnswer, groupsError),
     error: groupsError,
   };
 }

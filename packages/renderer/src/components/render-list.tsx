@@ -4,6 +4,7 @@ import { useAppFeatures } from "../app/app-features-context.tsx";
 import { UnregisteredSlotGap } from "../app/extension-sections.tsx";
 import { useIsStandInScreen } from "../app/locked-screen-header.tsx";
 import type { Translate } from "../headless/index.ts";
+import { useDeletedRowIds } from "../hooks/use-deleted-row-ids.ts";
 import { useTranslation } from "../i18n.tsx";
 import {
   useListCreateInToolbar,
@@ -16,7 +17,7 @@ import { ListHeaderSlotMount, useListHeaderSlotRegistered } from "./render-list-
 import { renderReferenceLookupBridges } from "./render-list-reference-bridge.tsx";
 import {
   rowMutedFromField,
-  rowStruckFromDropped,
+  rowStruckWhenDeleted,
   rowToneFromField,
 } from "./render-list-row-tone.ts";
 import {
@@ -151,8 +152,15 @@ export function RenderList(props: RenderListProps): ReactNode {
     [rowTone, screen.rowToneField],
   );
   const droppedIds = newData?.removedIds;
-  const rowMuted = useMemo(() => rowMutedFromField(screen.mutedRowField), [screen.mutedRowField]);
-  const rowStruck = useMemo(() => rowStruckFromDropped(droppedIds), [droppedIds]);
+  const deletedIds = useDeletedRowIds(screen.entity, newData !== undefined);
+  const rowMuted = useMemo(
+    () => rowMutedFromField(screen.mutedRowField, droppedIds),
+    [screen.mutedRowField, droppedIds],
+  );
+  const rowStruck = useMemo(
+    () => rowStruckWhenDeleted(droppedIds, deletedIds),
+    [droppedIds, deletedIds],
+  );
   const { localQ, setLocalQ } = useRenderListSearch(searchValue, onSearchChange);
   const { referenceRequests, handleLookupMap, enrichedVm } = useRenderListColumns({
     screen,

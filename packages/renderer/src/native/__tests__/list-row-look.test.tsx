@@ -12,7 +12,7 @@ const { SystemControlsContext } = await import("../system-controls.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 const { NativeButton } = await import("../button.tsx");
 const { newDataNoticeProps } = await import("../../components/render-list-toolbar.tsx");
-const { rowStruckFromDropped } = await import("../../components/render-list-row-tone.ts");
+const { rowStruckWhenDeleted } = await import("../../components/render-list-row-tone.ts");
 
 afterEach(cleanup);
 
@@ -45,7 +45,7 @@ describe("a list with entries a reload would add and drop", () => {
       <NativeDataTable
         columns={LEASE_COLUMNS}
         rows={LEASE_ROWS}
-        rowStruck={rowStruckFromDropped(new Set(["l2"]))}
+        rowStruck={rowStruckWhenDeleted(new Set(["l2"]), new Set(["l2"]))}
         toolbarNotice={toolbarNotice}
       />,
     );

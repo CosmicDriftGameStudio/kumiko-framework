@@ -10,15 +10,22 @@ export function rowToneFromField(field: string | undefined): DataTableProps["row
   };
 }
 
-/** Mutes a row whose `field` holds `true`. */
-export function rowMutedFromField(field: string | undefined): DataTableProps["rowMuted"] {
-  return field === undefined ? undefined : (row) => row.values[field] === true;
+/** Mutes a row whose `field` holds `true` or whose id a reload would drop. */
+export function rowMutedFromField(
+  field: string | undefined,
+  droppedIds?: ReadonlySet<string>,
+): DataTableProps["rowMuted"] {
+  const hasDropped = droppedIds !== undefined && droppedIds.size > 0;
+  if (field === undefined && !hasDropped) return undefined;
+  return (row) =>
+    (field !== undefined && row.values[field] === true) || (hasDropped && droppedIds.has(row.id));
 }
 
-/** Strikes a row a reload would drop; grey alone is easy to miss on a phone card. */
-export function rowStruckFromDropped(
+/** Strikes a dropped row whose record was deleted; one that only left the list stays grey. */
+export function rowStruckWhenDeleted(
   droppedIds: ReadonlySet<string> | undefined,
+  deletedIds: ReadonlySet<string>,
 ): DataTableProps["rowStruck"] {
-  if (droppedIds === undefined || droppedIds.size === 0) return undefined;
-  return (row) => droppedIds.has(row.id);
+  if (droppedIds === undefined || droppedIds.size === 0 || deletedIds.size === 0) return undefined;
+  return (row) => droppedIds.has(row.id) && deletedIds.has(row.id);
 }

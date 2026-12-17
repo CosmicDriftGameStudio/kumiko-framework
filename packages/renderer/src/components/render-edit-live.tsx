@@ -4,7 +4,13 @@ import type { RenderEditEngineBase, RenderEditModel } from "./render-edit-render
 import { displayTextOf } from "./render-field-control.tsx";
 import type { RenderEditLive } from "./use-render-edit-live-adopt.ts";
 
-const MAX_BEFORE_LENGTH = 40;
+// A long text would bury the names of the other fields, or burst a button.
+const MAX_SHORT_LENGTH = 24;
+
+function shortText(...args: Parameters<typeof displayTextOf>): string | undefined {
+  const text = displayTextOf(...args);
+  return text === "" || text.length > MAX_SHORT_LENGTH ? undefined : text;
+}
 
 type ShownField = { readonly field: EditFieldViewModel; readonly stepIndex: number };
 
@@ -93,15 +99,14 @@ export function renderLiveNotice<TValues extends FormValues, TCtx>(
   const nameField = (name: string): string => {
     const field = shownFields(engine).find((shown) => shown.field.field === name)?.field;
     if (field === undefined) return name;
-    if (refused || !(name in live.takenOver) || name in live.conflicts) return field.label;
-    const before = displayTextOf(
-      { ...field, value: live.takenOver[name] },
-      state.appLocale,
-      translate,
+    const taken = name in live.conflicts ? undefined : live.takenOver[name];
+    if (refused || taken === undefined) return field.label;
+    const [before, after] = [taken.before, taken.after].map((value) =>
+      shortText({ ...field, value }, state.appLocale, translate),
     );
-    // A long text would bury the names of the other fields.
-    if (before === "" || before.length > MAX_BEFORE_LENGTH) return field.label;
-    return translate("kumiko.form.live.fieldBefore", { field: field.label, value: before });
+    return before === undefined || after === undefined
+      ? field.label
+      : `${field.label} (${before} → ${after})`;
   };
   if (live.notice.length === 0 && !refused) return undefined;
   const fieldNames = refused ? undecided.map(({ field }) => field.field) : live.notice;
@@ -180,11 +185,10 @@ export function liveFieldAppendix<TValues extends FormValues, TCtx>(
       </Text>
     ) : undefined;
   }
-  const theirs = displayTextOf(
-    { ...field, value: live.conflicts[field.field] },
-    state.appLocale,
-    translate,
-  );
+  const theirField = { ...field, value: live.conflicts[field.field] };
+  const theirs = displayTextOf(theirField, state.appLocale, translate);
+  const theirsShort = shortText(theirField, state.appLocale, translate);
+  const mineShort = shortText(field, state.appLocale, translate);
   return (
     <Grid columns={1} tight>
       <Text variant="muted" testId={`render-edit-live-theirs-${field.field}`}>
@@ -201,7 +205,9 @@ export function liveFieldAppendix<TValues extends FormValues, TCtx>(
         }}
         testId={`render-edit-live-take-${field.field}`}
       >
-        {translate("kumiko.form.live.takeTheirs")}
+        {theirsShort === undefined
+          ? translate("kumiko.form.live.takeTheirs")
+          : translate("kumiko.form.live.takeValue", { value: theirsShort })}
       </Button>
       <Button
         type="button"
@@ -210,7 +216,9 @@ export function liveFieldAppendix<TValues extends FormValues, TCtx>(
         onClick={() => live.keepMine(field.field)}
         testId={`render-edit-live-keep-${field.field}`}
       >
-        {translate("kumiko.form.live.keepMine")}
+        {mineShort === undefined
+          ? translate("kumiko.form.live.keepMine")
+          : translate("kumiko.form.live.keepValue", { value: mineShort })}
       </Button>
     </Grid>
   );

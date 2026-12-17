@@ -127,6 +127,37 @@ function fieldValueActions<TValues extends FormValues, TCtx>(
   return all.length === 0 ? undefined : all;
 }
 
+// What the form itself adds to the field's own appendix: a pending approval and a colleague's change.
+function extendedAppendixProps<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+  field: EditFieldViewModel,
+  appendix: ReturnType<typeof appendixCellProps>,
+) {
+  const approvalAppendix = fieldApprovalAppendix(model, field);
+  const liveAppendix = liveFieldAppendix(model, field);
+  const takenOverMark = liveTakenOverMark(model, field);
+  return {
+    ...(takenOverMark !== undefined && {
+      labelAppendix: (
+        <>
+          {takenOverMark}
+          {appendix.labelAppendix}
+        </>
+      ),
+    }),
+    ...((approvalAppendix !== undefined || liveAppendix !== undefined) && {
+      fieldAppendix: (
+        <>
+          {appendix.fieldAppendix}
+          {approvalAppendix}
+          {liveAppendix}
+        </>
+      ),
+      appendixPlacement: "below-control" as const,
+    }),
+  };
+}
+
 function createFieldCellRenderer<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
   section: FieldsSection,
@@ -149,9 +180,6 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
   return (rawField) => {
     const field = facts ? spanLongValue(rawField, columns) : rawField;
     const appendix = appendixCellProps(props, field, snapshot.values, state.primitives.StatusBadge);
-    const approvalAppendix = fieldApprovalAppendix(model, field);
-    const liveAppendix = liveFieldAppendix(model, field);
-    const takenOverMark = liveTakenOverMark(model, field);
     const valueActions = fieldValueActions(model, field);
     return (
       <GridCellForField
@@ -181,24 +209,7 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
         GridCell={GridCell}
         featureName={props.featureName}
         {...appendix}
-        {...(takenOverMark !== undefined && {
-          labelAppendix: (
-            <>
-              {takenOverMark}
-              {appendix.labelAppendix}
-            </>
-          ),
-        })}
-        {...((approvalAppendix !== undefined || liveAppendix !== undefined) && {
-          fieldAppendix: (
-            <>
-              {appendix.fieldAppendix}
-              {approvalAppendix}
-              {liveAppendix}
-            </>
-          ),
-          appendixPlacement: "below-control" as const,
-        })}
+        {...extendedAppendixProps(model, field, appendix)}
         allIssues={snapshot.errors}
         valueDisplay={props.valueDisplay}
         row={snapshot.values}

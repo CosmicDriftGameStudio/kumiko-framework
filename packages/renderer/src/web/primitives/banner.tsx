@@ -208,6 +208,16 @@ function useFormColumnWidthClass(): string | undefined {
   return embedded && insideForm ? "max-w-[40rem]" : undefined;
 }
 
+function bannerRole(
+  id: string | undefined,
+  variant: BannerVariant,
+  live: BannerProps["live"],
+): "group" | "alert" | "status" | undefined {
+  if (id !== undefined) return "group";
+  if (variant === "error") return "alert";
+  return live === "polite" ? "status" : undefined;
+}
+
 export function DefaultBanner({
   variant = "info",
   density = "default",
@@ -227,7 +237,6 @@ export function DefaultBanner({
   id,
   live,
 }: BannerProps): ReactNode {
-  const isError = variant === "error";
   const compact = density === "compact";
   // A compact banner is one line, so its actions always stay at the end.
   const actionsBelow = actionsPlacement === "below" && !compact && actions !== undefined;
@@ -237,11 +246,9 @@ export function DefaultBanner({
   // at it is inert for screen readers — role="group" + aria-labelledby is
   // the actual mechanism, pointed at the label id Field emits (fieldLabelId).
   const formColumnWidthClass = useFormColumnWidthClass();
-  const bannerRole =
-    id !== undefined ? "group" : isError ? "alert" : live === "polite" ? "status" : undefined;
   const banner = (
     <div
-      role={bannerRole}
+      role={bannerRole(id, variant, live)}
       {...(id !== undefined && { "aria-labelledby": fieldLabelId(id) })}
       data-testid={testId}
       data-variant={variant}

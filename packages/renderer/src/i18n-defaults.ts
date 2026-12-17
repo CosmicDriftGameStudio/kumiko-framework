@@ -259,14 +259,15 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.form.live.deleted":
       "This entry was deleted in the meantime. Saving is no longer possible, your input is still here.",
     "kumiko.form.live.dismiss": "OK",
-    "kumiko.form.live.fieldBefore": "{field} (was: {value})",
     "kumiko.form.live.keepMine": "Keep mine",
+    "kumiko.form.live.keepValue": "Keep “{value}”",
     "kumiko.form.live.locked":
       "This entry was locked in the meantime. Saving is no longer possible, your input is still here.",
     "kumiko.form.live.mineApplies": "Your value applies when you save.",
     "kumiko.form.live.takeTheirs": "Use this value",
+    "kumiko.form.live.takeValue": "Use “{value}”",
     "kumiko.form.live.takenOver": "updated",
-    "kumiko.form.live.theirValue": "Changed by someone else to: {value}",
+    "kumiko.form.live.theirValue": "By someone else: {value}",
     "kumiko.form.selection-count": "{count} selected",
     "kumiko.list.bulk.clear": "Clear selection",
     "kumiko.list.bulk.limit": "At most {max} rows per selection",

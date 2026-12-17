@@ -1,13 +1,15 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { FormController, FormValues } from "../headless/index.ts";
 
+type TakenOverField = { readonly before: unknown; readonly after: unknown };
+
 export type RenderEditLive = {
   /** Fields a colleague changed while this form held input, in the order they were reported. */
   readonly notice: readonly string[];
   /** Fields both sides changed differently, with the colleague's value, until one side is chosen. */
   readonly conflicts: Readonly<Record<string, unknown>>;
-  /** Value before the colleague's change, of each field taken over while this form held input; until the notice is dismissed. */
-  readonly takenOver: Readonly<Record<string, unknown>>;
+  /** Value before and after the colleague's change, of each field taken over while this form held input; until the notice is dismissed. */
+  readonly takenOver: Readonly<Record<string, TakenOverField>>;
   /** Fields whose conflict the user settled for their own value, until the save. */
   readonly keptMine: ReadonlySet<string>;
   /** Set once a save was refused because of undecided fields. */
@@ -35,6 +37,7 @@ export type RenderEditLive = {
 };
 
 const NO_CONFLICTS: Readonly<Record<string, unknown>> = {};
+const NONE_TAKEN_OVER: RenderEditLive["takenOver"] = {};
 const NONE_KEPT: ReadonlySet<string> = new Set();
 
 // Merges each newer `initial` (a refetch of the record someone else saved) into the form without
@@ -46,7 +49,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
 ): RenderEditLive {
   const [notice, setNotice] = useState<readonly string[]>([]);
   const [conflicts, setConflicts] = useState<Readonly<Record<string, unknown>>>(NO_CONFLICTS);
-  const [takenOver, setTakenOver] = useState<Readonly<Record<string, unknown>>>(NO_CONFLICTS);
+  const [takenOver, setTakenOver] = useState<RenderEditLive["takenOver"]>(NONE_TAKEN_OVER);
   const [keptMine, setKeptMine] = useState(NONE_KEPT);
   const [saveRefused, setSaveRefused] = useState(false);
   const takeButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -123,8 +126,16 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
         if (named.length > 0) setNotice((prev) => [...new Set([...prev, ...named])]);
         if (wasDirty || merge !== null) {
           setTakenOver((prev) => ({
-            ...Object.fromEntries(adopted.map((field) => [field, before[field]])),
             ...prev,
+            ...Object.fromEntries(
+              adopted.map((field) => [
+                field,
+                {
+                  before: (prev[field] ?? { before: before[field] }).before,
+                  after: initial[field],
+                },
+              ]),
+            ),
           }));
         }
       });
@@ -140,10 +151,8 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   const takeTheirs = useCallback(
     (field: string): void => {
       if (!(field in conflictsRef.current)) return;
-      (controller.setField as (key: string, value: unknown) => void)(
-        field,
-        conflictsRef.current[field],
-      );
+      const { values } = controller.getSnapshot();
+      controller.setValues({ ...values, [field]: conflictsRef.current[field] });
       dropConflict(field);
     },
     [controller, dropConflict],
@@ -166,7 +175,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   const clearAfterSave = useCallback((): void => {
     setNotice([]);
     setConflicts(NO_CONFLICTS);
-    setTakenOver(NO_CONFLICTS);
+    setTakenOver(NONE_TAKEN_OVER);
     setKeptMine(NONE_KEPT);
     setSaveRefused(false);
     setNotSavedYet(false);
@@ -187,7 +196,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
     takeButtons,
     dismissNotice: () => {
       setNotice([]);
-      setTakenOver(NO_CONFLICTS);
+      setTakenOver(NONE_TAKEN_OVER);
       setNotSavedYet(false);
     },
     notSavedYet,

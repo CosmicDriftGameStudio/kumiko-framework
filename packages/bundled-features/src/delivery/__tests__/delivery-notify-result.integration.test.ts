@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelSlackFeature } from "../../channel-slack/feature.ts";
-import { DeliveryJobs } from "../constants.ts";
+import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, DeliveryJobs, DeliveryQueries } from "../constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import {
   type ChatHarness,
@@ -146,5 +146,27 @@ describe("DeliveryService.notify result and delivery paths", () => {
     );
 
     expect(result.deliveries).toEqual([]);
+  });
+
+  test("the delivery log listens to the attempt stream and a notify signals it", async () => {
+    const { stack } = harness;
+    expect(stack.registry.getQueryHandler(DeliveryQueries.log)?.liveSources).toEqual([
+      DELIVERY_ATTEMPT_AGGREGATE_TYPE,
+    ]);
+    await stack.eventDispatcher?.runOnce();
+    const before = stack.events.sse.length;
+
+    await serviceWith({ withSecrets: true }).notify(
+      "app:notify:live",
+      { route: { slack: "ops" }, data: { title: "hello" } },
+      tenantAdmin,
+      tenantAdmin.tenantId,
+    );
+    await stack.eventDispatcher?.runOnce();
+
+    const signals = stack.events.sse
+      .slice(before)
+      .filter((event) => event.data["aggregateType"] === DELIVERY_ATTEMPT_AGGREGATE_TYPE);
+    expect(signals.length).toBeGreaterThan(0);
   });
 });

@@ -117,6 +117,18 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     return state.fieldApproval.gatedFields.filter((fieldName) => !(fieldName in changes));
   }
 
+  // Extension-only: only a section is dirty and the main form is unchanged.
+  // Skip the entity write (it would send an empty changes payload) and only
+  // run the section handlers. Read live state: a caller in the same tick
+  // may have just reset the main form after this render's snapshot.
+  function onlyExtensionsChanged(payloadPatch: Partial<TValues> | undefined): boolean {
+    return (
+      payloadPatch === undefined &&
+      controller.getSnapshot().isUnchanged &&
+      state.extensionDirtyRef.current
+    );
+  }
+
   // Awaits only where the original did: a validation-blocked customSubmit
   // must settle in the same tick so setIsSubmitting(true/false) batch.
   return async function handleSubmit(options?: RenderEditSubmitOptions<TValues>): Promise<void> {
@@ -133,16 +145,8 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     state.setIsSubmitting(true);
     state.setExtensionErrorKey(null);
     try {
-      // Extension-only: only a section is dirty and the main form is unchanged.
-      // Skip the entity write (it would send an empty changes payload) and only
-      // run the section handlers. Read live state: a caller in the same tick
-      // may have just reset the main form after this render's snapshot.
       const payloadPatch = options?.payloadPatch;
-      if (
-        payloadPatch === undefined &&
-        controller.getSnapshot().isUnchanged &&
-        state.extensionDirtyRef.current
-      ) {
+      if (onlyExtensionsChanged(payloadPatch)) {
         await submitExtensionsOnly();
         // skip: extension-only save needs no entity write
         return;

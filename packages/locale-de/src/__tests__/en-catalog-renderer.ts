@@ -274,14 +274,15 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.form.live.deleted":
     "This entry was deleted in the meantime. Saving is no longer possible, your input is still here.",
   "kumiko.form.live.dismiss": "OK",
-  "kumiko.form.live.fieldBefore": "{field} (was: {value})",
   "kumiko.form.live.keepMine": "Keep mine",
+  "kumiko.form.live.keepValue": "Keep “{value}”",
   "kumiko.form.live.locked":
     "This entry was locked in the meantime. Saving is no longer possible, your input is still here.",
   "kumiko.form.live.mineApplies": "Your value applies when you save.",
   "kumiko.form.live.takeTheirs": "Use this value",
+  "kumiko.form.live.takeValue": "Use “{value}”",
   "kumiko.form.live.takenOver": "updated",
-  "kumiko.form.live.theirValue": "Changed by someone else to: {value}",
+  "kumiko.form.live.theirValue": "By someone else: {value}",
   "kumiko.form.noUnsavedChanges": "No unsaved changes",
   "kumiko.form.saved": "Saved",
   "kumiko.form.on-this-page": "On this page",

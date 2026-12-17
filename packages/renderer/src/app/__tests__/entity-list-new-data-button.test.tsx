@@ -37,6 +37,7 @@ const RowsAndToolbarEnd: ComponentType<DataTableProps> = (props) => (
       {props.rows.map((row) => (
         <li
           key={String(row["id"])}
+          data-muted={String(props.rowMuted?.({ id: String(row["id"]), values: row }) === true)}
           data-struck={String(props.rowStruck?.({ id: String(row["id"]), values: row }) === true)}
         >
           {String(row["id"])}
@@ -147,7 +148,7 @@ function mountList(initial: readonly ServerRow[]) {
         data: {
           id,
           aggregateType: "unit",
-          eventType,
+          eventType: `unit.${eventType}`,
           createdAt: "2026-01-01T00:00:00.000Z",
         },
       });
@@ -197,6 +198,18 @@ describe("entityList new-data button", () => {
     fireEvent.click(button);
     await waitFor(() => expect(screen.queryByText("unit-2")).toBeNull());
     expect(screen.queryByTestId("render-list-new-data")).toBeNull();
+  });
+
+  test("a row that only left the list stands grey, not struck: its record still exists", async () => {
+    const { server, change } = mountList([serverRow("unit-1"), serverRow("unit-2")]);
+    await waitFor(() => screen.getByText("unit-2"));
+
+    server.rows = [serverRow("unit-1")];
+    change("unit-2", "updated");
+
+    await waitFor(() => screen.getByTestId("render-list-new-data"));
+    expect(screen.getByText("unit-2").getAttribute("data-muted")).toBe("true");
+    expect(isStruck("unit-2")).toBe(false);
   });
 
   test("a deleted row that comes back is no longer struck and the button leaves", async () => {

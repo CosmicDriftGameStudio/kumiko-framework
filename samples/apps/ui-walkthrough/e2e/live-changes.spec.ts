@@ -1,12 +1,12 @@
 // @runtime test
 // Two people work in the Lindner tenant at once. Marion Schreiber (the real browser page) has a
 // screen open; Jens Brandt changes the same data through the HTTP API with his own session.
-// Each test asserts what Marion sees, and with LIVE_SHOTS_DIR set it also writes the pictures of
+// Each test asserts what Marion sees, and with SCREENSHOT_DIR set it also writes the pictures of
 // the story (before the change, after it) for the acceptance page.
 
-import { join } from "node:path";
 import {
   CSRF_COOKIE_NAME,
+  captureScreenshot,
   expect,
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
@@ -17,7 +17,6 @@ import { loginAs } from "./_helpers/login";
 
 const DESKTOP = { width: 1280, height: 800 } as const;
 const PHONE = { width: 390, height: 844 } as const;
-const SHOTS_DIR = process.env["LIVE_SHOTS_DIR"];
 
 test.use({ locale: "de-DE", viewport: DESKTOP });
 // All tests change the leases of one tenant, and each one would see the others' rows come and go.
@@ -45,12 +44,10 @@ const leaseSchema = z.object({
 });
 
 async function shot(page: Page, name: string): Promise<void> {
-  if (SHOTS_DIR === undefined) return;
-  await page.screenshot({ path: join(SHOTS_DIR, name), animations: "disabled" });
+  await captureScreenshot(page, name);
 }
 
 async function shotOnPhone(page: Page, name: string): Promise<void> {
-  if (SHOTS_DIR === undefined) return;
   await page.setViewportSize(PHONE);
   await shot(page, name);
   await page.setViewportSize(DESKTOP);
@@ -174,7 +171,7 @@ test("form: fields the person did not touch take the other person's value", asyn
     await expect(fieldInput(page, "einheit")).toHaveValue("WE 4, 2. OG rechts");
     await frist.fill("6 Monate zum Quartalsende");
     await expect(page.getByTestId("render-edit-live-notice")).toHaveCount(0);
-    await shot(page, "01-formular-vorher.png");
+    await shot(page, "01-formular-vorher");
 
     await clerk.updateLease(id, { einheit: "WE 4, 2. OG links", liegenschaft: "Birkenweg 9a" });
 
@@ -188,7 +185,7 @@ test("form: fields the person did not touch take the other person's value", asyn
     await expect(fieldInput(page, "liegenschaft")).toHaveValue("Birkenweg 9a");
     await expect(frist).toHaveValue("6 Monate zum Quartalsende");
     await expect(frist).toBeFocused();
-    await shot(page, "02-formular-nachher.png");
+    await shot(page, "02-formular-nachher");
 
     await page.getByTestId("render-edit-submit").click();
     await expect(page.getByTestId("render-list-table")).toBeVisible();
@@ -220,7 +217,7 @@ test("form: a field both changed keeps the input, shows the other value and must
     const frist = fieldInput(page, "kuendigungsfrist");
     await expect(frist).toHaveValue("3 Monate");
     await frist.fill("6 Monate");
-    await shot(page, "03-konflikt-vorher.png");
+    await shot(page, "03-konflikt-vorher");
 
     await clerk.updateLease(id, { kuendigungsfrist: "1 Monat", einheit: "Praxis 2. OG" });
 
@@ -232,21 +229,19 @@ test("form: a field both changed keeps the input, shows the other value and must
     await expect(frist).toHaveValue("6 Monate");
     await expect(fieldInput(page, "einheit")).toHaveValue("Praxis 2. OG");
     await expect(page.getByTestId("render-edit-live-theirs-kuendigungsfrist")).toHaveText(
-      "Von jemand anderem geändert in: 1 Monat",
+      "Von jemand anderem: 1 Monat",
     );
     await expect(page.getByTestId("render-edit-live-take-kuendigungsfrist")).toHaveText(
-      "Diesen Wert nehmen",
+      "„1 Monat“ nehmen",
     );
     await expect(page.getByTestId("render-edit-live-keep-kuendigungsfrist")).toHaveText(
-      "Meinen behalten",
+      "„6 Monate“ behalten",
     );
-    await shot(page, "04-konflikt-nachher.png");
-    if (SHOTS_DIR !== undefined) {
-      await page.setViewportSize(PHONE);
-      await page.getByTestId("render-edit-live-keep-kuendigungsfrist").scrollIntoViewIfNeeded();
-      await shot(page, "05-konflikt-nachher-mobil.png");
-      await page.setViewportSize(DESKTOP);
-    }
+    await shot(page, "04-konflikt-nachher");
+    await page.setViewportSize(PHONE);
+    await page.getByTestId("render-edit-live-keep-kuendigungsfrist").scrollIntoViewIfNeeded();
+    await shot(page, "05-konflikt-nachher-mobil");
+    await page.setViewportSize(DESKTOP);
     await expect(notice).toBeInViewport();
 
     await page.getByTestId("render-edit-submit").click();
@@ -255,14 +250,14 @@ test("form: a field both changed keeps the input, shows the other value and must
     );
     expect((await clerk.readLease(id)).kuendigungsfrist).toBe("1 Monat");
     await expect(frist).toHaveValue("6 Monate");
-    await shot(page, "06-konflikt-speichern-haelt-an.png");
+    await shot(page, "06-konflikt-speichern-haelt-an");
 
     await page.getByTestId("render-edit-live-keep-kuendigungsfrist").click();
     await expect(page.getByTestId("render-edit-live-theirs-kuendigungsfrist")).toHaveCount(0);
     await expect(page.getByTestId("render-edit-live-mine-kuendigungsfrist")).toHaveText(
       "Beim Speichern gilt dein Wert.",
     );
-    await shot(page, "06b-konflikt-entschieden.png");
+    await shot(page, "06b-konflikt-entschieden");
 
     await page.getByTestId("render-edit-submit").click();
     await expect(page.getByTestId("render-list-table")).toBeVisible();
@@ -300,14 +295,14 @@ test("list: a changed row swaps in place, new and dropped entries wait behind th
     await expect(cellOf(page, ahlers, "einheit")).toHaveText("Werkstatt 1");
     await expect(rowOf(page, krueger)).toBeVisible();
     const ahlersTop = await rowTop(page, ahlers);
-    await shot(page, "07-liste-vorher.png");
+    await shot(page, "07-liste-vorher");
 
     await clerk.updateLease(ahlers, { einheit: "Werkstatt 2 und Lager" });
 
     await expect(cellOf(page, ahlers, "einheit")).toHaveText("Werkstatt 2 und Lager");
     await expect(page.getByTestId("render-list-new-data")).toHaveCount(0);
     expect(await rowTop(page, ahlers)).toBe(ahlersTop);
-    await shot(page, "08-liste-zeile-getauscht.png");
+    await shot(page, "08-liste-zeile-getauscht");
 
     await clerk.createLease({
       mieter: "Praxis Dr. Albers",
@@ -324,18 +319,18 @@ test("list: a changed row swaps in place, new and dropped entries wait behind th
     await expect(rowOf(page, krueger)).toBeVisible();
     await expect(cellOf(page, krueger, "mieter")).toHaveClass(/line-through/);
     expect(await rowTop(page, ahlers)).toBe(ahlersTop);
-    await shot(page, "09-liste-knopf.png");
-    await shotOnPhone(page, "10-liste-knopf-mobil.png");
+    await shot(page, "09-liste-knopf");
+    await shotOnPhone(page, "10-liste-knopf-mobil");
 
     await showChanges.click();
     await expect(page.getByText("Praxis Dr. Albers")).toBeVisible();
     await expect(rowOf(page, krueger)).toHaveCount(0);
     await expect(showChanges).toHaveCount(0);
-    await shot(page, "11-liste-nachher.png");
+    await shot(page, "11-liste-nachher");
   });
 });
 
-test("searched list: a row that no longer matches stays struck until the button is pressed", async ({
+test("searched list: a row that no longer matches stays grey until the button is pressed", async ({
   page,
   browser,
   baseURL,
@@ -353,7 +348,7 @@ test("searched list: a row that no longer matches stays struck until the button 
     await page.locator("#render-list-search").fill("Lindenhof");
     await expect(rowOf(page, petersen)).toBeVisible();
     await expect(page.getByText("Hafenstraße 31")).toHaveCount(0);
-    await shot(page, "12-suche-vorher.png");
+    await shot(page, "12-suche-vorher");
 
     await clerk.updateLease(petersen, { liegenschaft: "Rosenweg 3" });
     const bergmann = await clerk.createLease({
@@ -367,15 +362,15 @@ test("searched list: a row that no longer matches stays struck until the button 
     const showChanges = page.getByTestId("render-list-new-data");
     await expect(showChanges).toContainText("1 neu, 1 weg");
     await expect(rowOf(page, petersen)).toBeVisible();
-    await expect(cellOf(page, petersen, "mieter")).toHaveClass(/line-through/);
+    await expect(cellOf(page, petersen, "mieter")).toHaveClass(/text-muted-foreground/);
     await expect(rowOf(page, bergmann)).toHaveCount(0);
-    await shot(page, "13-suche-verblasst.png");
+    await shot(page, "13-suche-verblasst");
 
     await showChanges.click();
     await expect(rowOf(page, bergmann)).toBeVisible();
     await expect(rowOf(page, petersen)).toHaveCount(0);
     await expect(page.locator("#render-list-search")).toHaveValue("Lindenhof");
-    await shot(page, "14-suche-nachher.png");
+    await shot(page, "14-suche-nachher");
   });
 });
 
@@ -395,7 +390,7 @@ test("grouped list: groups never open or close by themselves, a closed group sho
     await expect(page.getByText("Bäckerei Vogt GmbH")).toBeVisible();
     await expect(page.getByText("Familie Kowalski")).toHaveCount(0);
     const countBefore = Number(await terminatedCount.textContent());
-    await shot(page, "15-gruppen-vorher.png");
+    await shot(page, "15-gruppen-vorher");
 
     await clerk.createLease({
       mieter: "Familie Demir",
@@ -421,13 +416,13 @@ test("grouped list: groups never open or close by themselves, a closed group sho
     const showChanges = page.getByTestId("render-list-new-data");
     await expect(showChanges).toContainText("1 neu");
     await expect(rowOf(page, newcomer)).toHaveCount(0);
-    await shot(page, "16-gruppen-nachher.png");
+    await shot(page, "16-gruppen-nachher");
 
     await showChanges.click();
     await expect(rowOf(page, newcomer)).toBeVisible();
     await expect(activeToggle).toHaveAttribute("aria-expanded", "true");
     await expect(terminatedToggle).toHaveAttribute("aria-expanded", "false");
-    await shot(page, "17-gruppen-aktualisiert.png");
+    await shot(page, "17-gruppen-aktualisiert");
   });
 });
 
@@ -456,7 +451,7 @@ test("detail page: parties and notes of someone else arrive by themselves, a hal
     const draft = page.locator("#notes-section-draft");
     await draft.fill("Heizungsablesung am 12.01. mit Frau Schmitt vereinbart, Zugang über den");
     await expect(draft).toBeFocused();
-    await shot(page, "18-detail-vorher.png");
+    await shot(page, "18-detail-vorher");
 
     await clerk.addNote(id, "Kaution ist am 03.01. eingegangen, Quittung liegt im Ordner.");
 
@@ -467,6 +462,6 @@ test("detail page: parties and notes of someone else arrive by themselves, a hal
       "Heizungsablesung am 12.01. mit Frau Schmitt vereinbart, Zugang über den",
     );
     await expect(draft).toBeFocused();
-    await shot(page, "19-detail-nachher.png");
+    await shot(page, "19-detail-nachher");
   });
 });

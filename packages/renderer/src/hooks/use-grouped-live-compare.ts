@@ -174,6 +174,50 @@ function compareGroupSets(
   }
 }
 
+type JudgedAnswers =
+  /** Keeps what is shown and says so; the next signal asks again. */
+  | { readonly kind: "failed"; readonly error: DispatcherError | null }
+  /** Rows without a unique string id cannot be matched: the old reload stays. */
+  | { readonly kind: "unmatchable" }
+  | { readonly kind: "compared"; readonly outcome: CompareOutcome };
+
+/** `results` hold the groups, the totals if asked for, then one page per compare target. */
+function judgeAnswers(
+  facts: GroupsFacts,
+  results: readonly QueryResult[],
+  withTotals: boolean,
+): JudgedAnswers {
+  const [groupsResult, totalsResult] = results;
+  const freshGroups = aggregateOf(groupsResult);
+  if (freshGroups === undefined) {
+    const error = groupsResult?.isSuccess === false ? groupsResult.error : null;
+    return { kind: "failed", error };
+  }
+  const fresh = keyedGroups(freshGroups.groups);
+  const base = keyedGroups(facts.base.groups);
+  const tally = compareOpenGroups(facts, fresh, base, results.slice(withTotals ? 2 : 1));
+  if (tally === null) return { kind: "unmatchable" };
+  compareGroupSets(facts, fresh, base, tally);
+  const { added, removed, addedIds, removedIds, heldFirstPages, swaps } = tally;
+  const count = added + removed;
+  const view = { freshGroups: fresh, heldFirstPages, swaps };
+  const outcome: CompareOutcome =
+    count === 0
+      ? {
+          base: facts.base,
+          view,
+          waiting: NOTHING_WAITING,
+          totals: withTotals ? aggregateOf(totalsResult) : undefined,
+        }
+      : {
+          base: facts.base,
+          view,
+          waiting: { added, removed, count, addedIds, removedIds },
+          totals: undefined,
+        };
+  return { kind: "compared", outcome };
+}
+
 /**
  * Live signals of a grouped list: asks quietly for the groups, the totals and the first rows of every
  * open group (one batch), shows what cannot jump (closed groups' counts, swapped rows) and keeps the rest
@@ -231,47 +275,17 @@ export function useGroupedLiveCompare(args: {
       if (disposed || epochRef.current !== epoch || latestRef.current.groupsAnswer !== facts.base) {
         return;
       }
-      const freshGroups = aggregateOf(results[0]);
-      // A failed answer keeps what is shown and says so; the next signal asks again.
-      if (freshGroups === undefined) {
-        const failed = results[0];
-        if (failed !== undefined && !failed.isSuccess) {
-          setFailure({ base: facts.base, error: failed.error });
-        }
+      const judged = judgeAnswers(facts, results, ctx.totalsPayload !== undefined);
+      if (judged.kind === "failed") {
+        if (judged.error !== null) setFailure({ base: facts.base, error: judged.error });
         return;
       }
       setFailure(null);
-      const totals = ctx.totalsPayload === undefined ? undefined : aggregateOf(results[1]);
-      const pageResults = results.slice(ctx.totalsPayload === undefined ? 1 : 2);
-      const fresh = keyedGroups(freshGroups.groups);
-      const base = keyedGroups(facts.base.groups);
-      const tally = compareOpenGroups(facts, fresh, base, pageResults);
-      // Rows without a unique string id cannot be matched: the old reload stays.
-      if (tally === null) {
+      if (judged.kind === "unmatchable") {
         ctx.refresh();
         return;
       }
-      compareGroupSets(facts, fresh, base, tally);
-      const count = tally.added + tally.removed;
-      setOutcome({
-        base: facts.base,
-        view: {
-          freshGroups: fresh,
-          heldFirstPages: tally.heldFirstPages,
-          swaps: tally.swaps,
-        },
-        waiting:
-          count === 0
-            ? NOTHING_WAITING
-            : {
-                added: tally.added,
-                removed: tally.removed,
-                count,
-                addedIds: tally.addedIds,
-                removedIds: tally.removedIds,
-              },
-        totals: count === 0 ? totals : undefined,
-      });
+      setOutcome(judged.outcome);
     };
     const scheduler = createLiveRefetchScheduler(run);
     const unsubscribe = subscribeToEntities(

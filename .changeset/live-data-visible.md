@@ -13,7 +13,7 @@ Screens keep up with other people's changes without moving under the reader: an 
 feature: renderer
 type: improvement
 title: An open form shows what someone else saved
-detail: When another user saves the record being edited, the form shows "Changed meanwhile" with the fields, takes over the values the user has not touched and keeps the rest. A field both changed shows the other value below the input and has to be decided before saving. Rows a reload would drop are struck through instead of only grey. An own `Form` primitive renders the notice from the new `liveNotice` slot.
+detail: When another user saves the record being edited, the form shows "Changed meanwhile" with the fields, takes over the values the user has not touched and keeps the rest. A field both changed shows the other value below the input and has to be decided before saving. A waiting row whose record was deleted is struck through; one that only left the list stays grey. An own `Form` primitive renders the notice from the new `liveNotice` slot.
 -->
 
 <!-- kumiko-changes
@@ -45,7 +45,7 @@ detail: A list that stays open under a form (native app, drawer) showed your own
 -->
 
 <!-- kumiko-changes
-feature: bundled-features
+feature: sessions
 type: improvement
 title: Member list, sessions, tokens, delivery log and template overview refresh by themselves
 detail: A team admin with the member list, the session list, the API token list, the delivery log or the template overview open sees someone else's change within about a second, without a reload. Revoking a session or token and every delivery attempt announce themselves to the tenant. The "my sessions" and "my tokens" lists stay without live updates, since announcing them would tell every member when others sign in or revoke.

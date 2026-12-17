@@ -131,7 +131,7 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     expect(
       notice.parentElement?.nextElementSibling?.contains(screen.getByTestId("render-edit-submit")),
     ).toBe(true);
-    expect(notice.textContent).toContain("title (was: Alpha)");
+    expect(notice.textContent).toContain("title (Alpha → Beta)");
     expect(screen.getByTestId("render-edit-live-taken-title").textContent).toBe("updated");
     expect(screen.queryByTestId("render-edit-live-taken-count")).toBeNull();
     fireEvent.click(screen.getByTestId("render-edit-live-dismiss"));
@@ -200,7 +200,7 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     });
     await editor.flush();
     expect(editor.writes).toHaveLength(2);
-    expect(screen.getByTestId("render-edit-form-error")).toBeTruthy();
+    expect(screen.getByTestId("render-edit-form-error").textContent).not.toBe("");
   });
 
   test("a refused save after a live merge saves once at once; a later foreign change saves nothing", async () => {
@@ -227,7 +227,7 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     fireEvent.change(input("title"), { target: { value: "Mine" } });
     editor.setRecord({ ...base, version: 2, title: "Beta" });
     await editor.signal();
-    expect(screen.getByTestId("render-edit-live-theirs-title")).toBeTruthy();
+    expect(screen.getByTestId("render-edit-live-theirs-title").textContent).toContain("Beta");
     editor.setRecord({ ...base, version: 3, title: "Mine" });
     await editor.signal();
     expect(screen.queryByTestId("render-edit-live-theirs-title")).toBeNull();

@@ -1603,7 +1603,7 @@ type RenderListProps = DataTableTableBlockProps & {
     added: number;
     removed: number;
     count: number;
-    removedIds: ReadonlySet<string>; // Shown rows whose own change makes a reload drop them; they stand muted until then.
+    removedIds: ReadonlySet<string>; // Shown rows whose own change makes a reload drop them; they stand muted until then, struck through when deleted.
     show: () => void;
   }; // A list that can hold back changes: the button at the start of the toolbar's right group shows while `count` is above 0 and names what a reload adds and drops, and the list stays as it is until `show` runs.
   createLabel?: string; // Label for the + New button.

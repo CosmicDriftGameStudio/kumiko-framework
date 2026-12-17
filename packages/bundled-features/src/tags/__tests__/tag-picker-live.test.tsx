@@ -32,7 +32,7 @@ describe("TagSection picker live", () => {
     feed.emit("tag");
 
     await waitFor(() => view.getByTestId("tag-manager-row-t2"));
-    expect(view.getByTestId("tag-picker-dialog")).toBeTruthy();
+    view.getByTestId("tag-picker-dialog");
     expect(view.getByTestId("tag-manager-toggle-t1").textContent).toBe("✓");
   });
 });
