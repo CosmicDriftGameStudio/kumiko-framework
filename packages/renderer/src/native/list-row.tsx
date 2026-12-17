@@ -281,7 +281,10 @@ function RowText({
       ]}
     >
       <View style={styles.titleLine}>
-        <Text numberOfLines={1} style={[styles.title, styles.titleText, dimmed, struck]}>
+        <Text
+          numberOfLines={roles.title?.multiline === true ? 2 : 1}
+          style={[styles.title, styles.titleText, dimmed, struck]}
+        >
           {text(roles.title)}
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
