@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { FormController, FormValues } from "../headless/index.ts";
 
 export type RenderEditLive = {
@@ -13,6 +13,8 @@ export type RenderEditLive = {
   readonly takeTheirs: (field: string) => void;
   readonly keepMine: (field: string) => void;
   readonly requestFocus: (field: string) => void;
+  /** The "take theirs" button of each undecided field, so a focus request needs no DOM lookup. */
+  readonly takeButtons: RefObject<Map<string, HTMLButtonElement>>;
   /** Returns true (and remembers the refusal) while any field still awaits a decision. */
   readonly refuseSaveWhileUndecided: () => boolean;
   /** The notice follows a refused save: nothing was written yet. */
@@ -40,6 +42,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
   const [notice, setNotice] = useState<readonly string[]>([]);
   const [conflicts, setConflicts] = useState<Readonly<Record<string, unknown>>>(NO_CONFLICTS);
   const [saveRefused, setSaveRefused] = useState(false);
+  const takeButtons = useRef(new Map<string, HTMLButtonElement>());
   const [focusRequest, setFocusRequest] = useState<RenderEditLive["focusRequest"]>(null);
   const conflictsRef = useRef(conflicts);
   conflictsRef.current = conflicts;
@@ -151,6 +154,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
     conflicts,
     saveRefused,
     focusRequest,
+    takeButtons,
     dismissNotice: () => {
       setNotice([]);
       setNotSavedYet(false);

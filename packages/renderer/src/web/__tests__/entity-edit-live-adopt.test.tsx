@@ -152,6 +152,7 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     expect(screen.getByTestId("render-edit-live-refused").textContent).toContain(
       "Please choose first which value applies",
     );
+    expect(document.activeElement).toBe(screen.getByTestId("render-edit-live-take-title"));
 
     fireEvent.click(screen.getByTestId("render-edit-live-keep-title"));
     await act(async () => {

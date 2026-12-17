@@ -2,8 +2,7 @@ import { type ReactNode, useEffect } from "react";
 import type { EditFieldViewModel, FormValues } from "../headless/index.ts";
 import type { RenderEditEngineBase, RenderEditModel } from "./render-edit-render-model.ts";
 import { displayTextOf } from "./render-field-control.tsx";
-
-const takeTestId = (field: string): string => `render-edit-live-take-${field}`;
+import type { RenderEditLive } from "./use-render-edit-live-adopt.ts";
 
 type ShownField = { readonly field: EditFieldViewModel; readonly stepIndex: number };
 
@@ -54,22 +53,29 @@ export function refuseSaveWhileUndecided<TValues extends FormValues, TCtx>(
 }
 
 // Remounted per request (key), so asking for the same field twice focuses it twice.
-function FocusRequest({ field }: { readonly field: string }) {
+function FocusRequest({
+  field,
+  takeButtons,
+}: {
+  readonly field: string;
+  readonly takeButtons: RenderEditLive["takeButtons"];
+}) {
   useEffect(() => {
-    // skip: native has no DOM, its banner names the fields
-    if (typeof document === "undefined") return;
-    const target = document.querySelector<HTMLElement>(`[data-testid="${takeTestId(field)}"]`);
-    target?.scrollIntoView({ block: "center" });
-    target?.focus();
-  }, [field]);
+    const target = takeButtons.current.get(field);
+    // A phone button has no scrollIntoView; its banner names the fields.
+    target?.scrollIntoView?.({ block: "center" });
+    target?.focus?.();
+  }, [field, takeButtons]);
   return null;
 }
 
 export function renderLiveFocus<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
-  const request = model.engine.form.live.focusRequest;
-  return request === null ? null : <FocusRequest key={request.nonce} field={request.field} />;
+  const { focusRequest, takeButtons } = model.engine.form.live;
+  return focusRequest === null ? null : (
+    <FocusRequest key={focusRequest.nonce} field={focusRequest.field} takeButtons={takeButtons} />
+  );
 }
 
 export function renderLiveNotice<TValues extends FormValues, TCtx>(
@@ -155,7 +161,11 @@ export function liveConflictAppendix<TValues extends FormValues, TCtx>(
         variant="link"
         size="sm"
         onClick={() => live.takeTheirs(field.field)}
-        testId={takeTestId(field.field)}
+        ref={(button: HTMLButtonElement | null) => {
+          if (button === null) live.takeButtons.current.delete(field.field);
+          else live.takeButtons.current.set(field.field, button);
+        }}
+        testId={`render-edit-live-take-${field.field}`}
       >
         {translate("kumiko.form.live.takeTheirs")}
       </Button>
