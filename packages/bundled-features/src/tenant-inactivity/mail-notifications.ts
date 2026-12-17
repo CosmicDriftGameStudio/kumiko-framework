@@ -7,7 +7,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import { escapeHtml } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMailLocaleTemplates, mailParagraph } from "../shared/index.ts";
+import {
+  createMailLocaleTemplates,
+  mailParagraph,
+  notificationCategoryTextsEn,
+} from "../shared/index.ts";
 import { TENANT_INACTIVITY_FEATURE } from "./constants.ts";
 
 const ONE_WEEK_MINUTES = 7 * 24 * 60;
@@ -57,6 +61,7 @@ const mailLocaleTemplates = createMailLocaleTemplates({
 export const inactivityMailTemplateLocale = mailLocaleTemplates.templateLocale;
 
 export function registerInactivityMails(r: FeatureRegistrar): void {
+  r.translations({ keys: notificationCategoryTextsEn(["contract"]) });
   r.notification({
     name: WARNING_MAIL_NAME,
     catalog: {

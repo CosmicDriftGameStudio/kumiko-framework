@@ -29,6 +29,7 @@ import { createFabTargetsOf, createMenuButtonOf } from "./home-create-menu.ts";
 import { type HomeDashboard, homeGroupsOf, sidebarGroupsOf } from "./home-groups.ts";
 import { type HomeListTarget, homeListTargetOf } from "./home-lists.ts";
 import { homeStyles, RevealRowContext, SidebarLookContext } from "./home-parts.tsx";
+import { HomeNoticeContext } from "./home-screen-context.ts";
 import { SearchEmpty, SearchResults, useCrossListSearch } from "./home-search.tsx";
 import { HomeSearchPage, useSearchPageState } from "./home-search-page.tsx";
 import { HomeSections } from "./home-sections.tsx";
@@ -258,6 +259,7 @@ export function HomeList({
     [lists, t, openScreen, sfSymbolFor, capUsage, capReachedLabel],
   );
   const collapsingTitle = useCollapsingTitle(!inSidebar);
+  const HomeNotice = useContext(HomeNoticeContext);
   const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
   const { searchInList, setListQuery, searching, groups, hits, nothingFound } = useHomeSearch({
     nodes,
@@ -292,6 +294,7 @@ export function HomeList({
               keyboardShouldPersistTaps="handled"
             >
               {collapsingTitle.largeTitle}
+              {HomeNotice === undefined ? null : <HomeNotice />}
               {searchInList ? (
                 <SidebarSearchRow
                   placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}

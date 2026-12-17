@@ -12,9 +12,11 @@
 
 import {
   type InlineAttachmentRef,
+  MAIL_FOOTER_NOTE_VARIABLE,
   type MailAttachmentRef,
   type MailChromeRequest,
   type MailDraft,
+  type MailFooterNote,
   type MailChrome as MailPageChrome,
   type RendererContext,
   RendererError,
@@ -49,6 +51,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { convert as htmlToText } from "html-to-text";
 import mjml2html from "mjml";
+import * as z from "zod";
 import { webHost } from "../shared/index.ts";
 import { readChromeLogoSrc } from "./chrome-logo.ts";
 import {
@@ -701,8 +704,9 @@ function renderFooterParts(args: {
   readonly unsubscribeUrl: string;
   readonly siteUrl: string | undefined;
   readonly locale: string;
+  readonly note: MailFooterNote | undefined;
 }): MailFooterParts {
-  const { layout, footer, unsubscribeUrl, locale } = args;
+  const { layout, footer, unsubscribeUrl, locale, note } = args;
   const structured = layout.format === "html";
   const linkedRegions = structured ? layoutRegionsSource(layout.content) : "";
   const layoutLinksUnsubscribe = layoutLinksToPlaceholder(linkedRegions, "unsubscribeUrl");
@@ -712,6 +716,7 @@ function renderFooterParts(args: {
     locale,
     layoutLinksImprint: layoutLinksToPlaceholder(linkedRegions, "imprint"),
     layoutLinksUnsubscribe,
+    note: structured ? undefined : note,
   });
   return {
     footerHtml,
@@ -721,6 +726,7 @@ function renderFooterParts(args: {
           unsubscribeUrl,
           locale,
           layoutLinksUnsubscribe,
+          note,
         })
       : "",
   };
@@ -760,6 +766,19 @@ export async function readMailChrome(
     ...(imprint !== undefined && { imprint }),
     ...(privacy !== undefined && { privacy }),
   };
+}
+
+const mailFooterNoteSchema = z.object({
+  reason: z.string().min(1),
+  topicLink: z.string().min(1).optional(),
+  settings: z.object({ label: z.string().min(1), url: z.string().min(1) }).optional(),
+});
+
+function mailFooterNoteOf(
+  variables: Readonly<Record<string, unknown>>,
+): MailFooterNote | undefined {
+  const parsed = mailFooterNoteSchema.safeParse(variables[MAIL_FOOTER_NOTE_VARIABLE]);
+  return parsed.success ? parsed.data : undefined;
 }
 
 export async function mailHtmlRender(
@@ -868,6 +887,7 @@ export async function mailHtmlRender(
       unsubscribeUrl: systemPlaceholders.unsubscribeUrl,
       siteUrl,
       locale,
+      note: mailFooterNoteOf(variables),
     }),
   });
   const html = await compileMjmlToHtml(mjmlSource);

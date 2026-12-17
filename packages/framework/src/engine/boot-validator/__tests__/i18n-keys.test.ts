@@ -575,3 +575,43 @@ describe("validateI18nSurfaceKeys — board-gap label fields", () => {
     expect(message).not.toContain("shopsort:sort:number");
   });
 });
+
+describe("validateI18nSurfaceKeys: notification category texts", () => {
+  const withCategory = (keys: Record<string, { readonly en: string }>) =>
+    defineFeature("shop", (r) => {
+      r.notification({
+        name: "quota",
+        catalog: {
+          kind: "notice",
+          category: "quota",
+          channels: { inApp: "on" },
+          timeToLiveMinutes: 60,
+        },
+      });
+      r.translations({ keys });
+    });
+
+  test("a catalog category without label and hint fails boot", () => {
+    let message = "";
+    try {
+      validateBoot([withCategory({})]);
+    } catch (e) {
+      if (!(e instanceof BootValidationError)) throw e;
+      expect(e.violations.map((v) => v.ruleId)).toContain("i18n/missing-category-key");
+      message = e.message;
+    }
+    expect(message).toContain("delivery.category.quota.label");
+    expect(message).toContain("delivery.category.quota.hint");
+  });
+
+  test("both texts let boot pass", () => {
+    expect(() =>
+      validateBoot([
+        withCategory({
+          "delivery.category.quota.label": { en: "Quota" },
+          "delivery.category.quota.hint": { en: "Warnings before a limit is reached." },
+        }),
+      ]),
+    ).not.toThrow();
+  });
+});

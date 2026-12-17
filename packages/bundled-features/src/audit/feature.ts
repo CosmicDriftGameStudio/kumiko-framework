@@ -7,6 +7,7 @@ import {
   SYSTEM_USER_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { accessLogTableMeta, pruneExpiredAccessLog } from "./access-log.ts";
+import { AUDIT_CATEGORY_I18N } from "./category-i18n.ts";
 import { escapeHatchUsedSchema } from "./escape-hatch-audit-sink.ts";
 import { accessLogQuery } from "./handlers/access-log.query.ts";
 import { detailsQuery } from "./handlers/details.query.ts";
@@ -80,6 +81,7 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
       // Literal arguments, because the few-shot extractor reads only `{ default: true | false }`.
       if (options.toggleable?.default === true) r.toggleable({ default: true });
       if (options.toggleable?.default === false) r.toggleable({ default: false });
+      r.translations({ keys: AUDIT_CATEGORY_I18N });
       r.translations({ keys: AUDIT_I18N });
       // The all-tenants queries read through ctx.systemDb.acknowledgeCrossTenant; the own-tenant
       // queries use assertTenantMatch on the same handle.

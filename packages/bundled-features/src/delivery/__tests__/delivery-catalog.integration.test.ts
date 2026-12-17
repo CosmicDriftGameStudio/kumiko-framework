@@ -55,6 +55,7 @@ import {
 } from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
+import { upsertPreference } from "../upsert-preference.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
 
 const tenantId: TenantId = testTenantId(731);
@@ -288,6 +289,19 @@ const setPreferenceMode = (
     createTestUser({ id: userId, tenantId }),
   );
 
+// No write offers this any more; rows like it exist from before the catalog.
+async function storeOldOptOut(userId: string, notificationType: string, channel: string) {
+  const actor = createSystemUser(tenantId);
+  const stored = await upsertPreference(createTenantDb({ db: stack.db, tenantId }), actor, {
+    tenantId,
+    userId,
+    notificationType,
+    channel,
+    enabled: false,
+  });
+  expect(stored.isSuccess).toBe(true);
+}
+
 async function runSendJobs(): Promise<void> {
   for (const job of dispatched.filter((entry) => entry.name === DeliveryJobs.send)) {
     await deliverySendJob(job.payload, jobContext());
@@ -304,11 +318,7 @@ describe("kind and priority", () => {
 
   test("security overrides the same opt-out, with or without critical", async () => {
     const userId = await newMember();
-    await stack.http.writeOk(
-      "delivery:write:unsubscribe-user",
-      { userId, notificationType: SECURITY, channel: "email" },
-      createTestUser({ id: 9, tenantId, roles: ["SystemAdmin"] }),
-    );
+    await storeOldOptOut(userId, SECURITY, "email");
     await notifyUser(SECURITY, userId);
     await notifyUser(SECURITY, userId, "critical");
     const rows = await attempts(SECURITY, userId);
@@ -424,11 +434,7 @@ describe("category settings", () => {
     expect((await setPreference(userId, NOTICE, "inApp", false)).ok).toBe(false);
     expect((await setPreference(userId, "category:updates", "inApp", false)).ok).toBe(false);
     // The same row stored before the catalog existed:
-    await stack.http.writeOk(
-      "delivery:write:unsubscribe-user",
-      { userId, notificationType: NOTICE, channel: "inApp" },
-      createTestUser({ id: 9, tenantId, roles: ["SystemAdmin"] }),
-    );
+    await storeOldOptOut(userId, NOTICE, "inApp");
     await notifyUser(NOTICE, userId);
     expect((await outcome(NOTICE, userId))["inApp"]).toBe("queued");
   });

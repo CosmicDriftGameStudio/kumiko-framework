@@ -36,6 +36,10 @@ export type ToastOptions = {
   readonly docsUrl?: string;
   readonly docsLinkLabel?: string;
   readonly requestId?: string;
+  // One-click follow-up such as "Undo". Rendered as a button inside the toast;
+  // `durationMs` lets an undo window outlast the 5s default.
+  readonly action?: { readonly label: string; readonly onSelect: () => void };
+  readonly durationMs?: number;
 };
 
 type ToastEntry = ToastOptions & {
@@ -160,6 +164,7 @@ function ToastItem({
   return (
     <Primitive.Root
       className={cn(rootClass, variantClass)}
+      {...(entry.durationMs !== undefined && { duration: entry.durationMs })}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -170,6 +175,17 @@ function ToastItem({
           <Primitive.Description className="text-sm opacity-90">
             {entry.description}
           </Primitive.Description>
+        )}
+        {entry.action !== undefined && (
+          <Primitive.Action altText={entry.action.label} asChild>
+            <button
+              type="button"
+              onClick={entry.action.onSelect}
+              className="w-fit text-sm font-semibold underline focus:outline-none focus:ring-1 focus:ring-current rounded"
+            >
+              {entry.action.label}
+            </button>
+          </Primitive.Action>
         )}
         {entry.requestId !== undefined && <ToastErrorReference requestId={entry.requestId} />}
         {entry.docsUrl !== undefined && (

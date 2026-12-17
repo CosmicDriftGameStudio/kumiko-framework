@@ -1,6 +1,7 @@
 import { type DbConnection, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { type DeliveryMode, isDeliveryMode } from "../../effective-delivery-mode.ts";
+import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { isDeliveryMode } from "../../effective-delivery-mode.ts";
 import { notificationPoliciesTable } from "../../tables.ts";
 
 export type NotificationPolicyRow = {

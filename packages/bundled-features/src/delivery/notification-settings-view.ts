@@ -1,0 +1,111 @@
+import type { NotificationCatalogEntry, Registry } from "@cosmicdrift/kumiko-framework/engine";
+import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import type { NotificationPolicyRow } from "./db/queries/policies.ts";
+import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
+import { modeOfPreference, weakestMode } from "./effective-delivery-mode.ts";
+import {
+  catalogDeliveryMode,
+  categoryPreferenceType,
+  IN_APP_CHANNEL_NAME,
+  supportsWhenUnread,
+  teamDefaultFor,
+} from "./notification-catalog.ts";
+import { notificationTypeNames } from "./notification-type-aliases.ts";
+
+export type CatalogCategoryInfo = {
+  readonly category: string;
+  readonly kind: NotificationCatalogEntry["kind"];
+  readonly notifications: readonly {
+    readonly name: string;
+    readonly entry: NotificationCatalogEntry;
+  }[];
+  readonly channels: readonly string[];
+  readonly whenUnreadChannels: readonly string[];
+};
+
+// Categories in the order the catalog registered them; one category belongs to one kind.
+export function catalogCategories(registry: Registry): readonly CatalogCategoryInfo[] {
+  const byCategory = new Map<string, { name: string; entry: NotificationCatalogEntry }[]>();
+  for (const [name, definition] of registry.getAllNotifications()) {
+    if (definition.catalog === undefined) continue;
+    const list = byCategory.get(definition.catalog.category) ?? [];
+    list.push({ name, entry: definition.catalog });
+    byCategory.set(definition.catalog.category, list);
+  }
+  return [...byCategory].flatMap(([category, notifications]) => {
+    const first = notifications[0];
+    if (first === undefined) return [];
+    const channels = [
+      ...new Set(notifications.flatMap(({ entry }) => Object.keys(entry.channels))),
+    ];
+    return [
+      {
+        category,
+        kind: first.entry.kind,
+        notifications,
+        channels,
+        whenUnreadChannels: channels.filter((channel) =>
+          notifications.every(({ entry }) => supportsWhenUnread(entry, channel)),
+        ),
+      },
+    ];
+  });
+}
+
+// The list in the app shows every notice anyway, so a category with no other channel has nothing to choose.
+export function hasChoiceBeyondInApp(info: CatalogCategoryInfo): boolean {
+  return info.channels.some((channel) => channel !== IN_APP_CHANNEL_NAME);
+}
+
+export function hasEmailChannel(info: CatalogCategoryInfo): boolean {
+  return info.channels.includes(EMAIL_CHANNEL_NAME);
+}
+
+export function ownCategoryMode(
+  rows: readonly NotificationPreferenceRow[],
+  category: string,
+  channel: string,
+): DeliveryMode | null {
+  const row = rows.find(
+    (candidate) =>
+      candidate.notificationType === categoryPreferenceType(category) &&
+      candidate.channel === channel,
+  );
+  return row === undefined ? null : modeOfPreference(row);
+}
+
+// The category's mode on one channel is the weakest of its notifications that may use the channel.
+export function effectiveCategoryMode(args: {
+  readonly registry: Registry;
+  readonly info: CatalogCategoryInfo;
+  readonly rows: readonly NotificationPreferenceRow[];
+  readonly policies: readonly NotificationPolicyRow[];
+  readonly channel: string;
+}): DeliveryMode {
+  const { registry, info, rows, policies, channel } = args;
+  const modes = info.notifications
+    .filter(({ entry }) => Object.hasOwn(entry.channels, channel))
+    .map(({ name, entry }) =>
+      catalogDeliveryMode({
+        entry,
+        rows,
+        policies,
+        names: notificationTypeNames(registry, name),
+        channelName: channel,
+      }),
+    );
+  return weakestMode(modes) ?? "never";
+}
+
+export function categoryTeamDefault(
+  info: CatalogCategoryInfo,
+  channel: string,
+  policies: readonly NotificationPolicyRow[],
+): NotificationPolicyRow | undefined {
+  const first = info.notifications[0];
+  if (first === undefined || teamDefaultFor(first.entry, channel, policies) === undefined) {
+    return undefined;
+  }
+  return policies.find((row) => row.category === info.category && row.channel === channel);
+}

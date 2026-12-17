@@ -14,7 +14,7 @@ Format: one line per function or constant, object and options types as property 
 | `@cosmicdrift/kumiko-framework/db` | `api/framework-db.md` | 185 |
 | `@cosmicdrift/kumiko-framework/event-store` | `api/framework-event-store.md` | 46 |
 | `@cosmicdrift/kumiko-framework/seeding` | `api/framework-seeding.md` | 6 |
-| `@cosmicdrift/kumiko-renderer/web` | `api/renderer-web.md` | 416 |
+| `@cosmicdrift/kumiko-renderer/web` | `api/renderer-web.md` | 418 |
 | `@cosmicdrift/kumiko-testing/stack` | `api/testing-stack.md` | 23 |
 | `@cosmicdrift/kumiko-testing/helpers` | `api/testing-helpers.md` | 84 |
 | `@cosmicdrift/kumiko-dev-server/testing` | `api/dev-server-testing.md` | 5 |

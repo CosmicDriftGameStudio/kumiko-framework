@@ -1,0 +1,54 @@
+import type { DeliveryMode, PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
+
+export type TeamSettingsPerson = {
+  readonly userId: string;
+  readonly displayName: string;
+  readonly ownMode: DeliveryMode;
+  readonly effectiveMode: DeliveryMode;
+};
+
+export type TeamSettingsCategory = {
+  readonly category: string;
+  readonly kind: "notice" | "alarm";
+  readonly labelKey: string;
+  readonly hintKey: string;
+  readonly whenUnreadPossible: boolean;
+  /** What the catalog alone does for someone who never chose; what applies while `policy` is null. */
+  readonly defaultMode: DeliveryMode;
+  readonly policy: {
+    readonly mode: DeliveryMode;
+    readonly locked: boolean;
+    readonly setBy: PolicySetter;
+  } | null;
+  readonly deviating: {
+    /** Everyone who chose something else themselves; `people` lists at most 100 of them. */
+    readonly total: number;
+    readonly people: readonly TeamSettingsPerson[];
+  };
+};
+
+/** Answer of delivery:query:team-notification-settings (mail channel of notices and alarms). */
+export type TeamNotificationSettingsResult = {
+  readonly tenantId: string;
+  readonly tenantName: string;
+  readonly memberCount: number;
+  readonly categories: readonly TeamSettingsCategory[];
+};
+
+export type PreferenceScope = "current" | "all-memberships";
+
+/** Where an unsubscribe link takes effect, per own tenant. */
+export type UnsubscribePlanEntry = {
+  readonly tenantId: string;
+  readonly tenantName: string;
+  readonly state: "will-unsubscribe" | "already-off" | "locked";
+  readonly lockedBy?: PolicySetter;
+};
+
+/** Answer of delivery:query:unsubscribe-plan. `maskedAddress` is null when the person has no address. */
+export type UnsubscribePlan = {
+  readonly entries: readonly UnsubscribePlanEntry[];
+  readonly maskedAddress: string | null;
+  /** The topic the link switches off, named in the language of the mail ("Handlungsbedarf"). */
+  readonly topic: string;
+};

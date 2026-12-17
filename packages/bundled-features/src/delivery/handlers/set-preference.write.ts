@@ -1,76 +1,73 @@
-import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
+  createSystemUser,
   defineWriteHandler,
-  type Registry,
-  type TenantId,
+  type HandlerContext,
 } from "@cosmicdrift/kumiko-framework/engine";
-import * as z from "zod";
-import { unprocessable } from "../../shared/index.ts";
-import { type NotificationPolicyRow, selectNotificationPolicies } from "../db/queries/policies.ts";
 import {
   DELIVERY_MODES,
-  type DeliveryMode,
-  preferenceFieldsOfMode,
-  strongerMode,
-} from "../effective-delivery-mode.ts";
+  type PreferenceTenantResult,
+  type SetPreferenceResult,
+} from "@cosmicdrift/kumiko-types/notification-settings";
+import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
+import { preferenceFieldsOfMode } from "../effective-delivery-mode.ts";
 import {
-  catalogEntryOf,
-  categoryOfPreferenceType,
-  entriesOfCategory,
-  IN_APP_CHANNEL_NAME,
-  kindOfCategory,
-  supportsWhenUnread,
-  teamDefaultFor,
-} from "../notification-catalog.ts";
-import { currentNotificationType } from "../notification-type-aliases.ts";
-import { upsertPreference } from "../upsert-preference.ts";
-import { DeliveryErrors } from "../web/public-names.ts";
+  isPreparedPreference,
+  type PreparedPreference,
+  prepareMemberPreference,
+  writeMemberPreference,
+} from "../member-preference-write.ts";
+import {
+  type OwnMembership,
+  readOwnMemberships,
+  resolvePersonNames,
+  setterOf,
+} from "../member-settings-data.ts";
+import { DeliveryErrors, DeliveryHandlers } from "../web/public-names.ts";
 
-function requestedModeOf(payload: {
-  readonly enabled?: boolean | undefined;
-  readonly mode?: DeliveryMode | undefined;
-}): DeliveryMode | undefined {
-  if (payload.mode !== undefined) return payload.enabled === undefined ? payload.mode : undefined;
-  if (payload.enabled === undefined) return undefined;
-  return payload.enabled ? "immediate" : "never";
-}
+const appliedSchema = z.object({
+  status: z.enum(["written", "locked"]),
+  lockedBy: z
+    .union([
+      z.object({ kind: z.literal("person"), displayName: z.string() }),
+      z.object({ kind: z.literal("removed") }),
+    ])
+    .nullable(),
+});
 
-function catalogEntriesOf(registry: Registry, notificationType: string) {
-  const category = categoryOfPreferenceType(notificationType);
-  if (category !== undefined) return entriesOfCategory(registry, category);
-  const entry = catalogEntryOf(registry, notificationType);
-  return entry === undefined ? [] : [entry];
-}
-
-function whenUnreadAllowedFor(
-  registry: Registry,
-  notificationType: string,
-  channel: string,
-): boolean {
-  const entries = catalogEntriesOf(registry, notificationType);
-  return entries.length > 0 && entries.every((entry) => supportsWhenUnread(entry, channel));
-}
-
-// A locked team default is a floor: the own choice may only match or exceed it.
-async function lockedPolicyAbove(
-  db: TenantDb,
-  registry: Registry,
-  tenantId: TenantId,
-  notificationType: string,
-  channel: string,
-  requested: DeliveryMode,
-): Promise<NotificationPolicyRow | undefined> {
-  const entries = catalogEntriesOf(registry, notificationType);
-  // skip: no catalog entry, no team default to respect
-  if (entries.length === 0) return undefined;
-  const policies = await selectNotificationPolicies(db, tenantId);
-  for (const entry of entries) {
-    const teamDefault = teamDefaultFor(entry, channel, policies);
-    if (teamDefault?.locked === true && strongerMode(teamDefault.mode, requested) !== requested) {
-      return policies.find((row) => row.category === entry.category && row.channel === channel);
+// Another tenant runs through its own handler call, so its team default is checked there and one
+// failing tenant does not undo the others.
+async function writeInOtherTenant(
+  ctx: Pick<HandlerContext, "dispatch" | "obs">,
+  membership: OwnMembership,
+  userId: string,
+  prepared: PreparedPreference,
+): Promise<PreferenceTenantResult> {
+  const base = { tenantId: membership.tenantId, tenantName: membership.tenantName };
+  try {
+    const result = await ctx.dispatch.writeAs(
+      createSystemUser(membership.tenantId),
+      DeliveryHandlers.applyMemberPreference,
+      { userId, ...prepared },
+    );
+    const applied = result.isSuccess ? appliedSchema.safeParse(result.data) : undefined;
+    if (applied?.success !== true) {
+      ctx.obs.log.warn("delivery.set-preference.tenant-failed", {
+        tenantId: membership.tenantId,
+        code: result.isSuccess ? "unexpected_answer" : result.error.code,
+      });
+      return { ...base, status: "failed" };
     }
+    return applied.data.status === "locked" && applied.data.lockedBy !== null
+      ? { ...base, status: "locked", lockedBy: applied.data.lockedBy }
+      : { ...base, status: applied.data.status };
+  } catch (error) {
+    ctx.obs.log.warn("delivery.set-preference.tenant-failed", {
+      tenantId: membership.tenantId,
+      error: error instanceof Error ? error.message : "unknown",
+    });
+    return { ...base, status: "failed" };
   }
-  return undefined;
 }
 
 export const setPreferenceWrite = defineWriteHandler({
@@ -81,87 +78,89 @@ export const setPreferenceWrite = defineWriteHandler({
     // Either enabled or mode; mode adds "when-unread" to on and off.
     enabled: z.boolean().optional(),
     mode: z.enum(DELIVERY_MODES).optional(),
+    // "all-memberships" writes into every tenant the signed-in person belongs to; tenants whose
+    // locked team default is stronger are skipped and named in the result.
+    scope: z.enum(["current", "all-memberships"]).default("current"),
+    // Narrows "all-memberships" to these tenants; only the person's own active memberships count,
+    // any other id is ignored.
+    tenantIds: z.array(z.uuid()).max(100).optional(),
   }),
   // Every user manages their own preferences; tenant+user scoping is on the WHERE.
   access: {
     openToAll: {
       reason:
         "each signed-in user changes only their own notification preferences; the " +
-        "write is scoped to the caller's own tenantId and userId via ctx.systemDb.scopedTo",
+        "write is scoped to the caller's own userId and, for all-memberships, to the tenants " +
+        "read from that person's own membership rows, never from the payload",
     },
   },
   description:
-    "Enables or disables one notification type and channel combination for the calling user, where either side may be the wildcard * as a catch-all; use it when a user changes their own notification settings.",
+    "Sets one notification type and channel combination for the calling user, either in the current tenant or in all their tenants at once, where either side may be the wildcard * as a catch-all; use it when a user changes their own notification settings.",
   systemScope: true,
   handler: async (event, ctx) => {
-    const { channel } = event.payload;
-    const requested = requestedModeOf(event.payload);
-    if (requested === undefined) {
-      return unprocessable(DeliveryErrors.modeOrEnabled, "delivery.errors.modeOrEnabled");
-    }
-    const { enabled, onlyUnread } = preferenceFieldsOfMode(requested);
-    const notificationType = currentNotificationType(ctx.registry, event.payload.notificationType);
+    const prepared = prepareMemberPreference(ctx.registry, event.payload);
+    if (!isPreparedPreference(prepared)) return prepared;
     const { id: userId, tenantId } = event.user;
-
-    const category = categoryOfPreferenceType(notificationType);
-    const kind =
-      category === undefined
-        ? catalogEntryOf(ctx.registry, notificationType)?.kind
-        : kindOfCategory(ctx.registry, category);
-    if (category !== undefined && kind === undefined) {
-      return unprocessable(DeliveryErrors.unknownCategory, "delivery.errors.unknownCategory", {
-        category,
-      });
-    }
-    if (kind === "security") {
+    const { scope, tenantIds } = event.payload;
+    if (scope === "current" && tenantIds !== undefined) {
       return unprocessable(
-        DeliveryErrors.securityNotAdjustable,
-        "delivery.errors.securityNotAdjustable",
+        DeliveryErrors.tenantIdsNeedAllMemberships,
+        "delivery.errors.tenantIdsNeedAllMemberships",
       );
     }
-    if (kind === "notice" && channel === IN_APP_CHANNEL_NAME && !enabled) {
-      return unprocessable(DeliveryErrors.inAppNoticeStays, "delivery.errors.inAppNoticeStays");
-    }
-
-    if (
-      requested === "when-unread" &&
-      !whenUnreadAllowedFor(ctx.registry, notificationType, channel)
-    ) {
-      return unprocessable(
-        DeliveryErrors.whenUnreadNotPossible,
-        "delivery.errors.whenUnreadNotPossible",
-      );
-    }
-
     // delivery runs in system-scope (feature.ts r.systemScope()) — ctx.systemDb
     // is guaranteed there. No client-supplied userId exists on this payload;
     // scopedTo is the enforcement path that keeps it that way.
     const db = ctx.systemDb.scopedTo(tenantId);
+    const { enabled } = preferenceFieldsOfMode(prepared.mode);
+    const summary = {
+      notificationType: prepared.notificationType,
+      channel: prepared.channel,
+      enabled,
+      mode: prepared.mode,
+    };
+    const writeHere = () =>
+      writeMemberPreference({ db, registry: ctx.registry, actor: event.user, userId, prepared });
 
-    const lock = await lockedPolicyAbove(
-      db,
-      ctx.registry,
-      tenantId,
-      notificationType,
-      channel,
-      requested,
-    );
-    if (lock !== undefined) {
-      return unprocessable(DeliveryErrors.lockedByPolicy, "delivery.errors.lockedByPolicy", {
-        mode: lock.mode,
-        setByUserId: lock.setByUserId,
-      });
+    if (scope === "current") {
+      const outcome = await writeHere();
+      if (outcome.status === "failed") return outcome.failure;
+      if (outcome.status === "locked") {
+        return unprocessable(DeliveryErrors.lockedByPolicy, "delivery.errors.lockedByPolicy", {
+          mode: outcome.lock.mode,
+          setByUserId: outcome.lock.setByUserId,
+        });
+      }
+      return { isSuccess: true, data: summary satisfies SetPreferenceResult };
     }
 
-    const result = await upsertPreference(db, event.user, {
-      tenantId,
-      userId,
-      notificationType,
-      channel,
-      enabled,
-      onlyUnread,
-    });
-    if (!result.isSuccess) return result;
-    return { isSuccess: true, data: { notificationType, channel, enabled, mode: requested } };
+    // Memberships come from the database only; tenantIds can just narrow them. Without the
+    // current tenant in the selection nothing is written there.
+    const memberships = (await readOwnMemberships(ctx.systemDb, userId)).filter(
+      (membership) => tenantIds === undefined || tenantIds.includes(membership.tenantId),
+    );
+    const outcome = memberships.some((membership) => membership.tenantId === tenantId)
+      ? await writeHere()
+      : undefined;
+    const results: PreferenceTenantResult[] = [];
+    for (const membership of memberships) {
+      if (membership.tenantId !== tenantId) {
+        results.push(await writeInOtherTenant(ctx, membership, userId, prepared));
+        continue;
+      }
+      const base = { tenantId, tenantName: membership.tenantName };
+      if (outcome === undefined || outcome.status === "failed")
+        results.push({ ...base, status: "failed" });
+      else if (outcome.status === "written") results.push({ ...base, status: "written" });
+      else {
+        const names = await resolvePersonNames(db, [outcome.lock.setByUserId]);
+        results.push({
+          ...base,
+          status: "locked",
+          lockedBy: setterOf(names, outcome.lock.setByUserId),
+        });
+      }
+    }
+    return { isSuccess: true, data: { ...summary, results } satisfies SetPreferenceResult };
   },
 });

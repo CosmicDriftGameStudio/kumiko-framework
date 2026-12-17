@@ -6,7 +6,11 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { hasMailTranslations, mailT } from "@cosmicdrift/kumiko-framework/i18n";
-import { createMailLocaleTemplates, mailParagraph } from "../shared/index.ts";
+import {
+  createMailLocaleTemplates,
+  mailParagraph,
+  notificationCategoryTextsEn,
+} from "../shared/index.ts";
 import "./admin-reset-mail-en.ts";
 import { AUTH_MFA_FEATURE } from "./web/constants.ts";
 
@@ -67,6 +71,7 @@ export function adminResetMailLocale(userLocale: string | null): string {
 }
 
 export function registerAdminResetMail(r: FeatureRegistrar): void {
+  r.translations({ keys: notificationCategoryTextsEn(["account-access"]) });
   r.notification({
     name: "admin-reset",
     catalog: {

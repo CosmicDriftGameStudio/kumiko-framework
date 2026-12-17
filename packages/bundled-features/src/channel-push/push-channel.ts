@@ -1,6 +1,6 @@
 import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
+import { scopeTenantDbToTenant, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import { targetOfNotificationData } from "../channel-in-app/index.ts";
 import {
@@ -11,6 +11,7 @@ import {
 } from "../delivery/index.ts";
 import { liveSessionIds } from "../sessions/index.ts";
 import { decryptStoredPii } from "../shared/index.ts";
+import { activeMemberTenantIds } from "../tenant/index.ts";
 import { isPushDevicePlatform } from "./constants.ts";
 import { pushDeviceExecutor, pushDeviceTable } from "./executor.ts";
 import { pushTokenHashOf } from "./token-hash.ts";
@@ -31,6 +32,9 @@ export type PushChannelOptions = {
   ) => Promise<string | null>;
   // Waits before a device that missed a notification another device already got is tried again.
   readonly retryDelaysMs?: readonly number[];
+  // Whether the test alarm of `channel-push:write:send-test` rings. Off by default: a test that
+  // makes noise is the choice of the app, since people may try it in a meeting or at night.
+  readonly testSound?: boolean;
 };
 
 const DEFAULT_RETRY_DELAYS_MS = [2_000, 10_000] as const;
@@ -63,6 +67,18 @@ function pushContentOf(
   };
 }
 
+// A device signed in to another tenant gets the message's tenant next to the target, so the app can
+// tell that the target is not in the tenant it is signed in to.
+function pushContentForDevice(
+  message: ChannelMessage,
+  device: DeliverableDevice,
+  ctx: Pick<ChannelContext, "registry" | "tenantId">,
+): PushContent {
+  const content = pushContentOf(message, ctx);
+  if (device.tenantId === ctx.tenantId) return content;
+  return { ...content, data: { ...content.data, tenantId: ctx.tenantId } };
+}
+
 function createResolvedTokenChannel(
   transport: PushTransport,
   resolveToken: NonNullable<PushChannelOptions["resolveToken"]>,
@@ -88,38 +104,92 @@ function createResolvedTokenChannel(
   };
 }
 
+const CROSS_TENANT_REASON =
+  "push reaches one recipient's own devices in every administration they belong to; rows are filtered by the recipient's userId and by their active memberships";
+
 // Devices of sessions that were revoked or ran out stay stored but are never delivered to.
 type LiveDevice = {
   readonly id: string;
+  readonly tenantId: TenantId;
   readonly platform: string;
-  readonly token: string;
+  readonly token: string | null;
+  readonly tokenHash: string | null;
   readonly sessionId: string;
+  readonly permission: string | null;
 };
 
+// Everything below hangs on the recipient's userId, never on an input: a foreign person's devices
+// cannot be reached, and a device signed in to another tenant needs an active membership in both.
+// Without a cross-tenant reader (a hand-built context) only the message tenant's devices are read.
 async function liveDevicesOf(userId: string, ctx: ChannelContext): Promise<readonly LiveDevice[]> {
-  const rows = await selectMany<LiveDevice>(ctx.db, pushDeviceTable, {
-    tenantId: ctx.tenantId,
-    userId,
-  });
+  const db = ctx.systemDb?.acknowledgeCrossTenant(CROSS_TENANT_REASON) ?? ctx.db;
+  const crossTenant = ctx.systemDb !== undefined;
+  const rows = await selectMany<LiveDevice>(
+    db,
+    pushDeviceTable,
+    crossTenant ? { userId } : { tenantId: ctx.tenantId, userId },
+  );
+  if (rows.length === 0) return [];
   const live = await liveSessionIds(
-    ctx.db,
+    db,
     rows.map((row) => row.sessionId),
   );
-  return rows.filter((row) => live.has(row.sessionId));
+  const liveRows = rows.filter((row) => live.has(row.sessionId));
+  if (liveRows.every((row) => row.tenantId === ctx.tenantId)) return liveRows;
+  const memberOf = await activeMemberTenantIds(db, userId);
+  return liveRows.filter(
+    (row) =>
+      row.tenantId === ctx.tenantId || (memberOf.has(ctx.tenantId) && memberOf.has(row.tenantId)),
+  );
 }
 
-type DeliverableDevice = { readonly id: string; readonly platform: string; readonly token: string };
+// A device with notifications off on the device has no token and is skipped.
+function canReceive(device: LiveDevice): boolean {
+  return device.permission !== "denied" && device.token !== null && device.token !== "";
+}
 
+type DeliverableDevice = {
+  readonly id: string;
+  readonly tenantId: TenantId;
+  readonly platform: string;
+  readonly token: string;
+};
+
+// The same physical device may be signed in to several tenants: it gets the message once, and a
+// row of the message's own tenant wins so the tap needs no switch.
+function onePerDevice(devices: readonly LiveDevice[], messageTenantId: string): LiveDevice[] {
+  const byHash = new Map<string, LiveDevice>();
+  for (const device of devices) {
+    const key = device.tokenHash ?? device.id;
+    const kept = byHash.get(key);
+    if (
+      kept === undefined ||
+      (device.tenantId === messageTenantId && kept.tenantId !== messageTenantId)
+    ) {
+      byHash.set(key, device);
+    }
+  }
+  return [...byHash.values()];
+}
+
+// Only catalog messages reach devices signed in to another tenant: they carry the tenant for the
+// tap, while other messages would open a record of the wrong tenant.
 async function deliverableDevicesOf(
   userId: string,
+  notificationType: string,
   ctx: ChannelContext,
 ): Promise<readonly DeliverableDevice[]> {
-  const devices = await liveDevicesOf(userId, ctx);
+  const live = await liveDevicesOf(userId, ctx);
+  const everyTenant = catalogEntryOf(ctx.registry, notificationType) !== undefined;
+  const withToken = live.filter(
+    (device) => canReceive(device) && (everyTenant || device.tenantId === ctx.tenantId),
+  );
   const decrypted = await Promise.all(
-    devices.map(async (device) => ({
+    onePerDevice(withToken, ctx.tenantId).map(async (device) => ({
       id: device.id,
+      tenantId: device.tenantId,
       platform: device.platform,
-      token: await decryptStoredPii(device.token, "token", "channel-push:send"),
+      token: await decryptStoredPii(String(device.token), "token", "channel-push:send"),
     })),
   );
   return decrypted.filter((device) => device.token !== PII_ERASED_SENTINEL);
@@ -132,11 +202,19 @@ async function removeUnregisteredDevice(
   ctx: ChannelContext,
 ): Promise<void> {
   try {
-    // The precondition is checked with the delete, so a token the device registered meanwhile survives.
+    // The device row lives in its own tenant, so the delete runs as that tenant's system user. The
+    // precondition is checked with the delete, so a token the device registered meanwhile survives.
+    const db =
+      ctx.systemDb === undefined
+        ? ctx.db
+        : scopeTenantDbToTenant(
+            ctx.systemDb.acknowledgeCrossTenant(CROSS_TENANT_REASON),
+            device.tenantId,
+          );
     const result = await pushDeviceExecutor.delete(
       { id: device.id },
-      createSystemUser(ctx.tenantId),
-      ctx.db,
+      createSystemUser(device.tenantId),
+      db,
       { expect: { tokenHash: pushTokenHashOf(device.token) } },
     );
     if (!result.isSuccess) throw new Error(result.error.message);
@@ -154,7 +232,7 @@ async function sendToDevice(
   try {
     await transport.send({
       token: device.token,
-      ...pushContentOf(message, ctx),
+      ...pushContentForDevice(message, device, ctx),
       ...(isPushDevicePlatform(device.platform) && { platform: device.platform }),
     });
     return "reached";
@@ -211,23 +289,18 @@ function createDeviceChannel(
 
     async resolve(userId, ctx) {
       const devices = await liveDevicesOf(userId, ctx);
-      return devices.length > 0 ? userId : null;
+      return devices.some(canReceive) ? userId : null;
     },
 
     async send(address, message, ctx) {
-      const devices = await deliverableDevicesOf(address, ctx);
+      const reload = () => deliverableDevicesOf(address, message.notificationType, ctx);
+      const devices = await reload();
       if (devices.length === 0) return { status: "skipped", error: "no_address" };
       const send = (device: DeliverableDevice) => sendToDevice(transport, device, message, ctx);
       const outcomes = await Promise.all(devices.map(send));
       if (outcomes.includes("reached")) {
         const missed = devices.filter((_, index) => outcomes[index] === "transient_failure");
-        await retryMissedDevices(
-          missed,
-          retryDelaysMs,
-          () => deliverableDevicesOf(address, ctx),
-          send,
-          ctx,
-        );
+        await retryMissedDevices(missed, retryDelaysMs, reload, send, ctx);
         return { status: "sent", address };
       }
       // Nothing arrived and a retry may still help: throwing makes the delivery job try again.

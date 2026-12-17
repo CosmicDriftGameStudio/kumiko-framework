@@ -1,5 +1,5 @@
 export { CHANNEL_IN_APP_FEATURE, InAppHandlers, InAppQueries } from "./constants.ts";
-export { createChannelInAppFeature } from "./feature.ts";
+export { type ChannelInAppOptions, createChannelInAppFeature } from "./feature.ts";
 export { inAppChannel } from "./in-app-channel.ts";
 export { inAppTarget, targetOfNotificationData } from "./in-app-target.ts";
 export { decryptStoredText } from "./message-pii.ts";

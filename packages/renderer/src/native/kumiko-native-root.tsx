@@ -35,6 +35,7 @@ import {
   singleFlight,
   tokenNeedsRenewal,
 } from "./device-session.ts";
+import { HomeNoticeContext } from "./home-screen-context.ts";
 import { KumikoNativeApp, type SessionEndReason, settledEndReason } from "./kumiko-native-app.tsx";
 import type { DeviceSession, NativeSession } from "./native-session.ts";
 import type { OutboxSender } from "./outbox/outbox-runner.ts";
@@ -99,6 +100,8 @@ export type KumikoNativeRootProps = {
   readonly signInAside?: ReactNode;
   /** The app's own drawing of the start page's status, in place of the coloured card. */
   readonly homeStatus?: ComponentType<HomeStatusProps>;
+  /** Fixed place at the very top of the start page (dashboard, list or menu), independent of any status card. A component without props that draws nothing when it has nothing to say. */
+  readonly homeNotice?: ComponentType;
   /** Platform pieces from a binding package, e.g. `iosSystemControls`; missing ones fall back to drawn parts. */
   readonly systemControls?: NativeSystemControls;
   /** Asks for Face ID, fingerprint or the device passcode at a start with a stored session and after `afterSeconds` in the background; while the app is away an opaque cover hides it. Needs `systemControls.biometrics`; default: no lock. */
@@ -504,16 +507,18 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
                 onUnavailable={() => signOutFromLock(true)}
               >
                 <HomeStatusContext value={props.homeStatus}>
-                  <KumikoNativeApp
-                    {...props}
-                    serverUrl={serverUrl}
-                    getToken={getTokenOfThisSession}
-                    user={session.user}
-                    onSessionEnded={endSession}
-                    renewSession={renewSession}
-                    revokeSession={revokeSession}
-                    translations={translations}
-                  />
+                  <HomeNoticeContext value={props.homeNotice}>
+                    <KumikoNativeApp
+                      {...props}
+                      serverUrl={serverUrl}
+                      getToken={getTokenOfThisSession}
+                      user={session.user}
+                      onSessionEnded={endSession}
+                      renewSession={renewSession}
+                      revokeSession={revokeSession}
+                      translations={translations}
+                    />
+                  </HomeNoticeContext>
                 </HomeStatusContext>
               </LockedWhenEnabled>
             )}

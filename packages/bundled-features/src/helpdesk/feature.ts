@@ -5,6 +5,7 @@ import {
   EXT_USER_DATA,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { notificationCategoryTexts } from "../shared/index.ts";
 import { HELPDESK_CLIENT_SOURCE } from "./client/helpdesk-client-source.ts";
 import {
   createHelpdeskReplyEntity,
@@ -89,6 +90,21 @@ export function createHelpdeskFeature(opts: HelpdeskOptions): FeatureDefinition 
     if (telegram) r.requires({ features: [TELEGRAM_FEATURE] });
     else r.optionalRequires({ features: [TELEGRAM_FEATURE] });
     r.translations({ keys: createHelpdeskI18n() });
+    r.translations({ keys: notificationCategoryTexts(["incoming-requests"]) });
+    r.translations({
+      keys: {
+        "delivery.category.requests.label": { en: "Your requests", de: "Deine Anfragen" },
+        "delivery.category.requests.hint": {
+          en: "Confirmations and replies to requests you sent.",
+          de: "Bestätigungen und Antworten zu Anfragen, die du geschickt hast.",
+        },
+        "delivery.category.channel-test.label": { en: "Test message", de: "Testnachricht" },
+        "delivery.category.channel-test.hint": {
+          en: "A message that shows whether a channel works.",
+          de: "Eine Nachricht, die zeigt, ob ein Kanal funktioniert.",
+        },
+      },
+    });
 
     r.config({
       keys: {

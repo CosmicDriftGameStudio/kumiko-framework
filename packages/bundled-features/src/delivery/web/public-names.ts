@@ -5,6 +5,7 @@ export const DELIVERY_FEATURE = "delivery" as const;
 export const DeliveryHandlers = {
   setPreference: "delivery:write:set-preference",
   setPolicy: "delivery:write:set-policy",
+  applyMemberPreference: "delivery:write:apply-member-preference",
   unsubscribeAddress: "delivery:write:unsubscribe-address",
   unsubscribeUser: "delivery:write:unsubscribe-user",
   resubscribeAddress: "delivery:write:resubscribe-address",
@@ -28,9 +29,17 @@ export const DeliveryQueries = {
   attemptsByKeys: "delivery:query:attempts-by-keys",
   optedInUserIds: "delivery:query:opted-in-user-ids",
   unsubscribePageChrome: "delivery:query:unsubscribe-page-chrome",
+  notificationSettings: "delivery:query:notification-settings",
+  teamNotificationSettings: "delivery:query:team-notification-settings",
+  unsubscribePlan: "delivery:query:unsubscribe-plan",
 } as const;
 
 export const DELIVERY_LOG_SCREEN_ID = "delivery-log" as const;
+export const NOTIFICATION_SETTINGS_SCREEN_ID = "notification-settings" as const;
+export const TEAM_NOTIFICATION_SETTINGS_SCREEN_ID = "team-notification-settings" as const;
+
+// Channel names the settings screens draw; a catalog category may offer more.
+export const DeliveryChannels = { email: "email", push: "push" } as const;
 
 // Client column-renderer registered for the delivery-log screen's status
 // column — see `screen.columns[].renderer.react.__component` in feature.ts
@@ -55,6 +64,7 @@ export const DeliveryErrors = {
   modeOrEnabled: "mode_or_enabled",
   whenUnreadNotPossible: "when_unread_not_possible",
   lockedByPolicy: "locked_by_policy",
+  tenantIdsNeedAllMemberships: "tenant_ids_need_all_memberships",
   policyKindNotAllowed: "policy_kind_not_allowed",
   policyChannelNotAllowed: "policy_channel_not_allowed",
 } as const;

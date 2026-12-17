@@ -225,6 +225,8 @@ export type SeedAdminOptions = {
   /** Omit to seed an account without a password; it sets one via password reset. */
   readonly password?: string;
   readonly displayName: string;
+  /** Stored on the user row, so mails to the admin already speak this language. */
+  readonly locale?: string;
   /** Tenants where the admin is added as a member. Each tenant can have
    *  its own role list, which lets the sample TenantSwitcher show different
    *  role lists for each tenant. */
@@ -262,6 +264,7 @@ export async function seedAdmin(db: DbRunner, options: SeedAdminOptions): Promis
   const userFields = {
     email: options.email,
     displayName: options.displayName,
+    ...(options.locale !== undefined && { locale: options.locale }),
     ...(options.globalRoles !== undefined && { roles: options.globalRoles }),
     ...(options.emailVerified !== undefined && { emailVerified: options.emailVerified }),
     ...byOption,

@@ -13,3 +13,27 @@ mockSafeAreaContext();
 
 // The bindings drive their swipe haptics with reanimated, which needs the native runtime.
 await import("./reanimated-mock.tsx");
+
+// Hermes (the iPhone and Android JS engine) ships none of these; Bun does, so without hiding them
+// tests stay green while the app crashes. All DOM tests share one process, so the three are hidden
+// only for code that runs on behalf of a native file and stay for the web tests next to it.
+const NATIVE_DIR = "/renderer/src/native/";
+const STACK_DEPTH = 80;
+
+function runsOnBehalfOfNative(): boolean {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = STACK_DEPTH;
+  const stack = new Error().stack ?? "";
+  Error.stackTraceLimit = limit;
+  return stack
+    .split("\n")
+    .some((line) => line.includes(NATIVE_DIR) && !line.includes("/test-setup/"));
+}
+
+for (const missingInHermes of ["ListFormat", "RelativeTimeFormat", "PluralRules"]) {
+  const real = Reflect.get(Intl, missingInHermes);
+  Object.defineProperty(Intl, missingInHermes, {
+    configurable: true,
+    get: () => (runsOnBehalfOfNative() ? undefined : real),
+  });
+}

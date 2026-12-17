@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
+import { AppState, Platform } from "react-native";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import { useNav } from "../app/nav.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
@@ -6,7 +7,7 @@ import { type NativeDeviceToken, useSystemControls } from "./system-controls.ts"
 
 export const REGISTER_DEVICE_HANDLER = "channel-push:write:register-device";
 
-/** Asks for permission once and tells the server this device's token. Best effort: the app runs the same without it. */
+/** Asks for permission once and tells the server this device's state and token. Best effort: the app runs the same without it. */
 export function NativePushRegistration(): ReactNode {
   const { push } = useSystemControls();
   const dispatcher = useDispatcher();
@@ -16,19 +17,57 @@ export function NativePushRegistration(): ReactNode {
     if (push === undefined) return;
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
-    const register = async (device: NativeDeviceToken): Promise<void> => {
+    let reported: string | undefined;
+    // Only a changed state is written, so coming to the foreground costs no request in the normal case.
+    const report = async (payload: Record<string, unknown>): Promise<void> => {
+      const deviceName = push.getDeviceName?.();
+      const body = {
+        ...payload,
+        ...(deviceName !== undefined && deviceName !== "" && { deviceName }),
+      };
+      const key = JSON.stringify(body);
+      if (key === reported) return;
       try {
-        await dispatcherRef.current.write(REGISTER_DEVICE_HANDLER, {
-          platform: device.platform,
-          token: device.token,
-        });
+        await dispatcherRef.current.write(REGISTER_DEVICE_HANDLER, body);
+        reported = key;
       } catch {
         // No push is no reason to stop the app; the next start tries again.
       }
     };
+    const register = (device: NativeDeviceToken): Promise<void> =>
+      report({ platform: device.platform, token: device.token, permission: "granted" });
+    const reportDenied = async (): Promise<void> => {
+      const device = await push.getDeviceToken().catch(() => undefined);
+      // The token, when the OS has one, is sent only so the server can remove the previous owner of
+      // this device; it is not stored with "denied".
+      await report({
+        platform: device?.platform ?? defaultPlatform(),
+        permission: "denied",
+        ...(device !== undefined && { token: device.token }),
+      });
+    };
+    const checkAfterForeground = async (): Promise<void> => {
+      try {
+        if (push.isPermissionGranted === undefined) return;
+        if (await push.isPermissionGranted()) {
+          const device = await push.getDeviceToken();
+          if (!cancelled && device !== undefined) await register(device);
+        } else if (!cancelled) {
+          await reportDenied();
+        }
+      } catch {
+        // Checked again at the next foreground.
+      }
+    };
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") void checkAfterForeground();
+    });
     void (async () => {
       try {
-        if (!(await push.requestPermission())) return;
+        if (!(await push.requestPermission())) {
+          if (!cancelled) await reportDenied();
+          return;
+        }
         const device = await push.getDeviceToken();
         if (cancelled) return;
         // Subscribed before the first write so a token issued meanwhile is not lost.
@@ -41,16 +80,47 @@ export function NativePushRegistration(): ReactNode {
     return () => {
       cancelled = true;
       unsubscribe?.();
+      appState.remove();
     };
   }, [push]);
   return null;
+}
+
+function defaultPlatform(): "ios" | "android" {
+  return Platform.OS === "android" ? "android" : "ios";
+}
+
+type OpenedTarget = { readonly screenId: string; readonly entityId?: string };
+
+// FCM data values are strings, so a target may arrive as JSON text instead of an object.
+function targetOf(value: unknown): OpenedTarget | undefined {
+  let candidate = value;
+  if (typeof value === "string") {
+    try {
+      candidate = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof candidate !== "object" || candidate === null) return undefined;
+  const screenId = Reflect.get(candidate, "screenId");
+  const entityId = Reflect.get(candidate, "entityId");
+  if (typeof screenId !== "string") return undefined;
+  return { screenId, ...(typeof entityId === "string" && entityId !== "" && { entityId }) };
+}
+
+function legacyTarget(data: Readonly<Record<string, unknown>>): OpenedTarget | undefined {
+  const screenId = data["screen"];
+  if (typeof screenId !== "string") return undefined;
+  const id = data["id"];
+  return { screenId, ...(typeof id === "string" && id !== "" && { entityId: id }) };
 }
 
 function knownScreen(features: readonly FeatureSchema[], screenId: string): boolean {
   return features.some((feature) => feature.screens.some((screen) => screen.id === screenId));
 }
 
-/** Opens the screen a tapped notification names; data the app does not know is ignored. Lives inside the navigation. */
+/** Opens the screen a tapped notification names; data the app does not know, or a message of another administration, is ignored. Lives inside the navigation. */
 export function NativePushOpener({
   features,
 }: {
@@ -63,12 +133,15 @@ export function NativePushOpener({
   useEffect(() => {
     if (push === undefined) return;
     return push.subscribeOpened((data) => {
-      const screenId = data["screen"];
-      if (typeof screenId !== "string" || !knownScreen(features, screenId)) return;
-      const id = data["id"];
+      // The server names a tenant only when the message belongs to another administration than the
+      // one this device is signed in to. Looking its record up in this one would show the wrong
+      // thing or nothing, so no screen opens until the app can switch administrations on a tap.
+      if (data["tenantId"] !== undefined) return;
+      const target = targetOf(data["target"]) ?? legacyTarget(data);
+      if (target === undefined || !knownScreen(features, target.screenId)) return;
       navRef.current.navigate({
-        screenId,
-        ...(typeof id === "string" && id !== "" && { entityId: id }),
+        screenId: target.screenId,
+        ...(target.entityId !== undefined && { entityId: target.entityId }),
       });
     });
   }, [push, features]);

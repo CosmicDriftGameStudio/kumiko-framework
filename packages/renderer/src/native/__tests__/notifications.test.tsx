@@ -1,0 +1,584 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { type ReactElement, useState } from "react";
+import type { NavApi, NavTarget } from "../../app/nav.tsx";
+import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
+import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
+import { NavProvider } from "../../index.ts";
+import { createMockDispatcher } from "../../testing.ts";
+import { cleanup, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+
+await import("../test-setup/react-native-web-alias.ts");
+const { NativeToastHost } = await import("../toast.tsx");
+const { SystemControlsContext } = await import("../system-controls.ts");
+const { kumikoDefaultTranslations } = await import("../../i18n-defaults.ts");
+const { createNotificationScreens, NotificationHomeNotice, useNotificationsHint } = await import(
+  "../notifications/index.tsx"
+);
+const { phonesWithoutAlarms } = await import("../notifications/model.ts");
+
+afterEach(cleanup);
+
+// The delivery and channel-push texts come from their features; the masks only name the keys.
+const featureTexts = {
+  "delivery.settings.undo": "Undo",
+  "delivery.settings.savedSingle": "Saved",
+  "delivery.settings.mode.immediate": "Right away",
+  "delivery.settings.mode.whenUnread": "Only if unread",
+  "delivery.settings.mode.never": "Never",
+  "channel-push.devices.signOut": "Sign out",
+};
+
+type Row = Parameters<typeof phonesWithoutAlarms>[0][number];
+
+function device(over: Partial<Row>): Row {
+  return {
+    sessionId: "s-1",
+    name: "iPhone 17",
+    kind: "phone_or_tablet",
+    platform: "ios",
+    current: true,
+    signedInAt: null,
+    lastActiveAt: null,
+    notifications: "on",
+    lastTest: null,
+    ...over,
+  };
+}
+
+const mine = { tenantId: "t-1", tenantName: "Alpha" };
+const state = (own: "immediate" | "never" | null, effective: "immediate" | "never") => ({
+  channel: "push",
+  own,
+  effective,
+  teamDefault: null,
+  locked: false,
+  lockedBy: null,
+});
+
+function settings(tenants = [mine], effective: "immediate" | "never" = "immediate") {
+  return {
+    currentTenantId: "t-1",
+    tenants,
+    categories: [
+      {
+        category: "outage",
+        kind: "alarm",
+        labelKey: "outage.label",
+        hintKey: "outage.hint",
+        channels: ["push", "email"],
+        whenUnreadChannels: ["email"],
+        perTenant: tenants.map((tenant) => ({
+          tenantId: tenant.tenantId,
+          channels: [state(null, effective), { ...state(null, "immediate"), channel: "email" }],
+        })),
+      },
+    ],
+    always: [],
+  };
+}
+
+type Calls = { type: string; payload: unknown }[];
+
+function mount(
+  node: ReactElement,
+  options: {
+    readonly settings?: ReturnType<typeof settings>;
+    readonly devices?: readonly Row[];
+    readonly writes?: Calls;
+    readonly navigations?: NavTarget[];
+    readonly push?: Parameters<typeof SystemControlsContext>[0]["value"]["push"];
+    readonly searchParams?: Record<string, string>;
+    readonly failAnswer?: boolean;
+    readonly goesTo?: readonly { sessionId: string; name: string; current: boolean }[];
+    /** Negative: the planned send lies in the past, so the question comes up at once. */
+    readonly sendsInMs?: number;
+  } = {},
+): void {
+  const nav: NavApi = {
+    route: undefined,
+    navigate: (target) => {
+      options.navigations?.push(target);
+    },
+    replace: () => {},
+    hrefFor: () => "",
+    searchParams: options.searchParams ?? {},
+    setSearchParams: () => {},
+  };
+  const dispatcher = createMockDispatcher({
+    query: (type) => {
+      if (type === "channel-push:query:my-devices") {
+        return {
+          isSuccess: true,
+          data: { rows: options.devices ?? [], nextCursor: null, administrationCount: 1 },
+        };
+      }
+      return { isSuccess: true, data: options.settings ?? settings() };
+    },
+    write: (type, payload) => {
+      options.writes?.push({ type, payload });
+      if (type === "channel-push:write:answer-test" && options.failAnswer === true) {
+        return {
+          isSuccess: false,
+          error: { code: "unprocessable", httpStatus: 422, i18nKey: "", message: "Not now" },
+        };
+      }
+      if (type === "channel-push:write:send-test") {
+        return {
+          isSuccess: true,
+          data: {
+            sendsAt: new Date(Date.now() + (options.sendsInMs ?? 10_000)).toISOString(),
+            delaySeconds: 10,
+            goesTo: (
+              options.goesTo ?? [{ sessionId: "s-1", name: "iPhone 17", current: true }]
+            ).map((device) => ({ ...device, kind: "phone_or_tablet" })),
+            notSent: [
+              {
+                sessionId: "s-2",
+                name: "iPad Air",
+                kind: "phone_or_tablet",
+                current: false,
+                reason: "permission_off",
+              },
+            ],
+          },
+        };
+      }
+      return { isSuccess: true, data: { results: [{ ...mine, status: "written" }] } };
+    },
+  });
+  render(
+    <LocaleProvider
+      resolver={createStaticLocaleResolver()}
+      fallbackBundles={[kumikoDefaultTranslations, { en: featureTexts }]}
+    >
+      <NavProvider value={nav}>
+        <SystemControlsContext value={{ push: options.push }}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <NativeToastHost>{node}</NativeToastHost>
+          </DispatcherProvider>
+        </SystemControlsContext>
+      </NavProvider>
+    </LocaleProvider>,
+  );
+}
+
+function SettingsScreen({
+  onRequestHelp,
+  lockScreenNote,
+  hasAlarms = true,
+}: {
+  readonly onRequestHelp?: () => void;
+  readonly lockScreenNote?: string;
+  readonly hasAlarms?: boolean;
+}): ReactElement {
+  const Screen = createNotificationScreens({
+    appName: "Pulse",
+    hasAlarms,
+    ...(onRequestHelp === undefined ? {} : { onRequestHelp }),
+    ...(lockScreenNote === undefined ? {} : { lockScreenNote }),
+  })["notification-settings"];
+  if (Screen === undefined) throw new Error("settings screen missing");
+  return <Screen />;
+}
+
+function DevicesScreen({ hasAlarms = false }: { readonly hasAlarms?: boolean }): ReactElement {
+  const Screen = createNotificationScreens({ hasAlarms })["my-devices"];
+  if (Screen === undefined) throw new Error("devices screen missing");
+  return <Screen />;
+}
+
+describe("notification settings", () => {
+  test("a push switch writes the category for the current administration and offers undo", async () => {
+    const writes: Calls = [];
+    mount(<SettingsScreen />, { writes });
+    const toggle = await screen.findByTestId("notification-outage-push-switch");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: "delivery:write:set-preference",
+      payload: {
+        notificationType: "category:outage",
+        channel: "push",
+        mode: "never",
+        scope: "current",
+      },
+    });
+    await screen.findByText("Undo");
+  });
+
+  test("with two administrations it writes for all and says so", async () => {
+    const writes: Calls = [];
+    const two = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
+    mount(<SettingsScreen />, { writes, settings: two });
+    await screen.findByText(
+      "Applies to both administrations; you set them one by one on the computer.",
+    );
+    fireEvent.click(screen.getByTestId("notification-outage-push-switch"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toMatchObject({ scope: "all-memberships" });
+  });
+
+  test("the devices row names how many phones are without alerts", async () => {
+    mount(<SettingsScreen />, {
+      devices: [
+        device({}),
+        device({ sessionId: "s-2", current: false, notifications: "off_on_device" }),
+      ],
+    });
+    await screen.findByText("1 of 2 without alarms");
+  });
+
+  test("the mail row opens the choice page with the three options", async () => {
+    mount(<SettingsScreen />);
+    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    await screen.findByTestId("notification-mail-choice");
+    screen.getByText("Right away");
+    screen.getByText("Never");
+  });
+});
+
+describe("test alarm", () => {
+  test("starting it names where it goes and where it does not, with the way to switch on", async () => {
+    const writes: Calls = [];
+    mount(<SettingsScreen />, { writes, searchParams: { test: "1" } });
+    await screen.findByTestId("notification-test-plan");
+    expect(writes[0]?.type).toBe("channel-push:write:send-test");
+    expect(screen.getByTestId("notification-test-skipped-s-2").textContent).toContain(
+      "Alarms switched off on the device",
+    );
+    screen.getByTestId("notification-test-goes-s-1");
+  });
+});
+
+describe("my devices", () => {
+  test("the own device comes first without a sign-out, others offer one", async () => {
+    mount(<DevicesScreen />, {
+      devices: [
+        device({
+          sessionId: "s-2",
+          name: "iPad Air",
+          current: false,
+          notifications: "off_on_device",
+        }),
+        device({}),
+      ],
+    });
+    const own = await screen.findByTestId("my-device-s-1");
+    expect(own.textContent).not.toContain("Sign out");
+    expect(screen.getByTestId("my-device-s-2").textContent).toContain("Sign out");
+  });
+});
+
+describe("home notice", () => {
+  test("a refused permission shows the red card with the way to the settings", async () => {
+    mount(<NotificationHomeNotice />, {
+      devices: [device({ notifications: "off_on_device" })],
+      push: {
+        requestPermission: async () => false,
+        isPermissionGranted: async () => false,
+        getDeviceToken: async () => undefined,
+        subscribeOpened: () => () => {},
+      },
+    });
+    await screen.findByText("Open settings");
+  });
+
+  test("an open question from another device is asked on this one", async () => {
+    mount(<NotificationHomeNotice />, {
+      devices: [
+        device({
+          lastTest: {
+            at: "2026-12-17T10:00:00Z",
+            outcome: "accepted",
+            answer: null,
+            answerOpen: true,
+          },
+        }),
+      ],
+    });
+    await screen.findByText("Yes");
+  });
+});
+
+const OPEN_QUESTION = {
+  at: "2026-12-17T11:00:00Z",
+  outcome: "accepted" as const,
+  answer: null,
+  answerOpen: true,
+};
+
+function Redrawable({ children }: { readonly children: ReactElement }): ReactElement {
+  const [count, setCount] = useState(0);
+  return (
+    <div data-count={count}>
+      <button type="button" data-testid="redraw" onClick={() => setCount(count + 1)} />
+      {children}
+    </div>
+  );
+}
+
+describe("home notice, question and permission", () => {
+  test("the question stays on a redraw and after an answer that failed", async () => {
+    const writes: Calls = [];
+    mount(
+      <Redrawable>
+        <NotificationHomeNotice />
+      </Redrawable>,
+      { writes, failAnswer: true, devices: [device({ lastTest: OPEN_QUESTION })] },
+    );
+    await screen.findByText("Yes");
+    fireEvent.click(screen.getByTestId("redraw"));
+    fireEvent.click(screen.getByTestId("redraw"));
+    screen.getByText("Yes");
+    fireEvent.click(screen.getByText("Yes"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await screen.findByText("Not now");
+    screen.getByText("Yes");
+  });
+
+  test("a first start with the system dialog open shows no card", async () => {
+    mount(<NotificationHomeNotice />, {
+      devices: [device({ notifications: "unknown" })],
+      push: {
+        requestPermission: async () => false,
+        isPermissionGranted: async () => false,
+        getDeviceToken: async () => undefined,
+        subscribeOpened: () => () => {},
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("Open settings")).toBeNull();
+  });
+
+  test("allowed without ever having refused shows no green card", async () => {
+    mount(<NotificationHomeNotice />, {
+      devices: [device({ notifications: "on" })],
+      push: {
+        requestPermission: async () => true,
+        isPermissionGranted: async () => true,
+        getDeviceToken: async () => undefined,
+        subscribeOpened: () => () => {},
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("Test alarm in 10 seconds")).toBeNull();
+  });
+});
+
+describe("devices list and help", () => {
+  test("a device with the answer outstanding is yellow and asks to open the app there", async () => {
+    mount(<DevicesScreen />, {
+      devices: [
+        device({}),
+        device({
+          sessionId: "s-3",
+          name: "iPad Air",
+          current: false,
+          lastTest: { ...OPEN_QUESTION, answerOpen: false },
+        }),
+      ],
+    });
+    const row = await screen.findByTestId("my-device-s-3");
+    expect(row.textContent).toContain("Notifications allowed, test not confirmed");
+    expect(row.textContent).toContain("Open the app there and say whether it rang.");
+  });
+
+  test("a browser says there are none, without a state", async () => {
+    mount(<DevicesScreen />, {
+      devices: [device({ sessionId: "s-4", name: "Chrome", kind: "browser", current: false })],
+    });
+    const row = await screen.findByTestId("my-device-s-4");
+    expect(row.textContent).toContain("There are no notifications in the browser");
+  });
+
+  test("the switch is the one element with a state and a tap toggles once", async () => {
+    const writes: Calls = [];
+    mount(<SettingsScreen />, { writes });
+    const toggle = await screen.findByTestId("notification-outage-push-switch");
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(writes).toHaveLength(1);
+  });
+});
+
+function HintProbe(): ReactElement {
+  return <span data-testid="hint">{useNotificationsHint() ?? "none"}</span>;
+}
+
+describe("account hint", () => {
+  test("counts the phones without notifications", async () => {
+    mount(<HintProbe />, {
+      devices: [device({ notifications: "off_on_device" })],
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("hint").textContent).toBe("1 device without notifications"),
+    );
+  });
+});
+
+function noticeSettings(): ReturnType<typeof settings> {
+  const base = settings();
+  const [category] = base.categories;
+  if (category === undefined) throw new Error("category missing");
+  return { ...base, categories: [{ ...category, kind: "notice" }] };
+}
+
+describe("texts that only the app can promise", () => {
+  test("the lock screen sentence is the app's own and absent without it", async () => {
+    mount(
+      <SettingsScreen
+        hasAlarms={false}
+        lockScreenNote="Nothing private shows on the lock screen."
+      />,
+      {
+        settings: noticeSettings(),
+      },
+    );
+    const note = await screen.findByTestId("notification-push-note");
+    expect(note.textContent).toBe("Nothing private shows on the lock screen.");
+    cleanup();
+    mount(<SettingsScreen hasAlarms={false} />, { settings: noticeSettings() });
+    await screen.findByTestId("notification-settings-page");
+    expect(screen.queryByTestId("notification-push-note")).toBeNull();
+  });
+
+  test("without the alarms option the page says what it is for; with it, it does not", async () => {
+    mount(<SettingsScreen hasAlarms={false} />, { settings: noticeSettings() });
+    const intro = await screen.findByTestId("notification-scope-note");
+    expect(intro.textContent).toBe(
+      "In Pulse you always see everything. Here you choose what else reaches you.",
+    );
+    cleanup();
+    mount(<SettingsScreen />);
+    await screen.findByTestId("notification-settings-page");
+    expect(screen.queryByTestId("notification-scope-note")).toBeNull();
+  });
+});
+
+describe("devices list wording", () => {
+  test("names the way to switch on for both platforms (the same path), neutral without one", async () => {
+    const off = { current: false, notifications: "off_on_device" as const };
+    mount(<DevicesScreen />, {
+      devices: [
+        device({}),
+        device({ sessionId: "s-5", name: "Galaxy", platform: "android", ...off }),
+        device({ sessionId: "s-6", name: "iPad", platform: "ios", ...off }),
+        device({ sessionId: "s-7", name: "Old", platform: null, ...off }),
+      ],
+    });
+    const android = await screen.findByTestId("my-device-s-5");
+    expect(android.textContent).toContain(
+      "Switch on there: Settings, Apps, this app, Notifications",
+    );
+    expect(screen.getByTestId("my-device-s-6").textContent).toContain(
+      "Switch on there: Settings, Apps, this app, Notifications",
+    );
+    expect(screen.getByTestId("my-device-s-7").textContent).toContain(
+      "in the device settings under the notifications of this app",
+    );
+  });
+
+  test("an app with alarms says so when the test was not confirmed", async () => {
+    mount(<DevicesScreen hasAlarms />, {
+      devices: [
+        device({}),
+        device({
+          sessionId: "s-3",
+          name: "iPad Air",
+          current: false,
+          lastTest: { ...OPEN_QUESTION, at: "2026-12-17T12:00:00Z", answerOpen: false },
+        }),
+      ],
+    });
+    const row = await screen.findByTestId("my-device-s-3");
+    expect(row.textContent).toContain("Alarms allowed, test not confirmed");
+  });
+});
+
+describe("test question", () => {
+  const second = { sessionId: "s-2", name: "iPad Air", current: false };
+  const third = { sessionId: "s-8", name: "Galaxy Tab", current: false };
+  const own = { sessionId: "s-1", name: "iPhone 17", current: true };
+
+  test("asks about this device and names the one other device", async () => {
+    mount(<SettingsScreen />, {
+      searchParams: { test: "1" },
+      sendsInMs: -4000,
+      goesTo: [own, second],
+    });
+    const question = await screen.findByTestId("notification-test-question");
+    expect(question.textContent).toContain("Did your iPhone 17 ring?");
+    expect(screen.getByTestId("notification-test-question-others").textContent).toBe(
+      "The test alarm also went to your iPad Air. It asks you the same when you open the app there.",
+    );
+  });
+
+  test("names several other devices in the plural", async () => {
+    mount(<SettingsScreen />, {
+      searchParams: { test: "1" },
+      sendsInMs: -4000,
+      goesTo: [own, second, third],
+    });
+    await screen.findByTestId("notification-test-question");
+    expect(screen.getByTestId("notification-test-question-others").textContent).toBe(
+      "The test alarm also went to your devices iPad Air and Galaxy Tab. They ask you the same when you open the app there.",
+    );
+  });
+
+  test("offers help after nothing arrived only when the app brought a way to it", async () => {
+    mount(<SettingsScreen onRequestHelp={() => {}} />, {
+      searchParams: { test: "1" },
+      sendsInMs: -4000,
+    });
+    fireEvent.click(await screen.findByText("Nothing arrived"));
+    await screen.findByTestId("notification-test-nothing");
+    screen.getByTestId("notification-test-help");
+    cleanup();
+    mount(<SettingsScreen />, { searchParams: { test: "1" }, sendsInMs: -4000 });
+    fireEvent.click(await screen.findByText("Nothing arrived"));
+    await screen.findByTestId("notification-test-nothing");
+    expect(screen.queryByTestId("notification-test-help")).toBeNull();
+  });
+});
+
+const DENIED_PUSH = {
+  requestPermission: async () => false,
+  isPermissionGranted: async () => false,
+  getDeviceToken: async () => undefined,
+  subscribeOpened: () => () => {},
+};
+
+describe("one word per app", () => {
+  test.each([
+    { hasAlarms: true, word: "alarm" },
+    { hasAlarms: false, word: "notification" },
+  ])("with hasAlarms $hasAlarms every mask says $word", async ({ hasAlarms }) => {
+    const wrong = hasAlarms ? /notification/i : /alarm/i;
+    const own = device({ notifications: "off_on_device" });
+
+    mount(<SettingsScreen hasAlarms={hasAlarms} />);
+    const row = await screen.findByTestId("notification-test-row");
+    expect(row.textContent).toContain(hasAlarms ? "Test alarm" : "Send test notification");
+    expect(row.textContent).not.toMatch(wrong);
+    cleanup();
+
+    mount(<DevicesScreen hasAlarms={hasAlarms} />, { devices: [own] });
+    const devices = await screen.findByTestId("my-device-s-1");
+    expect(devices.textContent).toContain(
+      hasAlarms ? "Alarms switched off on the device" : "Notifications switched off on the device",
+    );
+    cleanup();
+
+    mount(<NotificationHomeNotice hasAlarms={hasAlarms} />, { devices: [own], push: DENIED_PUSH });
+    await screen.findByText("Open settings");
+    screen.getByText(
+      hasAlarms ? "This iPhone gets no alarms." : "This iPhone gets no notifications.",
+    );
+    cleanup();
+  });
+});

@@ -17,3 +17,5 @@ const rawAppName = process.env.EXPO_PUBLIC_KUMIKO_APP_NAME;
 
 export const APP_NAME =
   rawAppName === undefined || rawAppName === "" ? appJson.expo.name : rawAppName;
+
+export const HAS_ALARMS = process.env.EXPO_PUBLIC_KUMIKO_HAS_ALARMS === "1";

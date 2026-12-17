@@ -16,7 +16,12 @@ import {
   useSessionEndedSignal,
 } from "@cosmicdrift/kumiko-renderer";
 import { readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
-import { clearNavCollapseState, clearRememberedListState } from "@cosmicdrift/kumiko-renderer/web";
+import {
+  clearNavCollapseState,
+  clearRememberedListState,
+  type NotificationTenantSwitch,
+  NotificationTenantSwitchContext,
+} from "@cosmicdrift/kumiko-renderer/web";
 import { SIGN_IN_METHODS, type SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
@@ -400,6 +405,23 @@ export function SessionProvider({
     }
   }, []);
 
+  // The tenant switch rotates the cookies, so the target is loaded by the reload itself; a
+  // navigate after switchTenant would be lost. Input that would be lost stops the switch before
+  // anything changes on the server, because declining the browser's leave prompt afterwards would
+  // leave the page in the old tenant while the cookies already belong to the new one.
+  const notificationTenantSwitch = useMemo<NotificationTenantSwitch>(
+    () => ({
+      activeTenantId: state.activeTenantId,
+      switchTo: async (tenantId, targetHref) => {
+        if (hasUnsavedInput()) return "unsaved-input";
+        await switchTenantApi(tenantId);
+        if (typeof window !== "undefined") window.location.assign(targetHref);
+        return "switched";
+      },
+    }),
+    [state.activeTenantId],
+  );
+
   const api: SessionApi = {
     ...state,
     login,
@@ -433,7 +455,9 @@ export function SessionProvider({
   );
   return (
     <SessionContext.Provider value={api}>
-      <CurrentUserProvider user={currentUser}>{children}</CurrentUserProvider>
+      <NotificationTenantSwitchContext.Provider value={notificationTenantSwitch}>
+        <CurrentUserProvider user={currentUser}>{children}</CurrentUserProvider>
+      </NotificationTenantSwitchContext.Provider>
     </SessionContext.Provider>
   );
 }

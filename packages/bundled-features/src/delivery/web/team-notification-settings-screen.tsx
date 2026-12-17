@@ -1,0 +1,245 @@
+import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
+import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { type ReactNode, useState } from "react";
+import { isDeliveryMode } from "../effective-delivery-mode.ts";
+import { DeliveryQueries } from "./public-names.ts";
+import { useModeLabel } from "./settings-controls.tsx";
+import { TableRow, TableSection } from "./settings-table.tsx";
+import type { TeamNotificationSettingsResult, TeamSettingsCategory } from "./settings-types.ts";
+import { TeamExplainerSection } from "./team-explainer.tsx";
+import { useTeamPolicySave } from "./use-team-policy-save.ts";
+
+const TEAM_GRID = "md:grid-cols-[minmax(0,1fr)_16rem_14rem]";
+
+export type TeamNotificationSettingsScreenProps = {
+  /** Categories for which an explainer card (recommendation, then its consequence) shows. */
+  readonly recommendedTeamCategories?: readonly string[];
+};
+
+export function TeamNotificationSettingsScreen({
+  recommendedTeamCategories = [],
+}: TeamNotificationSettingsScreenProps): ReactNode {
+  const team = useQuery<TeamNotificationSettingsResult>(
+    DeliveryQueries.teamNotificationSettings,
+    {},
+  );
+  if (team.error !== null) {
+    return (
+      <div className="p-6">
+        <ErrorState error={team.error} onRetry={() => void team.refetch()} />
+      </div>
+    );
+  }
+  if (team.data === null) {
+    return (
+      <div className="p-6">
+        <LoadingState />
+      </div>
+    );
+  }
+  return (
+    <TeamBody data={team.data} refetch={team.refetch} recommended={recommendedTeamCategories} />
+  );
+}
+
+function isRecommendable(category: TeamSettingsCategory): boolean {
+  return (
+    category.policy === null && category.defaultMode === "never" && category.whenUnreadPossible
+  );
+}
+
+function isRecommendationApplied(category: TeamSettingsCategory): boolean {
+  return category.policy?.mode === "when-unread" && category.policy.locked;
+}
+
+function TeamBody({
+  data,
+  refetch,
+  recommended,
+}: {
+  readonly data: TeamNotificationSettingsResult;
+  readonly refetch: () => Promise<void>;
+  readonly recommended: readonly string[];
+}): ReactNode {
+  const t = useTranslation();
+  const { Text } = usePrimitives();
+  const { busy, save } = useTeamPolicySave({ memberCount: data.memberCount, refetch });
+  const explained = data.categories.filter(
+    (category) =>
+      recommended.includes(category.category) &&
+      (isRecommendable(category) || isRecommendationApplied(category)),
+  );
+  return (
+    <div className="flex max-w-4xl flex-col gap-6 p-6">
+      <Text variant="muted">{t("delivery.team.intro", { workspace: data.tenantName })}</Text>
+
+      <TableSection
+        title={t("delivery.team.columnTopic")}
+        columns={[t("delivery.settings.columnEmail"), t("delivery.team.columnCanChange")]}
+        grid={TEAM_GRID}
+      >
+        {data.categories.map((category) => (
+          <TeamRow
+            key={category.category}
+            category={category}
+            memberCount={data.memberCount}
+            busy={busy === category.category}
+            onSave={save}
+          />
+        ))}
+      </TableSection>
+
+      {explained.map((category) => (
+        <TeamExplainerSection
+          key={category.category}
+          category={category}
+          applied={isRecommendationApplied(category)}
+          busy={busy === category.category}
+          onApply={() => void save(category, "when-unread", true)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function MobileLabel({ children }: { readonly children: string }): ReactNode {
+  return (
+    <span className="text-sm md:hidden" aria-hidden="true">
+      {children}
+    </span>
+  );
+}
+
+function TeamRow({
+  category,
+  memberCount,
+  busy,
+  onSave,
+}: {
+  readonly category: TeamSettingsCategory;
+  readonly memberCount: number;
+  readonly busy: boolean;
+  readonly onSave: (
+    category: TeamSettingsCategory,
+    mode: DeliveryMode,
+    locked: boolean,
+  ) => Promise<boolean>;
+}): ReactNode {
+  const t = useTranslation();
+  const { Text, Field, Input } = usePrimitives();
+  const modeLabel = useModeLabel();
+  const label = t(category.labelKey);
+  const mode = category.policy?.mode ?? category.defaultMode;
+  const locked = category.policy?.locked ?? false;
+  const modes: readonly DeliveryMode[] = category.whenUnreadPossible
+    ? ["immediate", "when-unread", "never"]
+    : ["immediate", "never"];
+  const columnEmail = t("delivery.settings.columnEmail");
+  const columnCanChange = t("delivery.team.columnCanChange");
+  return (
+    <TableRow grid={TEAM_GRID}>
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium">{label}</span>
+        <div className="flex flex-wrap items-baseline gap-x-1">
+          <Text variant="muted">
+            {locked
+              ? `${t(category.hintKey)} ${t("delivery.team.lockedApplies", { count: memberCount })} ${t("delivery.team.keepsMode", { mode: modeLabel("immediate") })}`
+              : t(category.hintKey)}
+          </Text>
+          <DeviatingPeople category={category} memberCount={memberCount} />
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <MobileLabel>{columnEmail}</MobileLabel>
+        <div className="min-w-0 max-w-[60%] flex-1 md:max-w-none">
+          <Field
+            id={`team-${category.category}-email`}
+            label={`${label}: ${columnEmail}`}
+            hideLabel
+          >
+            <Input
+              kind="select"
+              id={`team-${category.category}-email`}
+              name={`team-${category.category}-email`}
+              display="dropdown"
+              value={mode}
+              disabled={busy}
+              options={modes.map((candidate) => ({
+                value: candidate,
+                label: modeLabel(candidate),
+              }))}
+              onChange={(value) => {
+                if (isDeliveryMode(value)) void onSave(category, value, locked);
+              }}
+            />
+          </Field>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-3 md:justify-start">
+        <MobileLabel>{columnCanChange}</MobileLabel>
+        <div className="flex items-center gap-3">
+          <Field
+            id={`team-${category.category}-change`}
+            label={`${label}: ${columnCanChange}`}
+            hideLabel
+          >
+            <Input
+              kind="boolean"
+              id={`team-${category.category}-change`}
+              name={`team-${category.category}-change`}
+              value={!locked}
+              disabled={busy}
+              onChange={(allow) => void onSave(category, mode, !allow)}
+            />
+          </Field>
+          <Text variant="muted">
+            {t(locked ? "delivery.team.canChangeNo" : "delivery.team.canChangeYes")}
+          </Text>
+        </div>
+      </div>
+    </TableRow>
+  );
+}
+
+/** The link that opens the list of people who chose for themselves; the list is its own tinted row under the topic. */
+function DeviatingPeople({
+  category,
+  memberCount,
+}: {
+  readonly category: TeamSettingsCategory;
+  readonly memberCount: number;
+}): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  const modeLabel = useModeLabel();
+  const { Text, Button } = usePrimitives();
+  const [expanded, setExpanded] = useState(false);
+  const { total, people } = category.deviating;
+  if (total === 0) return null;
+  const listed = people.map((person) =>
+    t("delivery.team.personChoice", { name: person.displayName, mode: modeLabel(person.ownMode) }),
+  );
+  const more = total - people.length;
+  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(listed);
+  return (
+    <>
+      <Button variant="link" size="sm" expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {t(total === 1 ? "delivery.team.changedByOne" : "delivery.team.changedByMany", {
+          count: total,
+          total: memberCount,
+        })}{" "}
+        <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+      </Button>
+      {expanded && (
+        <div className="basis-full rounded-md bg-muted/40 px-3 py-2">
+          <Text variant="small">
+            {t("delivery.team.choseThemselves", {
+              people: more > 0 ? `${names} ${t("delivery.team.andMore", { count: more })}` : names,
+            })}
+          </Text>
+        </div>
+      )}
+    </>
+  );
+}

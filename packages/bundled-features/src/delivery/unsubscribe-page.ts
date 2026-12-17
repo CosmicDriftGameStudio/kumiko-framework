@@ -4,16 +4,36 @@ import { escapeHtml, escapeHtmlAttr } from "@cosmicdrift/kumiko-renderer/headles
 import type { MailChrome, MailChromeLink } from "../renderer-foundation/index.ts";
 import { webHost } from "../shared/index.ts";
 import { DELIVERY_RESUBSCRIBE_PATH, DELIVERY_UNSUBSCRIBE_PATH } from "./web/public-names.ts";
+import type { UnsubscribePlan } from "./web/settings-types.ts";
 import "./unsubscribe-page-strings.ts";
 
 export type UnsubscribePageState =
-  | { readonly kind: "confirm"; readonly token: string }
+  // `plan` is present for notifications with a catalog entry: it names where the link takes effect.
+  | { readonly kind: "confirm"; readonly token: string; readonly plan?: UnsubscribePlan }
   // Without a resubscribeToken the page offers no undo button.
-  | { readonly kind: "unsubscribed"; readonly resubscribeToken?: string }
+  | {
+      readonly kind: "unsubscribed";
+      readonly resubscribeToken?: string;
+      readonly plan?: UnsubscribePlan;
+      // Names the value the undo button restores; "previous" when tenants differ.
+      readonly undoMode?: UndoMode;
+    }
+  // "So lassen" on the confirmation page: the person looked and changed nothing.
+  | { readonly kind: "kept" }
+  // Nothing was changed because every tenant keeps a locked team default; never shown as done.
+  | { readonly kind: "locked"; readonly plan: UnsubscribePlan }
   | { readonly kind: "resubscribed" }
   | { readonly kind: "failed" }
   | { readonly kind: "resubscribeLimitReached" }
   | { readonly kind: "invalid" };
+
+export type UndoMode = "immediate" | "when-unread" | "previous";
+
+const UNDO_BUTTON_KEY: Record<UndoMode, string> = {
+  immediate: "mail.unsubscribe.undoButtonImmediate",
+  "when-unread": "mail.unsubscribe.undoButtonWhenUnread",
+  previous: "mail.unsubscribe.undoButtonPrevious",
+};
 
 export type UnsubscribePageInput = {
   readonly state: UnsubscribePageState;
@@ -78,10 +98,14 @@ body{background:#ecedea;color:#2a2f3a;font-family:"IBM Plex Sans",ui-sans-serif,
 .content{padding:28px 40px 36px}
 h1{margin:0 0 8px;font-size:22px;line-height:1.3;font-weight:600;color:#0b0d12}
 p{margin:0}
+p+p{margin-top:10px}
 form{margin:24px 0 0}
 .button{display:inline-block;font:inherit;font-weight:600;font-size:15px;line-height:1.4;padding:10px 20px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
 .button.secondary{background:#fff;color:var(--accent)}
 .button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.actions form{margin:0}
+a.button{text-decoration:none}
 .hint{margin-top:24px;font-size:14px;color:#5a6170}
 .hint+form{margin-top:12px}
 .band{background:#fbfbfa;border-top:1px solid #ecedea;padding:16px 40px;font-size:13px;color:#5a6170}
@@ -134,24 +158,111 @@ function tokenForm(action: string, token: string, label: string, variant: string
 
 type PageText = { readonly title: string; readonly bodyHtml: string };
 
+function isWorking(entry: UnsubscribePlan["entries"][number]): boolean {
+  return entry.state !== "locked";
+}
+
+// Where the link takes effect and where it does not, by tenant name; the address is shown masked.
+function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
+  const works = plan.entries.filter(isWorking).map((entry) => entry.tenantName);
+  const lines: string[] = [];
+  if (works.length > 0) {
+    // Done: the title already says what stopped; name the workspaces only where there is more than one to tell apart.
+    const doneKey =
+      plan.entries.length > 1
+        ? "mail.unsubscribe.scopeWorksDoneIn"
+        : "mail.unsubscribe.scopeWorksDone";
+    const key = done ? doneKey : "mail.unsubscribe.scopeWorks";
+    lines.push(mailT(lang, key, { workspaces: works.join(", ") }));
+  }
+  for (const entry of plan.entries.filter((candidate) => !isWorking(candidate))) {
+    lines.push(
+      entry.lockedBy?.kind === "person"
+        ? mailT(lang, "mail.unsubscribe.scopeLocked", {
+            workspace: entry.tenantName,
+            person: entry.lockedBy.displayName,
+          })
+        : mailT(lang, "mail.unsubscribe.scopeLockedRemoved", { workspace: entry.tenantName }),
+    );
+  }
+  if (!done && plan.maskedAddress !== null && works.length > 0) {
+    lines.push(mailT(lang, "mail.unsubscribe.scopeAddress", { address: plan.maskedAddress }));
+  }
+  return lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("\n");
+}
+
+function confirmText(state: UnsubscribePageState & { kind: "confirm" }, lang: string): PageText {
+  const { plan } = state;
+  if (plan === undefined) {
+    return {
+      title: mailT(lang, "mail.unsubscribe.confirmTitle"),
+      bodyHtml: `<p>${escapeHtml(mailT(lang, "mail.unsubscribe.confirmQuestion"))}</p>
+${tokenForm(DELIVERY_UNSUBSCRIBE_PATH, state.token, mailT(lang, "mail.unsubscribe.confirmButton"), "button")}`,
+    };
+  }
+  if (!plan.entries.some(isWorking)) return lockedText(plan, lang);
+  const keepUrl = `${DELIVERY_UNSUBSCRIBE_PATH}?token=${encodeURIComponent(state.token)}&keep=1`;
+  return {
+    title: mailT(lang, "mail.unsubscribe.topicTitle", { topic: plan.topic }),
+    bodyHtml: `${scopeHtml(plan, lang, false)}
+<div class="actions">
+${tokenForm(DELIVERY_UNSUBSCRIBE_PATH, state.token, mailT(lang, "mail.unsubscribe.topicButton"), "button")}
+<a class="button secondary" href="${escapeHtmlAttr(keepUrl)}">${escapeHtml(mailT(lang, "mail.unsubscribe.keepButton"))}</a>
+</div>`,
+  };
+}
+
+function lockedText(plan: UnsubscribePlan, lang: string): PageText {
+  // A plan without tenants means a notification nobody can switch off.
+  const messageKey =
+    plan.entries.length === 0
+      ? "mail.unsubscribe.alwaysOnMessage"
+      : "mail.unsubscribe.lockedMessage";
+  return {
+    title: mailT(lang, "mail.unsubscribe.lockedTitle"),
+    bodyHtml: `<p>${escapeHtml(mailT(lang, messageKey))}</p>
+${scopeHtml(plan, lang, false)}`,
+  };
+}
+
+function doneText(state: UnsubscribePageState & { kind: "unsubscribed" }, lang: string): PageText {
+  const scope = state.plan === undefined ? "" : `\n${scopeHtml(state.plan, lang, true)}`;
+  // The topic page stays short: its button already says what comes back.
+  const undoHint =
+    state.plan === undefined
+      ? `\n<p class="hint">${escapeHtml(mailT(lang, "mail.unsubscribe.undoHint"))}</p>`
+      : "";
+  const undo =
+    state.resubscribeToken === undefined
+      ? ""
+      : `${undoHint}
+${tokenForm(DELIVERY_RESUBSCRIBE_PATH, state.resubscribeToken, mailT(lang, state.undoMode === undefined ? "mail.unsubscribe.undoButton" : UNDO_BUTTON_KEY[state.undoMode]), "button secondary")}`;
+  // The topic page carries the name of the topic; the message is then the per-tenant sentence.
+  if (state.plan !== undefined) {
+    return {
+      title: mailT(lang, "mail.unsubscribe.topicDoneTitle", { topic: state.plan.topic }),
+      bodyHtml: `${scope.trimStart()}${undo}`,
+    };
+  }
+  return {
+    title: mailT(lang, "mail.unsubscribe.doneTitle"),
+    bodyHtml: `<p>${escapeHtml(mailT(lang, "mail.unsubscribe.doneMessage"))}</p>${scope}${undo}`,
+  };
+}
+
 function pageText(state: UnsubscribePageState, lang: string): PageText {
   const paragraph = (key: string): string => `<p>${escapeHtml(mailT(lang, key))}</p>`;
   switch (state.kind) {
     case "confirm":
-      return {
-        title: mailT(lang, "mail.unsubscribe.confirmTitle"),
-        bodyHtml: `${paragraph("mail.unsubscribe.confirmQuestion")}
-${tokenForm(DELIVERY_UNSUBSCRIBE_PATH, state.token, mailT(lang, "mail.unsubscribe.confirmButton"), "button")}`,
-      };
+      return confirmText(state, lang);
     case "unsubscribed":
+      return doneText(state, lang);
+    case "locked":
+      return lockedText(state.plan, lang);
+    case "kept":
       return {
-        title: mailT(lang, "mail.unsubscribe.doneTitle"),
-        bodyHtml:
-          state.resubscribeToken === undefined
-            ? paragraph("mail.unsubscribe.doneMessage")
-            : `${paragraph("mail.unsubscribe.doneMessage")}
-<p class="hint">${escapeHtml(mailT(lang, "mail.unsubscribe.undoHint"))}</p>
-${tokenForm(DELIVERY_RESUBSCRIBE_PATH, state.resubscribeToken, mailT(lang, "mail.unsubscribe.undoButton"), "button secondary")}`,
+        title: mailT(lang, "mail.unsubscribe.keptTitle"),
+        bodyHtml: paragraph("mail.unsubscribe.keptMessage"),
       };
     case "resubscribed":
       return {

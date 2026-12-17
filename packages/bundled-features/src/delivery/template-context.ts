@@ -22,8 +22,9 @@ function validLocaleOrUndefined(value: unknown): string | undefined {
     : undefined;
 }
 
-// Only a function that declares a second parameter asks for the recipient context, so
-// one-parameter templates cost no profile read.
+// Outside the notification catalog only a function that declares a second parameter asks for
+// the recipient context, so one-parameter templates cost no profile read. Catalog notifications
+// always resolve it (see templateContextFor in delivery-service.ts).
 export function templateWantsContext(templateFn: NotificationTemplateFn | undefined): boolean {
   return templateFn !== undefined && templateFn.length > 1;
 }

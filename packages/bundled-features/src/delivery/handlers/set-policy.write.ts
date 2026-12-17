@@ -1,9 +1,13 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { DELIVERY_MODES } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
-import { DELIVERY_MODES } from "../effective-delivery-mode.ts";
-import { entriesOfCategory, supportsWhenUnread } from "../notification-catalog.ts";
+import {
+  entriesOfCategory,
+  isChannelAllowedByCatalog,
+  supportsWhenUnread,
+} from "../notification-catalog.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
 
@@ -38,6 +42,13 @@ export const setPolicyWrite = defineWriteHandler({
       );
     }
     if (channel !== EMAIL_CHANNEL_NAME) {
+      return unprocessable(
+        DeliveryErrors.policyChannelNotAllowed,
+        "delivery.errors.policyChannelNotAllowed",
+        { channel },
+      );
+    }
+    if (!entries.some((entry) => isChannelAllowedByCatalog(entry, channel))) {
       return unprocessable(
         DeliveryErrors.policyChannelNotAllowed,
         "delivery.errors.policyChannelNotAllowed",

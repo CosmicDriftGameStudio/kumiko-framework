@@ -57,6 +57,34 @@ beforeEach(async () => {
 });
 
 describe("seedAdmin", () => {
+  test("stores the locale on the user row, with and without a password", async () => {
+    const memberships = [
+      { tenantId: TENANT_DEV, tenantKey: "dev", tenantName: "Dev", roles: ["Admin"] },
+    ];
+    await seedAdmin(stack.db, {
+      email: "mit-passwort@example.com",
+      password: "secret-pw",
+      displayName: "Mit",
+      locale: "de",
+      memberships,
+    });
+    await seedAdmin(stack.db, {
+      email: "ohne-passwort@example.com",
+      displayName: "Ohne",
+      locale: "fr",
+      memberships,
+    });
+
+    const [withPassword] = await selectMany(stack.db, userTable, {
+      email: "mit-passwort@example.com",
+    });
+    const [withoutPassword] = await selectMany(stack.db, userTable, {
+      email: "ohne-passwort@example.com",
+    });
+    expect(withPassword?.["locale"]).toBe("de");
+    expect(withoutPassword?.["locale"]).toBe("fr");
+  });
+
   test("creates tenants, a user with a hashed password, and memberships — the login roundtrip works", async () => {
     const { id: userId } = await seedAdmin(stack.db, {
       email: "admin@example.com",

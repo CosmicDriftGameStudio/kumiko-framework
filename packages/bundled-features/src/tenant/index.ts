@@ -1,3 +1,8 @@
+export {
+  type ActiveMembership,
+  activeMembershipsOf,
+  activeMemberTenantIds,
+} from "./active-memberships.ts";
 export { cancelPendingInvitation } from "./cancel-pending-invitation.ts";
 export { TenantCommandSchemas } from "./command-schemas.ts";
 export { decryptTenantNames } from "./decrypt-tenant-names.ts";

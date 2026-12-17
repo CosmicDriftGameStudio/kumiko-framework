@@ -1,5 +1,5 @@
 import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
-import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
+import { LOGIN_CODE_MAIL_VARIABLES, notificationCategoryTextsEn } from "../shared/index.ts";
 import {
   mfaEmailCodeLocalizedTemplate,
   mfaEmailDisableCodeLocalizedTemplate,
@@ -9,6 +9,7 @@ import {
 const CODE_MINUTES = 10;
 
 export function registerMfaEmailNotifications(r: FeatureRegistrar<"auth-mfa">): void {
+  r.translations({ keys: notificationCategoryTextsEn(["sign-in"]) });
   r.notification({
     name: "mfa-email-code",
     catalog: {

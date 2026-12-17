@@ -82,3 +82,29 @@ export const PRINT_EDITOR_TENANTS = {
 // Signs the unsubscribe links of the sample's mails; the e2e signs its own links with it.
 // A real app reads it from its secret store.
 export const UNSUBSCRIBE_SECRET = "ui-walkthrough-unsubscribe-secret-sample-only";
+
+// The two administrations of the notification walkthrough. Anna works in both; Thomas owns the
+// first. Every account here is new, the accounts and tenants above stay untouched.
+export const NOTICES_PASSWORD = "mitteilungen-verwaltung";
+export const NOTICES_TENANTS = {
+  berger: {
+    tenantId: "00000000-0000-4000-8000-000000000021",
+    tenantKey: "hv-berger",
+    tenantName: "Hausverwaltung Berger",
+  },
+  nord: {
+    tenantId: "00000000-0000-4000-8000-000000000022",
+    tenantKey: "weg-nord",
+    tenantName: "WEG-Verwaltung Nord",
+  },
+} as const;
+export const NOTICES_PEOPLE = {
+  anna: { email: "anna@hv-berger.example", displayName: "Anna Berger" },
+  thomas: { email: "thomas@hv-berger.example", displayName: "Thomas Berger" },
+  jonas: { email: "jonas@hv-berger.example", displayName: "Jonas Berger" },
+  petra: { email: "petra@hv-berger.example", displayName: "Petra Lang" },
+  sabine: { email: "sabine@hv-berger.example", displayName: "Sabine Roth" },
+  markus: { email: "markus@hv-berger.example", displayName: "Markus Keller" },
+  lena: { email: "lena@hv-berger.example", displayName: "Lena Fischer" },
+  stefan: { email: "stefan@hv-berger.example", displayName: "Stefan Hoff" },
+} as const;

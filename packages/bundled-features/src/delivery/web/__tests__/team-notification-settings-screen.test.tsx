@@ -1,0 +1,281 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createStaticLocaleResolver,
+  DispatcherProvider,
+  LocaleProvider,
+  PrimitivesProvider,
+  translationsByLocaleFromKeys,
+} from "@cosmicdrift/kumiko-renderer";
+import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { defaultPrimitives, ToastProvider } from "@cosmicdrift/kumiko-renderer/web";
+import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { DELIVERY_I18N } from "../../i18n.ts";
+import type {
+  TeamNotificationSettingsResult,
+  TeamSettingsCategory,
+  TeamSettingsPerson,
+} from "../settings-types.ts";
+import { TeamNotificationSettingsScreen } from "../team-notification-settings-screen.tsx";
+
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  } as unknown as typeof ResizeObserver;
+}
+
+const bundle = translationsByLocaleFromKeys({
+  ...DELIVERY_I18N,
+  "cat.deadline.label": { en: "Unread deadlines" },
+  "cat.deadline.hint": { en: "Deadlines nobody opened" },
+  "cat.digest.label": { en: "Weekly summary" },
+  "cat.digest.hint": { en: "Once a week" },
+});
+
+function person(index: number): TeamSettingsPerson {
+  return {
+    userId: `u${index}`,
+    displayName: `Person ${index}`,
+    ownMode: "never",
+    effectiveMode: "never",
+  };
+}
+
+function category(id: string, overrides: Partial<TeamSettingsCategory> = {}): TeamSettingsCategory {
+  return {
+    category: id,
+    kind: "notice",
+    labelKey: `cat.${id}.label`,
+    hintKey: `cat.${id}.hint`,
+    whenUnreadPossible: true,
+    defaultMode: "never",
+    policy: null,
+    deviating: { total: 0, people: [] },
+    ...overrides,
+  };
+}
+
+type PolicyWrite = { category: string; mode: DeliveryMode | null; locked: boolean };
+
+function isPolicyWrite(payload: unknown): payload is PolicyWrite {
+  return (
+    typeof payload === "object" && payload !== null && "category" in payload && "locked" in payload
+  );
+}
+
+function mount(
+  categories: readonly TeamSettingsCategory[],
+  recommendedTeamCategories?: readonly string[],
+  memberCount = 8,
+) {
+  const writes: { readonly type: string; readonly payload: unknown }[] = [];
+  let current: TeamNotificationSettingsResult = {
+    tenantId: "t1",
+    tenantName: "Berger Property",
+    memberCount,
+    categories,
+  };
+  // A saved default shows up in the next read, like on the server.
+  const applyPolicy = (payload: unknown): void => {
+    if (!isPolicyWrite(payload)) return;
+    const written = payload;
+    current = {
+      ...current,
+      categories: current.categories.map((entry) =>
+        entry.category !== written.category
+          ? entry
+          : {
+              ...entry,
+              policy:
+                written.mode === null
+                  ? null
+                  : {
+                      mode: written.mode,
+                      locked: written.locked,
+                      setBy: { kind: "person", displayName: "Thomas Berger" },
+                    },
+            },
+      ),
+    };
+  };
+  const dispatcher = createMockDispatcher({
+    query: () => ({ isSuccess: true, data: current }),
+    write: (type, payload) => {
+      writes.push({ type, payload });
+      applyPolicy(payload);
+      return { isSuccess: true, data: {} };
+    },
+  });
+  render(
+    <LocaleProvider resolver={createStaticLocaleResolver()} fallbackBundles={[bundle]}>
+      <PrimitivesProvider value={defaultPrimitives}>
+        <DispatcherProvider dispatcher={dispatcher}>
+          <ToastProvider>
+            <TeamNotificationSettingsScreen
+              {...(recommendedTeamCategories !== undefined && { recommendedTeamCategories })}
+            />
+          </ToastProvider>
+        </DispatcherProvider>
+      </PrimitivesProvider>
+    </LocaleProvider>,
+  );
+  return { writes, user: userEvent.setup() };
+}
+
+describe("TeamNotificationSettingsScreen", () => {
+  test("recommends mail for unread deadlines only while nothing is set, and one click fixes it for everyone", async () => {
+    const { writes, user } = mount([category("deadline")], ["deadline"]);
+    await screen.findByText("Right now “Unread deadlines” does not arrive by email on its own");
+    await user.click(screen.getByRole("button", { name: "Apply recommendation" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: "delivery:write:set-policy",
+      payload: { category: "deadline", channel: "email", mode: "when-unread", locked: true },
+    });
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/For all 8 members, “Unread deadlines” now arrives by email/).length,
+      ).toBeGreaterThan(0),
+    );
+    await screen.findByText("“Unread deadlines” now arrives for everyone by email");
+  });
+
+  test("without a team default the catalog default is shown, and a default above Never gets no recommendation", async () => {
+    mount(
+      [
+        category("deadline", { defaultMode: "when-unread" }),
+        category("digest", { defaultMode: "never" }),
+      ],
+      ["deadline", "digest"],
+    );
+    await screen.findByText(/Berger Property/);
+    expect(screen.getAllByText("Only if unread").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Right now “Unread deadlines”/)).toBeNull();
+    screen.getByText("Right now “Weekly summary” does not arrive by email on its own");
+  });
+
+  test("no recommendation for categories the app did not name, or once a default exists", async () => {
+    mount(
+      [
+        category("deadline", {
+          policy: {
+            mode: "when-unread",
+            locked: true,
+            setBy: { kind: "person", displayName: "Thomas Berger" },
+          },
+        }),
+        category("digest"),
+      ],
+      ["deadline"],
+    );
+    await screen.findByText("Unread deadlines");
+    expect(screen.queryByRole("button", { name: "Apply recommendation" })).toBeNull();
+  });
+
+  test("without the option there is never a recommendation", async () => {
+    mount([category("deadline")]);
+    await screen.findByText("Unread deadlines");
+    expect(screen.queryByRole("button", { name: "Apply recommendation" })).toBeNull();
+  });
+
+  test("changing the mail choice keeps the lock; the switch flips only the lock", async () => {
+    const { writes, user } = mount([
+      category("digest", {
+        policy: {
+          mode: "when-unread",
+          locked: false,
+          setBy: { kind: "person", displayName: "Thomas Berger" },
+        },
+      }),
+    ]);
+    await screen.findByText("Weekly summary");
+    await user.click(screen.getByTestId("combobox-team-digest-email"));
+    await user.click(await screen.findByTestId("combobox-team-digest-email-option-immediate"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toEqual({
+      category: "digest",
+      channel: "email",
+      mode: "immediate",
+      locked: false,
+    });
+
+    await user.click(
+      screen.getByRole("switch", { name: "Weekly summary: Everyone may change it" }),
+    );
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.payload).toEqual({
+      category: "digest",
+      channel: "email",
+      mode: "immediate",
+      locked: true,
+    });
+  });
+
+  test("a saved default can be taken back, also when there was none before", async () => {
+    const { writes, user } = mount([category("digest")]);
+    await screen.findByText("Weekly summary");
+    await user.click(screen.getByTestId("combobox-team-digest-email"));
+    await user.click(await screen.findByTestId("combobox-team-digest-email-option-immediate"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const [undo] = await screen.findAllByRole("button", { name: "Undo" });
+    await user.click(undo as HTMLElement);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.payload).toEqual({
+      category: "digest",
+      channel: "email",
+      mode: null,
+      locked: false,
+    });
+    await screen.findAllByText("Undone");
+  });
+
+  test("taking back restores the former default together with its lock", async () => {
+    const { writes, user } = mount([
+      category("digest", {
+        policy: {
+          mode: "when-unread",
+          locked: true,
+          setBy: { kind: "person", displayName: "Thomas Berger" },
+        },
+      }),
+    ]);
+    await screen.findByText("Weekly summary");
+    await user.click(screen.getByTestId("combobox-team-digest-email"));
+    await user.click(await screen.findByTestId("combobox-team-digest-email-option-immediate"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const [undo] = await screen.findAllByRole("button", { name: "Undo" });
+    await user.click(undo as HTMLElement);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.payload).toEqual({
+      category: "digest",
+      channel: "email",
+      mode: "when-unread",
+      locked: true,
+    });
+  });
+
+  test("lists who chose themselves, with 'and N more' beyond the shown people", async () => {
+    const { user } = mount(
+      [
+        category("digest", {
+          deviating: {
+            total: 105,
+            people: Array.from({ length: 100 }, (_, index) => person(index)),
+          },
+        }),
+      ],
+      undefined,
+      120,
+    );
+    const toggle = await screen.findByRole("button", {
+      name: "105 of 120 have changed it themselves",
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Person 0 “Never”/).textContent).toContain("and 5 more");
+  });
+});

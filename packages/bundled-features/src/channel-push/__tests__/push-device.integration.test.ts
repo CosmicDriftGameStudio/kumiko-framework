@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import type { SessionCreator } from "@cosmicdrift/kumiko-framework/api";
 import { createTenantDb, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -47,9 +48,15 @@ import { createSessionsFeature } from "../../sessions/feature.ts";
 import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../../sessions/testing.ts";
-import { createTenantFeature, TenantQueries } from "../../tenant/index.ts";
+import {
+  createTenantFeature,
+  TenantHandlers,
+  TenantQueries,
+  tenantInvitationEntity,
+} from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { PushDeviceHandlers } from "../constants.ts";
@@ -105,6 +112,17 @@ const probeFeature = defineFeature("push-probe", (r) => {
       push: (data) => ({ title: "Ping", body: String(data["text"]) }),
     },
   });
+  // The only kind of message that reaches devices signed in to another tenant.
+  r.notification({
+    name: "alarm",
+    templates: { push: () => ({ title: "Alarm" }) },
+    catalog: {
+      kind: "alarm",
+      category: "outages",
+      channels: { push: "on" },
+      timeToLiveMinutes: 10,
+    },
+  });
   r.writeHandler({
     name: "ping",
     schema: z.object({ userId: z.string() }),
@@ -123,6 +141,7 @@ const probeFeature = defineFeature("push-probe", (r) => {
 let stack: TestStack;
 let deliverThroughJobs = false;
 let h: ReturnType<typeof makeSessionHelpers>;
+let mintSession: SessionCreator;
 
 beforeAll(async () => {
   const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
@@ -175,10 +194,16 @@ beforeAll(async () => {
     },
   });
   callbacks.set(createSessionCallbacks({ db: stack.db }));
-  h = makeSessionHelpers(stack, TENANT, bound.asAuthConfig().sessionCreator);
+  const sessionCreator = bound.asAuthConfig().sessionCreator;
+  if (sessionCreator === undefined) {
+    throw new Error("test setup: the session callbacks provide no sessionCreator");
+  }
+  mintSession = sessionCreator;
+  h = makeSessionHelpers(stack, TENANT, mintSession);
 
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafeCreateEntityTable(stack.db, tenantEntity);
+  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
   await unsafeCreateEntityTable(stack.db, userSessionEntity);
   await unsafeCreateEntityTable(stack.db, pushDeviceEntity);
   await unsafePushTables(stack.db, {
@@ -645,5 +670,266 @@ describe("channel-push devices", () => {
     const otherTenant = testTenantId(2);
     const otherDb = createTenantDb({ db: stack.db, tenantId: otherTenant, mode: "tenant" });
     expect(await tenantHasPushDevices(otherDb, otherTenant)).toBe(false);
+  });
+});
+
+describe("devices without permission", () => {
+  async function register(token: string, payload: Record<string, unknown>) {
+    return h.authedPost("/api/write", token, {
+      type: PushDeviceHandlers.registerDevice,
+      payload,
+    });
+  }
+
+  test("a device reports that notifications are off, stores no token and is skipped on send", async () => {
+    const { userId } = await h.seedUser("off@example.com", PASSWORD);
+    const phone = await h.login("off@example.com", PASSWORD);
+    const tablet = await h.login("off@example.com", PASSWORD);
+    await registerDevice(phone.token, "ios", "token-phone");
+    const res = await register(tablet.token, {
+      platform: "android",
+      permission: "denied",
+      deviceName: "Kitchen tablet",
+    });
+    expect(res.status).toBe(200);
+
+    const [row] = await selectMany<Record<string, unknown>>(stack.db, pushDeviceTable, {
+      sessionId: tablet.sid,
+    });
+    expect(row?.["permission"]).toBe("denied");
+    expect(row?.["token"]).toBeNull();
+    expect(row?.["tokenHash"]).toBeNull();
+
+    await ping(phone.token, userId);
+    expect(transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
+  });
+
+  test("permission granted without a token is refused, a token with denied is never stored", async () => {
+    await h.seedUser("mismatch@example.com", PASSWORD);
+    const session = await h.login("mismatch@example.com", PASSWORD);
+    const withoutToken = await register(session.token, { platform: "ios", permission: "granted" });
+    expect(withoutToken.status).not.toBe(200);
+    expect(await selectMany(stack.db, pushDeviceTable, {})).toHaveLength(0);
+    const withToken = await register(session.token, {
+      platform: "ios",
+      token: "token-x",
+      permission: "denied",
+    });
+    expect(withToken.status).toBe(200);
+    const [row] = await selectMany<Record<string, unknown>>(stack.db, pushDeviceTable, {});
+    expect(row?.["token"]).toBeNull();
+    expect(row?.["tokenHash"]).toBeNull();
+  });
+
+  test("an old call without permission counts as allowed", async () => {
+    await h.seedUser("legacy@example.com", PASSWORD);
+    const session = await h.login("legacy@example.com", PASSWORD);
+    await registerDevice(session.token, "ios", "token-legacy");
+    const [row] = await selectMany<Record<string, unknown>>(stack.db, pushDeviceTable, {});
+    expect(row?.["permission"] ?? "granted").toBe("granted");
+    expect(row?.["tokenHash"]).toBe(pushTokenHashOf("token-legacy"));
+  });
+
+  test("a device that turns permission on later replaces the off state with a token", async () => {
+    const { userId } = await h.seedUser("turn-on@example.com", PASSWORD);
+    const session = await h.login("turn-on@example.com", PASSWORD);
+    await register(session.token, { platform: "ios", permission: "denied" });
+    await ping(session.token, userId);
+    expect(transport.sent).toHaveLength(0);
+
+    await register(session.token, {
+      platform: "ios",
+      token: "token-now-on",
+      permission: "granted",
+    });
+    await ping(session.token, userId);
+    expect(transport.sent.map((message) => message.token)).toEqual(["token-now-on"]);
+    expect(await selectMany(stack.db, pushDeviceTable, { sessionId: session.sid })).toHaveLength(1);
+  });
+});
+
+describe("push to the devices of every administration", () => {
+  const OTHER_TENANT = testTenantId(2);
+  const THIRD_TENANT = testTenantId(3);
+  const alarm = {
+    notificationType: "push-probe:notify:alarm",
+    title: "Alarm",
+    body: "down",
+    data: {},
+  };
+
+  function acrossContext(tenantId = TENANT) {
+    return buildChannelContext(
+      stack.db,
+      stack.registry,
+      undefined,
+      tenantId,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      recordingLogger,
+    );
+  }
+
+  async function withSession(userId: string, tenantId: typeof TENANT) {
+    const user = { id: userId, tenantId, roles: ["User"] };
+    const sid = await mintSession(user, { ip: "127.0.0.1", userAgent: "test" });
+    return { ...user, sid };
+  }
+
+  // The phone is signed in to the first administration, the tablet to the second one.
+  async function annaWithTwoAdministrations(email: string) {
+    const { userId } = await h.seedUser(email, PASSWORD);
+    const phone = await h.login(email, PASSWORD);
+    await seedTenantMembership(stack.db, { userId, tenantId: OTHER_TENANT, roles: ["User"] });
+    const tabletUser = await withSession(userId, OTHER_TENANT);
+    await registerDevice(phone.token, "ios", "token-phone");
+    await stack.http.writeOk(
+      PushDeviceHandlers.registerDevice,
+      { platform: "android", token: "token-tablet" },
+      tabletUser,
+    );
+    return { userId, phone, tabletUser };
+  }
+
+  test("a message of the first administration reaches both devices, the other one marked with the tenant of the message", async () => {
+    const { userId } = await annaWithTwoAdministrations("two-admins@example.com");
+    await createPushChannel({ transport }).send(userId, alarm, acrossContext());
+
+    const byToken = new Map(transport.sent.map((message) => [message.token, message]));
+    expect([...byToken.keys()].sort()).toEqual(["token-phone", "token-tablet"]);
+    expect(byToken.get("token-phone")?.data?.["tenantId"]).toBeUndefined();
+    expect(byToken.get("token-tablet")?.data?.["tenantId"]).toBe(TENANT);
+  });
+
+  test("without the cross-tenant reader only the devices of the message tenant are reached", async () => {
+    const { userId } = await annaWithTwoAdministrations("one-admin-only@example.com");
+    const { systemDb: _systemDb, ...plain } = acrossContext();
+    await createPushChannel({ transport }).send(userId, alarm, plain);
+    expect(transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
+  });
+
+  test("a message without a catalog entry reaches no device in the other administration", async () => {
+    const { userId } = await annaWithTwoAdministrations("no-catalog@example.com");
+    await createPushChannel({ transport }).send(
+      userId,
+      { notificationType: PROBE_NOTIFICATION, title: "Ping", body: "hello", data: {} },
+      acrossContext(),
+    );
+    expect(transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
+  });
+
+  test("the same device token signed in to both administrations gets the message once", async () => {
+    const { userId } = await annaWithTwoAdministrations("same-device@example.com");
+    const secondSession = await withSession(userId, OTHER_TENANT);
+    await stack.http.writeOk(
+      PushDeviceHandlers.registerDevice,
+      { platform: "ios", token: "token-phone" },
+      secondSession,
+    );
+    transport.sent.length = 0;
+    await createPushChannel({ transport }).send(userId, alarm, acrossContext());
+    expect(transport.sent.filter((message) => message.token === "token-phone")).toHaveLength(1);
+  });
+
+  test("a signed-out session gets nothing, also in the other administration", async () => {
+    const { userId, tabletUser } = await annaWithTwoAdministrations("signed-out@example.com");
+    await updateMany(
+      stack.db,
+      userSessionTable,
+      { expiresAt: Temporal.Now.instant().subtract({ hours: 1 }) },
+      { id: tabletUser.sid },
+    );
+    await createPushChannel({ transport }).send(userId, alarm, acrossContext());
+    expect(transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
+  });
+
+  test("a device that is only signed in to an administration the person was removed from gets nothing", async () => {
+    const { userId, tabletUser } = await annaWithTwoAdministrations("removed@example.com");
+    await stack.http.writeOk(
+      TenantHandlers.removeMember,
+      { userId, tenantId: OTHER_TENANT },
+      { id: crypto.randomUUID(), tenantId: TENANT, roles: ["SystemAdmin"] },
+    );
+    const [session] = await selectMany<{ revokedAt: unknown }>(stack.db, userSessionTable, {
+      id: tabletUser.sid,
+    });
+    expect(session?.revokedAt).not.toBeNull();
+    transport.sent.length = 0;
+    await createPushChannel({ transport }).send(userId, alarm, acrossContext());
+    expect(transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
+  });
+
+  test("a message of a tenant the person does not belong to reaches nothing", async () => {
+    const { userId } = await annaWithTwoAdministrations("third@example.com");
+    await createPushChannel({ transport }).send(userId, alarm, acrossContext(THIRD_TENANT));
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  test("another person's devices are never reached through a person's id", async () => {
+    const { userId } = await annaWithTwoAdministrations("anna-x@example.com");
+    await h.seedUser("bert-x@example.com", PASSWORD);
+    const bertSession = await h.login("bert-x@example.com", PASSWORD);
+    await registerDevice(bertSession.token, "ios", "token-bert");
+    await createPushChannel({ transport }).send(userId, alarm, acrossContext());
+    expect(transport.sent.map((message) => message.token)).not.toContain("token-bert");
+  });
+
+  describe("a device that changes hands", () => {
+    async function bertOnAnnasOldPhone(denied: boolean) {
+      const anna = await h.seedUser("anna-old@example.com", PASSWORD);
+      const annaSession = await h.login("anna-old@example.com", PASSWORD);
+      await registerDevice(annaSession.token, "ios", "token-old-phone");
+      const bert = await h.seedUser("bert-new@example.com", PASSWORD);
+      await seedTenantMembership(stack.db, {
+        userId: bert.userId,
+        tenantId: OTHER_TENANT,
+        roles: ["User"],
+      });
+      const bertSession = await withSession(bert.userId, OTHER_TENANT);
+      await stack.http.writeOk(
+        PushDeviceHandlers.registerDevice,
+        denied
+          ? { platform: "ios", token: "token-old-phone", permission: "denied" }
+          : { platform: "ios", token: "token-old-phone" },
+        bertSession,
+      );
+      return { anna, bert };
+    }
+
+    test("the previous person in another tenant loses the device", async () => {
+      const { anna } = await bertOnAnnasOldPhone(false);
+      await createPushChannel({ transport }).send(anna.userId, alarm, acrossContext());
+      expect(transport.sent).toHaveLength(0);
+      const rows = await selectMany<{ userId: string }>(stack.db, pushDeviceTable, {});
+      expect(rows.map((row) => row.userId)).not.toContain(anna.userId);
+    });
+
+    test("also when the new person has notifications off on that device", async () => {
+      const { anna } = await bertOnAnnasOldPhone(true);
+      await createPushChannel({ transport }).send(anna.userId, alarm, acrossContext());
+      expect(transport.sent).toHaveLength(0);
+      const rows = await selectMany<{ userId: string; token: string | null }>(
+        stack.db,
+        pushDeviceTable,
+        {},
+      );
+      expect(rows.map((row) => row.token)).toEqual([null]);
+    });
+  });
+
+  test("a dead device in another administration is removed in its own tenant", async () => {
+    const { userId, tabletUser } = await annaWithTwoAdministrations("dead-other@example.com");
+    const selective = {
+      async send(message: PushMessage): Promise<void> {
+        if (message.token === "token-tablet") throw new PushPermanentError("DeviceNotRegistered");
+        await recording.send(message);
+      },
+    };
+    await createPushChannel({ transport: selective }).send(userId, alarm, acrossContext());
+    const rows = await selectMany<{ sessionId: string }>(stack.db, pushDeviceTable, {});
+    expect(rows.map((row) => row.sessionId)).not.toContain(tabletUser.sid);
+    expect(rows).toHaveLength(1);
   });
 });

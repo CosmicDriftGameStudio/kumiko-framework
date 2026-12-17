@@ -113,6 +113,15 @@ const catalogFeature = defineFeature("cat", (r) => {
     },
   });
   r.notification({
+    name: "inapp-only-a",
+    catalog: {
+      kind: "alarm",
+      category: "appalerts",
+      channels: { inApp: "on" },
+      timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
     name: "marketing-a",
     requiresOptIn: true,
     unsubscribe: true,
@@ -328,6 +337,7 @@ describe("what a team default may cover", () => {
     ["marketing", "promos", "email"],
     ["an unknown category", "nope", "email"],
     ["a channel other than email", "updates", "push"],
+    ["a category that only exists in the app", "appalerts", "email"],
   ])("%s is refused", async (_label, category, channel) => {
     expect((await setPolicy(category, "immediate", true, channel)).ok).toBe(false);
   });

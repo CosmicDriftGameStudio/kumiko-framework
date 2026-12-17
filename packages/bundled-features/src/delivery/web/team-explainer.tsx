@@ -1,0 +1,55 @@
+import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
+import type { ReactNode } from "react";
+import { useModeLabel } from "./settings-controls.tsx";
+import type { TeamSettingsCategory } from "./settings-types.ts";
+
+/** What the recommended default means: before it is set with the button to set it, afterwards as the plain consequence. */
+export function TeamExplainerSection({
+  category,
+  applied,
+  busy,
+  onApply,
+}: {
+  readonly category: TeamSettingsCategory;
+  readonly applied: boolean;
+  readonly busy: boolean;
+  readonly onApply: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const modeLabel = useModeLabel();
+  const { Card, Text, Heading, Button } = usePrimitives();
+  const label = t(category.labelKey);
+  return (
+    <Card options={{ padded: false, radius: "lg" }}>
+      <div className="flex flex-col gap-1 px-4 py-3">
+        <Heading variant="group">
+          {t(applied ? "delivery.team.resultTitle" : "delivery.team.recommendTitle", {
+            category: label,
+          })}
+        </Heading>
+        <Text variant="muted">
+          {applied
+            ? t("delivery.team.resultBody", { minutes: WHEN_UNREAD_WAIT_MINUTES })
+            : t("delivery.team.recommendBody")}
+        </Text>
+      </div>
+      {!applied && (
+        <div className="flex flex-col gap-3 border-t border-border px-4 py-3 md:flex-row md:items-center md:justify-between">
+          <Text variant="body">
+            {t("delivery.team.recommendAction", {
+              category: label,
+              minutes: WHEN_UNREAD_WAIT_MINUTES,
+              mode: modeLabel("immediate"),
+            })}
+          </Text>
+          <div className="shrink-0">
+            <Button variant="primary" disabled={busy} onClick={onApply}>
+              {t("delivery.team.recommendButton")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}

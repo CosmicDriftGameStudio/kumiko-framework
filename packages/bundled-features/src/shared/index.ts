@@ -118,6 +118,10 @@ export {
 export { type AuthSessionInput, mintAuthSession } from "./mint-auth-session.ts";
 export { normalizeEmail } from "./normalize-email.ts";
 export {
+  notificationCategoryTexts,
+  notificationCategoryTextsEn,
+} from "./notification-category-texts.ts";
+export {
   denyUnlessJoinRowParentVisible,
   joinRowParentIsVisible,
   liveHostRowIds,

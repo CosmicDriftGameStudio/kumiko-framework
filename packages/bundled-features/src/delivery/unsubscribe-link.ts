@@ -9,6 +9,10 @@ import { signAddressUnsubscribeToken, signUnsubscribeToken } from "./unsubscribe
 export type UnsubscribeLinkConfig = {
   readonly secret: string;
   readonly baseUrl: string;
+  /** Absolute address of the app's notification settings. Mails of the notification catalog link
+   *  to it; without it they carry no settings link, because the framework cannot know where the
+   *  app serves its screens. */
+  readonly settingsUrl?: string;
   /** The sending tenant's own public origin (subdomain or custom domain), null when it has
    *  none. The host must serve this app's `/api` routes, and the callback must only return a
    *  verified, active domain of the tenant (the check that lets the app serve under it), else null:

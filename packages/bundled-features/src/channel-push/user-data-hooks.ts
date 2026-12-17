@@ -9,6 +9,11 @@ import {
 import { decryptStoredPii } from "../shared/index.ts";
 import { pushDeviceExecutor, pushDeviceTable } from "./executor.ts";
 
+async function decryptOptional(value: unknown, field: string): Promise<string | null> {
+  if (typeof value !== "string" || value === "") return null;
+  return decryptStoredPii(value, field, "channel-push:export");
+}
+
 export const pushDeviceExportHook: UserDataExportHook = async (ctx) => {
   const rows = await ctx.db.selectMany(pushDeviceTable, {
     tenantId: ctx.tenantId,
@@ -18,7 +23,13 @@ export const pushDeviceExportHook: UserDataExportHook = async (ctx) => {
   const exported = await Promise.all(
     rows.map(async (row) => ({
       platform: row["platform"],
-      token: await decryptStoredPii(String(row["token"]), "token", "channel-push:export"),
+      // A device with notifications off has no token and may carry no name.
+      token: await decryptOptional(row["token"], "token"),
+      deviceName: await decryptOptional(row["deviceName"], "deviceName"),
+      permission: row["permission"] ?? "granted",
+      lastTestAt: row["lastTestAt"] ?? null,
+      lastTestOutcome: row["lastTestOutcome"] ?? null,
+      lastTestAnswer: row["lastTestAnswer"] ?? null,
       insertedAt: row["insertedAt"],
     })),
   );

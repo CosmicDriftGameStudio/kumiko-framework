@@ -1,5 +1,5 @@
 import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
-import type { DbConnection, TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import type { DbConnection, TenantDb, UncheckedSystemDb } from "@cosmicdrift/kumiko-framework/db";
 import type {
   ConfigAccessor,
   DeliveryErrorCode,
@@ -35,6 +35,9 @@ export type RenderedMail = {
 
 export type ChannelContext = {
   readonly db: TenantDb;
+  // Same interface as ctx.systemDb in a handler. A channel reaches one recipient's rows in other
+  // tenants through it (push devices across administrations) and must filter by the recipient.
+  readonly systemDb?: UncheckedSystemDb;
   readonly registry: Registry;
   readonly sseBroker: SseBroker | undefined;
   readonly tenantId: TenantId;

@@ -92,6 +92,17 @@ export type MailDraft = {
   readonly linkedResources?: Readonly<Record<string, LinkedResourceEntry>>;
 };
 
+/** Why this mail comes and where to change it, in the mail's language, for mails of the notification
+ *  catalog. Travels in the variables under MAIL_FOOTER_NOTE_VARIABLE. Without `topicLink` the
+ *  unsubscribe link is left out (a locked team default). */
+export type MailFooterNote = {
+  readonly reason: string;
+  readonly topicLink?: string;
+  readonly settings?: { readonly label: string; readonly url: string };
+};
+
+export const MAIL_FOOTER_NOTE_VARIABLE = "mailFooterNote";
+
 export type MailPayload = {
   readonly slug: string;
   readonly locale: string;

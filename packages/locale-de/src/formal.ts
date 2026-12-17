@@ -9,6 +9,29 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.loginLink.signingInAs": "Sie melden sich an als {name}",
   "kumiko.field.file-input.not-utf8":
     "{name} ist keine UTF-8-Textdatei und wurde nicht gelesen. Speichern Sie die Datei als UTF-8 (z. B. CSV UTF-8) und wählen Sie sie erneut.",
+  "kumiko.native.notifications.pushGroup": "Auf Ihre Geräte",
+  "kumiko.native.notifications.mailAlways": "E-Mails zu Ihrem Zugang und Vertrag kommen immer.",
+  "kumiko.native.notifications.tooMany":
+    "Sie haben den Test zu oft gestartet. Versuchen Sie es in ein paar Minuten noch einmal.",
+  "kumiko.native.notifications.answerFailed": "Ihre Antwort wurde nicht gespeichert",
+  "kumiko.native.notifications.plan.noneLead":
+    "Kein Gerät von Ihnen kann Mitteilungen empfangen. Unten steht, wie Sie sie einschalten.",
+  "kumiko.native.notifications.plan.howToSwitchOn": "So schalten Sie sie ein",
+  "kumiko.native.notifications.question.homeLead":
+    "Sie haben auf einem anderen Gerät einen Test gestartet. Sagen Sie uns, was dieses Gerät getan hat.",
+  "kumiko.native.notifications.silent.ios.note":
+    "Der Knopf öffnet die Einstellungen von {app}. Den Schlaf-Fokus finden Sie eine Ebene höher unter „Fokus“.",
+  "kumiko.native.notifications.silent.android.step1.text":
+    "Stellen Sie Klingel- und Benachrichtigungslautstärke hoch und schalten Sie den Lautlos-Modus aus.",
+  "kumiko.native.notifications.declined.rejected.lead":
+    "{provider} hat die Nachricht abgelehnt. Versuchen Sie es erneut; hilft das nicht, melden Sie sich auf diesem Gerät neu an.",
+  "kumiko.native.notifications.declined.too_late.lead":
+    "{provider} hat ihn nach Ablauf der Frist geliefert, er zählt nicht. Versuchen Sie es erneut.",
+  "kumiko.native.notifications.pushGroupAlarm": "Alarme auf Ihre Geräte",
+  "kumiko.native.notifications.device.unconfirmedHint":
+    "Öffnen Sie dort die App und sagen Sie, ob es geklingelt hat.",
+  "kumiko.native.notifications.help.lead":
+    "Hilft das nicht, schreiben Sie uns. Wir sehen, ob {provider} den Testalarm angenommen hat.",
   "kumiko.native.signIn.intro": "Melden Sie sich mit Ihrem Konto an.",
   "kumiko.native.emailRequest.sentTitle": "Schauen Sie in Ihre E‑Mails",
   "kumiko.native.changePassword.intro":
@@ -604,6 +627,120 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.confirm.subtitle":
     "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
   "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
+  "mail.unsubscribe.scopeWorks":
+    "Aus {workspaces} kommen diese E-Mails dann nicht mehr. In der App sehen Sie weiter alles.",
+  "mail.unsubscribe.alwaysOnMessage":
+    "Es wurde nichts geändert. Diese E-Mails schützen Ihr Konto und lassen sich deshalb nicht abschalten.",
+  "mail.unsubscribe.scopeAddress":
+    "Gilt für {address}. Sie können es jederzeit in Ihren Einstellungen wieder einschalten.",
+  "mail.unsubscribe.keptMessage": "Sie haben nichts geändert. Die E-Mails kommen wie bisher.",
+  "mail.footerNote.reasonImmediate":
+    "Sie bekommen diese E-Mail, weil Sie „{topic}“ auf „sofort“ gestellt haben.",
+  "mail.footerNote.reasonWhenUnread":
+    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Er gehört zu „{topic}“.",
+  "mail.footerNote.reasonDefault": "Sie bekommen diese E-Mail, weil „{topic}“ per E-Mail kommt.",
+  "mail.footerNote.reasonLocked":
+    "Sie bekommen diese E-Mail, weil {person} für alle bei {workspace} festgelegt hat, dass „{topic}“ per E-Mail kommt. Fragen Sie {person}, wenn Sie das nicht möchten.",
+  "mail.footerNote.reasonLockedWhenUnread":
+    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. {person} hat für alle bei {workspace} festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie {person}, wenn Sie das nicht möchten.",
+  "mail.footerNote.reasonLockedRemoved":
+    "Sie bekommen diese E-Mail, weil für alle bei {workspace} festgelegt wurde, dass „{topic}“ per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+  "mail.footerNote.reasonLockedRemovedWhenUnread":
+    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Für alle bei {workspace} wurde festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+  "delivery.errors.modeOrEnabled":
+    "Geben Sie entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
+  "delivery.errors.lockedByPolicy":
+    "Der Inhaber hat für diese Nachricht eine Untergrenze festgelegt. Sie können nur genau das oder mehr wählen",
+  "delivery.category.account-access.label": "Änderungen an Ihrem Zugang",
+  "delivery.category.account-access.hint":
+    "Ein Hinweis, wenn sich an Ihrer Anmeldung etwas ändert, zum Beispiel das Passwort oder ein Passkey.",
+  "delivery.category.contract.hint":
+    "Nachrichten zu Ihrem Vertrag, Ihrem Datenexport und zur Löschung Ihres Kontos.",
+  "delivery.category.requests.label": "Ihre Anfragen",
+  "delivery.category.requests.hint":
+    "Bestätigungen und Antworten zu Anfragen, die Sie geschickt haben.",
+  "delivery.category.waitlist.hint":
+    "Die Bestätigung, nachdem Sie sich auf eine Warteliste eingetragen haben.",
+  "delivery.settings.introBefore": "In der App sehen Sie immer alles, oben rechts bei",
+  "delivery.settings.introAfter":
+    ". Hier legen Sie fest, was zusätzlich aufs Handy oder per E-Mail kommt.",
+  "delivery.settings.scopeIntroTwo": "Sie arbeiten in zwei Verwaltungen.",
+  "delivery.settings.scopeIntroMany": "Sie arbeiten in {count} Verwaltungen.",
+  "delivery.settings.modeHint.whenUnread":
+    "Wenn Sie ihn {minutes} Minuten lang nicht geöffnet haben.",
+  "delivery.settings.modeHint.neverPushOff":
+    "Keine E-Mail. Handy und Tablet sind auch aus: Das sehen Sie dann nur, wenn Sie in der App nachsehen.",
+  "delivery.settings.modeHint.neverAppOnly": "Keine E-Mail. Das sehen Sie nur in der App.",
+  "delivery.settings.lockedBy":
+    "Festgelegt von {person}. Fragen Sie {person}, wenn Sie das nicht möchten.",
+  "delivery.settings.lockedRemoved":
+    "Für alle fest vorgegeben. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+  "delivery.settings.lockedLifted": "Wird das aufgehoben, gilt wieder Ihre Wahl „{mode}“.",
+  "delivery.settings.marketingNote": "Gilt für Ihr ganzes Konto.",
+  "delivery.settings.alwaysIntro": "Das schützt Ihr Konto und lässt sich deshalb nicht abschalten.",
+  "delivery.team.intro":
+    "So sind Mitteilungen für alle bei {workspace} voreingestellt. Neue Mitarbeitende starten damit. Wer selbst etwas gewählt hat, behält es, solange Sie das Ändern erlauben.",
+  "channel-push.devices.leadOne":
+    "Hier sind Sie angemeldet. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
+  "channel-push.devices.leadTwo":
+    "Hier sind Sie angemeldet. Abmelden gilt für beide Verwaltungen. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
+  "channel-push.devices.leadMany":
+    "Hier sind Sie angemeldet. Abmelden gilt für alle Ihre Verwaltungen. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
+  "channel-push.devices.notYou":
+    "Das waren nicht Sie? Melden Sie es ab und ändern Sie Ihr Passwort.",
+  "channel-push.devices.hintUnknown":
+    "Das Gerät hat sich noch nicht gemeldet. Öffnen Sie dort einmal die App.",
+  "channel-push.devices.signOutFailed":
+    "Das Abmelden hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
+  "channel-push.devices.signOutOthersNote":
+    "Sie bleiben hier angemeldet. Auf allen anderen Geräten muss man sich neu anmelden.",
+  "channel-push.summary.title": "Ihre Handys und Tablets",
+  "channel-push.test.body":
+    "Das ist ein Test. Wenn Sie das sehen oder hören, erreichen Mitteilungen dieses Gerät.",
+  "kumiko.notifications.switchFailed":
+    "Diese Mitteilung ließ sich nicht öffnen. Bitte versuchen Sie es noch einmal.",
+  "kumiko.notifications.switchBlockedByInput":
+    "Diese Mitteilung gehört zu einer anderen Verwaltung. Speichern oder verwerfen Sie zuerst Ihre Eingaben und öffnen Sie sie dann noch einmal.",
+  "channel-push.devices.hintUnknownNamed":
+    "Das Gerät hat sich noch nicht gemeldet. Öffnen Sie dort einmal {app}.",
+  "channel-push.summary.someUnknown":
+    "{names}: noch nicht gemeldet. Öffnen Sie dort einmal die App.",
+  "channel-push.summary.noPhone": "Sie sind auf keinem Handy oder Tablet angemeldet.",
+  "kumiko.native.notifications.alarmNote.ios":
+    "Damit Sie ein Alarm nachts weckt: Gerät nicht lautlos stellen und im Schlaf-Fokus dringliche Mitteilungen erlauben.",
+  "kumiko.native.notifications.alarmNote.android":
+    "Damit Sie ein Alarm nachts weckt: Gerät nicht lautlos stellen und bei „Nicht stören“ Ausnahmen erlauben.",
+  "kumiko.native.notifications.intro":
+    "In {app} sehen Sie immer alles. Hier legen Sie fest, was zusätzlich kommt.",
+  "kumiko.native.notifications.scopeTwo":
+    "Gilt für beide Verwaltungen, einzeln stellen Sie sie am Computer ein.",
+  "kumiko.native.notifications.scopeMany":
+    "Gilt für alle {count} Verwaltungen, einzeln stellen Sie sie am Computer ein.",
+  "kumiko.native.notifications.plan.alarm.lead":
+    "Sperren Sie jetzt Ihr Handy und legen Sie es so hin wie nachts.",
+  "kumiko.native.notifications.plan.notice.lead":
+    "Sperren Sie jetzt Ihr Handy und warten Sie kurz.",
+  "kumiko.native.notifications.question.alarm.title": "Hat Ihr {device} geklingelt?",
+  "kumiko.native.notifications.question.others.alarm.one":
+    "Der Testalarm ging auch an Ihr {devices}. Es fragt Sie dasselbe, wenn Sie dort die App öffnen.",
+  "kumiko.native.notifications.question.others.alarm.many":
+    "Der Testalarm ging auch an Ihre Geräte {devices}. Sie fragen Sie dasselbe, wenn Sie dort die App öffnen.",
+  "kumiko.native.notifications.question.others.notice.one":
+    "Die Testmitteilung ging auch an Ihr {devices}. Es fragt Sie dasselbe, wenn Sie dort die App öffnen.",
+  "kumiko.native.notifications.question.others.notice.many":
+    "Die Testmitteilung ging auch an Ihre Geräte {devices}. Sie fragen Sie dasselbe, wenn Sie dort die App öffnen.",
+  "kumiko.native.notifications.silent.android.note":
+    "Der Knopf öffnet die Einstellungen von {app}. „Nicht stören“ finden Sie eine Ebene höher unter „Töne und Vibration“.",
+  "kumiko.native.notifications.denied.alarm.lead": "Ein Alarm würde Sie nicht wecken.",
+  "kumiko.native.notifications.denied.notice.lead":
+    "Sie erfahren nichts, solange die App nicht offen ist.",
+  "kumiko.native.notifications.denied.hint.ios":
+    "Tippen Sie in den Einstellungen auf „Mitteilungen“ und schalten Sie sie ein.",
+  "kumiko.native.notifications.denied.hint.android":
+    "Tippen Sie in den Einstellungen auf „Benachrichtigungen“ und schalten Sie sie ein.",
+  "kumiko.native.notifications.allowed.alarm.lead": "Ob Sie einer weckt, zeigt der Testalarm.",
+  "kumiko.native.notifications.allowed.notice.lead":
+    "Machen Sie einen Test, dann sehen Sie, ob sie ankommen.",
 };
 
 export function germanBundleFor(address: GermanAddress): Readonly<Record<string, string>> {

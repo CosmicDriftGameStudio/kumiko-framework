@@ -66,6 +66,12 @@ describe("channel-push boot validation", () => {
     const alarm = (withTemplate: boolean) =>
       defineFeature("shop", (r) => {
         r.requires({ features: ["delivery"] });
+        r.translations({
+          keys: {
+            "delivery.category.payments.label": { en: "Payments" },
+            "delivery.category.payments.hint": { en: "Failed and due payments" },
+          },
+        });
         r.notification({
           name: "payment-failed",
           ...(withTemplate && { templates: { push: () => ({ title: "Payment failed" }) } }),
@@ -91,6 +97,12 @@ describe("channel-push boot validation", () => {
     test("a catalog entry without the push channel needs no push text", () => {
       const inAppOnly = defineFeature("shop", (r) => {
         r.requires({ features: ["delivery"] });
+        r.translations({
+          keys: {
+            "delivery.category.tips.label": { en: "Tips" },
+            "delivery.category.tips.hint": { en: "Hints for getting started" },
+          },
+        });
         r.notification({
           name: "tip",
           catalog: {

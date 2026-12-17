@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { NotificationCatalogEntry } from "@cosmicdrift/kumiko-types/config";
+import { DELIVERY_MODES, type DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { NotificationPolicyRow } from "../db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "../db/queries/preferences.ts";
-import {
-  DELIVERY_MODES,
-  type DeliveryMode,
-  effectiveDeliveryMode,
-} from "../effective-delivery-mode.ts";
+import { effectiveDeliveryMode } from "../effective-delivery-mode.ts";
 import {
   catalogDeliveryMode,
   catalogPreferenceVerdict,

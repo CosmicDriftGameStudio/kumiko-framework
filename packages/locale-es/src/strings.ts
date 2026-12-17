@@ -2,7 +2,14 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
+import { deviceListEs } from "./device-list";
+import { notificationSettingsEs } from "./notification-settings";
+import { notificationsNativeEs } from "./notifications-native";
+
 export const localeEsBundle: Readonly<Record<string, string>> = {
+  ...notificationsNativeEs,
+  ...deviceListEs,
+  ...notificationSettingsEs,
   "account-security:nav.accountSecurity": "Cuenta y seguridad",
   "branding:entity:__config-edit__:field:accentColor": "Color de acento",
   "branding:entity:__config-edit__:field:customCss": "CSS personalizado",
@@ -1395,6 +1402,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.notifications.loadMore": "Cargar más",
   "kumiko.notifications.unread": "Sin leer",
   "kumiko.notifications.loadFailed": "No se pudieron cargar las notificaciones.",
+  "kumiko.notifications.settings": "Configurar notificaciones",
+  "kumiko.notifications.switchFailed": "No se pudo abrir esta notificación. Inténtalo de nuevo.",
+  "kumiko.notifications.switchBlockedByInput":
+    "Esta notificación pertenece a otro espacio. Guarda o descarta primero lo que has escrito y ábrela de nuevo.",
   "kumiko.pager.nextPage": "Página siguiente",
   "kumiko.pager.pageSize": "{size} por página",
   "kumiko.pager.pageOf": "Página {page} de {total}",
@@ -1920,6 +1931,22 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.footer.unsubscribe": "Darse de baja",
   "mail.footer.imprint": "Aviso legal",
   "mail.footer.privacy": "Política de privacidad",
+  "mail.footerNote.reasonImmediate":
+    "Recibes este correo porque has puesto «{topic}» en «inmediato».",
+  "mail.footerNote.reasonWhenUnread":
+    "Recibes este correo porque no abriste el aviso en la aplicación durante {minutes} minutos. Pertenece a «{topic}».",
+  "mail.footerNote.reasonDefault": "Recibes este correo porque «{topic}» llega por correo.",
+  "mail.footerNote.reasonLocked":
+    "Recibes este correo porque {person} ha establecido para todos en {workspace} que «{topic}» llegue por correo. Pregunta a {person} si no lo quieres.",
+  "mail.footerNote.reasonLockedWhenUnread":
+    "Recibes este correo porque no abriste el aviso en la aplicación durante {minutes} minutos. {person} ha establecido para todos en {workspace} que «{topic}» llegue entonces por correo. Pregunta a {person} si no lo quieres.",
+  "mail.footerNote.reasonLockedRemoved":
+    "Recibes este correo porque se ha establecido para todos en {workspace} que «{topic}» llegue por correo. Pregunta a alguien con derechos de administración si no lo quieres.",
+  "mail.footerNote.reasonLockedRemovedWhenUnread":
+    "Recibes este correo porque no abriste el aviso en la aplicación durante {minutes} minutos. Se ha establecido para todos en {workspace} que «{topic}» llegue entonces por correo. Pregunta a alguien con derechos de administración si no lo quieres.",
+  "mail.footerNote.settingsLink": "Ajustar notificaciones",
+  "mail.footerNote.settingsLinkLocked": "Ver notificaciones",
+  "mail.footerNote.topicLink": "Dejar de recibir {topic} por correo",
   "mail.unsubscribe.confirmTitle": "Darse de baja",
   "mail.unsubscribe.confirmQuestion": "¿Dejar de recibir estos correos?",
   "mail.unsubscribe.confirmButton": "Darse de baja",
@@ -1928,11 +1955,37 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.undoButton": "Deshacer",
   "mail.unsubscribe.undoHint":
     "¿Te diste de baja por error? Puedes deshacerlo durante la próxima hora.",
+  "mail.unsubscribe.topicTitle": "¿Dejar de recibir {topic} por correo?",
+  "mail.unsubscribe.topicButton": "Dejar de recibir por correo",
+  "mail.unsubscribe.keepButton": "Dejarlo así",
+  "mail.unsubscribe.keptTitle": "Todo sigue igual",
+  "mail.unsubscribe.keptMessage":
+    "No has cambiado nada. Los correos siguen llegando como hasta ahora.",
+  "mail.unsubscribe.topicDoneTitle": "Listo. {topic} ya no llega por correo.",
+  "mail.unsubscribe.undoButtonImmediate": "Volver a activar",
+  "mail.unsubscribe.undoButtonWhenUnread": "Volver a activar, solo si no se ha leído",
+  "mail.unsubscribe.undoButtonPrevious": "Volver a activar como antes",
   "mail.unsubscribe.resubscribedTitle": "Suscripción restablecida",
   "mail.unsubscribe.resubscribedMessage": "Volverás a recibir estos correos.",
   "mail.unsubscribe.failed": "No ha funcionado. Inténtalo de nuevo más tarde.",
   "mail.unsubscribe.failedTitle": "Algo ha salido mal",
   "mail.unsubscribe.resubscribeLimitReached": "Esta dirección no puede volver a suscribirse aquí.",
+  "mail.unsubscribe.scopeWorks":
+    "De {workspaces} ya no recibirás estos mensajes por correo. En la aplicación los sigues viendo.",
+  "mail.unsubscribe.scopeWorksDone": "En la app y en el móvil todo sigue como antes.",
+  "mail.unsubscribe.scopeWorksDoneIn":
+    "Vale para {workspaces}. En la app y en el móvil todo sigue como antes.",
+  "mail.unsubscribe.scopeLocked":
+    "Los correos de {workspace} siguen llegando. Lo ha fijado {person} para todos allí.",
+  "mail.unsubscribe.scopeLockedRemoved":
+    "Los correos de {workspace} siguen llegando. Se fijó así para todos allí.",
+  "mail.unsubscribe.scopeAddress":
+    "Se aplica a {address}. Puedes volver a activarlo en cualquier momento en tus ajustes.",
+  "mail.unsubscribe.lockedTitle": "Estos correos siguen llegando",
+  "mail.unsubscribe.lockedMessage":
+    "No se ha cambiado nada. Estos correos no se pueden desactivar aquí.",
+  "mail.unsubscribe.alwaysOnMessage":
+    "No se ha cambiado nada. Estos correos protegen tu cuenta y por eso no se pueden desactivar.",
   "mail.unsubscribe.invalidTitle": "Enlace no válido",
   "mail.unsubscribe.invalidMessage":
     "Este enlace no es válido o ha caducado. Usa el enlace para darte de baja de un correo más reciente.",
@@ -3895,6 +3948,58 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-preference:field:notificationType": "Tipo de notificación",
   "delivery:write:set-preference:field:channel": "Canal",
   "delivery:write:set-preference:field:enabled": "Activado",
+  "delivery.errors.unknownCategory": "Esta categoría de notificación no existe",
+  "delivery.errors.securityNotAdjustable": "Los mensajes de seguridad no se pueden desactivar",
+  "delivery.errors.inAppNoticeStays": "Los avisos siempre permanecen visibles en la aplicación",
+  "delivery.errors.resubscribeLimitReached": "Esta dirección no puede volver a suscribirse aquí",
+  "delivery.errors.modeOrEnabled": "Envía «Activado» o «Entrega», no ambos ni ninguno",
+  "delivery.errors.whenUnreadNotPossible":
+    "«Solo si no se ha leído» solo es posible para correos de mensajes que también llegan a la aplicación",
+  "delivery.errors.lockedByPolicy":
+    "El propietario ha fijado un mínimo para este mensaje; solo puedes elegir lo mismo o más",
+  "delivery.errors.policyKindNotAllowed":
+    "Un valor predeterminado del equipo solo es posible para avisos y alarmas",
+  "delivery.errors.policyChannelNotAllowed":
+    "Un valor predeterminado del equipo solo es posible para el correo",
+  "delivery:write:set-preference:field:mode": "Entrega",
+  "delivery:write:set-preference:field:scope": "Se aplica a",
+  "delivery:write:set-preference:field:tenantIds": "Solo estas administraciones",
+  "delivery.errors.tenantIdsNeedAllMemberships":
+    "Una selección de administraciones solo funciona junto con «todas las administraciones»",
+  "delivery:write:set-policy:title":
+    "Fijar el valor predeterminado del equipo para una categoría de notificación",
+  "delivery:write:set-policy:field:category": "Categoría",
+  "delivery:write:set-policy:field:channel": "Canal",
+  "delivery:write:set-policy:field:mode": "Entrega",
+  "delivery:write:set-policy:field:locked": "Bloqueado para todos",
+  "delivery:write:apply-member-preference:title":
+    "Aplicar una preferencia de notificación a un miembro",
+  "delivery:write:apply-member-preference:field:userId": "Persona",
+  "delivery:write:apply-member-preference:field:notificationType": "Tipo de notificación",
+  "delivery:write:apply-member-preference:field:channel": "Canal",
+  "delivery:write:apply-member-preference:field:mode": "Entrega",
+  "delivery.category.sign-in.label": "Códigos y enlaces de acceso",
+  "delivery.category.sign-in.hint":
+    "Para iniciar sesión, confirmar algo o crear una contraseña nueva.",
+  "delivery.category.account-access.label": "Cambios en tu acceso",
+  "delivery.category.account-access.hint":
+    "Un aviso cuando cambia algo en tu inicio de sesión, por ejemplo la contraseña o una clave de acceso.",
+  "delivery.category.contract.label": "Contrato y cuenta",
+  "delivery.category.contract.hint":
+    "Mensajes sobre tu contrato, tu exportación de datos y la eliminación de tu cuenta.",
+  "delivery.category.requests.label": "Tus solicitudes",
+  "delivery.category.requests.hint":
+    "Confirmaciones y respuestas a las solicitudes que has enviado.",
+  "delivery.category.channel-test.label": "Mensaje de prueba",
+  "delivery.category.channel-test.hint": "Un mensaje que muestra si un canal funciona.",
+  "delivery.category.waitlist.label": "Lista de espera",
+  "delivery.category.waitlist.hint": "La confirmación después de apuntarte a una lista de espera.",
+  "delivery.category.incoming-requests.label": "Nuevas solicitudes",
+  "delivery.category.incoming-requests.hint":
+    "Un aviso cuando alguien se apunta a la lista de espera o envía una solicitud.",
+  "delivery.category.token-alerts.label": "Alertas de tokens de acceso",
+  "delivery.category.token-alerts.hint":
+    "Una advertencia cuando un token de acceso es rechazado muchas veces en una hora.",
   "auth-mfa:write:enable-confirm:title": "Confirmar verificación en dos pasos",
   "auth-mfa:write:enable-confirm:field:setupToken": "Token de configuración",
   "auth-mfa:write:enable-confirm:field:code": "Código",
@@ -3907,6 +4012,18 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "channel-push:write:register-device:title": "Registrar dispositivo para notificaciones",
   "channel-push:write:register-device:field:platform": "Plataforma",
   "channel-push:write:register-device:field:token": "Token del dispositivo",
+  "channel-push.test.title": "Alarma de prueba",
+  "channel-push.test.body":
+    "Esto es una prueba. Si lo ves o lo oyes, las notificaciones llegan a este dispositivo.",
+  "channel-push:write:register-device:field:permission": "Notificaciones en el dispositivo",
+  "channel-push:write:register-device:field:deviceName": "Nombre del dispositivo",
+  "channel-push:write:send-test:title": "Enviar alarma de prueba en 10 segundos",
+  "channel-push:write:sign-out-device:title": "Cerrar sesión en un dispositivo",
+  "channel-push:write:sign-out-device:field:sessionId": "Dispositivo",
+  "channel-push:write:answer-test:title": "Responder a la alarma de prueba",
+  "channel-push:write:answer-test:field:result": "¿Sonó?",
+  "channel-push:write:record-test-result:title": "Guardar el resultado de una alarma de prueba",
+  "channel-push:query:my-devices:title": "Mis dispositivos",
   "channel-push:write:remove-session-devices:title": "Quitar dispositivos de sesiones cerradas",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sesiones",
   "readiness:write:run-probes:title": "Iniciar comprobación del sistema",

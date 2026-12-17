@@ -1,5 +1,9 @@
 import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
-import type { DbConnection, TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemDbView,
+  type DbConnection,
+  type TenantDb,
+} from "@cosmicdrift/kumiko-framework/db";
 import type { ConfigAccessor, Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { type FileContext, FileObjectMissingError } from "@cosmicdrift/kumiko-framework/files";
@@ -158,6 +162,15 @@ export function buildChannelContext(
 ): ChannelContext {
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
+    systemDb: createSystemDbView(
+      createTenantDb({
+        db,
+        tenantId,
+        mode: "system",
+        reason:
+          "a delivery channel reaches one recipient's own rows in the other tenants they belong to, for example push devices across administrations",
+      }),
+    ),
     registry,
     sseBroker,
     tenantId,

@@ -1,27 +1,21 @@
-export const DELIVERY_MODES = ["immediate", "when-unread", "never"] as const;
-export type DeliveryMode = (typeof DELIVERY_MODES)[number];
+import {
+  DELIVERY_MODES,
+  type DeliveryMode,
+  isWeaker,
+  strongerMode,
+  WHEN_UNREAD_WAIT_MINUTES,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 
-export const WHEN_UNREAD_WAIT_MINUTES = 15;
 export const WHEN_UNREAD_WAIT_MS = WHEN_UNREAD_WAIT_MINUTES * 60_000;
-
-const STRENGTH: Readonly<Record<DeliveryMode, number>> = {
-  never: 0,
-  "when-unread": 1,
-  immediate: 2,
-};
 
 export function isDeliveryMode(value: unknown): value is DeliveryMode {
   return DELIVERY_MODES.some((mode) => mode === value);
 }
 
-export function strongerMode(a: DeliveryMode, b: DeliveryMode): DeliveryMode {
-  return STRENGTH[a] >= STRENGTH[b] ? a : b;
-}
-
 export function weakestMode(modes: readonly DeliveryMode[]): DeliveryMode | undefined {
   let weakest: DeliveryMode | undefined;
   for (const mode of modes) {
-    if (weakest === undefined || STRENGTH[mode] < STRENGTH[weakest]) weakest = mode;
+    if (weakest === undefined || isWeaker(mode, weakest)) weakest = mode;
   }
   return weakest;
 }

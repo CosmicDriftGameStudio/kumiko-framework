@@ -5,6 +5,7 @@ import {
   type FeatureRegistrar,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { notificationCategoryTextsEn } from "../shared/index.ts";
 import {
   validateGdprHookCompleteness,
   validateGdprMailAppName,
@@ -229,6 +230,7 @@ export function createUserDataRightsFeature(opts: UserDataRightsOptions = {}): F
       access: { roles: ["SystemAdmin"] },
     });
 
+    r.translations({ keys: notificationCategoryTextsEn(["contract"]) });
     r.translations({ keys: USER_DATA_RIGHTS_I18N });
     r.translations({ keys: USER_DATA_RIGHTS_HANDLER_I18N });
     registerGdprMails(r);

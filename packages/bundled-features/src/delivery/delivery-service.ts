@@ -24,12 +24,7 @@ import { collectExtensionOptions, errorKindOf } from "../shared/index.ts";
 import { hashUnsubscribeAddress } from "./address-opt-out.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext } from "./channel-context.ts";
-import {
-  DELIVERY_CHANNEL_EXTENSION,
-  DeliveryJobs,
-  deliveryPriorityRank,
-  EMAIL_CHANNEL_NAME,
-} from "./constants.ts";
+import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs, deliveryPriorityRank } from "./constants.ts";
 import {
   type AddressOptOutKey,
   addressOptOutKey,
@@ -48,6 +43,7 @@ import {
   registerDeliveryRateLimitScript,
 } from "./delivery-rate-limit.ts";
 import { sealJobContent } from "./job-content-seal.ts";
+import { createMailLinks } from "./mail-links.ts";
 import {
   catalogEntryOf,
   catalogPreferenceVerdict,
@@ -78,12 +74,7 @@ import {
   isDeliveryChannelPlugin,
   type RenderedMessage,
 } from "./types.ts";
-import {
-  buildUnsubscribeUrl,
-  type UnsubscribeLinkConfig,
-  type UnsubscribeLinkRecipient,
-  unsubscribeLinkOrigin,
-} from "./unsubscribe-link.ts";
+import type { UnsubscribeLinkConfig } from "./unsubscribe-link.ts";
 
 export type KillSwitchResolver = (tenantId: TenantId, channelName: string) => Promise<boolean>;
 
@@ -155,6 +146,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   const templateContexts = createTemplateContextResolver(registry, defaultLocale);
   const idemRedis = idempotencyRedis ?? rateLimit?.redis;
   const logError = createFallbackLogger("delivery", log);
+  const withMailLinks = createMailLinks({ registry, links: unsubscribeLinks, log: logError });
 
   if (rateLimit) registerDeliveryRateLimitScript(rateLimit.redis);
 
@@ -392,66 +384,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     }
   }
 
-  // The app's tenantOrigin callback typically hits the DB: once per run and tenant, not per recipient.
-  const unsubscribeOriginsByRun = new WeakMap<NotifyRun, Map<TenantId, Promise<string>>>();
-
-  function unsubscribeOriginOnce(
-    run: NotifyRun,
-    links: UnsubscribeLinkConfig,
-    channelCtx: ChannelContext,
-    notificationType: string,
-  ): Promise<string> {
-    let originsByTenant = unsubscribeOriginsByRun.get(run);
-    if (originsByTenant === undefined) {
-      originsByTenant = new Map();
-      unsubscribeOriginsByRun.set(run, originsByTenant);
-    }
-    let origin = originsByTenant.get(channelCtx.tenantId);
-    if (origin === undefined) {
-      origin = unsubscribeLinkOrigin(links, channelCtx, (reason) =>
-        logError.warn(`unsubscribe link falls back to the app origin: ${reason}`, {
-          tenantId: channelCtx.tenantId,
-          notificationType,
-        }),
-      );
-      originsByTenant.set(channelCtx.tenantId, origin);
-    }
-    return origin;
-  }
-
-  // A caller-supplied unsubscribeUrl wins; the recipient comes from the server-side notify
-  // context, never from the notification data.
-  async function withUnsubscribeUrl(
-    run: NotifyRun,
-    message: ChannelMessage,
-    channelName: string,
-    recipient: UnsubscribeLinkRecipient,
-    channelCtx: ChannelContext,
-  ): Promise<ChannelMessage> {
-    if (!unsubscribeLinks || channelName !== EMAIL_CHANNEL_NAME) return message;
-    if (registry.getAllNotifications().get(message.notificationType)?.unsubscribe !== true) {
-      return message;
-    }
-    const supplied = message.data?.["unsubscribeUrl"];
-    if (typeof supplied === "string" && supplied !== "") return message;
-    const origin = await unsubscribeOriginOnce(
-      run,
-      unsubscribeLinks,
-      channelCtx,
-      message.notificationType,
-    );
-    const unsubscribeUrl = await buildUnsubscribeUrl(unsubscribeLinks, origin, recipient, {
-      tenantId: channelCtx.tenantId,
-      notificationType: message.notificationType,
-      channel: channelName,
-      locale: message.locale,
-    });
-    return unsubscribeUrl === undefined
-      ? message
-      : { ...message, data: { ...message.data, unsubscribeUrl } };
-  }
-
-  // Resolved per recipient, and only for templates that declare the context parameter.
+  // Resolved per recipient. A catalog notification always gets it: its mail footer and the
+  // default mail template render in the recipient's language even when the app's template
+  // function declares no context parameter. Other notifications only get it when the template
+  // asks for it.
   async function templateContextFor(
     run: NotifyRun,
     tenantId: TenantId,
@@ -462,7 +398,12 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     const templateFn = registry.getAllNotifications().get(notificationType)?.templates?.[
       channelName
     ];
-    if (!templateWantsContext(templateFn)) return undefined;
+    if (
+      catalogEntryOf(registry, notificationType) === undefined &&
+      !templateWantsContext(templateFn)
+    ) {
+      return undefined;
+    }
     const key = `${tenantId}\u0000${userId ?? ""}`;
     let context = run.templateContexts.get(key);
     if (context === undefined) {
@@ -850,7 +791,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           run,
           channel,
           address,
-          message: await withUnsubscribeUrl(
+          message: await withMailLinks(
             run,
             message,
             channel.name,
@@ -1007,7 +948,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           run,
           channel,
           address,
-          message: await withUnsubscribeUrl(
+          message: await withMailLinks(
             run,
             message,
             channel.name,

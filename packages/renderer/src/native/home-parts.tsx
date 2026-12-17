@@ -72,6 +72,11 @@ export const homeStyles = createThemedStyles((colors) => {
     label: { flex: 1, fontSize: 17, color: colors.foreground, ...font },
     labelSelected: { fontWeight: "600" },
     labelDestructive: { color: colors.destructive },
+    labelStacked: { flex: 0 },
+    labelAccent: { color: colors.primary },
+    labelBlock: { flex: 1, gap: 2 },
+    hint: { fontSize: 13, color: colors.mutedForeground, ...font },
+    hintAttention: { color: colors.destructive },
     count: { fontSize: 17, color: colors.mutedForeground, ...font },
     pill: {
       minWidth: 22,
@@ -152,12 +157,16 @@ function RowLabel({
   selected,
   onAccent,
   destructive,
+  accent = false,
+  stacked = false,
 }: {
   readonly label: string;
   readonly singleLine: boolean;
   readonly selected: boolean;
   readonly onAccent: boolean;
   readonly destructive: boolean;
+  readonly stacked?: boolean;
+  readonly accent?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   const sidebar = useContext(SidebarLookContext);
@@ -175,10 +184,60 @@ function RowLabel({
         selected && styles.labelSelected,
         destructive && styles.labelDestructive,
         onAccent && styles.onAccent,
+        accent && styles.labelAccent,
+        stacked && styles.labelStacked,
       ]}
     >
       {label}
     </Text>
+  );
+}
+
+function RowText({
+  label,
+  hint,
+  hintAttention,
+  singleLine,
+  selected,
+  onAccent,
+  destructive,
+  accent,
+}: {
+  readonly label: string;
+  readonly hint: string | undefined;
+  readonly hintAttention: boolean;
+  readonly singleLine: boolean;
+  readonly selected: boolean;
+  readonly onAccent: boolean;
+  readonly destructive: boolean;
+  readonly accent: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  if (hint === undefined || hint === "") {
+    return (
+      <RowLabel
+        label={label}
+        singleLine={singleLine}
+        selected={selected}
+        onAccent={onAccent}
+        destructive={destructive}
+        accent={accent}
+      />
+    );
+  }
+  return (
+    <View style={styles.labelBlock}>
+      <RowLabel
+        label={label}
+        singleLine={singleLine}
+        selected={selected}
+        onAccent={onAccent}
+        destructive={destructive}
+        accent={accent}
+        stacked
+      />
+      <Text style={[styles.hint, hintAttention && styles.hintAttention]}>{hint}</Text>
+    </View>
   );
 }
 
@@ -193,6 +252,10 @@ export function Row({
   trailing,
   singleLine = false,
   destructive = false,
+  hint,
+  hintAttention = false,
+  accent = false,
+  holdsControl = false,
 }: {
   readonly label: string;
   readonly icon?: string | undefined;
@@ -206,6 +269,13 @@ export function Row({
   readonly singleLine?: boolean;
   /** A red label, for the action that ends something (signing out). */
   readonly destructive?: boolean;
+  /** A quiet second line under the label; `hintAttention` turns it red for something the person has to act on. */
+  readonly hint?: string | undefined;
+  readonly hintAttention?: boolean;
+  /** The label in the accent colour, for a row that starts something instead of opening a page. */
+  readonly accent?: boolean;
+  /** The trailing control (a switch) is the one element screen readers find; a tap on the row still acts on it. */
+  readonly holdsControl?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   const reveal = useContext(RevealRowContext);
@@ -223,7 +293,7 @@ export function Row({
   return (
     <Pressable
       ref={rowRef}
-      role="button"
+      {...(holdsControl ? { accessible: false } : { role: "button" as const })}
       testID={testID}
       aria-selected={selected === true}
       style={rowStyleOf(styles, { sidebar, selected: highlighted })}
@@ -231,12 +301,15 @@ export function Row({
     >
       {ruled && !sidebar ? <RowRule inset={textInset} /> : null}
       <RowTile icon={icon} onAccent={onAccent} />
-      <RowLabel
+      <RowText
         label={label}
+        hint={hint}
+        hintAttention={hintAttention}
         singleLine={singleLine}
         selected={highlighted}
         onAccent={onAccent}
         destructive={destructive}
+        accent={accent}
       />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
       {checked ? <CurrentChoiceCheck /> : null}

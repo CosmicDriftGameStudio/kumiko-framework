@@ -1,5 +1,5 @@
 import type { FeatureRegistrar } from "@cosmicdrift/kumiko-framework/engine";
-import { LOGIN_CODE_MAIL_VARIABLES } from "../shared/index.ts";
+import { LOGIN_CODE_MAIL_VARIABLES, notificationCategoryTextsEn } from "../shared/index.ts";
 import { loginCodeLocalizedTemplate } from "./login-code-mail.ts";
 import {
   AUTH_MAIL_VARIABLES,
@@ -21,6 +21,7 @@ export function registerAuthNotifications(
   passwordless: boolean,
   loginLink = false,
 ): void {
+  r.translations({ keys: notificationCategoryTextsEn(["sign-in", "account-access"]) });
   // Declared unconditionally: apps also issue the activation link from their
   // own flows (issueSignupActivation) without enabling the signup option.
   r.notification({

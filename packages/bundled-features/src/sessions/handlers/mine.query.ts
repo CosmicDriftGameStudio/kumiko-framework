@@ -31,6 +31,7 @@ export const mineQuery = definePagedQueryHandler({
         id: z.string(),
         createdAt: z.unknown(),
         expiresAt: z.unknown(),
+        lastSeenAt: z.unknown(),
         ip: z.string().nullable(),
         userAgent: z.string().nullable(),
         device: parsedDeviceSchema,
@@ -45,6 +46,7 @@ export const mineQuery = definePagedQueryHandler({
       id: string;
       createdAt: unknown;
       expiresAt: unknown;
+      lastSeenAt: unknown;
       ip: string | null;
       userAgent: string | null;
     }>(
@@ -65,6 +67,7 @@ export const mineQuery = definePagedQueryHandler({
         id: r.id,
         createdAt: r.createdAt,
         expiresAt: r.expiresAt,
+        lastSeenAt: r.lastSeenAt,
         ip: r.ip ? readableIp(await decryptStoredPii(r.ip, "ip", "sessions:mine")) : r.ip,
         userAgent,
         device,

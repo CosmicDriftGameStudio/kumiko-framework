@@ -15,6 +15,8 @@ function base64Url(value: string | Buffer): string {
 export function signUnsubscribeLinkToken(options: {
   readonly locale: string;
   readonly subscriber?: string;
+  readonly tenantId?: string;
+  readonly notificationType?: string;
   readonly secondsValid?: number;
   readonly secret?: string;
 }): string {
@@ -22,8 +24,8 @@ export function signUnsubscribeLinkToken(options: {
   const header = base64Url(JSON.stringify({ alg: "HS256" }));
   const payload = base64Url(
     JSON.stringify({
-      tenantId: NORDLICHT_TENANT_ID,
-      notificationType: NOTIFICATION_TYPE,
+      tenantId: options.tenantId ?? NORDLICHT_TENANT_ID,
+      notificationType: options.notificationType ?? NOTIFICATION_TYPE,
       channel: "email",
       locale: options.locale,
       sub: options.subscriber ?? "e2e-subscriber",

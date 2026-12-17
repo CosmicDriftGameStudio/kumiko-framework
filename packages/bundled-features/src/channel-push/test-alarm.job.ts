@@ -1,0 +1,117 @@
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
+import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser, type JobHandlerFn } from "@cosmicdrift/kumiko-framework/engine";
+import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
+import * as z from "zod";
+import { liveSessionIds } from "../sessions/index.ts";
+import { acknowledgedSystemDb, decryptStoredPii } from "../shared/index.ts";
+import {
+  PUSH_TEST_BODY_KEY,
+  PUSH_TEST_MAX_LATENESS_MS,
+  PUSH_TEST_TITLE_KEY,
+  PushDeviceHandlers,
+  type PushTestOutcome,
+} from "./constants.ts";
+import { pushDeviceTable } from "./executor.ts";
+import type { PushTransport } from "./types.ts";
+
+const payloadSchema = z.object({
+  userId: z.string().min(1),
+  locale: z.string().min(2).max(35),
+  sendAtMs: z.number().int(),
+});
+
+const CROSS_TENANT_REASON =
+  "the test alarm job runs without a tenant of its own; it reads only the devices of the one person named by the handler that scheduled it, in every tenant they are an active member of";
+
+const TEST_TIME_TO_LIVE_SECONDS = 60;
+
+type TestDevice = {
+  readonly id: string;
+  readonly tenantId: Parameters<typeof createSystemUser>[0];
+  readonly sessionId: string;
+  readonly platform: "ios" | "android";
+  readonly token: string | null;
+  readonly tokenHash: string | null;
+  readonly permission: string | null;
+};
+
+async function sendOne(
+  transport: PushTransport,
+  device: TestDevice,
+  token: string,
+  text: { readonly title: string; readonly body: string },
+  sound: boolean,
+): Promise<Extract<PushTestOutcome, "accepted" | "rejected">> {
+  try {
+    await transport.send({
+      token,
+      title: text.title,
+      body: text.body,
+      data: undefined,
+      platform: device.platform,
+      sound,
+      timeToLiveSeconds: TEST_TIME_TO_LIVE_SECONDS,
+    });
+    return "accepted";
+  } catch {
+    return "rejected";
+  }
+}
+
+// Waits by deferring, so the 10 seconds survive a restart and nothing sits in a timer. The device
+// list is read when the time has come: a device that signed out meanwhile gets nothing.
+export function createTestAlarmJob(options: {
+  readonly transport: PushTransport;
+  readonly testSound: boolean;
+}): JobHandlerFn {
+  return async (payload, ctx) => {
+    const parsed = payloadSchema.safeParse(payload);
+    // skip: not a payload this job scheduled
+    if (!parsed.success) return undefined;
+    const { userId, locale, sendAtMs } = parsed.data;
+    const waitMs = sendAtMs - ctx.tz.now().epochMilliseconds;
+    if (waitMs > 0 && ctx.canDefer) return ctx.defer(waitMs);
+
+    const db: TenantDb = acknowledgedSystemDb(ctx, "channel-push", CROSS_TENANT_REASON);
+    const rows = await db.selectMany<TestDevice>(pushDeviceTable, { userId });
+    const live = await liveSessionIds(
+      db,
+      rows.map((row) => row.sessionId),
+    );
+    const tooLate = ctx.tz.now().epochMilliseconds - sendAtMs > PUSH_TEST_MAX_LATENESS_MS;
+    const sentTokens = new Set<string>();
+    const i18n = createDeclaredI18n(ctx.registry);
+    const text = {
+      title: i18n.t(PUSH_TEST_TITLE_KEY, locale),
+      body: i18n.t(PUSH_TEST_BODY_KEY, locale),
+    };
+
+    for (const device of rows) {
+      if (!live.has(device.sessionId)) continue;
+      if (device.permission === "denied") continue;
+      if (device.token === null || device.token === "") continue;
+      // The same phone signed in to two administrations rings once.
+      if (device.tokenHash !== null) {
+        if (sentTokens.has(device.tokenHash)) continue;
+        sentTokens.add(device.tokenHash);
+      }
+      const token = await decryptStoredPii(device.token, "token", "channel-push:test");
+      if (token === PII_ERASED_SENTINEL) continue;
+      const outcome = tooLate
+        ? "too_late"
+        : await sendOne(options.transport, device, token, text, options.testSound);
+      const result = await ctx.dispatch.writeAs(
+        createSystemUser(device.tenantId),
+        PushDeviceHandlers.recordTestResult,
+        { deviceId: device.id, outcome, atMs: ctx.tz.now().epochMilliseconds },
+      );
+      if (!result.isSuccess) {
+        ctx.obs.log.warn("push test result not stored", {
+          deviceId: device.id,
+        });
+      }
+    }
+    return undefined;
+  };
+}

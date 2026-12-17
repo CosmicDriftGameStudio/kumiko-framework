@@ -2,6 +2,7 @@
 // i18n-parity test. Regenerate when that test reports a drift.
 
 import { authMailEnCatalog } from "./en-catalog-auth-mail.ts";
+import { channelPushEnCatalog } from "./en-catalog-channel-push.ts";
 import { deliveryEnCatalog } from "./en-catalog-delivery.ts";
 import { documentDesignerEnCatalog } from "./en-catalog-document-designer.ts";
 import { featureNamespacedEnCatalog } from "./en-catalog-feature-namespaced.ts";
@@ -21,6 +22,7 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   ...authMailEnCatalog,
   ...inboundMailEnCatalog,
   ...deliveryEnCatalog,
+  ...channelPushEnCatalog,
   "audit.errors.systemScopeRequiresSystemAdmin": "Only SystemAdmin may read system events.",
   "audit.log.col.actor": "Actor",
   "audit.log.col.aggregateId": "Aggregate ID",
@@ -852,21 +854,6 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "mail.footer.unsubscribe": "Unsubscribe",
   "mail.footer.imprint": "Imprint",
   "mail.footer.privacy": "Privacy policy",
-  "mail.unsubscribe.confirmTitle": "Unsubscribe",
-  "mail.unsubscribe.confirmQuestion": "Unsubscribe from these emails?",
-  "mail.unsubscribe.confirmButton": "Unsubscribe",
-  "mail.unsubscribe.doneTitle": "Unsubscribed",
-  "mail.unsubscribe.doneMessage": "You have been unsubscribed.",
-  "mail.unsubscribe.undoButton": "Undo",
-  "mail.unsubscribe.undoHint": "Unsubscribed by mistake? You can undo it within the next hour.",
-  "mail.unsubscribe.resubscribedTitle": "Subscribed again",
-  "mail.unsubscribe.resubscribedMessage": "You have been subscribed again.",
-  "mail.unsubscribe.failed": "That did not work. Please try again later.",
-  "mail.unsubscribe.failedTitle": "Something went wrong",
-  "mail.unsubscribe.resubscribeLimitReached": "This address cannot be subscribed again here.",
-  "mail.unsubscribe.invalidTitle": "Link no longer valid",
-  "mail.unsubscribe.invalidMessage":
-    "This link is invalid or has expired. Please use the unsubscribe link in a more recent email.",
   "templateResolver.errors.systemOnlyTemplate":
     "Only the platform maintains this template; it cannot be overridden per tenant.",
   "templateResolver.errors.templateNotTenantEditable": "Only the platform may edit this template.",

@@ -9,6 +9,7 @@ import {
   mailParagraph,
   mailParagraphWithLink,
   mailRepeatedRows,
+  notificationCategoryTextsEn,
 } from "../../shared/index.ts";
 import type { ConsumerAddressForm } from "./address-form.ts";
 import { confirmationLabels } from "./confirmation-mail.ts";
@@ -121,6 +122,7 @@ export function registerConsumerProtectionMails(
   r: FeatureRegistrar,
   addressForm?: ConsumerAddressForm,
 ): void {
+  r.translations({ keys: notificationCategoryTextsEn(["contract"]) });
   r.notification({
     name: "contract-confirmation",
     catalog: {

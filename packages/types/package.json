@@ -70,6 +70,10 @@
       "types": "./src/demo-mode-types.ts",
       "default": "./src/demo-mode-types.ts"
     },
+    "./notification-settings": {
+      "types": "./src/notification-settings.ts",
+      "default": "./src/notification-settings.ts"
+    },
     "./in-app-notification-types": {
       "types": "./src/in-app-notification-types.ts",
       "default": "./src/in-app-notification-types.ts"

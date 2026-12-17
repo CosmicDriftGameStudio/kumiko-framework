@@ -190,6 +190,7 @@
     "./renderer-puppeteer-client/qualified-names": "./src/renderer-puppeteer-client/web/qualified-names.ts",
     "./connectors": "./src/connectors/index.ts",
     "./connectors/web": "./src/connectors/web/index.ts",
+    "./channel-push/web": "./src/channel-push/web/index.ts",
     "./signature": "./src/signature/index.ts",
     "./signature/web": "./src/signature/web/index.ts",
     "./document-draft": "./src/document-draft/index.ts",
@@ -921,6 +922,10 @@
       "./connectors/web": {
         "types": "./dist/connectors/web/index.d.ts",
         "default": "./dist/connectors/web/index.js"
+      },
+      "./channel-push/web": {
+        "types": "./dist/channel-push/web/index.d.ts",
+        "default": "./dist/channel-push/web/index.js"
       },
       "./signature": {
         "types": "./dist/signature/index.d.ts",

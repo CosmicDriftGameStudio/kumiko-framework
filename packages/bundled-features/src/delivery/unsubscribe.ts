@@ -6,7 +6,7 @@ import {
   type SystemDispatchArgs,
   signatureRoute,
 } from "@cosmicdrift/kumiko-framework/api";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
@@ -20,18 +20,27 @@ import {
   DeliveryHandlers,
   DeliveryQueries,
 } from "./constants.ts";
-import { renderUnsubscribePage, type UnsubscribePageState } from "./unsubscribe-page.ts";
+import {
+  renderUnsubscribePage,
+  type UndoMode,
+  type UnsubscribePageState,
+} from "./unsubscribe-page.ts";
+import { applyUnsubscribePlan, readUnsubscribePlan } from "./unsubscribe-plan-client.ts";
 import {
   assertUnsubscribeSecret,
   DELIVERY_UNSUBSCRIBE_ONE_CLICK_HEADER_VALUE,
   ExpiredUnsubscribeTokenRejection,
   localeClaimSchema,
   signResubscribeToken,
+  type TenantRestore,
   type TokenPurpose,
   type UnsubscribeRouteOptions,
   type VerifiedUnsubscribe,
   verifyUnsubscribeToken,
 } from "./unsubscribe-tokens.ts";
+import type { UnsubscribePlan } from "./web/settings-types.ts";
+
+type UserVerified = Extract<VerifiedUnsubscribe, { kind: "user" }>;
 
 async function dispatchUnsubscribeWrite(
   verified: VerifiedUnsubscribe,
@@ -77,10 +86,38 @@ function isResubscribeLimitReached(error: { readonly details?: unknown }): boole
   );
 }
 
+// An undo token of a topic unsubscribe names what to put back per tenant, signed by us; each
+// tenant goes through the write itself and one failure fails the undo as a whole (the others
+// stay restored, a retry restores the rest idempotently).
+async function dispatchRestore(
+  verified: UserVerified & { readonly restore: readonly TenantRestore[] },
+  deps: SignatureExtraRouteDeps,
+): Promise<ResubscribeOutcome> {
+  for (const { tenantId: rawTenantId, ...restore } of verified.restore) {
+    const tenantId = parseTenantId(rawTenantId);
+    if (tenantId === null) return "failed";
+    const dispatched = await deps.dispatchSystemWrite({
+      handlerQn: DeliveryHandlers.resubscribeUser,
+      tenantId,
+      payload: {
+        userId: verified.userId,
+        notificationType: verified.notificationType,
+        channel: verified.channel,
+        restore,
+      },
+    });
+    if (!dispatched.isSuccess) return "failed";
+  }
+  return "success";
+}
+
 async function dispatchResubscribeWrite(
   verified: VerifiedUnsubscribe,
   deps: SignatureExtraRouteDeps,
 ): Promise<ResubscribeOutcome> {
+  if (verified.kind === "user" && verified.restore !== undefined) {
+    return dispatchRestore({ ...verified, restore: verified.restore }, deps);
+  }
   const payload =
     verified.kind === "address"
       ? {
@@ -312,6 +349,46 @@ function tokenFromRequestBody(request: SignatureExtraRouteVerifyRequest): string
   return undefined;
 }
 
+function undoModeOf(restore: readonly TenantRestore[]): UndoMode {
+  const modes = new Set(restore.map((entry) => entry.mode));
+  const [only] = modes;
+  const plain = restore.every((entry) => entry.rows.length === 0);
+  return plain && modes.size === 1 && (only === "immediate" || only === "when-unread")
+    ? only
+    : "previous";
+}
+
+// A notification with a catalog entry: every tenant of the person is handled on its own, and the
+// page says where it worked and where a locked team default keeps the mail coming. Never "done"
+// when nothing changed. A one-click client gets its 200 either way.
+async function unsubscribeWithPlan(
+  // biome-ignore lint/suspicious/noExplicitAny: Hono context generics are invisible at the framework boundary
+  c: Context<any, any>,
+  deps: SignatureExtraRouteDeps,
+  verified: UserVerified,
+  plan: UnsubscribePlan,
+  pageScope: PageScope,
+  encodedSecret: Uint8Array,
+): Promise<Response> {
+  const applied = await applyUnsubscribePlan(deps, verified, plan);
+  if (applied.kind === "failed") return pageResponse(c, deps, { kind: "failed" }, pageScope, 500);
+  if (!applied.anyChanged) {
+    return pageResponse(c, deps, { kind: "locked", plan: applied.plan }, pageScope, 200);
+  }
+  return pageResponse(
+    c,
+    deps,
+    {
+      kind: "unsubscribed",
+      plan: applied.plan,
+      resubscribeToken: await signResubscribeToken(verified, encodedSecret, applied.restore),
+      undoMode: undoModeOf(applied.restore),
+    },
+    pageScope,
+    200,
+  );
+}
+
 // GET renders a confirmation page without writing; POST performs the opt-out.
 export function createUnsubscribeRoutes(
   options: UnsubscribeRouteOptions,
@@ -320,7 +397,13 @@ export function createUnsubscribeRoutes(
   const encodedSecret = new TextEncoder().encode(options.secret);
 
   const confirmRoute = signatureRoute<
-    ({ readonly kind: "confirm"; readonly token: string } & PageScope) | RejectedForPage
+    | ({
+        readonly kind: "confirm";
+        readonly token: string;
+        readonly verified: VerifiedUnsubscribe;
+        readonly keep: boolean;
+      } & PageScope)
+    | RejectedForPage
   >({
     method: "GET",
     path: DELIVERY_UNSUBSCRIBE_PATH,
@@ -331,12 +414,31 @@ export function createUnsubscribeRoutes(
       if (verified.kind === "rejected") return verified;
       // verifyForPage only accepts a present token, the check is for the type.
       if (token === undefined) return { kind: "rejected", tenantId: undefined, locale: undefined };
-      return { kind: "confirm", token, tenantId: verified.tenantId, locale: verified.locale };
+      return {
+        kind: "confirm",
+        token,
+        verified,
+        keep: query["keep"] === "1",
+        tenantId: verified.tenantId,
+        locale: verified.locale,
+      };
     },
-    handler: async (c, verified, deps) =>
-      verified.kind === "rejected"
-        ? pageResponse(c, deps, { kind: "invalid" }, verified, 400)
-        : pageResponse(c, deps, { kind: "confirm", token: verified.token }, verified, 200),
+    handler: async (c, verified, deps) => {
+      if (verified.kind === "rejected") {
+        return pageResponse(c, deps, { kind: "invalid" }, verified, 400);
+      }
+      // Both answers only read: previews that open the link must change nothing.
+      if (verified.keep) return pageResponse(c, deps, { kind: "kept" }, verified, 200);
+      const read =
+        verified.verified.kind === "user"
+          ? await readUnsubscribePlan(deps, verified.verified)
+          : undefined;
+      const state: UnsubscribePageState =
+        read?.kind === "plan"
+          ? { kind: "confirm", token: verified.token, plan: read.plan }
+          : { kind: "confirm", token: verified.token };
+      return pageResponse(c, deps, state, verified, 200);
+    },
   });
 
   const writeRoute = signatureRoute<
@@ -367,6 +469,17 @@ export function createUnsubscribeRoutes(
       // Token-verify passed — everything below is a legitimate write. Don't
       // swallow write-errors as "invalid token", that would mask real bugs
       // (e.g. events-table missing, DB down) behind a misleading 400.
+      if (verified.kind === "user") {
+        const read = await readUnsubscribePlan(deps, verified);
+        if (read.kind === "plan") {
+          return unsubscribeWithPlan(c, deps, verified, read.plan, pageScope, encodedSecret);
+        }
+        // Without the plan nobody knows whether a locked default keeps the mail coming, so the page
+        // must not say "done"; the 500 makes a one-click client try again.
+        if (read.kind === "unavailable") {
+          return pageResponse(c, deps, { kind: "failed" }, pageScope, 500);
+        }
+      }
       const succeeded = await dispatchUnsubscribeWrite(verified, deps);
       if (!succeeded) {
         return pageResponse(c, deps, { kind: "failed" }, pageScope, 500);

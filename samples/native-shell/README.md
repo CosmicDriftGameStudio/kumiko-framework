@@ -4,7 +4,7 @@ A generic native shell: it signs in against a Kumiko server, fetches the schema 
 
 It is the draft of the later template for a Kumiko app's native client and the on-device check for the native layer. This folder is not a workspace member and has its own `node_modules` and `bun.lock`.
 
-`type: "custom"` screens have no native counterpart unless `customScreens` is passed to `KumikoNativeRoot`; this shell registers none, so each shows a placeholder and is reported as `custom:<id>`.
+`type: "custom"` screens have no native counterpart unless `customScreens` is passed to `KumikoNativeRoot`; this shell registers the two notification screens (`createNotificationScreens`: notification settings and signed-in devices), so any other one shows a placeholder and is reported as `custom:<id>`. The account page lists "Notifications" with the warning hint (`useNotificationsHint`), and the notice for the start page (`NotificationHomeNotice`) sits in the `homeNotice` slot of `KumikoNativeRoot`, at the very top of the start page whatever it shows. `EXPO_PUBLIC_KUMIKO_HAS_ALARMS=1` makes the notification texts speak of alarms (`hasAlarms`). The texts of `channel-push` come from `channelPushClient()`; those of `delivery` come from the server's schema.
 
 ## 1. Start a server
 

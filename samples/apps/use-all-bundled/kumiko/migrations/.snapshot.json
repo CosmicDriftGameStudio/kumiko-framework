@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-16T19:45:54.388Z",
+  "generatedAt": "2026-12-17T01:51:49.642Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -173,6 +173,11 @@
           "notNull": false
         },
         {
+          "name": "notify_call_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
           "name": "created_at",
           "pgType": "timestamptz",
           "notNull": true,
@@ -187,6 +192,10 @@
         {
           "name": "in_app_messages_idempotency_key_idx",
           "columns": ["idempotency_key"]
+        },
+        {
+          "name": "in_app_messages_notify_call_id_idx",
+          "columns": ["notify_call_id"]
         }
       ],
       "source": "unmanaged"
@@ -3227,6 +3236,85 @@
       "entityEventVersion": 1
     },
     {
+      "tableName": "read_notification_policies",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "category",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "channel",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "mode",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "locked",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "set_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_notification_policies_unique",
+          "columns": ["tenant_id", "category", "channel"],
+          "unique": true
+        }
+      ],
+      "source": "unmanaged",
+      "entityEventVersion": 1
+    },
+    {
       "tableName": "read_notification_preferences",
       "columns": [
         {
@@ -3288,6 +3376,12 @@
           "pgType": "boolean",
           "notNull": true,
           "defaultSql": "true"
+        },
+        {
+          "name": "only_unread",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
         }
       ],
       "indexes": [
@@ -7776,6 +7870,18 @@
         }
       ]
     },
+    "read_notification_policies": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "read_notification_preferences": {
       "policies": [
         {
@@ -8410,7 +8516,7 @@
     },
     "delivery:event:attempt": {
       "version": 1,
-      "fingerprint": "a2667d7f6b2a22742bb089c2ae4edf37d38d70330dfef84e6fdb8e3b42687e54"
+      "fingerprint": "c05efc76ce7c8d035ec46a52c6cc7dbd912543099cde61f76f98a22611efc608"
     },
     "delivery:event:attempt-address-erased": {
       "version": 1,

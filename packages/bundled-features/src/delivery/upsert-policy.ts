@@ -6,7 +6,7 @@ import {
 import type { SessionUser, TenantId, WriteResult } from "@cosmicdrift/kumiko-framework/engine";
 import { VERSION_CONFLICT_CODE } from "@cosmicdrift/kumiko-framework/errors";
 import { generateDeterministicId } from "@cosmicdrift/kumiko-framework/utils";
-import type { DeliveryMode } from "./effective-delivery-mode.ts";
+import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import { notificationPoliciesTable, notificationPolicyEntity } from "./tables.ts";
 
 const executor = createEventStoreExecutor(notificationPoliciesTable, notificationPolicyEntity, {

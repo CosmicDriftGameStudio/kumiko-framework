@@ -1,15 +1,38 @@
 import type { InAppInboxRow } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { Bell } from "lucide-react";
 import { Popover as PopoverPrimitive } from "radix-ui";
-import { type ReactNode, type RefObject, useState } from "react";
+import { createContext, type ReactNode, type RefObject, useContext, useState } from "react";
 import { useRelativeTimeFormatter } from "../../hooks/relative-time.ts";
 import { useInAppInbox } from "../../hooks/use-in-app-inbox.ts";
 import { listFilterSearchParams } from "../../hooks/use-list-url-state.ts";
 import { lastSegment, useLocale, useNav, useTranslation } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
+import { useToast } from "../primitives/toast.tsx";
 import { headerOverflowMenuItemClass } from "./header-overflow-menu.ts";
 
 const MAX_BADGE_COUNT = 99;
+
+const NOTIFICATION_SETTINGS_SCREEN_QN = "delivery:screen:notification-settings";
+const NOTIFICATION_SETTINGS_SCREEN_ID = "notification-settings";
+
+/**
+ * Lets the list open a notification that belongs to another tenant: the app
+ * switches the active tenant on the server first and then loads `targetHref`
+ * in the new tenant, so the target never opens in the wrong one. The switch
+ * reloads the page, hence the target address travels with it instead of a
+ * navigate call afterwards. Returns "unsaved-input" without switching when
+ * the page holds input that would be lost; throws when the switch fails.
+ * Without a provider the app has no tenant switching and rows open in place.
+ */
+export type NotificationTenantSwitch = {
+  readonly activeTenantId: string | null;
+  readonly switchTo: (
+    tenantId: string,
+    targetHref: string,
+  ) => Promise<"switched" | "unsaved-input">;
+};
+
+export const NotificationTenantSwitchContext = createContext<NotificationTenantSwitch | null>(null);
 
 const triggerClass =
   "relative inline-flex size-8 shrink-0 items-center justify-center rounded-md " +
@@ -57,7 +80,9 @@ function NotificationRowItem({
               {row.body}
             </span>
           )}
-          <span className="block text-xs text-muted-foreground">{createdLabel}</span>
+          <span className="block text-xs text-muted-foreground">
+            {row.tenantName ? `${row.tenantName} · ${createdLabel}` : createdLabel}
+          </span>
         </span>
       </button>
     </li>
@@ -86,6 +111,8 @@ export function NotificationBell({
   const formatRelative = useRelativeTimeFormatter(locale);
   const [open, setOpen] = useState(false);
   const inbox = useInAppInbox(open);
+  const tenantSwitch = useContext(NotificationTenantSwitchContext);
+  const { toast } = useToast();
 
   const badge = unreadBadgeText(inbox.unreadCount);
   const label =
@@ -99,11 +126,30 @@ export function NotificationBell({
     if (target === null) return;
     if (!screenQns.has(target.screenId)) return;
     const screenId = lastSegment(target.screenId);
+    const navTarget =
+      target.entityId === undefined ? { screenId } : { screenId, entityId: target.entityId };
+    const navOptions = { searchParams: listFilterSearchParams(screenId, target.filter) };
+    if (
+      row.tenantId !== undefined &&
+      tenantSwitch !== null &&
+      tenantSwitch.activeTenantId !== row.tenantId
+    ) {
+      // Another tenant's target must not open in the active one.
+      try {
+        const outcome = await tenantSwitch.switchTo(
+          row.tenantId,
+          nav.hrefFor(navTarget, navOptions),
+        );
+        if (outcome === "unsaved-input") {
+          toast({ title: t("kumiko.notifications.switchBlockedByInput"), variant: "warn" });
+        }
+      } catch {
+        toast({ title: t("kumiko.notifications.switchFailed"), variant: "bad" });
+      }
+      return;
+    }
     setOpen(false);
-    nav.navigate(
-      target.entityId === undefined ? { screenId } : { screenId, entityId: target.entityId },
-      { searchParams: listFilterSearchParams(screenId, target.filter) },
-    );
+    nav.navigate(navTarget, navOptions);
   };
 
   const panel = (
@@ -111,6 +157,7 @@ export function NotificationBell({
       <PopoverPrimitive.Content
         align="end"
         sideOffset={6}
+        collisionPadding={12}
         className={panelClass}
         {...(menuEntry !== undefined && {
           // Without a Trigger Radix has nothing to refocus; the keyboard user returns to the menu button.
@@ -163,6 +210,20 @@ export function NotificationBell({
             </button>
           )}
         </div>
+        {screenQns.has(NOTIFICATION_SETTINGS_SCREEN_QN) && (
+          <div className="border-t border-border px-3 py-2 text-center">
+            <button
+              type="button"
+              className="text-sm text-primary hover:underline focus-visible:underline focus-visible:outline-none"
+              onClick={() => {
+                setOpen(false);
+                nav.navigate({ screenId: NOTIFICATION_SETTINGS_SCREEN_ID });
+              }}
+            >
+              {t("kumiko.notifications.settings")}
+            </button>
+          </div>
+        )}
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   );

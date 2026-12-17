@@ -23,6 +23,7 @@ import {
   UNSUBSCRIBE_SECRET,
 } from "./auth-constants";
 import { seedTasks } from "./seed";
+import { seedNotices } from "./seed-notices";
 import { seedPrintEditorTenants } from "./seed-print-editor-tenants";
 import { seedRental } from "./seed-rental";
 import { seedTemplates } from "./seed-templates";
@@ -42,6 +43,7 @@ await runDevApp({
     seedVehicles,
     seedTemplates,
     seedPrintEditorTenants,
+    seedNotices,
     seedPlanTerms,
   ],
   // PORT env var override for Playwright e2e runs (config points to 4174);

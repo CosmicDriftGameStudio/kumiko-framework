@@ -23,6 +23,26 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime(NOW + offsetMs, NOW, "en")).toBe(expected);
   });
 
+  test("shows date and time instead of crashing where Intl.RelativeTimeFormat is missing", () => {
+    const original = Intl.RelativeTimeFormat;
+    Reflect.deleteProperty(Intl, "RelativeTimeFormat");
+    try {
+      const text = formatRelativeTime(NOW - 3 * HOUR, NOW, "en", { timeZone: "UTC" });
+      expect(text).toBe(
+        new Intl.DateTimeFormat("en", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "UTC",
+        }).format(NOW - 3 * HOUR),
+      );
+    } finally {
+      Reflect.set(Intl, "RelativeTimeFormat", original);
+    }
+  });
+
   test.each([
     [30 * SECOND, "in 30 seconds"],
     [2 * MINUTE, "in 2 minutes"],

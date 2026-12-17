@@ -610,6 +610,18 @@ export const supportFeature = defineFeature("support", (r) => {
 
   r.entity(ticketEntity);
 
+  // The settings screen shows these texts for every catalog category; boot fails without them.
+  r.translations({
+    keys: {
+      "delivery.category.tickets.label": { en: "Tickets" },
+      "delivery.category.tickets.hint": { en: "Notices about tickets assigned to you." },
+      "delivery.category.account-security.label": { en: "Account security" },
+      "delivery.category.account-security.hint": {
+        en: "Warnings about changes to your account access.",
+      },
+    },
+  });
+
   r.notification({
     name: "ticket-assigned",
     variables: {

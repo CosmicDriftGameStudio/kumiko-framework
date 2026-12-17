@@ -3,15 +3,17 @@ import type {
   NotificationKind,
   Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  type DeliveryMode,
+  WHEN_UNREAD_WAIT_MINUTES,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import {
-  type DeliveryMode,
   effectiveDeliveryMode,
   modeOfPreference,
   type TeamDefault,
-  WHEN_UNREAD_WAIT_MINUTES,
   weakestMode,
 } from "./effective-delivery-mode.ts";
 

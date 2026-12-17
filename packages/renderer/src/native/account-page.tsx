@@ -6,7 +6,12 @@ import { navigateTargetAllows } from "../app/screen-access.ts";
 import { workspaceLabel } from "../app/workspace-access.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import { useTranslation } from "../index.ts";
-import { type AccountContextValue, useAccount, type WorkspaceChoice } from "./account-context.ts";
+import {
+  type AccountContextValue,
+  type AccountEntry,
+  useAccount,
+  type WorkspaceChoice,
+} from "./account-context.ts";
 import { AccountSummaryHeader } from "./account-row.tsx";
 import {
   AccountSubpageBackGuard,
@@ -67,6 +72,29 @@ function passwordOptionsOf(account: AccountContextValue): {
   };
 }
 
+function AccountEntryRow({
+  entry,
+  ruled,
+  onPress,
+}: {
+  readonly entry: AccountEntry;
+  readonly ruled: boolean;
+  readonly onPress: () => void;
+}): ReactNode {
+  const t = useTranslation();
+  const hint = entry.useHint?.();
+  return (
+    <Row
+      testID={`account-entry-${entry.screenId}`}
+      label={t(entry.label)}
+      hint={hint === undefined || hint === "" ? undefined : t(hint)}
+      hintAttention
+      ruled={ruled}
+      onPress={onPress}
+    />
+  );
+}
+
 export function AccountPage(): ReactNode {
   const t = useTranslation();
   const account = useAccount();
@@ -125,10 +153,9 @@ export function AccountPage(): ReactNode {
         <View testID="account-entries">
           <Group title={undefined}>
             {entries.map((entry, index) => (
-              <Row
+              <AccountEntryRow
                 key={entry.screenId}
-                testID={`account-entry-${entry.screenId}`}
-                label={t(entry.label)}
+                entry={entry}
                 ruled={index > 0}
                 onPress={() => nav.navigate({ screenId: entry.screenId })}
               />

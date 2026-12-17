@@ -72,20 +72,35 @@ describe("push registration", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({
       type: REGISTER_DEVICE_HANDLER,
-      payload: { platform: "ios", token: "apns-token" },
+      payload: { platform: "ios", token: "apns-token", permission: "granted" },
     });
     expect(REGISTER_DEVICE_HANDLER).toBe("channel-push:write:register-device");
   });
 
-  test("a refused permission registers nothing", async () => {
-    const getDeviceToken = mock(async () => ({ platform: "ios" as const, token: "t" }));
+  test("a refused permission reports the device as off, without a token", async () => {
     const { writes, mount } = registered(
-      pushBinding({ requestPermission: async () => false, getDeviceToken }),
+      pushBinding({
+        requestPermission: async () => false,
+        getDeviceToken: async () => undefined,
+        getDeviceName: () => "iPhone 17",
+      }),
     );
     mount();
-    await waitFor(() => expect(getDeviceToken).not.toHaveBeenCalled());
-    await act(async () => {});
-    expect(writes).toHaveLength(0);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: REGISTER_DEVICE_HANDLER,
+      payload: { platform: "ios", permission: "denied", deviceName: "iPhone 17" },
+    });
+  });
+
+  test("a refused permission with a token the OS still has sends it only for cleanup", async () => {
+    const { writes, mount } = registered(pushBinding({ requestPermission: async () => false }));
+    mount();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: REGISTER_DEVICE_HANDLER,
+      payload: { platform: "ios", permission: "denied", token: "apns-token" },
+    });
   });
 
   test("a failing binding is swallowed and registers nothing", async () => {
@@ -139,7 +154,7 @@ describe("push registration", () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toEqual({
       type: REGISTER_DEVICE_HANDLER,
-      payload: { platform: "ios", token: "rotated-token" },
+      payload: { platform: "ios", token: "rotated-token", permission: "granted" },
     });
     cleanup();
     expect(unsubscribed).toBe(true);
@@ -235,6 +250,36 @@ describe("opening a screen from a tapped notification", () => {
     harness.tap({ screen: "other:screen:nowhere", id: "x" });
     harness.tap({ screen: 7 });
     harness.tap({});
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  test("a target in the in-app form opens its screen and record", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: { screenId: KNOWN_SCREEN, entityId: "c-2" } });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN, entityId: "c-2" });
+  });
+
+  test("a target sent as JSON text opens its screen", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: JSON.stringify({ screenId: KNOWN_SCREEN }) });
+    expect(harness.navigate).toHaveBeenCalledWith({ screenId: KNOWN_SCREEN });
+  });
+
+  test("a message of another administration opens no screen", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: { screenId: KNOWN_SCREEN, entityId: "c-3" }, tenantId: "other-tenant" });
+    expect(harness.navigate).not.toHaveBeenCalled();
+  });
+
+  test("a target with an unknown screen or broken text is ignored", () => {
+    const harness = openerHarness();
+    render(harness.element);
+    harness.tap({ target: { screenId: "other:screen:nowhere" } });
+    harness.tap({ target: "{not json" });
+    harness.tap({ target: 5 });
     expect(harness.navigate).not.toHaveBeenCalled();
   });
 

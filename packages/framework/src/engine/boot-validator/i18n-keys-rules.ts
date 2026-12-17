@@ -11,6 +11,12 @@ export const I18N_RULES = {
     summary: "Every translation key the generated settings hub requires is defined.",
     fix: "Add the key via r.translations(...) in the owning feature.",
   },
+  missingCategoryKey: {
+    id: "i18n/missing-category-key",
+    summary:
+      "Every notification category in a catalog entry has a label and a hint text, because the settings screen shows them.",
+    fix: "Add delivery.category.<id>.label and delivery.category.<id>.hint via r.translations(...) in the feature that declares the category.",
+  },
   localeInconsistent: {
     id: "i18n/locale-inconsistent",
     summary: "Every locale a feature uses is maintained for every one of its translation keys.",

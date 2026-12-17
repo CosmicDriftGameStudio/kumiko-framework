@@ -25,6 +25,7 @@ import {
   DEV_TENANT_ID,
   NORDLICHT_TENANT_ID,
   NORDLICHT_TENANT_NAME,
+  NOTICES_TENANTS,
 } from "./auth-constants";
 import { HelpAction } from "./help-action";
 
@@ -35,6 +36,10 @@ const tenantName = (tenantId: string): string => {
   if (tenantId === DEV_TENANT_ID) return "Dev Tenant";
   if (tenantId === BETA_TENANT_ID) return "Beta Tenant";
   if (tenantId === NORDLICHT_TENANT_ID) return NORDLICHT_TENANT_NAME;
+  const noticesTenant = Object.values(NOTICES_TENANTS).find(
+    (tenant) => tenant.tenantId === tenantId,
+  );
+  if (noticesTenant !== undefined) return noticesTenant.tenantName;
   return tenantId.slice(0, 8);
 };
 

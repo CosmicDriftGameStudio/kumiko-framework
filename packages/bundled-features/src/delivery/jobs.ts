@@ -34,7 +34,12 @@ import {
 } from "./attachment-ref.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
 import { buildChannelContext } from "./channel-context.ts";
-import { DeliveryJobs, deliveryIdempotencyRedisKey, deliveryPriorityRank } from "./constants.ts";
+import {
+  DeliveryJobs,
+  deliveryIdempotencyRedisKey,
+  deliveryPriorityRank,
+  EMAIL_CHANNEL_NAME,
+} from "./constants.ts";
 import { selectNotificationPolicies } from "./db/queries/policies.ts";
 import { collectChannels } from "./delivery-service.ts";
 import { WHEN_UNREAD_WAIT_MS } from "./effective-delivery-mode.ts";
@@ -44,6 +49,11 @@ import {
   jobContentFieldSchema,
   openJobContent,
 } from "./job-content-seal.ts";
+import {
+  MAIL_SETTINGS_URL_DATA_KEY,
+  mailFooterNoteFor,
+  withMailFooterNote,
+} from "./mail-footer-note.ts";
 import {
   catalogDeliveryMode,
   catalogEntryOf,
@@ -151,6 +161,43 @@ function toMessage(message: DeliveryJobContent["message"]): ChannelMessage {
     data: message.data,
     locale: message.locale,
   };
+}
+
+// Mails of the notification catalog say why they come and where to change it.
+async function withCatalogFooterNote(
+  message: ChannelMessage,
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  tenantId: TenantId,
+): Promise<ChannelMessage> {
+  const entry = catalogEntryOf(ctx.registry, p.notificationType);
+  const { systemDb } = ctx;
+  // skip: not a catalog mail to a user, nothing to explain
+  if (
+    entry === undefined ||
+    systemDb === undefined ||
+    ctx.registry === undefined ||
+    p.channelName !== EMAIL_CHANNEL_NAME ||
+    p.recipientIsUser !== true ||
+    p.recipientId === null
+  ) {
+    return message;
+  }
+  const settingsUrl = message.data?.[MAIL_SETTINGS_URL_DATA_KEY];
+  const note = await mailFooterNoteFor({
+    db: requireTenantScopedDeps(ctx, tenantId).db,
+    systemDb,
+    registry: ctx.registry,
+    tenantId,
+    userId: p.recipientId,
+    entry,
+    notificationType: p.notificationType,
+    channelName: p.channelName,
+    locale: message.locale ?? "en",
+    settingsUrl: typeof settingsUrl === "string" ? settingsUrl : undefined,
+    hasUnsubscribeLink: typeof message.data?.["unsubscribeUrl"] === "string",
+  });
+  return note === undefined ? message : withMailFooterNote(message, note);
 }
 
 function entryFor(
@@ -409,7 +456,7 @@ async function sendStep(
     return failAttempt(ctx, db, registry, p, null, "send_failed", err);
   }
   const { content } = opened;
-  const message = toMessage(content.message);
+  const message = await withCatalogFooterNote(toMessage(content.message), p, ctx, tenantId);
 
   let rendered: RenderedMessage | undefined = opened.rendered;
   if (rendered === undefined && channel.render) {
