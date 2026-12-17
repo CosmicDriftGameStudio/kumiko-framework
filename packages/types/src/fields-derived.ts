@@ -15,13 +15,7 @@
  *  value is the stored money read shape (`{ amount, currency, ... }`), the
  *  currency read next to the amount. A JS `derive` cannot return money. */
 export type DerivedValueType =
-  | "text"
-  | "number"
-  | "decimal"
-  | "boolean"
-  | "date"
-  | "timestamp"
-  | "money";
+  "text" | "number" | "decimal" | "boolean" | "date" | "timestamp" | "money";
 
 /** Clock injected into `derive` — never read `Temporal.Now`/`Date` inside a
  *  derive body (no-date-api guard + testability). The list-query handler passes

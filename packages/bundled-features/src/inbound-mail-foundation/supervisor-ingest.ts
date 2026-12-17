@@ -47,10 +47,7 @@ export type DispatchWrite = (args: {
 }) => Promise<{ readonly isSuccess: boolean; readonly data?: unknown; readonly error?: unknown }>;
 
 export type IngestBlockedReason =
-  | "file_storage_unavailable"
-  | "encryption_unavailable"
-  | "ingest_unavailable"
-  | "message_failing";
+  "file_storage_unavailable" | "encryption_unavailable" | "ingest_unavailable" | "message_failing";
 
 /** What earlier batches of the same poll proved to work. */
 export type IngestProof = {

@@ -100,11 +100,7 @@ export type PostQueryHookFn = (
 ) => Promise<{ rows: ReadonlyArray<Record<string, unknown>> }>;
 
 export type LifecycleHookFn =
-  | PreSaveHookFn
-  | PostSaveHookFn
-  | PreDeleteHookFn
-  | PostDeleteHookFn
-  | PostQueryHookFn;
+  PreSaveHookFn | PostSaveHookFn | PreDeleteHookFn | PostDeleteHookFn | PostQueryHookFn;
 
 export type { HookPhase } from "./hook-phase.ts";
 

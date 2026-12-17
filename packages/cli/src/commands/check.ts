@@ -9,14 +9,7 @@ const APP_CONFIG_FILE = "kumiko.config.ts";
 const BIOME_CONFIG_FILES = ["biome.json", "biome.jsonc"] as const;
 
 export type CheckStepId =
-  | "boot"
-  | "guards"
-  | "ui"
-  | "checks"
-  | "lint"
-  | "agent"
-  | "managed"
-  | "scripts";
+  "boot" | "guards" | "ui" | "checks" | "lint" | "agent" | "managed" | "scripts";
 
 const CHECK_STEP_IDS: readonly CheckStepId[] = [
   "boot",

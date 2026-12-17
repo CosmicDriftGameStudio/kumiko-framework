@@ -147,10 +147,7 @@ export async function reconcileSeededUserEmailVerified(
 // the key existed, key rotated, subject-key erased, stored with upper case),
 // which would otherwise stay invisible to every `fetchOne(userTable, { email })` lookup.
 export type UserEmailRewriteOutcome =
-  | "rewritten"
-  | "unchanged"
-  | typeof VERSION_CONFLICT_CODE
-  | "unique_violation";
+  "rewritten" | "unchanged" | typeof VERSION_CONFLICT_CODE | "unique_violation";
 
 export async function rewriteSeededUserEmail(
   db: DbRunner,

@@ -8,11 +8,7 @@ type BannerVariant = NonNullable<BannerProps["variant"]>;
 
 /** Every tone word any display primitive of the contract uses. */
 export type NativeToneName =
-  | StatusBadgeOptionTone
-  | BannerVariant
-  | ProgressTone
-  | DashboardStatTone
-  | ToastIntent;
+  StatusBadgeOptionTone | BannerVariant | ProgressTone | DashboardStatTone | ToastIntent;
 
 type ToneFields = { readonly text: NativeColorField; readonly surface: NativeColorField };
 

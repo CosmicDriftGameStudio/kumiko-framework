@@ -56,8 +56,7 @@ export type TokenRefusal = {
 
 /** How to recognize this provider's tokens by looking at the raw bearer value. */
 export type TokenShape =
-  | { readonly kind: "jwt" }
-  | { readonly kind: "prefix"; readonly prefix: string };
+  { readonly kind: "jwt" } | { readonly kind: "prefix"; readonly prefix: string };
 
 export type AuthVerifier = (rawToken: string) => Promise<SessionUser | null>;
 

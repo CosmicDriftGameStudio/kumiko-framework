@@ -432,8 +432,7 @@ export type JobBackoffStrategy = "fixed" | "exponential";
 // `delayMs` is the base BullMQ multiplies: "fixed" keeps it constant,
 // "exponential" scales it delayMs * 2^(attemptsMade-1) per retry.
 export type JobBackoff =
-  | JobBackoffStrategy
-  | { readonly type: JobBackoffStrategy; readonly delayMs?: number | undefined };
+  JobBackoffStrategy | { readonly type: JobBackoffStrategy; readonly delayMs?: number | undefined };
 
 // `skip`: an enqueue over the limit is dropped (dispatch returns
 // "skipped:max-per-tenant"). `defer`: nothing is dropped; the limit is checked
@@ -605,9 +604,7 @@ export type TemplateListVariableDef = TemplateVariableCommon & {
 export type TemplateImagesVariableDef = TemplateVariableCommon & { readonly type: "images" };
 
 export type TemplateVariableDef =
-  | TemplateScalarVariableDef
-  | TemplateListVariableDef
-  | TemplateImagesVariableDef;
+  TemplateScalarVariableDef | TemplateListVariableDef | TemplateImagesVariableDef;
 
 export type TemplateVariables = Readonly<Record<string, TemplateVariableDef>>;
 

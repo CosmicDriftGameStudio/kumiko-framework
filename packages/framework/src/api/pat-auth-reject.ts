@@ -4,10 +4,7 @@ import type { MiddlewareRejectCode } from "./auth-middleware.ts";
 // Rejections that happen in /api/* middleware, before any route runs. The audit feature sets the
 // hook to log them; a throwing hook never changes the HTTP answer.
 export type PatRejectReason =
-  | "rate_limit"
-  | "pat_mcp_only"
-  | "pat_not_mcp"
-  | "pat_dispatcher_routes_only";
+  "rate_limit" | "pat_mcp_only" | "pat_not_mcp" | "pat_dispatcher_routes_only";
 
 export type PatRejectedHook = (info: {
   readonly user: SessionUser;

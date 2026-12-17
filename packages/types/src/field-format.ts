@@ -11,15 +11,7 @@ export type CheckedTextFormat = (typeof CHECKED_TEXT_FORMATS)[number];
  *  German: DE plus 9 digits) are checked on write and in config forms; spaces are allowed
  *  and surrounding whitespace is trimmed on write. */
 export type TextFieldFormat =
-  | "email"
-  | "url"
-  | "website"
-  | "phone"
-  | "password"
-  | "month"
-  | "iban"
-  | "bic"
-  | "vatId";
+  "email" | "url" | "website" | "phone" | "password" | "month" | "iban" | "bic" | "vatId";
 
 const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 const MOD_97_RESIDUE = 1;

@@ -23,8 +23,7 @@ import { isLetterPrepared } from "../row-guards.ts";
 import { transitionLetter } from "../transitions.ts";
 
 type ApprovePrepared =
-  | { readonly kind: "already-prepared" }
-  | ({ readonly kind: "upload" } & UploadedLetterDocument);
+  { readonly kind: "already-prepared" } | ({ readonly kind: "upload" } & UploadedLetterDocument);
 
 export function createApproveHandler(limitKey: ConfigKeyHandle<"number">) {
   return defineWriteHandler({

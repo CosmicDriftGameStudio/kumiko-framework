@@ -181,13 +181,10 @@ export type BinaryBodySignatureExtraRoute<TVerified> = SignatureExtraRouteBase<T
 };
 
 export type SignatureExtraRoute<TVerified> =
-  | TextBodySignatureExtraRoute<TVerified>
-  | BinaryBodySignatureExtraRoute<TVerified>;
+  TextBodySignatureExtraRoute<TVerified> | BinaryBodySignatureExtraRoute<TVerified>;
 
 export type ExtraRouteDefinition =
-  | AnonymousExtraRoute
-  | UserExtraRoute
-  | SignatureExtraRoute<unknown>;
+  AnonymousExtraRoute | UserExtraRoute | SignatureExtraRoute<unknown>;
 
 /** Narrows a `SignatureExtraRoute<T>` into the storable `ExtraRouteDefinition`
  *  union. The single point where the verify/handler generic `T` is erased —

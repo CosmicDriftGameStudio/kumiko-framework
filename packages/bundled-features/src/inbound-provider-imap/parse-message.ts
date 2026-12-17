@@ -134,8 +134,7 @@ export function rejectedWithoutSource(args: {
 }
 
 export type ParsedOrRejected =
-  | { readonly message: RawInboundMessage }
-  | { readonly rejected: RejectedInboundMessage };
+  { readonly message: RawInboundMessage } | { readonly rejected: RejectedInboundMessage };
 
 /** A mail the MIME parser cannot handle must not stop the mailbox: it is reported as rejected so the
  *  foundation quarantines it and the cursor moves on. */

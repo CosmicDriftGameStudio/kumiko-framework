@@ -390,8 +390,7 @@ export type AnonymousAccessOption =
   | ((deps: RunProdAppDeps) => import("@cosmicdrift/kumiko-framework/api").AnonymousAccessConfig);
 
 export type ExtraContextOption =
-  | Record<string, unknown>
-  | ((deps: RunProdAppDeps) => Record<string, unknown>);
+  Record<string, unknown> | ((deps: RunProdAppDeps) => Record<string, unknown>);
 
 /** Per-host routing decision for the staticDir fallback, returned from
  *  hostDispatch. Three modes:

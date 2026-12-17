@@ -161,8 +161,7 @@ export function maxRowsOfToolCall(
 }
 
 type PayloadResult =
-  | { readonly ok: true; readonly value: Readonly<Record<string, unknown>> }
-  | ToolCallFailure;
+  { readonly ok: true; readonly value: Readonly<Record<string, unknown>> } | ToolCallFailure;
 
 function isFilterOp(value: unknown): value is FilterOp {
   return isOneOf(FILTER_OPS, value);

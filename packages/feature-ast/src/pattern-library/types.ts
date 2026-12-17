@@ -223,13 +223,7 @@ export type FormFieldSpec =
  * inside a category.
  */
 export type PatternCategory =
-  | "data"
-  | "behaviour"
-  | "ui"
-  | "meta"
-  | "background"
-  | "cross-cutting"
-  | "advanced";
+  "data" | "behaviour" | "ui" | "meta" | "background" | "cross-cutting" | "advanced";
 
 export type PatternFormSchema = {
   readonly kind: FeaturePatternKind;

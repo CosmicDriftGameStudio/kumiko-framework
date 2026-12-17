@@ -150,10 +150,7 @@ function labelTextFor(ctx: HandlerContext, locale: string): LabelText {
 }
 
 export type PreviewCheckCode =
-  | "resources_resolved"
-  | "text_present"
-  | "size_under_cap"
-  | "required_placeholders";
+  "resources_resolved" | "text_present" | "size_under_cap" | "required_placeholders";
 
 export type PreviewCheck = {
   readonly code: PreviewCheckCode;

@@ -1,13 +1,5 @@
 export type DocumentToolbarBlock =
-  | "image"
-  | "table"
-  | "button"
-  | "divider"
-  | "repeat"
-  | "pageBreak"
-  | "align"
-  | "steps"
-  | "images";
+  "image" | "table" | "button" | "divider" | "repeat" | "pageBreak" | "align" | "steps" | "images";
 
 export const MAIL_DOCUMENT_BLOCKS = [
   "image",

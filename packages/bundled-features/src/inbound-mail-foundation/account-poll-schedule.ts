@@ -19,8 +19,7 @@ export function pollScheduleOf(options: {
 }
 
 type DeadlineOutcome<T> =
-  | { readonly timedOut: false; readonly value: T }
-  | { readonly timedOut: true };
+  { readonly timedOut: false; readonly value: T } | { readonly timedOut: true };
 
 /** Aborts the signal when the deadline passes. The abandoned work may still settle later; its
  *  outcome is dropped and a late rejection is swallowed. */

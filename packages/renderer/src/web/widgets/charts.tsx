@@ -193,8 +193,7 @@ export type TimeseriesYAxis = {
 /** Pixel height, or one height per viewport class. `narrowBelowPx` defaults
  *  to the shared narrow-viewport breakpoint (768). */
 export type TimeseriesHeight =
-  | number
-  | { readonly narrow: number; readonly wide: number; readonly narrowBelowPx?: number };
+  number | { readonly narrow: number; readonly wide: number; readonly narrowBelowPx?: number };
 
 export type TimeseriesXAxis = {
   readonly format: (atMs: number) => string;

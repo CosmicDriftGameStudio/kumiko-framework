@@ -30,9 +30,7 @@ export type AppendMissingExtractEventOptions = {
 };
 
 export type AppendMissingExtractEventResult =
-  | "appended-ready"
-  | "appended-failed"
-  | "already-terminal";
+  "appended-ready" | "appended-failed" | "already-terminal";
 
 // Version 1 of the stream is the extract's created event; anything beyond it is the terminal event.
 const CREATED_ONLY_STREAM_VERSION = 1;

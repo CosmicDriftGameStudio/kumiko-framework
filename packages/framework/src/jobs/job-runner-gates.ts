@@ -232,8 +232,7 @@ export async function deferOverTenantLimit(
 }
 
 export type SequentialSlot =
-  | { readonly kind: "run"; readonly lockToken: string | null }
-  | { readonly kind: "deferred" };
+  { readonly kind: "run"; readonly lockToken: string | null } | { readonly kind: "deferred" };
 
 // Sequential gate: try to claim the per-name lock. If another worker
 // (or this worker on a different bullJob) holds it, the run is moved to

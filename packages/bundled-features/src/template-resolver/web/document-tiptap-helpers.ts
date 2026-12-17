@@ -28,14 +28,7 @@ export function previewsKey(previews: Readonly<Record<string, DocumentResourcePr
 }
 
 export type PanelKind =
-  | "link"
-  | "placeholder"
-  | "image"
-  | "button"
-  | "repeat"
-  | "align"
-  | "steps"
-  | "images";
+  "link" | "placeholder" | "image" | "button" | "repeat" | "align" | "steps" | "images";
 
 // Blocks that stay in the canvas toolbar; the rest moves into the overflow menu.
 export const CANVAS_INLINE_BLOCKS: readonly DocumentToolbarBlock[] = ["image", "table"];

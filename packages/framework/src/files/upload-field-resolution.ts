@@ -63,8 +63,7 @@ export function resolveAttachedField(
 }
 
 type UploadFieldResolution =
-  | AttachedFieldResolution
-  | { readonly kind: "rejected"; readonly error: string };
+  AttachedFieldResolution | { readonly kind: "rejected"; readonly error: string };
 
 export function resolveUploadField(
   registry: Registry | undefined,

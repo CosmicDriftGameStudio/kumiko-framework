@@ -8,8 +8,7 @@ import type { ExportPlan } from "./export-screen.ts";
 export type ExportRow = Readonly<Record<string, unknown>>;
 
 export type ExportRowsResult =
-  | { readonly tooMany: false; readonly rows: readonly ExportRow[] }
-  | { readonly tooMany: true };
+  { readonly tooMany: false; readonly rows: readonly ExportRow[] } | { readonly tooMany: true };
 
 // Paging, sizing and aggregation belong to the server here; `filter` is replaced from the screen
 // below, so a client can neither widen the fixed screen filter nor smuggle another one in.

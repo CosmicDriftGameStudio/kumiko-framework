@@ -13,10 +13,7 @@ import {
 } from "ts-morph";
 
 export type ApiTypeDeclaration =
-  | InterfaceDeclaration
-  | TypeAliasDeclaration
-  | EnumDeclaration
-  | ClassDeclaration;
+  InterfaceDeclaration | TypeAliasDeclaration | EnumDeclaration | ClassDeclaration;
 
 export function isApiTypeDeclaration(node: Node): node is ApiTypeDeclaration {
   return (

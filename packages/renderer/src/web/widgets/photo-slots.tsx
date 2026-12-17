@@ -34,8 +34,7 @@ export type PhotoSlotsProps = {
 };
 
 type SlotUploadState =
-  | { readonly kind: "uploading" }
-  | { readonly kind: "error"; readonly message: string };
+  { readonly kind: "uploading" } | { readonly kind: "error"; readonly message: string };
 
 const DEFAULT_ACCEPT: readonly string[] = ["image/*"];
 

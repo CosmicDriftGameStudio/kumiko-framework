@@ -19,8 +19,7 @@ export type KeyedBootSeed<Args extends readonly unknown[]> = {
 };
 
 export type BootSeedEntry<Args extends readonly unknown[]> =
-  | ((...args: Args) => Promise<void>)
-  | KeyedBootSeed<Args>;
+  ((...args: Args) => Promise<void>) | KeyedBootSeed<Args>;
 
 function isKeyedBootSeed<Args extends readonly unknown[]>(
   entry: BootSeedEntry<Args>,

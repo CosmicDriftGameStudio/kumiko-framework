@@ -12,8 +12,7 @@ export type { LegalContentBlock };
 // `path` is resolved against the process cwd (the app root for `bun bin/main.ts`),
 // not against this module, so apps can keep their generated JSON where it is.
 export type LegalContentSeedSource =
-  | { readonly blocks: readonly LegalContentBlock[] }
-  | { readonly path: string };
+  { readonly blocks: readonly LegalContentBlock[] } | { readonly path: string };
 
 export type LegalContentSeedFn = (deps: { readonly db: DbConnection }) => Promise<void>;
 

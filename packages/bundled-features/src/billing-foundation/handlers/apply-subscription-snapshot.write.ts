@@ -26,10 +26,7 @@ import {
 } from "./process-event.write.ts";
 
 export type SyncSubscriptionSkipReason =
-  | "no_live_subscription"
-  | "provider_cannot_retrieve"
-  | "not_found"
-  | "unchanged";
+  "no_live_subscription" | "provider_cannot_retrieve" | "not_found" | "unchanged";
 
 export type SyncSubscriptionResult =
   | { readonly synced: true }

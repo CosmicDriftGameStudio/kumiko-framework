@@ -248,8 +248,7 @@ function unitDisplaySpec(spec: Record<string, unknown>): Intl.NumberFormatOption
 
 type CellFormatSpec = { format: string } & Record<string, unknown>;
 type CellTranslate =
-  | ((key: string, params?: Readonly<Record<string, string | number>>) => string)
-  | undefined;
+  ((key: string, params?: Readonly<Record<string, string | number>>) => string) | undefined;
 type CellFormatter = (spec: CellFormatSpec, value: unknown, translate: CellTranslate) => string;
 
 export function isEmptyCellValue(value: unknown): boolean {

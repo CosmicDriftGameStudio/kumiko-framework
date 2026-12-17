@@ -6,8 +6,7 @@ import {
 } from "./web/constants.ts";
 
 export type PatConfigReader =
-  | ((key: typeof MCP_TOKEN_MAX_DAYS_KEY) => Promise<unknown>)
-  | undefined;
+  ((key: typeof MCP_TOKEN_MAX_DAYS_KEY) => Promise<unknown>) | undefined;
 
 export async function mcpMaxDays(config: PatConfigReader): Promise<number> {
   const configured = await config?.(MCP_TOKEN_MAX_DAYS_KEY);

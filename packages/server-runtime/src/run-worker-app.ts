@@ -88,8 +88,7 @@ import type { UnsubscribeOption } from "./resolve-unsubscribe-wiring.ts";
 import type { ConfigOverridesInput } from "./run-prod-app-boot-context.ts";
 
 export type WorkerContextOption =
-  | Record<string, unknown>
-  | ((deps: WorkerDeps) => Record<string, unknown>);
+  Record<string, unknown> | ((deps: WorkerDeps) => Record<string, unknown>);
 
 export type WorkerDeps = {
   readonly db: DbConnection;

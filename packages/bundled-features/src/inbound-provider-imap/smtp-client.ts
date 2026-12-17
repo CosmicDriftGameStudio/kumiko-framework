@@ -28,11 +28,7 @@ export type SmtpLogin = {
 };
 
 export type SmtpFailure =
-  | "hostUnreachable"
-  | "loginRejected"
-  | "tlsFailed"
-  | "connectFailed"
-  | "rejected";
+  "hostUnreachable" | "loginRejected" | "tlsFailed" | "connectFailed" | "rejected";
 
 // Carries only the category and the library code: the raw error holds the host and the server
 // response, which stay in the server log.

@@ -219,8 +219,7 @@ function clientFeaturesElements(prop: Node | undefined): Node[] | undefined {
 }
 
 type ClientFeaturesLookup =
-  | { readonly found: false }
-  | { readonly found: true; readonly registersGerman: boolean };
+  { readonly found: false } | { readonly found: true; readonly registersGerman: boolean };
 
 const CLIENT_FEATURES_ABSENT: ClientFeaturesLookup = { found: false };
 // An options source the guard cannot see into could hold (or override) clientFeatures —

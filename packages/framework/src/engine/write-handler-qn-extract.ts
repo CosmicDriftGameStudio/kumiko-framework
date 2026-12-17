@@ -23,8 +23,7 @@ export function extractDispatcherWriteQnsFromSource(source: string): readonly st
 }
 
 export type WriteHandlerQnValidation =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 /** Validate a single QN against optional known set (kebab-normalized). */
 export function validateDispatcherWriteQn(

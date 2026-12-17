@@ -303,8 +303,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   describe("record action redirect wiring across all four call sites", () => {
     type Redirect =
-      | string
-      | { screen: string; idFrom?: string; searchParams?: Record<string, string> };
+      string | { screen: string; idFrom?: string; searchParams?: Record<string, string> };
     type Site =
       | "projectionDetail header"
       | "projectionDetail section"

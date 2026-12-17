@@ -29,8 +29,7 @@ import { handlerAccessError } from "./handler-access-error.ts";
 export type PreHandlerGateMode = "charge" | "recheck";
 
 export type PreHandlerGateResult =
-  | { readonly isSuccess: true; readonly payload: unknown }
-  | WriteFailure;
+  { readonly isSuccess: true; readonly payload: unknown } | WriteFailure;
 
 async function rejectDisabledFeature(
   ctx: DispatchContext,

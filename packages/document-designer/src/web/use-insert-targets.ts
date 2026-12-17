@@ -2,13 +2,7 @@ import type { DocumentEditorHandle } from "@cosmicdrift/kumiko-bundled-features/
 import { useRef } from "react";
 
 export type InsertField =
-  | "subject"
-  | "previewText"
-  | "headerChip"
-  | "footerNote"
-  | "body"
-  | "title"
-  | "author";
+  "subject" | "previewText" | "headerChip" | "footerNote" | "body" | "title" | "author";
 
 export type InsertTargets = {
   readonly register: (field: InsertField) => (handle: DocumentEditorHandle | null) => void;
