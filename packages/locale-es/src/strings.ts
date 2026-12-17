@@ -1037,6 +1037,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-input.summary-rows": "{name}: {count} filas",
   "kumiko.field.file-input.not-utf8":
     "{name} no es un archivo de texto UTF-8 y no se ha leído. Guarda el archivo como UTF-8 (por ejemplo CSV UTF-8) y vuelve a elegirlo.",
+  "kumiko.field.file-input.unreadable":
+    "{name} no se pudo leer: el archivo supera los 5 MB o no se pudo abrir. Elige un archivo más pequeño.",
   "kumiko.field.file-upload.attached": "Archivo adjunto",
   "kumiko.field.file-upload.change": "Cambiar",
   "kumiko.field.file-upload.remove": "Quitar",
@@ -1377,6 +1379,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.submit": "Enviar enlace",
   "kumiko.native.emailRequest.sent":
     "Si todo es correcto, un correo va de camino a {email}. El enlace abre el sitio web; después se inicia sesión aquí en la aplicación.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Si todo es correcto, un correo va de camino a {email}. El enlace abre el sitio web, donde se establece la nueva contraseña.",
   "kumiko.native.emailRequest.resend": "Enviar de nuevo",
   "kumiko.native.emailRequest.back": "Volver al inicio de sesión",
   "kumiko.native.emailRequest.unexpected": "No ha funcionado. Inténtalo de nuevo más tarde.",
@@ -4246,6 +4250,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Llamada desde un sitio web no autorizado",
   "audit.token.reason.revoked": "El token fue revocado",
   "audit.token.reason.expired": "El token ha caducado",
+  "audit.token.reason.wrong_route": "Token usado en una ruta para la que no está previsto",
+  "audit.token.reason.wrong_kind": "El token no es un token MCP",
+  "audit.token.reason.kind_not_allowed": "La app ya no permite este tipo de token",
   "audit.token.rows.none": "no se leyó nada",
   "audit.token.alert.title": "{name}: {count} llamadas rechazadas",
   "audit.token.alert.unknown": "Token desconocido {prefix}",

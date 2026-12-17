@@ -1,0 +1,17 @@
+appId: rocks.kumiko.nativeshell
+---
+# Run last: it resolves every open incident of the server it runs against.
+- runScript:
+    file: resolve-all-incidents.js
+    env:
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- runFlow: login.yaml
+- extendedWaitUntil:
+    visible:
+      id: dashboard-stat-open-incidents
+    timeout: 15000
+- assertVisible: "Offene Vorfälle, 0"
+- assertNotVisible: ".*Vorfälle offen.*"
+- takeScreenshot: 110-alles-gruen

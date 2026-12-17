@@ -93,4 +93,8 @@ export type HeaderSpec = {
 };
 
 /** The system search field draws its own magnifier; a trailing ellipsis in the hint only repeats it. */
-export const searchHintOf = (text: string): string => text.replace(/[.…]+$/, "");
+export const searchHintOf = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === "." || text[end - 1] === "…")) end -= 1;
+  return text.slice(0, end);
+};

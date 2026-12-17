@@ -1,6 +1,6 @@
 import type { TenantWriteTarget } from "@cosmicdrift/kumiko-types/handlers";
 import { crossTenantReadsGrantFor, escapeHatchFor } from "@cosmicdrift/kumiko-types/handlers";
-import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
+import { isAgentToolCallScope } from "../api/request-context-scopes.ts";
 
 import type { DbConnection, DbTx } from "../db/connection.ts";
 import { createHandlerCrossTenantReads } from "../db/cross-tenant-reads.ts";
@@ -38,7 +38,7 @@ export function buildTenantScopedDb(
   // would bypass the tenant and read filtering the tool result relies on. A token session never
   // leaves its tenant.
   const grantsEscapeHatches =
-    foreignTenantId === undefined && !isAgentToolCallScope() && !isTokenBoundScope();
+    foreignTenantId === undefined && !isAgentToolCallScope() && !isTokenSession(user);
   const options = {
     db: source,
     tenantId: foreignTenantId ?? user.tenantId,
@@ -71,7 +71,7 @@ function buildHandlerCrossTenantReads(scope: HandlerContextScope) {
   // An agent tool call runs with the user's session but feeds the LLM context, so
   // cross-tenant rows must never reach it, even when unsafeRaw implies the grant.
   const crossTenantReadsReason =
-    isAgentToolCallScope() || isTokenBoundScope()
+    isAgentToolCallScope() || isTokenSession(user)
       ? undefined
       : crossTenantReadsGrantFor(handlerEscapeHatch)?.reason;
   return dbSource && crossTenantReadsReason !== undefined

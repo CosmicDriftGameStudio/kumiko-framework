@@ -5,8 +5,8 @@ import * as jose from "jose";
 import type { DbRow } from "../db/connection.ts";
 import { stripReservedTokenRoles } from "../engine/membership-roles.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
-
 import { InternalError } from "../errors/index.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 
 export type JwtPayload = {
   // JWT `sub` is a string per RFC 7519. Matches SessionUser.id — a UUID-string
@@ -258,7 +258,7 @@ export function loadJwtSecretOrKeyring(
   if (!keys[signKid]) {
     throw new Error(
       `[jwt] ${JWT_CURRENT_VERSION_VAR}="${currentRaw}" not present in the keyring ` +
-        `(have versions: ${Object.keys(keys).sort().join(", ")}). ` +
+        `(have versions: ${Object.keys(keys).sort(compareByCodepoint).join(", ")}). ` +
         `Check JWT_SECRET_V${currentRaw} is set.`,
     );
   }

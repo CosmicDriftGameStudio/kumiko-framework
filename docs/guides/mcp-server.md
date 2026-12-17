@@ -34,7 +34,8 @@ features: [
 The token screen "My tokens" has no menu entry of its own. Place it from one of your app's features:
 
 ```ts illustration
-r.nav({ id: "api-tokens", label: "my-app:nav:api-tokens", screen: "personal-access-tokens:screen:api-tokens" });
+r.nav({ id: "api-tokens", label: "my-app:nav.apiTokens", screen: "personal-access-tokens:screen:api-tokens" });
+r.translations({ keys: { "my-app:nav.apiTokens": { de: "Meine Tokens", en: "My tokens" } } });
 ```
 
 If your app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP.
@@ -88,11 +89,12 @@ cd samples/apps/use-all-bundled
 export DATABASE_URL=postgresql://kumiko:kumiko@localhost:15432/kumiko_dev
 export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:15432/kumiko_test
 export REDIS_URL=redis://localhost:16379
-export JWT_SECRET=$(openssl rand -base64 48) KUMIKO_SECRETS_MASTER_KEY_V1=$(openssl rand -base64 32)
+[ -f .env.dev-secrets ] || printf 'export JWT_SECRET=%s\nexport KUMIKO_SECRETS_MASTER_KEY_V1=%s\n' "$(openssl rand -base64 48)" "$(openssl rand -base64 32)" > .env.dev-secrets
+source .env.dev-secrets
 bun run dev
 ```
 
-Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then continue with step 2: "My tokens" is in the menu under Administration, the scope is "Ledger (read)". The ledger starts empty, so a first question is answered with "no transactions"; the client still lists and calls the tools. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
+Keep `.env.dev-secrets` across restarts: with new values, data encrypted before can no longer be read and every session becomes invalid. Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then continue with step 2: "My tokens" is in the menu under Administration, the scope is "Ledger (read)". The ledger starts empty, so a first question is answered with "no transactions"; the client still lists and calls the tools. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
 
 ## What a token sees
 

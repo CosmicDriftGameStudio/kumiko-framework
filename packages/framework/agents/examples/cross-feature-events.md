@@ -265,8 +265,13 @@ describe("cross-feature reactions via ctx.events.append + r.multiStreamProjectio
 // measured and audited like a crossTenantReads use.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { EscapeHatchUseEvent } from "@cosmicdrift/kumiko-framework/engine";
-import { append } from "@cosmicdrift/kumiko-framework/event-store";
+import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  eventConsumerStateTable,
+  SHARED_INSTANCE_SENTINEL,
+} from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { OPERATOR_TENANT_ID, pubsubOrderFeature } from "../feature";
@@ -402,7 +407,47 @@ describe("r.multiStreamProjection with crossTenant", () => {
       {},
       customerA,
     );
-    expect(rejected.code).toBe("internal_error");
+    expect(rejected.code).toBe("access_denied");
+  });
+
+  test("ids inside an open gap are not reported as processed, and the projection is not caught up", async () => {
+    for (const customer of ["Alice", "Anna", "Bob"]) {
+      await stack.http.writeOk(
+        "pubsub-orders:write:order:place",
+        { customer, product: "Widget" },
+        customerA,
+      );
+    }
+    await stack.eventDispatcher?.runOnce();
+
+    const events = await selectMany<{ id: bigint; createdAt: Temporal.Instant }>(
+      stack.db,
+      eventsTable,
+      {},
+      { orderBy: { col: "id", direction: "asc" } },
+    );
+    // Each order writes two events in one transaction, so the third event is the first of the second order.
+    const [, lastBeforeGap, gapStart] = events;
+    if (!lastBeforeGap || !gapStart) throw new Error("expected at least three events");
+    expect(Temporal.Instant.compare(lastBeforeGap.createdAt, gapStart.createdAt)).toBeLessThan(0);
+
+    // An id below the cursor that never became visible: the processed prefix ends right before it.
+    await updateMany(
+      stack.db,
+      eventConsumerStateTable,
+      { pendingGaps: [{ from: gapStart.id.toString(), to: gapStart.id.toString(), xmax: "0" }] },
+      { name: OPERATOR_PROJECTION, instanceId: SHARED_INSTANCE_SENTINEL },
+    );
+
+    const { progress } = await stack.http.queryOk<ProgressResult>(
+      "pubsub-orders:query:operator:progress",
+      {},
+      operator,
+    );
+    expect(progress?.caughtUp).toBe(false);
+    expect(
+      Temporal.Instant.from(progress?.processedUpTo ?? "").equals(lastBeforeGap.createdAt),
+    ).toBe(true);
   });
 });
 ```
@@ -577,8 +622,10 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     }),
   });
 
-  // How far the projection has processed the event log. A dashboard shows a day once this timestamp is
-  // past the end of the day, or once caughtUp is true (a quiet night brings no later event); ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
+  // How far the projection has processed the event log. created_at is set when the writing transaction
+  // starts, so an older event can still commit behind a newer one: a dashboard shows a day only once this
+  // timestamp, or a caughtUp reading, is past the end of the day plus a margin longer than the longest
+  // transaction. ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
   // and needs neither systemDb nor unsafeRaw. Allowed only for the target tenant of a crossTenant projection
   // (or an r.systemScope() handler); the cursor is global, so any other tenant would see foreign activity.
   r.queryHandler({

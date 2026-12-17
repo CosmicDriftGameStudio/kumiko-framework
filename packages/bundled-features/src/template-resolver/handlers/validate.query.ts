@@ -5,6 +5,7 @@ import {
   type SessionUser,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { isRowDeliveredTo } from "../api.ts";
 import type { TemplateWriteScope } from "../layout-regions.ts";
@@ -116,7 +117,7 @@ export async function validateTemplateDraft(
       i18nKey: "templateResolver.warnings.resourceNotUploaded" as const,
     })),
     variables,
-    systemPlaceholders: [...systemPlaceholdersFor(kind)].sort(),
+    systemPlaceholders: [...systemPlaceholdersFor(kind)].sort(compareByCodepoint),
     emptyCompanyData: [
       ...(await emptyCompanyData(ctx, {
         kind,

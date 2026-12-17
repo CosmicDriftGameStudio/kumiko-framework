@@ -39,4 +39,15 @@ describe("RelatedPhotoGrid image URLs", () => {
     const { container } = renderGrid(["//evil.test/x.png"]);
     expect(container.querySelector("img")).toBeNull();
   });
+
+  test("an absolute URL on the app origin outside the file routes does not reach an image element", () => {
+    const { container } = renderGrid([`${window.location.origin}/api/auth/logout`]);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  test("an absolute URL on the app origin inside the file routes renders", () => {
+    const url = `${window.location.origin}/api/files/link/abc`;
+    const { container } = renderGrid([url]);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(url);
+  });
 });

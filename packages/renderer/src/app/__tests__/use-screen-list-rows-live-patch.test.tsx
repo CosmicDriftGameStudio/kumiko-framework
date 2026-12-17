@@ -770,6 +770,37 @@ describe("useScreenListRows live row patch", () => {
     expect(hook.result.current.waiting.count).toBe(1);
   });
 
+  test("a second click while all loaded pages reload sends no further request", async () => {
+    const server = createServer([row("a"), row("b"), row("c"), row("d")], 2);
+    const { hook } = setup(server, { infinite: true });
+    await advance(0);
+    await act(async () => {
+      hook.result.current.infinite?.onReachEnd();
+    });
+    await advance(0);
+    let release: () => void = () => {};
+    server.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      void hook.result.current.showNewData();
+    });
+    await settle();
+    const callsAfterFirstClick = server.state.calls.length;
+
+    await act(async () => {
+      await hook.result.current.showNewData();
+    });
+    await settle();
+    expect(server.state.calls.length).toBe(callsAfterFirstClick);
+
+    server.state.hold = undefined;
+    await act(async () => {
+      release();
+    });
+    await settle();
+  });
+
   test("infinite: the notice is gone after switching the filter away and back", async () => {
     const server = createServer([row("a"), row("b")], 5);
     const { hook, feed } = setup(server, { infinite: true });

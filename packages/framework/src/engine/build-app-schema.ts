@@ -48,6 +48,7 @@ import type {
   WorkspaceSchema,
 } from "../ui-types/index.ts";
 import { LIST_ROW_META_COLUMNS } from "../ui-types/list-row-meta.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import { collectUrlPrefillFieldsByScreenQn } from "./boot-validator/url-prefill-fields.ts";
 import { getZodObjectShape, getZodStringLiterals } from "./boot-validator/zod-shape.ts";
 import {
@@ -448,7 +449,7 @@ function actionFormLabelEntityFields(
 }
 
 function sortedUrlPrefillFields(declared: ReadonlySet<string> | undefined): string[] {
-  return declared === undefined ? [] : [...declared].sort();
+  return declared === undefined ? [] : [...declared].sort(compareByCodepoint);
 }
 
 // The screen is the one thing the renderer reads, so the per-verb excludeFields

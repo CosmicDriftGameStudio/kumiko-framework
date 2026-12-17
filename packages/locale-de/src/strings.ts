@@ -1047,6 +1047,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-input.summary-rows": "{name}: {count} Zeilen mit Daten",
   "kumiko.field.file-input.not-utf8":
     "{name} ist keine UTF-8-Textdatei und wurde nicht gelesen. Speichere die Datei als UTF-8 (z. B. CSV UTF-8) und wähle sie erneut.",
+  "kumiko.field.file-input.unreadable":
+    "{name} konnte nicht gelesen werden: Die Datei ist größer als 5 MB oder ließ sich nicht öffnen. Wähle eine kleinere Datei.",
   "kumiko.field.file-upload.attached": "Datei angehängt",
   "kumiko.field.file-upload.change": "Ändern",
   "kumiko.field.file-upload.remove": "Entfernen",
@@ -1385,6 +1387,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.submit": "Link senden",
   "kumiko.native.emailRequest.sent":
     "Wenn alles passt, ist eine E-Mail an {email} unterwegs. Der Link darin öffnet die Website; danach geht es hier in der App mit der Anmeldung weiter.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Wenn alles passt, ist eine E-Mail an {email} unterwegs. Der Link darin öffnet die Website, dort legst du das neue Passwort fest.",
   "kumiko.native.emailRequest.resend": "Erneut senden",
   "kumiko.native.emailRequest.back": "Zurück zur Anmeldung",
   "kumiko.native.emailRequest.unexpected": "Das hat nicht geklappt. Später noch einmal versuchen.",
@@ -4259,6 +4263,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Aufruf von einer nicht freigegebenen Website",
   "audit.token.reason.revoked": "Token wurde widerrufen",
   "audit.token.reason.expired": "Token ist abgelaufen",
+  "audit.token.reason.wrong_route": "Token an einer Route benutzt, für die er nicht gedacht ist",
+  "audit.token.reason.wrong_kind": "Token ist kein MCP-Token",
+  "audit.token.reason.kind_not_allowed": "Token-Art wird von dieser App nicht mehr erlaubt",
   "audit.token.rows.none": "nichts gelesen",
   "audit.token.alert.title": "{name}: {count} Zugriffe abgelehnt",
   "audit.token.alert.unknown": "Unbekanntes Token {prefix}",

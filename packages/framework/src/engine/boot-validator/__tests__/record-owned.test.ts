@@ -208,6 +208,28 @@ describe("validateEntityTenantRef", () => {
     expect(() => validateEntityTenantRef(feature)).toThrow(/personal and encrypted/);
   });
 
+  test("a plaintext tenantRef field with anonymize is not blamed on ciphertext", () => {
+    const feature = defineFeature("refs-anon", (r) => {
+      r.entity(
+        createEntity({
+          name: "anon-dealer",
+          table: "fw_tenant_ref_anon_dealers",
+          tenantRef: "dealerTenantId",
+          fields: {
+            dealerTenantId: createTextField({
+              personal: false,
+              reason: "test_fixture",
+              anonymize: () => null,
+            }),
+          },
+        }),
+      );
+    });
+    expect(() => validateEntityTenantRef(feature)).toThrow(
+      /plaintext personal data with an anonymize/,
+    );
+  });
+
   const rejects = (extra: FieldsMap, pattern: RegExp) =>
     expect(() => validateEntityTenantRef(tenantRefFeature("dealerTenantId", extra))).toThrow(
       pattern,

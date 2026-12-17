@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+
 // @runtime dev
 // biome-ignore-all lint/suspicious/noConsole: CLI script
 //
@@ -10,6 +11,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = resolve(HERE, "..");
@@ -263,7 +265,7 @@ export function buildSampleIndex(): SampleIndex {
   for (const name of bundledNames) {
     const row = scanned.get(name);
     const override = overrides[name];
-    const samples = row ? [...row.samples].sort() : [];
+    const samples = row ? [...row.samples].sort(compareByCodepoint) : [];
     const dedicated = samples.filter((s) => s !== USE_ALL_BUNDLED_SLUG);
     if (dedicated.length === 0 && !override) continue;
 

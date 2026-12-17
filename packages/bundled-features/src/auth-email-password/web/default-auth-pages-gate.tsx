@@ -63,7 +63,7 @@ function pickDefaultAuthPage(
   // No loggedInHref: the server's postAuthLanding decides where the visitor lands.
   if (path === resolvedPaths.signupComplete) return <SignupCompleteScreen loginHref={loginHref} />;
   if (path === resolvedPaths.inviteAccept) return <InviteAcceptScreen loginHref={loginHref} />;
-  // Redeems the token on mount, or shows the request form when the link is missing or spent.
+  // Shows a sign-in button that redeems the token on click, or the request form when the link is missing or spent.
   if (path === resolvedPaths.loginLink) return <LoginLinkScreen loginHref={loginHref} />;
   if (path === DEFAULT_SIGNUP_PATH) {
     return <DefaultSignupRoute loginHref={loginHref}>{children}</DefaultSignupRoute>;

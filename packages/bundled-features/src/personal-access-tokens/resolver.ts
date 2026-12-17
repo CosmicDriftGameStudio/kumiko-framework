@@ -45,7 +45,7 @@ export function createPatResolver(opts: {
   // A failing report must not change the answer: the caller still gets the uniform 401.
   const reportRefused = async (
     row: { id: string; userId: string; tenantId: string },
-    reason: "revoked" | "expired",
+    reason: "revoked" | "expired" | "kind_not_allowed",
   ): Promise<void> => {
     try {
       // @cast-boundary db-row → branded id: stored from a valid SessionUser.tenantId at create
@@ -82,14 +82,17 @@ export function createPatResolver(opts: {
     if (!row) return null;
     // The prefix and the stored kind must agree; a mismatch is no token.
     if ((row.kind === "mcp") !== rawToken.startsWith(MCP_TOKEN_PREFIX)) return null;
-    // Tokens minted before the app narrowed `kinds` stop working at once, like a revoked token.
-    if (!kinds.includes(row.kind === "mcp" ? "mcp" : "api")) return null;
     if (row.revokedAt !== null) {
       await reportRefused(row, "revoked");
       return null;
     }
     if (isExpiredAt(row.expiresAt)) {
       await reportRefused(row, "expired");
+      return null;
+    }
+    // Tokens minted before the app narrowed `kinds` stop working at once, like a revoked token.
+    if (!kinds.includes(row.kind === "mcp" ? "mcp" : "api")) {
+      await reportRefused(row, "kind_not_allowed");
       return null;
     }
     // @cast-boundary db-row → branded id: stored from a valid SessionUser.tenantId at create

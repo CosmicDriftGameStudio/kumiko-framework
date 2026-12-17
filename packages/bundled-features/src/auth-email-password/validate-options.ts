@@ -1,4 +1,9 @@
-import { bootRuleError, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  bootRuleError,
+  type FeatureDefinition,
+  QnTypes,
+  qn,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   AUTH_MFA_EMAIL_FACTOR_START_HANDLER,
   AUTH_MFA_FEATURE,
@@ -65,6 +70,21 @@ export function assertCodeLoginHasNoEmailMfaFactor(features: readonly FeatureDef
   }
 }
 
+// The exchange route skips auth-mfa's boot check for the login link because the handler runs the
+// checker itself; with no checker that exemption would be a way past the second factor.
+export function assertLoginLinkHasMfaChecker(
+  features: readonly FeatureDefinition[],
+  hasMfaStatusChecker: boolean,
+): void {
+  const mfaMounted = features.some((feature) => feature.name === AUTH_MFA_FEATURE);
+  if (mfaMounted && !hasMfaStatusChecker) {
+    throw bootRuleError(AUTH_EMAIL_PASSWORD_BOOT_RULES.loginLinkWithoutMfaChecker, {
+      message:
+        "[auth-email-password] loginLink next to auth-mfa needs an mfaStatusChecker, or the sign-in link would skip the second factor",
+    });
+  }
+}
+
 // A type that is unknown or sent without opt-in would make the checkbox promise something the app does not keep.
 export function assertSignupConsentTypesRequireOptIn(
   consent: SignupConsentOptions,
@@ -76,12 +96,15 @@ export function assertSignupConsentTypesRequireOptIn(
   if (consent.notificationTypes.length === 0) {
     fail("[auth-email-password] signupConsent.notificationTypes must list at least one type");
   }
+  const registered = new Map(
+    features.flatMap((feature) =>
+      Object.entries(feature.notifications ?? {}).map(
+        ([name, notification]) => [qn(feature.name, QnTypes.notify, name), notification] as const,
+      ),
+    ),
+  );
   for (const type of consent.notificationTypes) {
-    const [featureName, kind, name] = type.split(":");
-    const notification =
-      kind === "notify" && name !== undefined
-        ? features.find((feature) => feature.name === featureName)?.notifications[name]
-        : undefined;
+    const notification = registered.get(type);
     if (notification === undefined) {
       fail(
         `[auth-email-password] signupConsent.notificationTypes: "${type}" is not a registered notification (expected "feature:notify:name")`,

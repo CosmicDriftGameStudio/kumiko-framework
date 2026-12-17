@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   assertPayloadDepthAllowed,
   isOriginAllowed,
-  MCP_FEATURE_NAME,
   type McpRouteDeps,
   type McpRouteHandler,
   normalizeOrigin,
@@ -14,6 +13,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { emitMcpCall, type McpOutcome } from "@cosmicdrift/kumiko-framework/observability";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { Context } from "hono";
 import {
   dispatchToolCall,
@@ -22,7 +22,7 @@ import {
   type ToolDefinition,
   type ToolDispatchDescriptor,
 } from "../agent-tools/index.ts";
-import { AUDIT_FEATURE, createTokenAudit, type RowReservation } from "../audit/index.ts";
+import { createTokenAudit, isMcpEnabledFor, type RowReservation } from "../audit/index.ts";
 import { allRolesOf, buildFullMcpCatalog, buildMcpManifest, restrictToMcp } from "./catalog.ts";
 import {
   DATA_NOT_INSTRUCTIONS_NOTICE,
@@ -128,7 +128,7 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeo
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const entries = Object.entries(value).sort(([a], [b]) => compareByCodepoint(a, b));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
@@ -220,12 +220,22 @@ export function createMcpRouteHandler(
   const fullByRoles = new Map<string, ToolCatalog>();
   const manifestByKey = new Map<string, ReturnType<typeof buildMcpManifest>>();
   function fullCatalogFor(roles: readonly string[]): ToolCatalog {
-    const key = [...roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(",");
+    const key = [...roles].sort(compareByCodepoint).join(",");
     const cached = fullByRoles.get(key);
     if (cached) return cached;
     if (fullByRoles.size > 50) fullByRoles.clear();
     const built = buildFullMcpCatalog(registry, buildMcpManifest(registry, roles, "en"));
     fullByRoles.set(key, built);
+    return built;
+  }
+  // The scope-free view of a role catalog only depends on that catalog, so an unknown-tool loop
+  // does not filter the whole catalog again on every call.
+  const unscopedByFull = new WeakMap<ToolCatalog, ToolCatalog>();
+  function unscopedFor(full: ToolCatalog): ToolCatalog {
+    const cached = unscopedByFull.get(full);
+    if (cached) return cached;
+    const built = restrictToMcp(registry, full, writeAllowlist, undefined, options.generatedTools);
+    unscopedByFull.set(full, built);
     return built;
   }
   function restrictedFor(user: SessionUser, full: ToolCatalog): ToolCatalog {
@@ -374,7 +384,9 @@ export function createMcpRouteHandler(
     const restricted = restrictedFor(user, full);
     const descriptor = restricted.dispatchTable.get(name);
     if (descriptor === undefined) {
-      const hidden = full.dispatchTable.has(name);
+      // Only a tool the app exposes over MCP but the token scope leaves out is a scope denial; a tool
+      // the app keeps off MCP (e.g. generatedTools: false) is plain unknown.
+      const hidden = unscopedFor(full).dispatchTable.has(name);
       if (hidden) await reject(user, "scope", name);
       return rpcFailure(
         id,
@@ -577,7 +589,7 @@ export function createMcpRouteHandler(
       acceptLanguageTag(c.req.header("accept-language")) ??
         user.locale?.split("-")[0]?.toLowerCase(),
     );
-    const key = `${[...user.roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(",")}|${locale}`;
+    const key = `${[...user.roles].sort(compareByCodepoint).join(",")}|${locale}`;
     let manifest = manifestByKey.get(key);
     if (manifest === undefined) {
       if (manifestByKey.size > 50) manifestByKey.clear();
@@ -669,13 +681,13 @@ export function createMcpRouteHandler(
     );
   }
 
-  // MCP never runs without its log: a tenant without audit is refused like one without mcp-server.
   async function refuseDisabledFeature(user: SessionUser): Promise<Handled | null> {
     const { effectiveFeatures } = deps;
     if (effectiveFeatures === undefined) return null;
-    const enabled = async (feature: string) =>
-      isFeatureEnabledForTenant(effectiveFeatures, user.tenantId, feature);
-    if ((await enabled(MCP_FEATURE_NAME)) && (await enabled(AUDIT_FEATURE))) return null;
+    const mcpEnabled = await isMcpEnabledFor((feature) =>
+      isFeatureEnabledForTenant(effectiveFeatures, user.tenantId, feature),
+    );
+    if (mcpEnabled) return null;
     await reject(user, "feature_disabled");
     return fail(
       403,

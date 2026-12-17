@@ -14,6 +14,7 @@
 
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, relative as pathRelative, resolve, sep } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Project, type SourceFile } from "ts-morph";
 import { type BaselineRegression, compareToBaseline, findRepoRootFor } from "./baseline-compare";
 import { resetIgnoreTagUses } from "./ignore-tag";
@@ -46,6 +47,8 @@ export type GuardViolation = {
   readonly message: string;
   /** Hard finding no security baseline may freeze, e.g. a placeholder reason. */
   readonly neverFrozen?: boolean;
+  /** Set by baseline ratchets: "headroom" is a baseline that is looser than the code, "regression" a finding above it. */
+  readonly kind?: "headroom" | "regression";
 };
 
 export type GuardOutcome = {
@@ -216,9 +219,8 @@ export function baselineRatchet(args: {
     opts?: {
       readonly formatDriftRemediation?: string;
       readonly resolveLine?: (file: string) => number;
-      // For callers that only ask "would this fail on new findings": no console output, and
-      // headroom in the baseline is not a violation.
-      readonly quiet?: boolean;
+      // No console output; the violations are the same as in a normal run.
+      readonly silent?: boolean;
     },
   ): GuardViolation[];
   handleCli(current: Readonly<Record<string, number>>): boolean;
@@ -236,11 +238,13 @@ export function baselineRatchet(args: {
     regressions: readonly BaselineRegression[],
     message: (regression: BaselineRegression) => string,
     resolveLine: ((file: string) => number) | undefined,
+    kind: "headroom" | "regression" = "regression",
   ): GuardViolation[] =>
     regressions.map((regression) => ({
       file: regression.file,
       line: resolveLine?.(regression.file) ?? 1,
       message: message(regression),
+      kind,
     }));
   const baselineProblem = (message: string): GuardViolation[] => [
     { file: args.file, line: 1, message },
@@ -271,9 +275,8 @@ export function baselineRatchet(args: {
     opts?: {
       readonly formatDriftRemediation?: string;
       readonly resolveLine?: (file: string) => number;
-      // For callers that only ask "would this fail on new findings": no console output, and
-      // headroom in the baseline is not a violation.
-      readonly quiet?: boolean;
+      // No console output; the violations are the same as in a normal run.
+      readonly silent?: boolean;
     },
   ): GuardViolation[] => {
     if (!existsSync(args.file)) {
@@ -300,13 +303,14 @@ export function baselineRatchet(args: {
         opts?.resolveLine,
       ),
       ...regressionViolations(
-        opts?.quiet ? [] : reductions,
+        reductions,
         (reduction) =>
           `${args.unit} under baseline: baseline=${reduction.baseline} current=${reduction.current}. The baseline ${basename(args.file)} has headroom that would let new findings in unnoticed; tighten it with \`--write-baseline\` and commit it.`,
         opts?.resolveLine,
+        "headroom",
       ),
     ];
-    if (violations.length === 0 && !opts?.quiet) {
+    if (violations.length === 0 && !opts?.silent) {
       const frozen = Object.values(baseline.perFile).reduce((sum, count) => sum + count, 0);
       const total = Object.values(current).reduce((sum, count) => sum + count, 0);
       console.log(`  ✓ Baseline (${frozen}) — current ${total}`);
@@ -418,7 +422,7 @@ function runOneGuard(
   start: number,
 ): { readonly result: RunResult; readonly files: readonly SourceFile[] } {
   const scans = scan(guard, roots);
-  const paths = [...new Set(scans.flatMap((s) => s.files))].sort();
+  const paths = [...new Set(scans.flatMap((s) => s.files))].sort(compareByCodepoint);
   const files = paths.map((p) => project.getSourceFile(p) ?? project.addSourceFileAtPath(p));
   const outcome = guard.run(files, roots);
   const securityResult = applySecurityBaselineFor(guard, outcome, roots, deps);

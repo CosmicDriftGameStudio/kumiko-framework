@@ -138,11 +138,25 @@ export function createRequestLoginLinkHandler(opts: LoginLinkOptions) {
 
 // The token buckets key on the token, so several old tokens of one account would each get their
 // own allowance. This counts the mails per account, like the address bucket of an email request.
+// One script, so a dropped connection cannot leave the counter without a TTL; a counter that
+// already has none (left by an older INCR-then-EXPIRE) gets one on the next request.
+const INCREMENT_WITH_TTL = `
+local count = redis.call("INCR", KEYS[1])
+if count == 1 or redis.call("TTL", KEYS[1]) < 0 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return count
+`;
+
 export async function withinAccountMailBudget(redis: Redis, userId: string): Promise<boolean> {
   const key = `login-link:token-requests:${userId}`;
-  const count = await redis.incr(key);
-  if (count === 1) await redis.expire(key, AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS);
-  return count <= AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS;
+  const count = await redis.eval(
+    INCREMENT_WITH_TTL,
+    1,
+    key,
+    AUTH_EMAIL_ADDRESS_HOURLY_WINDOW_SECONDS,
+  );
+  return typeof count === "number" && count <= AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS;
 }
 
 // Resolves a token to the mailbox its link belonged to. Every refusal is the same null: unknown

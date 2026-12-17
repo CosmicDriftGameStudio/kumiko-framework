@@ -15,7 +15,10 @@ import {
 import { AuthMfaHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { AuthPasskeyHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { TenantQueries } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import type { AuthRoutesConfig } from "@cosmicdrift/kumiko-framework/api";
+import {
+  type AuthRoutesConfig,
+  exchangeHandlersWithoutMfaGate,
+} from "@cosmicdrift/kumiko-framework/api";
 import type { KmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   bindAppProjectionRegistry,
@@ -375,11 +378,8 @@ export function buildSharedAuthRoutes(
   features: readonly FeatureDefinition[],
 ): SharedAuthRoutes {
   // The exchange route mints sessions without a second factor, so with auth-mfa mounted it would be
-  // a way around MFA; only the login link runs the MFA gate itself.
-  const exchangeMethodsWithoutMfaGate = Object.keys(
-    effectiveAuth.sessionExchangeHandlers ?? {},
-  ).filter((method) => method !== LOGIN_LINK_SESSION_EXCHANGE_METHOD);
-  if (hasMfa && exchangeMethodsWithoutMfaGate.length > 0) {
+  // a way around MFA; only the login link handler runs the MFA gate itself.
+  if (hasMfa && exchangeHandlersWithoutMfaGate(effectiveAuth.sessionExchangeHandlers).length > 0) {
     throw new Error(
       "[kumiko:boot] session-exchange handlers cannot enforce MFA yet; " +
         "unmount auth-mfa or remove sessionExchangeHandlers.",

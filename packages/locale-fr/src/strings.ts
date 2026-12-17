@@ -1058,6 +1058,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-input.summary-rows": "{name} : {count} lignes de données",
   "kumiko.field.file-input.not-utf8":
     "{name} n’est pas un fichier texte UTF-8 et n’a pas été lu. Enregistrez le fichier en UTF-8 (par exemple CSV UTF-8) et choisissez-le à nouveau.",
+  "kumiko.field.file-input.unreadable":
+    "{name} n’a pas pu être lu : le fichier dépasse 5 Mo ou n’a pas pu être ouvert. Choisissez un fichier plus petit.",
   "kumiko.field.file-upload.attached": "Fichier joint",
   "kumiko.field.file-upload.change": "Modifier",
   "kumiko.field.file-upload.remove": "Supprimer",
@@ -1396,6 +1398,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.submit": "Envoyer le lien",
   "kumiko.native.emailRequest.sent":
     "Si tout est correct, un e-mail est en route vers {email}. Le lien ouvre le site web ; la connexion se fait ensuite ici, dans l'application.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Si tout est correct, un e-mail est en route vers {email}. Le lien ouvre le site web, où l'on définit le nouveau mot de passe.",
   "kumiko.native.emailRequest.resend": "Renvoyer",
   "kumiko.native.emailRequest.back": "Retour à la connexion",
   "kumiko.native.emailRequest.unexpected": "Cela n'a pas fonctionné. Réessayez plus tard.",
@@ -4299,6 +4303,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Appel depuis un site web non autorisé",
   "audit.token.reason.revoked": "Le jeton a été révoqué",
   "audit.token.reason.expired": "Le jeton a expiré",
+  "audit.token.reason.wrong_route": "Jeton utilisé sur une route qui ne lui est pas destinée",
+  "audit.token.reason.wrong_kind": "Le jeton n'est pas un jeton MCP",
+  "audit.token.reason.kind_not_allowed": "L'application n'autorise plus ce type de jeton",
   "audit.token.rows.none": "rien lu",
   "audit.token.alert.title": "{name} : {count} appels refusés",
   "audit.token.alert.unknown": "Jeton inconnu {prefix}",

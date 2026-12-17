@@ -33,6 +33,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Glob } from "bun";
 import { type RepoCheck, reportResults, runRepoChecks } from "./_lib/guard-kit";
 import { type RepoRoot, resolveRepoRoots } from "./_lib/roots";
@@ -141,7 +142,7 @@ function packageJsonRels(root: RepoRoot, rootManifest: WorkspaceManifest): strin
       rels.add(rel);
     }
   }
-  return [...rels].sort();
+  return [...rels].sort(compareByCodepoint);
 }
 
 function scanPackageJsonScripts(root: RepoRoot, findings: TextLineFinding[]): number {

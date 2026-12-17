@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 
 export const GUARDS_DOC_REL = "docs/reference/guards.md";
 const BIOME_RULES_REL = "packages/framework/presets/biome-rules.json";
@@ -47,13 +48,15 @@ function purposeOf(source: string): string {
 }
 
 function ignoreKeysOf(source: string): string[] {
-  return [...new Set([...source.matchAll(IGNORE_KEY_RE)].map((match) => match[1] ?? ""))].sort();
+  return [...new Set([...source.matchAll(IGNORE_KEY_RE)].map((match) => match[1] ?? ""))].sort(
+    compareByCodepoint,
+  );
 }
 
 export function guardSourceFiles(frameworkRoot: string): string[] {
   return readdirSync(join(frameworkRoot, GUARDS_SRC_REL))
     .filter((file) => GUARD_FILE_RE.test(file))
-    .sort();
+    .sort(compareByCodepoint);
 }
 
 type PluginEntry = { readonly path: string; readonly includes: readonly string[] };

@@ -12,7 +12,7 @@ appId: rocks.kumiko.nativeshell
     file: open-menu-item.yaml
     env:
       ITEM: ".*Offene Vorfälle.*"
-- tapOn: Vorfall öffnen
+- tapOn: Vorfall melden
 - extendedWaitUntil:
     visible: Schweregrad
     timeout: 10000

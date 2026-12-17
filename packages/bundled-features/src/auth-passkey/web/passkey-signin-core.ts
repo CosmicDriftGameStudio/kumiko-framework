@@ -5,7 +5,9 @@ import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   failureFromErrorField,
   type LoginFailure,
+  type LoginResponse,
   parseRetryAfterSeconds,
+  toLoginResponse,
 } from "../../auth-foundation/web/index.ts";
 
 const LOGIN_OPTIONS_PATH = "/api/auth/passkey/login-options";
@@ -20,16 +22,6 @@ export type SignInWithPasskeyOptions = {
   /** Autofill mode: the browser offers passkeys in a username field's autofill list. */
   readonly conditional?: boolean;
   readonly signal?: AbortSignal;
-};
-
-export type PasskeySession = {
-  readonly token: string;
-  readonly user: {
-    readonly id: string;
-    readonly tenantId: string;
-    readonly roles: readonly string[];
-  };
-  readonly landingPath?: string;
 };
 
 export function isPasskeySupported(): boolean {
@@ -89,7 +81,7 @@ async function postJsonAnonymously(path: string, payload: unknown): Promise<Post
 
 export async function signInWithPasskeyCore(
   options: SignInWithPasskeyOptions = {},
-): Promise<PasskeyResult<PasskeySession>> {
+): Promise<PasskeyResult<LoginResponse>> {
   if (!isPasskeySupported()) return passkeyUnsupportedFailure();
 
   const start = await fetchLoginOptions();
@@ -116,17 +108,16 @@ export async function signInWithPasskeyCore(
 async function exchangeForSession(
   challengeId: string,
   response: unknown,
-): Promise<PasskeyResult<PasskeySession>> {
+): Promise<PasskeyResult<LoginResponse>> {
   const posted = await postJsonAnonymously(LOGIN_VERIFY_PATH, { challengeId, response });
   if (posted.kind === "failure") return posted;
   const { body } = posted;
   const token = propertyOf(body, "token");
   const user = loginUserOf(propertyOf(body, "user"));
   if (propertyOf(body, "isSuccess") === true && typeof token === "string" && user !== undefined) {
-    const landingPath = propertyOf(body, "landingPath");
     return {
       kind: "success",
-      data: typeof landingPath === "string" ? { token, user, landingPath } : { token, user },
+      data: toLoginResponse(token, user, propertyOf(body, "landingPath")),
     };
   }
   return {
@@ -135,7 +126,7 @@ async function exchangeForSession(
   };
 }
 
-function loginUserOf(value: unknown): PasskeySession["user"] | undefined {
+function loginUserOf(value: unknown): LoginResponse["user"] | undefined {
   const id = propertyOf(value, "id");
   const tenantId = propertyOf(value, "tenantId");
   const roles = propertyOf(value, "roles");

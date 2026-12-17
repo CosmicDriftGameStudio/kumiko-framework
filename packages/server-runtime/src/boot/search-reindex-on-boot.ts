@@ -11,6 +11,7 @@ import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { createEsOperationsTable, esOperationsTable } from "@cosmicdrift/kumiko-framework/es-ops";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { reindexEntity, type SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 
 export const SKIP_SEARCH_REINDEX_ENV = "KUMIKO_SKIP_SEARCH_REINDEX";
 
@@ -43,7 +44,7 @@ function searchedEntityNames(registry: Registry): string[] {
 
 /** Changes when the search fields, the payload extension code or the document format change. */
 export function searchReindexFingerprint(registry: Registry, entityName: string): string {
-  const fields = [...registry.getSearchableFields(entityName)].sort();
+  const fields = [...registry.getSearchableFields(entityName)].sort(compareByCodepoint);
   // Contributors have no name or version; their source is what decides what they add to a document.
   const extensions = registry
     .getSearchPayloadExtensions(entityName)

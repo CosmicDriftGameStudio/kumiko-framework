@@ -11,6 +11,7 @@ import { compareByCodepoint } from "../../utils/compare.ts";
 import { access as accessPresets } from "../config-helpers.ts";
 import { parseRefTarget } from "../parse-ref-target.ts";
 import { QnTypes, qualifyEntityName } from "../qualified-name.ts";
+import type { TenantlessEntryKind } from "../tenantless-anonymous.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { validateAgentProposalEffect } from "./agent-effect.ts";
 import { bootRuleError } from "./boot-rule.ts";
@@ -280,7 +281,7 @@ const IP_SCOPED_RATE_LIMIT_PER: readonly RateLimitPer[] = ["ip", "ip+handler"];
 
 export function validateTenantlessAnonymous(
   featureName: string,
-  kind: "write" | "query",
+  kind: TenantlessEntryKind,
   handlerName: string,
   handler: FeatureDefinition["writeHandlers"][string] | FeatureDefinition["queryHandlers"][string],
 ): void {

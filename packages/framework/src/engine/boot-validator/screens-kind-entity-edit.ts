@@ -1,4 +1,5 @@
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import {
   conditionFields,
   isExtensionEditSection,
@@ -108,7 +109,7 @@ export function validateEntityEditScreen(
       message:
         `[Feature ${featureName}] Screen "${screenId}" (entityEdit) recordTitleField ` +
         `"${screen.recordTitleField}" is not a field of entity "${screen.entity}" ` +
-        `(known: ${[...fieldNames].sort().join(", ")}).`,
+        `(known: ${[...fieldNames].sort(compareByCodepoint).join(", ")}).`,
     });
   }
   if (screen.readOnly !== undefined) {
@@ -126,7 +127,7 @@ export function validateEntityEditScreen(
       message:
         `[Feature ${featureName}] Screen "${screenId}" (entityEdit) readOnly condition field ` +
         `"${unknownReadOnlyField}" is not a field of entity "${screen.entity}" ` +
-        `(known: ${[...fieldNames].sort().join(", ")}).`,
+        `(known: ${[...fieldNames].sort(compareByCodepoint).join(", ")}).`,
     });
   }
   if (screen.redirect !== undefined) {

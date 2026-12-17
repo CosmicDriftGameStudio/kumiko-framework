@@ -10,6 +10,7 @@
 
 import type { TreeChildrenSubscribe, TreeNode } from "@cosmicdrift/kumiko-framework/engine";
 import { CSRF_HEADER_NAME, readCsrfToken } from "@cosmicdrift/kumiko-renderer/live";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { ContentCollectionSchema } from "./collection-lookup.ts";
 import { collectionQueryName, TemplateResolverQueries } from "./qualified-names.ts";
 import { TENANT_OVERRIDE_DENIED_REASON } from "./tenant-override.ts";
@@ -86,7 +87,7 @@ function attachBlock(
 function renderFolderNode(node: FolderNode): TreeNode[] {
   // Leaves first (root items), then folders alphabetically.
   const result: TreeNode[] = [...node.leaves];
-  for (const folderName of [...node.subFolders.keys()].sort()) {
+  for (const folderName of [...node.subFolders.keys()].sort(compareByCodepoint)) {
     const subNode = node.subFolders.get(folderName);
     if (subNode === undefined) continue;
     result.push({

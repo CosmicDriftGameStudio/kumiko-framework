@@ -1,6 +1,7 @@
 import { TemplateResolverQueries } from "@cosmicdrift/kumiko-bundled-features/template-resolver/web";
 import { useQuery, useUnsavedInputSource } from "@cosmicdrift/kumiko-renderer";
 import type { Translate } from "@cosmicdrift/kumiko-renderer/headless";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { useEffect, useRef, useState } from "react";
 import { buildMeta, isDraftDirty, parseJsonRecord, pickDeclaredVariables } from "./mail-draft.ts";
 import type { MailEditorBodyProps } from "./mail-editor-logic.ts";
@@ -33,7 +34,9 @@ export function useMailEditorState(props: MailEditorBodyProps, t: Translate) {
   // so a re-added variable does not revive an old record value.
   const declaredVariables = validation?.variables;
   const declaredVariableNames =
-    declaredVariables === undefined ? null : Object.keys(declaredVariables).sort().join("|");
+    declaredVariables === undefined
+      ? null
+      : Object.keys(declaredVariables).sort(compareByCodepoint).join("|");
   const previousDeclaredNames = useRef(declaredVariableNames);
   useEffect(() => {
     // skip: validation has not loaded, so there is no declared set to compare

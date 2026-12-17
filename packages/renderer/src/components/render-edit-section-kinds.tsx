@@ -288,6 +288,7 @@ function renderWriteFormSection<TValues extends FormValues, TCtx>(
   return (
     <WriteFormSection
       key={section.title ?? `write-form-${sectionIndex}`}
+      memoryPosition={sectionIndex}
       section={section}
       featureName={props.featureName}
       translate={state.translate}

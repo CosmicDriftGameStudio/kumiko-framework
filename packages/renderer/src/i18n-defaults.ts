@@ -88,6 +88,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.field.file-input.summary-rows": "{name}: {count} rows",
     "kumiko.field.file-input.not-utf8":
       "{name} is not a UTF-8 text file, so it was not read. Save the file as UTF-8 (for example CSV UTF-8) and choose it again.",
+    "kumiko.field.file-input.unreadable":
+      "{name} could not be read: it is larger than 5 MB or the browser could not open it. Choose a smaller file.",
     "kumiko.field.file-upload.attached": "File attached",
     "kumiko.field.file-upload.change": "Change",
     "kumiko.field.file-upload.remove": "Remove",
@@ -572,6 +574,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.emailRequest.submit": "Send link",
     "kumiko.native.emailRequest.sent":
       "If everything checks out, an email to {email} is on its way. The link in it opens the website; signing in continues here in the app afterwards.",
+    "kumiko.native.emailRequest.sentSignedIn":
+      "If everything checks out, an email to {email} is on its way. The link in it opens the website, where the new password is set.",
     "kumiko.native.emailRequest.resend": "Send again",
     "kumiko.native.emailRequest.back": "Back to sign in",
     "kumiko.native.emailRequest.unexpected": "That did not work. Try again later.",

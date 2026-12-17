@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { VariantSpec } from "@cosmicdrift/kumiko-types/derivatives-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
@@ -13,7 +14,7 @@ export function canonicalJson(value: unknown): string {
   if (isPlainObject(value)) {
     const entries = Object.entries(value)
       .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      .sort(([a], [b]) => compareByCodepoint(a, b));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";

@@ -1040,6 +1040,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.field.file-input.summary-rows": "{name}: {count} righe di dati",
   "kumiko.field.file-input.not-utf8":
     "{name} non è un file di testo UTF-8 e non è stato letto. Salva il file come UTF-8 (ad esempio CSV UTF-8) e sceglilo di nuovo.",
+  "kumiko.field.file-input.unreadable":
+    "{name} non è stato possibile leggerlo: il file supera i 5 MB o non si è potuto aprire. Scegli un file più piccolo.",
   "kumiko.field.file-upload.attached": "File allegato",
   "kumiko.field.file-upload.change": "Cambia",
   "kumiko.field.file-upload.remove": "Rimuovi",
@@ -1379,6 +1381,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.submit": "Invia link",
   "kumiko.native.emailRequest.sent":
     "Se è tutto corretto, un'e-mail è in arrivo a {email}. Il link apre il sito web; l'accesso continua poi qui nell'app.",
+  "kumiko.native.emailRequest.sentSignedIn":
+    "Se è tutto corretto, un'e-mail è in arrivo a {email}. Il link apre il sito web, dove si imposta la nuova password.",
   "kumiko.native.emailRequest.resend": "Invia di nuovo",
   "kumiko.native.emailRequest.back": "Torna all'accesso",
   "kumiko.native.emailRequest.unexpected": "Non ha funzionato. Riprova più tardi.",
@@ -4255,6 +4259,9 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "audit.token.reason.origin": "Chiamata da un sito web non autorizzato",
   "audit.token.reason.revoked": "Il token è stato revocato",
   "audit.token.reason.expired": "Il token è scaduto",
+  "audit.token.reason.wrong_route": "Token usato su una route a cui non è destinato",
+  "audit.token.reason.wrong_kind": "Il token non è un token MCP",
+  "audit.token.reason.kind_not_allowed": "L'app non consente più questo tipo di token",
   "audit.token.rows.none": "nulla letto",
   "audit.token.alert.title": "{name}: {count} chiamate rifiutate",
   "audit.token.alert.unknown": "Token sconosciuto {prefix}",

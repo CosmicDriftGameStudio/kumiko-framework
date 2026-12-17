@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   formatWaitTime,
   hashWithoutLoginCode,
+  isPlausibleEmail,
   passwordPairIssue,
   readLoginCodeLink,
   resolveLoggedInHref,
@@ -160,5 +161,25 @@ describe("formatWaitTime", () => {
     expect(formatWaitTime(59)).toBe("59 s");
     expect(formatWaitTime(60)).toBe("1:00");
     expect(formatWaitTime(299)).toBe("4:59");
+  });
+});
+
+describe("isPlausibleEmail", () => {
+  test("accepts a trimmed address with a dotted domain", () => {
+    expect(isPlausibleEmail("  anna@example.com ")).toBe(true);
+    expect(isPlausibleEmail("a.b+c@sub.example.org")).toBe(true);
+  });
+
+  test("rejects missing parts and whitespace inside", () => {
+    expect(isPlausibleEmail("")).toBe(false);
+    expect(isPlausibleEmail("anna")).toBe(false);
+    expect(isPlausibleEmail("anna@example")).toBe(false);
+    expect(isPlausibleEmail("anna@@example.com")).toBe(false);
+    expect(isPlausibleEmail("an na@example.com")).toBe(false);
+  });
+
+  test("rejects overlong input without scanning it", () => {
+    expect(isPlausibleEmail(`${"a".repeat(250)}@x.io`)).toBe(false);
+    expect(isPlausibleEmail(`x@${".".repeat(100_000)}`)).toBe(false);
   });
 });

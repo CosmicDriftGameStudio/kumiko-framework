@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { TemplateResourceRow } from "../table.ts";
 import { diffTemplateBlocks, splitTemplateBlocks } from "../template-diff.ts";
 import { servedVersionOf } from "../template-draft.ts";
@@ -18,7 +19,9 @@ function diffMeta(
   system: Readonly<Record<string, unknown>>,
   tenant: Readonly<Record<string, unknown>>,
 ) {
-  const keys = [...new Set([...Object.keys(system), ...Object.keys(tenant)])].sort();
+  const keys = [...new Set([...Object.keys(system), ...Object.keys(tenant)])].sort(
+    compareByCodepoint,
+  );
   return keys
     .filter((key) => JSON.stringify(system[key]) !== JSON.stringify(tenant[key]))
     .map((key) => ({ key, tenant: tenant[key], system: system[key] }));

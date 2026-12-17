@@ -1,0 +1,25 @@
+appId: rocks.kumiko.nativeshell
+---
+# A restart lands on the start page whatever screen an earlier flow left open.
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: account-row
+    timeout: 30000
+    optional: true
+# Flows start from the sign-in; a session left over from an earlier flow is ended on the account page.
+- runFlow:
+    when:
+      visible:
+        id: account-row
+    commands:
+      - tapOn:
+          id: account-row
+      - tapOn:
+          id: sign-out
+      # The confirmation's button shares its label with the alert title, so it is tapped by position.
+      - tapOn:
+          point: 68%,54%
+- extendedWaitUntil:
+    visible: Anmelden
+    timeout: 10000

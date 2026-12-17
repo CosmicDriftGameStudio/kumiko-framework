@@ -87,7 +87,7 @@ export function runAuthStepOutsideTokenScope<T>(tenantId: string, fn: () => T): 
     });
   }
   const { patId: _patId, ...unmarked } = current;
-  return requestContext.run(unmarked, fn);
+  return requestContext.run({ ...unmarked, authStep: true }, fn);
 }
 
 function withoutIrreversibleExemption(data: RequestContextData): RequestContextData {

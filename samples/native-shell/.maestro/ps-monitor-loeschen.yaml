@@ -1,0 +1,27 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: login.yaml
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Uptime-Monitore.*"
+- extendedWaitUntil:
+    visible: ".*Public API.*"
+    timeout: 15000
+- takeScreenshot: 130-monitore
+# A short swipe opens the row's actions; deleting asks first and cancelling keeps the monitor.
+- swipe:
+    start: 85%,23%
+    end: 55%,23%
+    duration: 600
+- waitForAnimationToEnd
+- takeScreenshot: 131-monitor-wischen
+- tapOn: Löschen
+- extendedWaitUntil:
+    visible: Abbrechen
+    timeout: 8000
+- takeScreenshot: 132-monitor-loeschen-abfrage
+- tapOn: Abbrechen
+- waitForAnimationToEnd
+- assertVisible: ".*Public API.*"
+- takeScreenshot: 133-monitor-noch-da

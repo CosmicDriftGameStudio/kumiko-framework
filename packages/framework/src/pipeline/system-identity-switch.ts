@@ -10,6 +10,7 @@ import { escapeHatchFor } from "@cosmicdrift/kumiko-types/handlers";
 import type { LifecycleHookFn } from "@cosmicdrift/kumiko-types/hooks";
 import { isTokenBoundScope } from "../api/request-context-scopes.ts";
 import { withSystemDbUnsafeRawGrant, withUnsafeRawGrant } from "../db/tenant-db.ts";
+import { isTokenSession } from "../engine/cross-tenant.ts";
 import { SYSTEM_ROLE, SYSTEM_USER_ID } from "../engine/system-user.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 import type { HandlerContext, SessionUser } from "../engine/types/index.ts";
@@ -140,6 +141,10 @@ function reportGrantedSwitch(
   audit.report("identity-switch", audit.reason, { id: asUser.id, tenantId: asUser.tenantId });
 }
 
+function isTokenCaller(caller: SessionUser | undefined): boolean {
+  return caller !== undefined ? isTokenSession(caller) : isTokenBoundScope();
+}
+
 export function createGatedIdentitySwitch(
   callerLabel: string,
   caller: SessionUser | undefined,
@@ -152,7 +157,7 @@ export function createGatedIdentitySwitch(
       throw identitySwitchDenied(callerLabel, asUser);
     }
     // A grant never carries a token session into another tenant; SYSTEM inside its own tenant stays open.
-    if (isTokenBoundScope() && asUser.tenantId !== caller?.tenantId) {
+    if (isTokenCaller(caller) && asUser.tenantId !== caller?.tenantId) {
       throw tokenSessionTenantBoundDenied(callerLabel, "switch identity into another tenant");
     }
     reportGrantedSwitch(caller, asUser, hasGrant, audit);

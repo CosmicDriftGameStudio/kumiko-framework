@@ -168,7 +168,9 @@ async function readPngs(
   prefix: string,
   limits: { readonly count: number; readonly fileBytes: number },
 ): Promise<RasterImage[]> {
-  const names = (await Array.fromAsync(new Bun.Glob(`${prefix}-*.png`).scan(dir))).sort();
+  const names = (await Array.fromAsync(new Bun.Glob(`${prefix}-*.png`).scan(dir))).sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
   const result: RasterImage[] = [];
   for (const name of names) {
     if (result.length >= limits.count) break;

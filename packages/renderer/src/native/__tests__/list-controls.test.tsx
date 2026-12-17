@@ -583,6 +583,24 @@ describe("list-controls-model", () => {
     expect(model.chipLookOf({ facet: chipFacet, android: false, visible: long })).toBe("chips");
   });
 
+  test("wide characters count double and by code point, so CJK labels move to chips earlier", () => {
+    expect(model.labelWidthOf("abc")).toBe(3);
+    expect(model.labelWidthOf("未完成")).toBe(6);
+    expect(model.labelWidthOf("😀")).toBe(2);
+    if (!model.isChipFacet(chipFacet)) return;
+    const lookOf = (label: string) =>
+      model.chipLookOf({
+        facet: chipFacet,
+        android: false,
+        visible: [
+          { id: "a", label, values: ["a"] },
+          { id: "b", label, values: ["b"] },
+          { id: "c", label, values: ["c"] },
+        ],
+      });
+    expect([lookOf("あ".repeat(5)), lookOf("あ".repeat(6))]).toEqual(["segment", "chips"]);
+  });
+
   test("the fewer the segments, the longer a label may be; counts take room up front", () => {
     if (!model.isChipFacet(chipFacet)) return;
     const lookOf = (count: number, length: number, showCounts: boolean) =>

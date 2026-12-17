@@ -102,8 +102,8 @@ export function registerLoginRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getRateLimitClientKey(c);
-      const rateLimitKey = `${clientIp}|${body.email.toLowerCase()}`;
+      const rateLimitClientKey = getRateLimitClientKey(c);
+      const rateLimitKey = `${rateLimitClientKey}|${body.email.toLowerCase()}`;
 
       if (rateLimiter) {
         // Bucket by both IP and email so a single guessed password can't

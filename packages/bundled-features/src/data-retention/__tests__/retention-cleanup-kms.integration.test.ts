@@ -213,6 +213,12 @@ class EraseThenFailKms extends InMemoryKmsAdapter {
   }
 }
 
+class UnreachableKms extends InMemoryKmsAdapter {
+  override async eraseKey(): Promise<void> {
+    throw new Error("kms unreachable");
+  }
+}
+
 const c9Feature = defineFeature("c9-retention-kms-fixtures", (r) => {
   r.entity(anonPiiEntity);
   r.entity(blockDeleteAnonEntity);
@@ -233,6 +239,20 @@ const c9Feature = defineFeature("c9-retention-kms-fixtures", (r) => {
         aggregateType: "c9-anon-pii",
         version: 1,
         state: { note: event.payload.note },
+      });
+      return { isSuccess: true as const, data: {} };
+    },
+    access: { roles: ["TenantAdmin"] },
+  });
+  r.writeHandler({
+    name: "take-record-owned-snapshot",
+    schema: z.object({ id: z.string() }),
+    handler: async (event, ctx) => {
+      await ctx.events.snapshot({
+        aggregateId: event.payload.id,
+        aggregateType: "c9-record-owned",
+        version: 1,
+        state: { note: "pii" },
       });
       return { isSuccess: true as const, data: {} };
     },
@@ -574,6 +594,21 @@ describe("runRetentionCleanup :: anonymize crypto-shredding of the row's own key
     expect((await runCleanup()).anonymized).toBe(0);
   });
 
+  test("rows that keep failing are reported as anonymize_failed, once per entity", async () => {
+    configurePiiSubjectKms(new UnreachableKms());
+    await createRow(anonPlainEntity, { note: "one", label: "a" });
+    await createRow(anonPlainEntity, { note: "two", label: "b" });
+
+    const result = await runCleanup();
+
+    expect(result.anonymized).toBe(0);
+    expect(
+      result.skipped.filter(
+        (skip) => skip.entityName === anonPlainEntity.name && skip.reason === "anonymize_failed",
+      ),
+    ).toHaveLength(1);
+  });
+
   test("the snapshots of the anonymized row are deleted", async () => {
     const rowId = await createRow(anonPiiEntity, { note: "secret" });
     await stack.http.writeOk(
@@ -647,6 +682,34 @@ describe("runRetentionCleanup :: hardDelete crypto-shredding", () => {
     expect(userRowId).toBeTruthy();
     // The owner's key must survive — it is not this row's own subject.
     await expect(kms.getKey({ kind: "user", userId: ownerUserId })).resolves.toBeInstanceOf(Buffer);
+  });
+
+  test("deletes the snapshots of the purged row and leaves the snapshots of a neighbour row", async () => {
+    const tenantId = testTenantId(9);
+    const purgedId = await seedRecordOwned(tenantId, pastIso);
+    const neighbourId = await seedRecordOwned(tenantId, now.toString());
+    for (const id of [purgedId, neighbourId]) {
+      await stack.http.writeOk(
+        "c9-retention-kms-fixtures:write:take-record-owned-snapshot",
+        { id },
+        createTestUser({ tenantId, roles: ["TenantAdmin"] }),
+      );
+    }
+    const snapshots = (aggregateId: string) =>
+      selectMany(stack.db, snapshotsTable, { aggregateId });
+    expect(await snapshots(purgedId)).toHaveLength(1);
+
+    const result = await runRetentionCleanup({
+      db: stack.db,
+      registry: stack.registry,
+      tenantId,
+      preloadedTenantPreset: null,
+      now,
+    });
+
+    expect(result.hardDeleted).toBe(1);
+    expect(await snapshots(purgedId)).toHaveLength(0);
+    expect(await snapshots(neighbourId)).toHaveLength(1);
   });
 
   test("whenAbsent self: erases the record key of an ownerless row, leaves the owner key of an owned row", async () => {

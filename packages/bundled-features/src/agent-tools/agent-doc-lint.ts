@@ -13,6 +13,7 @@ import {
   resolveAgentExposure,
   toKebab,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { systemOnlyPropertyNames } from "./handler-schema.ts";
 import { localizedLabels } from "./labels.ts";
@@ -45,13 +46,6 @@ const CUSTOM_SCREEN_TYPE = "custom";
 const ENTITY_QN_SEGMENT = "entity";
 
 const DESCRIPTION_FALLBACK_LOCALE = "en";
-
-// QNs contain `:`, so localeCompare's ICU punctuation rules would make sort
-// order depend on runtime locale — compare by code point instead (same
-// reasoning as agent-manifest.ts's compareIds).
-function compareByCodePoint(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 
 // agent-manifest.ts silently drops an exposed handler whose schema can't be
 // converted; surface it here so the missing tool doesn't go unnoticed.
@@ -223,7 +217,7 @@ export function findAgentDocGaps(features: readonly FeatureDefinition[]): readon
   }
   // Map/Record iteration follows feature-mount order; the result must not
   // depend on it (mirrors agent-manifest.ts's sortedByKey rationale).
-  return [...gaps].sort((a, b) => compareByCodePoint(a.qn, b.qn));
+  return [...gaps].sort((a, b) => compareByCodepoint(a.qn, b.qn));
 }
 
 /** Description and schema gaps of exactly the handlers the API docs list. */
@@ -247,7 +241,7 @@ export function findApiDocHandlerGaps(
       handlerQns,
     ),
   ]);
-  return [...gaps].sort((a, b) => compareByCodePoint(a.qn, b.qn));
+  return [...gaps].sort((a, b) => compareByCodepoint(a.qn, b.qn));
 }
 
 // The client merges every feature's translations verbatim (no feature prefix), so a
@@ -266,7 +260,7 @@ export function findHandlerTranslationGaps(
   const gaps = features.flatMap((feature) =>
     translationGapsOfFeature(feature, coveredHandlerQns, translated),
   );
-  return [...gaps].sort((a, b) => compareByCodePoint(a.qn, b.qn));
+  return [...gaps].sort((a, b) => compareByCodepoint(a.qn, b.qn));
 }
 
 // "en" is skipped because the docs fall back to the handler's `description` for it.
@@ -295,7 +289,7 @@ export function findDescriptionTranslationGaps(
     }
   }
   return [...gaps].sort(
-    (a, b) => compareByCodePoint(a.qn, b.qn) || compareByCodePoint(a.locale ?? "", b.locale ?? ""),
+    (a, b) => compareByCodepoint(a.qn, b.qn) || compareByCodepoint(a.locale ?? "", b.locale ?? ""),
   );
 }
 

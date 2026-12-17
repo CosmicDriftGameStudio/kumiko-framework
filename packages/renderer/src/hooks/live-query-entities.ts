@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { useMemo } from "react";
 import { useAppFeatures } from "../app/app-features-context.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
@@ -43,7 +44,7 @@ export function liveEntitiesForQuery(
     subscribed.add(name);
     subscribed.add(toKebab(name));
   }
-  return [...subscribed].sort();
+  return [...subscribed].sort(compareByCodepoint);
 }
 
 export function useLiveEntitiesForQuery(type: string): readonly string[] {

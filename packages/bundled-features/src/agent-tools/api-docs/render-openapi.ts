@@ -1,6 +1,6 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { QUERY_BATCH_MAX_SIZE } from "@cosmicdrift/kumiko-types/query-batch";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { compareIds } from "../labels.ts";
 import { documentedErrorRows } from "./error-table.ts";
 import type { ApiDocsEvent, ApiDocsHandler, ApiDocsModel, ApiDocsSource } from "./model.ts";
 import { describeEvent } from "./render-events.ts";
@@ -82,7 +82,41 @@ function errorResponses(): Json {
   );
 }
 
-function operation(summary: string, requestBody: Json, dataSchema: Json): Json {
+// The batch route answers with one slot per query instead of the `{ isSuccess, data }` envelope:
+// the data of a query that worked, or its error envelope plus the status it would have had alone.
+function queryBatchResponseSchema(): Json {
+  return {
+    type: "object",
+    required: ["results"],
+    properties: {
+      results: {
+        type: "array",
+        items: {
+          oneOf: [
+            { type: "object", required: ["data"], properties: { data: {} } },
+            {
+              allOf: [ref("ErrorEnvelope"), { properties: { httpStatus: { type: "integer" } } }],
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+function operation(
+  summary: string,
+  requestBody: Json,
+  successSchema: Json,
+  options?: { readonly bareSuccessSchema?: boolean },
+): Json {
+  const responseSchema =
+    options?.bareSuccessSchema === true
+      ? successSchema
+      : {
+          type: "object",
+          properties: { isSuccess: { type: "boolean" }, data: successSchema },
+        };
   return {
     post: {
       summary,
@@ -91,12 +125,7 @@ function operation(summary: string, requestBody: Json, dataSchema: Json): Json {
         "200": {
           description: "Success",
           content: {
-            [JSON_CONTENT]: {
-              schema: {
-                type: "object",
-                properties: { isSuccess: { type: "boolean" }, data: dataSchema },
-              },
-            },
+            [JSON_CONTENT]: { schema: responseSchema },
           },
         },
         ...errorResponses(),
@@ -157,7 +186,7 @@ export function renderOpenApi(input: OpenApiInput): string {
   }
   const errorCodes = [
     ...new Set(documentedErrorRows(apiDocsTextsFor("en")).map((r) => r.code)),
-  ].sort(compareIds);
+  ].sort(compareByCodepoint);
   schemas["ErrorEnvelope"] = {
     type: "object",
     required: ["error"],
@@ -195,7 +224,8 @@ export function renderOpenApi(input: OpenApiInput): string {
             },
           },
         },
-        { type: "array" },
+        queryBatchResponseSchema(),
+        { bareSuccessSchema: true },
       ),
     }),
     ...(writes.length > 0 && {

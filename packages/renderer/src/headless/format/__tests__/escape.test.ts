@@ -37,7 +37,7 @@ describe("isHttpOrSameOriginFileUrl", () => {
   test.each(["https://cdn.example.com/a.png", "/api/files/link/x", "/api/files/abc?v=2"])(
     "accepts %s",
     (value) => {
-      expect(isHttpOrSameOriginFileUrl(value)).toBe(true);
+      expect(isHttpOrSameOriginFileUrl(value, undefined)).toBe(true);
     },
   );
 
@@ -50,7 +50,7 @@ describe("isHttpOrSameOriginFileUrl", () => {
     "/\\evil.test/api/files/x",
     "javascript:alert(1)",
   ])("rejects %s", (value) => {
-    expect(isHttpOrSameOriginFileUrl(value)).toBe(false);
+    expect(isHttpOrSameOriginFileUrl(value, undefined)).toBe(false);
   });
 
   test("holds an absolute url on the app origin to the file routes", () => {
@@ -65,7 +65,7 @@ describe("isHttpOrSameOriginFileUrl", () => {
   });
 
   test("rejects a non-string", () => {
-    expect(isHttpOrSameOriginFileUrl(undefined)).toBe(false);
+    expect(isHttpOrSameOriginFileUrl(undefined, undefined)).toBe(false);
   });
 });
 

@@ -99,6 +99,25 @@ describe("a list inside a plain scroll view", () => {
     }
   });
 
+  test("web: with a notice the content ends clear of it, without one the list is not padded", () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "web", configurable: true });
+    try {
+      const { rerender } = render(<NativeDataTable {...props} />);
+      const bottomPadding = () => {
+        const content = screen.getByTestId("history").firstElementChild;
+        if (content === null) throw new Error("the list has no content container");
+        return getComputedStyle(content).paddingBottom;
+      };
+      expect(bottomPadding()).not.toBe(`${FAB_CLEARANCE}px`);
+      rerender(<NativeDataTable {...props} toolbarNotice={<span>Show 2 changes</span>} />);
+      expect(bottomPadding()).toBe(`${FAB_CLEARANCE}px`);
+    } finally {
+      cleanup();
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
+  });
+
   for (const os of ["ios", "android", "web"]) {
     test(`${os}: a notice floats beside the scrolling list, so no row moves`, () => {
       const originalOs = Platform.OS;

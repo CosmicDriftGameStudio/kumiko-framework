@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import { Glob } from "bun";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -159,7 +160,7 @@ function listAvailableFeatures(repoRoot: string): string[] {
     }
   }
   for (const name of listStandaloneFrameworkPackageNames(repoRoot)) names.add(name);
-  return [...names].sort();
+  return [...names].sort(compareByCodepoint);
 }
 
 function slugify(value: string): string {
@@ -233,7 +234,7 @@ function toChangesJsonEntry(entry: ChangelogEntry): ChangelogEntry {
 export function findChangesFiles(repoRoot: string): string[] {
   return Array.from(new Glob("packages/**/changes.json").scanSync({ cwd: repoRoot }))
     .filter((rel) => !rel.split("/").some((segment) => segment === "node_modules" || segment === "dist"))
-    .sort();
+    .sort(compareByCodepoint);
 }
 
 function entryKey(entry: ChangelogEntry): string {
@@ -353,7 +354,7 @@ async function runFold(ctx: Parameters<typeof changesCommand.run>[0], args: Retu
   const statusFiles = new Set(status.changesets.map((changeset) => `${changeset.id}.md`));
   const files = readdirSync(changesetDir)
     .filter((name) => statusFiles.has(name))
-    .sort();
+    .sort(compareByCodepoint);
   const pending = new Map<string, ChangelogEntry[]>();
   try {
     for (const file of files) {

@@ -6,6 +6,7 @@ import {
   sniffMimeType,
   validateFile,
   validateFileContent,
+  validateFileHead,
   verifyDeclaredMimeType,
 } from "../types.ts";
 
@@ -232,6 +233,27 @@ describe("m4a voice recordings", () => {
       ["an index cut off in the middle", recording.subarray(0, recording.length - 30)],
     ])("is rejected with %s", (_name, bytes) => {
       expect(validateFileContent("memo.m4a", bytes, accept).kind).toBe("rejected");
+    });
+
+    describe("seen as the head of a stream", () => {
+      test("an index behind the sound data is unverifiable and not called unrecognized", () => {
+        const result = validateFileHead("memo.m4a", recording.subarray(0, 600), accept);
+        expect(result.kind === "rejected" ? result.error : "").toContain("stream_unverifiable");
+      });
+
+      test("an index cut off after the sound track and before the picture track is not sound-only", () => {
+        const withPicture = join(FTYP, box("moov", track("soun"), track("vide")), MDAT);
+        const head = withPicture.subarray(0, FTYP.length + 8 + track("soun").length + 20);
+        expect(validateFileHead("memo.m4a", head, accept).kind).not.toBe("ok");
+        expect(validateFileContent("memo.m4a", head, accept).kind).toBe("rejected");
+      });
+
+      test("an index in front that fits in the head is accepted", () => {
+        const indexFirst = join(FTYP, box("moov", track("soun")), MDAT);
+        expect(validateFileHead("memo.m4a", indexFirst.subarray(0, 400), accept)).toEqual({
+          kind: "ok",
+        });
+      });
     });
   });
 

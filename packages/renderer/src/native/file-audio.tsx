@@ -221,12 +221,15 @@ function useScrub(playback: AudioPlayback, durationSeconds: number): Scrub {
     if (heldSeconds === undefined) return;
     if (Math.abs(positionSeconds - heldSeconds) <= HELD_TOLERANCE_SECONDS) {
       setHeldSeconds(undefined);
-      return;
     }
-    // A jump the player never reports must not pin the handle forever.
+  }, [heldSeconds, positionSeconds]);
+
+  // Own effect: a position report must not restart the timer, or a jump the player never reports pins the handle while it plays.
+  useEffect(() => {
+    if (heldSeconds === undefined) return;
     const timer = setTimeout(() => setHeldSeconds(undefined), HELD_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [heldSeconds, positionSeconds]);
+  }, [heldSeconds]);
 
   const jumpTo = (seconds: number): void => {
     const target = clampSeconds(seconds, latest.current.durationSeconds);

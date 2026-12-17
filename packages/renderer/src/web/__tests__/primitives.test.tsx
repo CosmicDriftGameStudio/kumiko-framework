@@ -528,7 +528,9 @@ describe("Input kind=boolean: switch vs checkbox", () => {
     // Same structural shape: label-row first, control second — the exact
     // regression the old inline-layout checkbox introduced for booleans.
     expect(booleanField.children[0]?.querySelector("label")).toBeTruthy();
-    expect(booleanField.children[1]?.getAttribute("role")).toBe("switch");
+    // The toggle sits inside its anchor wrapper, which is the field's second child.
+    expect(booleanField.children[1]?.querySelector("[role=switch]")).toBeTruthy();
+    expect(booleanField.children[1]?.querySelector("label")).toBeNull();
     expect(textField.children[0]?.querySelector("label")).toBeTruthy();
     expect(textField.children[1]?.tagName).toBe("INPUT");
   });

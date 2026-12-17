@@ -11,4 +11,9 @@ export const CAP_OVERVIEW_BOOT_RULES = {
     summary: "listCaps only references cap ids declared in caps.",
     fix: "Use ids from caps in listCaps.",
   },
+  tierBindingMissing: {
+    id: "cap-overview/tier-binding-missing",
+    summary: "cap-overview next to a tier-engine with tierTenantRestrictions gets a tierBinding.",
+    fix: "Pass tierBinding: { restrictions, defaultTier } with the same values as createTierEngineFeature.",
+  },
 } as const satisfies BootRuleTable;

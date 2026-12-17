@@ -1,6 +1,5 @@
 import {
   type DbRunner,
-  deleteMany,
   type EntityTableMeta,
   index,
   insertOne,
@@ -21,6 +20,7 @@ import type {
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
+import { deleteTenantRowsIfFeatureMounted } from "../shared/index.ts";
 import { resolveAuditRetentionCutoff } from "./audit-retention-cutoff.ts";
 import { AUDIT_FEATURE } from "./web/constants.ts";
 
@@ -139,7 +139,5 @@ export async function pruneExpiredAccessLog(args: {
 }
 
 export async function accessLogTenantDestroyHook(ctx: TenantDataHookCtx): Promise<void> {
-  // skip: audit is optional for tenant-lifecycle, without it the table does not exist
-  if (!ctx.registry.getFeature(AUDIT_FEATURE)) return;
-  await deleteMany(ctx.db, accessLogTable, { tenantId: ctx.tenantId });
+  await deleteTenantRowsIfFeatureMounted(ctx, AUDIT_FEATURE, accessLogTable);
 }

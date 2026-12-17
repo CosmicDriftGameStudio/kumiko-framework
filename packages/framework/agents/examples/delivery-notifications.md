@@ -58,7 +58,7 @@ The `support` feature `r.requires({ features: ["delivery"] })`: channels are fea
 - **Skip:** Ticket without assignee → no notifications
 - **Access control:** Non-Admin/Support can't create tickets
 - **Push devices (`push-devices.integration.test.ts`):** `createChannelPushFeature({ transport })` without `resolveToken` keeps one device per session. The signed-in app registers its token over HTTP (`channel-push:write:register-device`), a ticket push reaches it, and after logout nothing is sent. Needs `sessions`.
-- **Expo transport:** for an Expo app pass `createExpoPushTransport({ onDeviceNotRegistered })` from `@cosmicdrift/kumiko-bundled-features/channel-push` as `transport`. It checks receipts after 60 s and calls `onDeviceNotRegistered(tokenHash)` for a token Expo reports as gone; match it with `pushTokenHashOf(token)` (the `tokenHash` field of `push-device`). A gone or otherwise permanently refused send counts as `failed` and is not retried.
+- **Expo transport:** for an Expo app pass `createExpoPushTransport({ onDeviceNotRegistered })` from `@cosmicdrift/kumiko-bundled-features/channel-push` as `transport`. It checks receipts after 60 s and calls `onDeviceNotRegistered(tokenHash)` for a token Expo reports as gone; match it with `pushTokenHashOf(token)` (the `tokenHash` field of `push-device`). A gone or otherwise permanently refused send counts as `failed` and is not retried. A project with Expo's enhanced push security needs `accessToken` (the Expo access token) on `createExpoPushTransport`, else Expo answers every send with 401.
 
 ## Source files
 

@@ -1,7 +1,7 @@
 import type { HandlerDispatch } from "@cosmicdrift/kumiko-types/handlers";
 import { selectMany } from "../db/query.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
-import { InternalError } from "../errors/index.ts";
+import { AccessDeniedError, InternalError } from "../errors/index.ts";
 import {
   getCreatedAtOfLatestEventUpTo,
   getEventsHighWaterMark,
@@ -37,7 +37,7 @@ export function buildHandlerProjectionProgress(
       definition.crossTenant !== undefined &&
       resolveCrossTenantTarget(definition.crossTenant) === user.tenantId;
     if (!isSystem && !isTargetTenant) {
-      throw new InternalError({
+      throw new AccessDeniedError({
         message: `${label} — handler "${type}" may only ask a projection that declares crossTenant with the caller's tenant as target, or run in r.systemScope(); the cursor is global and would show other tenants' activity.`,
       });
     }

@@ -33,7 +33,7 @@ export function MfaRecoveryCodesReveal({
         <CopyButton
           text={codes.join("\n")}
           label={t("auth.mfa.enable.copyRecoveryCodes")}
-          copiedLabel={t("kumiko.secretMint.copied")}
+          copiedLabel={t("kumiko.copy.copied")}
           variant="secondary"
           testId="mfa-regenerate-copy-recovery"
         />

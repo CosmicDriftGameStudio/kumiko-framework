@@ -1,0 +1,29 @@
+appId: rocks.kumiko.nativeshell
+---
+- runScript:
+    file: open-incident.js
+    env:
+      SERVER: ${SERVER}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- runFlow: login.yaml
+- runFlow:
+    file: open-menu-item.yaml
+    env:
+      ITEM: ".*Alle offenen Vorfälle.*"
+- extendedWaitUntil:
+    visible: ".*${output.incidentTitle}.*"
+    timeout: 15000
+# Dragging the row all the way runs its main action, here resolving, without a tap on the capsule.
+# A faster drag stops half way with both capsules showing, so the drag is slow.
+- swipe:
+    start: 92%,23%
+    end: 5%,23%
+    duration: 1500
+- extendedWaitUntil:
+    visible: Vorfall beheben
+    timeout: 8000
+- takeScreenshot: 150-durchwischen
+- tapOn: Abbrechen
+- waitForAnimationToEnd
+- assertVisible: ".*${output.incidentTitle}.*"

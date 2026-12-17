@@ -42,3 +42,15 @@ export function transactionPhaseSlots<
     ...(def.transaction && { transaction: def.transaction }),
   };
 }
+
+// Flags that decide how a handler is reachable over HTTP and while its feature is off; every path
+// that registers a write handler forwards them through this one place.
+export function httpEntryFlags(
+  def: Pick<WriteHandlerDefinition, "dispatchOnly" | "runsWhenFeatureOff" | "tenantlessAnonymous">,
+) {
+  return {
+    ...(def.dispatchOnly && { dispatchOnly: true }),
+    ...(def.runsWhenFeatureOff && { runsWhenFeatureOff: true }),
+    ...(def.tenantlessAnonymous && { tenantlessAnonymous: true }),
+  };
+}

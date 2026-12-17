@@ -3,11 +3,7 @@ import { hashOpaqueTokenSync } from "../crypto/opaque-token-hash.ts";
 import type { SessionUser, SignInMethod } from "../engine/types/index.ts";
 import { Routes } from "./api-constants.ts";
 import { inMemoryLoginRateLimiterFallback } from "./auth-rate-limiters.ts";
-import {
-  type AuthRouteContext,
-  type MintSessionOptions,
-  withoutSignedInAt,
-} from "./auth-routes-context.ts";
+import type { AuthRouteContext, MintSessionOptions } from "./auth-routes-context.ts";
 import { requireWriteContract, runAnonymousWrite } from "./auth-routes-shared.ts";
 
 // The sign-in that came before the second factor. Without it (a tenant switch asked for the factor)
@@ -105,10 +101,10 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getRateLimitClientKey(c);
+      const rateLimitClientKey = getRateLimitClientKey(c);
 
       if (rateLimiter) {
-        const allowed = await rateLimiter.check(clientIp);
+        const allowed = await rateLimiter.check(rateLimitClientKey);
         if (!allowed) {
           return c.json({ isSuccess: false, error: "rate_limited" }, 429);
         }
@@ -118,11 +114,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
-      const token = await mintSessionAndRespond(
-        c,
-        withoutSignedInAt(data.session),
-        signInOptions(data.signInMethod),
-      );
+      const token = await mintSessionAndRespond(c, data.session, signInOptions(data.signInMethod));
       const landingPath = landingPathFragment({
         flow: "login",
         roles: data.session.roles,
@@ -130,7 +122,7 @@ export function registerMfaVerifyRoute(ctx: AuthRouteContext): void {
       });
 
       if (rateLimiter) {
-        await rateLimiter.reset(clientIp);
+        await rateLimiter.reset(rateLimitClientKey);
       }
 
       return c.json({
@@ -174,10 +166,10 @@ export function registerMfaPreauthEnableStartRoute(ctx: AuthRouteContext): void 
       }
       const body = parsed.data;
 
-      const clientIp = getRateLimitClientKey(c);
+      const rateLimitClientKey = getRateLimitClientKey(c);
 
       if (rateLimiter) {
-        const allowed = await rateLimiter.check(clientIp);
+        const allowed = await rateLimiter.check(rateLimitClientKey);
         if (!allowed) {
           return c.json({ isSuccess: false, error: "rate_limited" }, 429);
         }
@@ -241,10 +233,10 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       }
       const body = parsed.data;
 
-      const clientIp = getRateLimitClientKey(c);
+      const rateLimitClientKey = getRateLimitClientKey(c);
 
       if (rateLimiter) {
-        const allowed = await rateLimiter.check(clientIp);
+        const allowed = await rateLimiter.check(rateLimitClientKey);
         if (!allowed) {
           return c.json({ isSuccess: false, error: "rate_limited" }, 429);
         }
@@ -260,11 +252,7 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       if (!outcome.ok) return outcome.response;
       const data = outcome.data;
 
-      const token = await mintSessionAndRespond(
-        c,
-        withoutSignedInAt(data.session),
-        signInOptions(data.signInMethod),
-      );
+      const token = await mintSessionAndRespond(c, data.session, signInOptions(data.signInMethod));
       const landingPath = landingPathFragment({
         flow: "login",
         roles: data.session.roles,
@@ -272,7 +260,7 @@ export function registerMfaPreauthConfirmRoute(ctx: AuthRouteContext): void {
       });
 
       if (rateLimiter) {
-        await rateLimiter.reset(clientIp);
+        await rateLimiter.reset(rateLimitClientKey);
       }
 
       return c.json({

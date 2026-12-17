@@ -60,15 +60,17 @@ function inMemoryIpRateLimit(
   }
 
   return async (c, next) => {
-    const ip = rateLimitKeyOfClientIp(clientIpResolver.resolve(clientIpSourceFromHonoContext(c)));
+    const rateLimitIpKey = rateLimitKeyOfClientIp(
+      clientIpResolver.resolve(clientIpSourceFromHonoContext(c)),
+    );
     const nowMs = now();
     evictExpired(nowMs);
-    const existing = windows.get(ip);
+    const existing = windows.get(rateLimitIpKey);
     const window =
       existing && nowMs - existing.startedAt < windowMs ? existing : { count: 0, startedAt: nowMs };
     window.count += 1;
-    windows.delete(ip);
-    windows.set(ip, window);
+    windows.delete(rateLimitIpKey);
+    windows.set(rateLimitIpKey, window);
     if (window.count > REPORTS_PER_WINDOW) {
       const resetAtMs = window.startedAt + windowMs;
       const decision: RateLimitDecision = {
@@ -79,7 +81,7 @@ function inMemoryIpRateLimit(
         windowSeconds: WINDOW_SECONDS,
         resetAt: Temporal.Instant.fromEpochMilliseconds(resetAtMs),
       };
-      return respondRateLimited(c, decision, `http:${ip}`);
+      return respondRateLimited(c, decision, `http:${rateLimitIpKey}`);
     }
     await next();
   };

@@ -3,6 +3,7 @@
 // Internal step pipeline behind `kumiko check`, `check:fast` and `ci:guards`,
 // spawned as a subprocess by bin/commands.
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { createWriteStream, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { availableParallelism, loadavg, totalmem } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
@@ -215,7 +216,7 @@ const FAST_CHECK_STEPS: ReadonlyArray<{ readonly name: string; readonly cmd: str
         cmd: `echo "Agent-Manifest Guard: no samples/apps/*/kumiko.config.ts or samples/recipes/*/kumiko.config.ts found under ${FRAMEWORK_REPO_ROOT}, nothing to lint." >&2 && exit 1`,
       });
     }
-    for (const dir of sampleConfigDirs.sort()) {
+    for (const dir of sampleConfigDirs.sort(compareByCodepoint)) {
       steps.push({
         name: `Agent-Manifest Guard (${dir.slice(FRAMEWORK_REPO_ROOT.length + 1)})`,
         cmd: `cd "${dir}" && bun "${KUMIKO_CLI}" agent lint`,

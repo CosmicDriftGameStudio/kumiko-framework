@@ -244,7 +244,8 @@ export function createTierEngineFeature<
       // ───────────────────────────────────────────────────────────────────
       // skip: without tierMap the feature provides storage only; resolver and
       // invalidation hooks need tierMap.
-      if (!opts.tierMap) return;
+      const featureExports = { tierTenantRestrictions: () => restrictions };
+      if (!opts.tierMap) return featureExports;
 
       const tierCache = createTierFeatureCache({
         tierMap: opts.tierMap,
@@ -281,17 +282,15 @@ export function createTierEngineFeature<
 
       if (opts.defaultTier !== undefined) registerAutoDefaultTierHook(r, opts.defaultTier);
 
-      // Extension-point declaration + self-registration. Same pattern as
-      // mail-foundation/file-foundation: the feature declares the extension
-      // point AND registers itself as the default plugin. Other features could
-      // register there later (e.g. a future toggle-only resolver), but only one
-      // plugin wins — see the "single-plugin" comment on findTierResolverUsage.
+      // Declares the extension point AND registers itself as the default plugin (same as
+      // mail-foundation/file-foundation); only one plugin wins — see findTierResolverUsage.
       r.extendsRegistrar(TENANT_TIER_RESOLVER_EXT, {});
       r.applyExtension({
         name: TENANT_TIER_RESOLVER_EXT,
         entity: TIER_ENGINE_FEATURE,
         ...tierCache.plugin,
       });
+      return featureExports;
     },
     Object.keys(opts).length === 0 ? { dedupeOptions: {} } : undefined,
   );

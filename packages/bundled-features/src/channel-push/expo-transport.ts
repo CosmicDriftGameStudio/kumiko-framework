@@ -69,6 +69,8 @@ interface PendingTicket {
 
 export interface ExpoPushTransportOptions {
   readonly presentation?: (message: PushMessage) => PushPresentation;
+  /** Expo access token; projects with "Enhanced Security for Push Notifications" refuse requests without it. */
+  readonly accessToken?: string;
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   readonly schedule?: (run: () => Promise<void>, delayMs: number) => void;
   readonly log?: { info(message: string): void; warn(message: string): void };
@@ -100,6 +102,11 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
   const log = options?.log ?? createFallbackLogger("push");
   const onDeviceNotRegistered = options?.onDeviceNotRegistered;
   const presentation = options?.presentation;
+  const requestHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    ...(options?.accessToken !== undefined && { Authorization: `Bearer ${options.accessToken}` }),
+  };
 
   // Expo asks senders to stop sending to a token it reports as unregistered.
   async function removeDeadDevice(tokenHash: string): Promise<void> {
@@ -120,7 +127,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
     try {
       const response = await doFetch(EXPO_RECEIPTS_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: requestHeaders,
         body: JSON.stringify({ ids: chunk.map((ticket) => ticket.id) }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
@@ -184,7 +191,7 @@ export function createExpoPushTransport(options?: ExpoPushTransportOptions): Pus
     async send(message) {
       const response = await doFetch(EXPO_PUSH_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: requestHeaders,
         body: JSON.stringify({
           ...presentation?.(message),
           to: message.token,

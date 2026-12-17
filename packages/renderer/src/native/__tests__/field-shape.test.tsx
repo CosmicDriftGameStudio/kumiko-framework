@@ -179,6 +179,17 @@ describe("NativeField with a field symbol", () => {
     expect(box).not.toBeNull();
     expect(getComputedStyle(box as HTMLElement).maxWidth).toMatch(/%/);
   });
+
+  test("the name beside a switch takes the rest of the row", () => {
+    render(
+      <NativeField id="hide" label="Hide the note in the footer">
+        <NativeInput kind="boolean" id="hide" name="hide" value={false} onChange={noop} />
+      </NativeField>,
+    );
+    const box = screen.getByText("Hide the note in the footer").parentElement as HTMLElement;
+    expect(getComputedStyle(box).maxWidth).toBe("100%");
+    expect(getComputedStyle(box).flexGrow).toBe("1");
+  });
 });
 
 describe("NativeField notes, errors and groups", () => {

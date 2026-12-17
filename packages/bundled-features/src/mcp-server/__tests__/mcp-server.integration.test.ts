@@ -1121,3 +1121,80 @@ describe("access log", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("token audit under parallel calls", () => {
+  const newAudit = () =>
+    createTokenAudit({
+      db: stack.unscopedDb,
+      redis: stack.redis.redis,
+      meter: stack.observability.meter,
+    });
+
+  test("parallel reservations on a counter that has to be seeded from the access log never exceed the budget", async () => {
+    const audit = newAudit();
+    const userId = crypto.randomUUID();
+    await audit.recordTokenAccess({
+      tenantId: TENANT_A,
+      userId,
+      tokenId: crypto.randomUUID(),
+      action: "earlier",
+      argKeys: [],
+      rowCount: 9_790,
+      durationMs: 1,
+      outcome: "ok",
+    });
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        audit.checkTokenRowBudget({ tenantId: TENANT_A, userId, reserveRows: 100 }),
+      ),
+    );
+    // 9,790 used of 10,000: two reservations of 100 fit, the others are refused.
+    expect(results.filter((result) => result.ok)).toHaveLength(2);
+  });
+
+  test("a counter that expires right before the reservation is still seeded from the access log", async () => {
+    // `exists` claims the key is there, as if it expired only after the check.
+    const staleExists = new Proxy(stack.redis.redis, {
+      get: (target, prop) =>
+        prop === "exists" ? async () => 1 : Reflect.get(target, prop, target),
+    });
+    const audit = createTokenAudit({
+      db: stack.unscopedDb,
+      redis: staleExists,
+      meter: stack.observability.meter,
+    });
+    const userId = crypto.randomUUID();
+    await audit.recordTokenAccess({
+      tenantId: TENANT_A,
+      userId,
+      tokenId: crypto.randomUUID(),
+      action: "earlier",
+      argKeys: [],
+      rowCount: 9_950,
+      durationMs: 1,
+      outcome: "ok",
+    });
+    const refused = await audit.checkTokenRowBudget({
+      tenantId: TENANT_A,
+      userId,
+      reserveRows: 100,
+    });
+    expect(refused.ok).toBe(false);
+  });
+
+  test("a PAT used on the wrong route or of the wrong kind is logged with its own reason", async () => {
+    const audit = newAudit();
+    const userId = crypto.randomUUID();
+    const tokenId = crypto.randomUUID();
+    for (const reason of ["pat_mcp_only", "pat_not_mcp"] as const) {
+      await audit.logPatRejection({
+        user: { id: userId, tenantId: TENANT_A, pat: { tokenId } },
+        reason,
+      });
+    }
+    const logged = await selectMany<{ details: { reason?: string } }>(stack.db, accessLogTable, {
+      subjectId: tokenId,
+    });
+    expect(logged.map((row) => row.details.reason).sort()).toEqual(["wrong_kind", "wrong_route"]);
+  });
+});

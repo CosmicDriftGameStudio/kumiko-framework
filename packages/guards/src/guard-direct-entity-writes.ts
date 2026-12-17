@@ -68,6 +68,7 @@ import {
   runStandalone,
   type ScanSpec,
 } from "./_lib/guard-kit";
+import { type RepoKind, type RepoRoot, resolveRepoRoots } from "./_lib/roots";
 
 const ROOT = process.cwd();
 
@@ -85,14 +86,28 @@ const SCAN: ScanSpec = {
   ],
 };
 
-// Files that are NOT checked. Tests + the testing helpers of the framework packages
-// (`packages/testing`, `packages/<pkg>/src/**/testing(.ts|/)`, only imported by tests) + the
-// event-store executor itself + dist. A `testing/` folder in app code is scanned.
-const EXCLUDE =
-  /(^|\/)(dist|node_modules)\/|__tests__\/|\.test\.tsx?$|\.integration\.tsx?$|\/packages\/(testing\/|[^/]+\/src\/(.*\/)?testing(\.ts|\/))|\/event-store-executor\.ts$|scripts\/guard-direct-entity-writes\.ts$/;
+// Files that are NOT checked. Tests + the event-store executor itself + dist, in every repo; in the
+// framework repo also the testing helpers of its packages (`packages/testing`,
+// `packages/<pkg>/src/**/testing(.ts|/)`, only imported by tests). A `testing/` folder in app code
+// is scanned, also when the app has a `packages/` layout.
+const EXCLUDE_IN_EVERY_REPO =
+  /(^|\/)(dist|node_modules)\/|__tests__\/|\.test\.tsx?$|\.integration\.tsx?$|\/event-store-executor\.ts$|scripts\/guard-direct-entity-writes\.ts$/;
+const FRAMEWORK_TESTING_HELPERS = /\/packages\/(testing\/|[^/]+\/src\/(.*\/)?testing(\.ts|\/))/;
+// For callers without a repo kind (catalog and canary scans), which only need the framework superset.
+const EXCLUDE = new RegExp(`${EXCLUDE_IN_EVERY_REPO.source}|${FRAMEWORK_TESTING_HELPERS.source}`);
 
-export function isExcludedFromDirectWriteScan(filePath: string): boolean {
-  return EXCLUDE.test(filePath);
+export function isExcludedFromDirectWriteScan(filePath: string, repoKind: RepoKind): boolean {
+  if (EXCLUDE_IN_EVERY_REPO.test(filePath)) return true;
+  return repoKind === "framework" && FRAMEWORK_TESTING_HELPERS.test(filePath);
+}
+
+function repoKindOf(filePath: string, roots: readonly RepoRoot[]): RepoKind | undefined {
+  let best: RepoRoot | undefined;
+  for (const root of roots) {
+    if (!filePath.startsWith(`${root.absPath}/`)) continue;
+    if (best === undefined || root.absPath.length > best.absPath.length) best = root;
+  }
+  return best?.kind;
 }
 
 // Receivers that are *context-dependent* allowed for direct writes.
@@ -894,7 +909,7 @@ export const guard: AstGuard = {
   hint:
     "Write ES-entity tables through the entity write handlers / event-store executor or inside an r.projection apply (tx receiver); a direct insert/update/delete lets the projection row drift from the event stream. " +
     "For a BLOCKED scan, check that the scan still covers the files declaring r.entity / createEventStoreExecutor.",
-  run(files) {
+  run(files, roots = resolveRepoRoots()) {
     // Merge all collections BEFORE the empty-set check — otherwise a repo that only uses r.entity
     // would skip every scan: the canary fires falsely and writes on entity tables go undetected.
     const esTables = collectScopeEsTables(files);
@@ -906,7 +921,7 @@ export const guard: AstGuard = {
     const writeViolations: DirectWriteViolation[] = [];
     for (const sf of files) {
       const file = sf.getFilePath();
-      if (EXCLUDE.test(file)) continue;
+      if (isExcludedFromDirectWriteScan(file, repoKindOf(file, roots) ?? "app")) continue;
 
       for (const hit of scanDirectWrites(sf, esTables, externalEsTables)) {
         writeViolations.push({

@@ -156,7 +156,7 @@ export function renderCellControl({
       );
     case "boolean":
       return (
-        <div className="flex justify-center">
+        <div className="relative flex justify-center">
           <Checkbox
             data-cell-id={cellId}
             aria-label={label}

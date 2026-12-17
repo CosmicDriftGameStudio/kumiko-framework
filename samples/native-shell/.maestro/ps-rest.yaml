@@ -2,9 +2,9 @@ appId: rocks.kumiko.nativeshell
 ---
 - runFlow: login.yaml
 - scrollUntilVisible:
-    element: Vorfall-Historie
+    element: ".*Vorfall-Historie.*"
     timeout: 20000
-- tapOn: Vorfall-Historie
+- tapOn: ".*Vorfall-Historie.*"
 - takeScreenshot: 09-vorfall-historie
 - tapOn:
     id: ".*-open"

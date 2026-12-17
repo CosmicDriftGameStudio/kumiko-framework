@@ -2020,7 +2020,7 @@ type DataTableServerGroups = { // Server-side grouping: groups are the load unit
   totalCount: number;
   onToggle: (key: string) => void;
   onLoadMore: (key: string) => void;
-  onHeaderVisible: (key: string) => void;
+  onHeaderVisible: (key: string) => void; // Headings call this when they mount or come on screen.
 };
 type DataTableTotals = {
   measures: DataTableMeasure[];

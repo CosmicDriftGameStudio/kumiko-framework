@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,7 +22,7 @@ export function parseCliScope(raw: string | undefined): string[] {
       );
     }
   }
-  return [...new Set(parts)].sort();
+  return [...new Set(parts)].sort(compareByCodepoint);
 }
 
 /** Scopes the lock/log/result file names by `KUMIKO_CLI_SCOPE` (the repo the

@@ -1,6 +1,7 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import type { DbConnection } from "../db/connection.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
+import type { IsTenantlessAnonymousHandler } from "../engine/tenantless-anonymous.ts";
 import type { Registry } from "../engine/types/index.ts";
 import type { ObservabilityProvider } from "../observability/index.ts";
 import { resolveTenantLifecyclePlugin } from "../pipeline/active-membership.ts";
@@ -301,8 +302,8 @@ function buildJwtGuard(
   return authMiddleware(jwt, {
     ...(hasTenantlessAnonymous
       ? {
-          isTenantlessAnonymousHandler: (kind: "write" | "query", qn: string) =>
-            tenantlessAnonymousQns[kind].has(qn),
+          isTenantlessAnonymousHandler: ((kind, qn) =>
+            tenantlessAnonymousQns[kind].has(qn)) satisfies IsTenantlessAnonymousHandler,
         }
       : {}),
     ...(options.auth?.sessionChecker ? { sessionChecker: options.auth.sessionChecker } : {}),

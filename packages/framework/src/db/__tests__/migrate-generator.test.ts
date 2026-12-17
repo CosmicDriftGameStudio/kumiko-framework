@@ -510,6 +510,19 @@ describe("loadSnapshotJson", () => {
     expect(() => loadSnapshotJson(path)).toThrow("is malformed");
   });
 
+  test.each([
+    ["a missing version", { fingerprint: "abc" }],
+    ["a string version", { version: "1", fingerprint: "abc" }],
+    ["a missing fingerprint", { version: 1 }],
+  ])("rejects a snapshot whose event schema entry has %s", (_label, entry) => {
+    const path = writeSnapshot("bad-event-schema.json", {
+      version: currentVersion,
+      tables: [],
+      eventSchemas: { "thing-happened": entry },
+    });
+    expect(() => loadSnapshotJson(path)).toThrow("is malformed");
+  });
+
   test("reports a version mismatch before the shape check", () => {
     const path = writeSnapshot("old-version.json", { version: currentVersion + 1, tables: [] });
     expect(() => loadSnapshotJson(path)).toThrow(`expected ${currentVersion}`);

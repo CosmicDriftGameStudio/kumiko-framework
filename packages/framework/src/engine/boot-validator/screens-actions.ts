@@ -9,6 +9,7 @@ import {
   type ScreenFallbackByReason,
 } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { isKebabSegment, isValidQn, parseQn, qualifyEntityName } from "../qualified-name.ts";
 import {
   isAboveTabsStepList,
@@ -364,7 +365,7 @@ export function validateScreenNavTarget(
       message:
         `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${fieldName} "${value}" ` +
         `does not resolve to a registered screen (checked "${candidateQn}"). Known screens ` +
-        `in this feature: ${[...Object.keys(screens)].sort().join(", ") || "(none)"}.`,
+        `in this feature: ${[...Object.keys(screens)].sort(compareByCodepoint).join(", ") || "(none)"}.`,
     });
   }
 }
@@ -397,7 +398,7 @@ export function validateDrawerTargetAction(
         `drawer-target "${action.screen}" does not resolve to a registered screen in this feature. ` +
         `kind:"drawer" only resolves same-feature screens (unlike kind:"navigate", which can target ` +
         `screens in any feature) — the drawer mounts the target inline using this feature's schema. ` +
-        `Known screens in this feature: ${[...Object.keys(screens)].sort().join(", ") || "(none)"}.`,
+        `Known screens in this feature: ${[...Object.keys(screens)].sort(compareByCodepoint).join(", ") || "(none)"}.`,
     });
   }
   // secretMint is intentionally excluded — a one-time secret reveal belongs on
@@ -467,7 +468,7 @@ export function validateDrawerPrefillKeys(
         message:
           `${where} params prefills "${fieldName}", which ${targetLabel} "${targetScreenId}" does not declare as a ` +
           `field — the renderer would drop it and leave the form empty. Target fields: ` +
-          `${Object.keys(target.fields).sort().join(", ") || "(none)"}.`,
+          `${Object.keys(target.fields).sort(compareByCodepoint).join(", ") || "(none)"}.`,
       });
     }
     if (isSensitiveOrPasswordField(target.fields[fieldName])) {

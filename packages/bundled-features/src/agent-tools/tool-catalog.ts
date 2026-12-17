@@ -7,6 +7,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { hasAccess, normalizeAccessEntry } from "@cosmicdrift/kumiko-framework/engine";
 import { isAgentRefusedCrossTenantHandler } from "@cosmicdrift/kumiko-types/agent-exposure";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { FILTER_OPS } from "./filter-ops.ts";
 import { assertCatalogMirrorsManifestDenyQns } from "./manifest-deny-qns.ts";
 import type {
@@ -330,10 +331,6 @@ function filterableFieldsOf(
     });
 }
 
-function compareByCodePoint(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 const VERSION_HINT =
   " Pass `version` from your latest read of the record; on a version_conflict error, read it again and retry only if the change still applies.";
 
@@ -399,7 +396,7 @@ function buildNavigateTool(manifest: AgentManifest): {
   // pointing at them) `workspaces: []`, and the `{entity,id}` form is exactly the detail-screen
   // case, so a `workspaces.length > 0` filter would reject every legitimate navigate.
   const screenIds = new Set(manifest.screens.map((screen: AgentManifestScreen) => screen.id));
-  const sortedScreenIds = [...screenIds].sort(compareByCodePoint);
+  const sortedScreenIds = [...screenIds].sort(compareByCodepoint);
 
   return {
     tool: {
@@ -573,7 +570,7 @@ function addGetTools(
   entityByName: ReadonlyMap<string, AgentManifestEntity>,
   sink: CatalogSink,
 ): void {
-  const getEntries = [...detailQnByEntity.entries()].sort((a, b) => compareByCodePoint(a[0], b[0]));
+  const getEntries = [...detailQnByEntity.entries()].sort((a, b) => compareByCodepoint(a[0], b[0]));
   for (const [entityName, qn] of getEntries) {
     const label = entityDisplayLabel(entityByName.get(entityName), entityName);
     const { tool, descriptor } = buildGetTool(
@@ -593,7 +590,7 @@ function addListTools(
   roles: readonly string[],
   sink: CatalogSink,
 ): void {
-  const listEntries = [...listQnByEntity.entries()].sort((a, b) => compareByCodePoint(a[0], b[0]));
+  const listEntries = [...listQnByEntity.entries()].sort((a, b) => compareByCodepoint(a[0], b[0]));
   for (const [entityName, qn] of listEntries) {
     const label = entityDisplayLabel(entityByName.get(entityName), entityName);
     const searchableFields = searchableFieldsOf(registry, entityName, sink);

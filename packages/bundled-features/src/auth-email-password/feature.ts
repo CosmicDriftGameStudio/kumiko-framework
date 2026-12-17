@@ -17,6 +17,7 @@ import {
 import { registerAuthNotifications } from "./register-notifications.ts";
 import {
   assertCodeLoginHasNoEmailMfaFactor,
+  assertLoginLinkHasMfaChecker,
   assertLoginMethodsValid,
   assertPasswordlessHasNoPasswordOptions,
   assertSignedTokenSecretsLongEnough,
@@ -122,6 +123,10 @@ export function createAuthEmailPasswordFeature(
 
     registerAuthNotifications(r, codeLogin, passwordless, opts.loginLink !== undefined);
     if (codeLogin) r.bootCheck(({ features }) => assertCodeLoginHasNoEmailMfaFactor(features));
+    if (opts.loginLink) {
+      const hasMfaStatusChecker = opts.mfaStatusChecker !== undefined;
+      r.bootCheck(({ features }) => assertLoginLinkHasMfaChecker(features, hasMfaStatusChecker));
+    }
     const signupConsent = opts.signup ? opts.signupConsent : undefined;
     if (signupConsent) {
       r.bootCheck(({ features }) => assertSignupConsentTypesRequireOptIn(signupConsent, features));

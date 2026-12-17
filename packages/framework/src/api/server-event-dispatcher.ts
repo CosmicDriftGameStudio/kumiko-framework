@@ -355,8 +355,9 @@ function buildMultiStreamProjectionConsumer(
           }),
         });
         if (crossTenant && reportForeignEvent) {
-          reportForeignEvent(event.tenantId);
           await runInCrossTenantTarget(crossTenant, () => applyFn(upcastEvent, runner, applyCtx));
+          // After the apply: a retried poison event must not count once per attempt.
+          reportForeignEvent(event.tenantId);
           return;
         }
         await applyFn(upcastEvent, runner, applyCtx);

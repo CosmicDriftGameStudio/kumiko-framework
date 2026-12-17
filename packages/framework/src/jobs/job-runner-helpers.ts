@@ -19,10 +19,10 @@ import { isKumikoError } from "../errors/kumiko-error.ts";
 import { createFallbackLogger, redactErrorText, scrubLogText } from "../logging/index.ts";
 import type { Logger } from "../logging/types.ts";
 import { emitJobQueueDepth } from "../observability/standard-metrics.ts";
-
 import { TENANT_TIMEZONE_CONFIG_KEY } from "../pipeline/tenant-timezone-config-key.ts";
 import { isPersonalDataGated } from "../pipeline/write-origin.ts";
 import { createTzContext, isValidIanaTimeZone } from "../time/index.ts";
+import { compareByCodepoint } from "../utils/compare.ts";
 import type { JobInvocation, JobLogEntry, JobSubjectValue } from "./job-runner-types.ts";
 
 // Shape-checked after the BullMQ/Redis JSON round-trip. Unlike `_writeOrigin`
@@ -109,7 +109,7 @@ export function createJobLogger(
 export function serializeJobSubject(subject: Readonly<Record<string, JobSubjectValue>>): string {
   return JSON.stringify(
     Object.keys(subject)
-      .sort()
+      .sort(compareByCodepoint)
       .map((field) => [field, subject[field] ?? null]),
   );
 }

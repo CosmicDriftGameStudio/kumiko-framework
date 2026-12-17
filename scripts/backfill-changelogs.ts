@@ -13,6 +13,7 @@
  * Breaking entries are listed but never auto-written (need real migration).
  */
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import { execFileSync, execSync } from "node:child_process";
@@ -232,7 +233,7 @@ function featuresFromPaths(paths: string[], mode: RepoMode, known: Set<string>):
       if (m && known.has(m[1])) found.add(m[1]);
     }
   }
-  return [...found].sort();
+  return [...found].sort(compareByCodepoint);
 }
 
 /** Prefer `feature-name: …` / `feat(feature-name):` in changeset text over raw paths. */
@@ -297,7 +298,7 @@ function fetchVersionPrs(days: number, cwd: string): VersionPr[] {
       mergeOid: p.mergeCommit?.oid ?? null,
     }));
   if (filtered.length > 0) {
-    const dates = filtered.map((p) => p.mergedAt).sort();
+    const dates = filtered.map((p) => p.mergedAt).sort(compareByCodepoint);
     console.log(`  version PR window: ${dates[0]} … ${dates[dates.length - 1]}`);
   }
   return filtered;

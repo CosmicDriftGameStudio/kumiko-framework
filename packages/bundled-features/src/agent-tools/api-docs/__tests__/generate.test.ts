@@ -195,6 +195,21 @@ describe("generateApiDocs", () => {
     expect(spec.servers).toEqual([{ url: fixtureConfig.baseUrl }]);
   });
 
+  test("the query-batch route documents results slots, not the data envelope", () => {
+    const spec = JSON.parse(file("openapi.json"));
+    const ok =
+      spec.paths["/api/query-batch"].post.responses["200"].content["application/json"].schema;
+    expect(ok.required).toEqual(["results"]);
+    expect(ok.properties.data).toBeUndefined();
+    expect(ok.properties.isSuccess).toBeUndefined();
+    const slotVariants = ok.properties.results.items.oneOf;
+    expect(slotVariants[0].required).toEqual(["data"]);
+    expect(slotVariants[1].allOf[0]).toEqual({ $ref: "#/components/schemas/ErrorEnvelope" });
+    expect(slotVariants[1].allOf[1].properties.httpStatus).toEqual({ type: "integer" });
+    const query = spec.paths["/api/query"].post.responses["200"].content["application/json"].schema;
+    expect(query.properties.data).toBeDefined();
+  });
+
   test("apiDocs.translations fill a locale the registry lacks", () => {
     const filled = generateApiDocs(
       fixtureInput({

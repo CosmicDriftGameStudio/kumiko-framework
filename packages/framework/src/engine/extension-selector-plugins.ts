@@ -1,4 +1,5 @@
 import type { RegistrarExtensionRegistration } from "@cosmicdrift/kumiko-types/config";
+import { compareByCodepoint } from "../utils/compare.ts";
 import type { Registry } from "./types/feature.ts";
 
 // Pinned QN of config's selected-extensions query — framework cannot import
@@ -11,7 +12,9 @@ export function selectablePluginIds(
   registry: Pick<Registry, "getExtensionUsages">,
   extensionName: string,
 ): string[] {
-  return [...new Set(registry.getExtensionUsages(extensionName).map((u) => u.entityName))].sort();
+  return [...new Set(registry.getExtensionUsages(extensionName).map((u) => u.entityName))].sort(
+    compareByCodepoint,
+  );
 }
 
 // A plugin registered with `selectableInSettings: false` (a test inbox) stays a valid
@@ -33,7 +36,7 @@ export function settingsSelectablePluginIds(
         .filter(isSelectableInSettings)
         .map((u) => u.entityName),
     ),
-  ].sort();
+  ].sort(compareByCodepoint);
 }
 
 export function extensionSelectorTargets(

@@ -10,6 +10,7 @@
 // broken consumer typecheck. This polls the real packument's `dist-tags.latest`
 // — not `versions` — until every publishable workspace package is current.
 
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { readFileSync } from "node:fs";
 import { parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import { Glob } from "bun";
@@ -36,7 +37,7 @@ function publishesUnderNonLatestTag(pkg: Record<string, unknown>): boolean {
 export function collectPublishablePackages(packagesDir: string): PublishablePackage[] {
   const packages: PublishablePackage[] = [];
   // Glob order follows the filesystem and differs between machines; sort for a stable list.
-  for (const relPath of [...new Glob("*/package.json").scanSync(packagesDir)].sort()) {
+  for (const relPath of [...new Glob("*/package.json").scanSync(packagesDir)].sort(compareByCodepoint)) {
     const pkgPath = `${packagesDir}/${relPath}`;
     const pkg = parseJsonOrThrow<Record<string, unknown>>(readFileSync(pkgPath, "utf-8"), pkgPath);
     if (pkg.private === true) continue;

@@ -161,6 +161,21 @@ describe("event-store append-only trigger", () => {
     ).rejects.toThrow(/already aborted/);
   });
 
+  test("withEsMaintenance on a transaction handle gives the lock back after a caught JS error", async () => {
+    await seed();
+    await transaction(bun.db, async (tx) => {
+      await expect(
+        withEsMaintenance(tx, async () => {
+          throw new Error("handler failed");
+        }),
+      ).rejects.toThrow("handler failed");
+      await expect(asRawClient(tx).unsafe("DELETE FROM kumiko_events")).rejects.toThrow(
+        /is blocked/,
+      );
+    }).catch(() => undefined);
+    expect(await count("kumiko_events")).toBe(1);
+  });
+
   test("a nested helper keeps the outer enableEsMaintenance active", async () => {
     await seed();
     await transaction(bun.db, async (tx) => {

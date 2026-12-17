@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
+  describeUnfingerprintableEvents,
   describeUnversionedEventSchemaChanges,
   eventSchemaFingerprintsOf,
   findUnversionedEventSchemaChanges,
@@ -87,10 +88,9 @@ function checkEventSchemas(
     return true;
   }
   if (features === undefined || prevSnapshot?.eventSchemas === undefined) return true;
-  const changes = findUnversionedEventSchemaChanges(
-    prevSnapshot.eventSchemas,
-    eventSchemaFingerprintsOf(features),
-  );
+  const { fingerprints, unfingerprintable } = eventSchemaFingerprintsOf(features);
+  for (const line of describeUnfingerprintableEvents(unfingerprintable)) out.err(line);
+  const changes = findUnversionedEventSchemaChanges(prevSnapshot.eventSchemas, fingerprints);
   if (changes.length === 0) {
     out.log("  ✓ events: payload schemas match their recorded versions");
     return true;

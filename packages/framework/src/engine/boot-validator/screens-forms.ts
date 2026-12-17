@@ -6,6 +6,7 @@ import type {
   SelectFieldDef,
 } from "@cosmicdrift/kumiko-types/fields";
 import { NO_WIDGET_FIELD_TYPES, optionsQueryFieldRefs } from "@cosmicdrift/kumiko-types/fields";
+import { compareByCodepoint } from "../../utils/compare.ts";
 import { isKebabSegment } from "../qualified-name.ts";
 import {
   conditionFields,
@@ -57,7 +58,7 @@ function assertKnownSubFields(
       throw bootRuleError(FORM_FIELD_RULES.embeddedListUnknownSubField, {
         message:
           `${where} embeddedList.${option} names "${cell}", which is not a sub-field ` +
-          `(known: ${Object.keys(schema).sort().join(", ")}).`,
+          `(known: ${Object.keys(schema).sort(compareByCodepoint).join(", ")}).`,
       });
     }
   }
@@ -756,7 +757,7 @@ function validateFormLayoutSections(
         throw bootRuleError(FORM_LAYOUT_RULES.layoutUnknownField, {
           message:
             `[Feature ${featureName}] Screen "${screenId}" (${context}) layout references unknown field ` +
-            `"${normalized.field}". Known fields: ${[...fieldNames].sort().join(", ")}`,
+            `"${normalized.field}". Known fields: ${[...fieldNames].sort(compareByCodepoint).join(", ")}`,
         });
       }
       const fieldWhere = `[Feature ${featureName}] Screen "${screenId}" (${context}) field "${normalized.field}"`;
@@ -884,7 +885,7 @@ function validateActionFormLabelEntity(
     message: `[Feature ${feature.name}] Screen "${screenId}" (actionForm) labelEntity "${screen.labelEntity}" is not an entity of this feature. Known entities: ${Object.keys(
       feature.entities ?? {},
     )
-      .sort()
+      .sort(compareByCodepoint)
       .join(", ")}`,
   });
 }

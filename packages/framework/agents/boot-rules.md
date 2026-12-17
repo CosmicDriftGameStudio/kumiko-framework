@@ -53,6 +53,7 @@
 | --- | --- | --- | --- |
 | <a id="auth-email-password-code-login-with-email-factor"></a>`auth-email-password/code-login-with-email-factor` | loginMethods with "code" is not combined with the e-mail factor of auth-mfa. | Drop "code" from loginMethods or "email" from the auth-mfa factors: both prove the same mailbox, so the code would count as two factors. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 | <a id="auth-email-password-hmac-secret-too-short"></a>`auth-email-password/hmac-secret-too-short` | Each configured token hmacSecret is at least the minimum length. | Pass an hmacSecret of at least the minimum length. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
+| <a id="auth-email-password-login-link-without-mfa-checker"></a>`auth-email-password/login-link-without-mfa-checker` | The loginLink option next to auth-mfa comes with an mfaStatusChecker. | Pass mfaStatusChecker (mfaStatusCheckerFromFeature()) to createAuthEmailPasswordFeature: the sign-in link is exempt from the MFA exchange check only because it runs that checker itself; without it, the mailbox alone would sign in past the second factor. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 | <a id="auth-email-password-login-methods-invalid"></a>`auth-email-password/login-methods-invalid` | loginMethods is not empty and lists each method once. | Pass at least one of the supported login methods, each only once. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 | <a id="auth-email-password-passwordless-with-password-option"></a>`auth-email-password/passwordless-with-password-option` | loginMethods without "password" is not combined with options that only apply to passwords (passwordReset, accountLockout, accountUnlock). | Drop the password-only option, or add "password" to loginMethods. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
 | <a id="auth-email-password-signup-consent-notification-types"></a>`auth-email-password/signup-consent-notification-types` | signupConsent.notificationTypes is not empty and lists only registered notification types that require an opt-in and carry an unsubscribe link. | List the qualified names ("feature:notify:name") of notifications declared with requiresOptIn: true and unsubscribe: true; without requiresOptIn the mail would go to everyone, not only to those who ticked the box, and without unsubscribe the promised "unsubscribe in every mail" link would be missing. | `packages/bundled-features/src/auth-email-password/boot-rules.ts` |
@@ -93,6 +94,7 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="cap-overview-empty-caps"></a>`cap-overview/empty-caps` | createCapOverviewFeature receives at least one cap. | Pass a non-empty caps list. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
+| <a id="cap-overview-tier-binding-missing"></a>`cap-overview/tier-binding-missing` | cap-overview next to a tier-engine with tierTenantRestrictions gets a tierBinding. | Pass tierBinding: { restrictions, defaultTier } with the same values as createTierEngineFeature. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 | <a id="cap-overview-unknown-list-cap"></a>`cap-overview/unknown-list-cap` | listCaps only references cap ids declared in caps. | Use ids from caps in listCaps. | `packages/bundled-features/src/cap-overview/boot-rules.ts` |
 
 ## child-search
@@ -765,6 +767,7 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="lifecycle-mails-announcement-requires-opt-in"></a>`lifecycle-mails/announcement-requires-opt-in` | An announcement's notificationType does not carry requiresOptIn. | Announcements are contract and service notices for every customer: drop requiresOptIn, or send marketing as a step of the series. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
+| <a id="lifecycle-mails-announcement-unsubscribable"></a>`lifecycle-mails/announcement-unsubscribable` | An announcement's notificationType does not carry unsubscribe. | Announcements are contract and service notices that an unsubscribe must not hold back: drop unsubscribe from the type, or send marketing as a step of the series. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
 | <a id="lifecycle-mails-unknown-notification-type"></a>`lifecycle-mails/unknown-notification-type` | The notificationType of every step and announcement is registered by a mounted feature. | Register the type with r.notification in an app feature, or correct the qualified name. | `packages/bundled-features/src/lifecycle-mails/boot-rules.ts` |
 
 ## list

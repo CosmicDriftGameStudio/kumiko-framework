@@ -1,7 +1,7 @@
 import { qnMatches } from "@cosmicdrift/kumiko-framework/api";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import { compareIds } from "../labels.ts";
 import type { RegistryManifestView } from "../types.ts";
 import type { ApiDocsModel } from "./model.ts";
 import { type ApiDocsProblem, sortApiDocsProblems } from "./problems.ts";
@@ -50,7 +50,9 @@ export function writesByScreen(
       screensOfWrite.set(candidate, screens);
     }
   }
-  return new Map([...screensOfWrite].map(([qn, screens]) => [qn, [...screens].sort(compareIds)]));
+  return new Map(
+    [...screensOfWrite].map(([qn, screens]) => [qn, [...screens].sort(compareByCodepoint)]),
+  );
 }
 
 /** UI writes that no token scope reaches, in features the docs otherwise cover. */

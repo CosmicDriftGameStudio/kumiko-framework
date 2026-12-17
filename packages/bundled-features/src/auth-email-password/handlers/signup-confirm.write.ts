@@ -210,7 +210,9 @@ async function provisionAccountWithTenant(
   return { ok: true, provisioned, tenantKey, registrationLocale };
 }
 
+// A string, not delivery's constants: importing delivery here closes a feature import cycle through template-resolver.
 const SET_PREFERENCE_HANDLER = "delivery:write:set-preference";
+const EMAIL_CHANNEL = "email";
 
 async function recordSignupConsent(
   ctx: HandlerContext,
@@ -241,7 +243,7 @@ async function recordSignupConsent(
   for (const notificationType of notificationTypes) {
     const result = await ctx.dispatch.writeAs(session, SET_PREFERENCE_HANDLER, {
       notificationType,
-      channel: "email",
+      channel: EMAIL_CHANNEL,
       enabled: true,
     });
     if (!result.isSuccess) throw reraiseAsKumikoError(result.error);

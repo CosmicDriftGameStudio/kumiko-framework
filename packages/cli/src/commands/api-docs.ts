@@ -10,6 +10,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type AppApiDocsConfig, allAppFeatures } from "@cosmicdrift/kumiko-framework/config";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { loadAppConfig } from "./load-app-config";
 import type { CliCommand, CliCommandContext } from "./types";
@@ -115,7 +116,7 @@ function readExamples<T>(
   const examples: { fileName: string; file: T }[] = [];
   for (const fileName of listFiles(dir)
     .filter((name) => name.endsWith(".json") && include(name))
-    .sort()) {
+    .sort(compareByCodepoint)) {
     try {
       const result = schema.safeParse(readJson(join(dir, fileName)));
       if (!result.success) {

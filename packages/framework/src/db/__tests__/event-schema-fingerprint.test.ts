@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as z from "zod";
 import { defineFeature } from "../../engine/define-feature.ts";
 import {
+  describeUnfingerprintableEvents,
   eventSchemaFingerprintsOf,
   findUnversionedEventSchemaChanges,
 } from "../event-schema-fingerprint.ts";
@@ -16,7 +17,7 @@ function featureWithPayload(payload: z.ZodType) {
 const EVENT = "fp:event:thing-happened";
 
 function fingerprintsFor(payload: z.ZodType) {
-  return eventSchemaFingerprintsOf([featureWithPayload(payload)]);
+  return eventSchemaFingerprintsOf([featureWithPayload(payload)]).fingerprints;
 }
 
 describe("event schema fingerprints", () => {
@@ -24,6 +25,18 @@ describe("event schema fingerprints", () => {
     const base = fingerprintsFor(z.object({ id: z.string() }));
     expect(fingerprintsFor(z.object({ id: z.string() }))).toEqual(base);
     expect(fingerprintsFor(z.object({ id: z.string().describe("the id") }))).toEqual(base);
+  });
+
+  test("an event whose schema has no JSON Schema form is listed as unfingerprintable", () => {
+    const broken = z.lazy((): z.ZodType => {
+      throw new Error("no JSON Schema form");
+    });
+    const result = eventSchemaFingerprintsOf([featureWithPayload(broken)]);
+    expect(result.fingerprints).toEqual({});
+    expect(result.unfingerprintable).toEqual([EVENT]);
+    expect(describeUnfingerprintableEvents(result.unfingerprintable)).toEqual([
+      `! event schema not fingerprintable, drift is not checked: ${EVENT}`,
+    ]);
   });
 
   test("a changed schema at the same version is reported", () => {

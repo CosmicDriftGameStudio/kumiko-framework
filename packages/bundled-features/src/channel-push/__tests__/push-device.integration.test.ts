@@ -639,12 +639,12 @@ describe("channel-push devices", () => {
     await h.seedUser("any-device@example.com", PASSWORD);
     const session = await h.login("any-device@example.com", PASSWORD);
     const db = createTenantDb({ db: stack.db, tenantId: TENANT, mode: "tenant" });
-    expect(await tenantHasPushDevices(db, TENANT)).toBe(false);
+    expect(await tenantHasPushDevices(db)).toBe(false);
     await registerDevice(session.token, "ios", "token-phone");
-    expect(await tenantHasPushDevices(db, TENANT)).toBe(true);
+    expect(await tenantHasPushDevices(db)).toBe(true);
     const otherTenant = testTenantId(2);
     const otherDb = createTenantDb({ db: stack.db, tenantId: otherTenant, mode: "tenant" });
-    expect(await tenantHasPushDevices(otherDb, otherTenant)).toBe(false);
+    expect(await tenantHasPushDevices(otherDb)).toBe(false);
   });
 
   test("pushDeviceUserIds names each member with a device once, and only of that tenant", async () => {

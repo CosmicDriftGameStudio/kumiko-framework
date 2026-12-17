@@ -1,0 +1,22 @@
+appId: rocks.kumiko.nativeshell
+---
+- runFlow: login.yaml
+- tapOn: Neu anlegen
+- extendedWaitUntil:
+    visible: Chat-Kanal hinzufügen
+    timeout: 8000
+- assertVisible: Vorfall melden
+- assertVisible: Wartung planen
+- assertVisible: Komponente hinzufügen
+- takeScreenshot: 122-plus-menue
+# A tap on an entry opens its sheet; the plan of the demo tenant has no chat alerts, so the sheet says so.
+- tapOn: Chat-Kanal hinzufügen
+- extendedWaitUntil:
+    visible: Chat-Alarme gibt es ab dem Starter-Tarif.*
+    timeout: 10000
+- takeScreenshot: 123-chat-kanal-tarif
+- tapOn: Abbrechen
+- extendedWaitUntil:
+    visible:
+      id: account-row
+    timeout: 8000

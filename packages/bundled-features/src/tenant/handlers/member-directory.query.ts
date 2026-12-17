@@ -7,6 +7,7 @@ import {
   MAX_LIST_LIMIT,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
 import { userTable } from "../../user/index.ts";
@@ -20,13 +21,9 @@ const SEARCH_SCAN_CAP = 1000;
 
 // Display names are encrypted, so id is the only stable SQL-side key; uuid text
 // order equals the uuid column's byte order.
-function compareIds(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 async function loadMemberUserIds(db: TenantDb, tenantId: string): Promise<readonly string[]> {
   const memberships = await selectMany(db, tenantMembershipsTable, { tenantId });
-  return [...new Set(memberships.map((row) => String(row["userId"])))].sort(compareIds);
+  return [...new Set(memberships.map((row) => String(row["userId"])))].sort(compareByCodepoint);
 }
 
 // Label source behind every `user:user` reference column. The

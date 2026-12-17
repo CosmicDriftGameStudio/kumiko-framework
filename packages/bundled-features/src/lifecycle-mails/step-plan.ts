@@ -2,6 +2,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { LifecycleAnnouncementDefinition, LifecycleMailStepDefinition } from "./options.ts";
 
 const MS_PER_DAY = 86_400_000;
+const ANNOUNCEMENT_STEP_ID_PREFIX = "announcement:";
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export function parseLifecycleStartDate(startDate: string): Temporal.Instant {
@@ -44,6 +45,11 @@ export function validateLifecycleSteps(steps: readonly LifecycleMailStepDefiniti
   const seen = new Set<string>();
   for (const step of steps) {
     if (step.id.trim() === "") throw new Error("lifecycle-mails: a step has an empty id");
+    if (step.id.startsWith(ANNOUNCEMENT_STEP_ID_PREFIX)) {
+      throw new Error(
+        `lifecycle-mails: step id "${step.id}" may not start with "${ANNOUNCEMENT_STEP_ID_PREFIX}", it is reserved for announcements`,
+      );
+    }
     if (seen.has(step.id)) throw new Error(`lifecycle-mails: duplicate step id "${step.id}"`);
     seen.add(step.id);
     if (!Number.isFinite(step.afterDays) || step.afterDays < 0) {
@@ -56,7 +62,7 @@ export function validateLifecycleSteps(steps: readonly LifecycleMailStepDefiniti
 
 // Shares the step table; the prefix keeps an announcement apart from a series step of the same id.
 export function announcementStepId(announcement: LifecycleAnnouncementDefinition): string {
-  return `announcement:${announcement.id}`;
+  return `${ANNOUNCEMENT_STEP_ID_PREFIX}${announcement.id}`;
 }
 
 export function selectDueAnnouncements(args: {

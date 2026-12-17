@@ -341,12 +341,11 @@ function moduleFileCandidates(fromFile: string, specifier: string): string[] {
   ];
 }
 
-const MAX_REEXPORT_DEPTH = 4;
-
 /** Resolves `keys: <identifier>` without a TypeScript program: only the files an identifier
  *  actually points to are parsed, each on its own. Follows relative imports (named and default),
- *  local and re-exports (`export { a as b }`, `export * from`, `export default x`) to a depth of
- *  MAX_REEXPORT_DEPTH. Package-name imports and namespace imports are not followed. */
+ *  local and re-exports (`export { a as b }`, `export * from`, `export default x`) at any depth;
+ *  cycles end through the set of visited file/name pairs. Package-name imports and namespace
+ *  imports are not followed. */
 function createSyntacticResolver(project: Project): VariableDeclarationResolver {
   const loadModule = (fromFile: string, specifier: string): SourceFile | undefined => {
     if (!specifier.startsWith(".")) return undefined;
@@ -361,10 +360,18 @@ function createSyntacticResolver(project: Project): VariableDeclarationResolver 
     return undefined;
   };
 
-  const findDefaultExport = (sf: SourceFile, depth: number): Node | undefined => {
+  // Returns false when this file/name pair was already entered, which is how cycles end.
+  const markVisited = (visited: Set<string>, sf: SourceFile, name: string): boolean => {
+    const key = `${sf.getFilePath()}#${name}`;
+    if (visited.has(key)) return false;
+    visited.add(key);
+    return true;
+  };
+
+  const findDefaultExport = (sf: SourceFile, visited: Set<string>): Node | undefined => {
     const expression = sf.getExportAssignment((a) => !a.isExportEquals())?.getExpression();
     return expression?.isKind(SyntaxKind.Identifier)
-      ? resolveName(sf, expression.getText(), depth + 1, undefined)
+      ? resolveName(sf, expression.getText(), visited, undefined)
       : undefined;
   };
 
@@ -372,35 +379,44 @@ function createSyntacticResolver(project: Project): VariableDeclarationResolver 
     sf: SourceFile,
     exportDecl: ExportDeclaration,
     exportedName: string,
-    depth: number,
+    visited: Set<string>,
   ): Node | undefined => {
     const specifier = exportDecl.getModuleSpecifierValue();
     const target = specifier ? loadModule(sf.getFilePath(), specifier) : sf;
     if (!target) return undefined;
+    // `export * as ns` exposes only the namespace object, which is no variable declaration.
+    if (exportDecl.getNamespaceExport()) return undefined;
     if (exportDecl.isNamespaceExport()) {
-      return specifier ? findExported(target, exportedName, depth + 1) : undefined;
+      // `export *` never forwards the default export.
+      return specifier && exportedName !== "default"
+        ? findExported(target, exportedName, visited)
+        : undefined;
     }
     for (const named of exportDecl.getNamedExports()) {
       const exposedAs = named.getAliasNode()?.getText() ?? named.getName();
       if (exposedAs !== exportedName) continue;
       const found = specifier
-        ? findExported(target, named.getName(), depth + 1)
-        : resolveName(sf, named.getName(), depth + 1, undefined);
+        ? findExported(target, named.getName(), visited)
+        : resolveName(sf, named.getName(), visited, undefined);
       if (found) return found;
     }
     return undefined;
   };
 
-  const findExported = (sf: SourceFile, exportedName: string, depth: number): Node | undefined => {
-    if (depth > MAX_REEXPORT_DEPTH) return undefined;
+  const findExported = (
+    sf: SourceFile,
+    exportedName: string,
+    visited: Set<string>,
+  ): Node | undefined => {
+    if (!markVisited(visited, sf, exportedName)) return undefined;
     if (exportedName === "default") {
-      const found = findDefaultExport(sf, depth);
+      const found = findDefaultExport(sf, visited);
       if (found) return found;
     }
     const local = sf.getVariableDeclaration(exportedName);
     if (local?.isExported()) return local;
     for (const exportDecl of sf.getExportDeclarations()) {
-      const found = findInExportDeclaration(sf, exportDecl, exportedName, depth);
+      const found = findInExportDeclaration(sf, exportDecl, exportedName, visited);
       if (found) return found;
     }
     return undefined;
@@ -410,10 +426,9 @@ function createSyntacticResolver(project: Project): VariableDeclarationResolver 
   const resolveName = (
     sf: SourceFile,
     name: string,
-    depth: number,
+    visited: Set<string>,
     from: Node | undefined,
   ): Node | undefined => {
-    if (depth > MAX_REEXPORT_DEPTH) return undefined;
     for (let scope = from?.getParent(); scope; scope = scope.getParent()) {
       if (!Node.isStatemented(scope)) continue;
       const declared = scope.getVariableDeclaration(name);
@@ -431,13 +446,13 @@ function createSyntacticResolver(project: Project): VariableDeclarationResolver 
               ?.getName();
       if (!importedAs) continue;
       const target = loadModule(sf.getFilePath(), importDecl.getModuleSpecifierValue());
-      return target ? findExported(target, importedAs, depth + 1) : undefined;
+      return target ? findExported(target, importedAs, visited) : undefined;
     }
     return undefined;
   };
 
   return (identifier) =>
-    resolveName(identifier.getSourceFile(), identifier.getText(), 0, identifier);
+    resolveName(identifier.getSourceFile(), identifier.getText(), new Set(), identifier);
 }
 
 // Cheap pre-filter: only these files can define keys; everything else is never parsed.
