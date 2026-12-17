@@ -5,7 +5,6 @@ import {
   createTextField,
   createTimestampField,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { PAT_META_MAX_LENGTH } from "../web/constants.ts";
 
 // One row per Personal Access Token. Like store_user_sessions this is a
 // direct-write store (r.unmanagedTable): the create/revoke handlers write it and
@@ -85,14 +84,6 @@ export const apiTokenEntity = createEntity({
       required: true,
       maxLength: 8,
       default: "api",
-      access: { write: access.privileged },
-      personal: false,
-      reason: "technical_reference",
-    }),
-    // Free text a server-side minter attaches to a token (for example the connecting client's name);
-    // null for tokens members create themselves.
-    meta: createTextField({
-      maxLength: PAT_META_MAX_LENGTH,
       access: { write: access.privileged },
       personal: false,
       reason: "technical_reference",
