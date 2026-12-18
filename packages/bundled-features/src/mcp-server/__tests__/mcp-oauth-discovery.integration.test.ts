@@ -5,11 +5,13 @@ import { randomBytes } from "node:crypto";
 import type { McpOAuthDiscovery } from "@cosmicdrift/kumiko-framework/api";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { createWorkerEntrypoint } from "@cosmicdrift/kumiko-framework/entrypoint";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
+  testRunQueueNamePrefix,
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
@@ -123,6 +125,7 @@ beforeAll(async () => {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
+    anonymousAccess: { defaultTenantId: TENANT },
     authConfig: {
       publicOrigin: ORIGIN,
       membershipQuery: "tenant:query:memberships",
@@ -200,6 +203,68 @@ describe("OAuth discovery", () => {
       bearer_methods_supported: ["header"],
       resource_documentation: "https://example.com/docs/mcp",
     });
+  });
+});
+
+describe("OAuth discovery without a resolvable anonymous tenant", () => {
+  test("a call without token and tenant is 401 with the challenge, not 400 tenant_required", async () => {
+    const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
+    const noTenant = await setupTestStack({
+      features: [
+        createConfigFeature(),
+        createUserFeature(),
+        createTenantFeature(),
+        createAuthEmailPasswordFeature(),
+        createSessionsFeature(),
+        createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: {} }),
+        createAuthFoundationFeature(),
+        createAgentToolsFeature(),
+        createAuditFeature(),
+        createMcpServerFeature({
+          oauth: {
+            authorizationServers: ["https://auth.example.com"],
+            scopesSupported: ["mcp:read"],
+          },
+        }),
+      ],
+      extraContext: {
+        configResolver: createConfigResolver({ cipher: encryption }),
+        configEncryption: encryption,
+      },
+      anonymousAccess: {},
+      authConfig: {
+        publicOrigin: ORIGIN,
+        membershipQuery: "tenant:query:memberships",
+        loginHandler: AuthHandlers.login,
+      },
+    });
+    try {
+      const res = await noTenant.app.request("/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate")).toBe(CHALLENGE);
+    } finally {
+      await noTenant.cleanup();
+    }
+  });
+});
+
+describe("OAuth discovery in the worker process", () => {
+  test("a worker without auth.publicOrigin boots although mcp-server has oauth set", async () => {
+    const { host, port, db } = stack.redis.redis.options;
+    const worker = createWorkerEntrypoint({
+      rowLevelSecurity: "on",
+      registry: stack.registry,
+      context: { db: stack.unscopedDb, redis: stack.redis.redis },
+      jwtSecret: "oauth-worker-test-secret-must-be-32-chars!",
+      redisUrl: `redis://${host}:${port}/${db}`,
+      queueNamePrefix: testRunQueueNamePrefix("mcp-oauth-worker"),
+    });
+    expect(worker.mode).toBe("worker");
+    await worker.stop();
   });
 });
 
