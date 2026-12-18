@@ -43,10 +43,16 @@ import {
   DELIVERY_CHANNEL_EXTENSION,
   DeliveryJobs,
   deliveryPriorityRank,
+  EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import type { AddressOptOutKey } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectPoliciesForMembers } from "./db/queries/policies.ts";
-import { type ChannelGate, onBehalfTitle, uncatalogedPreferenceVerdict } from "./delivery-gates.ts";
+import {
+  type ChannelGate,
+  onBehalfMessage,
+  onBehalfTitle,
+  uncatalogedPreferenceVerdict,
+} from "./delivery-gates.ts";
 import { isHeldNow } from "./delivery-hold.ts";
 import {
   claimDeliveryIdempotency,
@@ -644,7 +650,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     const message =
       run.onBehalf === undefined
         ? builtMessage
-        : { ...builtMessage, title: onBehalfTitle(speaker, run.onBehalf, builtMessage.title) };
+        : onBehalfMessage(speaker, run.onBehalf, builtMessage, channel.name === EMAIL_CHANNEL_NAME);
     const origin =
       run.onBehalf !== undefined && collectedOrigin?.title !== undefined
         ? { ...collectedOrigin, title: onBehalfTitle(speaker, run.onBehalf, collectedOrigin.title) }

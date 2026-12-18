@@ -14,13 +14,14 @@ import {
   createTestEnvelopeCipher,
   resetBlindIndexKeyForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { type TestStack, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { collectedMailJob } from "../collected-mail.ts";
-import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryJobs } from "../constants.ts";
+import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { deliverySendJob } from "../jobs.ts";
+import { deliveryAbsencesTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 import {
   type CollectedMailStack,
@@ -38,6 +39,7 @@ const queued: DispatchedJob[] = [];
 const NAME_ONLY = "words-probe:notify:nameonly";
 const WITH_WORDS = "words-probe:notify:withwords";
 const PLAIN = "words-probe:notify:plain";
+const COVERED = "words-probe:notify:covered";
 const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
 const AFTER_NINE = new Date("2026-06-10T07:30:00Z");
 
@@ -81,6 +83,20 @@ const probe = defineFeature("words-probe", (r) => {
     templates: { inApp: () => ({ title: "Shown in the list", body: "In-app text 4,200 EUR" }) },
   });
   r.notification({ name: "plain", catalog });
+  r.notification({
+    name: "covered",
+    variables: {
+      title: templateVariable.text({ required: true }),
+      body: templateVariable.text({ required: true }),
+    },
+    template: {
+      en: {
+        body: '<h1><span data-variable="title"></span></h1><p><span data-variable="body"></span></p>',
+      },
+    },
+    meta: { en: { subject: "A deadline needs you" } },
+    catalog: { ...catalog, substitute: true },
+  });
 });
 
 let stack: TestStack;
@@ -95,6 +111,7 @@ beforeAll(async () => {
     queued,
     delivery: { addressCipher: cipher },
   }));
+  await unsafePushTables(stack.db, { deliveryAbsencesTable });
   await seedTenant(stack.db, { id: tenantId, key: "acme-words", name: "Acme" });
 });
 
@@ -117,7 +134,7 @@ async function member(): Promise<string> {
     emailVerified: true,
   });
   await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
-  for (const notificationType of [NAME_ONLY, WITH_WORDS, PLAIN]) {
+  for (const notificationType of [NAME_ONLY, WITH_WORDS, PLAIN, COVERED]) {
     await stack.http.writeOk(
       "delivery:write:set-preference",
       { notificationType, channel: "email", mode: "collected" },
@@ -190,5 +207,22 @@ describe("a mail template defined by template and variables", () => {
     expect(html).toContain("By Friday");
     expect(html).not.toContain("Shown in the list");
     expect(html).not.toContain("4,200 EUR");
+  });
+});
+
+describe("a mail for a substitute", () => {
+  test("the line of the collected mail names the absent person once", async () => {
+    const anna = await member();
+    const ben = await member();
+    setSystemTime(QUEUED_AT);
+    await stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId: anna, substituteUserId: ben, startsOn: "2026-06-10", endsOn: "2026-06-12" },
+      createTestUser({ id: 7002, tenantId, roles: ["TenantAdmin"] }),
+    );
+    await queueItem(anna, COVERED, { title: "Approve budget", body: "By Friday" });
+    const { html } = await collect(ben);
+    expect(html).toContain("Approve budget");
+    expect(html.match(/Substitute for/g)).toHaveLength(1);
   });
 });

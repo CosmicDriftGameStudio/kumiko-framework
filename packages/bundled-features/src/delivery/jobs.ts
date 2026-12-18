@@ -62,6 +62,7 @@ import { isDeliveryChannelStopped } from "./kill-switch.ts";
 import {
   MAIL_SETTINGS_URL_DATA_KEY,
   mailFooterNoteFor,
+  SUBSTITUTE_NAMES_DATA_KEY,
   withMailFooterNote,
 } from "./mail-footer-note.ts";
 import { hasUserFeature } from "./member-settings-data.ts";
@@ -214,6 +215,7 @@ async function withCatalogFooterNote(
     return message;
   }
   const settingsUrl = message.data?.[MAIL_SETTINGS_URL_DATA_KEY];
+  const substituteNames = message.data?.[SUBSTITUTE_NAMES_DATA_KEY];
   const note = await mailFooterNoteFor({
     db: requireTenantScopedDeps(ctx, tenantId).db,
     systemDb,
@@ -226,6 +228,7 @@ async function withCatalogFooterNote(
     locale: message.locale ?? "en",
     settingsUrl: typeof settingsUrl === "string" ? settingsUrl : undefined,
     hasUnsubscribeLink: typeof message.data?.["unsubscribeUrl"] === "string",
+    substituteFor: typeof substituteNames === "string" ? substituteNames : undefined,
   });
   return note === undefined ? message : withMailFooterNote(message, note);
 }

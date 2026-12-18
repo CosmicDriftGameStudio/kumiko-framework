@@ -2,8 +2,8 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
-import { deliveryAdminFr } from "./delivery-admin";
 import { deliveryAbsenceFr } from "./delivery-absence";
+import { deliveryAdminFr } from "./delivery-admin";
 import { deliveryProofFr } from "./delivery-proof";
 import { deliverySenderFr } from "./delivery-sender";
 import { deviceListFr } from "./device-list";
@@ -2028,6 +2028,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vous recevez cet e-mail tout de suite parce qu'il est urgent. Tout le reste concernant « {topic} » arrive groupé.",
   "mail.footerNote.reasonCollected":
     "Vous recevez cet e-mail parce que vos notifications arrivent réunies dans un seul e-mail, à heures fixes. Dans l'application, chaque notification reste affichée tout de suite.",
+  "mail.footerNote.reasonSubstitute": "Vous recevez cet e-mail parce que vous remplacez {name}.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "Vous recevez cet e-mail parce que vous remplacez quelqu'un.",
   "mail.collected.subjectOne": "1 nouvelle notification dans {workspace}",
   "mail.collected.subjectMany": "{count} nouvelles notifications dans {workspace}",
   "mail.collected.introOne":

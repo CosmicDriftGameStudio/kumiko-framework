@@ -25,6 +25,11 @@ import "./unsubscribe-page-strings.ts";
 // Data key the app's settings address travels under; set at queueing from the link config.
 export const MAIL_SETTINGS_URL_DATA_KEY = "mailSettingsUrl";
 
+// Substitute copies: the spoken "Vertretung für Anna" prefix for the subject and the bare names for
+// the footer sentence, both said in the substitute's language when the copy is queued.
+export const SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY = "substituteSubjectPrefix";
+export const SUBSTITUTE_NAMES_DATA_KEY = "substituteNames";
+
 type NoteReason = Extract<keyof typeof UNSUBSCRIBE_PAGE_EN, `mail.footerNote.reason${string}`>;
 
 // Typed against the foundation constant so the two sides cannot drift; a value import would close
@@ -37,7 +42,13 @@ export function withoutFooterKeys(
   data: Readonly<Record<string, unknown>> | undefined,
 ): Readonly<Record<string, unknown>> | undefined {
   if (data === undefined) return undefined;
-  const { [MAIL_SETTINGS_URL_DATA_KEY]: _settingsUrl, [FOOTER_NOTE_KEY]: _note, ...rest } = data;
+  const {
+    [MAIL_SETTINGS_URL_DATA_KEY]: _settingsUrl,
+    [FOOTER_NOTE_KEY]: _note,
+    [SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY]: _prefix,
+    [SUBSTITUTE_NAMES_DATA_KEY]: _names,
+    ...rest
+  } = data;
   return rest;
 }
 
@@ -60,6 +71,22 @@ function choiceReasonKey(args: {
   return ownChoice ? "mail.footerNote.reasonImmediate" : "mail.footerNote.reasonDefault";
 }
 
+export function substituteFooterNote(
+  lang: ReturnType<typeof resolveMailLocale>,
+  names: string,
+  settingsUrl: string | undefined,
+): MailFooterNote {
+  return {
+    reason:
+      names === ""
+        ? mailT(lang, "mail.footerNote.reasonSubstituteNoName")
+        : mailT(lang, "mail.footerNote.reasonSubstitute", { name: names }),
+    ...(settingsUrl !== undefined && {
+      settings: { label: mailT(lang, "mail.footerNote.settingsLink"), url: settingsUrl },
+    }),
+  };
+}
+
 // The same reading of the stored choices as the send gate, so the sentence never contradicts what
 // the gate just decided.
 export async function mailFooterNoteFor(args: {
@@ -74,10 +101,17 @@ export async function mailFooterNoteFor(args: {
   readonly locale: string;
   readonly settingsUrl: string | undefined;
   readonly hasUnsubscribeLink: boolean;
+  // Names of the absent people when the mail is a substitute copy ("" if unknown).
+  readonly substituteFor?: string | undefined;
 }): Promise<MailFooterNote | undefined> {
   const { db, registry, tenantId, userId, entry, notificationType, channelName } = args;
-  if (overridesOptOut(entry)) return undefined;
   const lang = resolveMailLocale(args.locale);
+  // The substitute's own settings do not explain this mail, and a topic link would switch off her
+  // own notifications of this kind.
+  if (args.substituteFor !== undefined) {
+    return substituteFooterNote(lang, args.substituteFor, args.settingsUrl);
+  }
+  if (overridesOptOut(entry)) return undefined;
   const names = notificationTypeNames(registry, notificationType);
   const rows =
     (await loadPreferencesByUser(db, tenantId, [userId], preferenceTypeNamesFor(names, entry))).get(

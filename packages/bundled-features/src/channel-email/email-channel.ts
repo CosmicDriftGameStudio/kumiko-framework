@@ -19,6 +19,7 @@ import {
   mergeSender,
   type RenderedMessage,
   renderedPdfAttachmentRefSchema,
+  SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
   tenantSenderFor,
 } from "../delivery/index.ts";
 import { decryptStoredPii, extensionForResourceContentType } from "../shared/index.ts";
@@ -242,9 +243,11 @@ export function createEmailChannel(options: EmailChannelOptions): DeliveryChanne
       variables: message.data ?? {},
       ...(typeof unsubscribeUrl === "string" && { unsubscribeUrl }),
     });
+    // The inbox line must say whom the mail is for before it is opened; the proof keeps what was sent.
+    const substitutePrefix = message.data?.[SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY];
     return {
       html,
-      subject,
+      subject: typeof substitutePrefix === "string" ? `${substitutePrefix}: ${subject}` : subject,
       text,
       ...(fromName !== undefined && { fromName }),
       ...(replyTo !== undefined && { replyTo }),

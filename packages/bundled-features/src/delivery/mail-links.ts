@@ -1,7 +1,10 @@
 import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { COLLECTED_MAIL_NOTIFICATION, EMAIL_CHANNEL_NAME } from "./constants.ts";
-import { MAIL_SETTINGS_URL_DATA_KEY } from "./mail-footer-note.ts";
+import {
+  MAIL_SETTINGS_URL_DATA_KEY,
+  SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
+} from "./mail-footer-note.ts";
 import { catalogEntryOf } from "./notification-catalog.ts";
 import type { ChannelContext, ChannelMessage } from "./types.ts";
 import {
@@ -67,6 +70,8 @@ export function createMailLinks(args: {
     if (registry.getAllNotifications().get(message.notificationType)?.unsubscribe !== true) {
       return message;
     }
+    // A substitute copy must not carry a link that would switch off the substitute's own mails.
+    if (typeof message.data?.[SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY] === "string") return message;
     const supplied = message.data?.["unsubscribeUrl"];
     if (typeof supplied === "string" && supplied !== "") return message;
     const origin = await unsubscribeOriginOnce(run, channelCtx, message.notificationType);

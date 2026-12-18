@@ -177,5 +177,10 @@ export const seedNotices: SeedFn = async (stack) => {
   }
   await enter(jonas.id, sabine.id, 20, 30);
   // A reminder for Anna now also reaches Jonas, with "Vertretung für Anna Berger" as title.
-  await send(annaInBerger, NoticeKinds.reminder, "Erinnerung: Aufzug Lindenstraße 8 prüfen lassen");
+  await send(
+    annaInBerger,
+    NoticeKinds.reminder,
+    "Erinnerung: Aufzug Lindenstraße 8 prüfen lassen",
+    "Die jährliche Prüfung des Aufzugs in der Lindenstraße 8 ist bis Ende Januar fällig. Bitte vereinbare einen Termin mit dem Prüfdienst.",
+  );
 };

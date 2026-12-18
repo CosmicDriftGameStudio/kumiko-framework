@@ -83,6 +83,10 @@ export {
   unsubscribeAddressPayloadSchema,
 } from "./handlers/unsubscribe-address.write.ts";
 export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch.ts";
+export {
+  SUBSTITUTE_NAMES_DATA_KEY,
+  SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY,
+} from "./mail-footer-note.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";

@@ -318,6 +318,35 @@ describe("the substitute gets the notification in the tenant's own calendar days
     expect(JSON.stringify(mailsTo(ben)[0]?.data)).not.toContain("absent.test");
   });
 
+  test("the copy carries the spoken prefix and the names, the original does not", async () => {
+    const anna = await member("Anna Berger");
+    const ben = await member("Ben Weber");
+    await enterAbsence(anna, ben, "2026-12-20", "2026-12-31");
+    await notify(CATALOG, anna);
+
+    expect(mailsTo(ben)[0]?.data?.["substituteSubjectPrefix"]).toBe("Vertretung für Anna Berger");
+    expect(mailsTo(ben)[0]?.data?.["substituteNames"]).toBe("Anna Berger");
+    expect(mailsTo(anna)[0]?.data?.["substituteSubjectPrefix"]).toBeUndefined();
+  });
+
+  test("a caller cannot set the substitute keys on a normal mail", async () => {
+    const anna = await member("Anna Berger");
+    await notify(CATALOG, anna, { substituteSubjectPrefix: "Fake", substituteNames: "Fake" });
+    expect(mailsTo(anna)[0]?.data?.["substituteSubjectPrefix"]).toBeUndefined();
+    expect(mailsTo(anna)[0]?.data?.["substituteNames"]).toBeUndefined();
+  });
+
+  test("line breaks in a name cannot split the subject line", async () => {
+    const anna = await member("Anna\r\nBcc: spy@evil.test Berger");
+    const ben = await member("Ben Weber");
+    await enterAbsence(anna, ben, "2026-12-20", "2026-12-31");
+    await notify(CATALOG, anna);
+
+    const prefix = String(mailsTo(ben)[0]?.data?.["substituteSubjectPrefix"]);
+    expect(prefix).toBe("Vertretung für Anna Bcc: spy@evil.test Berger");
+    expect(prefix).not.toMatch(/[\r\n]/);
+  });
+
   test("ending an absence takes effect at once", async () => {
     const anna = await member("Anna Berger");
     const ben = await member("Ben Weber");

@@ -2,8 +2,8 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
-import { deliveryAdminEs } from "./delivery-admin";
 import { deliveryAbsenceEs } from "./delivery-absence";
+import { deliveryAdminEs } from "./delivery-admin";
 import { deliveryProofEs } from "./delivery-proof";
 import { deliverySenderEs } from "./delivery-sender";
 import { deviceListEs } from "./device-list";
@@ -2004,6 +2004,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Recibes este correo al instante porque es urgente. Todo lo demás sobre «{topic}» llega reunido.",
   "mail.footerNote.reasonCollected":
     "Recibes este correo porque tus notificaciones llegan reunidas en un solo correo a horas fijas. En la aplicación, cada notificación sigue apareciendo al instante.",
+  "mail.footerNote.reasonSubstitute": "Recibes este correo porque sustituyes a {name}.",
+  "mail.footerNote.reasonSubstituteNoName": "Recibes este correo porque sustituyes a alguien.",
   "mail.collected.subjectOne": "1 notificación nueva en {workspace}",
   "mail.collected.subjectMany": "{count} notificaciones nuevas en {workspace}",
   "mail.collected.introOne":

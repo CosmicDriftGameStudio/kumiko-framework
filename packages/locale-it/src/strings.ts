@@ -2,8 +2,8 @@
 // add new English keys in the framework and extend this table (the parity test
 // in use-all-bundled fails otherwise).
 
-import { deliveryAdminIt } from "./delivery-admin";
 import { deliveryAbsenceIt } from "./delivery-absence";
+import { deliveryAdminIt } from "./delivery-admin";
 import { deliveryProofIt } from "./delivery-proof";
 import { deliverySenderIt } from "./delivery-sender";
 import { deviceListIt } from "./device-list";
@@ -2005,6 +2005,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Ricevi questa e-mail subito perché è urgente. Tutto il resto su «{topic}» arriva riepilogato.",
   "mail.footerNote.reasonCollected":
     "Ricevi questa e-mail perché le tue notifiche arrivano riunite in una sola e-mail a orari fissi. Nell'app, ogni notifica resta visibile subito.",
+  "mail.footerNote.reasonSubstitute": "Ricevi questa e-mail perché sostituisci {name}.",
+  "mail.footerNote.reasonSubstituteNoName": "Ricevi questa e-mail perché sostituisci qualcuno.",
   "mail.collected.subjectOne": "1 nuova notifica in {workspace}",
   "mail.collected.subjectMany": "{count} nuove notifiche in {workspace}",
   "mail.collected.introOne":

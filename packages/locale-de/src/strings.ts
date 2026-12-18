@@ -2011,6 +2011,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Du bekommst diese E-Mail sofort, weil sie dringend ist. Alles andere zu „{topic}“ kommt gesammelt.",
   "mail.footerNote.reasonCollected":
     "Du bekommst diese E-Mail, weil Mitteilungen für dich gesammelt zu festen Uhrzeiten kommen. In der App steht jede Mitteilung weiter sofort.",
+  "mail.footerNote.reasonSubstitute": "Du bekommst diese E-Mail, weil du {name} vertrittst.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "Du bekommst diese E-Mail, weil du jemanden vertrittst.",
   "mail.collected.subjectOne": "1 neue Mitteilung in {workspace}",
   "mail.collected.subjectMany": "{count} neue Mitteilungen in {workspace}",
   "mail.collected.introOne":

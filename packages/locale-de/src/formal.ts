@@ -659,6 +659,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "{count} neue Mitteilungen in {workspace}. Was Sie schon gelesen haben oder was erledigt ist, steht hier nicht mehr.",
   "mail.footerNote.reasonCollected":
     "Sie bekommen diese E-Mail, weil Mitteilungen für Sie gesammelt zu festen Uhrzeiten kommen. In der App steht jede Mitteilung weiter sofort.",
+  "mail.footerNote.reasonSubstitute": "Sie bekommen diese E-Mail, weil Sie {name} vertreten.",
+  "mail.footerNote.reasonSubstituteNoName":
+    "Sie bekommen diese E-Mail, weil Sie jemanden vertreten.",
   "mail.footerNote.reasonWhenUnread":
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Er gehört zu „{topic}“.",
   "mail.footerNote.reasonDefault": "Sie bekommen diese E-Mail, weil „{topic}“ per E-Mail kommt.",
