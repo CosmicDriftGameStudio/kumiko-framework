@@ -411,6 +411,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "Il link è già stato usato, è scaduto o appartiene a un altro account. Inserisci di nuovo il nuovo indirizzo nel tuo profilo per ricevere un altro link.",
   "auth.confirmEmailChange.errorTitle": "Indirizzo e-mail non modificato",
+  "auth.confirmEmailChange.retry": "Riprova",
+  "auth.confirmEmailChange.retryBody":
+    "La connessione si è interrotta o il server non ha risposto. Il link potrebbe essere ancora valido, quindi puoi riprovare.",
+  "auth.confirmEmailChange.retryTitle": "Indirizzo e-mail non ancora confermato",
   "auth.confirmEmailChange.signIn": "Accedi",
   "auth.confirmEmailChange.signInBody":
     "Accedi all'account di cui vuoi cambiare l'indirizzo e-mail, ancora con il vecchio indirizzo. Poi varrà quello nuovo.",

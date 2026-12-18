@@ -141,6 +141,7 @@ export async function applyConfirmedEmailChange(
   ctx: HandlerContext,
   change: PendingEmailChange,
   mail: { readonly appName?: string; readonly locale?: string },
+  onLinkSpent: () => void,
 ): Promise<WriteResult<{ readonly kind: "email-changed" }>> {
   declareEscapeHatch({
     reason:
@@ -149,19 +150,28 @@ export async function applyConfirmedEmailChange(
   });
   const systemUser = createSystemUser(SYSTEM_TENANT_ID);
   const owner = await loadValidatedUser(ctx, systemUser, change.userId);
-  if (!owner?.email || !gateEnforceAccountStatus(owner).ok) return invalidVerificationToken();
+  if (!owner?.email || !gateEnforceAccountStatus(owner).ok) {
+    onLinkSpent();
+    return invalidVerificationToken();
+  }
 
   const currentEmail = await decryptStoredUserEmail(owner.email, "confirm-email-change");
   const addressStillCurrent =
     currentEmail !== null &&
     recipientDigestOf(normalizeEmail(currentEmail)) === change.currentAddressDigest;
-  if (!addressStillCurrent) return invalidVerificationToken();
+  if (!addressStillCurrent) {
+    onLinkSpent();
+    return invalidVerificationToken();
+  }
 
   // Somebody may have signed up with the address since the request.
   const addressOwner = await ctx.dispatch.queryAs(systemUser, UserQueries.findForAuth, {
     email: change.newEmail,
   });
-  if (addressOwner !== null) return invalidVerificationToken();
+  if (addressOwner !== null) {
+    onLinkSpent();
+    return invalidVerificationToken();
+  }
 
   const written = await ctx.dispatch.writeAs(systemUser, UserHandlers.update, {
     id: owner.id,
@@ -171,6 +181,7 @@ export async function applyConfirmedEmailChange(
   if (!written.isSuccess) {
     return written.error.code === VERSION_CONFLICT_CODE ? invalidVerificationToken() : written;
   }
+  onLinkSpent();
 
   // The old mailbox learns of the change, so an owner whose sign-in was stolen notices it. The new
   // address stays out of the mail: the old mailbox may belong to somebody else by now.

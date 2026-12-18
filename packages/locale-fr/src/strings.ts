@@ -420,6 +420,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "Le lien a déjà été utilisé, a expiré ou appartient à un autre compte. Saisissez à nouveau la nouvelle adresse dans votre profil pour recevoir un nouveau lien.",
   "auth.confirmEmailChange.errorTitle": "Adresse e-mail non modifiée",
+  "auth.confirmEmailChange.retry": "Réessayer",
+  "auth.confirmEmailChange.retryBody":
+    "La connexion a été interrompue ou le serveur n’a pas répondu. Le lien peut encore être valable, vous pouvez donc réessayer.",
+  "auth.confirmEmailChange.retryTitle": "Adresse e-mail pas encore confirmée",
   "auth.confirmEmailChange.signIn": "Se connecter",
   "auth.confirmEmailChange.signInBody":
     "Connectez-vous au compte dont vous voulez modifier l'adresse e-mail, encore avec l'ancienne adresse. La nouvelle s'appliquera ensuite.",

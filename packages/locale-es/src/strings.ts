@@ -413,6 +413,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "El enlace ya se ha usado, ha caducado o pertenece a otra cuenta. Vuelve a introducir la nueva dirección en tu perfil para recibir otro enlace.",
   "auth.confirmEmailChange.errorTitle": "No se ha cambiado la dirección de correo",
+  "auth.confirmEmailChange.retry": "Reintentar",
+  "auth.confirmEmailChange.retryBody":
+    "Se cortó la conexión o el servidor no respondió. El enlace puede seguir siendo válido, así que puedes volver a intentarlo.",
+  "auth.confirmEmailChange.retryTitle": "Dirección de correo aún sin confirmar",
   "auth.confirmEmailChange.signIn": "Iniciar sesión",
   "auth.confirmEmailChange.signInBody":
     "Inicia sesión en la cuenta cuya dirección de correo quieres cambiar, todavía con la dirección anterior. Después se aplicará la nueva.",

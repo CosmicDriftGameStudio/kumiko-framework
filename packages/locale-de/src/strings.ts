@@ -417,6 +417,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Trag die neue Adresse in deinem Profil noch einmal ein, dann bekommst du einen neuen Link.",
   "auth.confirmEmailChange.errorTitle": "E-Mail-Adresse nicht geändert",
+  "auth.confirmEmailChange.retry": "Erneut versuchen",
+  "auth.confirmEmailChange.retryBody":
+    "Die Verbindung ist abgebrochen oder der Server hat nicht geantwortet. Der Link kann noch gültig sein, versuch es einfach noch einmal.",
+  "auth.confirmEmailChange.retryTitle": "E-Mail-Adresse noch nicht bestätigt",
   "auth.confirmEmailChange.signIn": "Anmelden",
   "auth.confirmEmailChange.signInBody":
     "Melde dich in dem Konto an, dessen E-Mail-Adresse du ändern willst, noch mit der alten Adresse. Danach gilt die neue.",

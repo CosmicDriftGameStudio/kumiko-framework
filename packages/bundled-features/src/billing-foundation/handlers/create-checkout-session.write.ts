@@ -29,7 +29,6 @@ import {
   assertCheckoutAllowed,
   CHECKOUT_START_RATE_LIMIT,
   catalogSubscriptionTerms,
-  isCatalogPlanPurchase,
   lookupPrice,
   type OpenCheckoutInput,
   openCheckout,
@@ -106,7 +105,6 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
         // Last, so a caller cannot buy a catalog plan on other terms than start-plan-checkout grants.
         ...(mode === "subscription" &&
           options.catalog &&
-          isCatalogPlanPurchase(ctx, options.catalog, payload.providerName, payload.priceId) &&
           (await catalogSubscriptionTerms(ctx, options.catalog, options.now()))),
       };
       const checkoutInput = await withOwnProviderCustomer(ctx, requestedInput);

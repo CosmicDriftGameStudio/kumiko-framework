@@ -8,6 +8,7 @@ import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import { hashOpaqueTokenSync } from "@cosmicdrift/kumiko-framework/crypto";
 import type { Redis } from "ioredis";
 import * as z from "zod";
+import { credentialsChangedSince } from "./credentials-epoch.ts";
 import { parseStoredJson } from "./parse-stored-json.ts";
 
 const KEY_PREFIX = "email-change:by-user:";
@@ -51,13 +52,19 @@ export async function storePendingEmailChange(
   return token;
 }
 
+export type ConsumedEmailChange = {
+  readonly change: PendingEmailChange;
+  // The stored value, so a failed confirmation can put the link back unchanged.
+  readonly raw: string;
+};
+
 /** Returns the user's pending change once for the right, unexpired token; every other call gets null. */
 export async function consumePendingEmailChange(
   redis: Redis,
   userId: string,
   token: string,
   nowMs: number,
-): Promise<PendingEmailChange | null> {
+): Promise<ConsumedEmailChange | null> {
   const key = pendingKey(userId);
   const raw = await redis.get(key);
   const stored = parseStoredJson(raw, StoredEmailChange);
@@ -66,7 +73,29 @@ export async function consumePendingEmailChange(
   if ((await redis.eval(DELETE_IF_EQUAL, 1, key, raw)) !== 1) return null;
   if (nowMs >= stored.expiresAtMs) return null;
   const { tokenHash: _, ...change } = stored;
-  return { userId, ...change };
+  return { change: { userId, ...change }, raw };
+}
+
+/**
+ * Puts a consumed link back for the rest of its lifetime after the confirmation failed for a reason that is
+ * not the link's fault. A newer request stays untouched, and a credential change since `consumedAtMs`
+ * (which deletes pending changes) keeps the link dead.
+ */
+export async function restoreConsumedEmailChange(
+  redis: Redis,
+  consumed: ConsumedEmailChange,
+  consumedAtMs: number,
+  nowMs: number,
+): Promise<void> {
+  const { change, raw } = consumed;
+  const remainingMs = change.expiresAtMs - nowMs;
+  if (remainingMs <= 0) return;
+  const key = pendingKey(change.userId);
+  if ((await redis.set(key, raw, "PX", Math.ceil(remainingMs), "NX")) !== "OK") return;
+  // Checked after the write: a revocation between consume and restore found nothing to delete.
+  if (await credentialsChangedSince(redis, change.userId, consumedAtMs)) {
+    await redis.eval(DELETE_IF_EQUAL, 1, key, raw);
+  }
 }
 
 export async function deletePendingEmailChange(redis: Redis, userId: string): Promise<void> {

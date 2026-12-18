@@ -146,9 +146,11 @@ export {
   type PostalPdfRejectionReason,
 } from "./pdf-postal.ts";
 export {
+  type ConsumedEmailChange,
   consumePendingEmailChange,
   deletePendingEmailChange,
   type PendingEmailChange,
+  restoreConsumedEmailChange,
   storePendingEmailChange,
 } from "./pending-email-change-store.ts";
 export {
