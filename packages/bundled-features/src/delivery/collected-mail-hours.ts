@@ -1,6 +1,6 @@
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
-import { hasMailRenderer } from "../renderer-foundation/contract.ts";
 import { findExtensionOptions } from "../shared/index.ts";
+import { hasMailRenderer } from "./channel-context.ts";
 import { DEFAULT_COLLECTED_MAIL_HOURS } from "./constants.ts";
 
 // The delivery feature publishes its configured collection hours here, so the send gate, the

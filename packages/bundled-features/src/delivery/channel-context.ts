@@ -26,6 +26,10 @@ import type { EmailAttachmentRef, RenderedPdfAttachmentRef } from "./attachment-
 import { DELIVERY_CHANNEL_EXTENSION } from "./constants.ts";
 import type { AttachmentOrigin, ChannelContext, RenderedMail } from "./types.ts";
 
+export function hasMailRenderer(registry: Registry): boolean {
+  return collectRendererPlugins(registry).some((plugin) => plugin.kinds.includes("mail"));
+}
+
 export function createTemplateMailRenderer(
   db: DbConnection | TenantDb,
   registry: Registry,
