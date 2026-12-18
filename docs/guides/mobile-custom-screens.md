@@ -14,10 +14,13 @@ All blocks come from `@cosmicdrift/kumiko-renderer/native`. Symbols are neutral 
 | --- | --- |
 | `NativeGroup` `{ title?, footer?, children }` | Rounded group on the grouped background. `title` stands above, `footer` (13 pt, grey) below. Draws the rules between its cells. |
 | `NativeCell` `{ title, subtitle?, value?, count?, symbol?, tone?, chevron?, destructive?, accent?, onPress }` | A row that opens a page or runs something. `value` or `count` stands grey before the chevron. |
-| `NativeValueCell` `{ label, value }` | A read-only value: label left, value right. |
+| `NativeValueCell` `{ label, value, numberOfLines? }` | A read-only value: label left, value right. `numberOfLines` cuts a long value. |
 | `NativeButtonCell` `{ title, onPress, destructive?, disabled?, symbol? }` | A line in the accent colour; `destructive` makes it red. Put a destructive one in a group of its own. |
-| `NativeTextCell` `{ value, onChangeText, placeholder, multiline?, minLines?, accessibilityLabel? }` | An input without a frame. `multiline` gives `minLines` lines (default 4). |
-| `NativeStatusCell` `{ tone, text, subtitle? }` | A notice: a symbol in the colour of the tone (`ok`, `warn`, `bad`, `info`), the text in the normal text colour. |
+| `NativeTextCell` `{ value, onChangeText, placeholder, multiline?, minLines?, accessibilityLabel?, maxLength?, onFocus?, ref? }` | An input without a frame. `multiline` gives `minLines` lines (default 4). `ref` is the text input itself. |
+| `NativeSwitchCell` `{ title, subtitle?, value, onValueChange, disabled? }` | A row with the system switch at its end and a rule like the other cells. |
+| `NativeParagraphCell` `{ text, numberOfLines? }` | Running text in a group; `numberOfLines` cuts it with an ellipsis. |
+| `NativeSectionHeader` `{ title }` | A section header outside any group, like "Mailboxes" in Mail. `NativeGroup.title` draws the same header above its group. |
+| `NativeStatusCell` `{ tone, text, subtitle?, numberOfLines? }` | A notice: a symbol in the colour of the tone (`ok`, `warn`, `bad`, `info`), the text in the normal text colour. |
 | `NativeMailRow` `{ avatarText?, title, time, subject, preview, urgent?, flag?, ruled?, onPress, swipeActions?, menuActions? }` | A row of a mail list: sender and time, subject on one line, preview on two. `urgent` is a red dot, `flag` a warning mark; both texts are what screen readers say. |
 | `NativeTitleSubtitle` `{ text }` | The grey line under a large title: "Updated 00:57". |
 | `NativeContentUnavailable` `{ symbol, title, text? }` | The empty view: a large grey symbol, a title, one line. |
@@ -28,6 +31,26 @@ All blocks come from `@cosmicdrift/kumiko-renderer/native`. Symbols are neutral 
 `NativeMailRow` and `NativeSwipe` take actions as `{ id, label, symbol?, tone?, onPress }` with `tone` one of `"ok"` (green), `"warn"` (orange), `"danger"` (red) or `"neutral"`. Swiping is iPhone only; give the same actions as `menuActions` so Android has them in the hold menu.
 
 A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" entry and switches the swipe-down off. Where the system header is not available the sheet draws its own header, shows the done button in the footer, and asks through the system question.
+
+## The navigation bar of your own screen
+
+`useScreenBar({ title?, titleMode?, buttons?, menu? })` from `@cosmicdrift/kumiko-renderer/native` sets what the bar shows. It runs on mount, follows every render and clears the bar on unmount; outside a navigator (a sheet) it does nothing.
+
+| Option | Effect |
+| --- | --- |
+| `title` | Title of the page. |
+| `titleMode` | `"large"` is the system's large title, `"inline"` keeps it small in the bar. |
+| `buttons` | `HeaderButtonSpec[]` (`key`, `label`, `symbol`, `emphasis`, `disabled`, `destructive`, `onPress`). `symbol: "checkmark"` with `emphasis: "prominent"` is the confirm button in the tint; `disabled: true` draws it locked. |
+| `menu` | Entries `{ key, label, symbol?, destructive?, disabled?, onPress }` of the "..." system menu, drawn as the last button. |
+
+```tsx
+useScreenBar({
+  title: "New report",
+  titleMode: "inline",
+  buttons: [{ key: "save", label: "Save", symbol: "checkmark", emphasis: "prominent", disabled: !valid, onPress: save }],
+  menu: [{ key: "discard", label: "Discard draft", destructive: true, onPress: discard }],
+});
+```
 
 ## Example: an inbox row and a form in a sheet
 

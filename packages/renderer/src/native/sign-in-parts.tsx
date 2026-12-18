@@ -173,11 +173,6 @@ const brandedStyles = StyleSheet.create({
   cardPlain: { gap: 14 },
   brandSlotCentered: { alignItems: "center" },
   fieldHint: { fontSize: 13, paddingHorizontal: ROW_INSET, paddingTop: 6 },
-  cellButton: {
-    minHeight: FIELD_MIN_HEIGHT,
-    justifyContent: "center",
-    paddingHorizontal: ROW_INSET,
-  },
   cellButtonLabel: { fontSize: FIELD_FONT_SIZE },
   linkQuietLabel: { fontSize: 15 },
   footer: { alignItems: "center" },
@@ -835,7 +830,7 @@ export function SubmitButton({
   );
 }
 
-/** One tinted button cell in a group of its own, like "Forgot password?" in the system's sign-in forms. */
+/** A plain tinted button under the main button, like "Forgot password?" in the system's sign-in forms; no card of its own. */
 export function SignInCellButton({
   testId,
   label,
@@ -846,21 +841,18 @@ export function SignInCellButton({
   readonly onPress: () => void;
 }): ReactNode {
   const colors = useNativeTheme();
-  const card = useCardStyle();
   return (
-    <View style={card}>
-      <Pressable role="button" testID={testId} onPress={onPress} style={brandedStyles.cellButton}>
-        <Text
-          style={[
-            brandedStyles.cellButtonLabel,
-            { color: colors.primary },
-            fontFamilyStyle(colors.fontFamily),
-          ]}
-        >
-          {label}
-        </Text>
-      </Pressable>
-    </View>
+    <Pressable role="button" testID={testId} onPress={onPress} style={signInStyles.link}>
+      <Text
+        style={[
+          brandedStyles.cellButtonLabel,
+          { color: colors.primary },
+          fontFamilyStyle(colors.fontFamily),
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 

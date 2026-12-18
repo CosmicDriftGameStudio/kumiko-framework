@@ -137,11 +137,44 @@ describe("field rows on the iPhone system look", () => {
   });
 });
 
+const TONED_COLUMNS = LEASE_COLUMNS.map((column) =>
+  column.field === "status"
+    ? { ...column, optionTones: { active: "ok", "notice-given": "warn" } as const }
+    : column,
+);
+
 describe("rows and chips on the iPhone system look", () => {
-  test("a screen symbol alone draws no tile, a status draws a dot", () => {
-    render(<NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(0, 1)} />);
+  test("a screen symbol alone draws no tile, a settled status draws no dot", () => {
+    render(<NativeDataTable columns={TONED_COLUMNS} rows={LEASE_ROWS.slice(0, 1)} />);
     expect(screen.queryByTestId("row-tile")).toBeNull();
+    expect(screen.queryByTestId("row-status-dot")).toBeNull();
+    expect(screen.queryByText("Laufend")).toBeNull();
+  });
+
+  test("a status that departs from the normal state draws a dot and keeps its word", () => {
+    render(<NativeDataTable columns={TONED_COLUMNS} rows={LEASE_ROWS.slice(2, 3)} />);
     expect(screen.getAllByTestId("row-status-dot")).toHaveLength(1);
+    expect(screen.getByText(/Gekündigt/).textContent).toContain("Gekündigt");
+  });
+
+  test("a list row is a white cell and its separator runs to the right edge", () => {
+    render(<NativeDataTable columns={TONED_COLUMNS} rows={LEASE_ROWS.slice(0, 2)} />);
+    const rule = screen.getAllByTestId("row-rule")[0];
+    expect(rule).toBeDefined();
+    expect(style(rule as HTMLElement).right).toBe("0px");
+    const cell = rule?.closest("[data-testid^='row-']:not([data-testid='row-rule'])");
+    expect(cell).not.toBeNull();
+    expect(style(cell as HTMLElement).backgroundColor).toBe("rgba(255, 255, 255, 1.00)");
+  });
+
+  test("the brand look keeps the separator short of the edge", () => {
+    render(
+      <NativeThemeProvider theme={BRAND_LOOK}>
+        <NativeDataTable columns={TONED_COLUMNS} rows={LEASE_ROWS.slice(0, 2)} />
+      </NativeThemeProvider>,
+    );
+    const rule = screen.queryAllByTestId("row-rule")[0];
+    if (rule !== undefined) expect(style(rule).right).not.toBe("0px");
   });
 
   test("the brand look keeps the status tile", () => {

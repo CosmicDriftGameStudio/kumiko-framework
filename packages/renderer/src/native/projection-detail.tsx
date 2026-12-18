@@ -29,6 +29,8 @@ import {
   FieldGroup,
   FillSection,
   GroupTitle,
+  headerFieldKeysOf,
+  isEmptyField,
   MetricsGroup,
   recordTitleOf,
   ScreenDescription,
@@ -119,6 +121,67 @@ function FieldSectionActions({
   );
 }
 
+type FieldGroups = readonly {
+  readonly title?: string | undefined;
+  readonly fields: Extract<EditSectionViewModel, { readonly kind: "fields" }>["fields"];
+}[];
+
+// The system look shows neither empty fields nor what the header already says; a group left without rows disappears.
+function shownGroupsOf(
+  groups: FieldGroups,
+  model: NativeDetailModel,
+  system: boolean,
+): FieldGroups {
+  const duplicates = system ? headerFieldKeysOf(model.screen) : undefined;
+  return groups
+    .map((group) =>
+      duplicates === undefined
+        ? group
+        : {
+            ...group,
+            fields: group.fields.filter(
+              (field) =>
+                !duplicates.has(field.field) && !isEmptyField(field, model.locale, model.translate),
+            ),
+          },
+    )
+    .filter((group) => group.fields.some((field) => field.visible));
+}
+
+// Settings and Contacts give every titled block its own group with the heading above; a card's inner headings do not exist there.
+function SystemFieldGroups({
+  section,
+  groups,
+  model,
+}: {
+  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" }>;
+  readonly groups: FieldGroups;
+  readonly model: NativeDetailModel;
+}): ReactNode {
+  return (
+    <>
+      {groups.map((group, index) => (
+        <FieldGroup
+          key={group.fields[0]?.field}
+          title={group.title ?? (index === 0 ? section.title : undefined)}
+          fields={group.fields}
+          featureName={model.featureName}
+          locale={model.locale}
+          translate={model.translate}
+          footnote={index === groups.length - 1 ? section.description : undefined}
+        />
+      ))}
+    </>
+  );
+}
+
+function groupsOf(
+  section: Extract<EditSectionViewModel, { readonly kind: "fields" }>,
+  fallbackTitle: string | undefined,
+): FieldGroups {
+  return section.groups ?? [{ title: fallbackTitle, fields: section.fields }];
+}
+
 // A section with an explanation reads as one card: heading, text, rows, then its actions as buttons.
 function ExplainedFieldsCard({
   section,
@@ -131,11 +194,14 @@ function ExplainedFieldsCard({
     section.actions === undefined || section.actions.length === 0
       ? undefined
       : model.buildSectionActions(section.actions);
-  const groups = (section.groups ?? [{ title: undefined, fields: section.fields }]).filter(
-    (group) => group.fields.some((field) => field.visible),
-  );
+  const system = isSystemLook(useNativeTheme());
+  const groups = shownGroupsOf(groupsOf(section, undefined), model, system);
   const hasRows = section.visible && groups.length > 0;
   if (!hasRows && (built === undefined || built.length === 0)) return null;
+  const hasActions = built !== undefined && built.length > 0;
+  if (system && hasRows && !hasActions) {
+    return <SystemFieldGroups section={section} groups={groups} model={model} />;
+  }
   return (
     <DetailSectionCard
       title={section.title ?? ""}
@@ -163,6 +229,7 @@ function ExplainedFieldsCard({
 function sectionBlocksOf(
   model: NativeDetailModel,
   record: Readonly<Record<string, unknown>>,
+  system: boolean,
 ): ReactNode {
   return model.sections.map((section, index) => {
     if (section.kind === "extension") {
@@ -204,7 +271,7 @@ function sectionBlocksOf(
     }
     const actions = <FieldSectionActions section={section} model={model} record={record} />;
     if (!section.visible) return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
-    const groups = section.groups ?? [{ title: section.title, fields: section.fields }];
+    const groups = shownGroupsOf(groupsOf(section, section.title), model, system);
     return (
       <Fragment key={sectionKeyOf(section, index)}>
         {groups.map((group) => (
@@ -325,7 +392,7 @@ function DetailContent({
       {model.leadingStepLists.map((section, index) => (
         <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />
       ))}
-      {sectionBlocksOf(model, record)}
+      {sectionBlocksOf(model, record, isSystemLook(theme))}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
       <HeaderActions actions={otherActions} record={record} destructive={false} />
       <HeaderActions actions={otherActions} record={record} destructive />

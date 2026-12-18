@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-renderer": minor
+"@cosmicdrift/kumiko-renderer": patch
 ---
 
 On iOS, `nativeLook: "system"` now means the system font and the system colors; only the tint comes from the app. The navigation bar has no background of its own, and bar buttons always take the tint.

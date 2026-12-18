@@ -23,6 +23,7 @@ import {
   statusToneOf,
   timeText,
 } from "./data-table-text.ts";
+import { useInsetList } from "./detail-section-context.ts";
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
@@ -42,7 +43,14 @@ import { ScreenIconContext } from "./screen-icon-context.ts";
 import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { type NativeToneName, toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
+import {
+  isExceptionTone,
+  isSettledTone,
+  type NativeToneName,
+  toneColors,
+  toneFill,
+  toneNameOf,
+} from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
 const AVATAR_SIZE = 40;
@@ -155,6 +163,32 @@ function leadSentenceOf(
 ): string {
   const short = stringValueOf(row, lead?.hint?.narrowField).trim();
   return short === "" ? text(lead).trim() : short;
+}
+
+// A tone on a line that only restates the title is noise: the row's dot already marks the exception.
+function repeatsTitle(lead: string, title: string): boolean {
+  const normalizedTitle = title.trim().toLowerCase();
+  return normalizedTitle !== "" && lead.trim().toLowerCase().startsWith(normalizedTitle);
+}
+
+function statusPartOf(
+  status: ListColumnViewModel | undefined,
+  row: ListRowViewModel,
+  editedFields: ReadonlySet<string>,
+  system: boolean,
+  text: (col: ListColumnViewModel | undefined) => string,
+): readonly { key: string; text: string }[] {
+  if (status === undefined || editedFields.has(status.field)) return [];
+  if (system && isSettledTone(statusToneOf(row, status))) return [];
+  return [{ key: status.field, text: text(status) }];
+}
+
+function leadColorOf(
+  theme: ReturnType<typeof useNativeTheme>,
+  tone: NativeToneName | undefined,
+  repeatsTitle: boolean,
+): { color: string } | undefined {
+  return tone === undefined || repeatsTitle ? undefined : { color: toneColors(theme, tone).text };
 }
 
 function MetaLine({
@@ -283,6 +317,7 @@ function RowText({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
+  const system = isSystemLook(theme);
   const t = useTranslation();
   const roles = cardColumnRoles(columns);
   const text = (col: ListColumnViewModel | undefined): string =>
@@ -308,10 +343,10 @@ function RowText({
   const leadText = leadSentenceOf(roles.lead, row, text);
   const leadTone = toneNameOf(stringValueOf(row, roles.lead?.hint?.toneField));
   const notePart = look.note === undefined ? [] : [{ key: "row-note", text: look.note }];
-  const statusPart =
-    roles.status === undefined || editedFields.has(roles.status.field)
-      ? []
-      : [{ key: roles.status.field, text: text(roles.status) }];
+  // The system look states no normal state: "Active" on every row says nothing.
+  const statusPart = statusPartOf(roles.status, row, editedFields, system, text);
+  const leadRepeatsTitle = system && repeatsTitle(leadText, text(roles.title));
+  const leadColor = leadColorOf(theme, leadTone, leadRepeatsTitle);
   const dimmed = look.muted ? styles.textMuted : undefined;
   const struck = look.struck ? styles.textStruck : undefined;
   return (
@@ -338,7 +373,8 @@ function RowText({
           numberOfLines={2}
           style={[
             styles.lead,
-            leadTone === undefined ? undefined : { color: toneColors(theme, leadTone).text },
+            leadRepeatsTitle ? styles.textMuted : undefined,
+            leadColor,
             dimmed,
             struck,
           ]}
@@ -473,7 +509,8 @@ function RowContent({
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   // A tap in select mode chooses the row and opens nothing.
   const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
-  const dotTone = isSystemLook(useNativeTheme()) ? tile.tone : undefined;
+  const dotTone =
+    isSystemLook(useNativeTheme()) && isExceptionTone(tile.tone) ? tile.tone : undefined;
   const tileNode =
     tile.initials !== "" && !checked ? (
       <InitialsAvatar initials={tile.initials} />
@@ -692,7 +729,8 @@ function RowTail({
   readonly hasCircle: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
-  const tileWidth = isSystemLook(useNativeTheme()) ? AVATAR_SIZE : TILE_SIZE;
+  const system = isSystemLook(useNativeTheme());
+  const tileWidth = system ? AVATAR_SIZE : TILE_SIZE;
   return (
     <>
       {button !== undefined && (
@@ -713,6 +751,8 @@ function RowTail({
           style={[
             styles.rule,
             ruleAt === "top" ? styles.ruleAtTop : styles.ruleAtBottom,
+            // The system separator runs to the cell's edge, under the chevron.
+            system && { right: 0 },
             {
               left:
                 ROW_INSET +
@@ -754,6 +794,14 @@ function avatarTextOf(
   return column === undefined ? undefined : cellText(row, column, locale, t);
 }
 
+// A plain list on the page ground reads as Mail's: each row is a white cell across the full width.
+function useWhiteCellBackground(): { backgroundColor: string } | undefined {
+  const theme = useNativeTheme();
+  const inset = useInsetList();
+  const embedded = useEmbeddedRows();
+  return isSystemLook(theme) && !inset && !embedded ? { backgroundColor: theme.card } : undefined;
+}
+
 export function ListRow({
   props,
   row,
@@ -776,6 +824,7 @@ export function ListRow({
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
   const system = isSystemLook(theme);
+  const cellBackground = useWhiteCellBackground();
   const avatarText = system ? avatarTextOf(props.columns, row, locale, t) : title;
   const { tile, checkedTile } = checkedRowTileOf(baseTile, avatarText, checked);
   const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
@@ -805,6 +854,7 @@ export function ListRow({
           testID={rowTestId}
           style={[
             styles.row,
+            cellBackground,
             look.fillTone !== undefined && {
               backgroundColor: toneColors(theme, look.fillTone).surface,
             },

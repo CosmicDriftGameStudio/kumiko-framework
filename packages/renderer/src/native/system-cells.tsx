@@ -1,9 +1,11 @@
-import { createContext, type ReactNode, useContext } from "react";
+import { type ComponentRef, createContext, type ReactNode, type Ref, useContext } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { flattenChildren, isRenderedNode, ROW_CONTENT_INSET, RowRule } from "./layout-helpers.tsx";
+import { SwitchRow } from "./notifications/parts.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { NativeSwipe, type NativeSwipeAction } from "./row-swipe.tsx";
+import { sectionHeadingStyle } from "./section-heading.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -43,6 +45,14 @@ const cellStyles = createThemedStyles((colors) => {
     },
     disabled: { opacity: 0.4 },
     textInput: {
+      paddingHorizontal: ROW_CONTENT_INSET,
+      paddingVertical: TEXT_CELL_PADDING,
+      fontSize: 17,
+      lineHeight: TEXT_LINE_HEIGHT,
+      color: colors.foreground,
+      ...font,
+    },
+    paragraph: {
       paddingHorizontal: ROW_CONTENT_INSET,
       paddingVertical: TEXT_CELL_PADDING,
       fontSize: 17,
@@ -226,10 +236,13 @@ export function NativeCell({
 export function NativeValueCell({
   label,
   value,
+  numberOfLines,
   testID,
 }: {
   readonly label: string;
   readonly value: string;
+  /** Cuts a long value with an ellipsis; without it the value wraps. */
+  readonly numberOfLines?: number;
   readonly testID?: string;
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
@@ -243,7 +256,9 @@ export function NativeValueCell({
     >
       {ruled ? <RowRule /> : null}
       <Text style={styles.valueLabel}>{label}</Text>
-      <Text style={styles.valueText}>{value}</Text>
+      <Text numberOfLines={numberOfLines} style={styles.valueText}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -301,6 +316,9 @@ export function NativeTextCell({
   multiline = false,
   minLines = 4,
   autoFocus = false,
+  maxLength,
+  onFocus,
+  ref,
   testID,
 }: {
   readonly value: string;
@@ -311,6 +329,10 @@ export function NativeTextCell({
   readonly multiline?: boolean;
   readonly minLines?: number;
   readonly autoFocus?: boolean;
+  readonly maxLength?: number;
+  readonly onFocus?: () => void;
+  /** The input itself, e.g. to focus it or scroll it above the keyboard. */
+  readonly ref?: Ref<ComponentRef<typeof TextInput>>;
   readonly testID?: string;
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
@@ -320,6 +342,9 @@ export function NativeTextCell({
     <View>
       {ruled ? <RowRule /> : null}
       <TextInput
+        ref={ref}
+        maxLength={maxLength}
+        onFocus={onFocus}
         testID={testID ?? `text-cell-${placeholder}`}
         value={value}
         onChangeText={onChangeText}
@@ -340,6 +365,78 @@ export function NativeTextCell({
   );
 }
 
+/** A switch row: title, an optional line under it, the system switch at the end. */
+export function NativeSwitchCell({
+  title,
+  subtitle,
+  value,
+  onValueChange,
+  disabled = false,
+  testID,
+}: {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly value: boolean;
+  readonly onValueChange: (next: boolean) => void;
+  readonly disabled?: boolean;
+  readonly testID?: string;
+}): ReactNode {
+  const ruled = useContext(RuledContext);
+  return (
+    <SwitchRow
+      testID={testID ?? `switch-cell-${title}`}
+      label={title}
+      description={subtitle}
+      value={value}
+      disabled={disabled}
+      ruled={ruled}
+      onChange={onValueChange}
+    />
+  );
+}
+
+/** Running text in a group, e.g. a note or a message body; `numberOfLines` cuts it with an ellipsis. */
+export function NativeParagraphCell({
+  text,
+  numberOfLines,
+  testID,
+}: {
+  readonly text: string;
+  readonly numberOfLines?: number;
+  readonly testID?: string;
+}): ReactNode {
+  const styles = useThemedStyles(cellStyles);
+  const ruled = useContext(RuledContext);
+  return (
+    <View testID={testID ?? "paragraph-cell"}>
+      {ruled ? <RowRule /> : null}
+      <Text numberOfLines={numberOfLines} style={styles.paragraph}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/** A section header outside any group, like "Mailboxes" in Mail. */
+export function NativeSectionHeader({
+  title,
+  testID,
+}: {
+  readonly title: string;
+  readonly testID?: string;
+}): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  return (
+    <Text
+      role="heading"
+      testID={testID ?? `section-header-${title}`}
+      style={sectionHeadingStyle(styles.heading, styles.headingAndroid)}
+    >
+      {title}
+    </Text>
+  );
+}
+
 const STATUS_SYMBOL: Readonly<Record<NativeCellTone, string>> = {
   ok: "check-circle-fill",
   warn: "alert-triangle",
@@ -352,11 +449,14 @@ export function NativeStatusCell({
   tone,
   text,
   subtitle,
+  numberOfLines,
   testID,
 }: {
   readonly tone: NativeCellTone;
   readonly text: string;
   readonly subtitle?: string;
+  /** Cuts the text and the subtitle each at this many lines. */
+  readonly numberOfLines?: number;
   readonly testID?: string;
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
@@ -367,8 +467,14 @@ export function NativeStatusCell({
       {ruled ? <RowRule /> : null}
       <ControlSymbol name={STATUS_SYMBOL[tone]} size={22} color={toneColors(theme, tone).text} />
       <View style={styles.statusBody}>
-        <Text style={styles.statusText}>{text}</Text>
-        {subtitle === undefined ? null : <Text style={styles.statusSubtitle}>{subtitle}</Text>}
+        <Text numberOfLines={numberOfLines} style={styles.statusText}>
+          {text}
+        </Text>
+        {subtitle === undefined ? null : (
+          <Text numberOfLines={numberOfLines} style={styles.statusSubtitle}>
+            {subtitle}
+          </Text>
+        )}
       </View>
     </View>
   );

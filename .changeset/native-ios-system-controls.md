@@ -1,7 +1,7 @@
 ---
-"@cosmicdrift/kumiko-renderer": minor
-"@cosmicdrift/kumiko-framework": minor
-"@cosmicdrift/kumiko-types": minor
+"@cosmicdrift/kumiko-renderer": patch
+"@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-types": patch
 ---
 
 iPhone system look for buttons, fields, sign-in, lock page, list rows and chips. A list column can name the row avatar with `cardAvatar`.

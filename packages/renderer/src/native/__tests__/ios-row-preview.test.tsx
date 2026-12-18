@@ -30,6 +30,12 @@ describe("initialsOf", () => {
   });
 });
 
+const TONED_COLUMNS = LEASE_COLUMNS.map((column) =>
+  column.field === "status"
+    ? { ...column, optionTones: { active: "ok", "notice-given": "warn" } as const }
+    : column,
+);
+
 describe("initials avatar on iOS", () => {
   const originalOs = Platform.OS;
   beforeEach(() => {
@@ -61,11 +67,11 @@ describe("initials avatar on iOS", () => {
     expect(screen.getAllByTestId("row-avatar")).toHaveLength(LEASE_ROWS.length);
   });
 
-  test("a row with a status shows a dot and no tile", () => {
-    render(<NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(0, 2)} />);
+  test("a row with a status shows no tile and no avatar, a dot only for an exception", () => {
+    render(<NativeDataTable columns={TONED_COLUMNS} rows={LEASE_ROWS.slice(1, 3)} />);
     expect(screen.queryByTestId("row-avatar")).toBeNull();
     expect(screen.queryByTestId("row-tile")).toBeNull();
-    expect(screen.getAllByTestId("row-status-dot")).toHaveLength(2);
+    expect(screen.getAllByTestId("row-status-dot")).toHaveLength(1);
   });
 
   test("Android keeps no avatar here", () => {

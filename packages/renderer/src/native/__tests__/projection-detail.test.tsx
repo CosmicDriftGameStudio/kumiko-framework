@@ -948,6 +948,85 @@ describe("NativeProjectionDetail in the iPhone system look", () => {
     ]);
   });
 
+  const recordScreen: ProjectionDetailScreenDefinition = {
+    id: "record-detail",
+    type: "projectionDetail",
+    query: "contacts:query:contact:detail",
+    idParam: "id",
+    header: { title: "name", status: "status", subtitle: "company" },
+    layout: {
+      sections: [
+        {
+          title: "Master data",
+          description: "What we hold",
+          groups: [
+            { title: "Contact", fields: ["email", "company", "status", "fax"] },
+            { title: "Assignment", fields: ["total"] },
+          ],
+        },
+      ],
+    },
+    fieldLabels: {
+      email: "Email",
+      company: "Company",
+      status: "Status",
+      fax: "Fax",
+      total: "Total",
+    },
+  };
+
+  function renderRecord(theme?: typeof COLORS): void {
+    const node = <NativeProjectionDetail schema={schema} screen={recordScreen} entityId="c-1" />;
+    render(
+      inNativeDetail(
+        newCalls(),
+        theme === undefined ? (
+          node
+        ) : (
+          <NativeThemeProvider theme={theme}>{node}</NativeThemeProvider>
+        ),
+      ),
+    );
+  }
+
+  test("a record leaves out empty fields and what the header says, and gives every titled block its own group", async () => {
+    setPlatformOs("ios");
+    renderRecord();
+    await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+    expect(screen.queryByTestId("projection-detail-field-fax")).toBeNull();
+    expect(screen.queryByTestId("projection-detail-field-company")).toBeNull();
+    expect(screen.queryByTestId("projection-detail-field-status")).toBeNull();
+    expect(screen.queryByTestId("projection-detail-card-Master data")).toBeNull();
+    screen.getByText("Contact");
+    screen.getByText("Assignment");
+    screen.getByTestId("projection-detail-field-total");
+    screen.getByText("What we hold");
+  });
+
+  test("the status is a grey line without a coloured badge or dot for a settled state", async () => {
+    setPlatformOs("ios");
+    renderRecord();
+    const status = await waitFor(() => screen.getByTestId("projection-detail-status"));
+    expect(status.textContent).toBe("active");
+    expect(screen.queryByTestId("projection-detail-status-dot")).toBeNull();
+  });
+
+  test("the brand look keeps the card, the empty field and the duplicate", async () => {
+    setPlatformOs("ios");
+    renderRecord({ ...COLORS, brandLook: true });
+    await waitFor(() => screen.getByTestId("projection-detail-card-Master data"));
+    screen.getByTestId("projection-detail-field-fax");
+    screen.getByTestId("projection-detail-field-company");
+  });
+
+  test("Android keeps the card, the empty field and the duplicate", async () => {
+    setPlatformOs("android");
+    renderRecord();
+    await waitFor(() => screen.getByTestId("projection-detail-card-Master data"));
+    screen.getByTestId("projection-detail-field-fax");
+    screen.getByTestId("projection-detail-field-company");
+  });
+
   test("the brand look keeps the description paragraph", async () => {
     setPlatformOs("ios");
     const calls = newCalls();

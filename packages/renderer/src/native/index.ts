@@ -13,6 +13,7 @@ export type { EmailRequestFlow } from "./email-request.ts";
 export { type NativeFileServer, useNativeFileServer } from "./file-server.ts";
 export type { GapBoard, GapCollector } from "./gaps.ts";
 export { createGapBoard, createGapCollector, formatGapLine, GAP_LOG_MARKER } from "./gaps.ts";
+export type { HeaderButtonSpec } from "./header-spec.ts";
 export type { HomeCreateEntry } from "./home-create-menu.ts";
 export {
   KumikoNativeApp,
@@ -61,6 +62,7 @@ export { COLORS, DARK_COLORS } from "./palette.ts";
 export { createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
 export { NativeSwipe, type NativeSwipeAction, type NativeSwipeTone } from "./row-swipe.tsx";
+export { type ScreenBarMenuEntry, type ScreenBarOptions, useScreenBar } from "./screen-bar.ts";
 export { useRegisterRefetch } from "./screen-refresh.tsx";
 export type { SignInAccountActions } from "./sign-in-page.tsx";
 export {

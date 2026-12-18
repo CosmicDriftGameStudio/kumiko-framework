@@ -129,7 +129,13 @@ export const sessionMineScreen: ProjectionListScreenDefinition = {
       label: i18nKey("sessions.mine.col.userAgent"),
       renderer: DEVICE_RENDERER,
     },
-    { field: "ip", label: i18nKey("sessions.mine.col.ip"), emptyPlaceholder: "—" },
+    // An address like "::1" says nothing to someone on a phone; the wide layout keeps it.
+    {
+      field: "ip",
+      label: i18nKey("sessions.mine.col.ip"),
+      emptyPlaceholder: "—",
+      hideOnNarrow: true,
+    },
     {
       field: "current",
       label: i18nKey("sessions.mine.col.current"),

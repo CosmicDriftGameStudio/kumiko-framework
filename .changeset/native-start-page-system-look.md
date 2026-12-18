@@ -1,7 +1,7 @@
 ---
-"@cosmicdrift/kumiko-renderer": minor
-"@cosmicdrift/kumiko-types": minor
-"@cosmicdrift/kumiko-framework": minor
+"@cosmicdrift/kumiko-renderer": patch
+"@cosmicdrift/kumiko-types": patch
+"@cosmicdrift/kumiko-framework": patch
 ---
 
 The native start page and record pages follow the iPhone system look: stat groups are grouped rows, the status card is a grey "as of" line plus one status cell, "Zu-tun" lists are reminder rows with swipe and menu, a text panel with a sentence is a plan card, the offline notice is a grey line without a button, and a record's description is help in the bar.

@@ -10,7 +10,10 @@ const {
   NativeContentUnavailable,
   NativeGroup,
   NativeMailRow,
+  NativeParagraphCell,
+  NativeSectionHeader,
   NativeStatusCell,
+  NativeSwitchCell,
   NativeTextCell,
   NativeTitleSubtitle,
   NativeValueCell,
@@ -162,6 +165,62 @@ describe("NativeTextCell", () => {
     const input = screen.getByLabelText("Antwort");
     await userEvent.setup().type(input, "a");
     expect(onChangeText).toHaveBeenCalledWith("a");
+  });
+});
+
+describe("NativeTextCell extras", () => {
+  test("passes maxLength and onFocus on and hands the input out as ref", async () => {
+    const onFocus = mock(() => {});
+    const ref = { current: null as HTMLInputElement | null };
+    render(
+      <NativeTextCell
+        value=""
+        onChangeText={noop}
+        placeholder="Titel"
+        maxLength={5}
+        onFocus={onFocus}
+        ref={ref as never}
+      />,
+    );
+    const input = screen.getByLabelText("Titel");
+    expect(input.getAttribute("maxlength")).toBe("5");
+    await userEvent.setup().click(input);
+    expect(onFocus).toHaveBeenCalled();
+    expect(ref.current).not.toBeNull();
+  });
+});
+
+describe("NativeSwitchCell", () => {
+  test("a tap on the row flips the value, a disabled one does not", async () => {
+    const onValueChange = mock((_next: boolean) => {});
+    const { rerender } = render(
+      <NativeSwitchCell
+        title="Push"
+        subtitle="Bei Fristen"
+        value={false}
+        onValueChange={onValueChange}
+      />,
+    );
+    screen.getByText("Bei Fristen");
+    await userEvent.setup().click(screen.getByText("Push"));
+    expect(onValueChange).toHaveBeenCalledWith(true);
+    onValueChange.mockClear();
+    rerender(<NativeSwitchCell title="Push" value onValueChange={onValueChange} disabled />);
+    await userEvent.setup().click(screen.getByText("Push"));
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("NativeParagraphCell and NativeSectionHeader", () => {
+  test("the paragraph clamps at numberOfLines and the header is a heading", () => {
+    render(
+      <>
+        <NativeSectionHeader title="Postfächer" />
+        <NativeParagraphCell text="Ein langer Text" numberOfLines={2} />
+      </>,
+    );
+    screen.getByRole("heading", { name: "Postfächer" });
+    expect(clampOf("Ein langer Text")).toContain("WebkitBoxOrient");
   });
 });
 

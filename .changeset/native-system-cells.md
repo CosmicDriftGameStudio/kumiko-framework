@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-renderer": minor
+"@cosmicdrift/kumiko-renderer": patch
 ---
 
 Hand-built native screens can use the system look: `NativeGroup`, `NativeCell`, `NativeValueCell`, `NativeButtonCell`, `NativeTextCell`, `NativeStatusCell`, `NativeMailRow`, `NativeTitleSubtitle`, `NativeContentUnavailable`, `NativeSwipe` and a `NativeSheet` with cross and check mark are exported from `@cosmicdrift/kumiko-renderer/native`.

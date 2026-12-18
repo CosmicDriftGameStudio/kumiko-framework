@@ -91,6 +91,16 @@ const FILL_GROUP: Readonly<Record<NativeToneName, FillGroup>> = {
   default: "brand",
 };
 
+/** The system apps mark only what departs from the normal state: a warning or a failure. */
+export function isExceptionTone(tone: NativeToneName | undefined): tone is NativeToneName {
+  return tone !== undefined && (FILL_GROUP[tone] === "warn" || FILL_GROUP[tone] === "bad");
+}
+
+/** The settled, positive state ("active", "rented") that a row need not repeat. */
+export function isSettledTone(tone: NativeToneName | undefined): boolean {
+  return tone !== undefined && FILL_GROUP[tone] === "ok";
+}
+
 // Strong fills for tiles and dots, where the soft surface and text colors are too pale.
 const FILLS = {
   light: { ok: "#22B35E", warn: "#F2B53A", bad: "#D92D20", active: "#7C8DB5", neutral: "#6B7280" },
