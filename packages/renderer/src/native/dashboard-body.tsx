@@ -2,7 +2,7 @@ import type {
   DashboardPanelDefinition,
   DashboardStatPanel,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactElement, type ReactNode, useContext, useEffect } from "react";
+import { type ReactElement, type ReactNode, useContext } from "react";
 import {
   type RefreshControlProps,
   ScrollView,
@@ -38,7 +38,7 @@ import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
-import { ScreenHeaderContext } from "./screen-header.ts";
+import { ScreenHeaderContext, useLargeTitle } from "./screen-header.ts";
 import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
 import { shellStyles } from "./shell-styles.ts";
 import { isSystemLook } from "./system-look.ts";
@@ -242,7 +242,7 @@ export function NativeDashboardBody({
   const styles = useThemedStyles(bodyStyles);
   const shell = useThemedStyles(shellStyles);
   const header = useContext(ScreenHeaderContext);
-  useEffect(() => header?.enableLargeTitle(), [header]);
+  useLargeTitle(header);
   const { screenParams, recordMissing } = useNativeScreenParams(screen);
   // On the start page the home list owns the pull and the return from the background.
   const hostRefresh = useContext(ScreenRefreshContext);

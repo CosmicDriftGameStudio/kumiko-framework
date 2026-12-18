@@ -52,7 +52,7 @@ import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
-import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.ts";
+import { ScreenHeaderContext, type ScreenHeaderControl, useLargeTitle } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { useSearchCapsuleInset } from "./search-capsule-inset.ts";
 import { SELECTION_TOOLBAR_SPACE } from "./selection-toolbar.tsx";
@@ -277,7 +277,7 @@ function useScreenListHeader(
       ? { menuActions: [], rest: afterCreate }
       : splitMenuActions(afterCreate);
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
-  useEffect(() => screenHeader?.enableLargeTitle(), [screenHeader]);
+  useLargeTitle(screenHeader);
   const reportFailure = useReportRowFailure();
   const ownsHeader = screenHeader !== undefined;
   const { sheet: filterSheet, openSheet: openFilterSheet } = useHeaderFilterSheet(

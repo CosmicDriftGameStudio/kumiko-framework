@@ -62,8 +62,14 @@ export { COLORS, DARK_COLORS } from "./palette.ts";
 export { createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
 export { NativeSwipe, type NativeSwipeAction, type NativeSwipeTone } from "./row-swipe.tsx";
-export { type ScreenBarMenuEntry, type ScreenBarOptions, useScreenBar } from "./screen-bar.ts";
+export {
+  type ScreenBarMenuEntry,
+  type ScreenBarOptions,
+  type ScreenBarSearch,
+  useScreenBar,
+} from "./screen-bar.ts";
 export { useRegisterRefetch } from "./screen-refresh.tsx";
+export { useSearchCapsuleContentInset, useSearchCapsuleInset } from "./search-capsule-inset.ts";
 export { NetworkUnreachableError } from "./server-access.ts";
 export type { SignInAccountActions } from "./sign-in-page.tsx";
 export {

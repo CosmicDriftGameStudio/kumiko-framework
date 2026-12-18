@@ -60,6 +60,20 @@ function isActionFormScreen(app: AppSchema, screenId: string): boolean {
   );
 }
 
+/** The system ties a large title to the list it finds when the page appears, so a list page asks for it from the start. */
+export function opensAsList(app: AppSchema, route: NavRoute): boolean {
+  return (
+    route.entityId === undefined &&
+    app.features.some((feature) =>
+      feature.screens.some(
+        (screen) =>
+          lastSegment(screen.id) === route.screenId &&
+          (screen.type === "entityList" || screen.type === "projectionList"),
+      ),
+    )
+  );
+}
+
 function useWorkspaceNavigation(
   app: AppSchema,
   user: NativeAppUser,
@@ -245,7 +259,7 @@ export function NativeShell({
       titleFor={(route) =>
         route.screenId === HOME_SCREEN_ID ? title : accountOrScreenTitle(route, labels, t)
       }
-      largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID}
+      largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID || opensAsList(app, route)}
       presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
