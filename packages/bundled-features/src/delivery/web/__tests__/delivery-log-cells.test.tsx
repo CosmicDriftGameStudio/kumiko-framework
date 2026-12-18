@@ -218,6 +218,27 @@ describe("delivery log cells", () => {
       }
     });
 
+    test("a combined email that never left gives its own reason instead of a sending time", () => {
+      const reasons: ReadonlyArray<[Record<string, unknown>, string]> = [
+        [{ status: "skipped", error: "held", createdAt: sentAt }, "Sending is on hold"],
+        [{ status: "failed", error: "send_failed", createdAt: sentAt }, "Sending failed"],
+        [{ status: "queued", error: null, createdAt: sentAt }, "Waiting for the combined email"],
+      ];
+      for (const [into, text] of reasons) {
+        const view = render(
+          <Wrapper>
+            <DeliveryErrorCell
+              value="collected_into"
+              row={intoRow(into)}
+              column={{ field: "error" }}
+            />
+          </Wrapper>,
+        );
+        screen.getByText(text);
+        view.unmount();
+      }
+    });
+
     test("a combined email that bounced looks like a failure, not like skipped", () => {
       const view = statusOf(
         intoRow({ status: "failed", error: "undeliverable", createdAt: sentAt }),

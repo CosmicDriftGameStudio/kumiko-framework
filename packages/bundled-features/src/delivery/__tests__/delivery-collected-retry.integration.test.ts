@@ -40,7 +40,7 @@ import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
+import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { collectedMailJob } from "../collected-mail.ts";
 import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryJobs } from "../constants.ts";
@@ -312,5 +312,26 @@ describe("a send job that runs twice", () => {
     const jobs = await queueItem(userId, { title: "Twice" });
     for (const job of jobs) await deliverySendJob(job.payload, jobContext());
     expect(await waiting(userId)).toHaveLength(1);
+  });
+});
+
+test("a person deleted while the item waits: it ends without an address and without a mail", async () => {
+  const userId = await member();
+  await queueItem(userId, { title: "Gone" });
+  await updateRows(
+    stack.db,
+    userTable,
+    { status: USER_STATUS.Deleted },
+    { id: userId },
+    { projectionOnly: "test marks the person as deleted" },
+  );
+  transport.sent.length = 0;
+  await collect();
+  expect(mailsTo(userId)).toHaveLength(0);
+  expect(await waiting(userId)).toHaveLength(0);
+  expect(await attemptOf(userId)).toMatchObject({
+    status: "skipped",
+    error: "recipient_deleted",
+    recipientAddress: null,
   });
 });
