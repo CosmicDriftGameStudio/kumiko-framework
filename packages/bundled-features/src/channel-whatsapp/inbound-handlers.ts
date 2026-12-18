@@ -76,7 +76,8 @@ async function chargeSender(
   }
   const markerWindowSeconds = Math.max(...options.senderRateLimits.map((l) => l.windowSeconds));
   try {
-    await rateLimit.enforce(`whatsapp-inbound-charged:${tenantId}:${wamid}`, {
+    // Digest: a wamid can encode the sender's phone number.
+    await rateLimit.enforce(`whatsapp-inbound-charged:${tenantId}:${digest(wamid)}`, {
       limit: 1,
       windowSeconds: markerWindowSeconds,
     });
@@ -228,6 +229,9 @@ export function createRecordStatusHandler(options: ResolvedWhatsappOptions) {
       "Stores one delivery status (sent, delivered, read, failed) of an outbound WhatsApp message as a status-updated event; a repeated status of the same wamid is a duplicate.",
     handler: async (event, ctx) => {
       const input = event.payload;
+      if (input.recipient === null && input.recipientUserId === null) {
+        throw new InternalError({ message: "channel-whatsapp: the status has no recipient" });
+      }
       const tenantId = event.user.tenantId;
       const aggregateId = whatsappStatusAggregateId(
         tenantId,
