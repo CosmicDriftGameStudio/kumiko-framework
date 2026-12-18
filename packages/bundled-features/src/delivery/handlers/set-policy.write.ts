@@ -10,6 +10,7 @@ import {
   supportsCollected,
   supportsWhenUnread,
 } from "../notification-catalog.ts";
+import { roleCountsOfTenant } from "../team-roles.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
 
@@ -21,6 +22,8 @@ export const setPolicyWrite = defineWriteHandler({
     // null removes the default, so every person's own choice or the catalog applies again.
     mode: z.enum(DELIVERY_MODES).nullable(),
     locked: z.boolean().default(false),
+    // Left out or empty: the default for everyone. Otherwise only for people holding this role.
+    role: z.string().max(100).default(""),
   }),
   access: { roles: access.admin },
   description:
@@ -28,7 +31,7 @@ export const setPolicyWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const collectedHours = collectedMailHoursOf(ctx.registry);
-    const { category, channel, mode, locked } = event.payload;
+    const { category, channel, mode, locked, role } = event.payload;
     const { id: userId, tenantId } = event.user;
 
     const entries = entriesOfCategory(ctx.registry, category);
@@ -74,8 +77,14 @@ export const setPolicyWrite = defineWriteHandler({
       );
     }
 
-    const result = await upsertPolicy(ctx.systemDb.scopedTo(tenantId), event.user, {
+    const db = ctx.systemDb.scopedTo(tenantId);
+    if (role !== "" && !(await roleCountsOfTenant(db, tenantId)).has(role)) {
+      return unprocessable(DeliveryErrors.unknownRole, "delivery.errors.unknownRole", { role });
+    }
+
+    const result = await upsertPolicy(db, event.user, {
       tenantId,
+      role,
       category,
       channel,
       mode,
@@ -83,6 +92,9 @@ export const setPolicyWrite = defineWriteHandler({
       setByUserId: mode === null ? null : userId,
     });
     if (!result.isSuccess) return result;
-    return { isSuccess: true, data: { category, channel, mode, locked: result.data.locked } };
+    return {
+      isSuccess: true,
+      data: { category, channel, mode, locked: result.data.locked, role },
+    };
   },
 });

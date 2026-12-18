@@ -11,10 +11,10 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
-import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
+import { mapWithConcurrency, parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { isDeliveryMode, type PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../shared/index.ts";
-import { activeMembershipsOf } from "../tenant/index.ts";
+import { activeMembershipsOf, tenantMembershipsTable } from "../tenant/index.ts";
 import {
   isActiveSystemAdmin,
   isPrincipalRowBlocked,
@@ -23,6 +23,7 @@ import {
   userTable,
 } from "../user/index.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
+import { resolvePoliciesForRoles } from "./role-default.ts";
 import { notificationPoliciesTable } from "./tables.ts";
 
 export type OwnMembership = { readonly tenantId: TenantId; readonly tenantName: string };
@@ -112,18 +113,29 @@ export function setterOf(
   return (setByUserId === null ? undefined : names.get(setByUserId)) ?? REMOVED_SETTER;
 }
 
-// Policies of several tenants in one read, grouped by tenant.
+// The defaults that apply to one person in several tenants, in one read, grouped by tenant: where
+// their role has a default of its own, that one replaces the default for all.
 export async function readPoliciesByTenant(
   systemDb: UncheckedSystemDb,
   tenantIds: readonly TenantId[],
+  userId: string,
 ): Promise<ReadonlyMap<string, readonly NotificationPolicyRow[]>> {
   const db = systemDb.acknowledgeCrossTenant(
     "reads the team defaults of the signed-in person's own tenants to show where a default applies",
   );
-  const rows = await selectMany<NotificationPolicyRow & { tenantId: string; mode: string | null }>(
-    db,
-    notificationPoliciesTable,
-    { tenantId: [...tenantIds], role: "" },
+  const [rows, memberships] = await Promise.all([
+    selectMany<NotificationPolicyRow & { tenantId: string; mode: string | null; role: string }>(
+      db,
+      notificationPoliciesTable,
+      { tenantId: [...tenantIds] },
+    ),
+    selectMany<{ tenantId: string; roles: string }>(db, tenantMembershipsTable, {
+      userId,
+      tenantId: [...tenantIds],
+    }),
+  ]);
+  const rolesOf = new Map(
+    memberships.map((membership) => [membership.tenantId, parseRoles(membership.roles)]),
   );
   const byTenant = new Map<string, NotificationPolicyRow[]>();
   for (const row of rows) {
@@ -134,8 +146,14 @@ export async function readPoliciesByTenant(
       mode: row.mode,
       locked: row.locked,
       setByUserId: row.setByUserId,
+      role: row.role,
     };
     byTenant.set(row.tenantId, [...(byTenant.get(row.tenantId) ?? []), policy]);
   }
-  return byTenant;
+  return new Map(
+    [...byTenant].map(([tenantId, all]) => [
+      tenantId,
+      resolvePoliciesForRoles(all, rolesOf.get(tenantId) ?? []),
+    ]),
+  );
 }

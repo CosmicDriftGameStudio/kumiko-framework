@@ -72,9 +72,11 @@ import {
   isExpired,
   overridesOptOut,
   preferenceTypeNamesFor,
+  proofKeepDaysOf,
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
+import { storeProof } from "./proofs.ts";
 import {
   openRecipientAddress,
   type RecipientAddressField,
@@ -608,6 +610,15 @@ async function stopAtGateOrCollect(
   return { deferral: await stopAtGate(p, ctx, db, registry, gate) };
 }
 
+function proofKeepDaysOfMail(
+  registry: Registry,
+  p: Pick<z.infer<typeof sendJobPayloadSchema>, "notificationType" | "channelName">,
+): number | undefined {
+  if (p.channelName !== EMAIL_CHANNEL_NAME) return undefined;
+  const entry = catalogEntryOf(registry, p.notificationType);
+  return entry === undefined ? undefined : proofKeepDaysOf(entry);
+}
+
 async function sendStep(
   p: z.infer<typeof sendJobPayloadSchema>,
   ctx: JobContext,
@@ -660,6 +671,32 @@ async function sendStep(
       rendered = await channel.render(message, channelCtx);
     } catch (err) {
       return failAttempt(ctx, db, registry, p, content.address, "render_failed", err);
+    }
+  }
+
+  // The sealed text must exist before the mail leaves; a failed store fails the send, so the retry
+  // seals again (the unique attempt id keeps it to one proof).
+  const proofKeepDays = proofKeepDaysOfMail(registry, p);
+  if (proofKeepDays !== undefined && rendered !== undefined) {
+    try {
+      await storeProof(
+        db,
+        {
+          tenantId: p.tenantId,
+          deliveryAttemptId: p.deliveryAttemptId,
+          recipientId: p.recipientId,
+          notificationType: p.notificationType,
+          content: {
+            subject: rendered.subject,
+            html: rendered.html,
+            ...(rendered.text !== undefined && { text: rendered.text }),
+          },
+          keepUntil: ctx.tz.now().add({ hours: proofKeepDays * 24 }),
+        },
+        ctx.services.configEncryption,
+      );
+    } catch (err) {
+      return failAttempt(ctx, db, registry, p, content.address, "send_failed", err);
     }
   }
 

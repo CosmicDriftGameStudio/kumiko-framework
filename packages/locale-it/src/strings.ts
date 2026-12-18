@@ -3,6 +3,9 @@
 // in use-all-bundled fails otherwise).
 
 import { deliveryAdminIt } from "./delivery-admin";
+import { deliveryAbsenceIt } from "./delivery-absence";
+import { deliveryProofIt } from "./delivery-proof";
+import { deliverySenderIt } from "./delivery-sender";
 import { deviceListIt } from "./device-list";
 import { notificationSettingsIt } from "./notification-settings";
 import { notificationsNativeIt } from "./notifications-native";
@@ -10,7 +13,10 @@ import { notificationsNativeIt } from "./notifications-native";
 export const localeItBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeIt,
   ...deviceListIt,
+  ...deliverySenderIt,
   ...deliveryAdminIt,
+  ...deliveryAbsenceIt,
+  ...deliveryProofIt,
   ...notificationSettingsIt,
   "account-security:nav.accountSecurity": "Account e sicurezza",
   "branding:entity:__config-edit__:field:accentColor": "Colore principale",

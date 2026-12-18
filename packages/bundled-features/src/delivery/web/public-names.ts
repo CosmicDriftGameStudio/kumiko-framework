@@ -17,6 +17,9 @@ export const DeliveryHandlers = {
   holdDelivery: "delivery:write:hold-delivery",
   releaseHold: "delivery:write:release-hold",
   withdraw: "delivery:write:withdraw",
+  createAbsence: "delivery:write:create-absence",
+  endAbsence: "delivery:write:end-absence",
+  sendSenderTest: "delivery:write:send-sender-test",
 } as const;
 
 // Stable path: links signed against it keep working. The unsubscribe route is
@@ -43,6 +46,9 @@ export const DeliveryQueries = {
   holds: "delivery:query:holds",
   addressHistory: "delivery:query:address-history",
   holdOptions: "delivery:query:hold-options",
+  absences: "delivery:query:absences",
+  absenceOptions: "delivery:query:absence-options",
+  absenceDefaults: "delivery:query:absence-defaults",
 } as const;
 
 export const DELIVERY_LOG_SCREEN_ID = "delivery-log" as const;
@@ -53,6 +59,8 @@ export const DeliveryScreens = {
   blockedAddresses: "delivery-blocked-addresses",
   holds: "delivery-holds",
   holdForm: "delivery-hold-form",
+  absences: "delivery-absences",
+  absenceForm: "delivery-absence-form",
 } as const;
 export const NOTIFICATION_SETTINGS_SCREEN_ID = "notification-settings" as const;
 export const TEAM_NOTIFICATION_SETTINGS_SCREEN_ID = "team-notification-settings" as const;
@@ -91,6 +99,17 @@ export const DeliveryErrors = {
   holdNeedsScope: "hold_needs_scope",
   holdNotFound: "hold_not_found",
   holdAlreadyReleased: "hold_already_released",
+  absenceNotMember: "absence_not_member",
+  absenceSamePerson: "absence_same_person",
+  absenceEndBeforeStart: "absence_end_before_start",
+  absenceInPast: "absence_in_past",
+  absenceOverlap: "absence_overlap",
+  absenceOnlyOwn: "absence_only_own",
+  absenceNotFound: "absence_not_found",
+  absenceAlreadyEnded: "absence_already_ended",
+  unknownRole: "unknown_role",
+  senderTestNoAddress: "sender_test_no_address",
+  senderTestFailed: "sender_test_failed",
 } as const;
 
 export const DeliveryStatus = {

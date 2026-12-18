@@ -52,6 +52,7 @@ export const noticesFeature = defineFeature("notices", (r) => {
       category: "action-required",
       channels: { inApp: "on", email: "off", push: "on" },
       timeToLiveMinutes: MINUTES_PER_WEEK,
+      substitute: true,
     },
     templates: {
       ...noticeTemplates,
@@ -79,6 +80,8 @@ export const noticesFeature = defineFeature("notices", (r) => {
       category: "reminders",
       channels: { inApp: "on", email: "off", push: "on" },
       timeToLiveMinutes: MINUTES_PER_WEEK,
+      substitute: true,
+      proof: {},
     },
     templates: {
       ...noticeTemplates,
@@ -146,6 +149,20 @@ export const noticesFeature = defineFeature("notices", (r) => {
     parent: "notices:nav:group",
     screen: "delivery:screen:team-notification-settings",
     order: 20,
+  });
+  r.nav({
+    id: "sender",
+    label: i18nKey("notices.nav.sender"),
+    parent: "notices:nav:group",
+    screen: "delivery:screen:sender-settings",
+    order: 22,
+  });
+  r.nav({
+    id: "absences",
+    label: i18nKey("notices.nav.absences"),
+    parent: "notices:nav:group",
+    screen: "delivery:screen:delivery-absences",
+    order: 25,
   });
   r.nav({
     id: "devices",

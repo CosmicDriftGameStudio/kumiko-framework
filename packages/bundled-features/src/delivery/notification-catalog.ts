@@ -12,6 +12,7 @@ import {
 import { DEFAULT_PROOF_KEEP_DAYS, EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
+import { resolveDefaultForRoles } from "./role-default.ts";
 import {
   effectiveDeliveryMode,
   modeOfPreference,
@@ -189,6 +190,7 @@ export function supportsCollected(
   return (
     channelName === EMAIL_CHANNEL_NAME &&
     entry.kind === "notice" &&
+    entry.proof === undefined &&
     offersCollectedMail(entry.kind, Object.keys(entry.channels)) &&
     entry.timeToLiveMinutes >= collectedMinLifetimeMinutes(hours)
   );
@@ -199,13 +201,12 @@ export function teamDefaultFor(
   entry: NotificationCatalogEntry,
   channelName: string,
   policies: readonly NotificationPolicyRow[],
+  roles: readonly string[] = [],
 ): TeamDefault | undefined {
   if (channelName !== EMAIL_CHANNEL_NAME || (entry.kind !== "notice" && entry.kind !== "alarm")) {
     return undefined;
   }
-  const policy = policies.find(
-    (row) => row.category === entry.category && row.channel === channelName,
-  );
+  const policy = resolveDefaultForRoles(policies, entry.category, channelName, roles);
   return policy === undefined ? undefined : { mode: policy.mode, locked: policy.locked };
 }
 

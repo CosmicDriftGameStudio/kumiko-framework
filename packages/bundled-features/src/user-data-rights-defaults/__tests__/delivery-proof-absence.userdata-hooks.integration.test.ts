@@ -78,14 +78,18 @@ function ctx(userId: string) {
 let attemptCounter = 0;
 async function proofFor(recipientId: string, subject: string): Promise<void> {
   attemptCounter += 1;
-  await storeProof(stack.db, {
-    tenantId: TENANT,
-    deliveryAttemptId: `dddddddd-dddd-4ddd-8ddd-${attemptCounter.toString().padStart(12, "0")}`,
-    recipientId,
-    notificationType: "app:notify:contract",
-    content: { subject, text: `text of ${subject}` },
-    keepUntil: Temporal.Now.instant().add({ hours: 24 }),
-  });
+  await storeProof(
+    stack.db,
+    {
+      tenantId: TENANT,
+      deliveryAttemptId: `dddddddd-dddd-4ddd-8ddd-${attemptCounter.toString().padStart(12, "0")}`,
+      recipientId,
+      notificationType: "app:notify:contract",
+      content: { subject, text: `text of ${subject}` },
+      keepUntil: Temporal.Now.instant().add({ hours: 24 }),
+    },
+    undefined,
+  );
 }
 
 describe("delivery-proof userData-hooks", () => {

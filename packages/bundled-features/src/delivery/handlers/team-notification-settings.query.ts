@@ -1,12 +1,13 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { collectedMailOfCurrentTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
-import { type NotificationPolicyRow, selectNotificationPolicies } from "../db/queries/policies.ts";
+import { type NotificationPolicyRow, selectAllNotificationPolicies } from "../db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import { readOwnMemberships, resolvePersonNames, setterOf } from "../member-settings-data.ts";
 import {
@@ -17,7 +18,9 @@ import {
   hasOwnCategoryChoice,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
+import { resolvePoliciesForRoles } from "../role-default.ts";
 import { notificationPreferencesTable } from "../tables.ts";
+import { roleCountsOfTenant } from "../team-roles.ts";
 import type {
   TeamNotificationSettingsResult,
   TeamSettingsCategory,
@@ -25,6 +28,8 @@ import type {
 } from "../web/settings-types.ts";
 
 const MAX_NAMED_PEOPLE = 100;
+
+const isForAll = (row: NotificationPolicyRow): boolean => (row.role ?? "") === "";
 
 type CategoryInfo = ReturnType<typeof catalogCategories>[number];
 type CategoryModeView = Omit<Parameters<typeof effectiveCategoryMode>[0], "rows">;
@@ -51,7 +56,10 @@ function deviatingPeopleOf(args: {
 
 export const teamNotificationSettingsQuery = defineQueryHandler({
   name: "team-notification-settings",
-  schema: z.object({}),
+  schema: z.object({
+    // Left out or empty: the defaults for everyone. Otherwise the view for people holding this role.
+    role: z.string().max(100).default(""),
+  }),
   access: { roles: access.admin },
   rateLimit: {
     disabled: true,
@@ -70,11 +78,24 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
     const tenantName =
       memberships.find((membership) => membership.tenantId === tenantId)?.tenantName ?? tenantId;
     const db = ctx.systemDb.scopedTo(tenantId);
-    const policies = await selectNotificationPolicies(db, tenantId);
-    const members = await selectMany<{ userId: string }>(db, tenantMembershipsTable, {
-      tenantId,
-    });
+    const allPolicies = await selectAllNotificationPolicies(db, tenantId);
+    const roleCounts = await roleCountsOfTenant(db, tenantId);
+    // A role nobody holds here shows the view for everyone instead of an empty one.
+    const role = roleCounts.has(query.payload.role) ? query.payload.role : "";
+    const everyone = await selectMany<{ userId: string; roles: string }>(
+      db,
+      tenantMembershipsTable,
+      { tenantId },
+    );
+    const members =
+      role === "" ? everyone : everyone.filter((member) => parseRoles(member.roles).includes(role));
     const memberIds = new Set(members.map((member) => member.userId));
+    // What applies to someone of this view, and what applies "like for everyone" without a role row.
+    const policies = resolvePoliciesForRoles(allPolicies, role === "" ? [] : [role]);
+    const policiesForAll = allPolicies.filter(isForAll);
+    const ownPolicies = allPolicies
+      .filter((row) => (row.role ?? "") === role)
+      .map((row) => ({ ...row, role: "" }));
     const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
       tenantId,
       channel: [EMAIL_CHANNEL_NAME, "*"],
@@ -92,12 +113,16 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       defaultMode: TeamSettingsCategory["defaultMode"];
       info: ReturnType<typeof catalogCategories>[number];
       policy: NotificationPolicyRow | undefined;
+      lockedForAll: boolean;
       deviating: Omit<TeamSettingsPerson, "displayName">[];
     }[] = [];
     for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
       if (info.kind !== "notice" && info.kind !== "alarm") continue;
       if (!hasEmailChannel(info)) continue;
-      const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, policies);
+      const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, ownPolicies);
+      const lockedForAll =
+        role !== "" &&
+        categoryTeamDefault(info, EMAIL_CHANNEL_NAME, policiesForAll)?.locked === true;
       const view = {
         registry: ctx.registry,
         info,
@@ -115,13 +140,18 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
         view,
       });
       // What the catalog alone would do, shown when no team default exists.
-      const defaultMode = effectiveCategoryMode({ ...view, policies: [], rows: [] });
+      const defaultMode = effectiveCategoryMode({
+        ...view,
+        policies: role === "" ? [] : policiesForAll,
+        rows: [],
+      });
       found.push({
         category: info.category,
         kind: info.kind,
         defaultMode,
         info,
         policy,
+        lockedForAll,
         deviating,
       });
     }
@@ -152,6 +182,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
                 locked: item.policy.locked,
                 setBy: setterOf(names, item.policy.setByUserId),
               },
+        lockedForAll: item.lockedForAll,
         deviating: { total: item.deviating.length, people },
       };
     });
@@ -159,6 +190,8 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       tenantId,
       tenantName,
       memberCount: members.length,
+      role,
+      roles: [...roleCounts].map(([name, count]) => ({ role: name, count })),
       categories,
       collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectedMailHours),
     };

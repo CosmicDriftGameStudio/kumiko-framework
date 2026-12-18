@@ -29,6 +29,7 @@ import {
   loadBlockedAddresses,
   mailAddressHash,
 } from "./address-block.ts";
+import { resolveSubstituteCopies, type SubstituteCopy, tenantToday } from "./absence-substitutes.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
@@ -184,6 +185,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     readonly killSwitchVerdicts: Map<string, Promise<boolean>>;
     // One language lookup per tenant and recipient per notify() call, shared by all channels.
     readonly templateContexts: Map<string, Promise<NotificationTemplateContext>>;
+    // Set on the derived run of a substitute's copy; every attempt of that copy names the absent person.
+    readonly onBehalf?: SubstituteCopy;
   };
 
   function recordDelivery(
@@ -205,9 +208,11 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   // attempts instead append a queued event up front and a terminal event from
   // the send job — see deliverViaChannel + jobs.ts.
   function withIdempotencyKey(run: NotifyRun, entry: DeliveryLogEntry): DeliveryLogEntry {
-    return run.idempotencyKey === undefined
-      ? entry
-      : { ...entry, idempotencyKey: run.idempotencyKey };
+    return {
+      ...entry,
+      ...(run.idempotencyKey !== undefined && { idempotencyKey: run.idempotencyKey }),
+      ...(run.onBehalf !== undefined && { onBehalfOfUserId: run.onBehalf.onBehalfOfUserId }),
+    };
   }
 
   async function logDelivery(
@@ -336,8 +341,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     } catch (err) {
       // Closes the queued attempt on its own stream: a rethrow would make deliverToUser log a
       // second, separate failed attempt and leave this one queued forever.
+      const { onBehalfOfUserId: _firstEventOnly, ...queuedWithoutOrigin } = queuedEntry;
       const failedEntry: DeliveryLogEntry = {
-        ...queuedEntry,
+        ...queuedWithoutOrigin,
         status: "failed",
         error: "channel_error",
       };
@@ -661,6 +667,18 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     return { addresses, gates, preferences, policies };
   }
 
+  function onBehalfTitle(
+    speaker: NotificationTemplateContext,
+    onBehalf: SubstituteCopy,
+    title: string,
+  ): string {
+    const prefix =
+      onBehalf.absentNames.length === 0
+        ? speaker.t("delivery.absence.titleNoName")
+        : speaker.t("delivery.absence.titleFor", { name: onBehalf.absentNames.join(", ") });
+    return `${prefix}: ${title}`;
+  }
+
   // After the gate and address checks, inside the caller's try: a failing language lookup or
   // template fails this one delivery and leaves the other recipients untouched.
   async function deliverRenderedToUser(
@@ -687,7 +705,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       notificationType,
       channel.name,
     );
-    const message = buildChannelMessage(
+    const builtMessage = buildChannelMessage(
       registry,
       templateContexts,
       notificationType,
@@ -696,10 +714,19 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.locale,
       templateContext,
     );
-    const origin =
+    const collectedOrigin =
       channel.name === EMAIL_CHANNEL_NAME
         ? collectedOriginOf(registry, notificationType, data, templateContext)
         : undefined;
+    const speaker = templateContext ?? templateContexts.withoutLookup(run.locale);
+    const message =
+      run.onBehalf === undefined
+        ? builtMessage
+        : { ...builtMessage, title: onBehalfTitle(speaker, run.onBehalf, builtMessage.title) };
+    const origin =
+      run.onBehalf !== undefined && collectedOrigin?.title !== undefined
+        ? { ...collectedOrigin, title: onBehalfTitle(speaker, run.onBehalf, collectedOrigin.title) }
+        : collectedOrigin;
     await deliverViaChannel({
       run,
       channel,
@@ -1074,9 +1101,11 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         userIds = to;
       }
 
+      const copies = await substituteCopiesFor(run, notificationType, priority, tenantId, userIds);
+      const everyone = [...userIds, ...copies.map((copy) => copy.substituteUserId)];
       const prefetched: PrefetchedRecipients = skipsPreferenceLookup(notificationType, priority)
         ? { addresses: new Map(), gates: new Map(), preferences: new Map(), policies: [] }
-        : await prefetchRecipients(run, userIds, tenantId, notificationType, priority);
+        : await prefetchRecipients(run, everyone, tenantId, notificationType, priority);
       const suppressed = await loadSuppressedAddresses(
         registry,
         run.db,
@@ -1105,6 +1134,50 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           blocked,
         );
       }
+
+      // The caller's own unsubscribe link belongs to the absent person; the copy gets its own.
+      const { unsubscribeUrl: _absentPersonsLink, ...copyData } = data ?? {};
+      for (const copy of copies) {
+        await deliverToUser(
+          copy.substituteUserId,
+          notificationType,
+          copyData,
+          tenantId,
+          priority,
+          { ...run, onBehalf: copy },
+          prefetched,
+          suppressed,
+          blocked,
+        );
+      }
+    }
+  }
+
+  // Never throws: a failing absence lookup must not stop the normal delivery.
+  async function substituteCopiesFor(
+    run: NotifyRun,
+    notificationType: string,
+    priority: NotifyPriority,
+    tenantId: TenantId,
+    userIds: readonly string[],
+  ): Promise<readonly SubstituteCopy[]> {
+    const entry = catalogEntryOf(registry, notificationType);
+    if (entry?.substitute !== true || isSecurityMail(registry, notificationType, priority)) {
+      return [];
+    }
+    try {
+      return await resolveSubstituteCopies({
+        db: run.db,
+        tenantId,
+        recipientIds: userIds,
+        today: await tenantToday(tenantConfigFor?.(tenantId)),
+      });
+    } catch (err) {
+      logError.warn("substitute lookup failed, the normal delivery goes on", {
+        notificationType,
+        error: errorKindOf(err),
+      });
+      return [];
     }
   }
 

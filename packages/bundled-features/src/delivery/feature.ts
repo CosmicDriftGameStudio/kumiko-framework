@@ -5,6 +5,12 @@ import {
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { registerDeliveryAdminScreens } from "./admin-screens.ts";
+import { registerAbsenceScreens } from "./absence-screens.ts";
+import { absenceDefaultsQuery } from "./handlers/absence-defaults.query.ts";
+import { absenceOptionsQuery } from "./handlers/absence-options.query.ts";
+import { absencesQuery } from "./handlers/absences.query.ts";
+import { createAbsenceWrite } from "./handlers/create-absence.write.ts";
+import { endAbsenceWrite } from "./handlers/end-absence.write.ts";
 import { rememberConnectionNameChannel } from "./attempt-log.ts";
 import { attemptRowWrite, feedbackRowChange } from "./attempt-log-projection.ts";
 import { pruneDeliveryHistory, resolveAttemptLogRetentionDays } from "./attempt-log-retention.ts";
@@ -56,6 +62,7 @@ import { DELIVERY_I18N } from "./i18n.ts";
 import { deliveryRenderJob, deliverySendJob } from "./jobs.ts";
 import type { DeliveryFeatureOptions } from "./options.ts";
 import { notificationSettingsScreen, teamNotificationSettingsScreen } from "./screens.ts";
+import { registerSenderSettings } from "./sender-feature.ts";
 import {
   deliveryAbsenceEntity,
   deliveryAbsencesTable,
@@ -256,6 +263,8 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       holdDelivery: r.writeHandler(holdDeliveryWrite),
       releaseHold: r.writeHandler(releaseHoldWrite),
       withdraw: r.writeHandler(withdrawWrite),
+      createAbsence: r.writeHandler(createAbsenceWrite),
+      endAbsence: r.writeHandler(endAbsenceWrite),
     };
     const queries = {
       log: r.queryHandler({ ...logQuery, access: { roles: resolvedAccess } }),
@@ -270,10 +279,15 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       holds: r.queryHandler(holdsQuery),
       addressHistory: r.queryHandler(createAddressHistoryQuery(resolvedAccess)),
       holdOptions: r.queryHandler(holdOptionsQuery),
+      absences: r.queryHandler(absencesQuery),
+      absenceOptions: r.queryHandler(absenceOptionsQuery),
+      absenceDefaults: r.queryHandler(absenceDefaultsQuery),
     };
 
     r.screen(notificationSettingsScreen);
     r.screen(teamNotificationSettingsScreen);
+    registerSenderSettings(r);
+    registerAbsenceScreens(r);
     registerDeliveryAdminScreens(r, { access: resolvedAccess, adminArea: deliveryLogAdminArea });
 
     r.translations({ keys: DELIVERY_I18N });

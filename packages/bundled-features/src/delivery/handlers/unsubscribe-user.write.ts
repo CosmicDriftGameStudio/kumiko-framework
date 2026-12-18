@@ -62,7 +62,7 @@ export const unsubscribeUserWrite = defineWriteHandler({
     if (!isPreparedPreference(prepared)) return prepared;
     const db = ctx.systemDb.scopedTo(tenantId);
     // A locked default is a floor: writing "never" would only store a choice the gate ignores.
-    const lock = await lockedPolicyAbove(db, ctx.registry, tenantId, prepared);
+    const lock = await lockedPolicyAbove(db, ctx.registry, tenantId, event.payload.userId, prepared);
     if (lock !== undefined) {
       return answerOf("locked");
     }

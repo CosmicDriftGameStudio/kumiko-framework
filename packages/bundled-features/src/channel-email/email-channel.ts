@@ -16,8 +16,10 @@ import {
   type EmailAttachmentRef,
   fileAttachmentRefSchema,
   MAX_EMAIL_ATTACHMENTS,
+  mergeSender,
   type RenderedMessage,
   renderedPdfAttachmentRefSchema,
+  tenantSenderFor,
 } from "../delivery/index.ts";
 import { decryptStoredPii, extensionForResourceContentType } from "../shared/index.ts";
 import { guardEmailMessage } from "./pii-guard.ts";
@@ -287,10 +289,15 @@ export function createEmailChannel(options: EmailChannelOptions): DeliveryChanne
       if (isReservedInvalidAddress(address)) return { status: "skipped", error: "no_address" };
       const { html, subject, text, attachments, fromName, replyTo } =
         rendered ?? (await renderMessage(message, ctx));
-      // Template-level sender defaults; notify data wins.
+      // Order: notify data, the template, the Verwaltung's own sender, then the app sender.
       const envelope = {
-        ...(fromName && { fromName }),
-        ...(replyTo && { replyTo }),
+        ...mergeSender(
+          {
+            ...(fromName !== undefined && { fromName }),
+            ...(replyTo !== undefined && { replyTo }),
+          },
+          await tenantSenderFor(ctx, message.notificationType),
+        ),
         ...emailEnvelopeFrom(message.data),
       };
       const resolution = await resolveAttachments(

@@ -14,8 +14,12 @@ export const deliveryProofExportHook: UserDataExportHook = async (ctx) => {
   if (rows.length === 0) return null;
   const exported = [];
   for (const row of rows) {
+    // The hook has no master key: text sealed under the app key (apps without a subject KMS) is
+    // reported as omitted, never as plain text.
     const content =
-      typeof row["content"] === "string" ? await openProofContent(row["content"]) : null;
+      typeof row["content"] === "string"
+        ? await openProofContent(row["content"], { tenantId: ctx.tenantId }, undefined)
+        : null;
     exported.push({
       notificationType: row["notificationType"] ?? null,
       createdAt: String(row["createdAt"] ?? ""),

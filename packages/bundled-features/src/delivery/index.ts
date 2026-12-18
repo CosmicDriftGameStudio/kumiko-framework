@@ -84,6 +84,15 @@ export {
 export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
+export {
+  mergeSender,
+  SenderConfigKeys,
+  senderIssue,
+  type TenantSender,
+  tenantSenderFor,
+} from "./sender-settings.ts";
+export { selectPoliciesForMembers } from "./db/queries/policies.ts";
+export { resolveDefaultForRoles } from "./role-default.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";
 export {

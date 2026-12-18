@@ -5,6 +5,8 @@ export const noticesTranslations: TranslationsByLocale = {
     "notices.nav.group": "Mitteilungen",
     "notices.nav.settings": "Mitteilungen",
     "notices.nav.team": "Mitteilungen im Team",
+    "notices.nav.absences": "Vertretungen",
+    "notices.nav.sender": "Absender",
     "notices.nav.devices": "Angemeldete Geräte",
 
     "delivery.category.action-required.label": "Handlungsbedarf",
@@ -23,6 +25,8 @@ export const noticesTranslations: TranslationsByLocale = {
     "notices.nav.group": "Notifications",
     "notices.nav.settings": "Notifications",
     "notices.nav.team": "Notifications for the team",
+    "notices.nav.absences": "Substitutes",
+    "notices.nav.sender": "Sender",
     "notices.nav.devices": "Signed-in devices",
 
     "delivery.category.action-required.label": "Action required",

@@ -53,8 +53,8 @@ export const seedNotices: SeedFn = async (stack) => {
     inTenant(nord, ["User"]),
   ]);
   const thomas = await account(NOTICES_PEOPLE.thomas, [inTenant(berger, ["TenantAdmin"])]);
-  const jonas = await account(NOTICES_PEOPLE.jonas, [inTenant(berger, ["User"])]);
-  const petra = await account(NOTICES_PEOPLE.petra, [inTenant(berger, ["User"])]);
+  const jonas = await account(NOTICES_PEOPLE.jonas, [inTenant(berger, ["User", "Praktikum"])]);
+  const petra = await account(NOTICES_PEOPLE.petra, [inTenant(berger, ["User", "Praktikum"])]);
   const sabine = await account(NOTICES_PEOPLE.sabine, [inTenant(berger, ["User"])]);
   // Eight people work in the first administration; the others keep every default.
   for (const colleague of [NOTICES_PEOPLE.markus, NOTICES_PEOPLE.lena, NOTICES_PEOPLE.stefan]) {
@@ -126,6 +126,24 @@ export const seedNotices: SeedFn = async (stack) => {
   await stack.http.writeOk(
     "delivery:write:set-policy",
     { category: "action-required", channel: "email", mode: "when-unread", locked: true },
+    asMember(thomas.id, berger, ["TenantAdmin"]),
+  );
+  // Interns get a quieter default for reminders than everyone else.
+  await stack.http.writeOk(
+    "delivery:write:set-policy",
+    { category: "reminders", channel: "email", mode: "collected", locked: false, role: "Praktikum" },
+    asMember(thomas.id, berger, ["TenantAdmin"]),
+  );
+  // Thomas enters Jonas as Anna's substitute for the coming two weeks.
+  const today = Temporal.Now.plainDateISO();
+  await stack.http.writeOk(
+    "delivery:write:create-absence",
+    {
+      userId: anna.id,
+      substituteUserId: jonas.id,
+      startsOn: today.add({ days: 1 }).toString(),
+      endsOn: today.add({ days: 14 }).toString(),
+    },
     asMember(thomas.id, berger, ["TenantAdmin"]),
   );
 };

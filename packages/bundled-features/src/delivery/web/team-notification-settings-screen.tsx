@@ -10,6 +10,7 @@ import { DeliveryQueries } from "./public-names.ts";
 import { useModeLabel } from "./settings-controls.tsx";
 import { TableRow, TableSection } from "./settings-table.tsx";
 import type { TeamNotificationSettingsResult, TeamSettingsCategory } from "./settings-types.ts";
+import { useRoleLabel } from "./team-role-label.ts";
 import { TeamCollectedExplainer, TeamExplainerSection } from "./team-explainer.tsx";
 import { useTeamPolicySave } from "./use-team-policy-save.ts";
 
@@ -23,9 +24,10 @@ export type TeamNotificationSettingsScreenProps = {
 export function TeamNotificationSettingsScreen({
   recommendedTeamCategories = [],
 }: TeamNotificationSettingsScreenProps): ReactNode {
+  const [role, setRole] = useState("");
   const team = useQuery<TeamNotificationSettingsResult>(
     DeliveryQueries.teamNotificationSettings,
-    {},
+    { role },
   );
   if (team.error !== null) {
     return (
@@ -42,7 +44,12 @@ export function TeamNotificationSettingsScreen({
     );
   }
   return (
-    <TeamBody data={team.data} refetch={team.refetch} recommended={recommendedTeamCategories} />
+    <TeamBody
+      data={team.data}
+      refetch={team.refetch}
+      recommended={recommendedTeamCategories}
+      onRoleChange={setRole}
+    />
   );
 }
 
@@ -56,26 +63,73 @@ function isRecommendationApplied(category: TeamSettingsCategory): boolean {
   return category.policy?.mode === "when-unread" && category.policy.locked;
 }
 
+function RoleSelector({
+  data,
+  role,
+  onChange,
+}: {
+  readonly data: TeamNotificationSettingsResult;
+  readonly role: string;
+  readonly onChange: (role: string) => void;
+}): ReactNode {
+  const t = useTranslation();
+  const { Field, Input } = usePrimitives();
+  const roleLabel = useRoleLabel();
+  return (
+    <Field id="team-role" label={t("delivery.team.appliesTo")}>
+      <Input
+        kind="select"
+        id="team-role"
+        name="team-role"
+        display="dropdown"
+        value={role}
+        options={[
+          { value: "", label: t("delivery.team.appliesToAll") },
+          ...data.roles.map((entry) => ({
+            value: entry.role,
+            label: t("delivery.team.appliesToRole", {
+              role: roleLabel(entry.role),
+              count: entry.count,
+            }),
+          })),
+        ]}
+        onChange={(value) => onChange(typeof value === "string" ? value : "")}
+      />
+    </Field>
+  );
+}
+
 function TeamBody({
   data,
   refetch,
   recommended,
+  onRoleChange,
 }: {
   readonly data: TeamNotificationSettingsResult;
   readonly refetch: () => Promise<void>;
   readonly recommended: readonly string[];
+  readonly onRoleChange: (role: string) => void;
 }): ReactNode {
   const t = useTranslation();
   const { Text } = usePrimitives();
-  const { busy, save } = useTeamPolicySave({ memberCount: data.memberCount, refetch });
+  const { busy, save, resetToAll } = useTeamPolicySave({
+    memberCount: data.memberCount,
+    role: data.role,
+    refetch,
+  });
   const explained = data.categories.filter(
     (category) =>
+      data.role === "" &&
       recommended.includes(category.category) &&
       (isRecommendable(category) || isRecommendationApplied(category)),
   );
   return (
     <div className="flex max-w-4xl flex-col gap-6 p-6">
       <Text variant="muted">{t("delivery.team.intro", { workspace: data.tenantName })}</Text>
+
+      {data.roles.length > 1 && (
+        <RoleSelector data={data} role={data.role} onChange={onRoleChange} />
+      )}
 
       {data.categories.some((category) => category.collectedPossible) && (
         <TeamCollectedExplainer collectedMail={data.collectedMail} />
@@ -91,8 +145,10 @@ function TeamBody({
             key={category.category}
             category={category}
             memberCount={data.memberCount}
+            role={data.role}
             busy={busy.has(category.category)}
             onSave={save}
+            onResetToAll={resetToAll}
           />
         ))}
       </TableSection>
@@ -121,12 +177,16 @@ function MobileLabel({ children }: { readonly children: string }): ReactNode {
 function TeamRow({
   category,
   memberCount,
+  role,
   busy,
   onSave,
+  onResetToAll,
 }: {
   readonly category: TeamSettingsCategory;
   readonly memberCount: number;
+  readonly role: string;
   readonly busy: boolean;
+  readonly onResetToAll: (category: TeamSettingsCategory) => Promise<boolean>;
   readonly onSave: (
     category: TeamSettingsCategory,
     mode: DeliveryMode,
@@ -134,11 +194,12 @@ function TeamRow({
   ) => Promise<boolean>;
 }): ReactNode {
   const t = useTranslation();
-  const { Text, Field, Input } = usePrimitives();
+  const { Text, Field, Input, Button } = usePrimitives();
   const modeLabel = useModeLabel();
   const label = t(category.labelKey);
   const mode = category.policy?.mode ?? category.defaultMode;
-  const locked = category.policy?.locked ?? false;
+  const lockedForAll = category.lockedForAll;
+  const locked = lockedForAll || (category.policy?.locked ?? false);
   const modes = DELIVERY_MODES.filter(
     (candidate) =>
       (candidate !== "when-unread" || category.whenUnreadPossible) &&
@@ -146,14 +207,24 @@ function TeamRow({
   );
   const columnEmail = t("delivery.settings.columnEmail");
   const columnCanChange = t("delivery.team.columnCanChange");
+  const lockSentence = lockedForAll
+    ? t("delivery.team.lockedForAll")
+    : t("delivery.team.lockedApplies", { count: memberCount });
   return (
     <TableRow grid={TEAM_GRID}>
       <div className="flex flex-col gap-1">
         <span className="text-sm font-medium">{label}</span>
+        {role !== "" && (
+          <Text variant="muted">
+            {category.policy === null
+              ? t("delivery.team.roleLikeAll", { count: memberCount })
+              : t("delivery.team.roleOwn", { count: memberCount })}
+          </Text>
+        )}
         <div className="flex flex-wrap items-baseline gap-x-1">
           <Text variant="muted">
             {locked
-              ? `${t(category.hintKey)} ${t("delivery.team.lockedApplies", { count: memberCount })} ${t("delivery.team.keepsMode", { mode: modeLabel("immediate") })}`
+              ? `${t(category.hintKey)} ${lockSentence} ${t("delivery.team.keepsMode", { mode: modeLabel("immediate") })}`
               : t(category.hintKey)}
           </Text>
           <DeviatingPeople category={category} memberCount={memberCount} />
@@ -173,7 +244,7 @@ function TeamRow({
               name={`team-${category.category}-email`}
               display="dropdown"
               value={mode}
-              disabled={busy}
+              disabled={busy || lockedForAll}
               options={modes.map((candidate) => ({
                 value: candidate,
                 label: modeLabel(candidate),
@@ -198,13 +269,23 @@ function TeamRow({
               id={`team-${category.category}-change`}
               name={`team-${category.category}-change`}
               value={!locked}
-              disabled={busy}
+              disabled={busy || lockedForAll}
               onChange={(allow) => void onSave(category, mode, !allow)}
             />
           </Field>
           <Text variant="muted">
             {t(locked ? "delivery.team.canChangeNo" : "delivery.team.canChangeYes")}
           </Text>
+          {role !== "" && category.policy !== null && !lockedForAll && (
+            <Button
+              variant="link"
+              size="sm"
+              disabled={busy}
+              onClick={() => void onResetToAll(category)}
+            >
+              {t("delivery.team.resetToAll")}
+            </Button>
+          )}
         </div>
       </div>
     </TableRow>

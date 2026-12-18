@@ -21,6 +21,8 @@ export type TeamSettingsCategory = {
     readonly locked: boolean;
     readonly setBy: PolicySetter;
   } | null;
+  /** In a role view: the default for all is locked, so this role cannot go below it. */
+  readonly lockedForAll: boolean;
   readonly deviating: {
     /** Everyone who chose something else themselves; `people` lists at most 100 of them. */
     readonly total: number;
@@ -32,7 +34,12 @@ export type TeamSettingsCategory = {
 export type TeamNotificationSettingsResult = {
   readonly tenantId: string;
   readonly tenantName: string;
+  /** People the shown view applies to: everyone, or those holding `role`. */
   readonly memberCount: number;
+  /** The role the view is for; empty means the defaults for everyone. */
+  readonly role: string;
+  /** Roles that at least one person holds here, with how many. */
+  readonly roles: readonly { readonly role: string; readonly count: number }[];
   /** The same fixed send times for everyone in the team; `nextAt` is the next send as an ISO instant. */
   readonly collectedMail: {
     readonly hours: readonly number[];

@@ -69,7 +69,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // skip: the person left every tenant, the link acts on the tenant it was sent from
     if (memberships.length === 0) return null;
     const tenantIds = memberships.map((membership) => membership.tenantId);
-    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds);
+    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds, userId);
     const db = ctx.systemDb.acknowledgeCrossTenant(
       "reads the verified person's own preference rows and address across their own tenants for the unsubscribe page",
     );

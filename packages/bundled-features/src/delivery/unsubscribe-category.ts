@@ -12,7 +12,7 @@ import {
   type RequestedMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
-import { selectNotificationPolicies } from "./db/queries/policies.ts";
+import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
 import { modeOfPreference, preferenceFieldsOfMode } from "./effective-delivery-mode.ts";
 import { catalogDeliveryMode, categoryPreferenceType } from "./notification-catalog.ts";
@@ -117,7 +117,7 @@ export async function unsubscribeCategory(args: {
   const names = namesInCategory(registry, entry.category);
   const rows = await readOwnRows(db, tenantId, userId);
   const overriding = strongerExactRows(rows, names, channel);
-  const policies = await selectNotificationPolicies(db, tenantId);
+  const policies = await selectPoliciesOfMember(db, tenantId, userId);
   const ownRow = rows.find(
     (row) =>
       row.notificationType === categoryPreferenceType(entry.category) && row.channel === channel,

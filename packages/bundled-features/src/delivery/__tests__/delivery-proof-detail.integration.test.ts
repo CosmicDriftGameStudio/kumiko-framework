@@ -1,0 +1,315 @@
+// The proof page and the log filters: one delivery in full for the own workspace only, never more than
+// the log knows, the text gone with the account, and "Nicht angekommen" as one filter.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  configurePiiSubjectKms,
+  InMemoryKmsAdapter,
+} from "@cosmicdrift/kumiko-framework/crypto";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  resetPiiSubjectKmsForTests,
+  seedRows,
+  updateRows,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafeCreateEntityTable,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { createConfigFeature } from "../../config/feature.ts";
+import { createTenantFeature } from "../../tenant/feature.ts";
+import { createUserFeature } from "../../user/feature.ts";
+import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
+import { seedUser } from "../../user/seeding.ts";
+import { DeliveryQueries } from "../constants.ts";
+import { createDeliveryFeature } from "../feature.ts";
+import { PROOF_DETAIL_QUERY, type ProofNote } from "../proof-names.ts";
+import { storeProof } from "../proofs.ts";
+import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+
+type Detail = {
+  readonly typeLabel: string;
+  readonly recipientLabel: string;
+  readonly whenText: string;
+  readonly isOnBehalf: boolean;
+  readonly onBehalfNote: ProofNote | null;
+  readonly hasContent: boolean;
+  readonly subject: string;
+  readonly text: string;
+  readonly stepSent: ProofNote;
+  readonly stepAccepted: ProofNote;
+  readonly stepBounced: ProofNote;
+  readonly cameBack: boolean;
+  readonly notReadNote: ProofNote;
+  readonly keepNote: ProofNote;
+  readonly nextStepNote: ProofNote | null;
+  readonly canViewAddress: boolean;
+};
+type LogRow = { readonly id: string; readonly onBehalfNote: ProofNote | null };
+
+const tenantId = testTenantId(961);
+const otherTenantId = testTenantId(962);
+const PROVEN = "proof-view-probe:notify:memo";
+const PLAIN = "proof-view-probe:notify:plain";
+const admin = createTestUser({ id: 961, roles: ["TenantAdmin"], tenantId });
+const member = createTestUser({ id: 963, roles: ["Member"], tenantId });
+const foreignAdmin = createTestUser({ id: 962, roles: ["TenantAdmin"], tenantId: otherTenantId });
+
+const probe = defineFeature("proof-view-probe", (r) => {
+  r.systemScope();
+  r.requires({ features: ["delivery"] });
+  r.translations({
+    keys: {
+      "delivery.category.deadlines.label": { en: "Deadlines" },
+      "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+    },
+  });
+  const catalog = {
+    kind: "notice",
+    category: "deadlines",
+    channels: { inApp: "on", email: "on" },
+    timeToLiveMinutes: 24 * 60,
+  } as const;
+  r.notification({ name: "memo", catalog: { ...catalog, proof: {} } });
+  r.notification({ name: "plain", catalog });
+});
+
+let stack: TestStack;
+const ids = {
+  arrived: crypto.randomUUID(),
+  bounced: crypto.randomUUID(),
+  noProof: crypto.randomUUID(),
+  deleted: crypto.randomUUID(),
+  foreign: crypto.randomUUID(),
+  onBehalf: crypto.randomUUID(),
+  blocked: crypto.randomUUID(),
+  collected: crypto.randomUUID(),
+};
+let annaId = "";
+let thomasId = "";
+let goneId = "";
+
+const NOW = Temporal.Now.instant();
+const detailOf = (id: string, user = admin) =>
+  stack.http.queryOk<Detail>(PROOF_DETAIL_QUERY, { id }, user);
+
+beforeAll(async () => {
+  configurePiiSubjectKms(new InMemoryKmsAdapter());
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createDeliveryFeature(),
+      probe,
+    ],
+  });
+  await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafePushTables(stack.db, { notificationPreferencesTable });
+  const person = async (email: string, displayName: string) =>
+    (await seedUser(stack.db, { email, displayName, passwordHash: "x", emailVerified: true })).id;
+  annaId = await person("anna@example.com", "Anna Berger");
+  thomasId = await person("thomas@example.com", "Thomas Weber");
+  goneId = await person("gone@example.com", "Gina Gone");
+
+  const attempt = (
+    id: string,
+    over: Record<string, unknown>,
+  ): Record<string, unknown> => ({
+    id,
+    tenantId,
+    notificationType: PROVEN,
+    channel: "email",
+    recipientId: annaId,
+    recipientAddress: null,
+    status: "sent",
+    ...over,
+  });
+  await seedRows(stack.db, deliveryAttemptsTable, [
+    attempt(ids.arrived, { confirmed: true }),
+    attempt(ids.bounced, {
+      status: "failed",
+      error: "undeliverable",
+      addressHash: "hash-anna",
+    }),
+    attempt(ids.noProof, { notificationType: PLAIN, recipientId: thomasId }),
+    attempt(ids.deleted, { recipientId: goneId }),
+    attempt(ids.foreign, { tenantId: otherTenantId }),
+    attempt(ids.onBehalf, { recipientId: thomasId, onBehalfOfUserId: annaId }),
+    attempt(ids.blocked, {
+      status: "skipped",
+      error: "address_blocked",
+      recipientId: thomasId,
+    }),
+    attempt(ids.collected, {
+      notificationType: PLAIN,
+      status: "skipped",
+      error: "collected_into",
+      recipientId: thomasId,
+    }),
+  ]);
+  const keepUntil = NOW.add({ hours: 24 * 365 * 3 });
+  for (const [id, owner, tenant, subject] of [
+    [ids.arrived, annaId, tenantId, "Mahnung Nr. 4711"],
+    [ids.deleted, goneId, tenantId, "Geheim"],
+    [ids.foreign, annaId, otherTenantId, "Fremde Mahnung"],
+  ] as const) {
+    await storeProof(
+      stack.db,
+      {
+        tenantId: tenant,
+        deliveryAttemptId: id,
+        recipientId: owner,
+        notificationType: PROVEN,
+        content: {
+          subject,
+          html: `<p>${subject}</p><p><a href="https://example.com/pay">Jetzt zahlen</a></p>`,
+        },
+        keepUntil,
+      },
+      undefined,
+    );
+  }
+});
+
+afterAll(async () => {
+  resetPiiSubjectKmsForTests();
+  await stack.cleanup();
+});
+
+describe("proof page", () => {
+  test("shows kind, person, the text as plain text and the stages, and never says the mail was read", async () => {
+    const detail = await detailOf(ids.arrived);
+    expect(detail.typeLabel.length).toBeGreaterThan(0);
+    expect(detail.recipientLabel).toBe("Anna Berger");
+    expect(detail.hasContent).toBe(true);
+    expect(detail.subject).toBe("Mahnung Nr. 4711");
+    expect(detail.text).toContain("Mahnung Nr. 4711");
+    expect(detail.text).not.toContain("https://example.com/pay");
+    expect(detail.text).not.toContain("<a");
+    expect(detail.stepSent).toEqual({ key: "delivery.proof.sent.yes" });
+    expect(detail.stepAccepted).toEqual({ key: "delivery.proof.yes" });
+    expect(detail.stepBounced).toEqual({ key: "delivery.proof.bounced.no" });
+    expect(detail.notReadNote).toEqual({ key: "delivery.proof.notRead" });
+    expect(detail.keepNote.key).toBe("delivery.proof.keep.until");
+    expect(detail.keepNote.params?.["date"]).toBeDefined();
+    expect(detail.nextStepNote).toBeNull();
+    expect(detail.whenText.length).toBeGreaterThan(0);
+  });
+
+  test("a mail that came back offers the address and the next step, and sends nothing", async () => {
+    const detail = await detailOf(ids.bounced);
+    expect(detail.cameBack).toBe(true);
+    expect(detail.stepSent).toEqual({ key: "delivery.proof.sent.yes" });
+    expect(detail.stepAccepted).toEqual({ key: "delivery.proof.unknown" });
+    expect(detail.stepBounced).toEqual({
+      key: "delivery.proof.bounced.yes",
+      keyParams: { reason: "delivery.error.undeliverable" },
+    });
+    expect(detail.nextStepNote).toEqual({ key: "delivery.proof.next.bounced" });
+    expect(detail.canViewAddress).toBe(true);
+    // The proof was never stored for this attempt: the page says so instead of inventing a text.
+    expect(detail.hasContent).toBe(false);
+    expect(detail.keepNote.key).toBe("delivery.proof.keep.missing");
+  });
+
+  test("a kind of message without proof says that no text is kept", async () => {
+    const detail = await detailOf(ids.noProof);
+    expect(detail.hasContent).toBe(false);
+    expect(detail.keepNote).toEqual({ key: "delivery.proof.keep.none" });
+  });
+
+  test("after the person was forgotten the text is gone, kind, time and result stay", async () => {
+    await updateRows(
+      stack.db,
+      userTable,
+      { status: USER_STATUS.Deleted },
+      { id: goneId },
+      { projectionOnly: "test marks the person as deleted" },
+    );
+    const detail = await detailOf(ids.deleted);
+    expect(detail.hasContent).toBe(false);
+    expect(detail.subject).toBe("");
+    expect(detail.text).toBe("");
+    expect(detail.keepNote).toEqual({ key: "delivery.proof.keep.deleted" });
+    expect(detail.stepSent).toEqual({ key: "delivery.proof.sent.yes" });
+    expect(detail.typeLabel.length).toBeGreaterThan(0);
+  });
+
+  test("a substitution names the person it was meant for, on the page and in the list", async () => {
+    const detail = await detailOf(ids.onBehalf);
+    expect(detail.isOnBehalf).toBe(true);
+    expect(detail.onBehalfNote).toEqual({
+      key: "delivery.log.onBehalf",
+      params: { name: "Anna Berger" },
+    });
+    const { rows } = await stack.http.queryOk<{ rows: readonly LogRow[] }>(
+      DeliveryQueries.log,
+      { limit: 50 },
+      admin,
+    );
+    expect(rows.find((row) => row.id === ids.onBehalf)?.onBehalfNote).toEqual(detail.onBehalfNote);
+    expect(rows.find((row) => row.id === ids.arrived)?.onBehalfNote).toBeNull();
+  });
+});
+
+describe("who may open it", () => {
+  test("another workspace gets nothing, not even for a known id", async () => {
+    const err = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: ids.foreign }, admin);
+    expect(err.httpStatus).toBe(404);
+    const foreign = await detailOf(ids.foreign, foreignAdmin);
+    expect(foreign.subject).toBe("Fremde Mahnung");
+    const reverse = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: ids.arrived }, foreignAdmin);
+    expect(reverse.httpStatus).toBe(404);
+  });
+
+  test("a simple member may not open it", async () => {
+    const err = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: ids.arrived }, member);
+    expect(err.httpStatus).toBe(403);
+  });
+});
+
+describe("log filters and search", () => {
+  const idsOf = async (payload: Record<string, unknown>) =>
+    (
+      await stack.http.queryOk<{ rows: readonly LogRow[] }>(
+        DeliveryQueries.log,
+        { limit: 50, ...payload },
+        admin,
+      )
+    ).rows.map((row) => row.id);
+
+  test('"Nicht angekommen" shows what came back or was blocked, not what arrived or is merely collected', async () => {
+    const found = await idsOf({
+      filters: [{ field: "status", op: "in", value: ["notArrived"] }],
+    });
+    expect(new Set(found)).toEqual(new Set([ids.bounced, ids.blocked]));
+  });
+
+  test("the result filter by plain status and the person filter narrow the list", async () => {
+    const sent = await idsOf({ filters: [{ field: "status", op: "in", value: ["sent"] }] });
+    expect(sent).toContain(ids.arrived);
+    expect(sent).not.toContain(ids.bounced);
+    const ofAnna = await idsOf({ filters: [{ field: "recipientId", op: "in", value: [annaId] }] });
+    expect(new Set(ofAnna)).toEqual(new Set([ids.arrived, ids.bounced]));
+  });
+
+  test("the search finds a person by name and never leaks another workspace", async () => {
+    const found = await idsOf({ search: "anna" });
+    expect(new Set(found)).toEqual(new Set([ids.arrived, ids.bounced]));
+    expect(found).not.toContain(ids.foreign);
+    expect(await idsOf({ search: "niemand-mit-diesem-namen" })).toEqual([]);
+  });
+
+  test("the date range narrows the list", async () => {
+    const tomorrow = NOW.add({ hours: 24 }).toString();
+    expect(await idsOf({ from: tomorrow })).toEqual([]);
+    expect((await idsOf({ from: NOW.subtract({ hours: 24 }).toString() })).length).toBeGreaterThan(
+      0,
+    );
+  });
+});

@@ -7,7 +7,7 @@ import type {
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
-import { selectNotificationPolicies } from "./db/queries/policies.ts";
+import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
@@ -83,7 +83,7 @@ export async function mailFooterNoteFor(args: {
     (await loadPreferencesByUser(db, tenantId, [userId], preferenceTypeNamesFor(names, entry))).get(
       userId,
     ) ?? [];
-  const policies = await selectNotificationPolicies(db, tenantId);
+  const policies = await selectPoliciesOfMember(db, tenantId, userId);
   const mode = catalogDeliveryMode({
     entry,
     rows,

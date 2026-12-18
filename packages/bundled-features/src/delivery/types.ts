@@ -156,6 +156,8 @@ export type DeliveryLogEntry = {
   // For entries without a stored address (a blocked address): the hash the address search finds the row by.
   readonly addressHash?: string;
   readonly collectedIntoAttemptId?: string;
+  // The absent person a substitute's copy went out for.
+  readonly onBehalfOfUserId?: string;
 };
 
 // --- Delivery Service ---

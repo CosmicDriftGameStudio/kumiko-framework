@@ -7,6 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
+  DELIVERY_FAILURE_CODES,
   type DeliveryErrorCode,
   definePagedQueryHandler,
   isDeliveryErrorCode,
@@ -28,6 +29,8 @@ import {
   loadCollectedWaiting,
 } from "../log-collected.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
+import { notificationTypeNames } from "../notification-type-aliases.ts";
+import { PROOF_STATUS_FILTER_NOT_ARRIVED, type ProofNote } from "../proof-names.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 
 export type DeliveryLogRow = {
@@ -44,6 +47,7 @@ export type DeliveryLogRow = {
   confirmed: boolean | null;
   createdAt: Temporal.Instant;
   collectedIntoAttemptId: string | null;
+  onBehalfOfUserId: string | null;
 };
 
 // What the log says beyond the row: how many notifications a collected mail holds, and when a
@@ -149,13 +153,25 @@ export async function loadDisplayNames(
   const recipientIds = [
     ...new Set(
       rows
-        .map((row) => row.recipientId)
+        .flatMap((row) => [row.recipientId, row.onBehalfOfUserId])
         .filter((id): id is string => id !== null && id !== SYSTEM_USER_ID && isUuid(id)),
     ),
   ];
   if (recipientIds.length === 0 || registry.getFeature(USER_FEATURE) === undefined)
     return new Map();
   return resolveUserDisplayNames(db, recipientIds);
+}
+
+// "Vertretung für Anna Berger": a mail sent to a stand-in names the person it was meant for.
+export function onBehalfNoteOf(
+  row: Pick<DeliveryLogRow, "onBehalfOfUserId">,
+  displayNames: ReadonlyMap<string, string>,
+): ProofNote | null {
+  if (row.onBehalfOfUserId === null) return null;
+  const name = displayNames.get(row.onBehalfOfUserId);
+  return name === undefined
+    ? { key: "delivery.log.onBehalfUnknown" }
+    : { key: "delivery.log.onBehalf", params: { name } };
 }
 
 // recipientLabel: display name, else the decrypted address, else the id.
@@ -212,12 +228,45 @@ function parseInstantFilter(path: string, value: string): Temporal.Instant {
   }
 }
 
+// A mail is "not arrived" when the send failed, the provider sent it back or the address was blocked.
+// Mail rows only: http_NNN codes belong to chat channels.
+const NOT_ARRIVED_ERRORS = [
+  ...DELIVERY_FAILURE_CODES,
+  "address_blocked",
+  "blocked_address_daily_limit",
+];
+
+const logListFilterSchema = z.strictObject({
+  field: z.enum(["status", "recipientId"]),
+  op: z.literal("in"),
+  value: z.array(z.string().min(1).max(64)).max(50),
+});
+
+type LogListFilter = z.infer<typeof logListFilterSchema>;
+
+function listFilterValues(filters: readonly LogListFilter[], field: LogListFilter["field"]) {
+  return filters.filter((entry) => entry.field === field).flatMap((entry) => entry.value);
+}
+
+// Facet choices arrive as `filters`; the status chip is single choice, "notArrived" is a group of states.
+function listFilterWhere(filters: readonly LogListFilter[]): WhereObject {
+  const statuses = listFilterValues(filters, "status");
+  const people = listFilterValues(filters, "recipientId");
+  return {
+    ...(statuses.includes(PROOF_STATUS_FILTER_NOT_ARRIVED)
+      ? { status: { in: ["failed", "skipped"] }, error: { in: NOT_ARRIVED_ERRORS } }
+      : statuses.length > 0 && { status: { in: statuses } }),
+    ...(people.length > 0 && { recipientId: { in: people } }),
+  };
+}
+
 type LogFilterPayload = {
   readonly addressHash?: string | undefined;
   readonly channel?: string | undefined;
   readonly recipientId?: string | undefined;
   readonly from?: string | undefined;
   readonly to?: string | undefined;
+  readonly filters?: readonly LogListFilter[] | undefined;
 };
 
 function logFilters(payload: LogFilterPayload, tenantId: string | undefined) {
@@ -232,8 +281,48 @@ function logFilters(payload: LogFilterPayload, tenantId: string | undefined) {
     ...(channel !== undefined && { channel }),
     ...(recipientId !== undefined && { recipientId }),
     ...((from !== undefined || to !== undefined) && { createdAt: createdAtRange }),
+    ...listFilterWhere(payload.filters ?? []),
   };
   return { where, createdAtRange };
+}
+
+function matchingNotificationTypes(
+  registry: Registry,
+  typeLabel: (type: string) => string,
+  search: string | undefined,
+): readonly string[] | undefined {
+  const needle = search?.toLowerCase();
+  if (needle === undefined || needle === "") return undefined;
+  const matches: string[] = [];
+  for (const type of registry.getAllNotifications().keys()) {
+    if (typeLabel(type).toLowerCase().includes(needle)) {
+      matches.push(...notificationTypeNames(registry, type));
+    }
+  }
+  return matches;
+}
+
+const SEARCHABLE_PEOPLE_LIMIT = 500;
+
+// People with at least one logged delivery whose name contains the search text.
+async function matchingPeople(
+  db: TenantDb,
+  registry: Registry,
+  where: WhereObject,
+  search: string | undefined,
+): Promise<readonly string[]> {
+  const needle = search?.toLowerCase();
+  if (needle === undefined || needle === "") return [];
+  const recent = await selectMany<DeliveryLogRow>(db, deliveryAttemptsTable, where, {
+    orderBy: [{ col: "createdAt", direction: "desc" }],
+    limit: SEARCHABLE_PEOPLE_LIMIT,
+  });
+  const names = await loadDisplayNames(db, registry, recent);
+  const matching = new Set<string>();
+  for (const [id, name] of names) {
+    if (name.toLowerCase().includes(needle)) matching.add(id);
+  }
+  return [...matching];
 }
 
 export const logQuery = definePagedQueryHandler({
@@ -248,6 +337,8 @@ export const logQuery = definePagedQueryHandler({
     recipientId: z.string().min(1).optional(),
     from: z.string().optional(),
     to: z.string().optional(),
+    filters: z.array(logListFilterSchema).max(4).optional(),
+    search: z.string().trim().max(128).optional(),
   }),
   access: { roles: access.admin },
   liveSources: [DELIVERY_ATTEMPT_AGGREGATE_TYPE],
@@ -271,14 +362,31 @@ export const logQuery = definePagedQueryHandler({
         ? requestedSort
         : "createdAt";
     const sortDirection = query.payload.sortDirection ?? "desc";
-    const sortColumn = DELIVERY_LOG_SORT_COLUMNS[sortField];
+    const requestedColumn = DELIVERY_LOG_SORT_COLUMNS[sortField];
 
     // TenantAdmin/Admin stay strictly tenant-scoped; SystemAdmin sees every
     // tenant's attempts (platform waitlist confirmations live on SYSTEM_TENANT_ID).
-    const { where: baseWhere, createdAtRange } = logFilters(
+    const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
+    const { where: filterWhere, createdAtRange } = logFilters(
       query.payload,
       isSystemAdmin ? undefined : query.user.tenantId,
     );
+    // The search matches the plain names of the kinds of message people see in the list.
+    // A name that matches a person wins over a kind of message; the filter has no OR.
+    const searched = matchingNotificationTypes(ctx.registry, typeLabel, query.payload.search);
+    const searchedPeople = await matchingPeople(db, ctx.registry, filterWhere, query.payload.search);
+    const nothingFound =
+      searched !== undefined && searched.length === 0 && searchedPeople.length === 0;
+    if (nothingFound) return { rows: [], nextCursor: null };
+    const baseWhere: WhereObject = {
+      ...filterWhere,
+      ...(searchedPeople.length > 0
+        ? { recipientId: { in: searchedPeople } }
+        : searched !== undefined && { notificationType: { in: searched } }),
+    };
+    // The keyset bound shares its key with a filter on the sort column, so that sort falls back to time.
+    const sortColumn =
+      requestedColumn !== "createdAt" && requestedColumn in baseWhere ? "createdAt" : requestedColumn;
     const limit = query.payload.limit;
     const cursor = query.payload.cursor
       ? decodeSortCursor(sortColumn, query.payload.cursor)
@@ -334,7 +442,6 @@ export const logQuery = definePagedQueryHandler({
     // derive a field-mapping from, so the row shape the query returns is the
     // shape the declarative columns read directly.
     const displayNames = await loadDisplayNames(db, ctx.registry, rows);
-    const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
     const collectedInto = await loadCollectedInto(db, rows);
     const extras: CollectedExtras = {
       counts: await loadCollectedCounts(db, rows),
@@ -351,7 +458,10 @@ export const logQuery = definePagedQueryHandler({
     };
     return {
       rows: await Promise.all(
-        rows.map((row) => toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
+        rows.map(async (row) => ({
+          ...(await toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
+          onBehalfNote: onBehalfNoteOf(row, displayNames),
+        })),
       ),
       nextCursor,
     };

@@ -52,7 +52,7 @@ export const notificationSettingsQuery = defineQueryHandler({
     const { id: userId, tenantId: currentTenantId } = query.user;
     const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId, ctx.locale);
     const tenantIds = memberships.map((membership) => membership.tenantId);
-    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds);
+    const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds, userId);
     const prefDb = ctx.systemDb.acknowledgeCrossTenant(
       "reads the signed-in person's own preference rows in each of their own tenants",
     );

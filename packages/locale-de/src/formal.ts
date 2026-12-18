@@ -680,6 +680,14 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Bestätigungen und Antworten zu Anfragen, die Sie geschickt haben.",
   "delivery.category.waitlist.hint":
     "Die Bestätigung, nachdem Sie sich auf eine Warteliste eingetragen haben.",
+  "delivery.sender.intro":
+    "Ihre Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Nichts ändert sich, bis Sie speichern.",
+  "delivery.sender.test.description":
+    "Schickt eine Mail nur an Ihre eigene Adresse. Erst speichern: Der Knopf arbeitet mit dem Gespeicherten.",
+  "delivery.sender.test.sent": "Die Test-Mail ist an Ihre Adresse abgeschickt.",
+  "mail.senderTest.subject": "Test-Mail: So kommen Ihre Mails an",
+  "mail.senderTest.intro":
+    "Das ist eine Test-Mail, nur an Sie geschickt. Der Name vor der Adresse und die Adresse für Antworten sind die, die Sie für {workspace} gespeichert haben. Sonst hat sie niemand bekommen.",
   "delivery.settings.introBefore": "In der App sehen Sie immer alles, oben rechts bei",
   "delivery.settings.introAfter":
     ". Hier legen Sie fest, was zusätzlich aufs Handy oder per E-Mail kommt.",

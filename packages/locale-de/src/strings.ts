@@ -3,6 +3,9 @@
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
 import { deliveryAdminDe } from "./delivery-admin";
+import { deliveryAbsenceDe } from "./delivery-absence";
+import { deliveryProofDe } from "./delivery-proof";
+import { deliverySenderDe } from "./delivery-sender";
 import { deviceListDe } from "./device-list";
 import { notificationSettingsDe } from "./notification-settings";
 import { notificationsNativeDe } from "./notifications-native";
@@ -10,7 +13,10 @@ import { notificationsNativeDe } from "./notifications-native";
 export const localeDeBundle: Readonly<Record<string, string>> = {
   ...notificationsNativeDe,
   ...deviceListDe,
+  ...deliverySenderDe,
   ...deliveryAdminDe,
+  ...deliveryAbsenceDe,
+  ...deliveryProofDe,
   ...notificationSettingsDe,
   "account-security:nav.accountSecurity": "Konto & Sicherheit",
   "branding:entity:__config-edit__:field:accentColor": "Akzentfarbe",
