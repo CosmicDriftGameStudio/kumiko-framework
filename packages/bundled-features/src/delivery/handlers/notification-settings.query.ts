@@ -7,7 +7,7 @@ import type {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { mailAddressHash } from "../address-block.ts";
-import { collectedMailHoursOf } from "../collected-mail-hours.ts";
+import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
@@ -151,7 +151,7 @@ export const notificationSettingsQuery = defineQueryHandler({
               .map((state) => state.tenantId),
           ),
         ),
-        hours: collectedMailHours,
+        hours: collectionScheduleOf(ctx.registry),
       }),
     };
   },

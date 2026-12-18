@@ -3,7 +3,7 @@ import { parseTenantId, type Registry } from "@cosmicdrift/kumiko-framework/engi
 import type { ConfigResolver } from "@cosmicdrift/kumiko-types/config";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { nextCollectionTime } from "./collected-mail.ts";
-import { collectedMailHoursOf } from "./collected-mail-hours.ts";
+import { collectionScheduleOf } from "./collected-mail-hours.ts";
 import { zoneOfTenant } from "./collected-mail-schedule.ts";
 import { COLLECTED_MAIL_NOTIFICATION } from "./constants.ts";
 import { deliveryAttemptsTable } from "./tables.ts";
@@ -70,7 +70,7 @@ export async function loadCollectedWaiting(
         .flatMap((row) => parseTenantId(row.tenantId) ?? []),
     ),
   ];
-  const hours = collectedMailHoursOf(registry);
+  const hours = collectionScheduleOf(registry);
   const entries = await Promise.all(
     tenantIds.map(async (tenantId) => {
       const timeZone = await zoneOfTenant(db, registry, configResolver, tenantId, userId);

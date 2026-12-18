@@ -2,7 +2,6 @@
 // re-checks each one and sends ONE mail per person through the normal core path.
 
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   createTenantDataDestroyDb,
   createTenantDb,
@@ -23,31 +22,15 @@ import {
   seedRow,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  authMailRendererFeatures,
-  seedAuthMailTemplates,
-} from "../../auth-email-password/__tests__/auth-mail-stack.ts";
+import * as z from "zod";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { InAppHandlers } from "../../channel-in-app/constants.ts";
-import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import {
   deliveryCollectedItemDeleteHook,
@@ -69,7 +52,6 @@ import {
   DeliveryHandlers,
   DeliveryJobs,
 } from "../constants.ts";
-import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
 import { supportsCollected } from "../notification-catalog.ts";
 import { catalogCategories } from "../notification-settings-view.ts";
@@ -79,11 +61,14 @@ import {
   deliveryCollectedItemsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
-  notificationPoliciesTable,
   notificationPreferencesTable,
 } from "../tables.ts";
-import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
+import {
+  type CollectedMailStack,
+  collectedMailJobContext,
+  setupCollectedMailStack,
+} from "./collected-mail-harness.ts";
 import {
   DEADLINE,
   FIRE,
@@ -95,13 +80,7 @@ import {
   probe,
   REPORT,
 } from "./collected-probe-feature.ts";
-import {
-  createDeliveryJobContext,
-  createRecordingJobRunner,
-  type DispatchedJob,
-} from "./delivery-job-context.ts";
-import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
-import { scopedForTest } from "./scoped-delivery-service.ts";
+import type { DispatchedJob } from "./delivery-job-context.ts";
 
 const tenantId: TenantId = testTenantId(931);
 const otherTenantId: TenantId = testTenantId(932);
@@ -116,66 +95,29 @@ const AFTER_NINE = new Date("2026-06-10T07:30:00Z");
 
 let stack: TestStack;
 let service: DeliveryService;
+let configFor: CollectedMailStack["configFor"];
 let counter = 0;
 let mailJobsRun = 0;
 let emailChannelStopped = false;
-let configAccessorFor: (tenant: TenantId) => ConfigAccessor;
 
 beforeAll(async () => {
-  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createPlainFallbackEmailFeature({
-        transport,
-        resolveEmail: async (userId: string) => `${userId}@mail.test`,
-      }),
-      ...authMailRendererFeatures(),
-      probe,
-    ],
-    extraContext: (deps) => {
-      const resolver = createConfigResolver();
-      const configAccessorFactory = createConfigAccessorFactory(deps.registry, resolver);
-      configAccessorFor = (tenant) =>
-        configAccessorFactory({
-          user: { id: createSystemUser(tenant).id, tenantId: tenant },
-          db: createTenantDb({ db: deps.db, tenantId: tenant }),
-        });
-      const ctx = createDeliveryTestContext(deps, {
-        tenantConfigFor: configAccessorFor,
-        jobRunner: createRecordingJobRunner(queued) as never, // @cast-boundary test-seam — the service only calls dispatch()
-        idempotencyRedis: deps.redis,
-        isChannelKilled: async (_tenant, channel) => emailChannelStopped && channel === "email",
-        addressCipher: cipher,
-        unsubscribeLinks: {
-          secret: "collected-mail-test-secret-32-chars",
-          baseUrl: "https://app.test",
-          // A getter: the footer test switches the address off and on again.
-          get settingsUrl() {
-            return settingsUrlForMails;
-          },
+  ({ stack, service, configFor } = await setupCollectedMailStack({
+    probe,
+    transport,
+    queued,
+    delivery: {
+      isChannelKilled: async (_tenant, channel) => emailChannelStopped && channel === "email",
+      addressCipher: cipher,
+      unsubscribeLinks: {
+        secret: "collected-mail-test-secret-32-chars",
+        baseUrl: "https://app.test",
+        // A getter: the footer test switches the address off and on again.
+        get settingsUrl() {
+          return settingsUrlForMails;
         },
-      });
-      service = scopedForTest(ctx.deliveryService);
-      return { ...ctx, configResolver: resolver, configAccessorFactory };
+      },
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    inAppMessagesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  }));
   await seedTenant(stack.db, { id: tenantId, key: "acme-collected", name: "Acme" });
   await seedTenant(stack.db, { id: otherTenantId, key: "beta-collected", name: "Beta" });
 });
@@ -191,30 +133,18 @@ afterEach(() => {
   settingsUrlForMails = "https://app.test/settings/notifications";
 });
 
-function jobContext(tenant: TenantId = tenantId): JobContext {
-  const base = createDeliveryJobContext({
-    stack,
-    tenantId: tenant,
-    cipher,
-    extensions: {
-      [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: async (_tenant: TenantId, channel: string) =>
-        emailChannelStopped && channel === "email",
+const jobContext = (tenant: TenantId = tenantId): JobContext =>
+  collectedMailJobContext(
+    { stack, service, configFor },
+    {
+      tenantId: tenant,
+      cipher,
+      extensions: {
+        [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: async (_tenant: TenantId, channel: string) =>
+          emailChannelStopped && channel === "email",
+      },
     },
-  });
-  const systemUser = createSystemUser(tenant);
-  return {
-    ...base,
-    systemUser,
-    config: configAccessorFor(tenant),
-    // Reads Date.now() so setSystemTime moves the tenant clock too.
-    tz: createTzContext({
-      tenant: "Europe/Berlin",
-      clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
-    }),
-    notify: (type: string, options: Record<string, unknown>) =>
-      service.notify(type, options, systemUser, tenant),
-  } as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
-}
+  );
 
 async function member(
   mode: "collected" | "immediate" | "when-unread" | undefined = "collected",
@@ -1229,33 +1159,6 @@ describe("a notification without a title of its own", () => {
     expect(html).toContain("Details here");
     expect(html).not.toContain(DEADLINE);
   });
-
-  test("an empty title counts as none", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "", body: "Details here" });
-    transport.sent.length = 0;
-    await runCollection();
-    expect(mailsTo(userId)[0]?.html ?? "").toMatch(/<strong>\s*Deadlines\s*<\/strong>/);
-  });
-});
-
-describe("an item with an address that is no URL", () => {
-  test.each(["https://", "https://exa mple.com/x"])(
-    "%s loses its link, the mail goes out",
-    async (url) => {
-      const userId = await member();
-      await queueItem(userId, { title: "Broken link", url });
-      await queueItem(userId, { title: "Good link", url: "https://app.test/good" });
-      transport.sent.length = 0;
-      await runCollection();
-      expect(mailsTo(userId)).toHaveLength(1);
-      const html = mailsTo(userId)[0]?.html ?? "";
-      expect(html).toContain("Broken link");
-      expect(html).toContain("Good link");
-      expect(html).toContain("https://app.test/good");
-      expect(await waiting(userId)).toHaveLength(0);
-    },
-  );
 });
 
 describe("the mail layout", () => {

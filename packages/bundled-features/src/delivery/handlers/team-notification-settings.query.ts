@@ -4,7 +4,7 @@ import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
-import { collectedMailHoursOf } from "../collected-mail-hours.ts";
+import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailOfCurrentTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import {
@@ -195,7 +195,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       role,
       roles: [...roleCounts].map(([name, count]) => ({ role: name, count })),
       categories,
-      collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectedMailHours),
+      collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectionScheduleOf(ctx.registry)),
     };
   },
 });

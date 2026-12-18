@@ -2,7 +2,6 @@
 // declared through `template`/`localizedTemplate` (title and text only when it declares them).
 
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   createSystemUser,
   defineFeature,
@@ -11,54 +10,25 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
 import {
   createTestEnvelopeCipher,
   resetBlindIndexKeyForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  authMailRendererFeatures,
-  seedAuthMailTemplates,
-} from "../../auth-email-password/__tests__/auth-mail-stack.ts";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
-import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { collectedMailJob } from "../collected-mail.ts";
 import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryJobs } from "../constants.ts";
-import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import {
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
-import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import {
-  createDeliveryJobContext,
-  createRecordingJobRunner,
-  type DispatchedJob,
-} from "./delivery-job-context.ts";
-import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
-import { scopedForTest } from "./scoped-delivery-service.ts";
+  type CollectedMailStack,
+  collectedMailJobContext,
+  DEADLINES_CATEGORY_TEXTS,
+  setupCollectedMailStack,
+} from "./collected-mail-harness.ts";
+import type { DispatchedJob } from "./delivery-job-context.ts";
 
 const tenantId: TenantId = testTenantId(941);
 const cipher = createTestEnvelopeCipher();
@@ -83,8 +53,7 @@ const probe = defineFeature("words-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.translations({
     keys: {
-      "delivery.category.deadlines.label": { en: "Deadlines" },
-      "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+      ...DEADLINES_CATEGORY_TEXTS,
     },
   });
   // Declares neither title nor body: the in-app list says more than the mail may.
@@ -116,51 +85,16 @@ const probe = defineFeature("words-probe", (r) => {
 
 let stack: TestStack;
 let service: DeliveryService;
+let configFor: CollectedMailStack["configFor"];
 let counter = 0;
 
 beforeAll(async () => {
-  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createPlainFallbackEmailFeature({
-        transport,
-        resolveEmail: async (userId: string) => `${userId}@mail.test`,
-      }),
-      ...authMailRendererFeatures(),
-      probe,
-    ],
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, {
-        jobRunner: createRecordingJobRunner(queued) as never, // @cast-boundary test-seam — the service only calls dispatch()
-        idempotencyRedis: deps.redis,
-        addressCipher: cipher,
-      });
-      service = scopedForTest(ctx.deliveryService);
-      const resolver = createConfigResolver();
-      return {
-        ...ctx,
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
-      };
-    },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    inAppMessagesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  ({ stack, service, configFor } = await setupCollectedMailStack({
+    probe,
+    transport,
+    queued,
+    delivery: { addressCipher: cipher },
+  }));
   await seedTenant(stack.db, { id: tenantId, key: "acme-words", name: "Acme" });
 });
 
@@ -171,19 +105,8 @@ afterAll(async () => {
 
 afterEach(() => setSystemTime());
 
-function jobContext(): JobContext {
-  const systemUser = createSystemUser(tenantId);
-  return {
-    ...createDeliveryJobContext({ stack, tenantId, cipher }),
-    systemUser,
-    tz: createTzContext({
-      tenant: "Europe/Berlin",
-      clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
-    }),
-    notify: (type: string, options: Record<string, unknown>) =>
-      service.notify(type, options, systemUser, tenantId),
-  } as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
-}
+const jobContext = (): JobContext =>
+  collectedMailJobContext({ stack, service, configFor }, { tenantId, cipher });
 
 async function member(): Promise<string> {
   counter += 1;

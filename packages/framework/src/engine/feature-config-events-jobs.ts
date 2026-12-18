@@ -89,17 +89,20 @@ function assertScheduleTrigger(
 // Builds config/secrets/claims/events/jobs/notifications registrar methods.
 // Boolean opt-ins are stored only when true, so an absent flag and an explicit false stay identical.
 function notificationFlags(definition: {
+  readonly optionalTemplate?: boolean;
   readonly systemOnly?: boolean;
   readonly unsubscribe?: boolean;
   readonly requiresOptIn?: boolean;
   readonly tenantTransport?: boolean;
 }): {
+  optionalTemplate?: true;
   systemOnly?: true;
   unsubscribe?: true;
   requiresOptIn?: true;
   tenantTransport?: true;
 } {
   return {
+    ...(definition.optionalTemplate === true ? { optionalTemplate: true } : {}),
     ...(definition.systemOnly === true ? { systemOnly: true } : {}),
     ...(definition.unsubscribe === true ? { unsubscribe: true } : {}),
     ...(definition.requiresOptIn === true ? { requiresOptIn: true } : {}),
@@ -246,6 +249,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         readonly meta?: Readonly<Record<string, NotificationTemplateMeta>>;
         readonly localizedTemplate?: () => NotificationLocalizedTemplate;
         readonly renamedFrom?: readonly string[];
+        readonly optionalTemplate?: boolean;
         readonly systemOnly?: boolean;
         readonly unsubscribe?: boolean;
         readonly requiresOptIn?: boolean;
