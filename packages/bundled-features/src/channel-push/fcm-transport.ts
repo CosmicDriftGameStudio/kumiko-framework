@@ -75,6 +75,7 @@ function fcmMessageOf(message: PushMessage, presentation: PushPresentation): str
   const notification = {
     ...(presentation.channelId !== undefined && { channel_id: presentation.channelId }),
     ...(presentation.sound !== undefined && { sound: presentation.sound }),
+    ...(message.collapseKey !== undefined && { tag: message.collapseKey }),
   };
   const data = stringifiedData(message.data);
   return JSON.stringify({

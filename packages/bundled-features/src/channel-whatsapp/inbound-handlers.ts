@@ -1,9 +1,12 @@
 import { defineWriteHandler, type HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, RateLimitError } from "@cosmicdrift/kumiko-framework/errors";
 import type { TenantId } from "@cosmicdrift/kumiko-types/identifiers";
+import * as z from "zod";
+import { DeliveryHandlers, type FeedbackOutcome } from "../delivery/index.ts";
 import { whatsappMessageAggregateId, whatsappStatusAggregateId } from "./aggregate-id.ts";
 import {
   type MessageReceivedPayload,
+  type RecordStatusInput,
   receiveMessageInputSchema,
   recordStatusInputSchema,
   type StatusUpdatedPayload,
@@ -168,6 +171,41 @@ export function createReceiveMessageHandler(options: ResolvedWhatsappOptions) {
   });
 }
 
+const FEEDBACK_OUTCOME_BY_STATUS: Readonly<
+  Partial<Record<RecordStatusInput["status"], FeedbackOutcome>>
+> = { delivered: "delivered", read: "delivered", failed: "undeliverable" };
+
+const attemptIdSchema = z.string().uuid();
+
+type FeedbackContext = Pick<HandlerContext, "dispatch">;
+
+// Only a message sent by the delivery channel carries an attempt id; the delivery handler answers
+// unknown_attempt for an id of another tenant, so a tenant with its own app secret cannot touch foreign attempts.
+async function reportToDeliveryAttempt(
+  ctx: FeedbackContext,
+  tenantId: TenantId,
+  input: RecordStatusInput,
+  statusAggregateId: string,
+): Promise<void> {
+  const outcome = FEEDBACK_OUTCOME_BY_STATUS[input.status];
+  const attemptId = attemptIdSchema.safeParse(input.callbackData);
+  if (outcome === undefined || !attemptId.success) return;
+  const reported = await ctx.dispatch.write(DeliveryHandlers.recordMailFeedback, {
+    deliveryAttemptId: attemptId.data,
+    outcome,
+    blocksAddress: false,
+    // The wamid may be longer than the feedback schema allows; the status stream id is a fixed-length uuid.
+    providerEventId: statusAggregateId,
+    expectTenantId: tenantId,
+    expectChannel: "whatsapp",
+  });
+  if (!reported.isSuccess) {
+    throw new InternalError({
+      message: "channel-whatsapp: the delivery system refused the status report of an attempt",
+    });
+  }
+}
+
 export function createRecordStatusHandler(options: ResolvedWhatsappOptions) {
   return defineWriteHandler({
     name: "record-status",
@@ -188,7 +226,11 @@ export function createRecordStatusHandler(options: ResolvedWhatsappOptions) {
       );
       // The lock keeps the empty-stream check below true until the append; expectedVersion 0 backstops it.
       await ctx.db.advisoryXactLock(WHATSAPP_STREAM_LOCK_NAMESPACE, aggregateId);
-      if ((await ctx.events.load(aggregateId)).length > 0) return OUTCOME_DUPLICATE;
+      if ((await ctx.events.load(aggregateId)).length > 0) {
+        if (options.delivery !== undefined)
+          await reportToDeliveryAttempt(ctx, tenantId, input, aggregateId);
+        return OUTCOME_DUPLICATE;
+      }
 
       const payload: StatusUpdatedPayload = {
         phoneNumberId: input.phoneNumberId,
@@ -211,6 +253,8 @@ export function createRecordStatusHandler(options: ResolvedWhatsappOptions) {
         payload,
         expectedVersion: 0,
       });
+      if (options.delivery !== undefined)
+        await reportToDeliveryAttempt(ctx, tenantId, input, aggregateId);
       return appended.ok ? OUTCOME_STORED : OUTCOME_DUPLICATE;
     },
   });

@@ -2,7 +2,11 @@ import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { setAddressBlock } from "../address-block.ts";
-import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, DELIVERY_ATTEMPT_FEEDBACK_EVENT } from "../constants.ts";
+import {
+  DELIVERY_ATTEMPT_AGGREGATE_TYPE,
+  DELIVERY_ATTEMPT_FEEDBACK_EVENT,
+  EMAIL_CHANNEL_NAME,
+} from "../constants.ts";
 import { deliveryAttemptFeedbackSchema, FEEDBACK_OUTCOMES } from "../events.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 
@@ -61,11 +65,16 @@ export const applyAttemptFeedbackWrite = defineWriteHandler<
     });
 
     const db = ctx.systemDb.scopedTo(tenantId);
-    const row = await fetchOne<{ addressHash: string | null }>(db, deliveryAttemptsTable, {
-      id: deliveryAttemptId,
-    });
+    const row = await fetchOne<{ addressHash: string | null; channel: string }>(
+      db,
+      deliveryAttemptsTable,
+      {
+        id: deliveryAttemptId,
+      },
+    );
     const addressHash = row?.addressHash;
-    if (addressHash === null || addressHash === undefined) {
+    // Address blocks belong to mail addresses: a report on another channel never sets or lifts one.
+    if (row?.channel !== EMAIL_CHANNEL_NAME || addressHash === null || addressHash === undefined) {
       return { isSuccess: true, data: { outcome: "recorded" } };
     }
     // delivered lifts a block only when this very mail did not bounce first.

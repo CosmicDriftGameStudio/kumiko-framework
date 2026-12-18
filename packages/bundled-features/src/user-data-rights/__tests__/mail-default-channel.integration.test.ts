@@ -188,7 +188,7 @@ describe("deletion-executed default mail through the email channel", () => {
 });
 
 describe("deletion-executed default mail: skipped and failed channel results", () => {
-  function mailerOverRealChannel() {
+  function mailerOverRealChannel(isEmailStopped?: () => Promise<boolean>) {
     return makeDefaultDeletionExecutedEmail(
       {
         registry: stack.registry,
@@ -197,6 +197,7 @@ describe("deletion-executed default mail: skipped and failed channel results", (
           throw new Error("transport fallback must not be used while the email channel is mounted");
         },
         configFor: () => undefined,
+        ...(isEmailStopped && { isEmailStopped }),
       },
       { appName: "Acme" },
     );
@@ -212,6 +213,14 @@ describe("deletion-executed default mail: skipped and failed channel results", (
   test("a reserved .invalid address counts as done: no throw, no mail sent", async () => {
     await expect(
       mailerOverRealChannel()({ ...executedArgs, userEmail: "guest-1@guests.invalid" }),
+    ).resolves.toBeUndefined();
+
+    expect(appTransport.sent).toHaveLength(0);
+  });
+
+  test("an emergency stop of email sends nothing and does not fail the deletion", async () => {
+    await expect(
+      mailerOverRealChannel(async () => true)({ ...executedArgs, userEmail: ORIGINAL_EMAIL }),
     ).resolves.toBeUndefined();
 
     expect(appTransport.sent).toHaveLength(0);

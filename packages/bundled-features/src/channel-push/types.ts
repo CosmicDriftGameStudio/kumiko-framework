@@ -10,6 +10,8 @@ export type PushMessage = {
   // Set from a catalog entry: true rings, false stays silent, unset leaves it to `presentation`.
   readonly sound?: boolean;
   readonly timeToLiveSeconds?: number;
+  // A newer message with the same key replaces the older one on the lock screen.
+  readonly collapseKey?: string;
 };
 
 export type PushPresentation = {

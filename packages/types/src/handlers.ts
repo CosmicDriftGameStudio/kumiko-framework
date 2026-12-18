@@ -473,6 +473,8 @@ export type NotifyOptions = {
   // the attempt event's recipientId so forget-subject can reach recipientAddress.
   // Ignored on the `to` path, where the resolved user id is the recipientId.
   readonly recipientId?: string;
+  // Names the occasion (1 to 200 characters); stored in clear text in the job, so no personal data.
+  readonly subjectKey?: string;
   // Deliver synchronously, also inside a write handler's transaction (on the
   // outside-tx pool), and deliver queued channels (email/push/chat) inline, so the
   // result carries sent/failed instead of queued. Bypasses the job pipeline and its

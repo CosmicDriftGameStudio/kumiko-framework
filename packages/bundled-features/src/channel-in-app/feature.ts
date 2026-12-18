@@ -48,6 +48,7 @@ export function createChannelInAppFeature(options: ChannelInAppOptions = {}): Fe
       resolve: inAppChannel.resolve,
       send: inAppChannel.send,
       wasRead: inAppChannel.wasRead,
+      withdraw: inAppChannel.withdraw,
     });
 
     r.job({

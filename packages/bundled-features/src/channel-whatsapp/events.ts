@@ -3,6 +3,7 @@ import * as z from "zod";
 import {
   CHANNEL_WHATSAPP_FEATURE,
   WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
+  WHATSAPP_CALLBACK_DATA_MAX_CHARS,
   WHATSAPP_MESSAGE_TYPES,
   WHATSAPP_STATUS_KINDS,
   WHATSAPP_TEXT_MAX_CHARS,
@@ -52,6 +53,8 @@ export const recordStatusInputSchema = z.object({
   timestampIso: z.string().min(1),
   recipient: z.string().min(1).max(E164_MAX_CHARS),
   errorCode: z.number().int().nullable(),
+  // The `biz_opaque_callback_data` of the sent message; the delivery attempt id of a message sent as a delivery channel.
+  callbackData: z.string().max(WHATSAPP_CALLBACK_DATA_MAX_CHARS).nullable().default(null),
 });
 export type RecordStatusInput = z.infer<typeof recordStatusInputSchema>;
 

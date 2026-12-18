@@ -63,6 +63,7 @@ const adminWithProvider = createTestUser({
 });
 
 let stack: TestStack;
+let emailStopped = false;
 
 beforeAll(async () => {
   const resolver = createConfigResolver();
@@ -89,7 +90,9 @@ beforeAll(async () => {
       statusMailer,
     ],
     extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
+      ...createDeliveryTestContext(deps, {
+        isChannelKilled: async (_tenantId, channelName) => emailStopped && channelName === "email",
+      }),
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
@@ -228,6 +231,30 @@ describe("template-resolver :: send-test leaves an audit trail", () => {
       channel: "email",
       status: "failed",
       error: "channel_error",
+    });
+  });
+
+  test("an emergency stop of email sends no test mail, logs it as skipped and answers not sent", async () => {
+    const before = (await attemptsOf()).length;
+    emailStopped = true;
+    try {
+      const error = await stack.http.writeErr(
+        TemplateResolverHandlers.sendTest,
+        sendTestPayload,
+        adminWithProvider,
+      );
+      expectErrorIncludes(error, "template_test_mail_failed");
+    } finally {
+      emailStopped = false;
+    }
+    expect(appTransport.sent).toHaveLength(0);
+    expect(getInbox(tenantWithProvider)).toHaveLength(0);
+    const attempts = await attemptsOf();
+    expect(attempts).toHaveLength(before + 1);
+    expect(attempts.at(-1)).toMatchObject({
+      channel: "email",
+      status: "skipped",
+      error: "channel_disabled",
     });
   });
 

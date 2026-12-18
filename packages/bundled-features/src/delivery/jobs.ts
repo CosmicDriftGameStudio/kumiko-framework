@@ -45,6 +45,7 @@ import {
 import { selectNotificationPolicies } from "./db/queries/policies.ts";
 import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
 import { collectChannels } from "./delivery-service.ts";
+import { subjectKeySchema, wasWithdrawn } from "./delivery-withdrawal.ts";
 import { WHEN_UNREAD_WAIT_MS } from "./effective-delivery-mode.ts";
 import {
   channelMessageSchema,
@@ -52,6 +53,7 @@ import {
   jobContentFieldSchema,
   openJobContent,
 } from "./job-content-seal.ts";
+import { isDeliveryChannelStopped } from "./kill-switch.ts";
 import {
   MAIL_SETTINGS_URL_DATA_KEY,
   mailFooterNoteFor,
@@ -92,6 +94,8 @@ const jobBaseSchema = z.object({
   notifyIdempotencyKey: z.string().optional(),
   // Ties the send to the in-app message of the same notify() call.
   notifyCallId: z.string().optional(),
+  // The occasion the call names; a withdrawal of it drops the send.
+  subjectKey: subjectKeySchema.optional(),
   // Set only for notifications with a catalog entry; older payloads carry neither and skip the re-check.
   queuedAt: z.number().optional(),
   recipientIsUser: z.boolean().optional(),
@@ -338,6 +342,8 @@ type SendSkipReason = Extract<
   | "already_read"
   | "held"
   | "address_blocked"
+  | "withdrawn"
+  | "channel_disabled"
 >;
 
 // `held` marks a wait caused by an operator hold, which the log shows as "On hold".
@@ -455,6 +461,14 @@ async function markHeldOnce(db: DbConnection, registry: Registry, p: JobBase): P
   await appendAttemptEvent(db, registry, p.deliveryAttemptId, entryFor(p, "queued", "held", null));
 }
 
+async function isWithdrawn(p: JobBase, db: DbConnection, tenantId: TenantId): Promise<boolean> {
+  return (
+    p.subjectKey !== undefined &&
+    p.queuedAt !== undefined &&
+    (await wasWithdrawn(db, tenantId, p.subjectKey, p.queuedAt))
+  );
+}
+
 // Time, membership and preferences change between queueing and sending; the same gate as at
 // queueing decides again, before the sealed content is opened.
 async function reasonToSkipBeforeSend(
@@ -463,11 +477,16 @@ async function reasonToSkipBeforeSend(
   registry: Registry,
   tenantId: TenantId,
   canWait: boolean,
+  extensions: Readonly<Record<string, unknown>>,
 ): Promise<SendGate> {
+  if (await isDeliveryChannelStopped(extensions, tenantId, p.channelName)) {
+    return "channel_disabled";
+  }
   const entry = catalogEntryOf(registry, p.notificationType);
   if (entry !== undefined && p.queuedAt !== undefined && isExpired(entry, p.queuedAt, Date.now())) {
     return "expired";
   }
+  if (await isWithdrawn(p, db, tenantId)) return "withdrawn";
   const held = await holdGate(p, db, registry, tenantId, entry, canWait);
   if (held !== undefined) return held;
   // skip: no catalog entry, nothing more to re-check
@@ -523,7 +542,14 @@ async function sendStep(
 ): Promise<JobDeferral | undefined> {
   const tenantId = p.tenantId as TenantId; // @cast-boundary engine-payload — stream tenant
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
-  const gate = await reasonToSkipBeforeSend(p, db, registry, tenantId, ctx.canDefer);
+  const gate = await reasonToSkipBeforeSend(
+    p,
+    db,
+    registry,
+    tenantId,
+    ctx.canDefer,
+    ctx.services.extensions,
+  );
   if (gate !== undefined) return stopAtGate(p, ctx, db, registry, gate);
   const channel = resolveChannel(registry, p.channelName);
   const tenantCtx = buildChannelContext(
@@ -540,6 +566,7 @@ async function sendStep(
   const channelCtx = {
     ...withSystemDbFor(tenantCtx, db, p.channelName),
     ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
+    ...(p.subjectKey !== undefined && { subjectKey: p.subjectKey }),
     deliveryAttemptId: p.deliveryAttemptId,
   };
 

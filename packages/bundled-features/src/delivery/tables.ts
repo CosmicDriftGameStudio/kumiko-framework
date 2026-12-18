@@ -236,6 +236,31 @@ export const deliveryHoldEntity = createEntity({
   },
 });
 
+// The moment the occasion of a notification (its subjectKey) fell away in one tenant; what was
+// queued before it is not sent. One row per (tenant, subjectKey), moved forward on every withdrawal.
+export const deliveryWithdrawalEntity = createEntity({
+  name: "delivery-withdrawal",
+  table: "read_delivery_withdrawals",
+  fields: {
+    subjectKey: createTextField({
+      required: true,
+      personal: false,
+      reason: "names_an_occasion_not_a_person",
+    }),
+    withdrawnAt: createTimestampField({ required: true }),
+  },
+});
+
+export const deliveryWithdrawalsTable = pgTable(
+  "read_delivery_withdrawals",
+  {
+    ...buildBaseColumns(false, "uuid"),
+    subjectKey: text("subject_key").notNull(),
+    withdrawnAt: instant("withdrawn_at").notNull(),
+  },
+  (table) => [uniqueIndex("read_delivery_withdrawals_unique").on(table.tenantId, table.subjectKey)],
+);
+
 export const deliveryHoldsTable = pgTable("read_delivery_holds", {
   ...buildBaseColumns(false, "uuid"),
   heldTenantId: text("held_tenant_id"),

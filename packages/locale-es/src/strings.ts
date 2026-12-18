@@ -672,6 +672,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery.error.blocked_address_daily_limit":
     "Se alcanzó el límite diario para una dirección bloqueada",
   "delivery.error.held": "El envío está retenido",
+  "delivery.error.withdrawn": "Retirado",
   "delivery.error.no_address": "Sin dirección",
   "delivery.error.unsubscribed": "Dado de baja",
   "delivery.error.duplicate_idempotency_key": "Solicitud duplicada",
@@ -1433,6 +1434,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.notifications.markAllRead": "Marcar todo como leído",
   "kumiko.notifications.loadMore": "Cargar más",
   "kumiko.notifications.unread": "Sin leer",
+  "kumiko.notifications.resolvedAt": "Resuelto, {time}",
   "kumiko.notifications.loadFailed": "No se pudieron cargar las notificaciones.",
   "kumiko.notifications.settings": "Configurar notificaciones",
   "kumiko.notifications.switchFailed": "No se pudo abrir esta notificación. Inténtalo de nuevo.",

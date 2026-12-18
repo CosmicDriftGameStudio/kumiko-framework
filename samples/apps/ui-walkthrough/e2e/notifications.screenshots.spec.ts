@@ -173,6 +173,49 @@ test("bell lists the messages of both administrations", async ({ page }) => {
   await shot(page, "nachricht-angetippt");
 });
 
+test("bell keeps a resolved message in the list", async ({ page }) => {
+  const anna = await login(page.request, NOTICES_PEOPLE.anna.email);
+  const write = async (type: string, payload: Record<string, unknown>): Promise<void> => {
+    const res = await page.request.post("/api/write", {
+      headers: { "x-csrf-token": anna.csrf },
+      data: { type, payload },
+    });
+    expect(res.ok()).toBe(true);
+  };
+  const send = (title: string, detail: string, subjectKey?: string): Promise<void> =>
+    write("notices:write:notice:send", {
+      to: anna.userId,
+      kind: "action-required",
+      title,
+      detail,
+      firstName: "Anna",
+      buttonLabel: "Ansehen",
+      ...(subjectKey !== undefined && { subjectKey }),
+    });
+
+  // Everything from the earlier cases counts as read, so the counter shows only the open message.
+  await write("channel-in-app:write:mark-all-read", {});
+  await send(
+    "Freigabe Rechnung Elektro Brandt",
+    "Bitte bis Freitag prüfen",
+    "approval:brandt-2026",
+  );
+  await send("Frist in 5 Tagen: Heizkostenabrechnung Gartenweg 2", "Unterlagen fehlen noch");
+  await write("notices-resolve:write:notice:resolve", { subjectKey: "approval:brandt-2026" });
+
+  await page.goto("/");
+  const badge = page.locator('[data-kumiko-layout="notification-bell-badge"]');
+  await expect(badge).toHaveText("1");
+  await page.locator('[data-kumiko-layout="notification-bell"]').click();
+  const resolvedRow = page.getByRole("button", { name: /Freigabe Rechnung Elektro Brandt/ });
+  const openRow = page.getByRole("button", { name: /Heizkostenabrechnung Gartenweg 2/ });
+  await expect(resolvedRow.getByText(/^Erledigt, .+ Uhr$/)).toBeVisible();
+  await expect(resolvedRow).not.toHaveAttribute("data-unread", "true");
+  await expect(openRow).toHaveAttribute("data-unread", "true");
+  await expect(openRow.getByText(/Erledigt/)).toHaveCount(0);
+  await shot(page, "glocke-erledigt");
+});
+
 test("settings apply to both administrations", async ({ page, browser }) => {
   await clearTeamDefaultAsThomas(browser);
   const { phones } = await signInPhones(page, browser);

@@ -38,6 +38,7 @@ import { NOTICES_TENANTS, TENANT_ADMIN_EMAIL } from "./app/auth-constants";
 import { alarmsFeature } from "./features/alarms";
 import { billingFeature } from "./features/billing";
 import { noticesFeature } from "./features/notices";
+import { noticesResolveFeature } from "./features/notices-resolve";
 import { rentalFeature } from "./features/rental";
 import {
   createPortalBillingFeature,
@@ -131,6 +132,7 @@ export const APP_FEATURES = [
   // One list for every administration a person works in; the bell shows its unread count.
   createChannelInAppFeature({ acrossMemberships: true }),
   noticesFeature,
+  noticesResolveFeature,
   ...(process.env["WALKTHROUGH_ALARMS"] === "1" ? [alarmsFeature] : []),
   // In-memory transport: the test mail of the mail editor is rendered and
   // "sent" for real, nothing leaves the process. Every user resolves to the

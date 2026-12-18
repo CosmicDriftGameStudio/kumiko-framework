@@ -1,6 +1,7 @@
 import {
   IN_APP_NOTIFICATION_DELIVERED_EVENT,
   IN_APP_NOTIFICATION_QUERIES,
+  IN_APP_NOTIFICATION_RESOLVED_EVENT,
   IN_APP_NOTIFICATION_WRITES,
   type InAppInboxResult,
   type InAppInboxRow,
@@ -55,13 +56,16 @@ export function useInAppInbox(open: boolean): InAppInbox {
 
   useEffect(() => {
     const scheduler = createLiveRefetchScheduler(refetchAll);
-    const unsubscribe = subscribe(IN_APP_NOTIFICATION_DELIVERED_EVENT, () => {
+    const reload = () => {
       // At once, not with the coalesced reload: an older page landing in between is already stale.
       generation.current += 1;
       scheduler.trigger();
-    });
+    };
+    const unsubscribeDelivered = subscribe(IN_APP_NOTIFICATION_DELIVERED_EVENT, reload);
+    const unsubscribeResolved = subscribe(IN_APP_NOTIFICATION_RESOLVED_EVENT, reload);
     return () => {
-      unsubscribe();
+      unsubscribeDelivered();
+      unsubscribeResolved();
       scheduler.dispose();
     };
   }, [subscribe, refetchAll]);

@@ -2,6 +2,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
   WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
+  WHATSAPP_CALLBACK_DATA_MAX_CHARS,
   WHATSAPP_STATUS_KINDS,
   WHATSAPP_TEXT_MAX_CHARS,
   type WhatsappStatusKind,
@@ -48,6 +49,7 @@ const statusSchema = z.object({
   status: z.string().optional(),
   timestamp: z.string().optional(),
   recipient_id: z.string().optional(),
+  biz_opaque_callback_data: z.string().optional().catch(undefined),
   errors: z
     .array(z.object({ code: z.number().int().optional().catch(undefined) }))
     .optional()
@@ -121,6 +123,11 @@ function optionalClip(value: string | undefined, maxChars: number): string | nul
 // A truncated id would point at another object, so an oversized one is dropped, not clipped.
 function optionalId(value: string | undefined): string | null {
   return value === undefined || value.length > WAMID_MAX_CHARS ? null : value;
+}
+
+// A clipped value would point at another attempt, so an oversized one is dropped.
+function optionalCallbackData(value: string | undefined): string | null {
+  return value === undefined || value.length > WHATSAPP_CALLBACK_DATA_MAX_CHARS ? null : value;
 }
 
 function buttonContentOf(message: MetaMessage): MessageContent | null {
@@ -218,6 +225,7 @@ function normalizeStatus(
     timestampIso: toIso(status.timestamp, nowIso),
     recipient,
     errorCode: status.errors?.[0]?.code ?? null,
+    callbackData: optionalCallbackData(status.biz_opaque_callback_data),
   };
 }
 

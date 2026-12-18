@@ -164,6 +164,37 @@ describe("default-mailers dispatch", () => {
     expect(cap.calls[0]?.options.data).not.toHaveProperty("cancelUrl");
   });
 
+  test("deletion-executed with email stopped: nothing is rendered or sent, no failure, one warn without the address", async () => {
+    const warnings: string[] = [];
+    let transportResolved = false;
+    const send = makeDefaultDeletionExecutedEmail(
+      {
+        registry: {} as never,
+        db: {} as never,
+        resolveTransport: async () => {
+          transportResolved = true;
+          throw new Error("must not be called");
+        },
+        configFor: () => undefined,
+        isEmailStopped: async (tenantId) => tenantId === TENANT_A,
+        log: { warn: (message, fields) => warnings.push(JSON.stringify({ message, fields })) },
+      },
+      { appName: "Acme" },
+    );
+
+    await send({
+      userId: "u1",
+      userEmail: "u1@example.com",
+      userLocale: null,
+      tenantIds: [TENANT_A],
+      executedAt: "2026-07-30T09:05:00Z",
+    });
+
+    expect(transportResolved).toBe(false);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).not.toContain("u1@example.com");
+  });
+
   test("deletion-executed orphan (0 memberships): no transport resolved, no mail", async () => {
     let resolverCalled = false;
     const send = makeDefaultDeletionExecutedEmail(

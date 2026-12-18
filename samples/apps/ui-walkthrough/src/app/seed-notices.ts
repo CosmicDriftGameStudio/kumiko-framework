@@ -90,7 +90,7 @@ export const seedNotices: SeedFn = async (stack) => {
     annaInBerger,
     NoticeKinds.actionRequired,
     APPROVAL_DONE_TITLE,
-    "Erledigt von Jonas Berger",
+    "Freigegeben von Jonas Berger",
   );
   await send(annaInNord, NoticeKinds.reminder, "Erinnerung: Handwerker Am Markt 3 zurückrufen");
   await send(

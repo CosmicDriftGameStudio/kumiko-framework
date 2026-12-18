@@ -1423,6 +1423,7 @@ type NotifyOptions = {
   priority?: NotifyPriority;
   idempotencyKey?: string;
   recipientId?: string;
+  subjectKey?: string;
   immediate?: boolean;
   locale?: string;
 };

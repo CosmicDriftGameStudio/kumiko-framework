@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-17T22:00:27.657Z",
+  "generatedAt": "2026-12-18T08:19:42.636Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -178,6 +178,16 @@
           "notNull": false
         },
         {
+          "name": "subject_key",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "resolved_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
           "name": "created_at",
           "pgType": "timestamptz",
           "notNull": true,
@@ -196,6 +206,10 @@
         {
           "name": "in_app_messages_notify_call_id_idx",
           "columns": ["notify_call_id"]
+        },
+        {
+          "name": "in_app_messages_tenant_subject_key_idx",
+          "columns": ["tenant_id", "subject_key"]
         }
       ],
       "source": "unmanaged"
@@ -793,6 +807,69 @@
         }
       ],
       "indexes": [],
+      "source": "unmanaged",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_delivery_withdrawals",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "subject_key",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "withdrawn_at",
+          "pgType": "timestamptz",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_delivery_withdrawals_unique",
+          "columns": ["tenant_id", "subject_key"],
+          "unique": true
+        }
+      ],
       "source": "unmanaged",
       "entityEventVersion": 1
     },
@@ -7794,6 +7871,18 @@
         }
       ]
     },
+    "read_delivery_withdrawals": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "read_document_drafts": {
       "policies": [
         {
@@ -8720,7 +8809,7 @@
     },
     "delivery:event:attempt": {
       "version": 1,
-      "fingerprint": "a110898fd11993f64fb633c6e08da5b3cc0a9fc0353dddd6909c7ed9137fa09d"
+      "fingerprint": "8e4ab4b771e06860d503e94b40e40d95f8921778c492814a6bdacf3d4ed81bde"
     },
     "delivery:event:attempt-address-erased": {
       "version": 1,
@@ -8809,6 +8898,14 @@
     "letter-foundation:event:submitting": {
       "version": 1,
       "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "personal-access-tokens:event:pat-issued": {
+      "version": 1,
+      "fingerprint": "71fc885c3798abb7b8453adc8a8270faef686abea5552e71a0114ee1ce4aaaae"
+    },
+    "personal-access-tokens:event:pat-rekeyed": {
+      "version": 1,
+      "fingerprint": "02dbcd06873292f5b79dfbf7242ab4001983d0ceec25953b5ce0a12bc83b3281"
     },
     "personal-access-tokens:event:pat-revoked": {
       "version": 1,

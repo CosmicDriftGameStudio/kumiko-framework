@@ -16,6 +16,9 @@ export const IN_APP_NOTIFICATION_WRITES = {
 
 export const IN_APP_NOTIFICATION_DELIVERED_EVENT = "channel-in-app:event:delivered" as const;
 
+/** A message of the list was resolved by a withdrawal: open lists reload to show it as resolved. */
+export const IN_APP_NOTIFICATION_RESOLVED_EVENT = "channel-in-app:event:resolved" as const;
+
 /** Initial list filter on the target screen: a facet or `param` facet of that screen and the value to select. The user can remove it. */
 export type InAppNotificationFilter = {
   readonly field: string;
@@ -37,6 +40,8 @@ export type InAppInboxRow = {
   readonly body: string | null;
   readonly isRead: boolean;
   readonly createdAt: string;
+  /** Set when the occasion of the message fell away; the message then counts as read. */
+  readonly resolvedAt: string | null;
   readonly target: InAppNotificationTarget | null;
   /** Only in a list that spans all administrations of the person. */
   readonly tenantId?: string;

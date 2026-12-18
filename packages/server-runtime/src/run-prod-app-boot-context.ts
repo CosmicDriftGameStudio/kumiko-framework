@@ -23,6 +23,8 @@ import {
   createDeliveryNotifyFactory,
   createDeliveryService,
   DELIVERY_FEATURE,
+  DELIVERY_KILL_SWITCH_EXTENSION_KEY,
+  type KillSwitchResolver,
   type UnsubscribeLinkConfig,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import {
@@ -49,6 +51,11 @@ import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework
 import type { EnvelopeCipher, MasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import type { Redis } from "ioredis";
 import { type BootCrypto, resolveBootCrypto } from "./boot/boot-crypto.ts";
+import {
+  DELIVERY_KILLED_CHANNELS_ENV,
+  killedChannelsFromEnv,
+  killSwitchOf,
+} from "./delivery-kill-switch.ts";
 import type {
   AccountUnlockSetup,
   AuthMailOptions,
@@ -92,6 +99,50 @@ export function addConfigAccessorFactory<T extends { readonly configResolver?: C
 // wired in auth mode. Exported and pure for unit tests; the caller merges it with
 // app values (the app wins).
 
+function resolveChannelKillSwitch(
+  opts: { readonly killedChannelsEnv: string | undefined; readonly log?: Logger | undefined },
+  channelNames: readonly string[],
+): KillSwitchResolver | undefined {
+  const killed = killedChannelsFromEnv(opts.killedChannelsEnv, channelNames);
+  if (killed === undefined) return undefined;
+  createFallbackLogger("delivery", opts.log).warn(
+    `Delivery emergency stop is active (${DELIVERY_KILLED_CHANNELS_ENV}): nothing is sent over ${killed.join(", ")}, ` +
+      "for every tenant, including sign-in codes and security mails. Unset the variable and restart to send again.",
+  );
+  return killSwitchOf(killed);
+}
+
+function warnWhenQueuedChannelsSendInline(opts: {
+  readonly addressCipher?: EnvelopeCipher;
+  readonly deliverQueuedInline: boolean | undefined;
+  readonly log?: Logger;
+}): void {
+  if (!opts.addressCipher && opts.deliverQueuedInline !== true) {
+    createFallbackLogger("delivery", opts.log).warn(
+      "No master key configured: queued delivery channels send inline in the request instead of through the job queue. " +
+        "Set KUMIKO_SECRETS_MASTER_KEY_V1 (and KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION) " +
+        "on the web and worker processes to queue them sealed.",
+    );
+  }
+}
+
+function tenantConfigAccessorOf(
+  opts: {
+    readonly db: DbConnection;
+    readonly secrets?: SecretsContext;
+  },
+  configAccessorFactory: ReturnType<typeof createConfigAccessorFactory>,
+) {
+  return (tenantId: TenantId) => {
+    const systemUser = createSystemUser(tenantId);
+    return configAccessorFactory({
+      user: { id: systemUser.id, tenantId },
+      db: createTenantDb({ db: opts.db, tenantId }),
+      ...(opts.secrets && { secrets: opts.secrets }),
+    });
+  };
+}
+
 // Prod/dev parity for ctx.notify: without this `_notifyFactory` is only wired
 // in tests (createDeliveryTestContext), so ctx.notify is undefined at runtime
 // and every notification silently skips. sseBroker optional (email/push don't
@@ -111,6 +162,7 @@ function buildDeliveryContextFactories(opts: {
   readonly log?: Logger;
   readonly redis?: Redis;
   readonly tenantUserIdsQuery?: string;
+  readonly killedChannelsEnv: string | undefined;
   readonly configResolver: ConfigResolver | undefined;
   readonly deliverQueuedInline: boolean | undefined;
   readonly unsubscribeLinks: UnsubscribeLinkConfig | undefined;
@@ -119,19 +171,17 @@ function buildDeliveryContextFactories(opts: {
   readonly _notifyFactory: NotifyFactory;
   readonly _deliveryAttemptLogFactory: DeliveryAttemptLogFactory;
 } {
-  if (!opts.addressCipher && opts.deliverQueuedInline !== true) {
-    createFallbackLogger("delivery", opts.log).warn(
-      "No master key configured: queued delivery channels send inline in the request instead of through the job queue. " +
-        "Set KUMIKO_SECRETS_MASTER_KEY_V1 (and KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION) " +
-        "on the web and worker processes to queue them sealed.",
-    );
-  }
+  warnWhenQueuedChannelsSendInline(opts);
   const configAccessorFactory =
     opts.configResolver && createConfigAccessorFactory(opts.registry, opts.configResolver);
+  const channels = collectChannels(opts.registry);
+  const channelNames = channels.map((channel) => channel.name);
+  const isChannelKilled = resolveChannelKillSwitch(opts, channelNames);
   const deliveryService = createDeliveryService({
     db: opts.db,
     registry: opts.registry,
-    channels: collectChannels(opts.registry),
+    channels,
+    ...(isChannelKilled && { isChannelKilled }),
     ...(opts.redis && { idempotencyRedis: opts.redis }),
     ...(opts.secrets && { secrets: opts.secrets }),
     ...(opts.addressCipher && { addressCipher: opts.addressCipher }),
@@ -142,14 +192,7 @@ function buildDeliveryContextFactories(opts: {
     ...(opts.unsubscribeLinks && { unsubscribeLinks: opts.unsubscribeLinks }),
     ...(opts.defaultLocale !== undefined && { defaultLocale: opts.defaultLocale }),
     ...(configAccessorFactory && {
-      tenantConfigFor: (tenantId: TenantId) => {
-        const systemUser = createSystemUser(tenantId);
-        return configAccessorFactory({
-          user: { id: systemUser.id, tenantId },
-          db: createTenantDb({ db: opts.db, tenantId }),
-          ...(opts.secrets && { secrets: opts.secrets }),
-        });
-      },
+      tenantConfigFor: tenantConfigAccessorOf(opts, configAccessorFactory),
     }),
   });
   return {
@@ -157,6 +200,7 @@ function buildDeliveryContextFactories(opts: {
       deliverQueuedInline: opts.deliverQueuedInline === true,
     }),
     _deliveryAttemptLogFactory: createDeliveryAttemptLogFactory(deliveryService),
+    ...(isChannelKilled && { [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: isChannelKilled }),
   };
 }
 
@@ -309,6 +353,7 @@ function bootDeliveryContext(
       ...(escapeHatchAuditSink && { escapeHatchAuditSink }),
       ...(opts.log && { log: opts.log }),
       ...(hasTenantFeature && { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+      killedChannelsEnv: opts.envSource[DELIVERY_KILLED_CHANNELS_ENV],
       configResolver: parts.configResolver,
       deliverQueuedInline: opts.deliverQueuedInline,
       unsubscribeLinks: opts.unsubscribeLinks,

@@ -688,6 +688,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.error.blocked_address_daily_limit":
     "Limite quotidienne atteinte pour une adresse bloquée",
   "delivery.error.held": "L'envoi est suspendu",
+  "delivery.error.withdrawn": "Retiré",
   "delivery.error.no_address": "Aucune adresse",
   "delivery.error.unsubscribed": "Désabonné",
   "delivery.error.duplicate_idempotency_key": "Requête en double",
@@ -1454,6 +1455,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.notifications.markAllRead": "Tout marquer comme lu",
   "kumiko.notifications.loadMore": "Charger plus",
   "kumiko.notifications.unread": "Non lue",
+  "kumiko.notifications.resolvedAt": "Résolu, {time}",
   "kumiko.notifications.loadFailed": "Les notifications n'ont pas pu être chargées.",
   "kumiko.notifications.settings": "Régler les notifications",
   "kumiko.notifications.switchFailed": "Cette notification n’a pas pu être ouverte. Réessayez.",

@@ -9,7 +9,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { SESSION_REVOKED_EVENT_QN } from "../sessions/index.ts";
 import { CHANNEL_PUSH_BOOT_RULES } from "./boot-rules.ts";
-import { PUSH_TEST_BODY_KEY, PUSH_TEST_TITLE_KEY } from "./constants.ts";
+import { PUSH_CHANNEL_NAME, PUSH_TEST_BODY_KEY, PUSH_TEST_TITLE_KEY } from "./constants.ts";
 import { removeDeadSessionDevicesJob } from "./dead-session-cleanup.job.ts";
 import { pushDeviceEntity } from "./entity.ts";
 import { answerTestWrite } from "./handlers/answer-test.write.ts";
@@ -26,8 +26,6 @@ import { myDevicesScreen } from "./screens.ts";
 import { createTestAlarmJob } from "./test-alarm.job.ts";
 import { pushDeviceDeleteHook, pushDeviceExportHook } from "./user-data-hooks.ts";
 import { MY_DEVICES_I18N } from "./web/devices-i18n.ts";
-
-const PUSH_CHANNEL_NAME = "push";
 
 export function createChannelPushFeature(options: PushChannelOptions): FeatureDefinition {
   const channel = createPushChannel(options);

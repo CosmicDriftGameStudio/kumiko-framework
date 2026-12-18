@@ -58,6 +58,18 @@ async function failureOf(promise: Promise<unknown>): Promise<unknown> {
 }
 
 describe("fcm transport", () => {
+  test("a collapse key becomes the notification tag, without one there is no tag", async () => {
+    const { transport, calls } = setup((call) =>
+      isTokenCall(call) ? tokenReply() : jsonResponse({}),
+    );
+    const collapseKey = "c".repeat(32);
+    await transport.send({ ...MESSAGE, collapseKey });
+    await transport.send(MESSAGE);
+    const [withKey, withoutKey] = sendCalls(calls).map((call) => JSON.parse(call.body));
+    expect(withKey.message.android.notification).toEqual({ tag: collapseKey });
+    expect(withoutKey.message.android.notification).toBeUndefined();
+  });
+
   test("sends the notification with string data, high priority, channel and sound", async () => {
     const { transport, calls } = setup(
       (call) => (isTokenCall(call) ? tokenReply() : jsonResponse({})),

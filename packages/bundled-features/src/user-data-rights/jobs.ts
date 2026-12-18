@@ -12,6 +12,7 @@ import {
   createSafeMetricsHandle,
 } from "@cosmicdrift/kumiko-framework/observability";
 import { createConfigAccessor } from "../config/index.ts";
+import { EMAIL_CHANNEL_NAME, isDeliveryChannelStopped } from "../delivery/index.ts";
 import { makeTenantStorageProviderResolver } from "../file-foundation/index.ts";
 import { makeTenantMailTransportResolver } from "../mail-foundation/index.ts";
 import {
@@ -199,6 +200,9 @@ export function registerUserDataRightsJobs(
                 registry: forgetRegistry,
                 db: forgetDb,
                 ...(ctx.services.secrets !== undefined && { secrets: ctx.services.secrets }),
+                isEmailStopped: (tenantId) =>
+                  isDeliveryChannelStopped(ctx.services.extensions, tenantId, EMAIL_CHANNEL_NAME),
+                log: ctx.obs.log,
                 resolveTransport: makeTenantMailTransportResolver({
                   registry: forgetRegistry,
                   configResolver: forgetConfigResolver,

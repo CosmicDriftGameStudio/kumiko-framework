@@ -9,7 +9,11 @@ import {
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { type ChannelResult, EMAIL_CHANNEL_NAME } from "../../delivery/index.ts";
+import {
+  type ChannelResult,
+  EMAIL_CHANNEL_NAME,
+  isDeliveryChannelStopped,
+} from "../../delivery/index.ts";
 import { unprocessable } from "../../shared/index.ts";
 import {
   refuseTemplateEdit,
@@ -35,6 +39,13 @@ function testMailFailed(code: "channel_error" | "not_sent") {
     "templateResolver.errors.testMail.failed",
     { code },
   );
+}
+
+function sendUnlessStopped(
+  stopped: boolean,
+  send: () => Promise<ChannelResult>,
+): Promise<ChannelResult> {
+  return stopped ? Promise.resolve({ status: "skipped", error: "channel_disabled" }) : send();
 }
 
 function errorCodeOf(error: unknown): string | undefined {
@@ -115,26 +126,34 @@ export function makeSendTestWrite(policy: TemplateEditPolicy) {
           error,
           priority: "normal",
         });
+      const stopped = await isDeliveryChannelStopped(
+        ctx.services.extensions,
+        event.user.tenantId,
+        EMAIL_CHANNEL_NAME,
+      );
       let result: ChannelResult;
       try {
-        result = await channel.send(
-          address,
-          {
-            // The template slug is the notification name, so the test mail takes the transport the real mail takes.
-            notificationType: event.payload.slug,
-            title: subject,
-            body: undefined,
-            data: undefined,
-            locale: event.payload.locale,
-          },
-          channelContext,
-          {
-            subject,
-            html: preview.html,
-            text: preview.text ?? "",
-            ...sender,
-            attachments: mailAttachments,
-          },
+        // The operator's emergency stop holds back the test mail too; it is logged as skipped.
+        result = await sendUnlessStopped(stopped, () =>
+          channel.send(
+            address,
+            {
+              // The template slug is the notification name, so the test mail takes the transport the real mail takes.
+              notificationType: event.payload.slug,
+              title: subject,
+              body: undefined,
+              data: undefined,
+              locale: event.payload.locale,
+            },
+            channelContext,
+            {
+              subject,
+              html: preview.html,
+              text: preview.text ?? "",
+              ...sender,
+              attachments: mailAttachments,
+            },
+          ),
         );
       } catch (error) {
         // Class and code only: the message can carry the address or a provider response body.

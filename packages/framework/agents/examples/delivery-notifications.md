@@ -61,6 +61,7 @@ The `support` feature `r.requires({ features: ["delivery"] })`: channels are fea
 - **Direct transport:** to send straight to Apple and Google, pass `createPlatformPushTransport({ ios: createApnsPushTransport({ teamId, keyId, privateKey, topic }), android: createFcmPushTransport({ projectId, clientEmail, privateKey }) })` from `@cosmicdrift/kumiko-bundled-features/channel-push` as `transport`. It routes each message by the platform of the stored device (`message.platform`) to APNs or FCM, with no Expo in between. It works in the device mode only: with `resolveToken` the message has no platform and is refused. A token rejected as `BadDeviceToken`, `DeviceTokenNotForTopic` or `INVALID_ARGUMENT` counts as a permanent failure, and the device is kept.
 - **Expo transport:** for an Expo app that sends through Expo's push service instead, pass `createExpoPushTransport({ onDeviceNotRegistered })` from `@cosmicdrift/kumiko-bundled-features/channel-push` as `transport`. It checks receipts after 60 s and calls `onDeviceNotRegistered(tokenHash)` for a token Expo reports as gone; match it with `pushTokenHashOf(token)` (the `tokenHash` field of `push-device`). A gone or otherwise permanently refused send counts as `failed` and is not retried. A project with Expo's enhanced push security needs `accessToken` (the Expo access token) on `createExpoPushTransport`, else Expo answers every send with 401.
 - **Catalog entry:** `catalog` on a notification states its kind, category, allowed channels and how long it may wait (`sound: true` on an `alarm` makes its push ring). `ticket-assigned` is a `notice` (the in-app entry always stays, email and push are on by default and can be switched off, also per category as `category:tickets`); `access-revoked` is a `security` message that no preference or unsubscribe stops. A channel missing from the entry is skipped as `channel_not_allowed`, and a queued message that is too old, or whose recipient was deleted, left the tenant or opted out meanwhile, is dropped at send time. With a catalog entry that allows `push`, `templates.push` is required (boot-checked) and only its title, text and `data.target` reach Apple and Google, never the rest of `data`; the entry's time to live becomes the push expiry, so an outdated alarm is not delivered hours later. Attempt log rows of `security` messages are kept for 3 years, all others for `attemptLogRetentionDays` (default 90).
+- **Withdrawing (`withdraw.integration.test.ts`):** `ctx.notify(type, { to, subjectKey, data })` names the occasion of a message. When the occasion falls away, a handler calls `ctx.dispatch.writeAs(createSystemUser(tenantId), DeliveryHandlers.withdraw, { subjectKey })` (see `escalation.ts`): a mail that still waits is not sent and the log shows "Withdrawn", the in-app message counts as read and carries `resolvedAt`, and the next push with the same `subjectKey` replaces the old one on the lock screen. The command is for the system role only, so the handler needs `systemScope: true` and its feature needs `r.systemScope()`; such a feature has no `ctx.db`, so keep it apart from the feature that stores your data. A key is 1 to 200 characters and must not hold personal data.
 
 ## Source files
 
@@ -549,6 +550,236 @@ describe("channel-push device mode", () => {
     );
     expect(afterLogout.status).toBe(200);
     expect(pushTransport.sent).toHaveLength(0);
+  });
+});
+```
+
+### src/__tests__/withdraw.integration.test.ts
+
+```ts
+// Withdrawing a notification whose occasion fell away.
+// 1. A ticket is escalated: the assignee gets an in-app message and a mail that waits in the queue
+// 2. The ticket is resolved before the queue worker runs
+// 3. The mail is never sent, the log says why and the message in the list shows as resolved
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  createChannelEmailFeature,
+  createInMemoryTransport,
+} from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import {
+  createChannelInAppFeature,
+  inAppMessagesTable,
+} from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createDeliveryFeature,
+  createDeliveryTestContext,
+  deliveryAttemptsTable,
+  deliveryWithdrawalsTable,
+  notificationPreferencesTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
+import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
+import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
+import {
+  createTenantFeature,
+  TenantQueries,
+  tenantMembershipsTable,
+} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestEnvelopeCipher, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { escalationFeature, TICKET_OVERDUE } from "../escalation";
+
+const emailTransport = createInMemoryTransport();
+const admin = TestUsers.admin;
+const assignee = createTestUser({ id: 7, roles: ["Support"] });
+
+let stack: TestStack;
+let jobRunner: JobRunner;
+
+beforeAll(async () => {
+  const redisUrl = process.env["REDIS_URL"];
+  if (!redisUrl) throw new Error("REDIS_URL required for the queued delivery recipe test");
+  // Without an address cipher the delivery service sends queued channels inline, not via the job.
+  const cipher = createTestEnvelopeCipher();
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createTenantFeature(),
+      createTemplateResolverFeature(),
+      createRendererFoundationFeature(),
+      createRendererMailHtmlFeature(),
+      createDeliveryFeature(),
+      createChannelInAppFeature(),
+      createChannelEmailFeature({
+        transport: emailTransport,
+        resolveEmail: async (userId) => `user-${userId}@example.com`,
+      }),
+      escalationFeature,
+    ],
+    extraContext: (deps) => {
+      jobRunner = createJobRunner({
+        registry: deps.registry,
+        context: { db: deps.db, configEncryption: cipher },
+        redisUrl,
+        consumerLane: "worker",
+        queueNamePrefix: `kumiko-withdraw-recipe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      });
+      return createDeliveryTestContext(deps, {
+        tenantUserIdsQuery: TenantQueries.resolveUserIds,
+        jobRunner,
+        addressCipher: cipher,
+      });
+    },
+  });
+  await unsafePushTables(stack.db, {
+    inAppMessagesTable,
+    notificationPreferencesTable,
+    tenantMembershipsTable,
+    deliveryWithdrawalsTable,
+  });
+  await seedNotificationTemplates(stack.db, stack.registry);
+});
+
+afterAll(async () => {
+  await jobRunner.stop();
+  await stack.cleanup();
+});
+
+describe("withdrawing a notification", () => {
+  test("alarm, then resolved: the waiting mail is not sent and the list shows it as resolved", async () => {
+    await stack.http.writeOk(
+      "support-escalation:write:ticket:escalate",
+      { ticketId: "t-1", title: "Printer ticket", assigneeId: assignee.id },
+      admin,
+    );
+    await stack.http.writeOk("support-escalation:write:ticket:resolve", { ticketId: "t-1" }, admin);
+
+    // The queue worker only starts now, after the occasion fell away.
+    await jobRunner.start();
+    await waitFor(async () => {
+      const rows = await selectMany(stack.db, deliveryAttemptsTable, {
+        notificationType: TICKET_OVERDUE,
+        channel: "email",
+      });
+      return rows.length > 0 && rows.every((row) => row["status"] === "skipped");
+    });
+
+    expect(emailTransport.sent).toHaveLength(0);
+    const [mail] = await selectMany(stack.db, deliveryAttemptsTable, {
+      notificationType: TICKET_OVERDUE,
+      channel: "email",
+    });
+    expect(mail?.["error"]).toBe("withdrawn");
+
+    const inbox = await stack.http.queryOk<{
+      rows: { title: string; isRead: boolean; resolvedAt: string | null }[];
+    }>("channel-in-app:query:inbox", {}, assignee);
+    expect(inbox.rows).toHaveLength(1);
+    expect(inbox.rows[0]?.isRead).toBe(true);
+    expect(inbox.rows[0]?.resolvedAt).not.toBeNull();
+  });
+});
+```
+
+### src/escalation.ts
+
+```ts
+// Withdrawing a notification whose occasion fell away.
+//
+// `ticket:escalate` tells the assignee that a ticket is overdue and names the occasion with
+// `subjectKey`. `ticket:resolve` is the one call an app makes when the occasion is gone: the mail
+// that still waits is not sent, the in-app message shows as resolved and a later push for the
+// same key replaces the old one on the lock screen.
+//
+// The feature needs `r.systemScope()`: the withdraw command is for the system role only, and
+// only a system-scoped handler may call it through `ctx.dispatch.writeAs`. A system-scoped
+// feature has no `ctx.db`, so it stays apart from the feature that stores the tickets.
+
+import { DeliveryHandlers } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import {
+  createSystemUser,
+  defineFeature,
+  QnTypes,
+  qn,
+  templateVariable,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+
+export const TICKET_OVERDUE = qn("support-escalation", QnTypes.notify, "ticket-overdue");
+
+export const overdueSubjectKey = (ticketId: string) => `ticket-overdue:${ticketId}`;
+
+export const escalationFeature = defineFeature("support-escalation", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.systemScope();
+
+  r.translations({
+    keys: {
+      "delivery.category.ticket-alerts.label": { en: "Ticket alerts" },
+      "delivery.category.ticket-alerts.hint": { en: "Tickets that are overdue." },
+    },
+  });
+
+  r.notification({
+    name: "ticket-overdue",
+    variables: { title: templateVariable.text({ required: true }) },
+    template: {
+      en: { body: '<h1>Overdue: <span data-variable="title"></span></h1>' },
+    },
+    meta: { en: { subject: "A ticket is overdue" } },
+    catalog: {
+      kind: "notice",
+      category: "ticket-alerts",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+    templates: {
+      inApp: (data) => ({ title: `Overdue: ${data["title"]}`, body: "Please have a look." }),
+    },
+  });
+
+  r.writeHandler({
+    name: "ticket:escalate",
+    schema: z.object({ ticketId: z.string(), title: z.string(), assigneeId: z.uuid() }),
+    handler: async (event, ctx) => {
+      if (ctx.notify === undefined) {
+        throw new Error("ticket:escalate needs ctx.notify, mount the delivery feature");
+      }
+      await ctx.notify(TICKET_OVERDUE, {
+        to: event.payload.assigneeId,
+        subjectKey: overdueSubjectKey(event.payload.ticketId),
+        data: { title: event.payload.title },
+      });
+      return { isSuccess: true as const, data: {} };
+    },
+    access: { roles: ["Admin", "Support"] },
+    systemScope: true,
+  });
+
+  r.writeHandler({
+    name: "ticket:resolve",
+    schema: z.object({ ticketId: z.string() }),
+    handler: async (event, ctx) => {
+      const withdrawn = await ctx.dispatch.writeAs(
+        createSystemUser(event.user.tenantId),
+        DeliveryHandlers.withdraw,
+        { subjectKey: overdueSubjectKey(event.payload.ticketId) },
+      );
+      if (!withdrawn.isSuccess) return withdrawn;
+      return { isSuccess: true as const, data: {} };
+    },
+    access: { roles: ["Admin", "Support"] },
+    systemScope: true,
   });
 });
 ```

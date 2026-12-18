@@ -84,6 +84,16 @@ async function failureOf(promise: Promise<unknown>): Promise<unknown> {
 }
 
 describe("apns transport", () => {
+  test("a collapse key goes out as apns-collapse-id, without one the header is absent", async () => {
+    const { seen, authority } = await startServer([{ status: 200 }, { status: 200 }]);
+    const transport = transportFor(authority);
+    const collapseKey = "c".repeat(32);
+    await transport.send({ ...MESSAGE, collapseKey });
+    await transport.send(MESSAGE);
+    expect(seen[0]?.headers["apns-collapse-id"]).toBe(collapseKey);
+    expect(seen[1]?.headers["apns-collapse-id"]).toBeUndefined();
+  });
+
   test("posts the alert with topic, push type, priority, expiry and a signed provider token", async () => {
     const { seen, authority } = await startServer([{ status: 200 }]);
     const transport = transportFor(authority, {

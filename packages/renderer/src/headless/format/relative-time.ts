@@ -81,3 +81,16 @@ export function formatRelativeTime(
     ? `${relative}, ${formatClock(atMs, safeLocale, options.timeZone)}`
     : relative;
 }
+
+/** Moment as a clock time when it falls on the same calendar day as `nowMs`, else date and time. */
+export function formatClockOrDateTime(
+  atMs: number,
+  nowMs: number,
+  locale: string,
+  timeZone?: string,
+): string {
+  const safeLocale = resolveSafeLocale(locale);
+  return calendarDayNumber(atMs, timeZone) === calendarDayNumber(nowMs, timeZone)
+    ? formatClock(atMs, safeLocale, timeZone)
+    : formatAbsolute(atMs, safeLocale, { withTime: true, timeZone });
+}

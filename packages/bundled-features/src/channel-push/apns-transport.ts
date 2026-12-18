@@ -150,6 +150,7 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
     jwt: string,
     priority: string,
     timeToLiveSeconds: number,
+    collapseKey: string | undefined,
   ): Promise<ApnsResponse> {
     return new Promise((resolve, reject) => {
       const usedSession = openSession();
@@ -161,6 +162,7 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
         "apns-push-type": "alert",
         "apns-priority": priority,
         "apns-expiration": String(Math.floor(Date.now() / 1000) + timeToLiveSeconds),
+        ...(collapseKey !== undefined && { "apns-collapse-id": collapseKey }),
         "content-type": "application/json",
       });
       let status = 0;
@@ -200,10 +202,14 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
     payload: string,
     priority: string,
     timeToLiveSeconds: number,
+    collapseKey: string | undefined,
   ): Promise<{ readonly response: ApnsResponse; readonly used: ProviderToken }> {
     try {
       const used = await currentProviderToken();
-      return { response: await post(path, payload, used.value, priority, timeToLiveSeconds), used };
+      return {
+        response: await post(path, payload, used.value, priority, timeToLiveSeconds, collapseKey),
+        used,
+      };
     } catch (err) {
       if (err instanceof PushPermanentError) throw err;
       log.warn(`push.apns request_failed ${errorKindOf(err)}`);
@@ -234,11 +240,24 @@ export function createApnsPushTransport(options: ApnsPushTransportOptions): Push
       const priority = shown.priority === "normal" ? "5" : "10";
       const timeToLiveSeconds = message.timeToLiveSeconds ?? NOTIFICATION_TTL_SECONDS;
       const path = `/3/device/${message.token}`;
-      let { response, used } = await attempt(path, payload, priority, timeToLiveSeconds);
+      const { collapseKey } = message;
+      let { response, used } = await attempt(
+        path,
+        payload,
+        priority,
+        timeToLiveSeconds,
+        collapseKey,
+      );
       if (response.reason === "ExpiredProviderToken") {
         // Sends rejected together renew once: only the token still stored is dropped.
         if (providerToken === used) providerToken = undefined;
-        ({ response, used } = await attempt(path, payload, priority, timeToLiveSeconds));
+        ({ response, used } = await attempt(
+          path,
+          payload,
+          priority,
+          timeToLiveSeconds,
+          collapseKey,
+        ));
       }
       if (response.status === 200) return;
       const rejection = rejectionOf(response);

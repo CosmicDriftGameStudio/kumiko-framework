@@ -6,7 +6,7 @@ evidence: "kumiko-framework#4239; packages/bundled-features/src/channel-whatsapp
 
 # WhatsApp (Meta Cloud API): inbound and outbound
 
-`channel-whatsapp` is a two-way WhatsApp Business channel, not a delivery channel: it is not registered in `delivery` and `ctx.notify` does not reach it. Inbound messages arrive as events; sending is a client you call from your own code. Everything is tenant-scoped, so each tenant uses its own Meta app.
+`channel-whatsapp` is a two-way WhatsApp Business channel: inbound messages arrive as events, and sending is a client you call from your own code. With the option `delivery` it is also a channel of `delivery` (see "As a delivery channel"); without it `ctx.notify` does not reach it. Everything is tenant-scoped, so each tenant uses its own Meta app.
 
 ## Setup
 
@@ -23,6 +23,16 @@ const whatsapp = createChannelWhatsappFeature();
 The feature requires `secrets`. The tenant stores three secrets: `channel-whatsapp:secret:access-token` (system-user token, sends messages and loads media), `channel-whatsapp:secret:app-secret` (signs the webhooks) and `channel-whatsapp:secret:verify-token` (answers the subscription handshake).
 
 In the Meta app, subscribe the webhook to `https://<host>/api/channel-whatsapp/webhook/<tenantId>` (`createWhatsappWebhookRoutes({ path })` overrides the path, which must contain `:tenantId`).
+
+## As a delivery channel
+
+```ts illustration
+const whatsapp = createChannelWhatsappFeature({
+  delivery: { phoneNumberId: "109876543210", resolvePhone: (db, { userId }) => phoneOf(db, userId) },
+});
+```
+
+With `delivery` set, the feature requires `delivery` and registers the queued channel `whatsapp`. A notification sends an approved Meta template by declaring `templates.whatsapp`, which returns `{ template: { name, language, parameters?, quickReplyPayloads? } }`; a catalog entry that allows `whatsapp` must have it, otherwise boot fails. `phoneNumberId` is one number, or a function `(db, { tenantId }) => Promise<string | null>` when each tenant has its own Meta app and number (null: the send fails as `missing_credentials`). A notification without `templates.whatsapp` output is skipped as `channel_not_allowed`, so apps with `resolvePhone` do not fill the log with errors for messages that were never meant for WhatsApp. A `route` address is the phone number; for a person with an account `resolvePhone` returns the number (no number: skipped as `no_address`). Hold, opt-out and the catalog apply as for mail and push. The attempt id travels as `biz_opaque_callback_data`, so Meta's status webhook reports back on the attempt: `delivered` and `read` confirm it, `failed` marks it undeliverable (the number is not blocked), `sent` changes nothing. A timeout, an unreachable Meta, HTTP 429, a 5xx answer or a Meta throttle code (4, 80007, 130429, 131056, which Meta mostly sends with HTTP 400) makes the job try again with the same attempt id; other rejections end the attempt as failed. Meta has no protection against sending twice: if Meta accepts a message and the answer is lost, the template can arrive twice.
 
 ## Inbound
 
