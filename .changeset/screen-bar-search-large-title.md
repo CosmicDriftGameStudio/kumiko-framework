@@ -8,6 +8,6 @@
 feature: renderer
 type: improvement
 title: Search and a stable large title for custom mobile screens
-detail: useScreenBar accepts search ({ placeholder, onChangeText, placement? }) and hands it to the navigation header like a list does; it is removed on unmount. The large title of lists, dashboards, detail pages, the home page and useScreenBar is enabled in a layout effect instead of an effect, so a screen whose rows come from the cache is laid out under the large bar. List pages of the native app ask for it as soon as they are opened; in the brand look only when the list's own title equals its menu label, otherwise the bar stays small as before. The bottom room for the search capsule is available as useSearchCapsuleInset.
+detail: useScreenBar accepts search ({ placeholder, onChangeText, placement? }) and hands it to the navigation header like a list does; it is removed on unmount. The large title of lists, dashboards, detail pages, the home page and useScreenBar is enabled in a layout effect instead of an effect, so a screen whose rows come from the cache is laid out under the large bar. The bottom room for the search capsule is available as useSearchCapsuleInset.
 migration: None.
 -->

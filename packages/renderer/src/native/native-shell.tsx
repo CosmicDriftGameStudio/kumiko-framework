@@ -3,7 +3,6 @@ import { Platform } from "react-native";
 import type { AppSchema } from "../app/feature-schema.ts";
 import type { NavRoute } from "../app/nav.tsx";
 import { buildNavRegistrySliceForApp } from "../app/nav-registry-slice.ts";
-import { screenTitleKey } from "../app/shell-breadcrumb.ts";
 import {
   allowedNavQnsFor,
   filterByAccess,
@@ -45,9 +44,7 @@ import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID } from "./shell-shared.ts";
 import type { SignInAccountActions } from "./sign-in-page.tsx";
 import { type SplitSelection, SplitShell } from "./split-shell.tsx";
 import { useSystemControls } from "./system-controls.ts";
-import { isSystemLook } from "./system-look.ts";
 import { SheetStackHost, SystemHeaderSheet } from "./system-sheet.tsx";
-import { useNativeTheme } from "./theme.tsx";
 import { detailStackOf, useLayoutCarriedStack } from "./use-layout-carried-stack.ts";
 
 function collectScreenLabels(nodes: readonly NavNode[], into: Map<string, string>): void {
@@ -61,32 +58,6 @@ function isActionFormScreen(app: AppSchema, screenId: string): boolean {
   return app.features.some((feature) =>
     feature.screens.some((screen) => screen.id === screenId && screen.type === "actionForm"),
   );
-}
-
-/**
- * The system ties a large title to the list it finds when the page appears, so a list page asks for it from the start.
- * In the brand look a list whose own title differs from the menu label keeps that title above its rows and the bar
- * stays small, as in `useNamesScreen` of the data table.
- */
-export function opensWithLargeTitle(args: {
-  readonly app: AppSchema;
-  readonly route: NavRoute;
-  readonly systemLook: boolean;
-  readonly labels: ReadonlyMap<string, string>;
-  readonly t: (key: string) => string;
-}): boolean {
-  const { app, route, systemLook, labels, t } = args;
-  const screenId = lastSegment(route.screenId);
-  const isList =
-    route.entityId === undefined &&
-    app.features.some((feature) =>
-      feature.screens.some(
-        (screen) =>
-          lastSegment(screen.id) === screenId &&
-          (screen.type === "entityList" || screen.type === "projectionList"),
-      ),
-    );
-  return isList && (systemLook || t(screenTitleKey(screenId)) === screenTitle(route, labels, t));
 }
 
 function useWorkspaceNavigation(
@@ -249,7 +220,6 @@ export function NativeShell({
   const splitActive = wide && selection !== undefined;
   const title = appName ?? t("kumiko.native.menu");
   const { Split, SplitInset } = useSystemControls();
-  const systemLook = isSystemLook(useNativeTheme());
   const { narrowStack, select, onStackChange } = useLayoutCarriedStack({
     routeMemory,
     selection,
@@ -275,10 +245,7 @@ export function NativeShell({
       titleFor={(route) =>
         route.screenId === HOME_SCREEN_ID ? title : accountOrScreenTitle(route, labels, t)
       }
-      largeTitleFor={(route) =>
-        route.screenId === HOME_SCREEN_ID ||
-        opensWithLargeTitle({ app, route, systemLook, labels, t })
-      }
+      largeTitleFor={(route) => route.screenId === HOME_SCREEN_ID}
       presentationFor={(route) => presentationOf(isActionFormScreen(app, route.screenId))}
       renderScreen={(route) =>
         route.screenId === HOME_SCREEN_ID ? (
