@@ -12,7 +12,7 @@ Kumiko apps from version 0.429.0 can answer MCP at `POST /api/mcp`. Only the gen
 - `originAllowlist`: browser origins allowed to call the route (requests without `Origin` pass).
 - `oauth`: discovery metadata for OAuth clients; needs `auth.publicOrigin`.
 
-If a custom handler is missing or the tool list is empty, the cause is usually a missing allowlist entry. Details: `agents/features.md` in the framework package (`node_modules/@cosmicdrift/kumiko-framework/`); do not guess options.
+An own handler becomes a tool only with an allowlist entry and a `description` (`kumiko agent lint` lists missing ones); own queries must also be `risk: "low"`. If even the generated tools are missing, check the token scopes, the owner's roles and `generatedTools`. Details: `agents/features.md` in the framework package (`node_modules/@cosmicdrift/kumiko-framework/`); do not guess options.
 
 ## 1. Switch it on
 
