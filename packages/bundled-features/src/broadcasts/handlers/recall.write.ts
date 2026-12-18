@@ -1,6 +1,6 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { BroadcastErrors, BroadcastState } from "../constants.ts";
-import { DRAFT_RESET, failBroadcast } from "../rules.ts";
+import { backToDraft, failBroadcast } from "../rules.ts";
 import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
 import { broadcastRecipientsTable } from "../tables.ts";
 
@@ -25,7 +25,12 @@ export const recallBroadcastWrite = defineWriteHandler({
       {
         id: row.id,
         version: row.version,
-        changes: { ...DRAFT_RESET, rejectionNote: null, rejectedByUserId: null, rejectedAt: null },
+        changes: {
+          ...backToDraft(row, event.user.id),
+          rejectionNote: null,
+          rejectedByUserId: null,
+          rejectedAt: null,
+        },
       },
       systemUser,
       db,

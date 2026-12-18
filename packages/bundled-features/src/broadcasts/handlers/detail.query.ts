@@ -13,7 +13,7 @@ import {
 } from "../constants.ts";
 import { mailTextOf } from "../notifications.ts";
 import { loadResults } from "../results.ts";
-import { isEditable, isEnded, isOwnText } from "../rules.ts";
+import { isEditable, isOwnText } from "../rules.ts";
 import { broadcastDb, listApproverIds, loadBroadcast } from "../store.ts";
 import { type BroadcastRow, broadcastRecipientsTable } from "../tables.ts";
 import {
@@ -78,6 +78,7 @@ function actorNames(db: TenantDb, row: BroadcastRow): Promise<ReadonlyMap<string
     row.approvedByUserId,
     row.stoppedByUserId,
     row.rejectedByUserId,
+    row.approvalWithdrawnByUserId,
     row.cancelledByUserId,
   ].filter((id): id is string => id !== null);
   return resolveUserDisplayNames(db, [...new Set(userIds)]);
@@ -129,6 +130,11 @@ function actorTexts(row: BroadcastRow, names: ReadonlyMap<string, string>, text:
     approvedText: who(row.approvedByUserId, row.approvedAt, "broadcasts.who.approved"),
     stoppedText: who(row.stoppedByUserId, row.stoppedAt, "broadcasts.who.stopped"),
     rejectedText: who(row.rejectedByUserId, row.rejectedAt, "broadcasts.who.rejected"),
+    withdrawnText: who(
+      row.approvalWithdrawnByUserId,
+      row.approvalWithdrawnAt,
+      "broadcasts.who.withdrawn",
+    ),
     cancelledText: who(row.cancelledByUserId, row.cancelledAt, "broadcasts.who.cancelled"),
   };
 }
@@ -205,8 +211,6 @@ export const broadcastDetailQuery = defineQueryHandler({
     const others = await listApproverIds(db, row, row.submittedByUserId ?? ctx.user.id);
     const state: BroadcastStateValue = row.state;
     const own = isOwnText(row, ctx.user.id);
-    const stoppedSums =
-      results === undefined ? "" : resultSentence(results, text, ctx.locale, isEnded(row));
     return {
       ...contentFields(row, state, text, ctx),
       countNow,
@@ -218,7 +222,7 @@ export const broadcastDetailQuery = defineQueryHandler({
       ...actorTexts(row, names, text, ctx),
       stopReason: row.stopReason ?? "",
       rejectionNote: row.rejectionNote ?? "",
-      resultText: stoppedSums,
+      resultText: resultColumnText(row, results, text, ctx.locale),
       sums: results?.sums ?? null,
       ...stateFlags(state),
       hasResults: results !== undefined,
@@ -230,6 +234,7 @@ export const broadcastDetailQuery = defineQueryHandler({
             ? text("broadcasts.when.now")
             : moment(row.sendAt, ctx.tz.user, ctx.locale),
       }),
+      nextStepText: state === BroadcastState.stopped ? text("broadcasts.stopped.next") : "",
       stopConfirm: text("broadcasts.stop.confirm"),
       notifiedText: await notifiedSentence(db, state, others, text, ctx.locale),
       versionText: isEditable(row) ? "" : text("broadcasts.version.frozen"),

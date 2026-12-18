@@ -54,6 +54,8 @@ export const approveBroadcastWrite = defineWriteHandler({
           state: BroadcastState.approved,
           approvedByUserId: event.user.id,
           approvedAt: Temporal.Now.instant(),
+          approvalWithdrawnByUserId: null,
+          approvalWithdrawnAt: null,
           recipientCount: audience.recipients.length,
           excludedCount,
           excludedJson: JSON.stringify(audience.excluded),

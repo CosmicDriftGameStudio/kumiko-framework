@@ -259,7 +259,11 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         // What happened comes first: who stopped or rejected it, when, and why.
         {
           visibleWhen: { field: "stoppedText", ne: "" },
-          fields: ["stoppedText", "stopReason"],
+          fields: [
+            "stoppedText",
+            "stopReason",
+            { field: "nextStepText", visible: { field: "nextStepText", ne: "" } },
+          ],
         },
         {
           visibleWhen: { field: "rejectionNote", ne: "" },
@@ -301,6 +305,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
             "writtenText",
             { field: "submittedText", visible: { field: "submittedText", ne: "" } },
             { field: "approvedText", visible: { field: "approvedText", ne: "" } },
+            { field: "withdrawnText", visible: { field: "withdrawnText", ne: "" } },
             { field: "notifiedText", visible: { field: "notifiedText", ne: "" } },
             { field: "versionText", visible: { field: "versionText", ne: "" } },
             { field: "cancelledText", visible: { field: "cancelledText", ne: "" } },
@@ -312,6 +317,8 @@ function detailScreen(): ProjectionDetailScreenDefinition {
       [
         "subject",
         "notifiedText",
+        "withdrawnText",
+        "nextStepText",
         "versionText",
         "rejectionNote",
         "rejectedText",
@@ -335,7 +342,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
     ),
     primaryAction: "submit",
     inlineActions: ["edit", "probe", "recipients", "print"],
-    footerActions: ["approve", "reject", "stop", "resume", "cancel"],
+    footerActions: ["approve", "reject", "stop", "copyStopped", "resume", "cancel"],
     actions: [
       {
         kind: "drawer",
@@ -436,6 +443,18 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         label: i18nKey("broadcasts.action.copy"),
         handler: BroadcastHandlers.copy,
         payload: { pick: ["id"] },
+        visible: { field: "isStopped", eq: false },
+        successMessage: i18nKey("broadcasts.action.copy.done"),
+      },
+      // A stopped text cannot change any more; the corrected one starts as a copy, in plain sight.
+      {
+        kind: "writeHandler",
+        id: "copyStopped",
+        label: i18nKey("broadcasts.action.copyStopped"),
+        handler: BroadcastHandlers.copy,
+        payload: { pick: ["id"] },
+        style: "secondary",
+        visible: { field: "isStopped", eq: true },
         successMessage: i18nKey("broadcasts.action.copy.done"),
       },
       {

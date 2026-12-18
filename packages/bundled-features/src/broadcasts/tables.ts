@@ -60,6 +60,8 @@ export const broadcastEntity = createEntity({
     stoppedAt: createTimestampField(),
     rejectedByUserId: createTextField(userRef),
     rejectedAt: createTimestampField(),
+    approvalWithdrawnByUserId: createTextField(userRef),
+    approvalWithdrawnAt: createTimestampField(),
     cancelledByUserId: createTextField(userRef),
     cancelledAt: createTimestampField(),
     stopReason: createTextField(operatorText),
@@ -93,6 +95,8 @@ export const broadcastsTable = pgTable("read_broadcasts", {
   stoppedAt: instant("stopped_at"),
   rejectedByUserId: text("rejected_by_user_id"),
   rejectedAt: instant("rejected_at"),
+  approvalWithdrawnByUserId: text("approval_withdrawn_by_user_id"),
+  approvalWithdrawnAt: instant("approval_withdrawn_at"),
   cancelledByUserId: text("cancelled_by_user_id"),
   cancelledAt: instant("cancelled_at"),
   stopReason: text("stop_reason"),
@@ -126,6 +130,8 @@ export type BroadcastRow = {
   readonly stoppedAt: Temporal.Instant | null;
   readonly rejectedByUserId: string | null;
   readonly rejectedAt: Temporal.Instant | null;
+  readonly approvalWithdrawnByUserId: string | null;
+  readonly approvalWithdrawnAt: Temporal.Instant | null;
   readonly cancelledByUserId: string | null;
   readonly cancelledAt: Temporal.Instant | null;
   readonly stopReason: string | null;

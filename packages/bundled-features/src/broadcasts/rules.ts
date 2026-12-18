@@ -84,7 +84,7 @@ export function contentChanges(content: BroadcastContent) {
 }
 
 // Taking back the approval: whatever was frozen or said is void, the text is a draft again.
-export const DRAFT_RESET = {
+const DRAFT_RESET = {
   state: BroadcastState.draft,
   submittedByUserId: null,
   submittedAt: null,
@@ -94,6 +94,16 @@ export const DRAFT_RESET = {
   excludedCount: null,
   excludedJson: null,
 } as const;
+
+// Taking back an approved text leaves a trace: who did it and when, until the next approval.
+export function backToDraft(row: Pick<BroadcastRow, "state">, userId: string) {
+  if (row.state !== BroadcastState.approved) return DRAFT_RESET;
+  return {
+    ...DRAFT_RESET,
+    approvalWithdrawnByUserId: userId,
+    approvalWithdrawnAt: Temporal.Now.instant(),
+  };
+}
 
 const STATES_BEFORE_SEND: readonly BroadcastStateValue[] = [
   BroadcastState.draft,

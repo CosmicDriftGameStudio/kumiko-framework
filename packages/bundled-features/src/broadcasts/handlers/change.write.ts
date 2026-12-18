@@ -2,9 +2,9 @@ import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { BroadcastErrors, BroadcastState } from "../constants.ts";
 import {
+  backToDraft,
   contentChanges,
   contentSchema,
-  DRAFT_RESET,
   failBroadcast,
   isEditable,
   linkIsComplete,
@@ -34,7 +34,7 @@ export const changeBroadcastWrite = defineWriteHandler({
         version: row.version,
         changes: {
           ...contentChanges(event.payload),
-          ...(row.state === BroadcastState.draft ? {} : DRAFT_RESET),
+          ...(row.state === BroadcastState.draft ? {} : backToDraft(row, event.user.id)),
           lastChangedByUserId: event.user.id,
           rejectionNote: null,
           rejectedByUserId: null,
