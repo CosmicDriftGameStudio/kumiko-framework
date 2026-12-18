@@ -153,6 +153,18 @@ const probeFeature = defineFeature(FEATURE, (r) => {
     },
   });
 
+  r.queryHandler({
+    name: "read-projection-all-tenants",
+    schema: z.object({}),
+    access: { roles: ["Admin"] },
+    escapeHatch: { reason: ESCAPE_REASON, grants: ["systemIdentity"] },
+    handler: async (_query, ctx) => ({
+      rows: await ctx.dispatch.queryProjection(`${FEATURE}:projection:none`, {
+        unsafeAllTenants: true,
+      }),
+    }),
+  });
+
   r.writeHandler({
     name: "override-write",
     schema: z.object({ tenantIdOverride: z.string().optional() }),
@@ -233,6 +245,7 @@ const QNS = [
   `${FEATURE}:query:own-tenant-report`,
   `${FEATURE}:write:override-write`,
   `${FEATURE}:query:switch-identity`,
+  `${FEATURE}:query:read-projection-all-tenants`,
   `${FEATURE}:query:plain`,
   `${SYSTEM_FEATURE}:query:ping`,
   `${CATALOG_FEATURE}:query:catalog:list`,
@@ -443,6 +456,22 @@ describe("a token user dispatched without a request store", () => {
         tokenAdmin,
       ),
     ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  test("a cross-tenant projection read is refused", async () => {
+    await expect(
+      stack.dispatcher.query(`${FEATURE}:query:read-projection-all-tenants`, {}, tokenAdmin),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  test("a hook with an unsafeRaw grant gets no raw access", async () => {
+    const result = await stack.dispatcher.write(
+      `${HOOK_FEATURE}:write:hooked:create`,
+      { title: "x" },
+      tokenAdmin,
+    );
+    expect(result).toMatchObject({ isSuccess: false, error: { code: "access_denied" } });
+    expect(await selectMany(stack.db, hookedTable, {})).toHaveLength(0);
   });
 
   test("the same calls work for a session user", async () => {

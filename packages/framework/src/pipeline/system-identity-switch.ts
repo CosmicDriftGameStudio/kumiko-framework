@@ -199,6 +199,7 @@ export function createGatedMemberReader(
 type GatedProjectionReaderSource = {
   readonly ungated: ProjectionReader;
   readonly report?: EscapeHatchReporter;
+  readonly caller?: SessionUser;
 };
 
 // Same idea, for ctx.dispatch.queryProjection — a single function rather than a pair.
@@ -213,6 +214,7 @@ export function createGatedProjectionReader(
   ungated: ProjectionReader,
   audit?: IdentitySwitchAudit,
   projectionHasTenantColumn: (qualifiedName: string) => boolean = () => true,
+  caller?: SessionUser,
 ): ProjectionReader {
   const gated = async <T = Record<string, unknown>>(
     qualifiedName: string,
@@ -220,7 +222,7 @@ export function createGatedProjectionReader(
   ): Promise<readonly T[]> => {
     if (options?.unsafeAllTenants === true && projectionHasTenantColumn(qualifiedName)) {
       if (!hasGrant) throw unsafeAllTenantsDenied(callerLabel);
-      if (isTokenBoundScope()) {
+      if (isTokenCaller(caller)) {
         throw tokenSessionTenantBoundDenied(callerLabel, "read a projection across tenants");
       }
       if (audit?.reason !== undefined) {
@@ -229,7 +231,7 @@ export function createGatedProjectionReader(
     }
     return ungated<T>(qualifiedName, options);
   };
-  ungatedProjectionReaderByGated.set(gated, { ungated, report: audit?.report });
+  ungatedProjectionReaderByGated.set(gated, { ungated, report: audit?.report, caller });
   return gated;
 }
 
@@ -355,6 +357,8 @@ function gatedProjectionReaderField(
       escapeHatch !== undefined,
       ungated,
       audit,
+      undefined,
+      source?.caller,
     ),
   };
 }
@@ -374,8 +378,11 @@ function regatedDb(
 }
 
 // A token session never gets raw db access back through a hook of its own.
-function hookRawHatch(escapeHatch: EscapeHatchDeclaration | undefined) {
-  return isTokenBoundScope() ? undefined : escapeHatchFor(escapeHatch, "unsafeRaw");
+function hookRawHatch(
+  escapeHatch: EscapeHatchDeclaration | undefined,
+  caller: SessionUser | undefined,
+) {
+  return isTokenCaller(caller) ? undefined : escapeHatchFor(escapeHatch, "unsafeRaw");
 }
 
 export function withHookEscapeHatchGrant<TContext extends object>(
@@ -397,7 +404,13 @@ export function withHookEscapeHatchGrant<TContext extends object>(
   const ctxDbOutsideTransaction = readObjectMember(ctxDb, "outsideTransaction");
   const ctxSystemDb = readObjectMember(context, "systemDb");
   const identityHatch = escapeHatchFor(escapeHatch, "systemIdentity");
-  const rawHatch = hookRawHatch(escapeHatch);
+  const rawHatch = hookRawHatch(
+    escapeHatch,
+    resolveDispatcherCaller(
+      ctxQueryAs && sourceByGated.get(ctxQueryAs),
+      ctxWriteAs && sourceByGated.get(ctxWriteAs),
+    ),
+  );
   if (
     !ctxQueryAs &&
     !ctxWriteAs &&
