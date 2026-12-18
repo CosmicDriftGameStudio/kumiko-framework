@@ -64,7 +64,7 @@ export type { ToolbarActionButton };
 export type { RenderListProps } from "./render-list-types.ts";
 
 function headerSlotOf(notices: ReactNode, mounted: ReactNode): ReactNode {
-  if (notices === undefined) return mounted;
+  if (notices === undefined && mounted === undefined) return undefined;
   return (
     <>
       {notices}

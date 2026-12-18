@@ -107,7 +107,7 @@ export function fieldDescriptionResolver(
 
 // The hub serves an answer another view still holds (and revalidates it in the background), but the
 // form seeds its inputs once: opening it from that answer would pin stale values.
-function useRefetchOnOpen(query: {
+export function useRefetchOnOpen(query: {
   readonly data: unknown;
   readonly refetch: () => Promise<void>;
 }): boolean {

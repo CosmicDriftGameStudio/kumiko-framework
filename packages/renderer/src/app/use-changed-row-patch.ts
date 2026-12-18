@@ -356,7 +356,9 @@ function keepsMembership(shown: Row, pushed: Row, columns: readonly string[]): b
 }
 
 function pushedRowOf(events: readonly LiveEvent[], id: string): Row | undefined {
-  const newest = events.filter((event) => event.data.id === id).at(-1);
+  const newest = events
+    .filter((event) => event.data.id === id || event.data.ids?.includes(id) === true)
+    .at(-1);
   return newest?.data.row;
 }
 

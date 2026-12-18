@@ -99,15 +99,19 @@ export function useRowDecoration(
     .filter((id) => !accumulated.answeredIds.has(id))
     .slice(0, accumulated.batchSize);
   const enabled = decoration !== undefined && idsToSend.length > 0;
-  const { data, error } = useQuery<unknown>(
+  const { data, error, refetch } = useQuery<unknown>(
     decoration?.query ?? "",
     { ...decoration?.params, ids: idsToSend },
     { enabled },
   );
 
   const sentIdsRef = useRef(idsToSend);
+  const lastRequestFailedRef = useRef(false);
+  const refetchRef = useRef(refetch);
   useEffect(() => {
     sentIdsRef.current = idsToSend;
+    lastRequestFailedRef.current = error !== null;
+    refetchRef.current = refetch;
   });
 
   const absorbedAnswerRef = useRef<unknown>(null);
@@ -147,6 +151,8 @@ export function useRowDecoration(
         ...(current.resetKey === resetKey ? current : emptyAccumulated(resetKey)),
         answeredIds: new Set(),
       }));
+      // Resetting after a failed request leaves the ids to send, and with them the query key, unchanged: nothing would ask again.
+      if (lastRequestFailedRef.current) void refetchRef.current();
       return;
     }
     // skip: grouped rows are rebuilt on every render, object identity says nothing there
@@ -168,6 +174,13 @@ export function useRowDecoration(
   const fieldsById = accumulated.fieldsById;
   // Without a connection the list keeps its last rows, so their decoration stays with them.
   const refused = error !== null && error.code !== "network_error";
+  useEffect(() => {
+    // A refusal says the old data must not be shown any more, also not after a later network error.
+    if (!refused) return;
+    setStored((current) =>
+      current.fieldsById.size === 0 ? current : { ...current, fieldsById: new Map() },
+    );
+  }, [refused]);
   const decorated = decoration !== undefined && !refused;
   return useMemo(
     () => (decorated ? applyDecorationFields(rows, fieldsById) : rows),

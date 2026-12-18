@@ -14,6 +14,7 @@ import {
   type RenderEditControls,
 } from "../components/render-edit.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
+import type { QueryLoadOutcome } from "../context/query-hub.ts";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import { useOptionalCurrentUser } from "../current-user.tsx";
 import type { FormValues, SubmitResult, Translate } from "../headless/index.ts";
@@ -95,6 +96,7 @@ export function EntityEditScreen({
   if (entityId !== undefined) {
     return (
       <EntityEditUpdateBody
+        key={entityId}
         schema={schema}
         screen={screen}
         entity={entity}
@@ -384,7 +386,7 @@ function EntityEditUpdateBody({
         entityId={entityId}
         record={record}
         onReload={reloadDiscardingInput}
-        onRefetch={detailQuery.refetch}
+        onRefetch={detailQuery.refetchWithOutcome}
         onDirtyChange={setFormDirty}
         recordGone={recordGone}
         {...(translate !== undefined && { translate })}
@@ -419,7 +421,7 @@ function EntityEditUpdateForm({
   /** Refetches and remounts the form: for a header action the user confirmed to discard input for. */
   readonly onReload: () => Promise<void> | void;
   /** Refetches only; the form merges the newer record into what the user typed. */
-  readonly onRefetch: () => Promise<void> | void;
+  readonly onRefetch: () => Promise<QueryLoadOutcome>;
   readonly onDirtyChange: (dirty: boolean) => void;
   readonly recordGone: boolean;
   readonly translate?: Translate;
@@ -807,6 +809,7 @@ function EntityEditSingletonBody({
       <>
         {refetchErrorBanner}
         <EntityEditUpdateBody
+          key={existingId}
           schema={schema}
           screen={screen}
           entity={entity}

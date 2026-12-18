@@ -301,4 +301,18 @@ describe("changed row patch with pushed rows", () => {
     expect(idsOfInFilter(server.state.calls[1] ?? {})).toEqual(["b"]);
     expect(namesOf(hook.result.current.rows)).toEqual(["a", "b fetched"]);
   });
+
+  test("a bundled frame after a single frame for the same row drops the older pushed row", async () => {
+    const server = createServer([row("a"), row("b")]);
+    const { hook, feed } = setup(server, BY_ID);
+    await advance(0);
+
+    server.state.rows = [row("a"), row("b", 3, "b fetched")];
+    feed.emit("b", 2, row("b", 2, "b pushed"));
+    feed.emitIds(["b"]);
+    await settle();
+
+    expect(server.state.calls).toHaveLength(2);
+    expect(namesOf(hook.result.current.rows)).toEqual(["a", "b fetched"]);
+  });
 });

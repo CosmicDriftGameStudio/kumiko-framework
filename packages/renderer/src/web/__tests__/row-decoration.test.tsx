@@ -223,8 +223,8 @@ function renderHarness(
 }
 
 // Shares the decoration's request, so the test sees when its refresh has failed.
-function Failure() {
-  const { error } = useQuery(DECORATION_QUERY, { ids: ["a"] });
+function Failure({ ids = ["a"] }: { readonly ids?: readonly string[] }) {
+  const { error } = useQuery(DECORATION_QUERY, { ids });
   return <p data-testid="error">{error?.code ?? ""}</p>;
 }
 
@@ -252,6 +252,78 @@ describe("useRowDecoration after a failed refresh", () => {
     view.rerender(tree([{ id: "a", stage: "raw" }]));
     await waitFor(() => expect(screen.getByTestId("error").textContent).toBe(code));
     expect(screen.getByTestId("out").textContent).toBe(shown);
+  });
+});
+
+describe("useRowDecoration recovery", () => {
+  const failure = (code: string) => ({
+    isSuccess: false as const,
+    error: { code, httpStatus: 0, i18nKey: "", message: code },
+  });
+
+  test("after a network error the next list answer with the same ids asks again", async () => {
+    let failing = false;
+    let stage = "v1";
+    const query: MockQueryHandler = async () =>
+      failing
+        ? failure("network_error")
+        : { isSuccess: true, data: { rows: [{ id: "a", stage }] } };
+    const dispatcher = createMockDispatcher({ query });
+    const tree = (rows: readonly HarnessRow[]) => (
+      <DispatcherProvider dispatcher={dispatcher}>
+        <Harness rows={rows} resetKey="k1" token={rows} />
+        <Failure />
+      </DispatcherProvider>
+    );
+    const view = render(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("v1"));
+
+    failing = true;
+    view.rerender(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("network_error"));
+
+    failing = false;
+    stage = "v2";
+    view.rerender(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("v2"));
+  });
+
+  test("a refused decoration is not shown again after a later network error", async () => {
+    let answer: "ok" | "access_denied" | "network_error" = "ok";
+    const query: MockQueryHandler = async () =>
+      answer === "ok"
+        ? {
+            isSuccess: true,
+            data: {
+              rows: [
+                { id: "a", stage: "kept" },
+                { id: "b", stage: "kept" },
+              ],
+            },
+          }
+        : failure(answer);
+    const dispatcher = createMockDispatcher({ query });
+    const both = [
+      { id: "a", stage: "raw" },
+      { id: "b", stage: "raw" },
+    ];
+    const tree = (rows: readonly HarnessRow[], probeIds: readonly string[]) => (
+      <DispatcherProvider dispatcher={dispatcher}>
+        <Harness rows={rows} resetKey="k1" token={rows} />
+        <Failure ids={probeIds} />
+      </DispatcherProvider>
+    );
+    const view = render(tree(both, ["a", "b"]));
+    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("kept,kept"));
+
+    answer = "access_denied";
+    view.rerender(tree([...both], ["a", "b"]));
+    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("access_denied"));
+
+    answer = "network_error";
+    view.rerender(tree([{ id: "b", stage: "raw" }], ["b"]));
+    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("network_error"));
+    expect(screen.getByTestId("out").textContent).toBe("raw");
   });
 });
 

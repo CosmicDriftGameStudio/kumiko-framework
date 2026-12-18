@@ -4,6 +4,7 @@ import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
 import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-states.tsx";
 import { RecordNotFoundState } from "../app/screen-shared.tsx";
+import { ScreenStateFrame } from "../app/screen-state-frame.tsx";
 import { RelatedListSection } from "../components/related-list-section.tsx";
 import type { RenderEditAction } from "../components/render-edit.tsx";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
@@ -469,7 +470,9 @@ export function NativeProjectionDetail({
   return (
     <>
       {model.gate !== null || record === null ? (
-        model.gate
+        model.gate === null ? null : (
+          <ScreenStateFrame>{model.gate}</ScreenStateFrame>
+        )
       ) : (
         <SectionPage
           model={model}

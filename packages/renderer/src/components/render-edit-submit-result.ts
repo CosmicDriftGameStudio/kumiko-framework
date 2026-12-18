@@ -68,6 +68,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   }
 
   async function mergeAfterConflict(
+    error: DispatcherError,
     options: RenderEditSubmitOptions<TValues> | undefined,
   ): Promise<void> {
     // The same save again: without its options a footer action would lose its patch, and "Save and
@@ -76,11 +77,20 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
       () => void draft.refs.handleSubmitRef.current({ ...options, isRepeat: true }),
     );
     try {
-      await props.onReload?.();
+      const outcome = await props.onReload?.();
+      if (outcome === "failed") {
+        // No fresh record arrived: a second save with the old version would only conflict again.
+        form.live.cancelConflictMerge();
+        state.setFormErrorSource("submit");
+        state.setFormError(error);
+        return;
+      }
       form.live.finishConflictMerge();
     } catch {
       // The refetch failed: no merge will come, so no automatic second save may stay armed.
       form.live.cancelConflictMerge();
+      state.setFormErrorSource("submit");
+      state.setFormError(error);
     }
   }
 
@@ -90,7 +100,7 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   ): void {
     if (mergesInsteadOfReloading(error)) {
       state.setFormError(null);
-      void mergeAfterConflict(options);
+      void mergeAfterConflict(error, options);
       return;
     }
     const fieldIssues = error.details?.fields ?? [];

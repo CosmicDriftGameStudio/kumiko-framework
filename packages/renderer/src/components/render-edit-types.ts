@@ -64,7 +64,7 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   // biome-ignore lint/suspicious/noConfusingVoidType: existing `() => void` callbacks must stay assignable
   readonly onDelete?: () => Promise<DispatcherError | void> | DispatcherError | void;
   readonly onCancel?: () => void;
-  /** Reloads the host record. A host that also re-seeds embedded related lists (bumps `refreshToken`) resolves `true`, so a row write does not make the list query again. */
+  /** Reloads the host record. A host that also re-seeds embedded related lists (bumps `refreshToken`) resolves `true`, so a row write does not make the list query again. With `adoptServerChanges` it may resolve `"failed"` when no fresh record arrived, which cancels the merge after a version conflict. */
   readonly onReload?: () => unknown;
   /** Bumped by the host after it refetched `initial`. A change (not the mount)
    *  re-seeds a clean form with the new `initial` and makes embedded relatedList
