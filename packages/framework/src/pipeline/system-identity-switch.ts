@@ -411,17 +411,16 @@ export function withHookEscapeHatchGrant<TContext extends object>(
       ctxWriteAs && sourceByGated.get(ctxWriteAs),
     ),
   );
-  if (
-    !ctxQueryAs &&
-    !ctxWriteAs &&
-    !ctxResolveActiveMembership &&
-    !ctxQueryAsMember &&
-    !ctxQueryProjection &&
-    !ctxDb &&
-    !ctxSystemDb
-  ) {
-    return context;
-  }
+  const gateableMembers = [
+    ctxQueryAs,
+    ctxWriteAs,
+    ctxResolveActiveMembership,
+    ctxQueryAsMember,
+    ctxQueryProjection,
+    ctxDb,
+    ctxSystemDb,
+  ];
+  if (gateableMembers.every((member) => !member)) return context;
 
   return {
     ...context,

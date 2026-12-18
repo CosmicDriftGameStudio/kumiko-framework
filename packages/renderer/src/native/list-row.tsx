@@ -310,6 +310,82 @@ function StatusTile({
   );
 }
 
+function metaPartOf(
+  row: ListRowViewModel,
+  col: ListColumnViewModel,
+  text: (col: ListColumnViewModel | undefined) => string,
+): { key: string; text: string } {
+  return {
+    key: col.field,
+    text:
+      col.cardLabel === true && !isBareBoolean(row, col) && text(col) !== ""
+        ? `${col.label}: ${text(col)}`
+        : text(col),
+  };
+}
+
+// A row that opens nothing has no other place for its long text, so its multiline columns stay paragraphs.
+function splitMetaColumns<C extends ListColumnViewModel>({
+  roles,
+  editedFields,
+  paragraphsAllowed,
+  hasText,
+}: {
+  readonly roles: ReturnType<typeof cardColumnRoles<C>>;
+  readonly editedFields: ReadonlySet<string>;
+  readonly paragraphsAllowed: boolean;
+  readonly hasText: (col: C) => boolean;
+}): { metaColumns: C[]; paragraphs: C[] } {
+  const lineColumns = cardMetaLines(
+    roles.meta.filter((col) => col !== roles.time && !editedFields.has(col.field)),
+  ).flat();
+  const isParagraph = (col: C): boolean => paragraphsAllowed && col.multiline === true;
+  return {
+    metaColumns: lineColumns.filter((col) => !isParagraph(col)),
+    paragraphs: lineColumns.filter(isParagraph).filter(hasText),
+  };
+}
+
+function RowLead({
+  lead: roleLead,
+  row,
+  titleText,
+  editedFields,
+  text,
+  look,
+}: {
+  readonly lead: ListColumnViewModel | undefined;
+  readonly row: ListRowViewModel;
+  readonly titleText: string;
+  readonly editedFields: ReadonlySet<string>;
+  readonly text: (col: ListColumnViewModel | undefined) => string;
+  readonly look: RowLook;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  // The card's leading image is not drawn.
+  const lead = roleLead !== undefined && editedFields.has(roleLead.field) ? undefined : roleLead;
+  const leadText = leadSentenceOf(lead, row, text);
+  if (leadText === "") return null;
+  const leadTone = toneNameOf(stringValueOf(row, lead?.hint?.toneField));
+  const leadRepeatsTitle = isSystemLook(theme) && repeatsTitle(leadText, titleText);
+  return (
+    <Text
+      testID="row-lead"
+      numberOfLines={2}
+      style={[
+        styles.lead,
+        leadRepeatsTitle ? styles.textMuted : undefined,
+        leadColorOf(theme, leadTone, leadRepeatsTitle),
+        look.muted ? styles.textMuted : undefined,
+        look.struck ? styles.textStruck : undefined,
+      ]}
+    >
+      {leadText}
+    </Text>
+  );
+}
+
 function RowText({
   columns,
   row,
@@ -341,33 +417,18 @@ function RowText({
   const roles = cardColumnRoles(columns);
   const text = (col: ListColumnViewModel | undefined): string =>
     col === undefined ? "" : cellText(row, col, locale, t);
-  const metaPart = (col: ListColumnViewModel): { key: string; text: string } => ({
-    key: col.field,
-    text:
-      col.cardLabel === true && !isBareBoolean(row, col) && text(col) !== ""
-        ? `${col.label}: ${text(col)}`
-        : text(col),
-  });
   // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
   // A row that opens nothing has no other place for its long text.
-  const showsParagraphs = useEmbeddedRows() || !opens;
-  const lineColumns = cardMetaLines(
-    roles.meta.filter((col) => col !== roles.time && !editedFields.has(col.field)),
-  ).flat();
-  const isParagraph = (col: ListColumnViewModel): boolean =>
-    showsParagraphs && col.multiline === true;
-  const metaColumns = lineColumns.filter((col) => !isParagraph(col));
-  const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
-  // The card's leading image is not drawn.
-  const lead =
-    roles.lead !== undefined && editedFields.has(roles.lead.field) ? undefined : roles.lead;
-  const leadText = leadSentenceOf(lead, row, text);
-  const leadTone = toneNameOf(stringValueOf(row, lead?.hint?.toneField));
+  const embeddedRows = useEmbeddedRows();
+  const { metaColumns, paragraphs } = splitMetaColumns({
+    roles,
+    editedFields,
+    paragraphsAllowed: embeddedRows || !opens,
+    hasText: (col) => text(col) !== "",
+  });
   const notePart = look.note === undefined ? [] : [{ key: "row-note", text: look.note }];
   // The system look states no normal state: "Active" on every row says nothing.
   const statusPart = statusPartOf(roles.status, row, editedFields, system, text);
-  const leadRepeatsTitle = system && repeatsTitle(leadText, text(roles.title));
-  const leadColor = leadColorOf(theme, leadTone, leadRepeatsTitle);
   const dimmed = look.muted ? styles.textMuted : undefined;
   const struck = look.struck ? styles.textStruck : undefined;
   return (
@@ -388,23 +449,20 @@ function RowText({
         </Text>
         {time === "" ? null : <Text style={styles.time}>{time}</Text>}
       </View>
-      {leadText === "" ? null : (
-        <Text
-          testID="row-lead"
-          numberOfLines={2}
-          style={[
-            styles.lead,
-            leadRepeatsTitle ? styles.textMuted : undefined,
-            leadColor,
-            dimmed,
-            struck,
-          ]}
-        >
-          {leadText}
-        </Text>
-      )}
+      <RowLead
+        lead={roles.lead}
+        row={row}
+        titleText={text(roles.title)}
+        editedFields={editedFields}
+        text={text}
+        look={look}
+      />
       <MetaLine
-        parts={[...notePart, ...statusPart, ...metaColumns.map(metaPart)]}
+        parts={[
+          ...notePart,
+          ...statusPart,
+          ...metaColumns.map((col) => metaPartOf(row, col, text)),
+        ]}
         struck={look.struck}
       />
       {paragraphs.map((col) => (

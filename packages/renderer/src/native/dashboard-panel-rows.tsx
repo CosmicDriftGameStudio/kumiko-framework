@@ -366,6 +366,99 @@ export function PanelError({
   );
 }
 
+type PanelColumnOf = ReturnType<typeof panelColumnsOf>[number];
+type PanelRowValues = Readonly<Record<string, unknown>>;
+
+function rowBadgesOf(
+  columns: readonly PanelColumnOf[],
+  row: PanelRowValues,
+  locale: string,
+  translate: Translate,
+) {
+  return columns.flatMap((column) => {
+    const text = panelCellText(column, row, locale, translate);
+    const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
+    return text === ""
+      ? []
+      : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
+  });
+}
+
+function rowActionsOf(
+  columns: readonly PanelColumnOf[],
+  row: PanelRowValues,
+  locale: string,
+  translate: Translate,
+  linkOf: (column: PanelColumnOf) => { readonly onPress: () => void } | undefined,
+) {
+  const candidates = columns.map((column) => ({
+    column,
+    text: panelCellText(column, row, locale, translate),
+    link: linkOf(column),
+  }));
+  const actions = candidates.flatMap(({ column, text, link }) =>
+    text === "" || link === undefined ? [] : [{ column, text, onPress: link.onPress }],
+  );
+  // A data column whose link does not resolve keeps its text, like the web cell; only a bare button has nothing to show.
+  const unlinkedTexts = candidates
+    .filter(({ column, link }) => link === undefined && column.display !== "button")
+    .map(({ text }) => text);
+  return { actions, unlinkedTexts };
+}
+
+function RowActionButtons({
+  panelId,
+  index,
+  actions,
+}: {
+  readonly panelId: string;
+  readonly index: number;
+  readonly actions: ReturnType<typeof rowActionsOf>["actions"];
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  return (
+    <View style={styles.actions}>
+      {actions.map((action) => (
+        <Pressable
+          key={action.column.field}
+          role="button"
+          accessibilityLabel={action.text}
+          testID={`dashboard-panel-${panelId}-row-${index}-action-${action.column.field}`}
+          style={styles.rowAction}
+          onPress={action.onPress}
+        >
+          <Text style={styles.action}>{action.text}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function RowBadges({
+  panelId,
+  index,
+  badges,
+}: {
+  readonly panelId: string;
+  readonly index: number;
+  readonly badges: ReturnType<typeof rowBadgesOf>;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  if (badges.length === 0) return null;
+  return (
+    <View style={styles.badges}>
+      {badges.map((badge) => (
+        <NativeStatusBadge
+          key={badge.column.field}
+          value={badge.text}
+          tone={badge.tone}
+          testId={`dashboard-panel-${panelId}-row-${index}-badge-${badge.column.field}`}
+        />
+      ))}
+    </View>
+  );
+}
+
 type ListEnvelope = { readonly rows?: readonly Readonly<Record<string, unknown>>[] };
 
 function useFooterTarget(link: DashboardListPanel["footerLink"]): (() => void) | undefined {
@@ -437,13 +530,7 @@ export function ListPanel({
           (column) => panelTimeText(column, row, locale, translate, nowMs) !== undefined,
         );
         const detail = panelDetailText(columns, row, wide);
-        const badges = layout.badges.flatMap((column) => {
-          const text = panelCellText(column, row, locale, translate);
-          const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
-          return text === ""
-            ? []
-            : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
-        });
+        const badges = rowBadgesOf(layout.badges, row, locale, translate);
         const linkOf = (column: (typeof columns)[number]) =>
           column.linkScreenField === undefined
             ? undefined
@@ -452,18 +539,13 @@ export function ListPanel({
                 column.linkScreenField,
                 column.linkParamsField,
               )(undefined, row);
-        const actionCandidates = layout.actions.map((column) => ({
-          column,
-          text: panelCellText(column, row, locale, translate),
-          link: linkOf(column),
-        }));
-        const actions = actionCandidates.flatMap(({ column, text, link }) =>
-          text === "" || link === undefined ? [] : [{ column, text, onPress: link.onPress }],
+        const { actions, unlinkedTexts } = rowActionsOf(
+          layout.actions,
+          row,
+          locale,
+          translate,
+          linkOf,
         );
-        // A data column whose link does not resolve keeps its text, like the web cell; only a bare button has nothing to show.
-        const unlinkedTexts = actionCandidates
-          .filter(({ column, link }) => link === undefined && column.display !== "button")
-          .map(({ text }) => text);
         const lines = [
           ...layout.lines
             .filter((column) => column !== timeColumn)
@@ -477,20 +559,7 @@ export function ListPanel({
         const press = linkFor?.(row)?.onPress ?? titleLink?.onPress;
         const actionsNode =
           actions.length === 0 ? null : (
-            <View style={styles.actions}>
-              {actions.map((action) => (
-                <Pressable
-                  key={action.column.field}
-                  role="button"
-                  accessibilityLabel={action.text}
-                  testID={`dashboard-panel-${panel.id}-row-${index}-action-${action.column.field}`}
-                  style={styles.rowAction}
-                  onPress={action.onPress}
-                >
-                  <Text style={styles.action}>{action.text}</Text>
-                </Pressable>
-              ))}
-            </View>
+            <RowActionButtons panelId={panel.id} index={index} actions={actions} />
           );
         if (systemLook) {
           return (
@@ -529,18 +598,7 @@ export function ListPanel({
               <Text style={styles.title} numberOfLines={2}>
                 {panelTitleText(panel, layout.title, row, locale, translate, wide)}
               </Text>
-              {badges.length === 0 ? null : (
-                <View style={styles.badges}>
-                  {badges.map((badge) => (
-                    <NativeStatusBadge
-                      key={badge.column.field}
-                      value={badge.text}
-                      tone={badge.tone}
-                      testId={`dashboard-panel-${panel.id}-row-${index}-badge-${badge.column.field}`}
-                    />
-                  ))}
-                </View>
-              )}
+              <RowBadges panelId={panel.id} index={index} badges={badges} />
               {withOccurrenceKeys(lines, (line) => line).map(({ entry: line, key: lineKey }) => (
                 <Text key={lineKey} style={styles.line} numberOfLines={2}>
                   {line}

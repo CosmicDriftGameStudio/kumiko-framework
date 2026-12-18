@@ -250,12 +250,14 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
       fireEvent.click(screen.getByTestId("render-edit-submit"));
     });
     await editor.flush();
-    expect(screen.getByTestId("render-edit-live-refused")).toBeTruthy();
+    expect(screen.getByTestId("render-edit-live-refused").textContent).toContain(
+      "Please choose first which value applies",
+    );
 
     fireEvent.click(screen.getByTestId("render-edit-live-dismiss"));
 
     expect(screen.queryByTestId("render-edit-live-refused")).toBeNull();
-    expect(screen.getByTestId("render-edit-live-take-title")).toBeTruthy();
+    expect(screen.getByTestId("render-edit-live-take-title").textContent).toContain("Beta");
   });
 
   test("a stale save whose refetch changed no field of this form is repeated once with the new version", async () => {
