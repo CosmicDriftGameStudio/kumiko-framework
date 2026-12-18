@@ -27,7 +27,7 @@ export type ScreenBarOptions = {
   readonly buttons?: readonly HeaderButtonSpec[];
   /** Entries of the "..." menu, drawn as the last button of the bar. */
   readonly menu?: readonly ScreenBarMenuEntry[];
-  /** Search field of the bar (iOS: floating capsule at the bottom, Android: search in the bar); removed when the screen unmounts or the option goes away. Keep room for the capsule with `useSearchCapsuleInset`. */
+  /** Search field of the bar (iOS: floating capsule at the bottom, Android: search in the bar); removed when the screen unmounts or the option goes away. Keep room for the capsule with `useSearchCapsuleInset`. Only for a page without a framework list as its body: that list puts its own search and buttons in the bar, and the two would overwrite each other. */
   readonly search?: ScreenBarSearch;
 };
 

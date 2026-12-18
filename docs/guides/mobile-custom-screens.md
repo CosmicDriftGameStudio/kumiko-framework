@@ -42,7 +42,7 @@ A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" e
 | `titleMode` | `"large"` is the system's large title, `"inline"` keeps it small in the bar. |
 | `buttons` | `HeaderButtonSpec[]` (`key`, `label`, `symbol`, `emphasis`, `disabled`, `destructive`, `onPress`). `symbol: "checkmark"` with `emphasis: "prominent"` is the confirm button in the tint; `disabled: true` draws it locked. |
 | `menu` | Entries `{ key, label, symbol?, destructive?, disabled?, onPress }` of the "..." system menu, drawn as the last button. |
-| `search` | `{ placeholder, onChangeText, placement? }`: the search of a framework list. On iPhone the floating capsule at the bottom, on Android the search in the bar. The system field keeps the text, `onChangeText` reports every change; it is removed when the screen unmounts or the option goes away. Web has no navigation bar and ignores it. |
+| `search` | `{ placeholder, onChangeText, placement? }`: the search of a framework list. On iPhone the floating capsule at the bottom, on Android the search in the bar. The system field keeps the text, `onChangeText` reports every change; it is removed when the screen unmounts or the option goes away. Web has no navigation bar and ignores it. Only for a page without a framework list as its body: such a list sets its own search and buttons, and the two would overwrite each other. |
 
 ```tsx illustration
 useScreenBar({

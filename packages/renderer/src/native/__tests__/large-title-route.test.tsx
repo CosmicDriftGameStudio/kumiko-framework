@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AppSchema } from "../../app/feature-schema.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { opensAsList } = await import("../native-shell.tsx");
+const { opensWithLargeTitle } = await import("../native-shell.tsx");
 
 const app = {
   features: [
@@ -18,12 +18,30 @@ const app = {
   ],
 } as unknown as AppSchema; // @cast-boundary test fixture
 
-describe("opensAsList", () => {
-  test("list pages open with the large title, forms, records and unknown pages do not", () => {
-    expect(opensAsList(app, { screenId: "deadline-list" })).toBe(true);
-    expect(opensAsList(app, { screenId: "unit-list" })).toBe(true);
-    expect(opensAsList(app, { screenId: "unit-form" })).toBe(false);
-    expect(opensAsList(app, { screenId: "unit-list", entityId: "u1" })).toBe(false);
-    expect(opensAsList(app, { screenId: "elsewhere" })).toBe(false);
+const translations: Record<string, string> = {
+  "nav.deadlines": "Deadlines",
+  "nav.units": "Units",
+  "screen:deadline-list.title": "Deadlines",
+  "screen:unit-list.title": "All units of the house",
+};
+const labels = new Map([
+  ["deadline-list", "nav.deadlines"],
+  ["unit-list", "nav.units"],
+]);
+const opens = (route: { screenId: string; entityId?: string }, systemLook: boolean): boolean =>
+  opensWithLargeTitle({ app, route, systemLook, labels, t: (key) => translations[key] ?? key });
+
+describe("opensWithLargeTitle", () => {
+  test("system look: every list page, but no form, record or unknown page", () => {
+    expect(opens({ screenId: "deadline-list" }, true)).toBe(true);
+    expect(opens({ screenId: "core:screen:unit-list" }, true)).toBe(true);
+    expect(opens({ screenId: "unit-form" }, true)).toBe(false);
+    expect(opens({ screenId: "unit-list", entityId: "u1" }, true)).toBe(false);
+    expect(opens({ screenId: "elsewhere" }, true)).toBe(false);
+  });
+
+  test("brand look: a list that shows its own, different title keeps the small bar", () => {
+    expect(opens({ screenId: "deadline-list" }, false)).toBe(true);
+    expect(opens({ screenId: "unit-list" }, false)).toBe(false);
   });
 });
