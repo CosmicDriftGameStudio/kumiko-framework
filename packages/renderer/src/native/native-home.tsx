@@ -43,6 +43,7 @@ import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
+import { useSearchCapsuleContentInset } from "./search-capsule-inset.ts";
 import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { SidebarSearchRow } from "./sidebar-search.tsx";
@@ -217,6 +218,11 @@ function useHomeSearch(args: {
   return { searchInList, setListQuery, searching, groups, hits, nothingFound };
 }
 
+// In the sidebar the search sits on top (stacked), so no capsule floats over the list.
+function searchFloatsOverList(searchInList: boolean, inSidebar: boolean): boolean {
+  return !searchInList && !inSidebar;
+}
+
 function belowFabStyleOf(createButton: unknown): typeof belowFabStyle | undefined {
   return Platform.OS === "android" && createButton !== undefined ? belowFabStyle : undefined;
 }
@@ -302,6 +308,7 @@ export function HomeList({
     hiddenQualifiedName,
     sidebar,
   });
+  const searchInset = useSearchCapsuleContentInset(searchFloatsOverList(searchInList, inSidebar));
   const { scrollRef, viewport, revealRow } = useScrollReveal();
   const refresh = useScreenRefresh(true);
   // An app with its own look leads with its state; the account moves to the end like a settings entry.
@@ -327,6 +334,7 @@ export function HomeList({
                 style={inSidebar ? sidebarFill : styles.fill}
                 contentContainerStyle={belowFabStyleOf(createButton)}
                 contentInsetAdjustmentBehavior="automatic"
+                contentInset={searchInset}
                 keyboardShouldPersistTaps="handled"
               >
                 {collapsingTitle.largeTitle}

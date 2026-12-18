@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { pluralKey } from "../headless/plural-key.ts";
+import { useViewColumns } from "../hooks/use-view-columns.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
@@ -53,6 +54,7 @@ import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
 import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
+import { useSearchCapsuleInset } from "./search-capsule-inset.ts";
 import { SELECTION_TOOLBAR_SPACE } from "./selection-toolbar.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { isSystemLook } from "./system-look.ts";
@@ -246,6 +248,8 @@ function useScreenListHeader(
   readonly hasToolbarBesidesChips: boolean;
   readonly startInList: ReactNode;
   readonly searchText: string;
+  /** The header carries a search, which on the iPhone floats over the bottom of the list. */
+  readonly hasSearch: boolean;
   readonly create: CreateAction | undefined;
   /** The toolbar's other actions, moved into the "more" menu while the list owns the header. */
   readonly menuActions: ReturnType<typeof splitMenuActions>["menuActions"];
@@ -319,6 +323,7 @@ function useScreenListHeader(
     hasToolbarBesidesChips: hasOwnChrome || (!ownsHeader && hasListControls(props, menuActions)),
     startInList: search === undefined ? toolbarStart : undefined,
     searchText: searchTextOf(toolbarStart),
+    hasSearch: search !== undefined && selecting === undefined,
     create,
     menuActions,
     ownsHeader,
@@ -380,6 +385,15 @@ function contentStyleOf(
 type CollapsingTitle = ReturnType<typeof useCollapsingTitle>;
 type ListHeader = ReturnType<typeof useScreenListHeader>;
 
+function bottomInsetOf(
+  selecting: boolean,
+  hasNotice: boolean,
+  searchInset: number,
+): { readonly bottom: number } | undefined {
+  const bottom = Math.max(!selecting && hasNotice ? NOTICE_INSET.bottom : 0, searchInset);
+  return bottom > 0 ? { bottom } : undefined;
+}
+
 function sharedListPropsOf(args: {
   readonly props: DataTableProps;
   readonly styles: {
@@ -394,6 +408,7 @@ function sharedListPropsOf(args: {
   readonly toolbar: ReactNode;
   readonly pageChips: ReactNode;
   readonly searchText: ListHeader["searchText"];
+  readonly searchInset: number;
   readonly inset: boolean;
   readonly sliced: boolean;
   readonly selecting: boolean;
@@ -415,7 +430,11 @@ function sharedListPropsOf(args: {
       isRenderedNode(props.toolbarNotice),
     ),
     // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
-    contentInset: !args.selecting && isRenderedNode(props.toolbarNotice) ? NOTICE_INSET : undefined,
+    contentInset: bottomInsetOf(
+      args.selecting,
+      isRenderedNode(props.toolbarNotice),
+      args.searchInset,
+    ),
     keyboardShouldPersistTaps: "handled",
     ListHeaderComponent: (
       <>
@@ -622,7 +641,13 @@ function toolbarPlanOf(args: {
   };
 }
 
-export function NativeDataTable(props: DataTableProps): ReactNode {
+export function NativeDataTable(allColumnsProps: DataTableProps): ReactNode {
+  // The phone has no column picker, so a column that starts hidden never shows; the web card does the same.
+  const columns = useViewColumns(allColumnsProps.columns, allColumnsProps.view, true);
+  const props = useMemo(
+    () => (columns === allColumnsProps.columns ? allColumnsProps : { ...allColumnsProps, columns }),
+    [allColumnsProps, columns],
+  );
   const { noticeAnnouncement } = props;
   useEffect(() => {
     if (noticeAnnouncement) AccessibilityInfo.announceForAccessibility(noticeAnnouncement);
@@ -673,6 +698,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     hasToolbar,
     hasToolbarBesidesChips,
     searchText,
+    hasSearch,
     create,
     menuActions,
     ownsHeader,
@@ -683,6 +709,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     start,
   });
   const collapsingTitle = useCollapsingTitle(ownsHeader);
+  const searchInset = useSearchCapsuleInset(hasSearch);
   const { grouped, letterSections } = useListSections(props, rows);
   const hasSections = grouped !== undefined || letterSections !== undefined;
   // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
@@ -718,6 +745,7 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
     toolbar,
     pageChips: plan.chipsOnPage ? <ListChipFacets props={props} onPage /> : undefined,
     searchText,
+    searchInset,
     inset,
     sliced,
     selecting: bar !== undefined,

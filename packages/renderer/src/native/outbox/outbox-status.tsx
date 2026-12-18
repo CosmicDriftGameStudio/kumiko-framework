@@ -7,8 +7,12 @@ import { NativeButton } from "../button.tsx";
 import { showNativeConfirm } from "../confirm.ts";
 import type { Translate } from "../data-table-text.ts";
 import { fontFamilyStyle } from "../palette.ts";
+import { NativeSwipe } from "../row-swipe.tsx";
 import { NativeSheet } from "../sheet.tsx";
-import { createThemedStyles, useThemedStyles } from "../theme.tsx";
+import { NativeCell, NativeGroup } from "../system-cells.tsx";
+import { useSystemControls } from "../system-controls.ts";
+import { isSystemLook } from "../system-look.ts";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "../theme.tsx";
 import { useOutboxState } from "./outbox-context.tsx";
 import type { OutboxItem } from "./outbox-store.ts";
 
@@ -77,14 +81,26 @@ const STATE_KEYS = {
   failed: "kumiko.native.outbox.state.failed",
 } as const;
 
-function OutboxRow({ item }: { readonly item: OutboxItem }): ReactNode {
-  const styles = useThemedStyles(outboxStyles);
+function useOutboxRowParts(item: OutboxItem): {
+  readonly title: string;
+  readonly detail: string;
+  readonly reason: string | undefined;
+  readonly retry: () => void;
+  readonly askDiscard: () => void;
+} {
   const t = useTranslation();
   const locale = useOptionalLocale();
   const timeZone = useOptionalTimeZone();
   const { retry, discard } = useOutboxState();
-  const title = item.unreadable === true ? t("kumiko.native.outbox.unreadableTitle") : t(item.kind);
+  const title =
+    item.unreadable === true
+      ? t("kumiko.native.outbox.unreadableTitle")
+      : (item.title ?? t(item.kind));
   const time = createdAtText(item.createdAt, locale, timeZone);
+  const detail = [time, t(STATE_KEYS[item.state])].filter((part) => part !== "").join(" · ");
+  // A sending item has no reason yet; the one of its last try would only confuse.
+  const reason =
+    item.errorKey !== undefined && item.state !== "sending" ? t(item.errorKey) : undefined;
   const askDiscard = (): void =>
     showNativeConfirm(
       {
@@ -96,22 +112,64 @@ function OutboxRow({ item }: { readonly item: OutboxItem }): ReactNode {
       },
       t,
     );
+  return { title, detail, reason, retry: () => void retry(item.id), askDiscard };
+}
+
+function SystemOutboxCell({ item }: { readonly item: OutboxItem }): ReactNode {
+  const t = useTranslation();
+  const { title, detail, reason, retry, askDiscard } = useOutboxRowParts(item);
+  const failed = item.state === "failed";
+  const cell = (
+    <NativeCell
+      testID={`outbox-item-${item.id}`}
+      title={title}
+      subtitle={reason === undefined ? detail : `${detail}\n${reason}`}
+      chevron={false}
+    />
+  );
+  if (!failed) return cell;
+  return (
+    <NativeSwipe
+      actions={[
+        {
+          id: "delete",
+          label: t("kumiko.native.outbox.delete"),
+          symbol: "trash",
+          tone: "danger",
+          onPress: askDiscard,
+        },
+        {
+          id: "retry",
+          label: t("kumiko.native.outbox.sendAgain"),
+          symbol: "refresh",
+          tone: "ok",
+          onPress: retry,
+        },
+      ]}
+    >
+      {cell}
+    </NativeSwipe>
+  );
+}
+
+function OutboxRow({ item }: { readonly item: OutboxItem }): ReactNode {
+  const styles = useThemedStyles(outboxStyles);
+  const t = useTranslation();
+  const { title, detail, reason, retry, askDiscard } = useOutboxRowParts(item);
   return (
     <View style={styles.row} testID={`outbox-item-${item.id}`}>
       <Text style={styles.rowTitle}>{title}</Text>
-      <Text style={styles.rowDetail}>
-        {[time, t(STATE_KEYS[item.state])].filter((part) => part !== "").join(" · ")}
-      </Text>
-      {item.state === "failed" && item.errorKey !== undefined ? (
-        <Text style={styles.rowError}>{t(item.errorKey)}</Text>
-      ) : null}
+      <Text style={styles.rowDetail}>{detail}</Text>
+      {reason === undefined ? null : (
+        <Text style={item.state === "failed" ? styles.rowError : styles.rowDetail}>{reason}</Text>
+      )}
       {item.state === "failed" ? (
         <View style={styles.rowActions}>
           <NativeButton
             variant="secondary"
             size="sm"
             testId={`outbox-retry-${item.id}`}
-            onClick={() => retry(item.id)}
+            onClick={retry}
           >
             {t("kumiko.native.outbox.retry")}
           </NativeButton>
@@ -138,6 +196,9 @@ function OutboxSheet({
 }): ReactNode {
   const t = useTranslation();
   const { items } = useOutboxState();
+  // Without a swipe row the delete and send-again actions would be out of reach, so the rows keep their buttons.
+  const { SwipeRow } = useSystemControls();
+  const swipeable = isSystemLook(useNativeTheme()) && SwipeRow !== undefined;
   return (
     <NativeSheet
       visible={visible}
@@ -145,9 +206,15 @@ function OutboxSheet({
       onClose={onClose}
       testID="outbox-sheet"
     >
-      {items.map((item) => (
-        <OutboxRow key={item.id} item={item} />
-      ))}
+      {swipeable ? (
+        <NativeGroup>
+          {items.map((item) => (
+            <SystemOutboxCell key={item.id} item={item} />
+          ))}
+        </NativeGroup>
+      ) : (
+        items.map((item) => <OutboxRow key={item.id} item={item} />)
+      )}
     </NativeSheet>
   );
 }
