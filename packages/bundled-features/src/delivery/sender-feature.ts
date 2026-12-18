@@ -151,5 +151,7 @@ export function registerSenderSettings(r: FeatureRegistrar): void {
     name: "sender-test",
     variables: SENDER_TEST_VARIABLES,
     localizedTemplate: senderTestTemplate,
+    // Apps without template-resolver still boot; there the test answers that nothing went out.
+    optionalTemplate: true,
   });
 }

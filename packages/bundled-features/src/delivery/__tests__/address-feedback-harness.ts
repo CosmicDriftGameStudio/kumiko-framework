@@ -46,6 +46,8 @@ export const PLAIN = "fb:notify:plain";
 
 // One queued "email" channel that records what it sends; the job is run by the test itself.
 export const sentMails: { address: string; attemptId: string | undefined }[] = [];
+// Set while a test plays an app that mounts no template-resolver.
+export const mailRender = { fails: false };
 const probeEmail = defineFeature("probe-email", (r) => {
   r.requires({ features: ["delivery"] });
   r.applyExtension({
@@ -53,7 +55,10 @@ const probeEmail = defineFeature("probe-email", (r) => {
     entity: "email",
     mode: "queued",
     resolve: async (userId: string) => `${userId}@probe.test`,
-    render: async () => ({ html: "<p>x</p>", subject: "x" }),
+    render: async () => {
+      if (mailRender.fails) throw new Error("no mail template renderer");
+      return { html: "<p>x</p>", subject: "x" };
+    },
     send: async (address: string, _m: unknown, ctx: ChannelContext): Promise<ChannelResult> => {
       sentMails.push({ address, attemptId: ctx.deliveryAttemptId });
       return { status: "sent" };
