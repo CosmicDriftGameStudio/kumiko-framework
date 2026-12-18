@@ -37,6 +37,8 @@ function discoveryOf(wiring: Pick<ServerWiring, "options">): McpOAuthDiscovery |
 }
 
 export function mountMcpOAuthDiscovery(app: Hono, wiring: Pick<ServerWiring, "options">): void {
+  // The worker builds its server without auth and answers no MCP requests, so it needs no origin.
+  if (wiring.options.processLane === "worker") return;
   const oauth = discoveryOf(wiring);
   if (oauth === undefined) return;
   const origin = wiring.options.auth?.publicOrigin
@@ -92,8 +94,7 @@ export function mountMcpOAuthDiscovery(app: Hono, wiring: Pick<ServerWiring, "op
     return c.json(metadata);
   });
 
-  // Registered ahead of the auth chain: the 401 for a missing, invalid or expired token is
-  // produced there, before the MCP route runs.
+  // Registered ahead of the auth chain: the 401 for a missing, invalid or expired token comes from there.
   app.use(MCP_PATH, async (c, next) => {
     await next();
     if (c.res.status === 401) c.header("WWW-Authenticate", challenge);

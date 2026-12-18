@@ -138,9 +138,14 @@ export const NON_PUBLIC_API_PATHS: ReadonlySet<string> = new Set([
 
 // Paths that need a session but no tenant: without a token they answer 401
 // before any tenant resolution, so an unresolvable tenant can never turn
-// "not logged in" into a 400 tenant_required.
+// "not logged in" into a 400 tenant_required. MCP is here so a client's first
+// call without any credential gets the 401 that starts its OAuth sign-in in every
+// anonymousAccess setup.
 const SESSION_REQUIRED_API_PREFIXES: readonly string[] = [`/api${Routes.auth}/`];
-const SESSION_REQUIRED_API_EXACT_PATHS: ReadonlySet<string> = new Set([`/api${Routes.schema}`]);
+const SESSION_REQUIRED_API_EXACT_PATHS: ReadonlySet<string> = new Set([
+  `/api${Routes.schema}`,
+  `/api${Routes.mcp}`,
+]);
 
 export function isSessionRequiredApiPath(path: string): boolean {
   return (
