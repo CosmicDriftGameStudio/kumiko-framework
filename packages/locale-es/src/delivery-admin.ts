@@ -36,7 +36,7 @@ export const deliveryAdminEs: Readonly<Record<string, string>> = {
   "delivery.blocked.empty.title": "Ninguna dirección está bloqueada.",
   "delivery.blocked.empty.hint": "Una dirección se bloquea cuando los correos enviados rebotan.",
   "delivery.holds.notice":
-    "Los códigos de inicio de sesión y los correos de seguridad siempre se envían. En la app los mensajes siguen apareciendo.",
+    "Los códigos de inicio de sesión y los correos de seguridad siempre se envían. En la app los mensajes siguen apareciendo. Los mensajes sin entrada en el catálogo solo se retienen si los eliges uno por uno.",
   "delivery.holds.col.what": "Mensaje",
   "delivery.holds.col.where": "Dónde",
   "delivery.holdForm.unrestricted": "Sin limitar",
@@ -61,7 +61,7 @@ export const deliveryAdminEs: Readonly<Record<string, string>> = {
     "Con «Retener envíos» detienes los mensajes en espera, por ejemplo si un correo tiene un contenido erróneo.",
   "delivery.holdForm.field.everything": "Retener todo",
   "delivery.holdForm.help.everything":
-    "O limítalo abajo: elige una administración, un canal o un mensaje. Los códigos de inicio de sesión y los correos de seguridad siempre se envían.",
+    "O limítalo abajo: elige una administración, un canal o un mensaje. Los códigos de inicio de sesión y los correos de seguridad siempre se envían. Los mensajes sin entrada en el catálogo solo se retienen si los eliges uno por uno.",
   "delivery.holdForm.field.heldTenantId": "Administración",
   "delivery.holdForm.field.channel": "Canal",
   "delivery.holdForm.field.notificationType": "Mensaje",

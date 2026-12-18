@@ -99,8 +99,8 @@ export type DashboardPanelGate = {
 
 /** Phone layout switch shared by every panel kind. */
 export type DashboardPanelNarrow = {
-  /** Leaves the panel out below the `sm` breakpoint (phone). `"web"` does so on a narrow web window only; the native start page still shows the panel. On a stat-group child it drops that stat from the group on a phone; not every child may hide. */
-  readonly hideOnNarrow?: true | "web";
+  /** Leaves the panel out below the `sm` breakpoint (phone). `"web"` does so on a narrow web window only; the native start page still shows the panel. `"native"` does so on the phone app only, reports no gap there, and the browser keeps the panel; for content the app replaces with its own native form. On a stat-group child it drops that stat from the group on a phone; not every child may hide. */
+  readonly hideOnNarrow?: true | "web" | "native";
   /** Leaves the panel out in the native app at every width and runs no query there; the browser still shows it, also on a phone. For content the app must not or need not show, such as a plan notice with a price or a setup checklist. On a stat-group child it drops that stat from the group. */
   readonly hideInNativeApp?: true;
   /** Position below `sm`, like CSS `order`: panels are laid out by ascending value, a panel without one counts as 0, equal values keep the declared order. Integer ≥ 0. Desktop keeps the declared order. */

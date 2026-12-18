@@ -49,7 +49,13 @@ import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
 import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { hashPassword } from "../../shared/index.ts";
+import {
+  consumePendingEmailChange,
+  hashPassword,
+  markCredentialsChangedAndSettle,
+  restoreConsumedEmailChange,
+  storePendingEmailChange,
+} from "../../shared/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
@@ -390,6 +396,69 @@ describe("a confirmation link that must not work", () => {
     await requestChange(signedIn, "new@example.com");
     await stack.http.writeOk(UserDataRightsHandlers.requestDeletion, {}, signedIn);
     await expectRefused(seed, tokenMailedTo("new@example.com"));
+  });
+});
+
+describe("a consumed confirmation link that is given back", () => {
+  const userId = "00000000-0000-4000-8000-0000000000c1";
+  const change = (expiresAtMs: number) => ({
+    userId,
+    newEmail: "new@example.com",
+    currentAddressDigest: "digest",
+    expiresAtMs,
+  });
+
+  test("works on the next click", async () => {
+    const redis = stack.redis.redis;
+    const token = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
+    const consumedAtMs = Date.now();
+    const consumed = await consumePendingEmailChange(redis, userId, token, Date.now());
+    if (!consumed) throw new Error("link was not consumable");
+    expect(await consumePendingEmailChange(redis, userId, token, Date.now())).toBeNull();
+
+    await restoreConsumedEmailChange(redis, consumed, consumedAtMs, Date.now());
+
+    expect((await consumePendingEmailChange(redis, userId, token, Date.now()))?.change).toEqual(
+      consumed.change,
+    );
+  });
+
+  test("does not replace a newer request", async () => {
+    const redis = stack.redis.redis;
+    const oldToken = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
+    const consumedAtMs = Date.now();
+    const consumed = await consumePendingEmailChange(redis, userId, oldToken, Date.now());
+    if (!consumed) throw new Error("link was not consumable");
+    const newerToken = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
+
+    await restoreConsumedEmailChange(redis, consumed, consumedAtMs, Date.now());
+
+    expect(await consumePendingEmailChange(redis, userId, oldToken, Date.now())).toBeNull();
+    expect(await consumePendingEmailChange(redis, userId, newerToken, Date.now())).not.toBeNull();
+  });
+
+  test("stays dead when the credentials changed meanwhile", async () => {
+    const redis = stack.redis.redis;
+    const token = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
+    const consumedAtMs = Date.now();
+    const consumed = await consumePendingEmailChange(redis, userId, token, Date.now());
+    if (!consumed) throw new Error("link was not consumable");
+    await markCredentialsChangedAndSettle(redis, userId);
+
+    await restoreConsumedEmailChange(redis, consumed, consumedAtMs, Date.now());
+
+    expect(await consumePendingEmailChange(redis, userId, token, Date.now())).toBeNull();
+  });
+
+  test("is gone once expired", async () => {
+    const redis = stack.redis.redis;
+    const token = await storePendingEmailChange(redis, change(Date.now() + 60_000), 60);
+    const consumed = await consumePendingEmailChange(redis, userId, token, Date.now());
+    if (!consumed) throw new Error("link was not consumable");
+
+    await restoreConsumedEmailChange(redis, consumed, Date.now(), consumed.change.expiresAtMs + 1);
+
+    expect(await consumePendingEmailChange(redis, userId, token, Date.now())).toBeNull();
   });
 });
 

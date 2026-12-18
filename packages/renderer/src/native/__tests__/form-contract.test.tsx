@@ -456,6 +456,31 @@ describe("Form native scroll to the first field with an error", () => {
     }
   });
 
+  test("in a window that shrinks for the keyboard the form scrolls without closing it", async () => {
+    const { Platform } = await import("react-native");
+    const { KeyboardRoom } = await import("../keyboard-room.tsx");
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    const scroll = spyOnScroll();
+    render(
+      <KeyboardRoom>
+        <FormWithKey withError />
+      </KeyboardRoom>,
+    );
+    const target = screen.getByRole("group", { name: "B" });
+    const restore = placeAtTop(target, VIEWPORT_HEIGHT + 400);
+    const keyboard = showKeyboardAt(300);
+    try {
+      fireEvent.click(screen.getByText("bump"));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      expect(keyboard.dismiss).not.toHaveBeenCalled();
+    } finally {
+      keyboard.hide();
+      restore();
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
+  });
+
   test("a field with an error wins over an error banner further up", async () => {
     const scroll = spyOnScroll();
     render(<FormWithKey withError banner />);

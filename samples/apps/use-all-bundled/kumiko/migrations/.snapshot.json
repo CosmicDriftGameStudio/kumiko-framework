@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T08:19:42.636Z",
+  "generatedAt": "2026-12-18T08:42:26.634Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -802,6 +802,11 @@
         },
         {
           "name": "set_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "released_by_user_id",
           "pgType": "text",
           "notNull": false
         }
@@ -6499,8 +6504,8 @@
           "columns": ["tenant_id", "created_at"]
         },
         {
-          "name": "store_delivery_attempts_tenant_id_address_hash_idx",
-          "columns": ["tenant_id", "address_hash", "created_at"]
+          "name": "store_delivery_attempts_address_hash_tenant_id_idx",
+          "columns": ["address_hash", "tenant_id", "created_at"]
         },
         {
           "name": "store_delivery_attempts_tenant_id_idempotency_key_idx",

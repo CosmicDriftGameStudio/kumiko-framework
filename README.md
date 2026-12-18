@@ -31,16 +31,16 @@
 
 ## What's new
 
-### Native iPhone app from the same schema (preview)
+### Native iOS and Android app from the same schema
 
-You write no second app for the iPhone. An empty app shell fetches the schema from the server and renders every declared screen with the iPhone's own controls. The same shell already runs two apps, publicstatus and Veridom. Web on the left, iPhone on the right, both from one schema (German UI):
+You write no second app for the phone. An empty app shell fetches the schema from the server and renders every declared screen with the platform's own controls. The same shell already runs two apps, publicstatus and Veridom. Web on the left, iPhone on the right, both from one schema (German UI):
 
 | Web | iPhone |
 |:---:|:---:|
 | <img src="docs/readme/native-publicstatus-web.jpg" width="640" alt="publicstatus: new incident form on the web"> | <img src="docs/readme/native-publicstatus-iphone.jpg" width="200" alt="The same form in the iPhone app"> |
 | <img src="docs/readme/native-veridom-web.jpg" width="640" alt="Veridom: lease contract on the web"> | <img src="docs/readme/native-veridom-iphone.jpg" width="200" alt="The same detail page in the iPhone app"> |
 
-Forms, sheets, dialogs, record pages and dark mode run on `main`. A hand-built screen gets a native version or an "Open in browser" page. Not published yet, Android follows later ([plan](docs/plans/native-app-aus-dem-schema.md), [tracking](https://github.com/CosmicDriftGameStudio/kumiko-framework/issues/4480)).
+Lists, forms, sheets, dialogs, record pages and dark mode run natively. A hand-built screen gets a native version or an "Open on the web" page. Published since 0.428.0 as `@cosmicdrift/kumiko-renderer/native`, `/native-ios` and `/native-android`. What runs natively per screen and field type is on [Native coverage](https://docs.kumiko.rocks/en/concepts/native-coverage/), the way to a run on a device in [Kumiko mobile version](https://docs.kumiko.rocks/en/guides/mobile-version/).
 
 ### AI assistant (Kumiko Enterprise)
 
@@ -250,7 +250,7 @@ A minor version already means a breaking change. The beta starts in January 2027
 
 Used in production at [publicstatus.eu](https://publicstatus.eu), [offlot.app](https://offlot.app), [cashcolt.kumiko.rocks](https://cashcolt.kumiko.rocks) and [timelinemurder.de](https://timelinemurder.de).
 
-In progress: a native iPhone app from the same schema as the web UI (see [What's new](#whats-new)).
+Since 0.428.0: native iOS and Android apps from the same schema as the web UI (see [What's new](#whats-new)).
 
 ## Join in
 

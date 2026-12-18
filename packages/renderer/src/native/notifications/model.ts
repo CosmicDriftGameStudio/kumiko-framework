@@ -1,11 +1,6 @@
 // What only the app's masks need: handler and screen ids, the send-test answer and the device
 // picks. The answer types and rules shared with the web live in @cosmicdrift/kumiko-types/notification-settings.
-import type {
-  CellEntry,
-  DeliveryMode,
-  DeviceRow,
-  TestAnswer,
-} from "@cosmicdrift/kumiko-types/notification-settings";
+import type { DeviceRow, TestAnswer } from "@cosmicdrift/kumiko-types/notification-settings";
 
 export const DELIVERY_HANDLER_SET_PREFERENCE = "delivery:write:set-preference";
 export const DELIVERY_QUERY_NOTIFICATION_SETTINGS = "delivery:query:notification-settings";
@@ -67,14 +62,6 @@ export function currentDeviceOf(rows: readonly DeviceRow[]): DeviceRow | undefin
 /** The device row that has to answer a test at the next open: its own session, an open question. */
 export function openQuestionOf(rows: readonly DeviceRow[]): DeviceRow | undefined {
   return rows.find((row) => row.current && row.lastTest?.answerOpen === true);
-}
-
-export function withOptimistic(
-  entries: readonly CellEntry[],
-  mode: DeliveryMode | undefined,
-): readonly CellEntry[] {
-  if (mode === undefined) return entries;
-  return entries.map((entry) => ({ ...entry, state: { ...entry.state, effective: mode } }));
 }
 
 export function isRateLimited(error: {

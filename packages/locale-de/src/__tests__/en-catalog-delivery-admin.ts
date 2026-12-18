@@ -35,7 +35,7 @@ export const deliveryAdminEnCatalog: Readonly<Record<string, string>> = {
   "delivery.blocked.empty.title": "No address is blocked.",
   "delivery.blocked.empty.hint": "An address is blocked when emails to it come back.",
   "delivery.holds.notice":
-    "Login codes and security emails always go out. In the app, messages keep appearing.",
+    "Login codes and security emails always go out. In the app, messages keep appearing. Messages without a catalog entry are only held when you pick them one by one.",
   "delivery.holds.col.what": "Message",
   "delivery.holds.col.where": "Where",
   "delivery.holdForm.unrestricted": "Not narrowed down",
@@ -60,7 +60,7 @@ export const deliveryAdminEnCatalog: Readonly<Record<string, string>> = {
     'With "Hold sending" you stop waiting messages, for example when a mail has wrong content.',
   "delivery.holdForm.field.everything": "Hold everything",
   "delivery.holdForm.help.everything":
-    "Or narrow it down below: choose a workspace, a channel or a message. Login codes and security emails always go out.",
+    "Or narrow it down below: choose a workspace, a channel or a message. Login codes and security emails always go out. Messages without a catalog entry are only held when you pick them one by one.",
   "delivery.holdForm.field.heldTenantId": "Workspace",
   "delivery.holdForm.field.channel": "Channel",
   "delivery.holdForm.field.notificationType": "Message",

@@ -1,8 +1,10 @@
 import { Platform, StyleSheet } from "react-native";
 import { cardEdgeStyle, type NativeTheme, radiusScale } from "./palette.ts";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles } from "./theme.tsx";
 
 export const FIELD_MIN_HEIGHT = 44;
+
 // The body size of each system.
 export const FIELD_FONT_SIZE = Platform.OS === "ios" ? 17 : 16;
 
@@ -21,17 +23,22 @@ export function fieldCardShape(colors: NativeTheme): {
 }
 
 /** The bordered box every form field shares: height, border, radius, error and dimmed state. */
-export const fieldBoxStyles = createThemedStyles((colors) =>
-  StyleSheet.create({
+export const fieldBoxStyles = createThemedStyles((colors) => {
+  const system = isSystemLook(colors);
+  return StyleSheet.create({
     box: {
       minHeight: FIELD_MIN_HEIGHT,
-      borderWidth: 1,
+      // iPhone system look: the cell carries the fill and the group the rounding, so the field has no frame.
+      borderWidth: system ? 0 : 1,
       borderColor: colors.borderStrong,
       borderRadius: radiusScale(colors.radius).md,
       backgroundColor: colors.card,
     },
-    boxError: { borderColor: colors.destructive },
+    // Without a frame an error shows as a tinted cell.
+    boxError: system
+      ? { backgroundColor: colors.statusBadSurface }
+      : { borderColor: colors.destructive },
     boxReadOnly: { backgroundColor: colors.secondary },
     boxDim: { opacity: 0.5 },
-  }),
-);
+  });
+});

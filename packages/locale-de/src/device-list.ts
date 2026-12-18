@@ -7,9 +7,9 @@ export const deviceListDe: Readonly<Record<string, string>> = {
   "channel-push.devices.leadOne":
     "Hier bist du angemeldet. Auf Handys und Tablets siehst du auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.leadTwo":
-    "Hier bist du angemeldet. Abmelden gilt für beide Verwaltungen. Auf Handys und Tablets siehst du auch, ob Mitteilungen dort eingeschaltet sind.",
+    "Hier bist du angemeldet. Ein Handy oder Tablet mit eingeschalteten Mitteilungen meldest du in beiden Verwaltungen ab. Auf Handys und Tablets siehst du auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.leadMany":
-    "Hier bist du angemeldet. Abmelden gilt für alle deine Verwaltungen. Auf Handys und Tablets siehst du auch, ob Mitteilungen dort eingeschaltet sind.",
+    "Hier bist du angemeldet. Ein Handy oder Tablet mit eingeschalteten Mitteilungen meldest du in allen deinen Verwaltungen ab. Auf Handys und Tablets siehst du auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.thisDevice": "Dieses Gerät",
   "channel-push.devices.kindApp": "App",
   "channel-push.devices.unnamedPhone": "Handy oder Tablet",

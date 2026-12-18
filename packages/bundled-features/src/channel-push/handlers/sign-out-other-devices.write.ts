@@ -18,7 +18,7 @@ export const signOutOtherDevicesWrite = defineWriteHandler({
     },
   },
   description:
-    "Signs every other device of the calling user out in every administration, keeping the calling device signed in with all its sessions (a phone signed in to two administrations stays or goes as one). Answers how many devices were signed out. Calls without a session (personal access tokens) are refused.",
+    "Signs every other device of the calling user out in every administration, keeping the calling device signed in with all its sessions (a phone with notifications on that is signed in to two administrations stays or goes as one; without a reported token, each administration's session is its own device). Answers how many devices were signed out. Calls without a session (personal access tokens) are refused.",
   agent: { risk: "high" },
   handler: async (event, ctx) => {
     const current = event.user.sid;

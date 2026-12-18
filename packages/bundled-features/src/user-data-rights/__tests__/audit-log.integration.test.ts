@@ -100,12 +100,13 @@ async function seedEvent(
   tenantId: string,
   type: string,
   payload: Record<string, unknown>,
+  aggregateId = "00000000-0000-4000-8000-00000000aaaa",
 ): Promise<void> {
   const expectedVersion = eventVersionByTenant.get(tenantId) ?? 0;
   await append(stack.db, {
     tenantId,
     aggregateType: "test-aggregate",
-    aggregateId: "00000000-0000-4000-8000-00000000aaaa",
+    aggregateId,
     expectedVersion,
     type,
     payload,
@@ -200,7 +201,13 @@ describe("my-audit-log", () => {
 
   test("an event of the user's own tenant-agnostic account keeps its payload", async () => {
     await seedMembership(alice.id, tenantA);
-    await seedEvent(alice.id, SYSTEM_TENANT_ID, "user.profile-updated", { displayName: "Alice" });
+    await seedEvent(
+      alice.id,
+      SYSTEM_TENANT_ID,
+      "user.profile-updated",
+      { displayName: "Alice" },
+      alice.id,
+    );
 
     const log = await stack.http.queryOk<{
       rows: Array<{ aggregateId: string | null; version: number | null; payload: unknown }>;
@@ -210,6 +217,26 @@ describe("my-audit-log", () => {
     expect(log.rows[0]?.payload).toEqual({ displayName: "Alice" });
     expect(log.rows[0]?.aggregateId).not.toBeNull();
     expect(log.rows[0]?.version).toBe(1);
+  });
+
+  test("a system-tenant aggregate of another account stays masked, even if the caller changed it", async () => {
+    await seedMembership(alice.id, tenantA);
+    await seedEvent(
+      alice.id,
+      SYSTEM_TENANT_ID,
+      "user.profile-updated",
+      { displayName: "Bob secret" },
+      bob.id,
+    );
+
+    const log = await stack.http.queryOk<{
+      rows: Array<{ aggregateId: string | null; version: number | null; payload: unknown }>;
+    }>(MY_AUDIT, {}, alice);
+
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]?.payload).toBeNull();
+    expect(log.rows[0]?.aggregateId).toBeNull();
+    expect(JSON.stringify(log)).not.toContain("Bob secret");
   });
 
   test("filter by eventType + payload is included", async () => {

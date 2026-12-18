@@ -13,6 +13,7 @@ import {
   type TestAnswer,
   tenantsWithBlockedMail,
   viewOfCell,
+  withOptimisticMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useContext, useState } from "react";
 import { ActivityIndicator, ScrollView } from "react-native";
@@ -31,7 +32,6 @@ import {
   phones,
   phonesWithoutAlarms,
   START_TEST_PARAM,
-  withOptimistic,
 } from "./model.ts";
 import {
   Note,
@@ -104,6 +104,7 @@ function SettingsBody({
   const t = useTranslation();
   const nav = useNav();
   const appName = useAppName();
+  const hasAlarm = useContext(HasAlarmsContext);
   const testParam = nav.searchParams[START_TEST_PARAM];
   const answeredBefore = ANSWERS.find((answer) => answer === testParam);
   const [page, setPage] = useState<Page>(
@@ -119,7 +120,7 @@ function SettingsBody({
       : undefined;
   useSubpageHeader(
     page.kind === "test"
-      ? t("kumiko.native.notifications.testTitle")
+      ? t(`kumiko.native.notifications.testTitle.${hasAlarm ? "alarm" : "notice"}`)
       : choiceCategory === undefined
         ? undefined
         : t(choiceCategory.labelKey),
@@ -128,11 +129,10 @@ function SettingsBody({
 
   const cell = (category: SettingsCategory, channel: string) => {
     const key = cellKey(category.category, channel);
-    const entries = withOptimistic(entriesOf(category, tenants, channel), pending[key]);
+    const entries = withOptimisticMode(entriesOf(category, tenants, channel), pending[key]);
     return { entries, view: viewOfCell(entries), busy: pending[key] !== undefined };
   };
 
-  const hasAlarm = useContext(HasAlarmsContext);
   if (page.kind === "test") {
     return (
       <>

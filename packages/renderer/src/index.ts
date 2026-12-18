@@ -199,6 +199,7 @@ export type { DraftStorage, DraftStorageProviderProps } from "./context/draft-st
 export { DraftStorageProvider, useDraftStorage } from "./context/draft-storage-context.tsx";
 export { EmbeddedScreenProvider, useIsEmbeddedScreen } from "./context/embedded-screen-context.tsx";
 export { withOwnWriteMemory } from "./context/own-writes.ts";
+export type { QueryLoadOutcome } from "./context/query-hub.ts";
 export type { ScreenFocus } from "./context/screen-focus-context.tsx";
 export {
   ScreenFocusProvider,

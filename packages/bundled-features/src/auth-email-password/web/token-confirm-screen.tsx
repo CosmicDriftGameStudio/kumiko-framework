@@ -18,19 +18,29 @@ export type TokenConfirmLabels = {
   readonly errorBody: string;
   /** Shown when `confirm` reports `signInRequired`. */
   readonly signIn?: { readonly title: string; readonly body: string; readonly action: string };
+  /** Shown when `confirm` reports `retryable`: the link may still be valid, so it offers another attempt. */
+  readonly retry?: { readonly title: string; readonly body: string; readonly action: string };
 };
 
 export type TokenConfirmScreenProps = {
   readonly title?: string | undefined;
   readonly token?: string | undefined;
   readonly loginHref: string;
-  readonly confirm: (
-    token: string,
-  ) => Promise<{ readonly ok: boolean; readonly signInRequired?: boolean }>;
+  readonly confirm: (token: string) => Promise<{
+    readonly ok: boolean;
+    readonly signInRequired?: boolean;
+    readonly retryable?: boolean;
+  }>;
   readonly labels: TokenConfirmLabels;
 };
 
-type Status = "verifying" | "success" | "error" | "missing-token" | "sign-in";
+type Status = "verifying" | "success" | "error" | "missing-token" | "sign-in" | "retry";
+
+function statusOf(res: Awaited<ReturnType<TokenConfirmScreenProps["confirm"]>>): Status {
+  if (res.ok) return "success";
+  if (res.signInRequired) return "sign-in";
+  return res.retryable ? "retry" : "error";
+}
 
 // The token was scrubbed from the address bar, so the way back from the login carries it again.
 function loginHrefReturningHere(loginHref: string, token: string): string {
@@ -46,7 +56,7 @@ export function TokenConfirmScreen({
   confirm,
   labels,
 }: TokenConfirmScreenProps): ReactNode {
-  const { Link } = usePrimitives();
+  const { Link, Button } = usePrimitives();
   const token = useUrlToken(tokenProp);
   const [status, setStatus] = useState<Status>(token === "" ? "missing-token" : "verifying");
   const startedRef = useRef(false);
@@ -58,7 +68,7 @@ export function TokenConfirmScreen({
     startedRef.current = true;
     void (async () => {
       const res = await confirm(token);
-      setStatus(res.ok ? "success" : res.signInRequired ? "sign-in" : "error");
+      setStatus(statusOf(res));
     })();
   }, [status, token, confirm]);
 
@@ -103,6 +113,22 @@ export function TokenConfirmScreen({
         <Link href={loginHrefReturningHere(loginHref, token)} variant="button">
           {labels.signIn.action}
         </Link>
+      </AuthCard>
+    );
+  }
+
+  if (status === "retry" && labels.retry !== undefined) {
+    return (
+      <AuthCard title={title ?? labels.retry.title}>
+        <p className="text-sm text-muted-foreground">{labels.retry.body}</p>
+        <Button
+          onClick={() => {
+            startedRef.current = false;
+            setStatus("verifying");
+          }}
+        >
+          {labels.retry.action}
+        </Button>
       </AuthCard>
     );
   }

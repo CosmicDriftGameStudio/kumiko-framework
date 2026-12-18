@@ -235,7 +235,7 @@ report_own_type_errors() {
   if [ -n "$own_errors" ]; then
     sed -n "1,40p" <<<"$own_errors" | sed -E 's#^.*node_modules/##' >&2
     problems+=("$label: $(wc -l <<<"$own_errors" | tr -d ' ') errors outside third-party declarations")
-  elif [ "$status" -ge 2 ] && ! grep -qE 'error TS[0-9]+' <<<"$output"; then
+  elif [ "$status" -ne 0 ] && ! grep -qE 'error TS[0-9]+' <<<"$output"; then
     sed -n "1,40p" <<<"$output" >&2
     problems+=("$label: exited $status without diagnostics, typecheck did not run")
   fi

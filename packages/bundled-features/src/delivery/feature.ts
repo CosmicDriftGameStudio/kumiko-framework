@@ -1,4 +1,4 @@
-import { updateMany, upsertByPk } from "@cosmicdrift/kumiko-framework/db";
+import { fetchOne, updateMany, upsertByPk } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   defineFeature,
@@ -156,9 +156,14 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       table: deliveryAttemptsTable,
       apply: {
         [DELIVERY_ATTEMPT_EVENT]: async (event, tx) => {
+          const payload = event.payload as DeliveryAttemptPayload; // @cast-boundary engine-payload
+          const stored = await fetchOne<{ error: string | null }>(tx, deliveryAttemptsTable, {
+            id: event.aggregateId,
+          });
           const { insert, update } = attemptRowWrite(
             connectionNameChannels,
-            event.payload as DeliveryAttemptPayload, // @cast-boundary engine-payload
+            payload,
+            stored?.error,
           );
           await upsertByPk(
             tx,
@@ -209,6 +214,8 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     r.job({
       name: DeliveryJobNames.send,
       trigger: { manual: true },
+      // A push device the provider reports as unregistered is removed; the app registers it again on its next start.
+      irreversibleWithoutEntryHandler: "rebuildable-derived-data",
       // A hold defers the job every 10 minutes: 1100 deferrals cover about 7 days.
       maxDefers: 1100,
       retries: 3,

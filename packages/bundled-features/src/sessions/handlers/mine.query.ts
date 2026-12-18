@@ -6,7 +6,15 @@ import * as z from "zod";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../../shared/index.ts";
 import { readableIp } from "../readable-ip.ts";
 import { userSessionTable } from "../schema/user-session.ts";
-import { formatDeviceLabel, parsedDeviceSchema, parseUserAgent } from "../web/user-agent.ts";
+import {
+  formatDeviceLabel,
+  parsedDeviceSchema,
+  parseUserAgent,
+  USER_AGENT_OPERATING_SYSTEMS,
+} from "../web/user-agent.ts";
+
+// The phone list shows this i18n key as the row's second mark; null on every other row.
+const SESSION_MINE_THIS_DEVICE_KEY = "sessions.mine.current.thisDevice";
 
 // "My live sessions" — the backing data for a devices/sessions UI. Returns
 // ONLY the current user's own, currently-live sessions, ordered by most-
@@ -36,7 +44,9 @@ export const mineQuery = definePagedQueryHandler({
         userAgent: z.string().nullable(),
         device: parsedDeviceSchema,
         deviceLabel: z.string().nullable(),
+        os: z.enum(USER_AGENT_OPERATING_SYSTEMS).nullable(),
         current: z.boolean(),
+        thisDevice: z.string().nullable(),
       }),
     ),
     nextCursor: z.string().nullable(),
@@ -72,7 +82,9 @@ export const mineQuery = definePagedQueryHandler({
         userAgent,
         device,
         deviceLabel: formatDeviceLabel(device),
+        os: device?.os ?? null,
         current: currentSid === r.id,
+        thisDevice: currentSid === r.id ? SESSION_MINE_THIS_DEVICE_KEY : null,
       };
     });
     return { rows: decryptedRows, nextCursor: null };

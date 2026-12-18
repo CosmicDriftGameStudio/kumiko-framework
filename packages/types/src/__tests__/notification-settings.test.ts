@@ -8,6 +8,7 @@ import {
   type SettingsChannelState,
   strongerMode,
   viewOfCell,
+  withOptimisticMode,
 } from "../notification-settings.ts";
 
 function entry(tenantId: string, state: Partial<SettingsChannelState>): CellEntry {
@@ -136,5 +137,25 @@ describe("isInstantCategory", () => {
     expect(of("marketing", ["push", "email"])).toBe(false);
     expect(of("notice", ["push", "email"])).toBe(true);
     expect(of("notice", ["email"])).toBe(false);
+  });
+});
+
+describe("withOptimisticMode", () => {
+  test("a team default that is a floor keeps the stronger mode while the choice is saved", () => {
+    const free = entry("alpha", { effective: "immediate" });
+    const fixed = entry("beta", { effective: "immediate", teamDefault: "immediate", locked: true });
+    const [alpha, beta] = withOptimisticMode([free, fixed], "never");
+    expect(alpha?.state.effective).toBe("never");
+    expect(beta?.state.effective).toBe("immediate");
+  });
+
+  test("a stronger choice lifts the locked entry too, and no choice changes nothing", () => {
+    const fixed = entry("beta", {
+      effective: "when-unread",
+      teamDefault: "when-unread",
+      locked: true,
+    });
+    expect(withOptimisticMode([fixed], "immediate")[0]?.state.effective).toBe("immediate");
+    expect(withOptimisticMode([fixed], undefined)).toEqual([fixed]);
   });
 });

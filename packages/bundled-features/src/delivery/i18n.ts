@@ -208,6 +208,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.settings.savedBoth": { en: "Saved for both workspaces" },
   "delivery.settings.savedAll": { en: "Saved for all {count} workspaces" },
   "delivery.settings.savedOnly": { en: "Saved, only for {name}" },
+  "delivery.settings.systemTenant": { en: "Platform" },
   "delivery.settings.partialTitle": { en: "Not saved everywhere" },
   "delivery.settings.partialSaved": { en: "Saved for {names}." },
   "delivery.settings.partialLocked": { en: "{names}: fixed by the team, not changed." },

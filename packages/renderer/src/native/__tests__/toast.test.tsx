@@ -147,6 +147,22 @@ describe("NativeToastHost", () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  test("the action is not nested inside another pressable, and dismiss still works beside it", () => {
+    const onDismiss = mock(() => {});
+    render(
+      <NativeToast
+        intent="success"
+        title="Saved"
+        onDismiss={onDismiss}
+        action={{ label: "Undo", onPress: () => {} }}
+      />,
+    );
+    const action = screen.getByTestId("toast-action");
+    expect(action.parentElement?.closest("[tabindex]")).toBeNull();
+    fireEvent.click(screen.getByText("Saved"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
   test("without a host the notify function does nothing", () => {
     render(<Trigger title="One" />);
     fireEvent.click(screen.getByText("show One"));

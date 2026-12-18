@@ -200,6 +200,7 @@ export function useRenderEditLiveAdopt<TValues extends FormValues>(
       setNotice([]);
       setTakenOver(NONE_TAKEN_OVER);
       setNotSavedYet(false);
+      setSaveRefused(false);
     },
     notSavedYet,
     beginConflictMerge: (retry) => {

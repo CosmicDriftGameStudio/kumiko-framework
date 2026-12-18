@@ -197,12 +197,12 @@ function useOnKeyChange<K extends string | number | boolean>(key: K | null, run:
 function usePresence(props: UsePresenceOptions): UsePresenceResult; // Announces the user on one record: a heartbeat right away and every 15 s, a leave when the record closes; pauses while the page is hidden.
 function usePresenceList(props: UsePresenceListOptions): UsePresenceListResult; // Who else is on each of the given rows, for badges in a list.
 function usePrimitives(): PrimitivesRegistry;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount;
+function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount & RefetchOutcome;
+function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount & RefetchOutcome;
+function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount & RefetchOutcome;
+function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount & RefetchOutcome;
+function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount & RefetchOutcome;
+function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount & RefetchOutcome;
 function useResolvers(): ReadonlyMap<string, ResolverComponent>;
 function useShellFocusMode(): void; // Screen side: call while the screen is mounted to get the focused shell.
 function useStore<T>(store: Store<T>): T;

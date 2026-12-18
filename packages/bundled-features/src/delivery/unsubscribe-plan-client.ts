@@ -62,7 +62,8 @@ export async function readUnsubscribePlan(
 }
 
 export type AppliedUnsubscribe =
-  | { readonly kind: "failed" }
+  // The tenants written before the failure stay written: `restore` lets the page offer their undo.
+  | { readonly kind: "failed"; readonly restore: readonly TenantRestore[] }
   | {
       readonly kind: "applied";
       readonly plan: UnsubscribePlan;
@@ -72,8 +73,8 @@ export type AppliedUnsubscribe =
     };
 
 // Each tenant of the plan runs through the unsubscribe write itself, which checks that tenant's
-// locked team default again with the state of that moment. A failure in one is reported, the
-// others stay written.
+// locked team default again with the state of that moment. A failure in one is reported with the
+// undo of the others, which stay written.
 export async function applyUnsubscribePlan(
   deps: SignatureExtraRouteDeps,
   verified: UserToken,
@@ -112,6 +113,6 @@ export async function applyUnsubscribePlan(
       entries.push({ tenantId: entry.tenantId, state: "will-unsubscribe" });
     }
   }
-  if (anyFailed) return { kind: "failed" };
+  if (anyFailed) return { kind: "failed", restore };
   return { kind: "applied", plan: { ...plan, entries }, anyChanged, restore };
 }

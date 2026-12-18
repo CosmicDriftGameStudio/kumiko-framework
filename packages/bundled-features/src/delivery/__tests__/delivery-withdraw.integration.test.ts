@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test }
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { WHEN_UNREAD_WAIT_MS } from "../effective-delivery-mode.ts";
 import { deliverySendJob } from "../jobs.ts";
@@ -34,6 +34,9 @@ const jobContext = (jobTenantId: TenantId) =>
 
 beforeAll(async () => {
   outage = await setupQueuedOutageStack();
+  for (const id of [tenantId, otherTenantId]) {
+    await seedTenant(outage.stack.db, { id, key: `t-${id}`, name: "Tenant" });
+  }
 });
 
 afterAll(async () => {

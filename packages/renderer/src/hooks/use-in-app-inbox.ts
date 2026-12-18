@@ -54,8 +54,12 @@ export function useInAppInbox(open: boolean): InAppInbox {
     await Promise.all([refetchCount(), open ? refetchFirstPage() : Promise.resolve()]);
   }, [refetchCount, refetchFirstPage, open]);
 
+  // Held in a ref so toggling `open` does not rebuild the scheduler and drop a pending reload.
+  const refetchAllRef = useRef(refetchAll);
+  refetchAllRef.current = refetchAll;
+
   useEffect(() => {
-    const scheduler = createLiveRefetchScheduler(refetchAll);
+    const scheduler = createLiveRefetchScheduler(() => refetchAllRef.current());
     const reload = () => {
       // At once, not with the coalesced reload: an older page landing in between is already stale.
       generation.current += 1;
@@ -68,7 +72,7 @@ export function useInAppInbox(open: boolean): InAppInbox {
       unsubscribeResolved();
       scheduler.dispose();
     };
-  }, [subscribe, refetchAll]);
+  }, [subscribe]);
 
   const firstRows = firstPage.data?.rows ?? [];
   const nextCursor = olderCursor === undefined ? (firstPage.data?.nextCursor ?? null) : olderCursor;

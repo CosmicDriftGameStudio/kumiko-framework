@@ -8,6 +8,7 @@ import {
   ExtraRouteRejection,
   type SignatureExtraRouteDeps,
 } from "@cosmicdrift/kumiko-framework/api";
+import { type Logger, setProcessLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { Hono } from "hono";
@@ -493,6 +494,50 @@ describe("scaleway mail feedback route", () => {
       });
       expect((await h.post(notification(message))).status).toBe(200);
       expect(h.dispatched).toHaveLength(0);
+    });
+
+    describe("a signed event that cannot be read", () => {
+      const warnings: { msg: string; data: unknown }[] = [];
+      const recordingLogger: Logger = {
+        info: () => undefined,
+        warn: (msg, data) => {
+          warnings.push({ msg, data });
+        },
+        error: () => undefined,
+        debug: () => undefined,
+        child: () => recordingLogger,
+      };
+      beforeEach(() => {
+        warnings.length = 0;
+        setProcessLogger(recordingLogger);
+      });
+      afterAll(() => setProcessLogger(null));
+
+      test("is answered 200 and logged with the schema paths, never the payload", async () => {
+        const h = harness();
+        const message = JSON.stringify({
+          id: "evt-1",
+          type: null,
+          email: "private.person@example.com",
+        });
+        expect((await h.post(notification(message))).status).toBe(200);
+        expect(h.dispatched).toHaveLength(0);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]?.data).toEqual({ problems: ["type:invalid_type"] });
+        expect(JSON.stringify(warnings)).not.toContain("private.person");
+      });
+
+      test("a message that is not JSON is logged as such", async () => {
+        const h = harness();
+        expect((await h.post(notification("private.person@example.com"))).status).toBe(200);
+        expect(warnings.map((w) => w.data)).toEqual([{ problems: ["invalid_json"] }]);
+      });
+
+      test("an event type of no interest is not logged", async () => {
+        const h = harness();
+        expect((await h.post(notification(scalewayEvent("email_queued")))).status).toBe(200);
+        expect(warnings).toHaveLength(0);
+      });
     });
 
     test("a handler failure answers 500 so the provider delivers again", async () => {

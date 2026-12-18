@@ -1,7 +1,7 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { consumePendingEmailChange } from "../../shared/index.ts";
+import { consumePendingEmailChange, restoreConsumedEmailChange } from "../../shared/index.ts";
 import { invalidVerificationToken } from "../errors.ts";
 import type { EmailChangeOptions } from "../feature-options.ts";
 import { EMAIL_CHANGE_TOKEN_PREFIX } from "../web/constants.ts";
@@ -35,15 +35,32 @@ export function createConfirmEmailChangeHandler(opts: EmailChangeOptions) {
           new InternalError({ message: "confirm-email-change requires ctx.services.redis" }),
         );
       }
-      const change = await consumePendingEmailChange(
+      const consumedAtMs = Date.now();
+      const consumed = await consumePendingEmailChange(
         redis,
         event.user.id,
         event.payload.token.slice(EMAIL_CHANGE_TOKEN_PREFIX.length),
         ctx.tz.now().epochMilliseconds,
       );
-      return change === null
-        ? invalidVerificationToken()
-        : applyConfirmedEmailChange(ctx, change, opts);
+      if (consumed === null) return invalidVerificationToken();
+
+      // Only a verdict about the link itself (success, address gone, account blocked) keeps it burned;
+      // a write failure, a version conflict or an exception gives it back for another click.
+      let linkSpent = false;
+      try {
+        return await applyConfirmedEmailChange(ctx, consumed.change, opts, () => {
+          linkSpent = true;
+        });
+      } finally {
+        if (!linkSpent) {
+          await restoreConsumedEmailChange(
+            redis,
+            consumed,
+            consumedAtMs,
+            ctx.tz.now().epochMilliseconds,
+          );
+        }
+      }
     },
   });
 }

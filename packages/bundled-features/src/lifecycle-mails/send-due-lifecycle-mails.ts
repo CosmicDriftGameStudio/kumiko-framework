@@ -43,10 +43,10 @@ async function recordSteps(
   }
 }
 
-// A skip is final when the user chose it (no consent, unsubscribed), the mail already went out or
-// the catalog rules it out for good (channel not provided, expired, no longer a member), the address
-// is blocked or the platform operator dropped it;
-// channel_disabled, rate_limited and no_address are transient, so the step stays open.
+// A skip is final when the user chose it (no consent, unsubscribed), the mail already went out, the
+// catalog rules it out for good (channel not provided, expired, no longer a member) or the address
+// is blocked. channel_disabled, rate_limited, no_address and held (an operator pause that is still
+// active) are transient, so the step stays open.
 const FINAL_SKIP_REASONS: ReadonlySet<string> = new Set([
   "preference_disabled",
   "unsubscribed",
@@ -57,7 +57,6 @@ const FINAL_SKIP_REASONS: ReadonlySet<string> = new Set([
   "not_a_member",
   "recipient_deleted",
   "address_blocked",
-  "held",
 ]);
 
 function settlesStep(delivery: NotifyDelivery): boolean {
@@ -73,7 +72,7 @@ type StepOutcome = "sent" | "skipped" | "open";
 
 // Mail goes out per owner and only over email, so one owner's transient failure or another
 // channel's final skip cannot settle the step for someone else.
-function outcomeOf(deliveries: readonly NotifyDelivery[]): StepOutcome {
+export function outcomeOf(deliveries: readonly NotifyDelivery[]): StepOutcome {
   if (deliveries.length === 0 || !deliveries.every(settlesStep)) return "open";
   return deliveries.some((d) => d.status === "sent" || d.status === "queued") ? "sent" : "skipped";
 }

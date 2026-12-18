@@ -14,7 +14,7 @@ import { fontFamilyStyle } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneFill } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 export type NativeToastRequest = {
   readonly intent: ToastIntent;
@@ -81,6 +81,7 @@ const toastStyles = createThemedStyles((colors) => {
       paddingHorizontal: 20,
       maxWidth: "100%",
     },
+    capsuleBody: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 10 },
     texts: { flexShrink: 1, gap: 2 },
     capsuleAction: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingLeft: 8 },
     snackbar: {
@@ -129,31 +130,43 @@ export function NativeToast({
 }: ToastProps & { readonly action?: NativeToastAction | undefined }): ReactNode {
   const styles = useThemedStyles(toastStyles);
   const theme = useNativeTheme();
-  return (
-    <Pressable
-      testID="toast"
-      role={intent === "error" ? "alert" : "status"}
-      aria-live={intent === "error" ? "assertive" : "polite"}
-      onPress={onDismiss}
-      style={[styles.capsule, { backgroundColor: theme.foreground }]}
-    >
+  const body = (
+    <>
       <ControlSymbol name={INTENT_SYMBOL[intent]} size={20} color={toneFill(theme, intent)} />
       <View style={styles.texts}>
         <Text style={styles.title}>{title}</Text>
         {description === undefined ? null : <Text style={styles.description}>{description}</Text>}
       </View>
-      {action === undefined ? null : (
-        <Pressable
-          role="button"
-          testID="toast-action"
-          accessibilityLabel={action.label}
-          onPress={action.onPress}
-          style={styles.capsuleAction}
-        >
-          <Text style={styles.snackbarActionText}>{action.label}</Text>
-        </Pressable>
-      )}
-    </Pressable>
+    </>
+  );
+  const liveRegion = {
+    role: intent === "error" ? "alert" : "status",
+    "aria-live": intent === "error" ? "assertive" : "polite",
+  } as const;
+  const capsuleStyle = [styles.capsule, { backgroundColor: theme.foreground }];
+  if (action === undefined) {
+    return (
+      <Pressable testID="toast" {...liveRegion} onPress={onDismiss} style={capsuleStyle}>
+        {body}
+      </Pressable>
+    );
+  }
+  // Siblings, not nested: iOS merges a Pressable's children into one VoiceOver element, which would hide the action.
+  return (
+    <View testID="toast" {...liveRegion} style={capsuleStyle}>
+      <Pressable onPress={onDismiss} style={styles.capsuleBody}>
+        {body}
+      </Pressable>
+      <Pressable
+        role="button"
+        testID="toast-action"
+        accessibilityLabel={action.label}
+        onPress={action.onPress}
+        style={styles.capsuleAction}
+      >
+        <Text style={styles.snackbarActionText}>{action.label}</Text>
+      </Pressable>
+    </View>
   );
 }
 

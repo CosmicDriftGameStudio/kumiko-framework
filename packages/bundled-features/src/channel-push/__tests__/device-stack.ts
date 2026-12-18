@@ -39,6 +39,7 @@ import { sessionCallbacksFromLateBound } from "../../sessions/testing.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { seedTenant } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { pushDeviceEntity } from "../entity.ts";
@@ -118,6 +119,7 @@ export async function setupDeviceStack(
     tenantMembershipsTable,
     notificationPreferencesTable,
   });
+  await seedTenant(stack.db, { id: DEVICE_TENANT, key: "devices", name: "Devices" });
 
   return {
     stack,

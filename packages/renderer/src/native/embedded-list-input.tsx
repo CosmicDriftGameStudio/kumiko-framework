@@ -17,7 +17,8 @@ import { NativeKeyValueList } from "./key-value-list.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { isSystemLook } from "./system-look.ts";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const listStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -133,9 +134,10 @@ function RowSheet({
   readonly select: (index: number) => void;
 }): ReactNode {
   const styles = useThemedStyles(listStyles);
+  const system = isSystemLook(useNativeTheme());
   const row = props.rows[rowIndex];
   if (row === undefined) return null;
-  const { title } = rowSummary(props.columns, row, currency, locale);
+  const { title } = rowSummary(props.columns, row, currency, locale, system);
   const cell = {
     listId: props.id,
     rowIndex,
@@ -182,11 +184,12 @@ function RowList({
   readonly locale: string;
   readonly open: (index: number) => void;
 }): ReactNode {
+  const system = isSystemLook(useNativeTheme());
   const canRemove = showControls && props.rows.length > (props.minItems ?? 0);
   return (
     <RuledRows>
       {props.rows.map((row, rowIndex) => {
-        const { title, subtitle } = rowSummary(props.columns, row, currency, locale);
+        const { title, subtitle } = rowSummary(props.columns, row, currency, locale, system);
         return (
           <SwipeToRemove
             // biome-ignore lint/suspicious/noArrayIndexKey: rows have no caller-guaranteed stable id; fields are controlled and the swipe row closes before it removes, so no row state survives on a shifted index.

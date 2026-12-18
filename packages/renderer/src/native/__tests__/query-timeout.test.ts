@@ -53,6 +53,15 @@ describe("withQueryTimeout", () => {
     expect(settled.isSuccess ? undefined : settled.error.code).toBe("network_error");
   });
 
+  test("a send that ignores the signal and never answers, like a hanging session renewal, still ends after 20 s", async () => {
+    const timer = manualWait();
+    const send = withQueryTimeout(() => new Promise<Response>(() => {}), { wait: timer.wait });
+    const pending = send("https://example.test/api/query", {});
+    timer.fire();
+    const error: unknown = await pending.catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(TypeError);
+  });
+
   test("writes, batches and the stream get no time limit", async () => {
     const timer = manualWait();
     const seen: string[] = [];

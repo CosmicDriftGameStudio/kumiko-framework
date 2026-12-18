@@ -3,6 +3,7 @@ import { CSRF_HEADER_NAME } from "@cosmicdrift/kumiko-renderer/live";
 import {
   AuthRequestError,
   confirmAccountUnlock,
+  confirmEmailChange,
   confirmSignup,
   csrfHeader,
   fetchCurrentUser,
@@ -595,5 +596,26 @@ describe("fetchCurrentUser", () => {
     ) as unknown as typeof fetch;
 
     await expect(fetchCurrentUser()).rejects.toThrow("user:me failed: 500");
+  });
+});
+
+describe("confirmEmailChange retryable", () => {
+  const answer = (response: Response) => {
+    globalThis.fetch = mock(async () => response) as unknown as typeof fetch;
+  };
+
+  test("a proxy 503 with an HTML body may be tried again", async () => {
+    answer(new Response("<html>Service Unavailable</html>", { status: 503 }));
+    expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable: true });
+  });
+
+  test("a version conflict leaves the link valid and may be tried again", async () => {
+    answer(jsonResponse({ isSuccess: false, error: { code: "version_conflict" } }, 409));
+    expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable: true });
+  });
+
+  test("a spent or unknown link may not be tried again", async () => {
+    answer(jsonResponse({ isSuccess: false, error: { code: "invalid_verification_token" } }, 422));
+    expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable: false });
   });
 });

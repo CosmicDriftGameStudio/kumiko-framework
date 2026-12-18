@@ -47,6 +47,7 @@ export const releaseHoldWrite = defineWriteHandler({
           status: "released",
           releaseMode: event.payload.mode,
           releasedAt: Temporal.Now.instant(),
+          releasedByUserId: event.user.id,
         },
       },
       createSystemUser(SYSTEM_TENANT_ID),

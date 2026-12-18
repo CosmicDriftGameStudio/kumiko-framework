@@ -1,5 +1,5 @@
 import type { SseBroker } from "@cosmicdrift/kumiko-framework/api";
-import type { DbConnection, DbRow } from "@cosmicdrift/kumiko-framework/db";
+import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import type {
   ConfigAccessor,
   DeliveryErrorCode,
@@ -29,15 +29,10 @@ import {
   loadBlockedAddresses,
   mailAddressHash,
 } from "./address-block.ts";
-import { hashUnsubscribeAddress } from "./address-opt-out.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs, deliveryPriorityRank } from "./constants.ts";
-import {
-  type AddressOptOutKey,
-  addressOptOutKey,
-  selectOptedOutAddresses,
-} from "./db/queries/address-opt-outs.ts";
+import type { AddressOptOutKey } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import { isHeldNow } from "./delivery-hold.ts";
@@ -46,6 +41,7 @@ import {
   jobIdempotencyKeyFor,
   releaseIdempotencyIfNothingDelivered,
 } from "./delivery-idempotency.ts";
+import { buildChannelMessage } from "./delivery-message.ts";
 import {
   checkDeliveryRateLimit,
   type RateLimitConfig,
@@ -54,7 +50,6 @@ import {
 import { assertSubjectKey } from "./delivery-withdrawal.ts";
 import { sealJobContent } from "./job-content-seal.ts";
 import { type KillSwitchResolver, killSwitchVerdictOf } from "./kill-switch.ts";
-import { withoutFooterKeys } from "./mail-footer-note.ts";
 import { createMailLinks } from "./mail-links.ts";
 import {
   catalogEntryOf,
@@ -70,6 +65,7 @@ import {
   type PreferencesByUser,
 } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
+import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
 import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { resolveUserIdsForTenant } from "./tenant-recipients.ts";
 import {
@@ -229,21 +225,26 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     },
     code: DeliveryErrorCode,
     err: unknown,
+    attemptId: string,
   ): Promise<void> {
     logError.error(`${args.channel.name} ${code}: ${errorKindOf(err)}`, {
       notificationType: args.notificationType,
       channel: args.channel.name,
     });
-    await logDelivery(run, {
-      tenantId: args.tenantId,
-      notificationType: args.notificationType,
-      channel: args.channel.name,
-      recipientId: args.recipientId,
-      recipientAddress: args.address,
-      status: "failed",
-      error: code,
-      priority: args.priority,
-    });
+    await logDelivery(
+      run,
+      {
+        tenantId: args.tenantId,
+        notificationType: args.notificationType,
+        channel: args.channel.name,
+        recipientId: args.recipientId,
+        recipientAddress: args.address,
+        status: "failed",
+        error: code,
+        priority: args.priority,
+      },
+      attemptId,
+    );
   }
 
   // Deliver one resolved (channel, address) pair. Inline channels (inApp) and
@@ -357,7 +358,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       try {
         rendered = await channel.render(message, sendCtx);
       } catch (err) {
-        await logInlineFailure(run, args, "render_failed", err);
+        await logInlineFailure(run, args, "render_failed", err, attemptId);
         // skip: logInlineFailure recorded and logged the failure
         return;
       }
@@ -366,7 +367,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     try {
       result = await channel.send(address, message, sendCtx, rendered);
     } catch (err) {
-      await logInlineFailure(run, args, "send_failed", err);
+      await logInlineFailure(run, args, "send_failed", err, attemptId);
       // skip: logInlineFailure recorded and logged the failure
       return;
     }
@@ -455,77 +456,6 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.templateContexts.set(key, context);
     }
     return context;
-  }
-
-  function buildMessage(
-    notificationType: string,
-    data: Readonly<Record<string, unknown>> | undefined,
-    channelName: string,
-    requestedLocale: string | undefined,
-    templateContext?: NotificationTemplateContext,
-  ): ChannelMessage {
-    const locale = templateContext?.locale ?? requestedLocale;
-    // Look up per-channel template from notification definition
-    const notifDef = registry.getAllNotifications().get(notificationType);
-    const templateFn = notifDef?.templates?.[channelName];
-
-    if (templateFn && data) {
-      const channelData = templateFn(
-        data as DbRow,
-        templateContext ?? templateContexts.withoutLookup(requestedLocale),
-      );
-      // @cast-boundary engine-payload — generic notification.data + channel-template result
-      return {
-        notificationType,
-        title: (channelData["title"] as string) ?? (data["title"] as string) ?? notificationType,
-        body: channelData["body"] as string | undefined,
-        data: withoutFooterKeys(channelData),
-        locale,
-      };
-    }
-
-    // @cast-boundary engine-payload — generic notification.data shape
-    return {
-      notificationType,
-      title: (data?.["title"] as string) ?? notificationType,
-      body: data?.["body"] as string | undefined,
-      data: withoutFooterKeys(data),
-      locale,
-    };
-  }
-
-  // Shared by deliverToUser (resolved account address) and deliverDirect (a
-  // route address with no user account) — same suppression rule either way:
-  // no blind-index key configured means no hash, so nothing to look up. One
-  // query per notify() call, not per recipient and channel.
-  async function loadSuppressedAddresses(
-    run: NotifyRun,
-    tenantId: TenantId,
-    notificationType: string,
-    priority: NotifyPriority,
-    addresses: Iterable<string>,
-  ): Promise<ReadonlySet<AddressOptOutKey>> {
-    if (isSecurityMail(registry, notificationType, priority)) return new Set();
-    const addressHashes = new Set<string>();
-    for (const address of addresses) {
-      const addressHash = hashUnsubscribeAddress(address);
-      if (addressHash !== undefined) addressHashes.add(addressHash);
-    }
-    return selectOptedOutAddresses(
-      run.db,
-      tenantId,
-      notificationTypeNames(registry, notificationType),
-      [...addressHashes],
-    );
-  }
-
-  function isAddressSuppressed(
-    suppressed: ReadonlySet<AddressOptOutKey>,
-    address: string,
-    channelName: string,
-  ): boolean {
-    const addressHash = hashUnsubscribeAddress(address);
-    return addressHash !== undefined && suppressed.has(addressOptOutKey(addressHash, channelName));
   }
 
   const requiresOptIn = (notificationType: string) =>
@@ -789,7 +719,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         // A fallback resolve yields an address the batched opt-out lookup never covered.
         const suppressedForAddress = wasPrefetched
           ? suppressed
-          : await loadSuppressedAddresses(run, tenantId, notificationType, priority, [address]);
+          : await loadSuppressedAddresses(registry, run.db, tenantId, notificationType, priority, [
+              address,
+            ]);
         if (
           !isSecurityMail(registry, notificationType, priority) &&
           isAddressSuppressed(suppressedForAddress, address, channel.name)
@@ -825,7 +757,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
 
         // After the gate and address checks, inside the try: a failing language lookup or
         // template fails this one delivery and leaves the other recipients untouched.
-        const message = buildMessage(
+        const message = buildChannelMessage(
+          registry,
+          templateContexts,
           notificationType,
           data,
           channel.name,
@@ -892,7 +826,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.subjectKey,
     );
     const suppressed = await loadSuppressedAddresses(
-      run,
+      registry,
+      run.db,
       tenantId,
       notificationType,
       priority,
@@ -998,7 +933,9 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       }
 
       try {
-        const message = buildMessage(
+        const message = buildChannelMessage(
+          registry,
+          templateContexts,
           notificationType,
           data,
           channel.name,
@@ -1078,7 +1015,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         ? { addresses: new Map(), gates: new Map(), preferences: new Map(), policies: [] }
         : await prefetchRecipients(run, userIds, tenantId, notificationType, priority);
       const suppressed = await loadSuppressedAddresses(
-        run,
+        registry,
+        run.db,
         tenantId,
         notificationType,
         priority,

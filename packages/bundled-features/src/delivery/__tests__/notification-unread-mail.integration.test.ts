@@ -185,6 +185,7 @@ async function memberWhoWantsMailOnlyIfUnread(): Promise<string> {
     passwordHash: "x",
     emailVerified: true,
   });
+  await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
   await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
   await stack.http.writeOk(
     "delivery:write:set-preference",
@@ -291,6 +292,7 @@ describe("the footer of a fixed default names who to ask", () => {
       passwordHash: "x",
       emailVerified: true,
     });
+    await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
     await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
     if (options.ownMode !== undefined) {
       await stack.http.writeOk(
@@ -326,6 +328,7 @@ describe("the footer of a fixed default names who to ask", () => {
       passwordHash: "x",
       emailVerified: true,
     });
+    await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
     await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["TenantAdmin"] });
     return id;
   }
@@ -385,6 +388,7 @@ describe("the footer of a fixed default in the system tenant", () => {
       emailVerified: true,
       roles: ["SystemAdmin"],
     });
+    await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
     await seedTenantMembership(stack.db, { userId: operatorId, tenantId, roles: ["Member"] });
 
     const payload = await notifyAndQueueMail(operatorId, SYSTEM_TENANT_ID);

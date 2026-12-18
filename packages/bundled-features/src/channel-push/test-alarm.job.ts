@@ -1,7 +1,12 @@
 import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
-import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, type JobHandlerFn } from "@cosmicdrift/kumiko-framework/engine";
+import { scopeTenantDbToTenant, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemUser,
+  type JobContext,
+  type JobHandlerFn,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
+import { errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
 import { isDeliveryChannelStopped } from "../delivery/index.ts";
 import { liveSessionIds } from "../sessions/index.ts";
@@ -16,7 +21,8 @@ import {
   type PushTestOutcome,
 } from "./constants.ts";
 import { pushDeviceTable } from "./executor.ts";
-import type { PushTransport } from "./types.ts";
+import { removeDeviceInItsTenant } from "./push-channel.ts";
+import { DEVICE_NOT_REGISTERED_CODE, isPushPermanentError, type PushTransport } from "./types.ts";
 
 const payloadSchema = z.object({
   userId: z.string().min(1),
@@ -45,6 +51,8 @@ async function sendOne(
   token: string,
   text: { readonly title: string; readonly body: string },
   sound: boolean,
+  db: TenantDb,
+  log: JobContext["obs"]["log"],
 ): Promise<Extract<PushTestOutcome, "accepted" | "rejected">> {
   try {
     await transport.send({
@@ -57,7 +65,19 @@ async function sendOne(
       timeToLiveSeconds: TEST_TIME_TO_LIVE_SECONDS,
     });
     return "accepted";
-  } catch {
+  } catch (err) {
+    // The error text may quote the token, so only its kind is logged, never the message.
+    log.warn(`push test send failed: ${errorKindOf(err)}`, {
+      deviceId: device.id,
+      platform: device.platform,
+    });
+    if (isPushPermanentError(err) && err.message === DEVICE_NOT_REGISTERED_CODE) {
+      await removeDeviceInItsTenant(scopeTenantDbToTenant(db, device.tenantId), log, {
+        id: device.id,
+        tenantId: device.tenantId,
+        token,
+      });
+    }
     return "rejected";
   }
 }
@@ -122,7 +142,7 @@ export function createTestAlarmJob(options: {
       if (token === PII_ERASED_SENTINEL) continue;
       const outcome = tooLate
         ? "too_late"
-        : await sendOne(options.transport, device, token, text, options.testSound);
+        : await sendOne(options.transport, device, token, text, options.testSound, db, ctx.obs.log);
       const result = await ctx.dispatch.writeAs(
         createSystemUser(device.tenantId),
         PushDeviceHandlers.recordTestResult,

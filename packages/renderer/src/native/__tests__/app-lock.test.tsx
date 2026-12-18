@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentType, type ReactNode, useState } from "react";
@@ -9,7 +9,8 @@ await import("../test-setup/react-native-web-alias.ts");
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 const { AppLock, untilLocked } = await import("../app-lock.tsx");
 const { NativeDialog } = await import("../dialog.tsx");
-const { Alert } = await import("react-native");
+const { Alert, Platform } = await import("react-native");
+const { showNativeConfirm } = await import("../confirm.ts");
 const { TextInput, Text, View } = await import("react-native");
 type AppStateStatus = import("react-native").AppStateStatus;
 type BiometricResult = import("../system-controls.ts").BiometricResult;
@@ -352,5 +353,106 @@ describe("a system question that is open when the lock engages", () => {
       act(() => confirmButton().onPress?.());
       await waitFor(() => expect(events).toEqual(["confirm"]));
     });
+  });
+});
+
+describe("a question from showNativeConfirm when the lock engages", () => {
+  type Button = { readonly text?: string; readonly onPress?: (typed?: string) => void };
+  const originalOs = Platform.OS;
+  const originalPrompt: unknown = Reflect.get(Alert, "prompt");
+  const promptSpy = mock((..._args: unknown[]) => {});
+  const translate = (key: string): string => key;
+  let alertSpy: ReturnType<typeof spyOn<typeof Alert, "alert">>;
+
+  function setOs(os: "ios" | "android"): void {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+  }
+
+  function confirmOf(calls: readonly (readonly unknown[])[], call: number): Button {
+    const buttons: unknown = calls[call]?.[2];
+    const button = Array.isArray(buttons) ? buttons[1] : undefined;
+    if (button === undefined) throw new Error("the question has no confirm button");
+    return button;
+  }
+
+  function spec(events: string[], typeToConfirm?: string) {
+    return {
+      title: "Delete?",
+      confirmLabel: "Delete",
+      destructive: true,
+      typeToConfirm,
+      onConfirm: () => events.push("confirm"),
+      onCancel: () => events.push("cancel"),
+    };
+  }
+
+  beforeEach(() => {
+    promptSpy.mockClear();
+    alertSpy = spyOn(Alert, "alert");
+    Object.defineProperty(Alert, "prompt", {
+      value: promptSpy,
+      configurable: true,
+      writable: true,
+    });
+  });
+  afterEach(() => {
+    alertSpy.mockRestore();
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    Object.defineProperty(Alert, "prompt", {
+      value: originalPrompt,
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  test("the Android dialog does not confirm after the lock engaged and takes the cancel path", () => {
+    setOs("android");
+    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
+    const events: string[] = [];
+    showNativeConfirm(spec(events), translate);
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    act(() => confirmOf(alertSpy.mock.calls, 0).onPress?.());
+    expect(events).toEqual(["cancel"]);
+  });
+
+  test("the iOS alert does not confirm after the lock engaged and takes the cancel path", () => {
+    setOs("ios");
+    const lock = renderLock({ lockedAtStart: false, answers: ["cancelled"] });
+    const events: string[] = [];
+    showNativeConfirm(spec(events), translate);
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    act(() => confirmOf(alertSpy.mock.calls, 0).onPress?.());
+    expect(events).toEqual(["cancel"]);
+  });
+
+  test("the iOS word prompt does not confirm after the lock engaged, even once unlocked", () => {
+    setOs("ios");
+    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
+    const events: string[] = [];
+    showNativeConfirm(spec(events, "delete"), translate);
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    act(() => confirmOf(promptSpy.mock.calls, 0).onPress?.("delete"));
+    expect(events).toEqual(["cancel"]);
+  });
+
+  test("the iOS word prompt repeated after a wrong word still honours a lock engaged in between", async () => {
+    setOs("ios");
+    const lock = renderLock({ lockedAtStart: false, answers: ["success"] });
+    const events: string[] = [];
+    showNativeConfirm(spec(events, "delete"), translate);
+    act(() => confirmOf(promptSpy.mock.calls, 0).onPress?.("wrong"));
+    expect(promptSpy.mock.calls).toHaveLength(2);
+    leaveFor(lock, AFTER_SECONDS * 1000);
+    await waitFor(() => expect(screen.queryByTestId("app-lock")).toBeNull());
+    act(() => confirmOf(promptSpy.mock.calls, 1).onPress?.("delete"));
+    expect(events).toEqual(["cancel"]);
+  });
+
+  test("without a lock the iOS word prompt confirms the right word", () => {
+    setOs("ios");
+    const events: string[] = [];
+    showNativeConfirm(spec(events, "delete"), translate);
+    act(() => confirmOf(promptSpy.mock.calls, 0).onPress?.("Delete"));
+    expect(events).toEqual(["confirm"]);
   });
 });

@@ -59,6 +59,20 @@ function lookup(db: TenantDb, tenantId: TenantId, addressHash: string) {
   return fetchOne<BlockRow>(db, notificationAddressBlocksTable, { tenantId, addressHash });
 }
 
+// When an active block was last set; undefined without one. A lift comes from a mail sent after this.
+export async function activeBlockSetAt(
+  db: TenantDb,
+  tenantId: TenantId,
+  addressHash: string,
+): Promise<Temporal.Instant | undefined> {
+  const row = await fetchOne<{
+    active: boolean;
+    insertedAt: Temporal.Instant;
+    modifiedAt: Temporal.Instant | null;
+  }>(db, notificationAddressBlocksTable, { tenantId, addressHash });
+  return row?.active ? (row.modifiedAt ?? row.insertedAt) : undefined;
+}
+
 export type SetAddressBlockInput = {
   readonly tenantId: TenantId;
   readonly addressHash: string;
@@ -72,7 +86,9 @@ async function applyToExisting(
   existing: BlockRow,
   input: SetAddressBlockInput,
 ): Promise<WriteResult<SetAddressBlockInput>> {
-  if (existing.active === input.active) return { isSuccess: true, data: input };
+  // skip: a lift of an already lifted block changes nothing
+  if (!input.active && !existing.active) return { isSuccess: true, data: input };
+  // A repeated bounce of a live block is written again: it moves the time a later "delivered" is compared against.
   const updated = await executor.update(
     {
       id: existing.id,

@@ -16,6 +16,7 @@ import { answerTestWrite } from "./handlers/answer-test.write.ts";
 import { myDevicesQuery } from "./handlers/my-devices.query.ts";
 import { recordTestResultWrite } from "./handlers/record-test-result.write.ts";
 import { registerDeviceWrite } from "./handlers/register-device.write.ts";
+import { releaseDeviceTokenWrite } from "./handlers/release-device-token.write.ts";
 import { removeSessionDevicesWrite } from "./handlers/remove-session-devices.write.ts";
 import { sendTestWrite } from "./handlers/send-test.write.ts";
 import { signOutDeviceWrite } from "./handlers/sign-out-device.write.ts";
@@ -89,6 +90,8 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
         "channel-push:write:register-device:title": { en: "Register device for notifications" },
         "channel-push:write:register-device:field:platform": { en: "Platform" },
         "channel-push:write:register-device:field:token": { en: "Device token" },
+        "channel-push:write:release-device-token:title": { en: "Release device token" },
+        "channel-push:write:release-device-token:field:token": { en: "Device token" },
         "channel-push:write:remove-session-devices:title": {
           en: "Remove devices of signed-out sessions",
         },
@@ -116,6 +119,7 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
       delete: pushDeviceDeleteHook,
     });
     r.writeHandler(registerDeviceWrite);
+    r.writeHandler(releaseDeviceTokenWrite);
     r.writeHandler(removeSessionDevicesWrite);
     r.writeHandler(sendTestWrite);
     r.writeHandler(signOutDeviceWrite);
@@ -126,6 +130,8 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
     r.job({
       name: "send-test-alarm",
       trigger: { manual: true },
+      // A device the provider reports as unregistered is removed; the app registers it again on its next start.
+      irreversibleWithoutEntryHandler: "rebuildable-derived-data",
       handler: (payload, ctx) => testAlarmJob(payload, ctx),
     });
     r.job({

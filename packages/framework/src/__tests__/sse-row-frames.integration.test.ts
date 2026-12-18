@@ -413,6 +413,19 @@ describe("GET /api/sse row frames", () => {
     expect(signalOf(frame).row).toBeUndefined();
   });
 
+  test("the size cap counts UTF-8 bytes, not characters", async () => {
+    const member = await openAs(TestUsers.user);
+
+    extraTaskRowFields = { big: "日".repeat(SSE_ROW_MAX_BYTES / 2) };
+    await create("task", { title: "multibyte", secret: SECRET });
+    await stack.eventDispatcher?.runOnce();
+    const [frame] = await member.readUntilFrames("task", 1);
+    await member.close();
+
+    expect(signalOf(frame).id).toBeDefined();
+    expect(signalOf(frame).row).toBeUndefined();
+  });
+
   test("the row load runs in its own scope, without markers of the writing request", async () => {
     const member = await openAs(TestUsers.user);
 

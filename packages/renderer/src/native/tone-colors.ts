@@ -62,9 +62,9 @@ export function toneNameOf(word: string): NativeToneName | undefined {
   return isNativeToneName(word) ? word : undefined;
 }
 
-type FillGroup = "ok" | "warn" | "bad" | "active" | "neutral" | "brand";
+export type FillGroup = "ok" | "warn" | "bad" | "active" | "neutral" | "brand";
 
-const FILL_GROUP: Readonly<Record<NativeToneName, FillGroup>> = {
+export const FILL_GROUP: Readonly<Record<NativeToneName, FillGroup>> = {
   ok: "ok",
   success: "ok",
   warn: "warn",
@@ -86,11 +86,15 @@ const FILL_GROUP: Readonly<Record<NativeToneName, FillGroup>> = {
   default: "brand",
 };
 
-// Strong fills for tiles and dots, where the soft surface and text colors are too pale.
-const FILLS = {
-  light: { ok: "#22B35E", warn: "#F2B53A", bad: "#D92D20", active: "#7C8DB5", neutral: "#6B7280" },
-  dark: { ok: "#3DD47F", warn: "#E5A50A", bad: "#F97066", active: "#A9B6D6", neutral: "#7B8392" },
-} as const;
+/** The system apps mark only what departs from the normal state: a warning or a failure. */
+export function isExceptionTone(tone: NativeToneName | undefined): tone is NativeToneName {
+  return tone !== undefined && (FILL_GROUP[tone] === "warn" || FILL_GROUP[tone] === "bad");
+}
+
+/** The settled, positive state ("active", "rented") that a row need not repeat. */
+export function isSettledTone(tone: NativeToneName | undefined): boolean {
+  return tone !== undefined && FILL_GROUP[tone] === "ok";
+}
 
 // Deep enough in both schemes for small white text (4.5:1), which the bright tile fills are not.
 const CARD_FILLS = { ok: "#157F43", warn: "#A35A00", negative: "#D92D20" } as const;
@@ -98,11 +102,4 @@ const CARD_FILLS = { ok: "#157F43", warn: "#A35A00", negative: "#D92D20" } as co
 /** The fill of a whole card that carries white text. */
 export function toneCardFill(tone: keyof typeof CARD_FILLS): string {
   return CARD_FILLS[tone];
-}
-
-/** The strong fill color of a tone; brand tones take the theme's primary. */
-export function toneFill(theme: NativeTheme, tone: NativeToneName): string {
-  const group = FILL_GROUP[tone];
-  if (group === "brand") return theme.primary;
-  return FILLS[theme.dark ? "dark" : "light"][group];
 }

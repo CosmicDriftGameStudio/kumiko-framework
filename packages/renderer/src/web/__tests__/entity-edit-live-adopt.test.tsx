@@ -51,11 +51,26 @@ function mountEditor(
     return () => {};
   };
   let detailQueries = 0;
+  let detailFailing = false;
+  let detailHeld = false;
+  const heldAnswers: (() => void)[] = [];
   const dispatcher = makeDispatcher({
     query: async (type) => {
       if (type === "config:query:values") return new Promise<never>(() => {});
       detailQueries += 1;
-      return { isSuccess: true, data: current };
+      if (detailFailing) {
+        return {
+          isSuccess: false,
+          error: { code: "network_error", httpStatus: 0, i18nKey: "", message: "offline" },
+        };
+      }
+      const answer = current;
+      if (detailHeld) {
+        return new Promise((resolve) => {
+          heldAnswers.push(() => resolve({ isSuccess: true, data: answer }));
+        });
+      }
+      return { isSuccess: true, data: answer };
     },
     write: async (type, payload) => {
       writes.push({ type, payload });
@@ -116,6 +131,19 @@ function mountEditor(
     writes,
     flush,
     queries: () => detailQueries,
+    failDetailQueries: () => {
+      detailFailing = true;
+    },
+    // Later detail answers wait until `releaseHeldAnswer`, each carrying the record of its request.
+    holdDetailAnswers: () => {
+      detailHeld = true;
+    },
+    releaseHeldAnswer: async (index: number) => {
+      await act(async () => {
+        heldAnswers[index]?.();
+      });
+      for (let round = 0; round < 4; round += 1) await act(async () => {});
+    },
     setRecord: (next: Record | null) => {
       current = next;
     },
@@ -212,6 +240,26 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     });
   });
 
+  test("dismissing the refused-save notice hides it while the conflict choice stays", async () => {
+    const editor = mountEditor();
+    await editor.flush();
+    fireEvent.change(input("title"), { target: { value: "Mine" } });
+    editor.setRecord({ ...base, version: 2, title: "Beta" });
+    await editor.signal();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("render-edit-submit"));
+    });
+    await editor.flush();
+    expect(screen.getByTestId("render-edit-live-refused").textContent).toContain(
+      "Please choose first which value applies",
+    );
+
+    fireEvent.click(screen.getByTestId("render-edit-live-dismiss"));
+
+    expect(screen.queryByTestId("render-edit-live-refused")).toBeNull();
+    expect(screen.getByTestId("render-edit-live-take-title").textContent).toContain("Beta");
+  });
+
   test("a stale save whose refetch changed no field of this form is repeated once with the new version", async () => {
     const editor = mountEditor({ staleWrites: 1 });
     await editor.flush();
@@ -239,6 +287,41 @@ describe("entityEdit update: a colleague saves while the form is open", () => {
     await editor.flush();
     expect(editor.writes).toHaveLength(2);
     expect(screen.getByTestId("render-edit-form-error").textContent).not.toBe("");
+  });
+
+  test("a stale save whose refetch fails is not repeated and the conflict error shows", async () => {
+    const editor = mountEditor({ staleWrites: 1 });
+    await editor.flush();
+    fireEvent.change(input("count"), { target: { value: "5" } });
+    editor.failDetailQueries();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("render-edit-submit"));
+    });
+    await editor.flush();
+    expect(editor.writes).toHaveLength(1);
+    expect(screen.getByTestId("render-edit-form-error").textContent).not.toBe("");
+  });
+
+  test("a live signal that replaces the refetch behind a stale save waits for the newer answer", async () => {
+    const editor = mountEditor({ staleWrites: 1 });
+    await editor.flush();
+    fireEvent.change(input("count"), { target: { value: "5" } });
+    editor.holdDetailAnswers();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("render-edit-submit"));
+    });
+    await editor.flush();
+    expect(editor.writes).toHaveLength(1);
+
+    editor.setRecord({ ...base, version: 2 });
+    await editor.signal();
+    await editor.releaseHeldAnswer(0);
+    expect(editor.writes).toHaveLength(1);
+    await editor.releaseHeldAnswer(1);
+
+    expect(editor.writes.map((write) => (write.payload as { version: number }).version)).toEqual([
+      1, 2,
+    ]);
   });
 
   test("a refused save after a live merge saves once at once; a later foreign change saves nothing", async () => {

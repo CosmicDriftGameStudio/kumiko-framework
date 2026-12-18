@@ -7,9 +7,9 @@ export const deviceListFr: Readonly<Record<string, string>> = {
   "channel-push.devices.leadOne":
     "Voici où vous êtes connecté. Sur les téléphones et tablettes, vous voyez aussi si les notifications y sont activées.",
   "channel-push.devices.leadTwo":
-    "Voici où vous êtes connecté. La déconnexion vaut pour les deux administrations. Sur les téléphones et tablettes, vous voyez aussi si les notifications y sont activées.",
+    "Voici où vous êtes connecté. Un téléphone ou une tablette avec les notifications activées est déconnecté dans les deux administrations. Sur les téléphones et tablettes, vous voyez aussi si les notifications y sont activées.",
   "channel-push.devices.leadMany":
-    "Voici où vous êtes connecté. La déconnexion vaut pour toutes vos administrations. Sur les téléphones et tablettes, vous voyez aussi si les notifications y sont activées.",
+    "Voici où vous êtes connecté. Un téléphone ou une tablette avec les notifications activées est déconnecté dans toutes vos administrations. Sur les téléphones et tablettes, vous voyez aussi si les notifications y sont activées.",
   "channel-push.devices.thisDevice": "Cet appareil",
   "channel-push.devices.kindApp": "Appli",
   "channel-push.devices.unnamedPhone": "Téléphone ou tablette",

@@ -21,6 +21,9 @@ import {
   dispatchWrite,
   isSignedOutFailure,
   postJson,
+  STATIC_NETWORK_REASON,
+  STATIC_RATE_LIMITED_REASON,
+  STATIC_UNKNOWN_REASON,
   type StaticFailure,
   type StaticRequestOptions,
 } from "./static-client.ts";
@@ -210,12 +213,28 @@ export async function verifyEmail(token: string): Promise<AuthTokenResult> {
   return postTokenRequest("/api/auth/verify-email", { token });
 }
 
+const RETRYABLE_REASONS: ReadonlySet<string> = new Set([
+  STATIC_NETWORK_REASON,
+  STATIC_RATE_LIMITED_REASON,
+  // A proxy answering 502/503/504 during a deploy has no Kumiko error body.
+  STATIC_UNKNOWN_REASON,
+  "internal_error",
+  "version_conflict",
+]);
+
 // Needs a session, so it goes through /api/write; a signed-out visitor signs in first and returns.
-export async function confirmEmailChange(
-  token: string,
-): Promise<{ readonly ok: boolean; readonly signInRequired: boolean }> {
+export async function confirmEmailChange(token: string): Promise<{
+  readonly ok: boolean;
+  readonly signInRequired: boolean;
+  /** The link may still be valid: a dropped connection, a rate limit or a server error says nothing about it. */
+  readonly retryable: boolean;
+}> {
   const result = await dispatchWrite(AuthHandlers.confirmEmailChange, { token });
-  return { ok: result.kind === "success", signInRequired: isSignedOutFailure(result) };
+  return {
+    ok: result.kind === "success",
+    signInRequired: isSignedOutFailure(result),
+    retryable: result.kind === "failure" && RETRYABLE_REASONS.has(result.reason),
+  };
 }
 
 // POST /api/auth/request-account-unlock. Same silent-success semantics as

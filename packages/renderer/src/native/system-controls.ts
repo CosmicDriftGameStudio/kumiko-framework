@@ -14,7 +14,15 @@ export type NativeSymbolName =
   | "bell-fill"
   | "bell-off-fill"
   | "waveform"
-  | "sidebar-left";
+  | "sidebar-left"
+  | "compose"
+  | "photo-stack"
+  | "pause"
+  | "alert-triangle-fill"
+  | "alert-circle-fill"
+  | "iphone"
+  | "ipad"
+  | "laptopcomputer";
 
 export type SystemMenuAction = {
   readonly id: string;
@@ -107,6 +115,7 @@ export type NativePush = {
   readonly isPermissionGranted?: () => Promise<boolean>;
   /** The name the user gave the device in its settings, e.g. "iPhone 17". */
   readonly getDeviceName?: () => string | undefined;
+  /** Must never open a permission dialog: the app also calls it for users who are not asked. */
   readonly getDeviceToken: () => Promise<NativeDeviceToken | undefined>;
   /** Called when the OS issues a new token while the app runs. Returns the unsubscribe. */
   readonly subscribeTokenChanged?: (listener: (device: NativeDeviceToken) => void) => () => void;

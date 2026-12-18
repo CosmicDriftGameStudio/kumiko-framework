@@ -19,6 +19,7 @@ import { notificationAddressBlocksTable } from "../tables.ts";
 import {
   type FeedbackHarness,
   NOTICE,
+  PLAIN,
   SECURITY,
   setupFeedbackHarness,
 } from "./address-feedback-harness.ts";
@@ -145,6 +146,21 @@ describe("feedback and block", () => {
     expect(await activeBlocks(tenant)).toEqual([]);
   });
 
+  test("a bounce that arrives before the send job wrote 'sent' stays on the attempt", async () => {
+    const tenant = testTenantId(811);
+    await notifyAddress(tenant, NOTICE, "early@example.com");
+    const [queued] = await harness.attemptsOf(NOTICE, tenant);
+    expect(queued?.status).toBe("queued");
+    await feedback(queued?.id ?? "", "undeliverable", "early-1", false);
+
+    await harness.runSendJobs(tenant);
+
+    expect((await harness.attemptsOf(NOTICE, tenant))[0]).toMatchObject({
+      status: "failed",
+      error: "undeliverable",
+    });
+  });
+
   test("an unknown attempt id is a success without effect", async () => {
     const result = await feedback(crypto.randomUUID(), "undeliverable", "evt-x");
     expect(result.outcome).toBe("unknown_attempt");
@@ -211,6 +227,43 @@ describe("feedback and block", () => {
     await harness.runSendJobs(tenant);
     const sent = (await harness.attemptsOf(SECURITY, tenant)).filter((r) => r.status === "sent");
     expect(sent).toHaveLength(3);
+  });
+});
+
+describe("delivered after a block", () => {
+  test("a late report of a mail sent before the block keeps it, a mail sent after lifts it", async () => {
+    const tenant = testTenantId(812);
+    const address = "late@example.com";
+    const [early] = await sendOne(tenant, NOTICE, address);
+    const [bounced] = await sendOne(tenant, PLAIN, address);
+    await feedback(bounced?.id ?? "", "undeliverable", "late-1");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: true })]);
+
+    await feedback(early?.id ?? "", "delivered", "late-2");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: true })]);
+
+    const [afterBlock] = await sendOne(tenant, SECURITY, address);
+    expect(afterBlock?.status).toBe("sent");
+    await feedback(afterBlock?.id ?? "", "delivered", "late-3");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: false })]);
+  });
+});
+
+describe("a repeated bounce of a live block", () => {
+  test("moves the block forward, so a late delivered of an older mail does not lift it", async () => {
+    const tenant = testTenantId(813);
+    const address = "again@example.com";
+    const [first] = await sendOne(tenant, NOTICE, address);
+    await feedback(first?.id ?? "", "undeliverable", "again-1");
+
+    const [mailA] = await sendOne(tenant, SECURITY, address);
+    const sentB = await sendOne(tenant, SECURITY, address);
+    const mailB = sentB.find((row) => row.id !== mailA?.id);
+    expect(mailB?.status).toBe("sent");
+
+    await feedback(mailB?.id ?? "", "undeliverable", "again-2");
+    await feedback(mailA?.id ?? "", "delivered", "again-3");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: true })]);
   });
 });
 

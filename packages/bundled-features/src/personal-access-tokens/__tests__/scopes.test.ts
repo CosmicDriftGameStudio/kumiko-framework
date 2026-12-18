@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { expandScopeEvents, expandScopes, type PatScopeConfig, parseGrant } from "../web/scopes.ts";
+import {
+  expandScopeEvents,
+  expandScopes,
+  isGrantInCatalog,
+  type PatScopeConfig,
+  parseGrant,
+} from "../web/scopes.ts";
 
 const CONFIG: PatScopeConfig = {
   credit: { label: "Kredite", read: ["credit:query:*"], write: ["credit:write:*"] },
@@ -64,5 +70,14 @@ describe("expandScopes", () => {
     expect(expandScopes(CONFIG, ["credit:read", "miete:read"]).sort()).toEqual(
       ["credit:query:*", "ledger:query:*"].sort(),
     );
+  });
+});
+
+describe("grants naming an inherited object member", () => {
+  it("expands to nothing and is not in the catalog", () => {
+    expect(expandScopes(CONFIG, ["constructor:read", "toString:write"])).toEqual([]);
+    expect(expandScopeEvents(CONFIG, ["constructor:read"])).toEqual([]);
+    expect(isGrantInCatalog(CONFIG, "constructor:read")).toBe(false);
+    expect(isGrantInCatalog(CONFIG, "credit:write")).toBe(true);
   });
 });

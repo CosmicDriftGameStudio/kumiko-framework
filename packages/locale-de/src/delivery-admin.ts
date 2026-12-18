@@ -36,7 +36,7 @@ export const deliveryAdminDe: Readonly<Record<string, string>> = {
   "delivery.blocked.empty.title": "Keine Adresse ist gesperrt.",
   "delivery.blocked.empty.hint": "Eine Adresse wird gesperrt, wenn E-Mails an sie zurückkommen.",
   "delivery.holds.notice":
-    "Anmeldecodes und Sicherheitsmails gehen immer raus. In der App erscheinen Nachrichten weiter.",
+    "Anmeldecodes und Sicherheitsmails gehen immer raus. In der App erscheinen Nachrichten weiter. Nachrichten ohne Katalogeintrag werden nur angehalten, wenn du sie einzeln wählst.",
   "delivery.holds.col.what": "Nachricht",
   "delivery.holds.col.where": "Wo",
   "delivery.holdForm.unrestricted": "Nicht eingegrenzt",
@@ -61,7 +61,7 @@ export const deliveryAdminDe: Readonly<Record<string, string>> = {
     "Mit „Versand anhalten“ stoppst du wartende Nachrichten, zum Beispiel wenn eine Mail falschen Inhalt hat.",
   "delivery.holdForm.field.everything": "Alles anhalten",
   "delivery.holdForm.help.everything":
-    "Oder unten eingrenzen: Wähle eine Verwaltung, einen Kanal oder eine Nachricht. Anmeldecodes und Sicherheitsmails gehen immer raus.",
+    "Oder unten eingrenzen: Wähle eine Verwaltung, einen Kanal oder eine Nachricht. Anmeldecodes und Sicherheitsmails gehen immer raus. Nachrichten ohne Katalogeintrag werden nur angehalten, wenn du sie einzeln wählst.",
   "delivery.holdForm.field.heldTenantId": "Verwaltung",
   "delivery.holdForm.field.channel": "Kanal",
   "delivery.holdForm.field.notificationType": "Nachricht",

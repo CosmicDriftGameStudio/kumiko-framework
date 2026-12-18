@@ -1,4 +1,4 @@
-import { withColorRoles } from "./surface-container.ts";
+import { mixHex, withColorRoles } from "./surface-container.ts";
 
 const LIGHT_COLORS = {
   primary: "#1a1c1e",
@@ -97,6 +97,75 @@ export const DARK_COLORS: NativeTheme = withColorRoles({
   dark: true,
   radius: DEFAULT_RADIUS,
 });
+
+export const IOS_TONE_SURFACE_SHARE = 0.12;
+// The system blue; an app that names no tint of its own gets this, never another app's brand colour.
+const IOS_DEFAULT_TINT = { light: "#007aff", dark: "#0a84ff" } as const;
+
+// Text on the white cell needs the darker variants (4.5:1); the bright tones stay for dots and fills.
+const IOS_TONES = {
+  light: {
+    red: "#ff3b30",
+    orange: "#ff9500",
+    green: "#34c759",
+    redText: "#d70015",
+    orangeText: "#c93400",
+    greenText: "#217a38",
+  },
+  dark: {
+    red: "#ff453a",
+    orange: "#ff9f0a",
+    green: "#30d158",
+    redText: "#ff453a",
+    orangeText: "#ff9f0a",
+    greenText: "#30d158",
+  },
+} as const;
+
+function iosSystemTheme(scheme: "light" | "dark"): NativeTheme {
+  const dark = scheme === "dark";
+  const card = dark ? "#1c1c1e" : "#ffffff";
+  const tone = (ink: string): string => mixHex(card, ink, IOS_TONE_SURFACE_SHARE) ?? card;
+  const tint = IOS_DEFAULT_TINT[scheme];
+  const { red, orange, green, redText, orangeText, greenText } = IOS_TONES[scheme];
+  const gray = "#8e8e93";
+  return withColorRoles({
+    primary: tint,
+    primaryForeground: dark ? "#000000" : "#ffffff",
+    card,
+    foreground: dark ? "#ffffff" : "#000000",
+    mutedForeground: dark ? "#8d8d93" : "#8a8a8e",
+    background: dark ? "#000000" : "#f2f2f7",
+    secondary: dark ? "#2c2c2e" : "#e5e5ea",
+    destructive: red,
+    destructiveForeground: "#ffffff",
+    borderStrong: dark ? "#38383a" : "#c6c6c8",
+    borderRow: dark ? "#38383a" : "#c6c6c8",
+    statusOk: greenText,
+    statusOkSurface: tone(green),
+    statusWarn: orangeText,
+    statusWarnSurface: tone(orange),
+    statusBad: redText,
+    statusBadSurface: tone(red),
+    statusCritical: redText,
+    statusCriticalSurface: tone(red),
+    statusNeutral: gray,
+    statusNeutralSurface: tone(gray),
+    statusActive: tint,
+    statusActiveSurface: tone(tint),
+    brand: tint,
+    brandForeground: dark ? "#000000" : "#ffffff",
+    dark,
+    radius: DEFAULT_RADIUS,
+  });
+}
+
+/** The bright system tones of the light scheme: fills and dots, where the text variants would look dull. */
+export const IOS_LIGHT_TONE_FILLS = { ok: "#34c759", warn: "#ff9500", bad: "#ff3b30" } as const;
+
+/** What `nativeLook: "system"` means on iOS: system colours and the system font; only the tint comes from the app. */
+export const IOS_SYSTEM_LIGHT: NativeTheme = iosSystemTheme("light");
+export const IOS_SYSTEM_DARK: NativeTheme = iosSystemTheme("dark");
 
 /** The web scale (sm = r-4, md = r-2, lg = r, xl = r+4), floored at 0. */
 export function radiusScale(base: number): {

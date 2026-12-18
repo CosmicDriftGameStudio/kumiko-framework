@@ -35,6 +35,7 @@ import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
 import { RowRule, useIsWideLayout } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
+import { NativeSwipe, type NativeSwipeAction } from "./row-swipe.tsx";
 import {
   androidSectionHeading,
   brandSectionHeading,
@@ -42,9 +43,12 @@ import {
   sectionHeadingStyle,
 } from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
+import { useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneFill, toneNameOf } from "./tone-colors.ts";
+import { type NativeToneName, toneColors, toneNameOf } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -90,8 +94,22 @@ const rowStyles = createThemedStyles((colors) => {
     action: { fontSize: 17, color: colors.primary, ...font },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
+    rowBelow: { paddingHorizontal: 16, paddingBottom: 10 },
     rowAction: { minHeight: 44, justifyContent: "center" },
+    todoActions: { paddingLeft: 16 + 10 + 12, paddingRight: 16 },
     error: { fontSize: 13, color: colors.statusBad, ...font },
+    todo: {
+      flexDirection: "row",
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      backgroundColor: colors.card,
+    },
+    todoMark: { width: 10, height: 10, borderRadius: 5, marginTop: 7 },
+    todoTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+    todoTitle: { flex: 1, fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
+    todoSentence: { fontSize: 15, color: colors.mutedForeground, ...font },
+    todoBadge: { fontSize: 13, fontWeight: "600", ...font },
   });
 });
 
@@ -153,11 +171,14 @@ function GroupRow({
   ruled,
   onPress,
   testId,
+  below,
   children,
 }: {
   readonly ruled: boolean;
   readonly onPress: (() => void) | undefined;
   readonly testId: string;
+  /** Controls that must stay outside a tappable row: iOS merges a Pressable's children into one VoiceOver element. */
+  readonly below?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -169,12 +190,154 @@ function GroupRow({
       </View>
     );
   }
-  return (
+  const pressable = (
     <Pressable role="button" testID={testId} style={styles.row} onPress={onPress}>
       {ruled ? <RowRule /> : null}
       {children}
       {Platform.OS === "android" ? null : <DisclosureChevron />}
     </Pressable>
+  );
+  if (below === undefined) return pressable;
+  return (
+    <View>
+      {pressable}
+      <View style={styles.rowBelow}>{below}</View>
+    </View>
+  );
+}
+
+type TodoAction = {
+  readonly column: { readonly field: string; readonly variant?: "primary" | undefined };
+  readonly text: string;
+  readonly onPress: () => void;
+};
+
+/** The "to do" cell of the iPhone system look: tone dot, one-line title, two-line sentence; a tap opens the row's link, swipe and long press hold the actions. Without both system controls the actions stand as small buttons in the cell. */
+function TodoCell({
+  testId,
+  ruled,
+  tone,
+  title,
+  sentence,
+  badges,
+  time,
+  actions,
+  onOpen,
+}: {
+  readonly testId: string;
+  readonly ruled: boolean;
+  readonly tone: NativeToneName | undefined;
+  readonly title: string;
+  readonly sentence: string;
+  readonly badges: readonly { readonly text: string; readonly tone: NativeToneName | undefined }[];
+  readonly time: string | undefined;
+  readonly actions: readonly TodoAction[];
+  readonly onOpen: (() => void) | undefined;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  const { Menu, SwipeRow } = useSystemControls();
+  const resolving = actions.filter((action) => action.column.variant === "primary");
+  const others = actions.filter((action) => action.column.variant !== "primary");
+  const press = onOpen;
+  // A binding without swipe rows or menus would leave actions out of reach, so they are drawn in the cell then.
+  const actionsInCell = Menu === undefined || SwipeRow === undefined;
+  const swipeActions: readonly NativeSwipeAction[] = [...resolving, ...others].map((action) => ({
+    id: action.column.field,
+    label: action.text,
+    onPress: action.onPress,
+    ...(action.column.variant === "primary"
+      ? { tone: "ok" as const, symbol: "check-circle-fill" }
+      : { tone: "neutral" as const }),
+  }));
+  const spoken = [title, time ?? "", sentence, ...badges.map((badge) => badge.text)].filter(
+    (part) => part !== "",
+  );
+  const body = (
+    <Pressable
+      {...(press !== undefined && { role: "button" as const, onPress: press })}
+      testID={testId}
+      accessibilityLabel={spoken.join(", ")}
+      style={styles.todo}
+    >
+      {ruled ? <RowRule inset={16 + 10 + 12} /> : null}
+      <View
+        aria-hidden
+        style={[
+          styles.todoMark,
+          {
+            backgroundColor:
+              tone === undefined ? theme.statusNeutral : toneColors(theme, tone).text,
+          },
+        ]}
+      />
+      <View style={styles.texts}>
+        <View style={styles.todoTop}>
+          <Text style={styles.todoTitle} numberOfLines={1}>
+            {title}
+          </Text>
+          {time === undefined ? null : <Text style={styles.time}>{time}</Text>}
+          {press === undefined ? null : <DisclosureChevron />}
+        </View>
+        {badges.length === 0 ? null : (
+          <Text style={styles.line} numberOfLines={1}>
+            {withOccurrenceKeys(badges, (badge) => badge.text).map(({ entry, key }, index) => (
+              <Text
+                key={key}
+                style={[styles.todoBadge, { color: toneColors(theme, entry.tone ?? "muted").text }]}
+              >
+                {index > 0 ? " · " : ""}
+                {entry.text}
+              </Text>
+            ))}
+          </Text>
+        )}
+        {sentence === "" ? null : (
+          <Text style={styles.todoSentence} numberOfLines={2}>
+            {sentence}
+          </Text>
+        )}
+      </View>
+    </Pressable>
+  );
+  const pressable =
+    Menu === undefined || actions.length === 0 ? (
+      body
+    ) : (
+      <Menu
+        onLongPress
+        actions={actions.map((action) => ({ id: action.column.field, title: action.text }))}
+        onPick={(id) => actions.find((action) => action.column.field === id)?.onPress()}
+      >
+        {body}
+      </Menu>
+    );
+  const menu =
+    actionsInCell && actions.length > 0 ? (
+      <View>
+        {pressable}
+        <View style={[styles.actions, styles.todoActions]}>
+          {actions.map((action) => (
+            <Pressable
+              key={action.column.field}
+              role="button"
+              accessibilityLabel={action.text}
+              testID={`${testId}-action-${action.column.field}`}
+              style={styles.rowAction}
+              onPress={action.onPress}
+            >
+              <Text style={styles.action}>{action.text}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    ) : (
+      pressable
+    );
+  return (
+    <NativeSwipe actions={swipeActions} rest={theme.card}>
+      {menu}
+    </NativeSwipe>
   );
 }
 
@@ -200,6 +363,99 @@ export function PanelError({
         </View>
       </GroupRow>
     </DashboardGroup>
+  );
+}
+
+type PanelColumnOf = ReturnType<typeof panelColumnsOf>[number];
+type PanelRowValues = Readonly<Record<string, unknown>>;
+
+function rowBadgesOf(
+  columns: readonly PanelColumnOf[],
+  row: PanelRowValues,
+  locale: string,
+  translate: Translate,
+) {
+  return columns.flatMap((column) => {
+    const text = panelCellText(column, row, locale, translate);
+    const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
+    return text === ""
+      ? []
+      : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
+  });
+}
+
+function rowActionsOf(
+  columns: readonly PanelColumnOf[],
+  row: PanelRowValues,
+  locale: string,
+  translate: Translate,
+  linkOf: (column: PanelColumnOf) => { readonly onPress: () => void } | undefined,
+) {
+  const candidates = columns.map((column) => ({
+    column,
+    text: panelCellText(column, row, locale, translate),
+    link: linkOf(column),
+  }));
+  const actions = candidates.flatMap(({ column, text, link }) =>
+    text === "" || link === undefined ? [] : [{ column, text, onPress: link.onPress }],
+  );
+  // A data column whose link does not resolve keeps its text, like the web cell; only a bare button has nothing to show.
+  const unlinkedTexts = candidates
+    .filter(({ column, link }) => link === undefined && column.display !== "button")
+    .map(({ text }) => text);
+  return { actions, unlinkedTexts };
+}
+
+function RowActionButtons({
+  panelId,
+  index,
+  actions,
+}: {
+  readonly panelId: string;
+  readonly index: number;
+  readonly actions: ReturnType<typeof rowActionsOf>["actions"];
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  return (
+    <View style={styles.actions}>
+      {actions.map((action) => (
+        <Pressable
+          key={action.column.field}
+          role="button"
+          accessibilityLabel={action.text}
+          testID={`dashboard-panel-${panelId}-row-${index}-action-${action.column.field}`}
+          style={styles.rowAction}
+          onPress={action.onPress}
+        >
+          <Text style={styles.action}>{action.text}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function RowBadges({
+  panelId,
+  index,
+  badges,
+}: {
+  readonly panelId: string;
+  readonly index: number;
+  readonly badges: ReturnType<typeof rowBadgesOf>;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  if (badges.length === 0) return null;
+  return (
+    <View style={styles.badges}>
+      {badges.map((badge) => (
+        <NativeStatusBadge
+          key={badge.column.field}
+          value={badge.text}
+          tone={badge.tone}
+          testId={`dashboard-panel-${panelId}-row-${index}-badge-${badge.column.field}`}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -235,6 +491,7 @@ export function ListPanel({
   const resolveScreenLink = useScreenLinkResolver();
   const openFooter = useFooterTarget(panel.footerLink);
   const wide = useIsWideLayout();
+  const systemLook = isSystemLook(theme);
   const { data, error, refetch } = useDashboardQuery<ListEnvelope>(
     panel.query,
     panelPayload(panel, screenParams),
@@ -273,40 +530,64 @@ export function ListPanel({
           (column) => panelTimeText(column, row, locale, translate, nowMs) !== undefined,
         );
         const detail = panelDetailText(columns, row, wide);
+        const badges = rowBadgesOf(layout.badges, row, locale, translate);
+        const linkOf = (column: (typeof columns)[number]) =>
+          column.linkScreenField === undefined
+            ? undefined
+            : screenLinkFor(
+                resolveScreenLink,
+                column.linkScreenField,
+                column.linkParamsField,
+              )(undefined, row);
+        const { actions, unlinkedTexts } = rowActionsOf(
+          layout.actions,
+          row,
+          locale,
+          translate,
+          linkOf,
+        );
         const lines = [
           ...layout.lines
             .filter((column) => column !== timeColumn)
             .map((column) => panelCellText(column, row, locale, translate)),
+          ...unlinkedTexts,
           ...(detail === undefined ? [] : [detail]),
         ].filter((text) => text !== "");
-        const badges = layout.badges.flatMap((column) => {
-          const text = panelCellText(column, row, locale, translate);
-          const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
-          return text === ""
-            ? []
-            : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
-        });
-        const actions = layout.actions.flatMap((column) => {
-          const text = panelCellText(column, row, locale, translate);
-          const link =
-            column.linkScreenField === undefined
-              ? undefined
-              : screenLinkFor(
-                  resolveScreenLink,
-                  column.linkScreenField,
-                  column.linkParamsField,
-                )(undefined, row);
-          return text === "" || link === undefined ? [] : [{ column, text, onPress: link.onPress }];
-        });
         const toneWord = panel.rowToneField === undefined ? undefined : row[panel.rowToneField];
         const tone = typeof toneWord === "string" ? toneNameOf(toneWord) : undefined;
-        const press = linkFor?.(row)?.onPress;
+        const titleLink = layout.title === undefined ? undefined : linkOf(layout.title);
+        const press = linkFor?.(row)?.onPress ?? titleLink?.onPress;
+        const actionsNode =
+          actions.length === 0 ? null : (
+            <RowActionButtons panelId={panel.id} index={index} actions={actions} />
+          );
+        if (systemLook) {
+          return (
+            <TodoCell
+              key={key}
+              testId={`dashboard-panel-${panel.id}-row-${index}`}
+              ruled={index > 0}
+              tone={tone}
+              title={panelTitleText(panel, layout.title, row, locale, translate, wide)}
+              sentence={lines.join(" · ")}
+              badges={badges}
+              time={
+                timeColumn === undefined
+                  ? undefined
+                  : panelTimeText(timeColumn, row, locale, translate, nowMs)
+              }
+              actions={actions}
+              onOpen={press}
+            />
+          );
+        }
         return (
           <GroupRow
             key={key}
             ruled={index > 0}
             onPress={press}
             testId={`dashboard-panel-${panel.id}-row-${index}`}
+            below={press === undefined ? undefined : (actionsNode ?? undefined)}
           >
             {tone === undefined ? null : (
               <View style={[styles.tile, { backgroundColor: toneFill(theme, tone) }]}>
@@ -317,39 +598,13 @@ export function ListPanel({
               <Text style={styles.title} numberOfLines={2}>
                 {panelTitleText(panel, layout.title, row, locale, translate, wide)}
               </Text>
-              {badges.length === 0 ? null : (
-                <View style={styles.badges}>
-                  {badges.map((badge) => (
-                    <NativeStatusBadge
-                      key={badge.column.field}
-                      value={badge.text}
-                      tone={badge.tone}
-                      testId={`dashboard-panel-${panel.id}-row-${index}-badge-${badge.column.field}`}
-                    />
-                  ))}
-                </View>
-              )}
+              <RowBadges panelId={panel.id} index={index} badges={badges} />
               {withOccurrenceKeys(lines, (line) => line).map(({ entry: line, key: lineKey }) => (
                 <Text key={lineKey} style={styles.line} numberOfLines={2}>
                   {line}
                 </Text>
               ))}
-              {actions.length === 0 ? null : (
-                <View style={styles.actions}>
-                  {actions.map((action) => (
-                    <Pressable
-                      key={action.column.field}
-                      role="button"
-                      accessibilityLabel={action.text}
-                      testID={`dashboard-panel-${panel.id}-row-${index}-action-${action.column.field}`}
-                      style={styles.rowAction}
-                      onPress={action.onPress}
-                    >
-                      <Text style={styles.action}>{action.text}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
+              {press === undefined ? actionsNode : null}
             </View>
             {timeColumn === undefined ? null : (
               <Text style={styles.time}>

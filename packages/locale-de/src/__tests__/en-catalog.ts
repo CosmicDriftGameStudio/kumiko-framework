@@ -263,6 +263,10 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "The link was already used, has expired or belongs to another account. Enter the new address in your profile again to get a new link.",
   "auth.confirmEmailChange.errorTitle": "Email address not changed",
+  "auth.confirmEmailChange.retry": "Try again",
+  "auth.confirmEmailChange.retryBody":
+    "The connection dropped or the server did not answer. The link may still be valid, so you can try again.",
+  "auth.confirmEmailChange.retryTitle": "Email address not confirmed yet",
   "auth.confirmEmailChange.signIn": "Sign in",
   "auth.confirmEmailChange.signInBody":
     "Sign in to the account whose email address you want to change, still with the old address. After that the new one applies.",
@@ -1136,6 +1140,9 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.entity.template-resource": "Template",
   "sessions.mine.current.yes": "This session",
   "sessions.mine.current.no": "—",
+  "sessions.mine.col.os": "System",
+  "sessions.mine.col.lastSeenAt": "Last active",
+  "sessions.mine.current.thisDevice": "This device",
   "sessions.list.col.device": "Device",
   "sessions.device.unknown": "Unknown device",
   "jobs.screen.event-consumers.subtitle":

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 import type { ListColumnViewModel, ListRowViewModel } from "../../headless/index.ts";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
+const { SystemControlsContext } = await import("../system-controls.ts");
 
 afterEach(cleanup);
 
@@ -27,6 +29,10 @@ const rows: readonly ListRowViewModel[] = [
   { id: "l2", values: { tenant: "Erika Muster", todo: "   ", unit: "WE-02" } },
   { id: "l3", values: { tenant: "Lisa Hoffmann", unit: "WE-01" } },
 ];
+
+function PassThroughMenu({ children }: { readonly children: ReactNode }): ReactNode {
+  return <div>{children}</div>;
+}
 
 function bodyText(): string {
   return document.body.textContent ?? "";
@@ -67,5 +73,31 @@ describe("a native row with a lead column", () => {
       />,
     );
     expect(textOf("row-lead")).toBe("Ends soon");
+  });
+
+  test("a lead column edited in place is not also written as the sentence under the title", () => {
+    render(
+      <SystemControlsContext value={{ Menu: PassThroughMenu }}>
+        <NativeDataTable
+          columns={columns}
+          rows={rows.slice(0, 1)}
+          cellEditor={(_row, field) =>
+            field === "todo"
+              ? {
+                  options: [{ value: "a", label: "Choice A" }],
+                  value: "a",
+                  required: true,
+                  placeholder: "Pick",
+                  ariaLabel: "Change to do",
+                  onChange: () => {},
+                }
+              : undefined
+          }
+        />
+      </SystemControlsContext>,
+    );
+    screen.getByLabelText("Change to do");
+    expect(screen.queryByTestId("row-lead")).toBeNull();
+    expect(bodyText()).not.toContain("Ends in 24 days");
   });
 });

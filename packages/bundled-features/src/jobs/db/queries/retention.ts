@@ -15,6 +15,7 @@ import { deleteManyBatched } from "@cosmicdrift/kumiko-framework/db";
 import { jobRunLogsTable, jobRunsTable } from "../../job-run-table.ts";
 import { tenantJobFailuresTable } from "../../tenant-job-failure-table.ts";
 import { tenantJobRunsTable } from "../../tenant-job-run-table.ts";
+import { tenantIdsMatching } from "./tenant-ids-matching.ts";
 
 const RETENTION_DELETE_BATCH_SIZE = 500;
 
@@ -23,6 +24,9 @@ export type JobRunRetentionResult = {
   readonly logsDeleted: number;
   readonly tenantFailuresDeleted: number;
   readonly tenantRunsDeleted: number;
+  // Tenants that lost rows, for the live signal of their failure and run lists.
+  readonly failureTenantIds: readonly string[];
+  readonly runTenantIds: readonly string[];
 };
 
 export async function deleteStaleJobRuns(
@@ -48,6 +52,7 @@ export async function deleteStaleJobRuns(
   // they point at is gone by now, and a job whose subject never ran again
   // would otherwise keep its record forever.
   const failureWhere = { failedAt: { lt: cutoff } };
+  const failureOwnerIds = await tenantIdsMatching(db, tenantJobFailuresTable, failureWhere);
   const tenantFailuresResult = await deleteManyBatched(db, tenantJobFailuresTable, failureWhere, {
     limit: RETENTION_DELETE_BATCH_SIZE,
   });
@@ -55,6 +60,7 @@ export async function deleteStaleJobRuns(
   // Only finished rows: active ones are the stale sweep's business, and a
   // still-running job older than the window must not vanish from the tenant.
   const runWhere = { status: { in: ["completed", "failed"] }, updatedAt: { lt: cutoff } };
+  const runOwnerIds = await tenantIdsMatching(db, tenantJobRunsTable, runWhere);
   const tenantRunsResult = await deleteManyBatched(db, tenantJobRunsTable, runWhere, {
     limit: RETENTION_DELETE_BATCH_SIZE,
   });
@@ -64,5 +70,7 @@ export async function deleteStaleJobRuns(
     logsDeleted: logsResult.deleted,
     tenantFailuresDeleted: tenantFailuresResult.deleted,
     tenantRunsDeleted: tenantRunsResult.deleted,
+    failureTenantIds: tenantFailuresResult.deleted > 0 ? failureOwnerIds : [],
+    runTenantIds: tenantRunsResult.deleted > 0 ? runOwnerIds : [],
   };
 }

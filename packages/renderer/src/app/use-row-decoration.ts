@@ -1,10 +1,13 @@
 import type { ListRowDecoration } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isAccessRefusal } from "../context/query-hub.ts";
 import { useQuery } from "../hooks/use-query.ts";
 
 type Row = Readonly<Record<string, unknown>>;
 type FieldsById = ReadonlyMap<string, Row>;
+
+const NO_ROWS: readonly Row[] = [];
 
 function rowId(row: Row): string | undefined {
   const id = row["id"];
@@ -83,11 +86,13 @@ function isAppendOf(previousIds: readonly string[], ids: readonly string[]): boo
  */
 export function useRowDecoration(
   decoration: ListRowDecoration | undefined,
-  rows: readonly Row[],
+  answeredRows: readonly Row[],
   answerToken: unknown,
   resetKey: string,
   trackSwaps = true,
 ): readonly Row[] {
+  // A query answering the wrong shape is reported by the list body; here it only has to stay readable.
+  const rows = Array.isArray(answeredRows) ? answeredRows : NO_ROWS;
   const ids = rows.flatMap((row) => {
     const id = rowId(row);
     return id === undefined ? [] : [id];
@@ -99,15 +104,19 @@ export function useRowDecoration(
     .filter((id) => !accumulated.answeredIds.has(id))
     .slice(0, accumulated.batchSize);
   const enabled = decoration !== undefined && idsToSend.length > 0;
-  const { data, error } = useQuery<unknown>(
+  const { data, error, refetch } = useQuery<unknown>(
     decoration?.query ?? "",
     { ...decoration?.params, ids: idsToSend },
     { enabled },
   );
 
   const sentIdsRef = useRef(idsToSend);
+  const lastRequestFailedRef = useRef(false);
+  const refetchRef = useRef(refetch);
   useEffect(() => {
     sentIdsRef.current = idsToSend;
+    lastRequestFailedRef.current = error !== null;
+    refetchRef.current = refetch;
   });
 
   const absorbedAnswerRef = useRef<unknown>(null);
@@ -147,6 +156,8 @@ export function useRowDecoration(
         ...(current.resetKey === resetKey ? current : emptyAccumulated(resetKey)),
         answeredIds: new Set(),
       }));
+      // Resetting after a failed request leaves the ids to send, and with them the query key, unchanged: nothing would ask again.
+      if (lastRequestFailedRef.current) void refetchRef.current();
       return;
     }
     // skip: grouped rows are rebuilt on every render, object identity says nothing there
@@ -168,6 +179,15 @@ export function useRowDecoration(
   const fieldsById = accumulated.fieldsById;
   // Without a connection the list keeps its last rows, so their decoration stays with them.
   const refused = error !== null && error.code !== "network_error";
+  // Other failures keep the fields: a retained answer that comes back unchanged does not absorb again.
+  const accessRefused = error !== null && isAccessRefusal(error);
+  useEffect(() => {
+    // A refusal says the old data must not be shown any more, also not after a later network error.
+    if (!accessRefused) return;
+    setStored((current) =>
+      current.fieldsById.size === 0 ? current : { ...current, fieldsById: new Map() },
+    );
+  }, [accessRefused]);
   const decorated = decoration !== undefined && !refused;
   return useMemo(
     () => (decorated ? applyDecorationFields(rows, fieldsById) : rows),

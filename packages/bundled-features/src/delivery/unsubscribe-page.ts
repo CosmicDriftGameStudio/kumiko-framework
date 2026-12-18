@@ -23,7 +23,12 @@ export type UnsubscribePageState =
   // Nothing was changed because every tenant keeps a locked team default; never shown as done.
   | { readonly kind: "locked"; readonly plan: UnsubscribePlan }
   | { readonly kind: "resubscribed" }
-  | { readonly kind: "failed" }
+  // `resubscribeToken` is present when some tenants were switched off before the failure.
+  | {
+      readonly kind: "failed";
+      readonly resubscribeToken?: string;
+      readonly undoMode?: UndoMode;
+    }
   | { readonly kind: "resubscribeLimitReached" }
   | { readonly kind: "invalid" };
 
@@ -269,7 +274,11 @@ function pageText(state: UnsubscribePageState, lang: string): PageText {
     case "failed":
       return {
         title: mailT(lang, "mail.unsubscribe.failedTitle"),
-        bodyHtml: paragraph("mail.unsubscribe.failed"),
+        bodyHtml: `${paragraph("mail.unsubscribe.failed")}${
+          state.resubscribeToken === undefined
+            ? ""
+            : `\n${tokenForm(DELIVERY_RESUBSCRIBE_PATH, state.resubscribeToken, mailT(lang, state.undoMode === undefined ? "mail.unsubscribe.undoButton" : UNDO_BUTTON_KEY[state.undoMode]), "button secondary")}`
+        }`,
       };
     case "resubscribeLimitReached":
       return {

@@ -20,7 +20,7 @@ export const PatErrors = {
   notAMember: "not_a_member",
   // Server-side minting: a scope that is not "<domain>:read|write" of the app's catalog.
   unknownScope: "unknown_scope",
-  // Re-keying needs a token that is still valid; a revoked, expired or unknown one is not.
+  // Re-keying needs a token that is not revoked (an expired one is fine); a revoked or unknown one is not.
   tokenNotActive: "token_not_active",
 } as const;
 

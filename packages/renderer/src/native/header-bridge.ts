@@ -15,9 +15,11 @@ import {
   SELECTION_END_KEY,
 } from "./header-spec.ts";
 import { type MainActionLabelContext, mainActionLabelOf } from "./main-action-label.ts";
+import type { NativeTheme } from "./palette.ts";
 import { headingFontOf, type ScreenHeaderControl, withHeadingFont } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
 import { surfaceContainerOf } from "./surface-container.ts";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 export type {
@@ -222,6 +224,11 @@ type OptionsTarget = {
   readonly goBack?: () => void;
 };
 
+/** The tint of prominent bar buttons: the brand look and the iOS system look carry it, other looks leave the platform's own. */
+export function barAccentOf(theme: NativeTheme): string | undefined {
+  return theme.brandLook === true || isSystemLook(theme) ? theme.primary : undefined;
+}
+
 /** Control of one stack entry's header: options are set when the look changes, handlers stay current in a ref. */
 export function useHeaderBridge(
   navigation: OptionsTarget,
@@ -234,7 +241,7 @@ export function useHeaderBridge(
   themeRef.current = theme;
   // Part of `show`'s identity: a light/dark switch re-runs it (effect below) and the new tint reaches the bar.
   const destructiveColor = theme.destructive;
-  const accentColor = theme.brandLook === true ? theme.primary : undefined;
+  const accentColor = barAccentOf(theme);
   const { foreground: searchText, mutedForeground: searchHint } = theme;
   const titleRef = useRef(title);
   titleRef.current = title;
@@ -282,7 +289,7 @@ export function useHeaderBridge(
       }),
     };
     shownSpec.current = spec;
-    const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}${spec.search === undefined ? "" : searchText}`;
+    const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}${spec.search === undefined ? "" : `${searchText}|${searchHint}`}`;
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
     navigation.setOptions(
@@ -366,10 +373,15 @@ export function useHeaderBridge(
           title: next,
           ...(largeTitleOn.current &&
             withHeadingFont(extras(next), headingFontOf(themeRef.current))),
-          // Without a large title the bar falls back to the card colour unless it names the page's.
+          // Without a large title the bar falls back to the card colour unless it names the page's; the iOS system look keeps it transparent.
           ...(look === "small" && {
             headerLargeTitleEnabled: false,
-            headerStyle: { backgroundColor: themeRef.current.background },
+            headerStyle: {
+              backgroundColor:
+                Platform.OS === "ios" && isSystemLook(themeRef.current)
+                  ? "transparent"
+                  : themeRef.current.background,
+            },
           }),
         }),
       collapsing,

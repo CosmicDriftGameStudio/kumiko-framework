@@ -1703,6 +1703,8 @@ type CardColumnRoles<C extends CardRoleColumn> = {
   status: C | undefined;
   meta: C[];
   time?: C; // Pointer to the time column; it also stays in `meta`, so the web card is unchanged.
+  avatar?: C; // Pointer to the column the iPhone row draws as a monogram avatar; it also keeps its place among title and meta.
+  symbol?: C; // Pointer to the column whose value picks the row's symbol; unlike the avatar column it leaves the meta lines.
 };
 type CardRoleColumn = {
   field: string;
@@ -1714,6 +1716,8 @@ type CardRoleColumn = {
   cardBadge?: boolean;
   cardTitle?: boolean; // Author-declared card title; wins over the heuristic and over `highlighted`.
   cardTime?: boolean; // Author-declared time column of the card.
+  cardAvatar?: boolean; // Author-declared person column: its text gives the monogram avatar of an iPhone row.
+  cardSymbol?: Readonly<Record<string, string>>; // Author-declared symbol column: its value, mapped to a symbol key, is the icon of an iPhone row.
   fileDisplay?: {
     kind: string;
   };
@@ -1995,6 +1999,12 @@ type DraftStorage = {
   setDraftId: (screenId: string, draftId: string) => void;
   clearDraftId: (screenId: string) => void;
 };
+```
+
+## packages/renderer/src/context/query-hub.ts
+
+```ts
+type QueryLoadOutcome = "answered" | "failed"; // "answered": a fresh answer for this key arrived, from this request or the one that replaced it.
 ```
 
 ## packages/renderer/src/data-table-aggregate-types.ts
@@ -2709,6 +2719,8 @@ type ListColumnViewModel = {
   cardBadge?: true; // Mirrors `ListColumnSpec.cardBadge`.
   cardTitle?: true; // Mirrors `ListColumnSpec.cardTitle`.
   cardTime?: true; // Mirrors `ListColumnSpec.cardTime`.
+  cardAvatar?: true; // Mirrors `ListColumnSpec.cardAvatar`.
+  cardSymbol?: Readonly<Record<string, string>>; // Mirrors `ListColumnSpec.cardSymbol`.
   dateOnlyAfterDays?: number; // Mirrors `ListColumnSpec.dateOnlyAfterDays`.
 };
 type ListRowViewModel = {
@@ -2747,6 +2759,9 @@ type ListSort = DataTableSort;
 type AnswerCount = {
   answerSeq: number;
   answeredAt: number | null;
+};
+type RefetchOutcome = {
+  refetchWithOutcome: () => Promise<QueryLoadOutcome>;
 };
 ```
 

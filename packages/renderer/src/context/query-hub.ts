@@ -22,6 +22,9 @@ export type QueryEntryState = {
 
 export type QueryLoadMode = "mount" | "refetch" | "poll" | "live";
 
+/** "answered": a fresh answer for this key arrived, from this request or the one that replaced it. */
+export type QueryLoadOutcome = "answered" | "failed";
+
 export type QueryHubRequest = {
   readonly type: string;
   readonly payload: unknown;
@@ -41,6 +44,8 @@ export type QueryHub = {
   readonly getAnsweredAt: (key: string) => number | null;
   readonly subscribeAnswers: (key: string, listener: () => void) => () => void;
   readonly load: (key: string, mode: QueryLoadMode) => Promise<void>;
+  // Like `load`, but says whether a fresh answer arrived; a replaced request reports its successor's.
+  readonly loadWithOutcome: (key: string, mode: QueryLoadMode) => Promise<QueryLoadOutcome>;
   // Reloads every mounted query of this type whatever its payload; for a writer that sits beside the list it changes.
   readonly reloadType: (type: string) => Promise<void>;
   readonly watchLive: (
@@ -58,7 +63,7 @@ type Run = {
   readonly route: Route;
   // Only requests started in the same synchronous pass can be joined by a refetch.
   joinable: boolean;
-  promise: Promise<void>;
+  promise: Promise<QueryLoadOutcome>;
 };
 
 type LiveWatch = {
@@ -116,7 +121,7 @@ export type QueryHubOptions = {
 };
 
 // A refusal says the old data must not be shown any more, whatever it was answered before.
-function isAccessRefusal(error: DispatcherError): boolean {
+export function isAccessRefusal(error: DispatcherError): boolean {
   return error.httpStatus === 401 || error.httpStatus === 403 || error.httpStatus === 404;
 }
 
@@ -172,7 +177,15 @@ export function createQueryHub(
     for (const listener of [...entry.answerListeners]) listener();
   }
 
-  async function execute(entry: Entry, run: Run): Promise<void> {
+  // A replaced request ends with whatever its successor brings: its own caller still wants a fresh answer.
+  function outcomeOfSuccessor(entry: Entry, run: Run): Promise<QueryLoadOutcome> {
+    const successor = entry.running;
+    return successor === undefined || successor === run
+      ? Promise.resolve("failed")
+      : successor.promise;
+  }
+
+  async function execute(entry: Entry, run: Run): Promise<QueryLoadOutcome> {
     const { ctrl } = run;
     const { type, concurrency } = entry.request;
     let slot: QuerySlot | null = null;
@@ -181,9 +194,9 @@ export function createQueryHub(
       if (isValidConcurrency(concurrency)) {
         slot = await pools.acquire(type, Math.floor(concurrency), ctrl.signal);
         // skip: aborted while queued, the superseding run owns the state
-        if (slot === null) return;
+        if (slot === null) return outcomeOfSuccessor(entry, run);
         // skip: slot granted just as the run was superseded, finally frees it
-        if (ctrl.signal.aborted) return;
+        if (ctrl.signal.aborted) return outcomeOfSuccessor(entry, run);
       }
       result = await send(entry.request, run.route, ctrl.signal);
     } finally {
@@ -191,14 +204,15 @@ export function createQueryHub(
       if (entry.running === run) entry.running = undefined;
     }
     // skip: a newer run already superseded this one, don't clobber its state
-    if (ctrl.signal.aborted) return;
+    if (ctrl.signal.aborted) return outcomeOfSuccessor(entry, run);
     if (result.isSuccess) {
       settleAnswer(entry, result.data);
-      return;
+      return "answered";
     }
     // skip: a cancelled request, the newer run replaces this result
-    if (result.error.code === "aborted") return;
+    if (result.error.code === "aborted") return outcomeOfSuccessor(entry, run);
     settleFailure(entry, result.error);
+    return "failed";
   }
 
   function settleFailure(entry: Entry, error: DispatcherError): void {
@@ -210,12 +224,12 @@ export function createQueryHub(
     setState(entry, { ...entry.state, error, loading: false, settled: true });
   }
 
-  function start(entry: Entry, background: boolean, route: Route): Promise<void> {
+  function start(entry: Entry, background: boolean, route: Route): Promise<QueryLoadOutcome> {
     const run: Run = {
       ctrl: new AbortController(),
       route,
       joinable: true,
-      promise: Promise.resolve(),
+      promise: Promise.resolve("failed"),
     };
     entry.running = run;
     queueMicrotask(() => {
@@ -227,8 +241,16 @@ export function createQueryHub(
   }
 
   function load(key: string, mode: QueryLoadMode, route: Route = "default"): Promise<void> {
+    return loadWithOutcome(key, mode, route).then(() => undefined);
+  }
+
+  function loadWithOutcome(
+    key: string,
+    mode: QueryLoadMode,
+    route: Route = "default",
+  ): Promise<QueryLoadOutcome> {
     const entry = entries.get(key);
-    if (entry === undefined) return Promise.resolve();
+    if (entry === undefined) return Promise.resolve("failed");
     const { running } = entry;
     if (running !== undefined) {
       if (mode === "mount" || mode === "poll") return running.promise;
@@ -311,6 +333,8 @@ export function createQueryHub(
     },
 
     load: (key, mode) => load(key, mode),
+
+    loadWithOutcome: (key, mode) => loadWithOutcome(key, mode),
 
     async reloadType(type) {
       const keys = [...entries]

@@ -36,6 +36,7 @@ import { useQuery } from "../hooks/use-query.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { screenFillsHeight } from "../screen-fills-height.ts";
+import { useRefetchOnOpen } from "./action-form-support.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { ConfigEditActionRow } from "./config-edit-action-row.tsx";
 import { ConfigEditPreviewCard } from "./config-edit-preview.tsx";
@@ -311,6 +312,9 @@ export function ConfigEditBody({
     secretScopePayload,
     { enabled: declaredScreen.secretKeys !== undefined },
   );
+  // Retained answers (native) would seed the form with stale values that the later reload never reaches.
+  const valuesAwaitingFreshAnswer = useRefetchOnOpen(valuesQuery);
+  const secretsAwaitingFreshAnswer = useRefetchOnOpen(secretsQuery);
   // The form screen's access is the union of config and secrets access, so a viewer may write
   // the config keys without being allowed to list secrets: that must not take the form down.
   const secretsDenied = secretsQuery.error?.code === "access_denied";
@@ -515,7 +519,13 @@ export function ConfigEditBody({
     ],
   );
 
-  if (valuesQuery.loading && valuesQuery.data === null) return <QueryLoadingBanner />;
+  if (
+    (valuesQuery.loading && valuesQuery.data === null) ||
+    valuesAwaitingFreshAnswer ||
+    secretsAwaitingFreshAnswer
+  ) {
+    return <QueryLoadingBanner />;
+  }
   const failedQuery = valuesQuery.error
     ? valuesQuery
     : secretsQuery.error && !secretsDenied

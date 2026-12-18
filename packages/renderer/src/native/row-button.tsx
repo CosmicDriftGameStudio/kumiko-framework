@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -18,6 +18,35 @@ export function rowButtonOf(
   return actions.find((action) => action.display === "button" && action.rowClick !== true);
 }
 
+/** Gives a row's button actions one shared lock, so the button, the menu and the swipe cannot send the same write twice. */
+export function useSingleFlightRowActions(
+  actions: readonly DataTableRowAction[],
+): readonly DataTableRowAction[] {
+  const [runningIds, setRunningIds] = useState<ReadonlySet<string>>(new Set());
+  const running = useRef(new Set<string>());
+  const mark = (id: string, on: boolean): void => {
+    if (on) running.current.add(id);
+    else running.current.delete(id);
+    setRunningIds(new Set(running.current));
+  };
+  return actions.map((action) => {
+    if (action.display !== "button") return action;
+    return {
+      ...action,
+      isDisabled: (row) => runningIds.has(action.id) || action.isDisabled?.(row) === true,
+      onTrigger: async (row) => {
+        if (running.current.has(action.id)) return;
+        mark(action.id, true);
+        try {
+          await action.onTrigger(row);
+        } finally {
+          mark(action.id, false);
+        }
+      },
+    };
+  });
+}
+
 export function RowButton({
   action,
   row,
@@ -29,23 +58,13 @@ export function RowButton({
 }): ReactNode {
   const t = useTranslation();
   const reportFailure = useReportRowFailure();
-  const [running, setRunning] = useState(false);
-  // Blocked while the write runs: a second tap would send it twice.
-  const run = async (): Promise<void> => {
-    setRunning(true);
-    try {
-      await action.onTrigger(row);
-    } finally {
-      setRunning(false);
-    }
-  };
   return (
     <View style={styles.edge}>
       <NativeButton
         size="sm"
         variant={action.style ?? "secondary"}
-        disabled={running || action.isDisabled?.(row) === true}
-        onClick={() => triggerWithConfirm({ ...action, onTrigger: run }, row, t, reportFailure)}
+        disabled={action.isDisabled?.(row) === true}
+        onClick={() => triggerWithConfirm(action, row, t, reportFailure)}
         testId={testId}
       >
         {action.label}

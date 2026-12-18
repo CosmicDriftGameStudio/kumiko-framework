@@ -304,19 +304,6 @@ export type OpenCheckoutInput = {
   readonly trialEndsAtEpochMs?: number;
 };
 
-/** Whether a subscription checkout buys a plan of the catalog through one of its providers; only
- *  then do the catalog's terms apply, not to a price or a provider the catalog does not sell. */
-export function isCatalogPlanPurchase(
-  ctx: HandlerContext,
-  catalog: BillingPlanCatalog,
-  providerName: string,
-  priceId: string,
-): boolean {
-  const provider = listCatalogProviders(ctx, catalog).find(({ name }) => name === providerName);
-  const tier = provider?.plugin.priceToTier?.[priceId];
-  return tier !== undefined && catalog.plans.includes(tier);
-}
-
 /** What the catalog dictates for every subscription purchase, whichever handler starts it: net
  *  prices need provider-computed tax, and a running app trial defers the first charge. */
 export async function catalogSubscriptionTerms(
@@ -433,10 +420,21 @@ function assertCheckoutExtrasAllowed(
 }
 
 function assertSubscriptionPriceAllowed(
+  ctx: HandlerContext,
   plugin: SubscriptionProviderPlugin,
   catalog: BillingPlanCatalog | undefined,
   input: OpenCheckoutInput,
 ): void {
+  // A catalog's terms (tax, trial) only ride along on the providers it sells through, so no other provider may buy a plan.
+  if (
+    catalog &&
+    !listCatalogProviders(ctx, catalog).some(({ name }) => name === input.providerName)
+  ) {
+    throw new UnprocessableError("unknown_price", {
+      i18nKey: "billing-foundation.errors.unknownPrice",
+      message: `subscription-foundation: provider "${input.providerName}" is not one of the catalog's providers`,
+    });
+  }
   if (!plugin.priceToTier) {
     throw new UnprocessableError("provider_has_no_price_catalog", {
       i18nKey: "billing-foundation.errors.providerHasNoPriceCatalog",
@@ -499,7 +497,7 @@ export async function assertCheckoutAllowed(
   let ownSubscription: Awaited<ReturnType<typeof getSubscriptionForTenant>> | undefined;
 
   if (mode === "subscription") {
-    assertSubscriptionPriceAllowed(plugin, options.catalog, input);
+    assertSubscriptionPriceAllowed(ctx, plugin, options.catalog, input);
     ownSubscription =
       options.checkedSubscription !== undefined
         ? options.checkedSubscription

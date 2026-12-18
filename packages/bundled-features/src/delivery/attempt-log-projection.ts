@@ -7,11 +7,24 @@ const FEEDBACK_FAILURE = {
   spam: "marked_as_spam",
 } as const satisfies Record<Exclude<FeedbackOutcome, "delivered">, string>;
 
+const FEEDBACK_FAILURE_CODES: ReadonlySet<string> = new Set(Object.values(FEEDBACK_FAILURE));
+
+// A provider report can land before the job logs "sent"; "sent" must not lift that verdict.
+// A plain "failed" (send_failed) followed by a retry that sends is not a report and still applies.
+function keepsStoredFeedback(
+  p: DeliveryAttemptPayload,
+  storedError: string | null | undefined,
+): boolean {
+  return p.status === "sent" && storedError != null && FEEDBACK_FAILURE_CODES.has(storedError);
+}
+
 // An async attempt accrues several events on one stream (queued, then sent or failed): the first
 // inserts the row, later ones update it, in version order, so replays stay idempotent.
+// storedError is the error the row already carries, undefined while there is no row yet.
 export function attemptRowWrite(
   connectionNameChannels: ReadonlySet<string>,
   p: DeliveryAttemptPayload,
+  storedError?: string | null,
 ) {
   // Events written before write-time masking carry the full address; mask on rebuild.
   const recipientAddress = projectedAttemptAddress(
@@ -33,7 +46,7 @@ export function attemptRowWrite(
       addressHash: p.addressHash ?? null,
     },
     update: {
-      ...outcome,
+      ...(!keepsStoredFeedback(p, storedError) && outcome),
       // A provider report can land before the job logs "sent"; it must not be wiped.
       ...(p.confirmed !== undefined && { confirmed: p.confirmed }),
       // The "held" marker carries no address; it must not wipe the one the queued event set.

@@ -1,7 +1,8 @@
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { setAddressBlock } from "../address-block.ts";
+import { activeBlockSetAt, setAddressBlock } from "../address-block.ts";
 import {
   DELIVERY_ATTEMPT_AGGREGATE_TYPE,
   DELIVERY_ATTEMPT_FEEDBACK_EVENT,
@@ -65,24 +66,30 @@ export const applyAttemptFeedbackWrite = defineWriteHandler<
     });
 
     const db = ctx.systemDb.scopedTo(tenantId);
-    const row = await fetchOne<{ addressHash: string | null; channel: string }>(
-      db,
-      deliveryAttemptsTable,
-      {
-        id: deliveryAttemptId,
-      },
-    );
-    const addressHash = row?.addressHash;
+    const row = await fetchOne<{
+      addressHash: string | null;
+      channel: string;
+      createdAt: Temporal.Instant;
+    }>(db, deliveryAttemptsTable, {
+      id: deliveryAttemptId,
+    });
     // Address blocks belong to mail addresses: a report on another channel never sets or lifts one.
-    if (row?.channel !== EMAIL_CHANNEL_NAME || addressHash === null || addressHash === undefined) {
+    if (row === undefined || row.channel !== EMAIL_CHANNEL_NAME || row.addressHash === null) {
       return { isSuccess: true, data: { outcome: "recorded" } };
     }
-    // delivered lifts a block only when this very mail did not bounce first.
-    const lifts = outcome === "delivered" && earlier.every((f) => f.outcome === "delivered");
+    // delivered lifts a block only when this very mail did not bounce first and was created after the
+    // block was set: a late report of an older mail says nothing about the address now.
+    const blockSetAt =
+      outcome === "delivered" ? await activeBlockSetAt(db, tenantId, row.addressHash) : undefined;
+    const lifts =
+      outcome === "delivered" &&
+      earlier.every((f) => f.outcome === "delivered") &&
+      blockSetAt !== undefined &&
+      Temporal.Instant.compare(row.createdAt, blockSetAt) > 0;
     if ((outcome === "undeliverable" && blocksAddress) || lifts) {
       const result = await setAddressBlock(db, {
         tenantId,
-        addressHash,
+        addressHash: row.addressHash,
         active: !lifts,
         liftedBy: lifts ? event.user.id : null,
       });

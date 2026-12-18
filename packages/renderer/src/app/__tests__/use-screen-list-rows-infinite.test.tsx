@@ -183,3 +183,71 @@ describe("useScreenListRows infinite", () => {
     expect(hook.result.current.error).toBeNull();
   });
 });
+
+describe("useScreenListRows reload while the filter changes", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("showNewData on the new list is not swallowed by the reload still running for the old one", async () => {
+    let releaseOldReload = (): void => {};
+    let holdCursor = false;
+    const payloads: Record<string, unknown>[] = [];
+    const dispatcher = createMockDispatcher({
+      query: (async (_type: string, payload: Record<string, unknown>) => {
+        payloads.push(payload);
+        if (payload["cursor"] === "c1") {
+          if (holdCursor) {
+            await new Promise<void>((resolve) => {
+              releaseOldReload = resolve;
+            });
+          }
+          return { isSuccess: true, data: { rows: [{ id: "c" }], nextCursor: null } };
+        }
+        return { isSuccess: true, data: { rows: [{ id: "a" }], nextCursor: "c1" } };
+      }) as unknown as QueryFn,
+    });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <DispatcherProvider dispatcher={dispatcher}>{children}</DispatcherProvider>
+    );
+    const hook = renderHook(
+      ({ limit }: { readonly limit: number }) =>
+        useScreenListRows({
+          queryType: QUERY_TYPE,
+          payload: { limit },
+          infinite: true,
+          aggregates,
+        }),
+      { wrapper, initialProps: { limit: 1 } },
+    );
+    await flush();
+    act(() => hook.result.current.infinite?.onReachEnd());
+    await flush();
+    expect(rowIds(hook.result.current.rows)).toEqual(["a", "c"]);
+
+    holdCursor = true;
+    let oldReload: Promise<void> | undefined;
+    act(() => {
+      oldReload = hook.result.current.refreshAfterWrite();
+    });
+    await flush();
+
+    hook.rerender({ limit: 2 });
+    await flush();
+    const askedForNewList = (): number => payloads.filter((p) => p["limit"] === 2).length;
+    const before = askedForNewList();
+    await act(async () => {
+      void hook.result.current.showNewData();
+      jest.advanceTimersByTime(0);
+    });
+    expect(askedForNewList()).toBeGreaterThan(before);
+
+    await act(async () => {
+      releaseOldReload();
+      await oldReload;
+    });
+  });
+});

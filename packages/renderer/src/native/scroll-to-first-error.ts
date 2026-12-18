@@ -5,6 +5,7 @@ import {
   ErrorFieldRegistryContext,
   type ErrorTargetKind,
 } from "./field-context.ts";
+import { KeyboardRoomContext } from "./keyboard-room.tsx";
 
 const TOP_MARGIN = 8;
 
@@ -34,7 +35,7 @@ async function isFullyShown(field: HostInstance, scroll: ScrollViewInstance): Pr
   return fieldFrame.top >= scrollFrame.top && fieldFrame.bottom <= scrollFrame.bottom;
 }
 
-// The keyboard lies over the form without shrinking it, so a target behind it still counts as shown, and
+// Outside a shrinking window (a Modal, iOS) the keyboard lies over the form, so a target behind it still counts as shown, and
 // scrolling alone cannot lift one at the end of the form above it.
 async function dismissKeyboardOver(target: HostInstance): Promise<void> {
   const keyboardTop = Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined;
@@ -46,6 +47,7 @@ async function dismissKeyboardOver(target: HostInstance): Promise<void> {
 async function scrollToHighest(
   scroll: ScrollViewInstance,
   targets: readonly RefObject<HostInstance | null>[],
+  windowShrinksForKeyboard: boolean,
 ): Promise<void> {
   const container = scroll.getInnerViewRef();
   if (container === null || container === undefined) return;
@@ -58,7 +60,7 @@ async function scrollToHighest(
   const placed = (await Promise.all(measured)).filter((entry) => entry !== undefined);
   const [highest] = [...placed].sort((a, b) => a.top - b.top);
   if (highest === undefined) return;
-  await dismissKeyboardOver(highest.node);
+  if (!windowShrinksForKeyboard) await dismissKeyboardOver(highest.node);
   // A field already in view stays where it is: moving it only makes the form jump under the finger.
   if (await isFullyShown(highest.node, scroll)) return;
   scroll.scrollTo({ y: Math.max(0, highest.top - TOP_MARGIN), animated: true });
@@ -86,6 +88,7 @@ export function useScrollToFirstError(focusKey: number | undefined): {
   readonly registry: ErrorFieldRegistry;
 } {
   const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const windowShrinksForKeyboard = useContext(KeyboardRoomContext);
   const targets = useRef(
     new Map<string, { ref: RefObject<HostInstance | null>; kind: ErrorTargetKind }>(),
   );
@@ -107,7 +110,8 @@ export function useScrollToFirstError(focusKey: number | undefined): {
     void scrollToHighest(
       scrollRef.current,
       candidates.map((target) => target.ref),
+      windowShrinksForKeyboard,
     );
-  }, [focusKey]);
+  }, [focusKey, windowShrinksForKeyboard]);
   return { scrollRef, registry };
 }

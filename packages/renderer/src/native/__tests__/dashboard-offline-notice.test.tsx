@@ -34,6 +34,8 @@ const { StaleNoticeProvider } = await import("../stale-notice-provider.tsx");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 const { createGapCollector } = await import("../gaps.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
+const { Platform } = await import("react-native");
+const { retryAccessibilityProps } = await import("../dashboard-offline-notice.tsx");
 const { ScreenRefreshContext, useScreenRefresh } = await import("../screen-refresh.tsx");
 
 afterEach(cleanup);
@@ -285,5 +287,35 @@ describe("reloading the start page", () => {
 
     await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
     expect([...network.asked].sort()).toEqual(["demo:query:late", "demo:query:open"]);
+  });
+});
+
+describe("the start page without network in the iPhone system look", () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  test("a grey line instead of the banner, without a button", async () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    const network = networkAnswering({ isSuccess: true, data: { count: 5 } });
+    await reopenedWith(network, { isSuccess: false, error: NETWORK_ERROR });
+
+    const line = await waitFor(() => screen.getByTestId("kumiko-screen-offline"));
+    expect(line.textContent).toMatch(/No connection, as of \d{2}:\d{2}/);
+    expect(screen.queryByTestId("kumiko-screen-retry")).toBeNull();
+    expect(screen.getByTestId("dashboard-home").textContent).toContain("5");
+  });
+
+  test("screen readers get the retry as an action", () => {
+    let retried = 0;
+    const props = retryAccessibilityProps("Retry", () => {
+      retried += 1;
+    });
+    expect(props.accessibilityActions).toEqual([{ name: "retry", label: "Retry" }]);
+    props.onAccessibilityAction?.({ nativeEvent: { actionName: "other" } } as never);
+    expect(retried).toBe(0);
+    props.onAccessibilityAction?.({ nativeEvent: { actionName: "retry" } } as never);
+    expect(retried).toBe(1);
   });
 });

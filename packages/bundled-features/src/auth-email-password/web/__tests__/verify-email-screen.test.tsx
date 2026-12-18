@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { VerifyEmailScreen } from "../verify-email-screen.tsx";
 import { installFetchMock } from "./fetch-mock.ts";
 import { renderWithProviders } from "./test-utils.tsx";
@@ -93,6 +93,27 @@ describe("VerifyEmailScreen", () => {
       respond(422, { isSuccess: false, error: { code: "unprocessable" } });
       renderWithProviders(<VerifyEmailScreen token={TOKEN} />);
       await screen.findByText("Email address not changed");
+    });
+
+    test("a dropped connection offers another attempt with the same link", async () => {
+      let calls = 0;
+      const fetchMock = mock(async () => {
+        calls += 1;
+        if (calls === 1) throw new TypeError("network down");
+        return new Response(JSON.stringify({ isSuccess: true, data: { kind: "email-changed" } }), {
+          status: 200,
+        });
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      renderWithProviders(<VerifyEmailScreen token={TOKEN} />);
+      await screen.findByText("Email address not confirmed yet");
+      expect(screen.queryByText("Email address not changed")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      await screen.findByText("Your new email address applies");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   });
 });

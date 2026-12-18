@@ -87,7 +87,7 @@ export type AppTheme = {
   };
   readonly shadows?: { readonly card?: string };
   readonly spacing?: { readonly card?: string };
-  /** Native apps: "brand" draws cards, headings and main buttons in the app's own look instead of the platform's. Default "system". */
+  /** Native apps: "system" (default) is the platform's own look; on iOS that means the system font and system colours, and only the tint comes from the app. "brand" takes fonts, colours, cards, headings and main buttons from the app theme. */
   readonly nativeLook?: "system" | "brand";
 };
 

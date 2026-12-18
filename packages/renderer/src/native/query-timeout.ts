@@ -15,16 +15,15 @@ function abortError(): Error {
   return Object.assign(new Error("The operation was aborted."), { name: "AbortError" });
 }
 
-// A body stream that ignores the signal (a proxy that sends headers and then stalls) still ends with the timer.
-function textUntilAbort(response: Response, signal: AbortSignal): Promise<string> {
+// Work that ignores the signal (a proxy that stalls after the headers, a session renewal the server never answers) still ends with the timer.
+// The work itself is not cancelled: a renewal in flight rotates the device secret and must finish.
+function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
-    const onAbort = (): void => reject(abortError());
+    const onAbort = (): void =>
+      reject(signal.reason instanceof Error ? signal.reason : abortError());
     if (signal.aborted) onAbort();
     signal.addEventListener("abort", onAbort);
-    response
-      .text()
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", onAbort));
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -51,9 +50,12 @@ export function withQueryTimeout(
       controller.abort();
     }, ms);
     try {
-      const response = await send(input, { ...init, signal: controller.signal });
+      const response = await untilAbort(
+        send(input, { ...init, signal: controller.signal }),
+        controller.signal,
+      );
       // Read the body while the timer runs: the caller parses it after this returns, unguarded.
-      const body = await textUntilAbort(response, controller.signal);
+      const body = await untilAbort(response.text(), controller.signal);
       return new Response(NULL_BODY_STATUSES.has(response.status) ? null : body, {
         status: response.status,
         statusText: response.statusText,

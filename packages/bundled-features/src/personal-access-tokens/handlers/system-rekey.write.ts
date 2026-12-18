@@ -33,7 +33,7 @@ export const systemRekeyPatWrite = defineWriteHandler({
   dispatchOnly: true,
   agent: { expose: false },
   description:
-    "Replaces the secret of an active MCP token of the tenant for server-side code such as an authorization server, invalidates the old secret at once and returns the new plaintext once; not reachable over HTTP.",
+    "Replaces the secret of a not revoked MCP token of the tenant (an expired one too) for server-side code such as an authorization server, invalidates the old secret at once and returns the new plaintext once; not reachable over HTTP.",
   handler: async (event, ctx) => {
     const { tokenId, userId, ttlSeconds } = event.payload;
     const row = await fetchOne<{

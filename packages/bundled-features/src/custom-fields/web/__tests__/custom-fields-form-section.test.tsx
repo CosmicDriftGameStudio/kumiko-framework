@@ -433,6 +433,23 @@ describe("CustomFieldsFormSection — a colleague saves while the form is open",
     });
   });
 
+  test("editing again right after our own save is not refused when our saved value arrives", async () => {
+    const user = userEvent.setup();
+    mockedQueryRows = fieldRows;
+    dispatchSpy.mockClear();
+    const { rerender } = render(section({ tier: "gold" }));
+    const tier = () => document.getElementById("custom-field-tier") as HTMLInputElement;
+    await user.type(tier(), "!");
+    await user.click(screen.getByTestId("custom-fields-form-save"));
+    await waitFor(() => expect(dispatchSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(tier().value).toBe("gold"));
+    await user.type(tier(), "?");
+    rerender(section({ tier: "gold!" }));
+    await user.click(screen.getByTestId("custom-fields-form-save"));
+    await waitFor(() => expect(dispatchSpy).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("custom-fields-form-save-error")).toBeNull();
+  });
+
   test("both changed the same field: the first save is refused, the second is a knowing overwrite", async () => {
     const user = userEvent.setup();
     mockedQueryRows = fieldRows;

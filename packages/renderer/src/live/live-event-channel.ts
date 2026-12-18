@@ -298,6 +298,8 @@ export function createLiveEventChannel(options: LiveEventChannelOptions): LiveEv
       cancelReconnect = undefined;
     }
     reconnectAttempt = 0;
+    // A fresh connection after the last subscriber left must be allowed its own renewal.
+    renewedSinceOpen = false;
     disarmStallWatchdog();
     // skip: already closed, nothing to close
     if (active === undefined) return;

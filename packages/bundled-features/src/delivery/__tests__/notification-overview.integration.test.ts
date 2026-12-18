@@ -4,7 +4,11 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   setupTestStack,
@@ -40,6 +44,7 @@ const tenantC: TenantId = testTenantId(753);
 const tenantD: TenantId = testTenantId(754);
 const tenantE: TenantId = testTenantId(755);
 const tenantF: TenantId = testTenantId(756);
+const tenantG: TenantId = testTenantId(757);
 
 const probe = defineFeature("ovw", (r) => {
   r.requires({ features: ["delivery"] });
@@ -135,6 +140,7 @@ beforeAll(async () => {
     [tenantD, "olga", "Olgas Verwaltung"],
     [tenantE, "gross", "Grosse Verwaltung"],
     [tenantF, "geist", "Geister GmbH"],
+    [tenantG, "alt", "Alte Verwaltung"],
   ] as const) {
     await seedTenant(stack.db, { id, key, name });
   }
@@ -393,6 +399,27 @@ describe("setPreference for all memberships", () => {
     expect(mail?.effective).toBe("immediate");
   });
 
+  test("a SystemAdmin sees the system tenant among the places and can switch a topic off there", async () => {
+    const { id } = await seedUser(stack.db, {
+      email: "overview-operator@example.com",
+      displayName: "Olli Operator",
+      passwordHash: "x",
+      emailVerified: true,
+      roles: ["SystemAdmin"],
+    });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantA, roles: ["Member"] });
+    const user = asUser(id, tenantA);
+
+    const settings = await overview(user);
+    expect(settings.tenants.map((tenant) => tenant.tenantId)).toContain(SYSTEM_TENANT_ID);
+    const systemTenant = settings.tenants.find((tenant) => tenant.tenantId === SYSTEM_TENANT_ID);
+    expect(systemTenant?.tenantName).toBe("Platform");
+
+    const result = await setOwn(user, "category:alerts", "never", { scope: "all-memberships" });
+    expect(result.results?.map((entry) => entry.tenantId)).toContain(SYSTEM_TENANT_ID);
+    expect(await categoryRowsOf(id, SYSTEM_TENANT_ID)).toHaveLength(1);
+  });
+
   test("the default scope writes the current tenant only", async () => {
     const anna = await person("Anna Sechs", [tenantA, tenantB]);
     const result = await setOwn(asUser(anna, tenantB), "category:alerts", "when-unread");
@@ -437,6 +464,20 @@ describe("team overview", () => {
     expect(alerts?.deviating.total).toBe(1);
     expect(alerts?.deviating.people).toEqual([
       { userId: carl, displayName: "Carl Eigen", ownMode: "immediate", effectiveMode: "immediate" },
+    ]);
+  });
+
+  test("counts a mail switched off before the categories existed as the person's own choice", async () => {
+    const owner = await person("Olga Alt", [tenantG], ["TenantAdmin"]);
+    const veteran = await person("Vera Alt", [tenantG]);
+    await setOwn(asUser(veteran, tenantG), "ovw:notify:alarm-a", "never");
+
+    const result = await teamOverview(asUser(owner, tenantG, ["TenantAdmin"]));
+
+    const alerts = result.categories.find((c) => c.category === "alerts");
+    expect(alerts?.deviating.total).toBe(1);
+    expect(alerts?.deviating.people).toEqual([
+      { userId: veteran, displayName: "Vera Alt", ownMode: "never", effectiveMode: "never" },
     ]);
   });
 

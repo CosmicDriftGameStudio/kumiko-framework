@@ -218,7 +218,7 @@ describe("live stream with a renewed token", () => {
   const refusal = JSON.stringify({ error: { code: "session_invalid" } });
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-  function renewingSetup(answers: readonly Renewal[]) {
+  function renewingSetup(answers: readonly Renewal[], firstRenewal?: Promise<Renewal>) {
     FakeXhr.instances = [];
     let token = "tok-1";
     let renewals = 0;
@@ -231,7 +231,10 @@ describe("live stream with a renewed token", () => {
         sessionEnded += 1;
       },
       renewSession: async () => {
-        const answer = answers[renewals] ?? "ended";
+        const answer =
+          renewals === 0 && firstRenewal !== undefined
+            ? await firstRenewal
+            : (answers[renewals] ?? "ended");
         renewals += 1;
         if (answer === "renewed") token = `tok-${renewals + 1}`;
         return answer;
@@ -320,4 +323,28 @@ describe("live stream with a renewed token", () => {
     expect(sessionEndedCount()).toBe(0);
     expect(FakeXhr.instances[2]?.headers.get("Authorization")).toBe("Bearer tok-3");
   });
+
+  for (const firstOutcome of ["still running", "unreachable"] as const) {
+    test(`a subscriber that returns while the renewal is ${firstOutcome} does not end the session on the next refusal`, async () => {
+      let finishFirst: (answer: Renewal) => void = () => {};
+      const first = new Promise<Renewal>((resolve) => {
+        finishFirst = resolve;
+      });
+      const { subscribe, sessionEndedCount } = renewingSetup(["unreachable", "renewed"], first);
+      const unsubscribe = subscribe("invoice", () => {});
+      FakeXhr.instances[0]?.done(401, refusal);
+      unsubscribe();
+      if (firstOutcome === "unreachable") {
+        finishFirst("unreachable");
+        await settle();
+      }
+      subscribe("invoice", () => {});
+      FakeXhr.instances[1]?.done(401, refusal);
+      await settle();
+      expect(sessionEndedCount()).toBe(0);
+      finishFirst("unreachable");
+      await settle();
+      expect(sessionEndedCount()).toBe(0);
+    });
+  }
 });

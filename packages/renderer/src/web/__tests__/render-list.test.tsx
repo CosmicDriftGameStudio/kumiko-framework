@@ -3,7 +3,7 @@ import type {
   EntityDefinition,
   EntityListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { ExtensionSectionProps } from "../../index.ts";
 import { ExtensionSectionsProvider, RenderList } from "../../index.ts";
 import { type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
@@ -29,6 +29,15 @@ const listScreen: EntityListScreenDefinition = {
     "isUrgent",
     { field: "priority", renderer: { format: "priority" as const, prefix: "P" } },
   ],
+};
+
+const Counter = (): ReactNode => {
+  const [count, setCount] = useState(0);
+  return (
+    <button type="button" data-testid="list-header-counter" onClick={() => setCount(count + 1)}>
+      {count}
+    </button>
+  );
 };
 
 describe("RenderList", () => {
@@ -191,6 +200,29 @@ describe("RenderList — slots.header", () => {
     const toolbar = screen.getByTestId("render-list-table-toolbar");
     expect(toolbar.contains(header)).toBe(true);
     expect(screen.getAllByTestId("list-header-slot")).toHaveLength(1);
+  });
+
+  test("the header component keeps its local state when notices appear and disappear", () => {
+    const mountList = (notices: ReactNode) => (
+      <ExtensionSectionsProvider value={{ "list-cap-header": Counter }}>
+        <RenderList
+          screen={screenWithHeader}
+          entity={taskEntity}
+          rows={[]}
+          featureName="tasks"
+          notices={notices}
+        />
+      </ExtensionSectionsProvider>
+    );
+    const { rerender } = render(mountList(undefined));
+    fireEvent.click(screen.getByTestId("list-header-counter"));
+    expect(screen.getByTestId("list-header-counter").textContent).toBe("1");
+
+    rerender(mountList(<div data-testid="list-notice">failed</div>));
+    expect(screen.getByTestId("list-header-counter").textContent).toBe("1");
+
+    rerender(mountList(undefined));
+    expect(screen.getByTestId("list-header-counter").textContent).toBe("1");
   });
 
   test("without slots.header, nothing is rendered (no crash)", () => {
