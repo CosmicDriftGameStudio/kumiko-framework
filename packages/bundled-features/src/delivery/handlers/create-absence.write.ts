@@ -50,7 +50,7 @@ export const createAbsenceWrite = defineWriteHandler({
     if (endsOn < ctx.tz.today(ctx.tz.tenant).toString()) {
       return unprocessable(DeliveryErrors.absenceInPast, "delivery.errors.absenceInPast");
     }
-    const members = await membersAmong(db, [userId, substituteUserId]);
+    const members = await membersAmong(db, tenantId, [userId, substituteUserId]);
     if (!members.has(userId) || !members.has(substituteUserId)) {
       return unprocessable(DeliveryErrors.absenceNotMember, "delivery.errors.absenceNotMember");
     }
@@ -59,12 +59,12 @@ export const createAbsenceWrite = defineWriteHandler({
       startsOn: string;
       endsOn: string;
       cancelledAt: unknown;
-    }>(db, deliveryAbsencesTable, { userId });
+    }>(db, deliveryAbsencesTable, { tenantId, userId });
     const overlapping = ofPerson.find(
       (other) => other.cancelledAt === null && other.startsOn <= endsOn && other.endsOn >= startsOn,
     );
     if (overlapping !== undefined) {
-      const [person] = await namedMembers(db, [userId]);
+      const [person] = await namedMembers(db, tenantId, [userId]);
       return unprocessable(DeliveryErrors.absenceOverlap, "delivery.errors.absenceOverlap", {
         name: person?.name ?? "",
         from: overlapping.startsOn,

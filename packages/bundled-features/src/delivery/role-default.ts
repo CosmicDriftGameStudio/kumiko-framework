@@ -1,7 +1,8 @@
 import { strongerMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 
-const hasNoRole = (row: NotificationPolicyRow): boolean => row.role === undefined || row.role === "";
+const hasNoRole = (row: NotificationPolicyRow): boolean =>
+  row.role === undefined || row.role === "";
 
 // The result carries no role: it already is the default that applies to the person.
 // The one place that decides which default a person gets. A role default replaces the default for

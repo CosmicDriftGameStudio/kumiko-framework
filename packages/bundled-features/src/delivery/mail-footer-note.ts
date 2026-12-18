@@ -7,6 +7,7 @@ import type {
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import {
   catalogDeliveryMode,
@@ -73,7 +74,6 @@ export async function mailFooterNoteFor(args: {
   readonly locale: string;
   readonly settingsUrl: string | undefined;
   readonly hasUnsubscribeLink: boolean;
-  readonly collectedHours: readonly number[];
 }): Promise<MailFooterNote | undefined> {
   const { db, registry, tenantId, userId, entry, notificationType, channelName } = args;
   if (overridesOptOut(entry)) return undefined;
@@ -90,7 +90,7 @@ export async function mailFooterNoteFor(args: {
     policies,
     names,
     channelName,
-    collectedHours: args.collectedHours,
+    collectedHours: collectedMailHoursOf(registry),
   });
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);

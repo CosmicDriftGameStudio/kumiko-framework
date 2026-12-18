@@ -5,7 +5,9 @@ type LocalizedString = { readonly en: string };
 export const DELIVERY_ABSENCE_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:delivery-absences.title": { en: "Substitutes" },
   "screen:delivery-absence-form.title": { en: "Enter a substitute" },
-  "delivery.absence.notice": { en: "While someone is away, messages that need action also go to their substitute. Tasks and permissions do not change." },
+  "delivery.absence.notice": {
+    en: "While someone is away, messages that need action also go to their substitute. Tasks and permissions do not change.",
+  },
   "delivery.absence.col.person": { en: "Person" },
   "delivery.absence.col.substitute": { en: "Substitute" },
   "delivery.absence.col.from": { en: "From" },
@@ -17,16 +19,24 @@ export const DELIVERY_ABSENCE_I18N: Readonly<Record<string, LocalizedString>> = 
   "delivery.absence.removedPerson": { en: "Person no longer in the team" },
   "delivery.absence.enter": { en: "Enter a substitute" },
   "delivery.absence.end": { en: "End" },
-  "delivery.absence.end.confirm": { en: "End this substitution now? From then on nothing more goes to the substitute." },
+  "delivery.absence.end.confirm": {
+    en: "End this substitution now? From then on nothing more goes to the substitute.",
+  },
   "delivery.absence.end.done": { en: "The substitution has ended." },
   "delivery.absence.empty.title": { en: "No substitutes yet" },
-  "delivery.absence.empty.hint": { en: "Enter who steps in while someone is away. It ends by itself on the last day." },
+  "delivery.absence.empty.hint": {
+    en: "Enter who steps in while someone is away. It ends by itself on the last day.",
+  },
   "delivery.absence.field.userId": { en: "Who is away" },
   "delivery.absence.field.substituteUserId": { en: "Substitute" },
   "delivery.absence.field.startsOn": { en: "From" },
   "delivery.absence.field.endsOn": { en: "Until (including)" },
-  "delivery.absence.help.substituteUserId": { en: "This person gets the messages as well and reads who they stand in for." },
-  "delivery.absence.help.endsOn": { en: "The last day of the absence. After it nothing more goes to the substitute." },
+  "delivery.absence.help.substituteUserId": {
+    en: "This person gets the messages as well and reads who they stand in for.",
+  },
+  "delivery.absence.help.endsOn": {
+    en: "The last day of the absence. After it nothing more goes to the substitute.",
+  },
   "delivery.absence.submit": { en: "Enter substitute" },
   "delivery.absence.done": { en: "The substitution is entered." },
   "delivery.absence.titleFor": { en: "Substitute for {name}" },
@@ -36,7 +46,9 @@ export const DELIVERY_ABSENCE_I18N: Readonly<Record<string, LocalizedString>> = 
   "delivery.errors.absenceEndBeforeStart": { en: "The last day cannot be before the first day." },
   "delivery.errors.absenceInPast": { en: "The last day is already over." },
   "delivery.errors.absenceNotMember": { en: "Both people must belong to the team." },
-  "delivery.errors.absenceOverlap": { en: "{name} already has a substitute from {from} to {to}. End that one first or choose other days." },
+  "delivery.errors.absenceOverlap": {
+    en: "{name} already has a substitute from {from} to {to}. End that one first or choose other days.",
+  },
   "delivery.errors.absenceNotFound": { en: "This substitution does not exist." },
   "delivery.errors.absenceAlreadyEnded": { en: "This substitution has already ended." },
 };

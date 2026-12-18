@@ -5,17 +5,19 @@ import {
   PII_ERASED_SENTINEL,
   type SubjectId,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
-import { type EnvelopeCipher, isStoredEnvelope } from "@cosmicdrift/kumiko-framework/secrets";
 import {
   type DbConnection,
   deleteMany,
   insertOnConflictDoNothing,
 } from "@cosmicdrift/kumiko-framework/db";
+import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
+import { type EnvelopeCipher, isStoredEnvelope } from "@cosmicdrift/kumiko-framework/secrets";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { decryptStoredPii } from "../shared/index.ts";
+import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { catalogEntryOf, proofKeepDaysOf } from "./notification-catalog.ts";
 import { deliveryProofsTable } from "./tables.ts";
 
 // Part of the ciphertext's AAD: a value cut from another field cannot be opened as a proof.
@@ -98,6 +100,15 @@ function parseJsonContent(plaintext: string): ProofContent | null {
   return parsed.success ? parsed.data : null;
 }
 
+// The cipher stores its envelope as a JSON string; the subject-KMS format is not JSON.
+function isEnvelopeString(stored: string): boolean {
+  try {
+    return isStoredEnvelope(JSON.parse(stored));
+  } catch {
+    return false;
+  }
+}
+
 // Null once the person is forgotten (their key is gone), when this caller has no master key for an
 // app-key-sealed value, or when the stored value is not a proof of this tenant.
 export async function openProofContent(
@@ -105,7 +116,7 @@ export async function openProofContent(
   scope: { readonly tenantId: string },
   cipher: EnvelopeCipher | undefined,
 ): Promise<ProofContent | null> {
-  if (isStoredEnvelope(stored)) {
+  if (isEnvelopeString(stored)) {
     if (!cipher) return null;
     let plaintext: string;
     try {
@@ -155,4 +166,45 @@ export async function storeProof(
 
 export function deleteExpiredProofs(db: DbConnection, now: Temporal.Instant): Promise<number> {
   return deleteMany(db, deliveryProofsTable, { keepUntil: { lt: now } });
+}
+
+export type SealMailProofInput = {
+  readonly registry: Registry;
+  readonly channelName: string;
+  readonly notificationType: string;
+  readonly tenantId: string;
+  readonly deliveryAttemptId: string;
+  readonly recipientId: string | null;
+  readonly rendered: { readonly subject: string; readonly html?: string; readonly text?: string };
+  readonly now: () => Temporal.Instant;
+};
+
+// The one place that seals the text of a mail before it leaves, for the queued and the direct send.
+// A no-op for anything that is not a mail of a catalog entry with a proof. Throws when the text
+// cannot be stored: callers treat that like a failed send, so the mail never leaves unproven.
+export async function sealMailProof(
+  db: DbConnection,
+  input: SealMailProofInput,
+  cipher: EnvelopeCipher | undefined,
+): Promise<void> {
+  if (input.channelName !== EMAIL_CHANNEL_NAME) return;
+  const entry = catalogEntryOf(input.registry, input.notificationType);
+  const keepDays = entry === undefined ? undefined : proofKeepDaysOf(entry);
+  if (keepDays === undefined) return;
+  await storeProof(
+    db,
+    {
+      tenantId: input.tenantId,
+      deliveryAttemptId: input.deliveryAttemptId,
+      recipientId: input.recipientId,
+      notificationType: input.notificationType,
+      content: {
+        subject: input.rendered.subject,
+        html: input.rendered.html,
+        ...(input.rendered.text !== undefined && { text: input.rendered.text }),
+      },
+      keepUntil: input.now().add({ hours: keepDays * 24 }),
+    },
+    cipher,
+  );
 }

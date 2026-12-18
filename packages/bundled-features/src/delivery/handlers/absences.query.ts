@@ -3,8 +3,8 @@ import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { type AbsenceStored, isTeamLeader, namedMembers } from "../absence-members.ts";
 import { isAbsenceActive } from "../absence.ts";
+import { type AbsenceStored, isTeamLeader, namedMembers } from "../absence-members.ts";
 import { deliveryAbsencesTable } from "../tables.ts";
 
 const MAX_ROWS = 200;
@@ -13,14 +13,13 @@ type AbsenceState = "running" | "upcoming" | "ended";
 
 function stateOf(absence: AbsenceStored, today: Temporal.PlainDate): AbsenceState {
   if (isAbsenceActive(absence, today)) return "running";
-  const notStarted = Temporal.PlainDate.compare(today, Temporal.PlainDate.from(absence.startsOn)) < 0;
+  const notStarted =
+    Temporal.PlainDate.compare(today, Temporal.PlainDate.from(absence.startsOn)) < 0;
   return absence.cancelledAt === null && notStarted ? "upcoming" : "ended";
 }
 
 function longDay(isoDay: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(
-    new Date(`${isoDay}T00:00:00Z`),
-  );
+  return Temporal.PlainDate.from(isoDay).toLocaleString(locale, { day: "numeric", month: "long" });
 }
 
 const STATE_ORDER: Readonly<Record<AbsenceState, number>> = { running: 0, upcoming: 1, ended: 2 };
@@ -49,17 +48,22 @@ export const absencesQuery = defineQueryHandler({
     const db = ctx.systemDb.scopedTo(tenantId);
     const leader = isTeamLeader(query.user);
     const newest = (where: Record<string, string>) =>
-      selectMany<AbsenceStored>(db, deliveryAbsencesTable, where, {
-        orderBy: { col: "insertedAt", direction: "desc" },
-        limit: MAX_ROWS,
-      });
+      selectMany<AbsenceStored>(
+        db,
+        deliveryAbsencesTable,
+        { ...where, tenantId },
+        {
+          orderBy: { col: "insertedAt", direction: "desc" },
+          limit: MAX_ROWS,
+        },
+      );
     const visible = leader
       ? await newest({})
       : [
           ...(await newest({ userId: callerId })),
           ...(await newest({ substituteUserId: callerId })),
         ];
-    const members = await namedMembers(db);
+    const members = await namedMembers(db, tenantId);
     const nameOf = new Map(members.map((member) => [member.id, member.name]));
     const i18n = createDeclaredI18n(ctx.registry);
     const today = ctx.tz.today(ctx.tz.tenant);

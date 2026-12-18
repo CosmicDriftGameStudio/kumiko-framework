@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
@@ -28,6 +29,26 @@ const otherTenantId = testTenantId(852);
 const lead = createTestUser({ id: 8501, tenantId, roles: ["TenantAdmin"] });
 const plainMember = createTestUser({ id: 8502, tenantId, roles: ["Member"] });
 const otherLead = createTestUser({ id: 8503, tenantId: otherTenantId, roles: ["TenantAdmin"] });
+// A notice that can be collected: mail next to the app list, living longer than a collection gap.
+const probe = defineFeature("roles-probe", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.translations({
+    keys: {
+      "delivery.category.deadlines.label": { en: "Deadlines" },
+      "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+    },
+  });
+  r.notification({
+    name: "deadline",
+    catalog: {
+      kind: "notice",
+      category: "deadlines",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 7 * 24 * 60,
+    },
+  });
+});
+
 let stack: TestStack;
 let counter = 0;
 
@@ -38,6 +59,7 @@ beforeAll(async () => {
       createUserFeature(),
       createTenantFeature(),
       createDeliveryFeature(),
+      probe,
     ],
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
@@ -69,7 +91,7 @@ async function newMember(roles: string[], tenant = tenantId): Promise<string> {
 const setRolePolicy = (caller: typeof lead, role: string, mode: string | null = "collected") =>
   stack.http.write(
     "delivery:write:set-policy",
-    { category: "updates", channel: "email", mode, locked: false, role },
+    { category: "deadlines", channel: "email", mode, locked: false, role },
     caller,
   );
 

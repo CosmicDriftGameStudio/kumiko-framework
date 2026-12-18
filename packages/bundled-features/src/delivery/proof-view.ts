@@ -29,7 +29,8 @@ function reasonKey(error: DeliveryErrorCode | null): string {
 // Three stages, each with only what the log really knows: a bounced mail was sent, a confirmed one was
 // accepted, and nothing says "read". The log keeps one time per attempt, so no stage carries its own.
 export function proofStages(row: ProofStageInput): ProofStages {
-  const cameBack = row.status === "failed" && row.error !== null && BOUNCE_CODES.includes(row.error);
+  const cameBack =
+    row.status === "failed" && row.error !== null && BOUNCE_CODES.includes(row.error);
   const wasSent = row.status === "sent" || cameBack;
   const keyParams = { reason: reasonKey(row.error) };
   const sent: ProofNote = wasSent

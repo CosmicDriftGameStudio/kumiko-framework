@@ -2,8 +2,8 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
-import { deliveryAdminDe } from "./delivery-admin";
 import { deliveryAbsenceDe } from "./delivery-absence";
+import { deliveryAdminDe } from "./delivery-admin";
 import { deliveryProofDe } from "./delivery-proof";
 import { deliverySenderDe } from "./delivery-sender";
 import { deviceListDe } from "./device-list";

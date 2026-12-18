@@ -1,6 +1,6 @@
 import { type DbConnection, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { type DeliveryMode, isDeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import { tenantMembershipsTable } from "../../../tenant/index.ts";
 import { resolvePoliciesForRoles } from "../../role-default.ts";
@@ -33,31 +33,6 @@ function toPolicyRow(row: StoredPolicyRow & { readonly role: string }): Notifica
     : [];
 }
 
-// A cleared default (null mode) says nothing and is left out. Only rows without a role count: a
-// default for one role must never act as the default for everyone.
-export async function selectNotificationPolicies(
-  db: DbConnection | TenantDb,
-  tenantId: TenantId,
-): Promise<readonly NotificationPolicyRow[]> {
-  const rows = await selectMany<StoredPolicyRow>(db, notificationPoliciesTable, {
-    tenantId,
-    role: "",
-  });
-  return rows.flatMap((row) =>
-    isDeliveryMode(row.mode)
-      ? [
-          {
-            category: row.category,
-            channel: row.channel,
-            mode: row.mode,
-            locked: row.locked,
-            setByUserId: row.setByUserId,
-          },
-        ]
-      : [],
-  );
-}
-
 // Every default of the tenant, for all and per role, as stored. Cleared ones are left out.
 export async function selectAllNotificationPolicies(
   db: DbConnection | TenantDb,
@@ -78,11 +53,17 @@ export async function selectPoliciesForMembers(
   tenantId: TenantId,
   memberIds: readonly string[],
 ): Promise<ReadonlyMap<string, readonly NotificationPolicyRow[]>> {
-  const [all, members] = await Promise.all([
-    selectAllNotificationPolicies(db, tenantId),
-    selectMany<{ userId: string; roles: string }>(db, tenantMembershipsTable, { tenantId }),
-  ]);
+  const all = await selectAllNotificationPolicies(db, tenantId);
   const wanted = new Set(memberIds);
+  // Hot path: without any role default nobody's memberships matter.
+  const needsRoles =
+    wanted.size > 0 && all.some((row) => row.role !== undefined && row.role !== "");
+  const members = needsRoles
+    ? await selectMany<{ userId: string; roles: string }>(db, tenantMembershipsTable, {
+        tenantId,
+        userId: { in: [...wanted] },
+      })
+    : [];
   const rolesOf = new Map(members.map((member) => [member.userId, parseRoles(member.roles)]));
   const result = new Map<string, readonly NotificationPolicyRow[]>();
   for (const userId of wanted) {

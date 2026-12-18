@@ -160,6 +160,7 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
         id: "print",
         label: i18nKey("delivery.proof.print"),
         action: PROOF_PRINT_ACTION,
+        icon: "printer",
         style: "secondary",
       },
     ],

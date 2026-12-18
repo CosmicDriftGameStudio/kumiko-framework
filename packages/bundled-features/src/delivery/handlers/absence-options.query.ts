@@ -31,13 +31,17 @@ export const absenceOptionsQuery = defineQueryHandler({
     const db = ctx.systemDb.scopedTo(tenantId);
     const { kind, userId } = query.payload;
     if (kind === "person") {
-      const people = await namedMembers(db, isTeamLeader(query.user) ? undefined : [callerId]);
+      const people = await namedMembers(
+        db,
+        tenantId,
+        isTeamLeader(query.user) ? undefined : [callerId],
+      );
       return { rows: people.map((person) => ({ value: person.id, label: person.name })) };
     }
-    const people = (await namedMembers(db)).filter((person) => person.id !== userId);
+    const people = (await namedMembers(db, tenantId)).filter((person) => person.id !== userId);
     // Who stood in for someone else is for the team leader only, the order must not give it away.
     const mayKnowLast = userId !== undefined && (userId === callerId || isTeamLeader(query.user));
-    const preferred = mayKnowLast ? await lastSubstituteOf(db, userId) : undefined;
+    const preferred = mayKnowLast ? await lastSubstituteOf(db, tenantId, userId) : undefined;
     const ordered = [
       ...people.filter((person) => person.id === preferred),
       ...people.filter((person) => person.id !== preferred),

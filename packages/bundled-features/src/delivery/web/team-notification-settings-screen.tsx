@@ -10,8 +10,8 @@ import { DeliveryQueries } from "./public-names.ts";
 import { useModeLabel } from "./settings-controls.tsx";
 import { TableRow, TableSection } from "./settings-table.tsx";
 import type { TeamNotificationSettingsResult, TeamSettingsCategory } from "./settings-types.ts";
-import { useRoleLabel } from "./team-role-label.ts";
 import { TeamCollectedExplainer, TeamExplainerSection } from "./team-explainer.tsx";
+import { useRoleLabel } from "./team-role-label.ts";
 import { useTeamPolicySave } from "./use-team-policy-save.ts";
 
 const TEAM_GRID = "md:grid-cols-[minmax(0,1fr)_16rem_14rem]";
@@ -25,10 +25,9 @@ export function TeamNotificationSettingsScreen({
   recommendedTeamCategories = [],
 }: TeamNotificationSettingsScreenProps): ReactNode {
   const [role, setRole] = useState("");
-  const team = useQuery<TeamNotificationSettingsResult>(
-    DeliveryQueries.teamNotificationSettings,
-    { role },
-  );
+  const team = useQuery<TeamNotificationSettingsResult>(DeliveryQueries.teamNotificationSettings, {
+    role,
+  });
   if (team.error !== null) {
     return (
       <div className="p-6">

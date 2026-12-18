@@ -54,6 +54,7 @@ function category(id: string, overrides: Partial<TeamSettingsCategory> = {}): Te
     collectedPossible: false,
     defaultMode: "never",
     policy: null,
+    lockedForAll: false,
     deviating: { total: 0, people: [] },
     ...overrides,
   };
@@ -78,6 +79,8 @@ function mount(
     tenantId: "t1",
     tenantName: "Berger Property",
     memberCount,
+    role: "",
+    roles: [],
     collectedMail: { hours: [9, 15], nextAt: "2026-12-18T14:00:00Z", timeZone: "Europe/Berlin" },
     categories,
   };
@@ -139,7 +142,13 @@ describe("TeamNotificationSettingsScreen", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({
       type: "delivery:write:set-policy",
-      payload: { category: "deadline", channel: "email", mode: "when-unread", locked: true },
+      payload: {
+        category: "deadline",
+        channel: "email",
+        mode: "when-unread",
+        locked: true,
+        role: "",
+      },
     });
     await waitFor(() =>
       expect(
@@ -206,6 +215,7 @@ describe("TeamNotificationSettingsScreen", () => {
       channel: "email",
       mode: "immediate",
       locked: false,
+      role: "",
     });
 
     await user.click(
@@ -217,6 +227,7 @@ describe("TeamNotificationSettingsScreen", () => {
       channel: "email",
       mode: "immediate",
       locked: true,
+      role: "",
     });
   });
 
@@ -256,6 +267,7 @@ describe("TeamNotificationSettingsScreen", () => {
       channel: "email",
       mode: null,
       locked: false,
+      role: "",
     });
     await screen.findAllByText("Undone");
   });
@@ -303,6 +315,7 @@ describe("TeamNotificationSettingsScreen", () => {
       channel: "email",
       mode: "when-unread",
       locked: true,
+      role: "",
     });
   });
 
@@ -359,6 +372,7 @@ describe("TeamNotificationSettingsScreen", () => {
         channel: "email",
         mode: "collected",
         locked: false,
+        role: "",
       });
     });
 

@@ -6,19 +6,18 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   type DeliveryMode,
-  offersCollectedMail,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { DEFAULT_PROOF_KEEP_DAYS, EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
-import { resolveDefaultForRoles } from "./role-default.ts";
 import {
   effectiveDeliveryMode,
   modeOfPreference,
   type TeamDefault,
   weakestMode,
 } from "./effective-delivery-mode.ts";
+import { resolveDefaultForRoles } from "./role-default.ts";
 
 export const CATEGORY_PREFERENCE_PREFIX = "category:";
 export const IN_APP_CHANNEL_NAME = "inApp";
@@ -191,7 +190,9 @@ export function supportsCollected(
     channelName === EMAIL_CHANNEL_NAME &&
     entry.kind === "notice" &&
     entry.proof === undefined &&
-    offersCollectedMail(entry.kind, Object.keys(entry.channels)) &&
+    // Where the mask shows a per-channel row with mail: a mail channel next to another channel.
+    Object.keys(entry.channels).includes(EMAIL_CHANNEL_NAME) &&
+    Object.keys(entry.channels).some((channel) => channel !== EMAIL_CHANNEL_NAME) &&
     entry.timeToLiveMinutes >= collectedMinLifetimeMinutes(hours)
   );
 }

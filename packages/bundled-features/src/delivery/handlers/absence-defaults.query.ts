@@ -24,7 +24,11 @@ export const absenceDefaultsQuery = defineQueryHandler({
   systemScope: true,
   handler: async (query, ctx) => {
     const { id: userId, tenantId } = query.user;
-    const substituteUserId = await lastSubstituteOf(ctx.systemDb.scopedTo(tenantId), userId);
+    const substituteUserId = await lastSubstituteOf(
+      ctx.systemDb.scopedTo(tenantId),
+      tenantId,
+      userId,
+    );
     return {
       userId,
       startsOn: ctx.tz.today(ctx.tz.tenant).toString(),

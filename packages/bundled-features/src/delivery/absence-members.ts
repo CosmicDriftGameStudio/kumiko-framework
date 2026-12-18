@@ -23,27 +23,30 @@ export function isTeamLeader(user: { readonly roles: readonly string[] }): boole
 
 export async function membersAmong(
   db: TenantDb,
+  tenantId: string,
   userIds: readonly string[],
 ): Promise<ReadonlySet<string>> {
   if (userIds.length === 0) return new Set();
   const rows = await selectMany<{ userId: string }>(
     db,
     tenantMembershipsTable,
-    { userId: [...userIds] },
+    { tenantId, userId: [...userIds] },
     { fields: ["userId"] },
   );
   return new Set(rows.map((row) => row.userId));
 }
 
+// A tenant-mode db also reads the platform tenant's rows, so every filter here names the tenant.
 // Members of the db's tenant with a readable name, sorted by name; a person without one is left out.
 export async function namedMembers(
   db: TenantDb,
+  tenantId: string,
   only?: readonly string[],
 ): Promise<readonly { readonly id: string; readonly name: string }[]> {
   const memberRows = await selectMany<{ userId: string }>(
     db,
     tenantMembershipsTable,
-    only === undefined ? {} : { userId: [...only] },
+    only === undefined ? { tenantId } : { tenantId, userId: [...only] },
     { fields: ["userId"] },
   );
   const names = await resolvePersonNames(
@@ -58,11 +61,15 @@ export async function namedMembers(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function lastSubstituteOf(db: TenantDb, userId: string): Promise<string | undefined> {
+export async function lastSubstituteOf(
+  db: TenantDb,
+  tenantId: string,
+  userId: string,
+): Promise<string | undefined> {
   const [last] = await selectMany<{ substituteUserId: string }>(
     db,
     deliveryAbsencesTable,
-    { userId },
+    { tenantId, userId },
     { fields: ["substituteUserId"], orderBy: { col: "insertedAt", direction: "desc" }, limit: 1 },
   );
   return last?.substituteUserId;

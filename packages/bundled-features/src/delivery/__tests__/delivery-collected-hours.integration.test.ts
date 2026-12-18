@@ -234,7 +234,6 @@ describe("an app with the collection times 8, 12 and 16", () => {
       locale: "en",
       settingsUrl: undefined,
       hasUnsubscribeLink: false,
-      collectedHours: [8, 12, 16],
     });
     expect(note?.reason).toBe(
       'You get this email right away because it is urgent. Everything else about "Updates" arrives combined.',
@@ -300,7 +299,6 @@ describe("an app with the collection times 8, 12 and 16", () => {
       locale: "en",
       settingsUrl: undefined,
       hasUnsubscribeLink: false,
-      collectedHours: [8, 12, 16],
     });
     expect(note?.reason).toBe(
       'You get this email right away because it is urgent. Everything else about "Updates" arrives combined.',

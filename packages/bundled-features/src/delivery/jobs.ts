@@ -47,7 +47,7 @@ import {
   deliveryPriorityRank,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
-import { selectNotificationPolicies } from "./db/queries/policies.ts";
+import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
 import { collectChannels } from "./delivery-service.ts";
 import { subjectKeySchema, wasWithdrawn } from "./delivery-withdrawal.ts";
@@ -72,11 +72,10 @@ import {
   isExpired,
   overridesOptOut,
   preferenceTypeNamesFor,
-  proofKeepDaysOf,
 } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
-import { storeProof } from "./proofs.ts";
+import { sealMailProof } from "./proofs.ts";
 import {
   openRecipientAddress,
   type RecipientAddressField,
@@ -227,7 +226,6 @@ async function withCatalogFooterNote(
     locale: message.locale ?? "en",
     settingsUrl: typeof settingsUrl === "string" ? settingsUrl : undefined,
     hasUnsubscribeLink: typeof message.data?.["unsubscribeUrl"] === "string",
-    collectedHours: collectedMailHoursOf(ctx.registry),
   });
   return note === undefined ? message : withMailFooterNote(message, note);
 }
@@ -448,7 +446,7 @@ export async function deliveryModeNow(
   return catalogDeliveryMode({
     entry,
     rows: byUser.get(recipientId) ?? [],
-    policies: await selectNotificationPolicies(db, tenantId),
+    policies: await selectPoliciesOfMember(db, tenantId, recipientId),
     names,
     channelName: p.channelName,
     priority: p.priority,
@@ -610,13 +608,62 @@ async function stopAtGateOrCollect(
   return { deferral: await stopAtGate(p, ctx, db, registry, gate) };
 }
 
-function proofKeepDaysOfMail(
+// The sealed text must exist before the mail leaves; a failed store fails the send, so the retry
+// seals again (the unique attempt id keeps it to one proof).
+async function sealProofOf(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  db: DbConnection,
   registry: Registry,
-  p: Pick<z.infer<typeof sendJobPayloadSchema>, "notificationType" | "channelName">,
-): number | undefined {
-  if (p.channelName !== EMAIL_CHANNEL_NAME) return undefined;
-  const entry = catalogEntryOf(registry, p.notificationType);
-  return entry === undefined ? undefined : proofKeepDaysOf(entry);
+  rendered: RenderedMessage | undefined,
+): Promise<{ readonly error: unknown } | undefined> {
+  if (rendered === undefined) return undefined;
+  try {
+    await sealMailProof(
+      db,
+      {
+        registry,
+        channelName: p.channelName,
+        notificationType: p.notificationType,
+        tenantId: p.tenantId,
+        deliveryAttemptId: p.deliveryAttemptId,
+        recipientId: p.recipientId,
+        rendered,
+        now: () => ctx.tz.now(),
+      },
+      ctx.services.configEncryption,
+    );
+    return undefined;
+  } catch (error) {
+    return { error };
+  }
+}
+
+function sendChannelContext(
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  db: DbConnection,
+  registry: Registry,
+  tenantId: TenantId,
+) {
+  const tenantCtx = buildChannelContext(
+    db,
+    registry,
+    undefined,
+    tenantId,
+    ctx.services.secrets,
+    ctx.config,
+    (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
+    p.notifyIdempotencyKey,
+    ctx.obs.log,
+  );
+  const channelCtx = {
+    ...withSystemDbFor(tenantCtx, db, p.channelName),
+    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
+    ...(p.subjectKey !== undefined && { subjectKey: p.subjectKey }),
+    deliveryAttemptId: p.deliveryAttemptId,
+  };
+  return channelCtx;
 }
 
 async function sendStep(
@@ -636,23 +683,7 @@ async function sendStep(
   const stopped = await stopAtGateOrCollect(p, ctx, db, registry, gate);
   if (stopped !== undefined) return stopped.deferral;
   const channel = resolveChannel(registry, p.channelName);
-  const tenantCtx = buildChannelContext(
-    db,
-    registry,
-    undefined,
-    tenantId,
-    ctx.services.secrets,
-    ctx.config,
-    (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
-    p.notifyIdempotencyKey,
-    ctx.obs.log,
-  );
-  const channelCtx = {
-    ...withSystemDbFor(tenantCtx, db, p.channelName),
-    ...(p.queuedAt !== undefined && { queuedAtEpochMs: p.queuedAt }),
-    ...(p.subjectKey !== undefined && { subjectKey: p.subjectKey }),
-    deliveryAttemptId: p.deliveryAttemptId,
-  };
+  const channelCtx = sendChannelContext(p, ctx, db, registry, tenantId);
 
   // A missing or rotated key must not hide the original failure, so the log row just omits the address.
   let opened: Awaited<ReturnType<typeof openSendContent>>;
@@ -674,30 +705,9 @@ async function sendStep(
     }
   }
 
-  // The sealed text must exist before the mail leaves; a failed store fails the send, so the retry
-  // seals again (the unique attempt id keeps it to one proof).
-  const proofKeepDays = proofKeepDaysOfMail(registry, p);
-  if (proofKeepDays !== undefined && rendered !== undefined) {
-    try {
-      await storeProof(
-        db,
-        {
-          tenantId: p.tenantId,
-          deliveryAttemptId: p.deliveryAttemptId,
-          recipientId: p.recipientId,
-          notificationType: p.notificationType,
-          content: {
-            subject: rendered.subject,
-            html: rendered.html,
-            ...(rendered.text !== undefined && { text: rendered.text }),
-          },
-          keepUntil: ctx.tz.now().add({ hours: proofKeepDays * 24 }),
-        },
-        ctx.services.configEncryption,
-      );
-    } catch (err) {
-      return failAttempt(ctx, db, registry, p, content.address, "send_failed", err);
-    }
+  const sealed = await sealProofOf(p, ctx, db, registry, rendered);
+  if (sealed !== undefined) {
+    return failAttempt(ctx, db, registry, p, content.address, "send_failed", sealed.error);
   }
 
   let result: Awaited<ReturnType<typeof channel.send>>;

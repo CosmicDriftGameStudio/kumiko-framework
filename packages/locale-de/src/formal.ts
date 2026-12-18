@@ -666,6 +666,7 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Sie bekommen diese E-Mail, weil Ihre Verwaltung festgelegt hat, dass „{topic}“ per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
   "mail.footerNote.reasonLockedWhenUnread":
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Ihre Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+  "delivery.errors.absenceOnlyOwn": "Sie können nur für sich selbst eine Vertretung eintragen.",
   "delivery.errors.modeOrEnabled":
     "Geben Sie entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
   "delivery.errors.lockedByPolicy":

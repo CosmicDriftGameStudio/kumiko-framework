@@ -4,8 +4,8 @@
 import { authMailEnCatalog } from "./en-catalog-auth-mail.ts";
 import { channelPushEnCatalog } from "./en-catalog-channel-push.ts";
 import { deliveryEnCatalog } from "./en-catalog-delivery.ts";
-import { deliveryAdminEnCatalog } from "./en-catalog-delivery-admin.ts";
 import { deliveryAbsenceEnCatalog } from "./en-catalog-delivery-absence.ts";
+import { deliveryAdminEnCatalog } from "./en-catalog-delivery-admin.ts";
 import { deliveryProofEnCatalog } from "./en-catalog-delivery-proof.ts";
 import { deliverySenderEnCatalog } from "./en-catalog-delivery-sender.ts";
 import { documentDesignerEnCatalog } from "./en-catalog-document-designer.ts";

@@ -7,6 +7,7 @@ import {
   seedUserWithPassword,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
 import { InAppHandlers, InAppQueries } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import { SenderConfigKeys } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { NoticeKinds } from "../features/notices";
@@ -131,19 +132,50 @@ export const seedNotices: SeedFn = async (stack) => {
   // Interns get a quieter default for reminders than everyone else.
   await stack.http.writeOk(
     "delivery:write:set-policy",
-    { category: "reminders", channel: "email", mode: "collected", locked: false, role: "Praktikum" },
-    asMember(thomas.id, berger, ["TenantAdmin"]),
-  );
-  // Thomas enters Jonas as Anna's substitute for the coming two weeks.
-  const today = Temporal.Now.plainDateISO();
-  await stack.http.writeOk(
-    "delivery:write:create-absence",
     {
-      userId: anna.id,
-      substituteUserId: jonas.id,
-      startsOn: today.add({ days: 1 }).toString(),
-      endsOn: today.add({ days: 14 }).toString(),
+      category: "reminders",
+      channel: "email",
+      mode: "collected",
+      locked: false,
+      role: "Praktikum",
     },
     asMember(thomas.id, berger, ["TenantAdmin"]),
   );
+  // The Verwaltung writes to its tenants under its own name; replies reach the office.
+  const thomasInBerger = asMember(thomas.id, berger, ["TenantAdmin"]);
+  await stack.http.writeOk(
+    "config:write:set",
+    { key: SenderConfigKeys.senderName, value: "Hausverwaltung Berger", scope: "tenant" },
+    thomasInBerger,
+  );
+  await stack.http.writeOk(
+    "config:write:set",
+    { key: SenderConfigKeys.replyTo, value: "verwaltung@hv-berger.example", scope: "tenant" },
+    thomasInBerger,
+  );
+
+  // Substitutes: Jonas stands in for Anna today, an older one has ended, a later one has not begun.
+  const today = Temporal.Now.plainDateISO();
+  const enter = (userId: string, substituteUserId: string, from: number, to: number) =>
+    stack.dispatcher.write(
+      "delivery:write:create-absence",
+      {
+        userId,
+        substituteUserId,
+        startsOn: today.add({ days: from }).toString(),
+        endsOn: today.add({ days: to }).toString(),
+      },
+      thomasInBerger,
+    );
+  const entered = await enter(anna.id, jonas.id, 0, 14);
+  if (!entered.isSuccess)
+    throw new Error(`seed-notices: absence failed ${JSON.stringify(entered)}`);
+  const ended = await enter(petra.id, sabine.id, 0, 3);
+  const endedData: unknown = ended.isSuccess ? ended.data : undefined;
+  if (typeof endedData === "object" && endedData !== null && "id" in endedData) {
+    await stack.http.writeOk("delivery:write:end-absence", { id: endedData.id }, thomasInBerger);
+  }
+  await enter(jonas.id, sabine.id, 20, 30);
+  // A reminder for Anna now also reaches Jonas, with "Vertretung für Anna Berger" as title.
+  await send(annaInBerger, NoticeKinds.reminder, "Erinnerung: Aufzug Lindenstraße 8 prüfen lassen");
 };

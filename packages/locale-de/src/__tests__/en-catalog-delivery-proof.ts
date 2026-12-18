@@ -25,11 +25,14 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.notRead": "We do not know whether the mail was read.",
   "delivery.proof.keep.until": "The text is kept until {date}.",
   "delivery.proof.keep.none": "The text of this kind of message is not kept.",
-  "delivery.proof.keep.deleted": "The text was deleted with the account. Kind, time and result remain.",
+  "delivery.proof.keep.deleted":
+    "The text was deleted with the account. Kind, time and result remain.",
   "delivery.proof.keep.expired": "The text is no longer kept. Kind, time and result remain.",
-  "delivery.proof.keep.missing": "The text was not kept for this message. Kind, time and result remain.",
+  "delivery.proof.keep.missing":
+    "The text was not kept for this message. Kind, time and result remain.",
   "delivery.proof.keep.locked": "The text is kept but cannot be opened right now.",
-  "delivery.proof.next.bounced": "Look at the address. Another address or the post is the next step. This page sends nothing again.",
+  "delivery.proof.next.bounced":
+    "Look at the address. Another address or the post is the next step. This page sends nothing again.",
   "delivery.proof.viewAddress": "View the address",
   "delivery.proof.print": "Print",
   "delivery.log.onBehalf": "Substitute for {name}",

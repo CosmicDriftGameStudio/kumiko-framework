@@ -12,6 +12,7 @@ import {
   type RequestedMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { selectPoliciesOfMember } from "./db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
 import { modeOfPreference, preferenceFieldsOfMode } from "./effective-delivery-mode.ts";
@@ -111,7 +112,6 @@ export async function unsubscribeCategory(args: {
   readonly entry: NotificationCatalogEntry;
   readonly notificationType: string;
   readonly channel: string;
-  readonly collectedHours: readonly number[];
 }): Promise<CategoryUnsubscribed | WriteFailure> {
   const { db, registry, tenantId, userId, entry, notificationType, channel } = args;
   const names = namesInCategory(registry, entry.category);
@@ -129,7 +129,7 @@ export async function unsubscribeCategory(args: {
     policies,
     names: notificationTypeNames(registry, notificationType),
     channelName: channel,
-    collectedHours: args.collectedHours,
+    collectedHours: collectedMailHoursOf(registry),
   });
 
   const failure = await writeChoices(args, [

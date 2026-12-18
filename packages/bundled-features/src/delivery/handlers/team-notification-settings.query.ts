@@ -1,13 +1,16 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
-import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { collectedMailOfCurrentTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
-import { type NotificationPolicyRow, selectAllNotificationPolicies } from "../db/queries/policies.ts";
+import {
+  type NotificationPolicyRow,
+  selectAllNotificationPolicies,
+} from "../db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import { readOwnMemberships, resolvePersonNames, setterOf } from "../member-settings-data.ts";
 import {
@@ -116,7 +119,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       lockedForAll: boolean;
       deviating: Omit<TeamSettingsPerson, "displayName">[];
     }[] = [];
-    for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
+    for (const info of catalogCategories(ctx.registry)) {
       if (info.kind !== "notice" && info.kind !== "alarm") continue;
       if (!hasEmailChannel(info)) continue;
       const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, ownPolicies);
@@ -128,7 +131,6 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
         info,
         policies,
         channel: EMAIL_CHANNEL_NAME,
-        collectedHours: collectedMailHours,
       };
       // What applies to someone who never chose: the team default, else the catalog default.
       const teamMode = effectiveCategoryMode({ ...view, rows: [] });

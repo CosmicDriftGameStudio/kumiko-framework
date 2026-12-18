@@ -27,11 +27,19 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.notRead": { en: "We do not know whether the mail was read." },
   "delivery.proof.keep.until": { en: "The text is kept until {date}." },
   "delivery.proof.keep.none": { en: "The text of this kind of message is not kept." },
-  "delivery.proof.keep.deleted": { en: "The text was deleted with the account. Kind, time and result remain." },
-  "delivery.proof.keep.expired": { en: "The text is no longer kept. Kind, time and result remain." },
-  "delivery.proof.keep.missing": { en: "The text was not kept for this message. Kind, time and result remain." },
+  "delivery.proof.keep.deleted": {
+    en: "The text was deleted with the account. Kind, time and result remain.",
+  },
+  "delivery.proof.keep.expired": {
+    en: "The text is no longer kept. Kind, time and result remain.",
+  },
+  "delivery.proof.keep.missing": {
+    en: "The text was not kept for this message. Kind, time and result remain.",
+  },
   "delivery.proof.keep.locked": { en: "The text is kept but cannot be opened right now." },
-  "delivery.proof.next.bounced": { en: "Look at the address. Another address or the post is the next step. This page sends nothing again." },
+  "delivery.proof.next.bounced": {
+    en: "Look at the address. Another address or the post is the next step. This page sends nothing again.",
+  },
   "delivery.proof.viewAddress": { en: "View the address" },
   "delivery.proof.print": { en: "Print" },
   "delivery.log.onBehalf": { en: "Substitute for {name}" },

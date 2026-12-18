@@ -53,7 +53,7 @@ function absencesScreen(): ProjectionListScreenDefinition {
         label: i18nKey("delivery.absence.end"),
         handler: DeliveryHandlers.endAbsence,
         payload: { pick: ["id"] },
-        confirm: { key: "delivery.absence.end.confirm" },
+        confirm: { key: "delivery.absence.end.confirm", params: {} },
         confirmLabel: i18nKey("delivery.absence.end"),
         successMessage: i18nKey("delivery.absence.end.done"),
         visible: { field: "canEnd", eq: true },
