@@ -44,6 +44,7 @@ const tenantC: TenantId = testTenantId(753);
 const tenantD: TenantId = testTenantId(754);
 const tenantE: TenantId = testTenantId(755);
 const tenantF: TenantId = testTenantId(756);
+const tenantG: TenantId = testTenantId(757);
 
 const probe = defineFeature("ovw", (r) => {
   r.requires({ features: ["delivery"] });
@@ -139,6 +140,7 @@ beforeAll(async () => {
     [tenantD, "olga", "Olgas Verwaltung"],
     [tenantE, "gross", "Grosse Verwaltung"],
     [tenantF, "geist", "Geister GmbH"],
+    [tenantG, "alt", "Alte Verwaltung"],
   ] as const) {
     await seedTenant(stack.db, { id, key, name });
   }
@@ -460,6 +462,20 @@ describe("team overview", () => {
     expect(alerts?.deviating.total).toBe(1);
     expect(alerts?.deviating.people).toEqual([
       { userId: carl, displayName: "Carl Eigen", ownMode: "immediate", effectiveMode: "immediate" },
+    ]);
+  });
+
+  test("counts a mail switched off before the categories existed as the person's own choice", async () => {
+    const owner = await person("Olga Alt", [tenantG], ["TenantAdmin"]);
+    const veteran = await person("Vera Alt", [tenantG]);
+    await setOwn(asUser(veteran, tenantG), "ovw:notify:alarm-a", "never");
+
+    const result = await teamOverview(asUser(owner, tenantG, ["TenantAdmin"]));
+
+    const alerts = result.categories.find((c) => c.category === "alerts");
+    expect(alerts?.deviating.total).toBe(1);
+    expect(alerts?.deviating.people).toEqual([
+      { userId: veteran, displayName: "Vera Alt", ownMode: "never", effectiveMode: "never" },
     ]);
   });
 

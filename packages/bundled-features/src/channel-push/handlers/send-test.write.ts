@@ -2,6 +2,7 @@ import { requireSystemDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { failUnprocessable } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { activeMemberTenantIds } from "../../tenant/index.ts";
 import { PUSH_TEST_DELAY_SECONDS, PUSH_TEST_JOB, PUSH_TEST_RATE_LIMIT } from "../constants.ts";
 import { mergePhysicalDevices, ownDevicesOf, testSkipReasonOf } from "../own-devices.ts";
 
@@ -29,10 +30,11 @@ export const sendTestWrite = defineWriteHandler({
     const db = requireSystemDb(ctx, "channel-push").acknowledgeCrossTenant(
       "the test alarm goes to the caller's own devices in every administration they are signed in to; sessions and devices are read by the caller's own userId",
     );
-    const devices = mergePhysicalDevices(
-      await ownDevicesOf(db, userId, "channel-push:send-test"),
-      event.user.sid,
+    const memberOf = await activeMemberTenantIds(db, userId);
+    const reachable = (await ownDevicesOf(db, userId, "channel-push:send-test")).filter((device) =>
+      memberOf.has(device.tenantId),
     );
+    const devices = mergePhysicalDevices(reachable, event.user.sid);
     const goesTo = devices.filter((device) => testSkipReasonOf(device) === undefined);
     const notSent = devices.flatMap((device) => {
       const reason = testSkipReasonOf(device);

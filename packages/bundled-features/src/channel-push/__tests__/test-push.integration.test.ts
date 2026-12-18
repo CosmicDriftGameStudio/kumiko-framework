@@ -97,6 +97,29 @@ describe("send-test", () => {
     expect(reasons.has(browser.sid ?? "")).toBe(true);
   });
 
+  test("does not name a device in an administration being destroyed as a receiver", async () => {
+    const { userId, user: phone } = await signIn("closing-reply@example.com");
+    const closing = testTenantId(79);
+    await seedTenant(ctx.stack.db, { id: closing, key: "closing-reply", name: "Closing" });
+    await seedTenantMembership(ctx.stack.db, { userId, tenantId: closing, roles: ["User"] });
+    await register(phone, { platform: "ios", token: "token-phone" });
+    const closingUser = { id: userId, tenantId: closing, roles: ["User"] };
+    const sid = await ctx.mintSession(closingUser, { ip: "127.0.0.1", userAgent: "test" });
+    await register({ ...closingUser, sid }, { platform: "android", token: "token-closing" });
+    await updateRows(
+      ctx.stack.db,
+      tenantTable,
+      { status: "destroying" },
+      { id: closing },
+      {
+        projectionOnly: "test puts the tenant into destruction without ending its sessions",
+      },
+    );
+
+    const reply = await ctx.stack.http.writeOk<TestReply>(PushDeviceHandlers.sendTest, {}, phone);
+    expect(reply.goesTo.map((device) => device.sessionId)).toEqual([phone.sid]);
+  });
+
   test("allows five per ten minutes per person and refuses the sixth", async () => {
     const { user } = await signIn("limit@example.com");
     await register(user, { platform: "ios", token: "token-phone" });
@@ -263,5 +286,25 @@ describe("answer-test", () => {
       rows: { sessionId: string; lastTest: { answer: string | null } | null }[];
     }>(PushDeviceQueries.myDevices, {}, phone);
     expect(listed.rows.find((row) => row.sessionId === phone.sid)?.lastTest?.answer).toBe("rang");
+  });
+
+  test("is refused when the test arrived too late and was never sent", async () => {
+    const { userId, user: phone } = await signIn("too-late@example.com");
+    await register(phone, { platform: "ios", token: "token-phone" });
+    await ctx.runJob(PUSH_TEST_JOB, {
+      userId,
+      locale: "en",
+      sendAtMs: Temporal.Now.instant().epochMilliseconds - 60 * 60 * 1000,
+    });
+    expect(ctx.transport.sent).toHaveLength(0);
+
+    const answer = await writeRaw(phone, PushDeviceHandlers.answerTest, { result: "rang" });
+    expect(answer.status).not.toBe(200);
+    const rows = await selectMany<{
+      lastTestOutcome: string | null;
+      lastTestAnswer: string | null;
+    }>(ctx.stack.db, pushDeviceTable, { sessionId: phone.sid });
+    expect(rows[0]?.lastTestOutcome).toBe("too_late");
+    expect(rows[0]?.lastTestAnswer ?? null).toBeNull();
   });
 });

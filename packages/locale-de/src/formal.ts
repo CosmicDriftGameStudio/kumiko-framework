@@ -709,9 +709,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "channel-push.devices.leadOne":
     "Hier sind Sie angemeldet. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.leadTwo":
-    "Hier sind Sie angemeldet. Abmelden gilt für beide Verwaltungen. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
+    "Hier sind Sie angemeldet. Ein Handy oder Tablet mit eingeschalteten Mitteilungen melden Sie in beiden Verwaltungen ab. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.leadMany":
-    "Hier sind Sie angemeldet. Abmelden gilt für alle Ihre Verwaltungen. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
+    "Hier sind Sie angemeldet. Ein Handy oder Tablet mit eingeschalteten Mitteilungen melden Sie in allen Ihren Verwaltungen ab. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.notYou":
     "Das waren nicht Sie? Melden Sie es ab und ändern Sie Ihr Passwort.",
   "channel-push.devices.hintUnknown":

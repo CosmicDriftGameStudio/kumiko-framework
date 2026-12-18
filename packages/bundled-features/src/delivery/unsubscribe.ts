@@ -372,7 +372,17 @@ async function unsubscribeWithPlan(
   encodedSecret: Uint8Array,
 ): Promise<Response> {
   const applied = await applyUnsubscribePlan(deps, verified, plan);
-  if (applied.kind === "failed") return pageResponse(c, deps, { kind: "failed" }, pageScope, 500);
+  if (applied.kind === "failed") {
+    const state: UnsubscribePageState =
+      applied.restore.length === 0
+        ? { kind: "failed" }
+        : {
+            kind: "failed",
+            resubscribeToken: await signResubscribeToken(verified, encodedSecret, applied.restore),
+            undoMode: undoModeOf(applied.restore),
+          };
+    return pageResponse(c, deps, state, pageScope, 500);
+  }
   if (!applied.anyChanged) {
     return pageResponse(c, deps, { kind: "locked", plan: applied.plan }, pageScope, 200);
   }

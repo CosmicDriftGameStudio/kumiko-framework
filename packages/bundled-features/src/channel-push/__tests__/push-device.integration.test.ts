@@ -57,7 +57,7 @@ import {
 } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { PushDeviceHandlers, PushDeviceQueries } from "../constants.ts";
@@ -212,6 +212,9 @@ beforeAll(async () => {
     tenantMembershipsTable,
     notificationPreferencesTable,
   });
+  for (const id of [TENANT, testTenantId(2), testTenantId(3)]) {
+    await seedTenant(stack.db, { id, key: `t-${id}`, name: "Tenant" });
+  }
 });
 
 afterAll(async () => {
@@ -960,6 +963,7 @@ describe("push to the devices of every administration", () => {
       const annaSession = await h.login("anna-old@example.com", PASSWORD);
       await registerDevice(annaSession.token, "ios", "token-old-phone");
       const bert = await h.seedUser("bert-new@example.com", PASSWORD);
+      await seedTenant(stack.db, { id: OTHER_TENANT, key: `t-${OTHER_TENANT}`, name: "Tenant" });
       await seedTenantMembership(stack.db, {
         userId: bert.userId,
         tenantId: OTHER_TENANT,
@@ -988,6 +992,7 @@ describe("push to the devices of every administration", () => {
       await h.seedUser("anna-race@example.com", PASSWORD);
       const annaSession = await h.login("anna-race@example.com", PASSWORD);
       const bert = await h.seedUser("bert-race@example.com", PASSWORD);
+      await seedTenant(stack.db, { id: OTHER_TENANT, key: `t-${OTHER_TENANT}`, name: "Tenant" });
       await seedTenantMembership(stack.db, {
         userId: bert.userId,
         tenantId: OTHER_TENANT,

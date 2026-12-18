@@ -13,6 +13,7 @@ import {
   overridesOptOut,
   teamDefaultFor,
 } from "../notification-catalog.ts";
+import { catalogCategories } from "../notification-settings-view.ts";
 import { currentNotificationType, notificationTypeNames } from "../notification-type-aliases.ts";
 import { notificationPreferencesTable } from "../tables.ts";
 import type { UnsubscribePlan, UnsubscribePlanEntry } from "../web/settings-types.ts";
@@ -37,10 +38,10 @@ export const unsubscribePlanQuery = defineQueryHandler({
   }),
   access: { roles: access.systemAdmin },
   // Only reachable via the signed unsubscribe route after verify(): the userId is the one the
-  // token proved, and the tenants come from that person's own membership rows.
+  // token proved, and the tenants are read for that person (memberships, plus the system tenant for an active SystemAdmin).
   agent: { expose: false },
   description:
-    "Tells where an unsubscribe link for one notification takes effect for the person in its verified token: per tenant they belong to, whether it will switch off, is already off, or stays on because of a locked team default, plus the masked address; no tenants at all for a notification nobody can switch off; null for a notification without catalog entry or a person without tenants; dispatched by the signed unsubscribe route, not meant for UI callers.",
+    "Tells where an unsubscribe link for one notification takes effect for the person in its verified token: per tenant they receive notifications in, whether it will switch off, is already off, or stays on because of a locked team default, plus the masked address; no tenants at all for a notification nobody can switch off; null for a notification without catalog entry or a person without tenants; dispatched by the signed unsubscribe route, not meant for UI callers.",
   systemScope: true,
   handler: async (query, ctx): Promise<UnsubscribePlan | null> => {
     const { userId, channel } = query.payload;
@@ -71,15 +72,29 @@ export const unsubscribePlanQuery = defineQueryHandler({
       { userId, tenantId: tenantIds, ...STANDING_CHOICE },
     );
 
+    // The unsubscribe switches off the whole category, so "already off" needs every notification of
+    // it that may use the channel to be off, not just the one in the token.
+    const categoryNotifications =
+      catalogCategories(ctx.registry)
+        .find((info) => info.category === entry.category)
+        ?.notifications.filter(({ entry: sibling }) => Object.hasOwn(sibling.channels, channel)) ??
+      [];
     const entries = memberships.map(({ tenantId }): UnsubscribePlanEntry => {
       const policies = policiesByTenant.get(tenantId) ?? [];
-      const mode = catalogDeliveryMode({
-        entry,
-        rows: rows.filter((row) => row.tenantId === tenantId),
-        policies,
-        names: notificationTypeNames(ctx.registry, notificationType),
-        channelName: channel,
-      });
+      const tenantRows = rows.filter((row) => row.tenantId === tenantId);
+      const modeOf = (candidate: typeof entry, name: string) =>
+        catalogDeliveryMode({
+          entry: candidate,
+          rows: tenantRows,
+          policies,
+          names: notificationTypeNames(ctx.registry, name),
+          channelName: channel,
+        });
+      const modes =
+        categoryNotifications.length === 0
+          ? [modeOf(entry, notificationType)]
+          : categoryNotifications.map(({ name, entry: sibling }) => modeOf(sibling, name));
+      const mode = modes.every((candidate) => candidate === "never") ? "never" : "immediate";
       const teamDefault = teamDefaultFor(entry, channel, policies);
       if (teamDefault?.locked === true && teamDefault.mode !== "never") {
         return { tenantId, state: "locked" };

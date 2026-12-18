@@ -83,8 +83,8 @@ export const setPreferenceWrite = defineWriteHandler({
     // "all-memberships" writes into every tenant the signed-in person belongs to; tenants whose
     // locked team default is stronger are skipped and named in the result.
     scope: z.enum(["current", "all-memberships"]).default("current"),
-    // Narrows "all-memberships" to these tenants; only the person's own active memberships count,
-    // any other id is ignored.
+    // Narrows "all-memberships" to these tenants; only tenants the person receives notifications in count (memberships, plus the system
+    // tenant for an active SystemAdmin), any other id is ignored.
     tenantIds: z.array(z.uuid()).max(100).optional(),
   }),
   // Every user manages their own preferences; tenant+user scoping is on the WHERE.
@@ -93,7 +93,7 @@ export const setPreferenceWrite = defineWriteHandler({
       reason:
         "each signed-in user changes only their own notification preferences; the " +
         "write is scoped to the caller's own userId and, for all-memberships, to the tenants " +
-        "read from that person's own membership rows, never from the payload",
+        "read from the database for that person (their memberships, plus the system tenant for an active SystemAdmin), never from the payload",
     },
   },
   description:
@@ -137,7 +137,7 @@ export const setPreferenceWrite = defineWriteHandler({
       return { isSuccess: true, data: summary satisfies SetPreferenceResult };
     }
 
-    // Memberships come from the database only; tenantIds can just narrow them. Without the
+    // The recipient tenants come from the database only; tenantIds can just narrow them. Without the
     // current tenant in the selection nothing is written there.
     const memberships = (await readRecipientTenants(ctx.systemDb, ctx.registry, userId)).filter(
       (membership) => tenantIds === undefined || tenantIds.includes(membership.tenantId),

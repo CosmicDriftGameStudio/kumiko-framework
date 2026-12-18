@@ -12,6 +12,7 @@ import {
   categoryTeamDefault,
   effectiveCategoryMode,
   hasEmailChannel,
+  hasOwnCategoryChoice,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
 import { notificationPreferencesTable } from "../tables.ts";
@@ -48,7 +49,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
     const memberIds = new Set(members.map((member) => member.userId));
     const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
       tenantId,
-      channel: EMAIL_CHANNEL_NAME,
+      channel: [EMAIL_CHANNEL_NAME, "*"],
       ...STANDING_CHOICE,
     });
     const rowsByMember = new Map<string, NotificationPreferenceRow[]>();
@@ -75,13 +76,11 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       const deviating: Omit<TeamSettingsPerson, "displayName">[] = [];
       for (const userId of [...rowsByMember.keys()].sort(compareByCodepoint)) {
         const userRows = rowsByMember.get(userId) ?? [];
+        if (!hasOwnCategoryChoice(ctx.registry, info, userRows, EMAIL_CHANNEL_NAME)) continue;
+        const effectiveMode = effectiveCategoryMode({ ...view, rows: userRows });
         const own = ownCategoryMode(userRows, info.category, EMAIL_CHANNEL_NAME);
-        if (own === null || own === teamMode) continue;
-        deviating.push({
-          userId,
-          ownMode: own,
-          effectiveMode: effectiveCategoryMode({ ...view, rows: userRows }),
-        });
+        if ((own ?? effectiveMode) === teamMode) continue;
+        deviating.push({ userId, ownMode: own ?? effectiveMode, effectiveMode });
       }
       // What the catalog alone would do, shown when no team default exists.
       const defaultMode = effectiveCategoryMode({ ...view, policies: [], rows: [] });
