@@ -135,7 +135,7 @@ export const seedNotices: SeedFn = async (stack) => {
     {
       category: "reminders",
       channel: "email",
-      mode: "collected",
+      mode: "when-unread",
       locked: false,
       role: "Praktikum",
     },

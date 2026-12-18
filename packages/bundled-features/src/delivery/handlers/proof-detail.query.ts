@@ -1,5 +1,10 @@
 import { fetchOne, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { defineQueryHandler, isUuid, type Registry } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineQueryHandler,
+  type HandlerContext,
+  isUuid,
+  type Registry,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError } from "@cosmicdrift/kumiko-framework/errors";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -36,6 +41,14 @@ async function isPersonDeleted(
     id: recipientId,
   });
   return row === undefined || row.isDeleted || row.status === USER_STATUS.Deleted;
+}
+
+// Loaded on demand: a static import would close the cycle delivery -> audit -> channel-in-app -> delivery.
+async function recordProofOpened(ctx: HandlerContext, attemptId: string): Promise<void> {
+  const { AUDIT_FEATURE, recordAccess } = await import("../../audit/index.ts");
+  // skip: no audit feature, so nothing to write to
+  if (ctx.registry.getFeature(AUDIT_FEATURE) === undefined) return;
+  await recordAccess(ctx, { subjectType: "delivery-proof", subjectId: attemptId, action: "read" });
 }
 
 function dayText(instant: Temporal.Instant, locale: string, timeZone: string): string {
@@ -95,6 +108,7 @@ export function createProofDetailQuery(roles: readonly string[]) {
           ? null
           : await openProofContent(proof.content, { tenantId }, ctx.services.configEncryption);
       const text = content === null ? "" : proofPlainText(content);
+      if (content !== null) await recordProofOpened(ctx, row.id);
 
       const displayNames = await loadDisplayNames(db, ctx.registry, [row]);
       const shown = await toClientRow(
