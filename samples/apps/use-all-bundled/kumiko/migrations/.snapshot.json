@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T20:59:10.419Z",
+  "generatedAt": "2026-12-18T21:29:12.684Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -9344,15 +9344,15 @@
     },
     "channel-whatsapp:event:message-received": {
       "version": 1,
-      "fingerprint": "7fc57c8d9c2b7664b7bd68caed8c68fc2450814dd8f7c4e75c11b879ff0a7e63"
+      "fingerprint": "dd4ced14a911630e9c1b0593f620a118e2ba968e7d849bde1dc8a35155f8cc56"
     },
     "channel-whatsapp:event:status-updated": {
       "version": 1,
-      "fingerprint": "cba016188aec7fd0c95709bfd1941f7fc3e5e6d6e10cb459edafae16c49c519e"
+      "fingerprint": "7877955b5c393244522e51cb18ecf5ec6ddf44745d2a49b777e4f5c29f89b0a7"
     },
     "channel-whatsapp:event:throttled": {
       "version": 1,
-      "fingerprint": "94d843414cdfcac985fbd084dab890a81f8ae4c8d6ccabb01d252fba1c7040d9"
+      "fingerprint": "5edbbee26fe5f7b4f0d2ec449a76e3fa4a8de5a8fd0819b22f0086a1dd75aee9"
     },
     "crypto-shredding:event:forget-denied": {
       "version": 1,

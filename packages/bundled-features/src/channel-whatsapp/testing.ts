@@ -6,6 +6,7 @@ export {
   type InMemoryMetaRequest,
   type InMemoryMetaSentMessage,
   metaButtonReplyMessage,
+  metaContactMessage,
   metaMediaMessage,
   metaStatus,
   metaTextMessage,

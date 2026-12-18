@@ -80,9 +80,15 @@ export function createInMemoryMeta(): InMemoryMeta {
     const wamid = `wamid.INMEMORY${counter}`;
     const body: Record<string, unknown> = parseJsonOrThrow(rawBody, "in-memory meta request body");
     sent.push({ wamid, phoneNumberId, authorization, body });
+    const to = body["to"];
+    const recipient = String(body["recipient"]);
     return json({
       messaging_product: "whatsapp",
-      contacts: [{ input: String(body["to"]), wa_id: String(body["to"]) }],
+      contacts: [
+        typeof to === "string"
+          ? { input: to, wa_id: to }
+          : { input: recipient, user_id: recipient },
+      ],
       messages: [{ id: wamid }],
     });
   }
@@ -145,15 +151,26 @@ export function createInMemoryMeta(): InMemoryMeta {
 
 export type MetaWebhookMessage = Readonly<Record<string, unknown>>;
 
-export function metaTextMessage(input: {
-  readonly from: string;
-  readonly wamid: string;
-  readonly text: string;
-  readonly timestamp?: string;
-  readonly contextWamid?: string;
-}): MetaWebhookMessage {
+// Meta omits `from` for a sender who hides the phone number; `from_user_id` is the business-scoped user id.
+type MetaSender = { readonly from?: string; readonly fromUserId?: string };
+
+function senderFields(input: MetaSender): Record<string, string> {
   return {
-    from: input.from,
+    ...(input.from !== undefined && { from: input.from }),
+    ...(input.fromUserId !== undefined && { from_user_id: input.fromUserId }),
+  };
+}
+
+export function metaTextMessage(
+  input: MetaSender & {
+    readonly wamid: string;
+    readonly text: string;
+    readonly timestamp?: string;
+    readonly contextWamid?: string;
+  },
+): MetaWebhookMessage {
+  return {
+    ...senderFields(input),
     id: input.wamid,
     timestamp: input.timestamp ?? "1762300800",
     type: "text",
@@ -164,16 +181,17 @@ export function metaTextMessage(input: {
   };
 }
 
-export function metaButtonReplyMessage(input: {
-  readonly from: string;
-  readonly wamid: string;
-  readonly payload: string;
-  readonly title: string;
-  readonly contextWamid: string;
-  readonly timestamp?: string;
-}): MetaWebhookMessage {
+export function metaButtonReplyMessage(
+  input: MetaSender & {
+    readonly wamid: string;
+    readonly payload: string;
+    readonly title: string;
+    readonly contextWamid: string;
+    readonly timestamp?: string;
+  },
+): MetaWebhookMessage {
   return {
-    from: input.from,
+    ...senderFields(input),
     id: input.wamid,
     timestamp: input.timestamp ?? "1762300800",
     type: "interactive",
@@ -182,16 +200,17 @@ export function metaButtonReplyMessage(input: {
   };
 }
 
-export function metaMediaMessage(input: {
-  readonly from: string;
-  readonly wamid: string;
-  readonly kind: "audio" | "image";
-  readonly mediaId: string;
-  readonly mimeType: string;
-  readonly timestamp?: string;
-}): MetaWebhookMessage {
+export function metaMediaMessage(
+  input: MetaSender & {
+    readonly wamid: string;
+    readonly kind: "audio" | "image";
+    readonly mediaId: string;
+    readonly mimeType: string;
+    readonly timestamp?: string;
+  },
+): MetaWebhookMessage {
   return {
-    from: input.from,
+    ...senderFields(input),
     id: input.wamid,
     timestamp: input.timestamp ?? "1762300800",
     type: input.kind,
@@ -199,10 +218,43 @@ export function metaMediaMessage(input: {
   };
 }
 
+/** A contact card: `contact_request` when the sender tapped the request button, `other` for a forwarded address-book card. */
+export function metaContactMessage(
+  input: MetaSender & {
+    readonly wamid: string;
+    readonly origin: "contact_request" | "other";
+    readonly phone: string;
+    readonly waId?: string | null;
+    readonly timestamp?: string;
+  },
+): MetaWebhookMessage {
+  return {
+    ...senderFields(input),
+    id: input.wamid,
+    timestamp: input.timestamp ?? "1762300800",
+    type: "contacts",
+    contacts: [
+      {
+        origin: input.origin,
+        phones: [
+          {
+            phone: input.phone,
+            ...(input.waId !== null && { wa_id: input.waId ?? input.phone }),
+            type: "MOBILE",
+          },
+        ],
+        name: { formatted_name: "Shared Contact" },
+        vcard: null,
+      },
+    ],
+  };
+}
+
 export function metaStatus(input: {
   readonly wamid: string;
   readonly status: string;
-  readonly recipient: string;
+  readonly recipient?: string;
+  readonly recipientUserId?: string;
   readonly timestamp?: string;
   readonly errorCode?: number;
   readonly callbackData?: string;
@@ -211,7 +263,8 @@ export function metaStatus(input: {
     id: input.wamid,
     status: input.status,
     timestamp: input.timestamp ?? "1762300800",
-    recipient_id: input.recipient,
+    ...(input.recipient !== undefined && { recipient_id: input.recipient }),
+    ...(input.recipientUserId !== undefined && { recipient_user_id: input.recipientUserId }),
     ...(input.callbackData !== undefined && { biz_opaque_callback_data: input.callbackData }),
     ...(input.errorCode !== undefined && { errors: [{ code: input.errorCode, title: "failed" }] }),
   };
