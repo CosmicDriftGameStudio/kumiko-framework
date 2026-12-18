@@ -693,6 +693,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Limite quotidienne atteinte pour une adresse bloquée",
   "delivery.error.held": "L'envoi est suspendu",
   "delivery.error.withdrawn": "Retiré",
+  "delivery.error.collected": "En attente de l'e-mail groupé",
+  "delivery.error.collected_into": "Dans l'e-mail groupé de {time}",
   "delivery.error.no_address": "Aucune adresse",
   "delivery.error.unsubscribed": "Désabonné",
   "delivery.error.duplicate_idempotency_key": "Requête en double",
@@ -2006,6 +2008,13 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Votre administration a défini que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
   "mail.footerNote.settingsLink": "Régler les notifications",
+  "mail.footerNote.reasonCollected":
+    "Vous recevez cet e-mail parce que vous avez choisi de recevoir les avis réunis dans un seul e-mail, à heures fixes.",
+  "mail.collected.subjectOne": "1 nouvelle notification dans {workspace}",
+  "mail.collected.subjectMany": "{count} nouvelles notifications dans {workspace}",
+  "mail.collected.intro": "Voici les nouveautés dans {workspace}.",
+  "mail.collected.arrived": "Reçu {time}",
+  "mail.collected.open": "Ouvrir",
   "mail.footerNote.settingsLinkLocked": "Voir les notifications",
   "mail.footerNote.topicLink": "Ne plus recevoir {topic} par e-mail",
   "mail.unsubscribe.confirmTitle": "Se désabonner",
@@ -4044,6 +4053,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.errors.resubscribeLimitReached": "Cette adresse ne peut pas être réabonnée ici",
   "delivery.errors.modeOrEnabled":
     "Indiquez soit « Activé », soit « Remise », pas les deux et pas aucun",
+  "delivery.errors.collectedNotPossible":
+    "« Deux fois par jour en un e-mail » ne convient qu'aux avis et aux offres qui restent valables une journée",
   "delivery.errors.whenUnreadNotPossible":
     "« Seulement si non lu » n'est possible que pour les e-mails de messages qui arrivent aussi dans l'application",
   "delivery.errors.lockedByPolicy":

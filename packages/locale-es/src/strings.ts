@@ -677,6 +677,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Se alcanzó el límite diario para una dirección bloqueada",
   "delivery.error.held": "El envío está retenido",
   "delivery.error.withdrawn": "Retirado",
+  "delivery.error.collected": "Espera al correo reunido",
+  "delivery.error.collected_into": "En el correo reunido de las {time}",
   "delivery.error.no_address": "Sin dirección",
   "delivery.error.unsubscribed": "Dado de baja",
   "delivery.error.duplicate_idempotency_key": "Solicitud duplicada",
@@ -1982,6 +1984,13 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Recibes este correo porque no abriste el aviso en la aplicación durante {minutes} minutos. Tu administración ha establecido que «{topic}» llegue entonces por correo. Pregunta a alguien con derechos de administración si no lo quieres.",
   "mail.footerNote.settingsLink": "Ajustar notificaciones",
+  "mail.footerNote.reasonCollected":
+    "Recibes este correo porque elegiste recibir los avisos reunidos en un solo correo a horas fijas.",
+  "mail.collected.subjectOne": "1 notificación nueva en {workspace}",
+  "mail.collected.subjectMany": "{count} notificaciones nuevas en {workspace}",
+  "mail.collected.intro": "Esto es lo nuevo en {workspace}.",
+  "mail.collected.arrived": "Recibido {time}",
+  "mail.collected.open": "Abrir",
   "mail.footerNote.settingsLinkLocked": "Ver notificaciones",
   "mail.footerNote.topicLink": "Dejar de recibir {topic} por correo",
   "mail.unsubscribe.confirmTitle": "Darse de baja",
@@ -3998,6 +4007,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery.errors.inAppNoticeStays": "Los avisos siempre permanecen visibles en la aplicación",
   "delivery.errors.resubscribeLimitReached": "Esta dirección no puede volver a suscribirse aquí",
   "delivery.errors.modeOrEnabled": "Envía «Activado» o «Entrega», no ambos ni ninguno",
+  "delivery.errors.collectedNotPossible":
+    "«Dos veces al día en un correo» solo es posible para avisos y publicidad que siguen vigentes un día",
   "delivery.errors.whenUnreadNotPossible":
     "«Solo si no se ha leído» solo es posible para correos de mensajes que también llegan a la aplicación",
   "delivery.errors.lockedByPolicy":

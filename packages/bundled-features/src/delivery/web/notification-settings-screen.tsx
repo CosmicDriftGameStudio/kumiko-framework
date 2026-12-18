@@ -1,11 +1,15 @@
 import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
 import {
+  collectedTimesText,
+  earliestCollectedAt,
   isInstantCategory,
   type NotificationSettingsResult,
+  nextCollectedText,
   type TenantRef,
   tenantsWithBlockedMail,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { Bell } from "lucide-react";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { DeliveryQueries } from "./public-names.ts";
@@ -66,6 +70,29 @@ function blockedNoticeText(
   });
 }
 
+/** Says once on the page when the next collected email comes; nothing while no category is collected. */
+function NextCollectedLine({
+  data,
+  tenants,
+}: {
+  readonly data: NotificationSettingsResult;
+  readonly tenants: readonly TenantRef[];
+}): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  const { Text } = usePrimitives();
+  const earliest = earliestCollectedAt(data, tenants);
+  const when = nextCollectedText(
+    earliest?.nextAt ?? null,
+    Temporal.Now.instant(),
+    locale,
+    t,
+    earliest?.timeZone,
+  );
+  if (when === "") return null;
+  return <Text variant="muted">{t("delivery.settings.collectedNext", { when })}</Text>;
+}
+
 function SettingsBody({
   data,
   refetch,
@@ -97,6 +124,7 @@ function SettingsBody({
   const digest = data.categories.filter((category) => !isInstantCategory(category));
 
   const emailBlockedText = blockedNoticeText(data, selected, multi, t, names);
+  const collectedTimes = collectedTimesText(data.collectedMail.hours, locale, t);
 
   return (
     <div className="flex max-w-4xl flex-col gap-6 p-6">
@@ -128,8 +156,15 @@ function SettingsBody({
 
       {emailBlockedText !== undefined && <Banner variant="error">{emailBlockedText}</Banner>}
 
+      <NextCollectedLine data={data} tenants={selected} />
+
       {instant.length > 0 && (
-        <InstantSection categories={instant} context={context} onSave={save} />
+        <InstantSection
+          categories={instant}
+          context={context}
+          collectedTimes={collectedTimes}
+          onSave={save}
+        />
       )}
       {digest.length > 0 && <DigestSection categories={digest} context={context} onSave={save} />}
       {data.always.length > 0 && <AlwaysSection always={data.always} />}

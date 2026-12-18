@@ -4380,6 +4380,10 @@
         },
         {
           "extensionName": "userData",
+          "entityName": "delivery-collected-item"
+        },
+        {
+          "extensionName": "userData",
           "entityName": "tenant-invitation"
         },
         {

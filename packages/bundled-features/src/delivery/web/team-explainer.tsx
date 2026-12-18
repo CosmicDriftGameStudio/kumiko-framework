@@ -1,8 +1,13 @@
-import { usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
+import { useLocale, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import {
+  collectedTimesText,
+  nextCollectedText,
+  WHEN_UNREAD_WAIT_MINUTES,
+} from "@cosmicdrift/kumiko-types/notification-settings";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { ReactNode } from "react";
 import { useModeLabel } from "./settings-controls.tsx";
-import type { TeamSettingsCategory } from "./settings-types.ts";
+import type { TeamNotificationSettingsResult, TeamSettingsCategory } from "./settings-types.ts";
 
 /** What the recommended default means: before it is set with the button to set it, afterwards as the plain consequence. */
 export function TeamExplainerSection({
@@ -51,5 +56,35 @@ export function TeamExplainerSection({
         </div>
       )}
     </Card>
+  );
+}
+
+/** Says once for the whole team when the collected email comes and that urgent things do not wait for it. */
+export function TeamCollectedExplainer({
+  collectedMail,
+}: {
+  readonly collectedMail: TeamNotificationSettingsResult["collectedMail"];
+}): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  const { Text } = usePrimitives();
+  const next = nextCollectedText(
+    collectedMail.nextAt,
+    Temporal.Now.instant(),
+    locale,
+    t,
+    collectedMail.timeZone,
+  );
+  return (
+    <div className="flex flex-col gap-1">
+      <Text variant="muted">
+        {t("delivery.team.collectedExplain", {
+          times: collectedTimesText(collectedMail.hours, locale, t),
+        })}
+      </Text>
+      {next !== "" && (
+        <Text variant="muted">{t("delivery.settings.collectedNext", { when: next })}</Text>
+      )}
+    </div>
   );
 }

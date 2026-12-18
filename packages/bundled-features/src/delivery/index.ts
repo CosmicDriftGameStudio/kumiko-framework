@@ -94,6 +94,7 @@ export {
 } from "./system-channel-context.ts";
 export {
   deliveryAttemptsTable,
+  deliveryCollectedItemsTable,
   deliveryHoldsTable,
   deliveryWithdrawalsTable,
   notificationAddressBlocksTable,

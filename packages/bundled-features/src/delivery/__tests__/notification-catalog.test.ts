@@ -28,7 +28,14 @@ const row = (
   channel: string,
   enabled: boolean,
   onlyUnread = false,
-): NotificationPreferenceRow => ({ userId: "u1", notificationType, channel, enabled, onlyUnread });
+): NotificationPreferenceRow => ({
+  userId: "u1",
+  notificationType,
+  channel,
+  enabled,
+  onlyUnread,
+  collected: false,
+});
 
 const policy = (mode: DeliveryMode, locked: boolean, channel = "email"): NotificationPolicyRow => ({
   category: "things",
@@ -216,7 +223,7 @@ describe("marketing consent on the category", () => {
 describe("effectiveDeliveryMode", () => {
   const own = [undefined, ...DELIVERY_MODES] as const;
   const defaults = [undefined, ...DELIVERY_MODES] as const;
-  const strength = { never: 0, "when-unread": 1, immediate: 2 } as const;
+  const strength = { never: 0, collected: 1, "when-unread": 2, immediate: 3 } as const;
 
   test("every combination of own choice, team default, lock and catalog", () => {
     for (const ownMode of own) {

@@ -37,6 +37,7 @@ import {
   VALIDATE_BOOT_OPTIONS,
 } from "../run-config";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, BETA_TENANT_ID, DEV_TENANT_ID } from "./auth-constants";
+import { deadlineDemoFeature } from "./deadline-demo-feature";
 import { invoiceReportsFeature } from "./invoice-reports-feature";
 import { notesFeature } from "./notes-feature";
 import { appScreensFeature } from "./screens-feature";
@@ -67,6 +68,7 @@ export const devAppOptions = {
     createFoldersFeature({ parents: DEV_JOIN_HOSTS }),
     appScreensFeature,
     notesFeature,
+    deadlineDemoFeature,
     invoiceReportsFeature,
   ],
   featureToggles: true,

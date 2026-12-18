@@ -33,6 +33,7 @@ export const notificationPreferenceExportHook: UserDataExportHook = async (ctx) 
       channel: r["channel"],
       enabled: r["enabled"],
       onlyUnread: r["onlyUnread"],
+      collected: r["collected"],
       followsDefault: r["followsDefault"],
     })),
   };

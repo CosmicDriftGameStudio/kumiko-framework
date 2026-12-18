@@ -44,6 +44,7 @@ export function attemptRowWrite(
       priority: p.priority,
       idempotencyKey: p.idempotencyKey ?? null,
       addressHash: p.addressHash ?? null,
+      collectedIntoAttemptId: p.collectedIntoAttemptId ?? null,
     },
     update: {
       ...(!keepsStoredFeedback(p, storedError) && outcome),
@@ -53,6 +54,9 @@ export function attemptRowWrite(
       ...(p.error !== "held" && { recipientAddress }),
       // A later event of the same attempt never overwrites the hash with null.
       ...(p.addressHash !== undefined && { addressHash: p.addressHash }),
+      ...(p.collectedIntoAttemptId !== undefined && {
+        collectedIntoAttemptId: p.collectedIntoAttemptId,
+      }),
     },
   };
 }

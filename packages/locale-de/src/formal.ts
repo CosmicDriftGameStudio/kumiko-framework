@@ -649,6 +649,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail.unsubscribe.keptMessage": "Sie haben nichts geändert. Die E-Mails kommen wie bisher.",
   "mail.footerNote.reasonImmediate":
     "Sie bekommen diese E-Mail, weil Sie „{topic}“ auf „sofort“ gestellt haben.",
+  "mail.footerNote.reasonCollected":
+    "Sie bekommen diese E-Mail, weil Sie eingestellt haben, dass Hinweise gesammelt zu festen Uhrzeiten kommen.",
   "mail.footerNote.reasonWhenUnread":
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Er gehört zu „{topic}“.",
   "mail.footerNote.reasonDefault": "Sie bekommen diese E-Mail, weil „{topic}“ per E-Mail kommt.",

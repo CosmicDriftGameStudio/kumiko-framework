@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { type ReactElement, useState } from "react";
 import type { NavApi, NavTarget } from "../../app/nav.tsx";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
@@ -23,7 +23,10 @@ const { TestOutcomeCard, TestQuestionCard } = await import(
   "../notifications/test-question-card.tsx"
 );
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setSystemTime();
+});
 
 // The delivery and channel-push texts come from their features; the masks only name the keys.
 const featureTexts = {
@@ -33,6 +36,13 @@ const featureTexts = {
   "delivery.settings.mode.immediate": "Right away",
   "delivery.settings.mode.whenUnread": "Only if unread",
   "delivery.settings.mode.never": "Never",
+  "delivery.settings.mode.collected": "Collected",
+  "delivery.settings.modeHint.collected": "Everything new comes in one email at {times}.",
+  "delivery.settings.collectedNext": "Next collected email: {when}",
+  "delivery.settings.timesAnd": "and",
+  "delivery.settings.when.today": "today, {time}",
+  "delivery.settings.when.tomorrow": "tomorrow, {time}",
+  "delivery.settings.when.other": "{date}, {time}",
   "channel-push.devices.signOut": "Sign out",
 };
 
@@ -54,7 +64,8 @@ function device(over: Partial<Row>): Row {
 }
 
 const mine = { tenantId: "t-1", tenantName: "Alpha" };
-const state = (own: "immediate" | "never" | null, effective: "immediate" | "never") => ({
+type Mode = "immediate" | "never" | "collected";
+const state = (own: Mode | null, effective: Mode) => ({
   channel: "push",
   own,
   hasOwnChoice: own !== null,
@@ -76,6 +87,7 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
         hintKey: "outage.hint",
         channels: ["push", "email"],
         whenUnreadChannels: ["email"],
+        collectedChannels: [] as string[],
         rings,
         perTenant: tenants.map((tenant) => ({
           tenantId: tenant.tenantId,
@@ -85,6 +97,11 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
       },
     ],
     always: [],
+    collectedMail: {
+      hours: [9, 15],
+      nextAtByTenant: {} as Record<string, string>,
+      timeZoneByTenant: {} as Record<string, string>,
+    },
   };
 }
 
@@ -268,6 +285,143 @@ describe("notification settings", () => {
     await screen.findByTestId("notification-mail-choice");
     screen.getByText("Right away");
     screen.getByText("Never");
+  });
+});
+
+/** Email can be collected; the given administrations have chosen it, with their next send time. */
+function collectedSettings(
+  tenants: readonly { tenantId: string; tenantName: string }[],
+  nextAtByTenant: Record<string, string>,
+  collecting: readonly string[],
+  possible = true,
+): ReturnType<typeof settings> {
+  const base = settings([...tenants]);
+  return {
+    ...base,
+    categories: base.categories.map((category) => ({
+      ...category,
+      collectedChannels: possible ? ["email"] : [],
+      perTenant: category.perTenant.map((entry) => ({
+        ...entry,
+        channels: entry.channels.map((channel) =>
+          channel.channel === "email" && collecting.includes(entry.tenantId)
+            ? { ...channel, own: "collected" as const, effective: "collected" as const }
+            : channel,
+        ),
+      })),
+    })),
+    collectedMail: {
+      hours: [9, 15],
+      nextAtByTenant,
+      timeZoneByTenant: Object.fromEntries(
+        tenants.map((tenant) => [tenant.tenantId, "Europe/Berlin"]),
+      ),
+    },
+  };
+}
+
+describe("collected mail", () => {
+  const noon = "2026-12-18T10:00:00Z";
+
+  test("is one more option in the mail choice, with the times in the hint", async () => {
+    mount(<SettingsScreen />, { settings: collectedSettings([mine], {}, []) });
+    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    await screen.findByTestId("notification-mail-choice");
+    screen.getByText("Collected");
+    screen.getByText("Everything new comes in one email at 9:00 AM and 3:00 PM.");
+    const labels = ["Right away", "Only if unread", "Collected", "Never"].map((label) =>
+      screen.queryByText(label),
+    );
+    expect(labels.filter((label) => label !== null)).toHaveLength(4);
+  });
+
+  test("is not offered where the category does not allow it", async () => {
+    mount(<SettingsScreen />, { settings: collectedSettings([mine], {}, [], false) });
+    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    await screen.findByTestId("notification-mail-choice");
+    expect(screen.queryByText("Collected")).toBeNull();
+  });
+
+  test("picking it writes the email channel with mode collected", async () => {
+    const writes: Calls = [];
+    mount(<SettingsScreen />, { writes, settings: collectedSettings([mine], {}, []) });
+    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    fireEvent.click(await screen.findByText("Collected"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.payload).toMatchObject({ channel: "email", mode: "collected" });
+  });
+
+  test("the overview row names the chosen kind", async () => {
+    mount(<SettingsScreen />, {
+      settings: collectedSettings([mine], { "t-1": "2026-12-18T11:00:00Z" }, ["t-1"]),
+    });
+    expect((await screen.findByTestId("notification-outage-email")).textContent).toContain(
+      "Collected",
+    );
+  });
+
+  test("the page names the next collected email only while the kind is chosen", async () => {
+    setSystemTime(new Date(noon));
+    const next = { "t-1": "2026-12-18T11:00:00Z" };
+    mount(<SettingsScreen />, { settings: collectedSettings([mine], next, ["t-1"]) });
+    expect((await screen.findByTestId("notification-collected-next")).textContent).toContain(
+      "Next collected email:",
+    );
+    cleanup();
+    mount(<SettingsScreen />, { settings: collectedSettings([mine], next, []) });
+    await screen.findByTestId("notification-settings-page");
+    expect(screen.queryByTestId("notification-collected-next")).toBeNull();
+  });
+
+  test("with several administrations the earliest one among those that collect counts", async () => {
+    setSystemTime(new Date(noon));
+    const beta = { tenantId: "t-2", tenantName: "Beta" };
+    const gamma = { tenantId: "t-3", tenantName: "Gamma" };
+    const next = {
+      "t-1": "2026-12-19T11:00:00Z",
+      "t-2": "2026-12-18T11:00:00Z",
+      "t-3": "2026-12-18T10:30:00Z",
+    };
+    mount(<SettingsScreen />, {
+      settings: collectedSettings([mine, beta, gamma], next, ["t-1", "t-2"]),
+    });
+    const both = (await screen.findByTestId("notification-collected-next")).textContent;
+    cleanup();
+    mount(<SettingsScreen />, {
+      settings: collectedSettings([beta], { "t-2": next["t-2"] }, ["t-2"]),
+    });
+    const only = (await screen.findByTestId("notification-collected-next")).textContent;
+    expect(both).toBe(only);
+  });
+
+  test("under a fixed default of immediate it is locked", async () => {
+    const base = collectedSettings([mine], {}, []);
+    const fixed = {
+      ...base,
+      categories: base.categories.map((category) => ({
+        ...category,
+        perTenant: category.perTenant.map((entry) => ({
+          ...entry,
+          channels: entry.channels.map((channel) =>
+            channel.channel === "email"
+              ? {
+                  ...channel,
+                  effective: "immediate" as const,
+                  teamDefault: "immediate" as never,
+                  locked: true,
+                }
+              : channel,
+          ),
+        })),
+      })),
+    };
+    const writes: Calls = [];
+    mount(<SettingsScreen />, { writes, settings: fixed });
+    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    fireEvent.click(await screen.findByText("Collected"));
+    fireEvent.click(screen.getByText("Never"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(writes).toHaveLength(0);
   });
 });
 

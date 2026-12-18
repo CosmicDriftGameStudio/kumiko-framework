@@ -22,10 +22,20 @@ export const notificationSettingsDe: Readonly<Record<string, string>> = {
   "delivery.settings.cellLabel": "{category}: {column}",
   "delivery.settings.mode.immediate": "Sofort",
   "delivery.settings.mode.whenUnread": "Nur wenn ungelesen",
+  "delivery.settings.mode.collected": "Gesammelt",
   "delivery.settings.mode.never": "Nie",
   "delivery.settings.mode.on": "An",
   "delivery.settings.mode.off": "Aus",
   "delivery.settings.modeHint.immediate": "Jeder Hinweis kommt gleich als E-Mail.",
+  "delivery.settings.modeHint.collected":
+    "Alles Neue kommt zusammen in einer E-Mail, um {times} Uhr. Dringendes kommt weiter sofort.",
+  "delivery.settings.collectedNext": "Nächste gesammelte E-Mail: {when}",
+  "delivery.settings.timesAnd": "und",
+  "delivery.settings.when.today": "heute, {time}",
+  "delivery.settings.when.tomorrow": "morgen, {time}",
+  "delivery.settings.when.other": "{date}, {time}",
+  "delivery.team.collectedExplain":
+    "„Gesammelt“ gilt für alle im Team gleich: Die E-Mail kommt um {times} Uhr. Dringendes kommt weiter sofort.",
   "delivery.settings.modeHint.whenUnread":
     "Wenn du ihn {minutes} Minuten lang nicht geöffnet hast.",
   "delivery.settings.modeHint.neverPushOff":

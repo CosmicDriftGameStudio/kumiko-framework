@@ -62,8 +62,223 @@ The `support` feature `r.requires({ features: ["delivery"] })`: channels are fea
 - **Expo transport:** for an Expo app that sends through Expo's push service instead, pass `createExpoPushTransport({ onDeviceNotRegistered })` from `@cosmicdrift/kumiko-bundled-features/channel-push` as `transport`. It checks receipts after 60 s and calls `onDeviceNotRegistered(tokenHash)` for a token Expo reports as gone; match it with `pushTokenHashOf(token)` (the `tokenHash` field of `push-device`). A gone or otherwise permanently refused send counts as `failed` and is not retried. A project with Expo's enhanced push security needs `accessToken` (the Expo access token) on `createExpoPushTransport`, else Expo answers every send with 401.
 - **Catalog entry:** `catalog` on a notification states its kind, category, allowed channels and how long it may wait (`sound: true` on an `alarm` makes its push ring). `ticket-assigned` is a `notice` (the in-app entry always stays, email and push are on by default and can be switched off, also per category as `category:tickets`); `access-revoked` is a `security` message that no preference or unsubscribe stops. A channel missing from the entry is skipped as `channel_not_allowed`, and a queued message that is too old, or whose recipient was deleted, left the tenant or opted out meanwhile, is dropped at send time. With a catalog entry that allows `push`, `templates.push` is required (boot-checked) and only its title, text and `data.target` reach Apple and Google, never the rest of `data`; the entry's time to live becomes the push expiry, so an outdated alarm is not delivered hours later. Attempt log rows of `security` messages are kept for 3 years, all others for `attemptLogRetentionDays` (default 90).
 - **Withdrawing (`withdraw.integration.test.ts`):** `ctx.notify(type, { to, subjectKey, data })` names the occasion of a message. When the occasion falls away, a handler calls `ctx.dispatch.writeAs(createSystemUser(tenantId), DeliveryHandlers.withdraw, { subjectKey })` (see `escalation.ts`): a mail that still waits is not sent and the log shows "Withdrawn", the in-app message counts as read and carries `resolvedAt`, and the next push with the same `subjectKey` replaces the old one on the lock screen. The command is for the system role only, so the handler needs `systemScope: true` and its feature needs `r.systemScope()`; such a feature has no `ctx.db`, so keep it apart from the feature that stores your data. A key is 1 to 200 characters and must not hold personal data.
+- **Collected mail (`collected-mail.integration.test.ts`, `deadlines.ts`):** a person who gets many notices of one kind can choose "Collected" for it, next to "Right away", "Only if unread" and "Never" (`delivery:write:set-preference` with `mode: "collected"`, channel `email`). Their notices of that kind then wait, and one mail per person and administration goes out at fixed times, 9:00 and 15:00 in the time zone of the administration by default. An app changes the hours with the delivery option `collectedMailHours`, for example `createDeliveryFeature({ collectedMailHours: [8, 12, 16] })`. It fits notices that are many and not urgent, so the type needs a time to live of at least 24 hours; `security` and `alarm` types are never collected. Urgent messages are not held back: `ctx.notify(type, { priority: "critical", ... })` sends at once and alone. The test shows all three claims: the critical notice is mailed immediately, the two normal ones come in exactly one mail after the next collection time, and the attempt log shows each of them as skipped with the reason `collected_into` and a link to that mail. What was read, withdrawn or expired by then is left out, and when nothing remains no mail is sent. Each line of the mail can link to its case: put the target in `data.url`, or give the delivery feature the option `collectedMailLinkFor(target, { tenantId })` to build the link from the `data.target` of the notice. The job `delivery:job:collected-mail` runs per administration every hour and decides itself whether a collection time has passed; the test dispatches it against a manual clock.
 
 ## Source files
+
+### src/__tests__/collected-mail.integration.test.ts
+
+```ts
+// A person chooses "Collected" for a kind of notice.
+// 1. Two normal notices and one critical one are reported for the person
+// 2. The critical one is mailed at once, the two others wait and the log says "collected"
+// 3. After the next collection time the job sends ONE mail that holds both
+// 4. The log rows of both point to that mail
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  createChannelEmailFeature,
+  createInMemoryTransport,
+} from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import {
+  createChannelInAppFeature,
+  inAppMessagesTable,
+} from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import {
+  configValuesTable,
+  createConfigFeature,
+} from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createDeliveryFeature,
+  createDeliveryTestContext,
+  deliveryAttemptsTable,
+  deliveryCollectedItemsTable,
+  notificationPoliciesTable,
+  notificationPreferencesTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
+import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
+import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
+import {
+  createTenantFeature,
+  TenantQueries,
+  tenantMembershipsTable,
+} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import {
+  seedTenant,
+  seedTenantMembership,
+} from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { QnTypes, qn } from "@cosmicdrift/kumiko-framework/engine";
+import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  createManualClock,
+  createTestEnvelopeCipher,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { DEADLINE_NEAR, deadlineFeature } from "../deadlines";
+
+const TENANT = testTenantId(1);
+const COLLECTED_MAIL = qn("delivery", QnTypes.notify, "collected-mail");
+const COLLECTED_MAIL_JOB = qn("delivery", QnTypes.job, "collected-mail");
+
+const emailTransport = createInMemoryTransport();
+const cipher = createTestEnvelopeCipher();
+const admin = createTestUser({ id: 1, roles: ["Admin"], tenantId: TENANT });
+// The job asks this clock what time it is; the notices themselves are queued at the real time.
+const jobClock = createManualClock(Temporal.Now.instant());
+
+let stack: TestStack;
+let jobRunner: JobRunner;
+let personId: string;
+
+beforeAll(async () => {
+  const redisUrl = process.env["REDIS_URL"];
+  if (!redisUrl) throw new Error("REDIS_URL required for the queued delivery recipe test");
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createTemplateResolverFeature(),
+      createRendererFoundationFeature(),
+      createRendererMailHtmlFeature(),
+      createDeliveryFeature(),
+      createChannelInAppFeature(),
+      createChannelEmailFeature({
+        transport: emailTransport,
+        resolveEmail: async (userId) => `${userId}@example.com`,
+      }),
+      deadlineFeature,
+    ],
+    extraContext: (deps) => {
+      // The job builds the collected mail through its own notify, so its context needs the delivery
+      // wiring too; it sends inline, the request side below queues its mails for the worker.
+      const sendingSide = createDeliveryTestContext(deps, {
+        tenantUserIdsQuery: TenantQueries.resolveUserIds,
+        idempotencyRedis: deps.redis,
+      });
+      jobRunner = createJobRunner({
+        registry: deps.registry,
+        context: { db: deps.db, configEncryption: cipher, ...sendingSide, clock: jobClock },
+        redisUrl,
+        consumerLane: "worker",
+        getActiveTenantIds: async () => [TENANT],
+        queueNamePrefix: `kumiko-collected-recipe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      });
+      return createDeliveryTestContext(deps, {
+        tenantUserIdsQuery: TenantQueries.resolveUserIds,
+        idempotencyRedis: deps.redis,
+        jobRunner,
+        addressCipher: cipher,
+      });
+    },
+  });
+  await unsafePushTables(stack.db, {
+    configValuesTable,
+    inAppMessagesTable,
+    notificationPreferencesTable,
+    notificationPoliciesTable,
+    tenantMembershipsTable,
+    deliveryCollectedItemsTable,
+  });
+  await seedNotificationTemplates(stack.db, stack.registry);
+  // A membership counts only while its tenant row is readable, so the tenant is seeded too.
+  await seedTenant(stack.db, { id: TENANT, key: "acme", name: "Acme" });
+  const person = await seedUser(stack.db, {
+    email: "clerk@example.com",
+    displayName: "Clerk",
+    passwordHash: "x",
+    emailVerified: true,
+  });
+  personId = person.id;
+  await seedTenantMembership(stack.db, { userId: personId, tenantId: TENANT, roles: ["Member"] });
+  await jobRunner.start();
+});
+
+afterAll(async () => {
+  await jobRunner.stop();
+  await stack.cleanup();
+});
+
+const attemptsOf = (notificationType: string) =>
+  selectMany<{
+    id: string;
+    status: string;
+    error: string | null;
+    collectedIntoAttemptId: string | null;
+  }>(stack.db, deliveryAttemptsTable, {
+    recipientId: personId,
+    notificationType,
+    channel: "email",
+  });
+
+async function remind(title: string, priority: "critical" | "normal"): Promise<void> {
+  await stack.http.writeOk(
+    "deadline-desk:write:deadline:remind",
+    { userId: personId, title, body: `${title}, please act`, priority },
+    admin,
+  );
+}
+
+describe("collected mail", () => {
+  test("critical goes out at once, the rest comes in one mail, and the log points to it", async () => {
+    await stack.http.writeOk(
+      "delivery:write:set-preference",
+      { notificationType: DEADLINE_NEAR, channel: "email", mode: "collected" },
+      createTestUser({ id: personId, tenantId: TENANT }),
+    );
+
+    await remind("Renew the lease", "normal");
+    await remind("Approve the invoice", "normal");
+    await remind("Water damage in unit 4", "critical");
+
+    // 1. critical: one mail now, alone
+    await waitFor(() => emailTransport.sent.length === 1);
+    expect(emailTransport.sent[0]?.html).toContain("Water damage in unit 4");
+    // the other two wait in the queue instead of being mailed
+    await waitFor(async () => {
+      const waiting = await selectMany(stack.db, deliveryCollectedItemsTable, {
+        recipientId: personId,
+      });
+      return waiting.length === 2;
+    });
+    expect(emailTransport.sent).toHaveLength(1);
+
+    // 2. the next collection time has passed: the job sends one mail with both
+    jobClock.set(Temporal.Now.instant().add({ hours: 48 }));
+    await jobRunner.dispatch(COLLECTED_MAIL_JOB, {});
+    await waitFor(() => emailTransport.sent.length === 2);
+    const collected = emailTransport.sent[1];
+    expect(collected?.subject).toContain("2 new notifications");
+    expect(collected?.html).toContain("Renew the lease");
+    expect(collected?.html).toContain("Approve the invoice");
+    expect(collected?.html).not.toContain("Water damage in unit 4");
+
+    // 3. the log: both rows are "skipped, collected into" the one collected mail
+    const [mail] = await attemptsOf(COLLECTED_MAIL);
+    expect(mail?.status).toBe("sent");
+    const rows = await attemptsOf(DEADLINE_NEAR);
+    const skipped = rows.filter((row) => row.status === "skipped");
+    expect(skipped).toHaveLength(2);
+    for (const row of skipped) {
+      expect(row.error).toBe("collected_into");
+      expect(row.collectedIntoAttemptId).toBe(mail?.id ?? null);
+    }
+    expect(rows.filter((row) => row.status === "sent")).toHaveLength(1);
+  });
+});
+```
 
 ### src/__tests__/feature.integration.test.ts
 
@@ -687,6 +902,87 @@ describe("withdrawing a notification", () => {
     expect(inbox.rows).toHaveLength(1);
     expect(inbox.rows[0]?.isRead).toBe(true);
     expect(inbox.rows[0]?.resolvedAt).not.toBeNull();
+  });
+});
+```
+
+### src/deadlines.ts
+
+```ts
+// A notice that a person can have collected into one mail.
+//
+// `deadline-near` is a `notice` whose time to live is a week, so a person may choose "Collected"
+// for it. The handler passes `priority` through: a critical one is sent at once and alone, the
+// rest waits for the next collected mail.
+//
+// The feature needs `r.systemScope()` for the same reason as `escalation.ts`: it is the only way to
+// call `ctx.notify` for another user from a handler that holds no data of its own.
+
+import {
+  defineFeature,
+  type NotifyPriority,
+  QnTypes,
+  qn,
+  templateVariable,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+
+export const DEADLINE_NEAR = qn("deadline-desk", QnTypes.notify, "deadline-near");
+
+const PRIORITIES = ["critical", "normal", "low"] as const satisfies readonly NotifyPriority[];
+
+export const deadlineFeature = defineFeature("deadline-desk", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.systemScope();
+
+  r.translations({
+    keys: {
+      "delivery.category.deadlines.label": { en: "Deadlines" },
+      "delivery.category.deadlines.hint": { en: "Deadlines and approvals that wait for you." },
+    },
+  });
+
+  r.notification({
+    name: "deadline-near",
+    variables: {
+      title: templateVariable.text({ required: true }),
+      body: templateVariable.text({ required: true }),
+    },
+    template: {
+      en: {
+        body: '<h1><span data-variable="title"></span></h1><p><span data-variable="body"></span></p>',
+      },
+    },
+    meta: { en: { subject: "A deadline needs you" } },
+    catalog: {
+      kind: "notice",
+      category: "deadlines",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 7 * 24 * 60,
+    },
+    templates: {
+      inApp: (data) => ({ title: String(data["title"]), body: String(data["body"]) }),
+    },
+  });
+
+  r.writeHandler({
+    name: "deadline:remind",
+    schema: z.object({
+      userId: z.uuid(),
+      title: z.string(),
+      body: z.string(),
+      priority: z.enum(PRIORITIES).default("normal"),
+    }),
+    handler: async (event, ctx) => {
+      if (ctx.notify === undefined) {
+        throw new Error("deadline:remind needs ctx.notify, mount the delivery feature");
+      }
+      const { userId, title, body, priority } = event.payload;
+      await ctx.notify(DEADLINE_NEAR, { to: userId, priority, data: { title, body } });
+      return { isSuccess: true as const, data: {} };
+    },
+    access: { roles: ["Admin"] },
+    systemScope: true,
   });
 });
 ```

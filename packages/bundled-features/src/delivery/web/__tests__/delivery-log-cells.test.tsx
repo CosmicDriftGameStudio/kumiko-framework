@@ -8,6 +8,7 @@ import {
   translationsByLocaleFromKeys,
 } from "@cosmicdrift/kumiko-renderer";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
+import { formatTime } from "@cosmicdrift/kumiko-types/notification-settings";
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DELIVERY_I18N } from "../../i18n.ts";
@@ -125,5 +126,67 @@ describe("delivery log cells", () => {
     const iso = "2026-10-04T10:15:00Z";
     render(cell(DeliveryTimeCell, "createdAt", iso));
     screen.getByText(formatWhen(iso));
+  });
+  describe("combined email rows", () => {
+    const sentAt = "2026-12-18T14:00:00Z";
+    const intoRow = (collectedInto: Record<string, unknown>): Record<string, unknown> => ({
+      status: "skipped",
+      error: "collected_into",
+      collectedInto,
+    });
+    const statusOf = (row: Record<string, unknown>) =>
+      render(
+        <Wrapper>
+          <DeliveryStatusCell value={row["status"]} row={row} column={{ field: "status" }} />
+        </Wrapper>,
+      );
+
+    test("a waiting notification says it waits for the combined email", () => {
+      const row = { status: "queued", error: "collected" };
+      statusOf(row);
+      screen.getByText("Waiting");
+      render(
+        <Wrapper>
+          <DeliveryErrorCell value="collected" row={row} column={{ field: "error" }} />
+        </Wrapper>,
+      );
+      screen.getByText("Waiting for the combined email");
+    });
+
+    test("a notification inside a combined email names its time and shows what became of that email", () => {
+      const row = intoRow({ status: "sent", error: null, createdAt: sentAt });
+      statusOf(row);
+      screen.getByText("Sent");
+      render(
+        <Wrapper>
+          <DeliveryErrorCell value="collected_into" row={row} column={{ field: "error" }} />
+        </Wrapper>,
+      );
+      screen.getByText(`In the combined email from ${formatTime(sentAt, "en")}`);
+    });
+
+    test("a combined email that bounced looks like a failure, not like skipped", () => {
+      const view = statusOf(
+        intoRow({ status: "failed", error: "undeliverable", createdAt: sentAt }),
+      );
+      const badge = screen.getByText("Undeliverable");
+      expect(badge.closest("[data-testid='delivery-status-cell']")?.className).toContain(
+        "status-bad",
+      );
+      view.unmount();
+      statusOf(intoRow({ status: "sent", error: null, confirmed: null, createdAt: sentAt }));
+      expect(screen.queryByText("Not sent")).toBeNull();
+      screen.getByText("Sent");
+    });
+
+    test("a combined email the provider confirmed shows Delivered, one that bounced after sending Undeliverable", () => {
+      const delivered = statusOf(
+        intoRow({ status: "sent", error: null, confirmed: true, createdAt: sentAt }),
+      );
+      screen.getByText("Delivered");
+      delivered.unmount();
+      statusOf(intoRow({ status: "failed", error: null, confirmed: true, createdAt: sentAt }));
+      screen.getByText("Undeliverable");
+    });
   });
 });

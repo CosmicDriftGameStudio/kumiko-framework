@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test";
 import {
   agoText,
   type CellEntry,
+  collectedTimesText,
+  earliestCollectedAt,
   groupByPreviousMode,
   isInstantCategory,
   isWeaker,
+  type NotificationSettingsResult,
+  nextCollectedText,
   type SettingsChannelState,
   strongerMode,
   viewOfCell,
@@ -33,6 +37,13 @@ describe("delivery modes", () => {
     expect(strongerMode("immediate", "when-unread")).toBe("immediate");
     expect(isWeaker("never", "immediate")).toBe(true);
     expect(isWeaker("immediate", "immediate")).toBe(false);
+  });
+
+  test("collected sits between never and when-unread", () => {
+    expect(isWeaker("never", "collected")).toBe(true);
+    expect(isWeaker("collected", "when-unread")).toBe(true);
+    expect(strongerMode("collected", "immediate")).toBe("immediate");
+    expect(strongerMode("collected", "never")).toBe("collected");
   });
 });
 
@@ -128,6 +139,7 @@ describe("isInstantCategory", () => {
       hintKey: "offers.hint",
       channels,
       whenUnreadChannels: [],
+      collectedChannels: [],
       rings: false,
       perTenant: [],
     });
@@ -157,5 +169,126 @@ describe("withOptimisticMode", () => {
     });
     expect(withOptimisticMode([fixed], "immediate")[0]?.state.effective).toBe("immediate");
     expect(withOptimisticMode([fixed], undefined)).toEqual([fixed]);
+  });
+});
+
+const words: Record<string, string> = {
+  "delivery.settings.timesAnd": "and",
+  "delivery.settings.when.today": "today, {time}",
+  "delivery.settings.when.tomorrow": "tomorrow, {time}",
+  "delivery.settings.when.other": "{date}, {time}",
+};
+const translate = (key: string, params?: Readonly<Record<string, string | number>>): string =>
+  (words[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ""));
+const plain = (text: string): string => text.replace(/\s/g, " ");
+
+describe("collectedTimesText", () => {
+  test("one, two and three times read as a sentence part in the locale's clock style", () => {
+    expect(collectedTimesText([9], "de", translate)).toBe("9:00");
+    expect(collectedTimesText([9, 15], "de", translate)).toBe("9:00 and 15:00");
+    expect(collectedTimesText([9, 12, 15], "de", translate)).toBe("9:00, 12:00 and 15:00");
+    expect(plain(collectedTimesText([9, 15], "en-US", translate))).toBe("9:00 AM and 3:00 PM");
+  });
+
+  test("no times give an empty text", () => {
+    expect(collectedTimesText([], "de", translate)).toBe("");
+  });
+});
+
+describe("nextCollectedText", () => {
+  const zone = "Europe/Berlin";
+  const now = Temporal.Instant.from("2026-12-18T10:00:00Z");
+
+  test("today and tomorrow name the day word and the clock time of the zone", () => {
+    expect(nextCollectedText("2026-12-18T14:00:00Z", now, "de", translate, zone)).toBe(
+      "today, 15:00",
+    );
+    expect(nextCollectedText("2026-12-19T08:00:00Z", now, "de", translate, zone)).toBe(
+      "tomorrow, 9:00",
+    );
+  });
+
+  test("the day counts in the zone, not in UTC", () => {
+    const lateEvening = Temporal.Instant.from("2026-12-18T23:30:00Z");
+    expect(nextCollectedText("2026-12-19T08:00:00Z", lateEvening, "de", translate, zone)).toBe(
+      "today, 9:00",
+    );
+  });
+
+  test("later days show the date, an invalid moment shows nothing", () => {
+    expect(nextCollectedText("2026-12-22T08:00:00Z", now, "de", translate, zone)).toBe(
+      "22. Dezember, 9:00",
+    );
+    expect(nextCollectedText(null, now, "de", translate, zone)).toBe("");
+  });
+});
+
+describe("earliestCollectedAt", () => {
+  function settings(
+    effective: Record<string, "collected" | "immediate">,
+    nextAtByTenant: Record<string, string>,
+  ): NotificationSettingsResult {
+    return {
+      currentTenantId: "a",
+      tenants: [],
+      always: [],
+      collectedMail: {
+        hours: [9, 15],
+        nextAtByTenant,
+        timeZoneByTenant: { a: "Europe/Berlin", b: "America/New_York" },
+      },
+      categories: [
+        {
+          category: "tasks",
+          kind: "notice",
+          labelKey: "l",
+          hintKey: "h",
+          channels: ["email"],
+          whenUnreadChannels: [],
+          collectedChannels: ["email"],
+          rings: false,
+          perTenant: Object.entries(effective).map(([tenantId, mode]) => ({
+            tenantId,
+            emailBlocked: false,
+            channels: [entry(tenantId, { effective: mode }).state],
+          })),
+        },
+      ],
+    };
+  }
+  const tenants = [
+    { tenantId: "a", tenantName: "A" },
+    { tenantId: "b", tenantName: "B" },
+  ];
+  const next = { a: "2026-12-18T14:00:00Z", b: "2026-12-18T08:00:00Z" };
+
+  test("takes the soonest of the workspaces in which collected is chosen", () => {
+    const data = settings({ a: "collected", b: "collected" }, next);
+    expect(earliestCollectedAt(data, tenants)).toEqual({
+      nextAt: "2026-12-18T08:00:00Z",
+      timeZone: "America/New_York",
+    });
+    expect(earliestCollectedAt(data, tenants.slice(0, 1))).toEqual({
+      nextAt: "2026-12-18T14:00:00Z",
+      timeZone: "Europe/Berlin",
+    });
+  });
+
+  test("the same instant reads differently in another zone, which is the zone of the workspace", () => {
+    const now = Temporal.Instant.from("2026-12-18T10:00:00Z");
+    const next = "2026-12-18T20:00:00Z";
+    expect(nextCollectedText(next, now, "de", translate, "Europe/Berlin")).toBe("today, 21:00");
+    expect(nextCollectedText(next, now, "de", translate, "Pacific/Auckland")).toBe(
+      "tomorrow, 9:00",
+    );
+  });
+
+  test("ignores workspaces without the choice, and is null when nobody chose it", () => {
+    expect(
+      earliestCollectedAt(settings({ a: "collected", b: "immediate" }, next), tenants)?.nextAt,
+    ).toBe("2026-12-18T14:00:00Z");
+    expect(
+      earliestCollectedAt(settings({ a: "immediate", b: "immediate" }, next), tenants),
+    ).toBeNull();
   });
 });

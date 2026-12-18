@@ -679,6 +679,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Limite giornaliero raggiunto per un indirizzo bloccato",
   "delivery.error.held": "L'invio è trattenuto",
   "delivery.error.withdrawn": "Ritirato",
+  "delivery.error.collected": "In attesa dell'e-mail riepilogativa",
+  "delivery.error.collected_into": "Nell'e-mail riepilogativa delle {time}",
   "delivery.error.no_address": "Nessun indirizzo",
   "delivery.error.unsubscribed": "Disiscritto",
   "delivery.error.duplicate_idempotency_key": "Richiesta duplicata",
@@ -1983,6 +1985,13 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Ricevi questa e-mail perché non hai aperto l'avviso nell'app per {minutes} minuti. La tua amministrazione ha stabilito che «{topic}» arrivi allora via e-mail. Chiedi a qualcuno con diritti di amministrazione se non lo vuoi.",
   "mail.footerNote.settingsLink": "Imposta le notifiche",
+  "mail.footerNote.reasonCollected":
+    "Ricevi questa e-mail perché hai scelto di ricevere gli avvisi riuniti in una sola e-mail a orari fissi.",
+  "mail.collected.subjectOne": "1 nuova notifica in {workspace}",
+  "mail.collected.subjectMany": "{count} nuove notifiche in {workspace}",
+  "mail.collected.intro": "Ecco le novità in {workspace}.",
+  "mail.collected.arrived": "Ricevuto {time}",
+  "mail.collected.open": "Apri",
   "mail.footerNote.settingsLinkLocked": "Vedi le notifiche",
   "mail.footerNote.topicLink": "Non ricevere più {topic} via e-mail",
   "mail.unsubscribe.confirmTitle": "Annulla l'iscrizione",
@@ -4009,6 +4018,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "delivery.errors.resubscribeLimitReached":
     "Questo indirizzo non può essere iscritto di nuovo qui",
   "delivery.errors.modeOrEnabled": "Indica «Attivo» oppure «Consegna», non entrambi e non nessuno",
+  "delivery.errors.collectedNotPossible":
+    "«Due volte al giorno in una e-mail» vale solo per avvisi e offerte che restano validi un giorno",
   "delivery.errors.whenUnreadNotPossible":
     "«Solo se non letto» è possibile solo per le e-mail di messaggi che arrivano anche nell'app",
   "delivery.errors.lockedByPolicy":

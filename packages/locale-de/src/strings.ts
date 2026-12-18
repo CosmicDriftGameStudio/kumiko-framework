@@ -681,6 +681,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.error.blocked_address_daily_limit": "Tagesgrenze für eine gesperrte Adresse erreicht",
   "delivery.error.held": "Der Versand ist angehalten",
   "delivery.error.withdrawn": "Zurückgezogen",
+  "delivery.error.collected": "Wartet auf die gesammelte E-Mail",
+  "delivery.error.collected_into": "In der gesammelten E-Mail von {time}",
   "delivery.error.no_address": "Keine Adresse",
   "delivery.error.unsubscribed": "Abgemeldet",
   "delivery.error.duplicate_idempotency_key": "Doppelte Anfrage",
@@ -1989,6 +1991,13 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Deine Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
   "mail.footerNote.settingsLink": "Mitteilungen einstellen",
+  "mail.footerNote.reasonCollected":
+    "Du bekommst diese E-Mail, weil du eingestellt hast, dass Hinweise gesammelt zu festen Uhrzeiten kommen.",
+  "mail.collected.subjectOne": "1 neue Mitteilung in {workspace}",
+  "mail.collected.subjectMany": "{count} neue Mitteilungen in {workspace}",
+  "mail.collected.intro": "Das ist neu in {workspace}.",
+  "mail.collected.arrived": "Eingegangen {time}",
+  "mail.collected.open": "Öffnen",
   "mail.footerNote.settingsLinkLocked": "Mitteilungen ansehen",
   "mail.footerNote.topicLink": "{topic} nicht mehr per E-Mail",
   "mail.unsubscribe.confirmTitle": "Abmelden",
@@ -4004,6 +4013,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.errors.resubscribeLimitReached": "Diese Adresse lässt sich hier nicht wieder anmelden",
   "delivery.errors.modeOrEnabled":
     "Gib entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
+  "delivery.errors.collectedNotPossible":
+    "„Gesammelt“ geht nur bei Hinweisen und Werbung, die einen Tag gültig bleiben",
   "delivery.errors.whenUnreadNotPossible":
     "„Nur wenn ungelesen“ geht nur bei E-Mails zu Nachrichten, die auch in der App ankommen",
   "delivery.errors.lockedByPolicy":

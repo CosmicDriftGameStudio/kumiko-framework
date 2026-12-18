@@ -56,6 +56,14 @@ export const deliveryPriorityRank: Record<NotifyPriority, number> = {
   low: 3,
 };
 
+export const COLLECTED_MAIL_NOTIFICATION_NAME = "collected-mail" as const;
+// The one mail that carries several waiting notices; never itself collected and not in the settings masks.
+export const COLLECTED_MAIL_NOTIFICATION = qn(
+  DELIVERY_FEATURE,
+  QnTypes.notify,
+  COLLECTED_MAIL_NOTIFICATION_NAME,
+);
+
 export const DeliveryJobs = {
   render: qn(DELIVERY_FEATURE, QnTypes.job, DeliveryJobNames.render),
   send: qn(DELIVERY_FEATURE, QnTypes.job, DeliveryJobNames.send),

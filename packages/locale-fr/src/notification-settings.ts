@@ -23,10 +23,20 @@ export const notificationSettingsFr: Readonly<Record<string, string>> = {
   "delivery.settings.cellLabel": "{category} : {column}",
   "delivery.settings.mode.immediate": "Tout de suite",
   "delivery.settings.mode.whenUnread": "Seulement si non lu",
+  "delivery.settings.mode.collected": "Tout ensemble dans un e-mail",
   "delivery.settings.mode.never": "Jamais",
   "delivery.settings.mode.on": "Activé",
   "delivery.settings.mode.off": "Désactivé",
   "delivery.settings.modeHint.immediate": "Chaque avis arrive tout de suite par e-mail.",
+  "delivery.settings.modeHint.collected":
+    "Tout ce qui est nouveau arrive ensemble dans un seul e-mail, à {times}. Ce qui est urgent arrive toujours tout de suite.",
+  "delivery.settings.collectedNext": "Prochain e-mail groupé : {when}",
+  "delivery.settings.timesAnd": "et",
+  "delivery.settings.when.today": "aujourd'hui, {time}",
+  "delivery.settings.when.tomorrow": "demain, {time}",
+  "delivery.settings.when.other": "{date}, {time}",
+  "delivery.team.collectedExplain":
+    "« Tout ensemble dans un e-mail » est identique pour toute l'équipe : l'e-mail arrive à {times}. Ce qui est urgent arrive toujours tout de suite.",
   "delivery.settings.modeHint.whenUnread":
     "Si vous ne l'avez pas ouvert pendant {minutes} minutes.",
   "delivery.settings.modeHint.neverPushOff":

@@ -1,3 +1,4 @@
+import { deleteMany } from "@cosmicdrift/kumiko-framework/db";
 import type {
   TenantDataHookCtx,
   TenantDestroyHookResult,
@@ -7,6 +8,7 @@ import {
   archiveOutcomeToHookResult,
 } from "../shared/index.ts";
 import {
+  deliveryCollectedItemsTable,
   deliveryWithdrawalsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
@@ -30,6 +32,8 @@ export async function notificationPolicyTenantDestroyHook(
 ): Promise<TenantDestroyHookResult> {
   // skip: delivery is optional for tenant-lifecycle, without it the table does not exist
   if (!ctx.registry.getFeature(DELIVERY_FEATURE)) return { done: true };
+  // Waiting items have no event stream, a direct delete is rebuild-safe.
+  await deleteMany(ctx.db, deliveryCollectedItemsTable, { tenantId: ctx.tenantId });
   const ids: string[] = [];
   for (const { table, aggregateType } of TENANT_ROWS) {
     const outcome = await archiveAndDeleteTenantRowsInBatches(

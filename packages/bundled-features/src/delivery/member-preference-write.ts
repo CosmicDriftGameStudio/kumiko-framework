@@ -15,6 +15,7 @@ import {
   entriesOfCategory,
   IN_APP_CHANNEL_NAME,
   kindOfCategory,
+  supportsCollected,
   supportsWhenUnread,
   teamDefaultFor,
 } from "./notification-catalog.ts";
@@ -61,6 +62,15 @@ function whenUnreadAllowedFor(
   return entries.length > 0 && entries.every((entry) => supportsWhenUnread(entry, channel));
 }
 
+function collectedAllowedFor(
+  registry: Registry,
+  notificationType: string,
+  channel: string,
+): boolean {
+  const entries = catalogEntriesOf(registry, notificationType);
+  return entries.length > 0 && entries.every((entry) => supportsCollected(entry, channel));
+}
+
 function kindOfType(registry: Registry, notificationType: string) {
   const category = categoryOfPreferenceType(notificationType);
   return category === undefined
@@ -99,6 +109,12 @@ export function prepareMemberPreference(
     return unprocessable(
       DeliveryErrors.whenUnreadNotPossible,
       "delivery.errors.whenUnreadNotPossible",
+    );
+  }
+  if (requested === "collected" && !collectedAllowedFor(registry, notificationType, channel)) {
+    return unprocessable(
+      DeliveryErrors.collectedNotPossible,
+      "delivery.errors.collectedNotPossible",
     );
   }
   return { notificationType, channel, mode: requested };

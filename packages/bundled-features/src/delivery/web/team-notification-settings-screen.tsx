@@ -1,12 +1,16 @@
 import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
-import { type DeliveryMode, isDeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
+import {
+  DELIVERY_MODES,
+  type DeliveryMode,
+  isDeliveryMode,
+} from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactNode, useState } from "react";
 import { DeliveryQueries } from "./public-names.ts";
 import { useModeLabel } from "./settings-controls.tsx";
 import { TableRow, TableSection } from "./settings-table.tsx";
 import type { TeamNotificationSettingsResult, TeamSettingsCategory } from "./settings-types.ts";
-import { TeamExplainerSection } from "./team-explainer.tsx";
+import { TeamCollectedExplainer, TeamExplainerSection } from "./team-explainer.tsx";
 import { useTeamPolicySave } from "./use-team-policy-save.ts";
 
 const TEAM_GRID = "md:grid-cols-[minmax(0,1fr)_16rem_14rem]";
@@ -73,6 +77,10 @@ function TeamBody({
     <div className="flex max-w-4xl flex-col gap-6 p-6">
       <Text variant="muted">{t("delivery.team.intro", { workspace: data.tenantName })}</Text>
 
+      {data.categories.some((category) => category.collectedPossible) && (
+        <TeamCollectedExplainer collectedMail={data.collectedMail} />
+      )}
+
       <TableSection
         title={t("delivery.team.columnTopic")}
         columns={[t("delivery.settings.columnEmail"), t("delivery.team.columnCanChange")]}
@@ -131,9 +139,11 @@ function TeamRow({
   const label = t(category.labelKey);
   const mode = category.policy?.mode ?? category.defaultMode;
   const locked = category.policy?.locked ?? false;
-  const modes: readonly DeliveryMode[] = category.whenUnreadPossible
-    ? ["immediate", "when-unread", "never"]
-    : ["immediate", "never"];
+  const modes = DELIVERY_MODES.filter(
+    (candidate) =>
+      (candidate !== "when-unread" || category.whenUnreadPossible) &&
+      (candidate !== "collected" || category.collectedPossible),
+  );
   const columnEmail = t("delivery.settings.columnEmail");
   const columnCanChange = t("delivery.team.columnCanChange");
   return (

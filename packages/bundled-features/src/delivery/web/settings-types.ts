@@ -13,6 +13,7 @@ export type TeamSettingsCategory = {
   readonly labelKey: string;
   readonly hintKey: string;
   readonly whenUnreadPossible: boolean;
+  readonly collectedPossible: boolean;
   /** What the catalog alone does for someone who never chose; what applies while `policy` is null. */
   readonly defaultMode: DeliveryMode;
   readonly policy: {
@@ -32,6 +33,13 @@ export type TeamNotificationSettingsResult = {
   readonly tenantId: string;
   readonly tenantName: string;
   readonly memberCount: number;
+  /** The same fixed send times for everyone in the team; `nextAt` is the next send as an ISO instant. */
+  readonly collectedMail: {
+    readonly hours: readonly number[];
+    readonly nextAt: string;
+    /** IANA zone of the administration; the times and "today" are read in it. */
+    readonly timeZone: string;
+  };
   readonly categories: readonly TeamSettingsCategory[];
 };
 

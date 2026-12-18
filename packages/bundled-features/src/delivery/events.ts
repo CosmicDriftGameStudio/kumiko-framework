@@ -37,6 +37,8 @@ export const deliveryAttemptSchema = z.object({
   idempotencyKey: z.string().optional(),
   // Blind-index hash of the full address; stays when the person is forgotten, so the address search still finds the attempt.
   addressHash: z.string().optional(),
+  // On the skipped event of a notification that went out inside a collected mail: that mail's attempt.
+  collectedIntoAttemptId: z.string().uuid().optional(),
 });
 
 export type DeliveryAttemptPayload = z.infer<typeof deliveryAttemptSchema>;

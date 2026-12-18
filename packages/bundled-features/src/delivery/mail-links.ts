@@ -1,6 +1,6 @@
 import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
-import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { COLLECTED_MAIL_NOTIFICATION, EMAIL_CHANNEL_NAME } from "./constants.ts";
 import { MAIL_SETTINGS_URL_DATA_KEY } from "./mail-footer-note.ts";
 import { catalogEntryOf } from "./notification-catalog.ts";
 import type { ChannelContext, ChannelMessage } from "./types.ts";
@@ -101,7 +101,8 @@ export function createMailLinks(args: {
     const { settingsUrl } = unsubscribeLinks;
     if (
       settingsUrl === undefined ||
-      catalogEntryOf(registry, message.notificationType) === undefined
+      (catalogEntryOf(registry, message.notificationType) === undefined &&
+        message.notificationType !== COLLECTED_MAIL_NOTIFICATION)
     ) {
       return linked;
     }

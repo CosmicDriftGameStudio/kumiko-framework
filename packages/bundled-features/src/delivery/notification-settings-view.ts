@@ -8,6 +8,7 @@ import {
   catalogDeliveryMode,
   categoryPreferenceType,
   IN_APP_CHANNEL_NAME,
+  supportsCollected,
   supportsWhenUnread,
   teamDefaultFor,
 } from "./notification-catalog.ts";
@@ -22,6 +23,7 @@ export type CatalogCategoryInfo = {
   }[];
   readonly channels: readonly string[];
   readonly whenUnreadChannels: readonly string[];
+  readonly collectedChannels: readonly string[];
   readonly rings: boolean;
 };
 
@@ -48,6 +50,9 @@ export function catalogCategories(registry: Registry): readonly CatalogCategoryI
         channels,
         whenUnreadChannels: channels.filter((channel) =>
           notifications.every(({ entry }) => supportsWhenUnread(entry, channel)),
+        ),
+        collectedChannels: channels.filter((channel) =>
+          notifications.every(({ entry }) => supportsCollected(entry, channel)),
         ),
         rings: notifications.some(({ entry }) => entry.sound === true),
       },

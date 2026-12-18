@@ -1,6 +1,7 @@
 import type {
   NotificationCatalogEntry,
   NotificationKind,
+  NotifyPriority,
   Registry,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
@@ -160,6 +161,18 @@ export function supportsWhenUnread(entry: NotificationCatalogEntry, channelName:
   );
 }
 
+// The collection runs at most twice a day, so a notice that lives shorter than a night would
+// expire inside the queue; urgent kinds are never collected.
+const COLLECTED_MIN_TIME_TO_LIVE_MINUTES = 24 * 60;
+
+export function supportsCollected(entry: NotificationCatalogEntry, channelName: string): boolean {
+  return (
+    channelName === EMAIL_CHANNEL_NAME &&
+    (entry.kind === "notice" || entry.kind === "marketing") &&
+    entry.timeToLiveMinutes >= COLLECTED_MIN_TIME_TO_LIVE_MINUTES
+  );
+}
+
 // Team defaults exist for the mail channel of notices and alarms only.
 export function teamDefaultFor(
   entry: NotificationCatalogEntry,
@@ -183,6 +196,8 @@ export function catalogDeliveryMode(args: {
   readonly policies: readonly NotificationPolicyRow[];
   readonly names: readonly string[];
   readonly channelName: string;
+  // A critical mail goes out at once, whatever collected mode its category is in.
+  readonly priority?: NotifyPriority;
 }): DeliveryMode {
   const { entry, rows, policies, names, channelName } = args;
   const [notificationType = ""] = names;
@@ -200,7 +215,14 @@ export function catalogDeliveryMode(args: {
     teamDefault: teamDefaultFor(entry, channelName, policies),
     catalog: catalogDefaultMode(entry, channelName),
   });
-  return mode === "when-unread" && !supportsWhenUnread(entry, channelName) ? "immediate" : mode;
+  if (mode === "when-unread" && !supportsWhenUnread(entry, channelName)) return "immediate";
+  if (
+    mode === "collected" &&
+    (!supportsCollected(entry, channelName) || args.priority === "critical")
+  ) {
+    return "immediate";
+  }
+  return mode;
 }
 
 export function catalogPreferenceVerdict(args: {
@@ -209,6 +231,7 @@ export function catalogPreferenceVerdict(args: {
   readonly policies: readonly NotificationPolicyRow[];
   readonly names: readonly string[];
   readonly channelName: string;
+  readonly priority?: NotifyPriority;
 }): CatalogPreferenceVerdict {
   return catalogDeliveryMode(args) === "never" ? "preference_disabled" : "open";
 }

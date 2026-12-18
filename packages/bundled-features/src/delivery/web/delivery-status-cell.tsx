@@ -44,9 +44,34 @@ export function statusWordOf(row: Readonly<Record<string, unknown>>): StatusWord
   }
 }
 
+export type CollectedIntoRow = {
+  readonly status: string;
+  readonly error: string | null;
+  readonly confirmed: boolean | null;
+  readonly createdAt: string;
+};
+
+/** The combined email a notification went out in, as the log query attaches it to the row. */
+export function collectedIntoOf(row: Readonly<Record<string, unknown>>): CollectedIntoRow | null {
+  const value = row["collectedInto"];
+  if (typeof value !== "object" || value === null) return null;
+  if (!("status" in value) || typeof value.status !== "string") return null;
+  if (!("createdAt" in value) || typeof value.createdAt !== "string") return null;
+  const error = "error" in value && typeof value.error === "string" ? value.error : null;
+  const confirmed =
+    "confirmed" in value && typeof value.confirmed === "boolean" ? value.confirmed : null;
+  return { status: value.status, error, confirmed, createdAt: value.createdAt };
+}
+
+// A notification inside a combined email shows what became of that email: its own "skipped" would hide a bounce.
+function rowWordOf(row: Readonly<Record<string, unknown>>): StatusWord | undefined {
+  const into = row["error"] === "collected_into" ? collectedIntoOf(row) : null;
+  return into === null ? statusWordOf(row) : statusWordOf(into);
+}
+
 export function DeliveryStatusCell({ row }: ColumnRendererProps): ReactNode {
   const t = useTranslation();
-  const word = statusWordOf(row);
+  const word = rowWordOf(row);
   const raw = typeof row["status"] === "string" ? row["status"] : "";
   return (
     <StatusBadge tone={word ? WORD_TONE[word] : "muted"} testId="delivery-status-cell">

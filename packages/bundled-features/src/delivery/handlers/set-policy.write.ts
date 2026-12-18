@@ -6,6 +6,7 @@ import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import {
   entriesOfCategory,
   isChannelAllowedByCatalog,
+  supportsCollected,
   supportsWhenUnread,
 } from "../notification-catalog.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
@@ -59,6 +60,12 @@ export const setPolicyWrite = defineWriteHandler({
       return unprocessable(
         DeliveryErrors.whenUnreadNotPossible,
         "delivery.errors.whenUnreadNotPossible",
+      );
+    }
+    if (mode === "collected" && !entries.every((entry) => supportsCollected(entry, channel))) {
+      return unprocessable(
+        DeliveryErrors.collectedNotPossible,
+        "delivery.errors.collectedNotPossible",
       );
     }
 

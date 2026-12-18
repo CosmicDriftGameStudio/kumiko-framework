@@ -38,7 +38,43 @@ export type DeliveryLogRow = {
   priority: NotifyPriority;
   confirmed: boolean | null;
   createdAt: Temporal.Instant;
+  collectedIntoAttemptId: string | null;
 };
+
+// The collected mail a notification went out in, as it stands now.
+export type CollectedIntoInfo = {
+  readonly id: string;
+  readonly status: DeliveryStatusValue;
+  readonly error: DeliveryErrorCode | null;
+  readonly createdAt: Temporal.Instant;
+  // The mail sender's feedback on the collected mail, like `confirmed` on a normal row.
+  readonly confirmed: boolean | null;
+};
+
+export async function loadCollectedInto(
+  db: TenantDb,
+  rows: readonly DeliveryLogRow[],
+): Promise<ReadonlyMap<string, CollectedIntoInfo>> {
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) => (row.collectedIntoAttemptId ? [row.collectedIntoAttemptId] : [])),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const mails = await selectMany<DeliveryLogRow>(db, deliveryAttemptsTable, { id: { in: ids } });
+  return new Map(
+    mails.map((mail) => [
+      mail.id,
+      {
+        id: mail.id,
+        status: mail.status,
+        error: toClientError(mail.error),
+        createdAt: mail.createdAt,
+        confirmed: mail.confirmed,
+      },
+    ]),
+  );
+}
 
 export function toClientError(stored: string | null): DeliveryErrorCode | null {
   if (stored === null) return null;
@@ -115,6 +151,7 @@ export async function toClientRow(
   row: DeliveryLogRow,
   displayNames: ReadonlyMap<string, string>,
   typeLabel: (type: string) => string = (type) => type,
+  collectedInto: ReadonlyMap<string, CollectedIntoInfo> = new Map(),
 ) {
   const address =
     row.recipientAddress !== null
@@ -135,6 +172,11 @@ export async function toClientRow(
     priority: row.priority,
     confirmed: row.confirmed,
     createdAt: row.createdAt,
+    collectedIntoAttemptId: row.collectedIntoAttemptId,
+    collectedInto:
+      row.collectedIntoAttemptId === null
+        ? null
+        : (collectedInto.get(row.collectedIntoAttemptId) ?? null),
   };
 }
 
@@ -271,8 +313,11 @@ export const logQuery = definePagedQueryHandler({
     // shape the declarative columns read directly.
     const displayNames = await loadDisplayNames(db, ctx.registry, rows);
     const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
+    const collectedInto = await loadCollectedInto(db, rows);
     return {
-      rows: await Promise.all(rows.map((row) => toClientRow(row, displayNames, typeLabel))),
+      rows: await Promise.all(
+        rows.map((row) => toClientRow(row, displayNames, typeLabel, collectedInto)),
+      ),
       nextCursor,
     };
   },

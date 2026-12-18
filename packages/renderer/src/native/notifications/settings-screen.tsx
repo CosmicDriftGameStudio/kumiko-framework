@@ -3,21 +3,24 @@ import {
   type CellView,
   type DeliveryMode,
   type DevicesData,
+  earliestCollectedAt,
   entriesOf,
   hasChannel,
   isInstantCategory,
   isOn,
   MODE_LABEL_KEYS,
   type NotificationSettingsResult,
+  nextCollectedText,
   type SettingsCategory,
   type TestAnswer,
   tenantsWithBlockedMail,
   viewOfCell,
   withOptimisticMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { type ReactNode, useContext, useState } from "react";
 import { ActivityIndicator, ScrollView } from "react-native";
-import { dispatcherErrorText, useNav, useQuery, useTranslation } from "../../index.ts";
+import { dispatcherErrorText, useLocale, useNav, useQuery, useTranslation } from "../../index.ts";
 import { NativeButton } from "../button.tsx";
 import { Group, Row } from "../home-parts.tsx";
 import { HasAlarmsContext, LockScreenNoteContext, useAppName } from "./app-name.tsx";
@@ -152,6 +155,7 @@ function SettingsBody({
       <ChoiceRoute
         category={choiceCategory}
         cell={cell}
+        collectedHours={data.collectedMail.hours}
         onBack={() => setPage({ kind: "main" })}
         onPick={(mode) => {
           void save(choiceCategory, CHANNEL_EMAIL, mode);
@@ -372,11 +376,13 @@ function PushGroup({
 function ChoiceRoute({
   category,
   cell,
+  collectedHours,
   onBack,
   onPick,
 }: {
   readonly category: SettingsCategory;
   readonly cell: CellOf;
+  readonly collectedHours: readonly number[];
   readonly onBack: () => void;
   readonly onPick: (mode: DeliveryMode) => void;
 }): ReactNode {
@@ -396,6 +402,7 @@ function ChoiceRoute({
               ? "off"
               : "on"
         }
+        collectedHours={collectedHours}
         busy={mail.busy}
         onPick={onPick}
       />
@@ -414,6 +421,21 @@ function MailBlockedNote({ data }: { readonly data: NotificationSettingsResult }
             names: blocked.map((tenant) => tenant.tenantName).join(", "),
           })
         : t("delivery.settings.emailBlocked")}
+    </Note>
+  );
+}
+
+/** When the next collected mail goes out: the earliest one among the administrations that collect, in that administration's time zone. */
+function NextCollectedNote({ data }: { readonly data: NotificationSettingsResult }): ReactNode {
+  const t = useTranslation();
+  const locale = useLocale().locale();
+  const next = earliestCollectedAt(data, data.tenants);
+  if (next === null) return null;
+  return (
+    <Note testID="notification-collected-next">
+      {t("delivery.settings.collectedNext", {
+        when: nextCollectedText(next.nextAt, Temporal.Now.instant(), locale, t, next.timeZone),
+      })}
     </Note>
   );
 }
@@ -489,6 +511,7 @@ function MainPage({
           />
         </Group>
       ) : null}
+      <NextCollectedNote data={data} />
       <MailBlockedNote data={data} />
       {data.always.length > 0 ? (
         <Note testID="notification-always-note">{t("kumiko.native.notifications.mailAlways")}</Note>

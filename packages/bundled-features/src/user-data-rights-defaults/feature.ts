@@ -13,6 +13,10 @@ import {
   deliveryAttemptExportHook,
 } from "./hooks/delivery-attempt.userdata-hook.ts";
 import {
+  deliveryCollectedItemDeleteHook,
+  deliveryCollectedItemExportHook,
+} from "./hooks/delivery-collected-item.userdata-hook.ts";
+import {
   downloadAttemptDeleteHook,
   downloadAttemptExportHook,
 } from "./hooks/download-attempt.userdata-hook.ts";
@@ -124,6 +128,13 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
       entity: "in-app-message",
       export: inAppMessageExportHook,
       delete: inAppMessageDeleteHook,
+    });
+
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "delivery-collected-item",
+      export: deliveryCollectedItemExportHook,
+      delete: deliveryCollectedItemDeleteHook,
     });
 
     r.applyExtension({
