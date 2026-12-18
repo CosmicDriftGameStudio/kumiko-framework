@@ -389,7 +389,7 @@ function importedIds(data: unknown): Record<string, string> {
 }
 
 // Templates the app cannot run without; an optional one never forces the resolver or a renderer.
-export function hasRequiredNotificationTemplates(registry: Registry): boolean {
+export function hasNotificationTemplates(registry: Registry): boolean {
   return Array.from(registry.getAllNotifications().values()).some(
     (notification) => notification.template !== undefined && notification.optionalTemplate !== true,
   );
@@ -402,7 +402,7 @@ export async function seedNotificationTemplates(
   db: DbConnection,
   registry: Registry,
 ): Promise<void> {
-  const hasTemplates = hasRequiredNotificationTemplates(registry);
+  const hasTemplates = hasNotificationTemplates(registry);
   const hasResolver = registry.getFeature(TEMPLATE_RESOLVER_FEATURE) !== undefined;
   if (hasTemplates && !hasResolver) {
     throw new Error(
