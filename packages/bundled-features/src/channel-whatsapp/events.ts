@@ -2,6 +2,7 @@ import { piiCiphertextMaxLengthFor } from "@cosmicdrift/kumiko-framework/crypto"
 import * as z from "zod";
 import {
   CHANNEL_WHATSAPP_FEATURE,
+  WHATSAPP_BSUID_MAX_CHARS,
   WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
   WHATSAPP_CALLBACK_DATA_MAX_CHARS,
   WHATSAPP_MESSAGE_TYPES,
@@ -33,7 +34,11 @@ export const RAW_STATUS_MAX_CHARS = 64;
 export const receiveMessageInputSchema = z.object({
   phoneNumberId: z.string().min(1).max(PHONE_NUMBER_ID_MAX_CHARS),
   wamid: z.string().min(1).max(WAMID_MAX_CHARS),
-  from: z.string().min(1).max(E164_MAX_CHARS),
+  // Phone number; null when Meta sent only the business-scoped user id.
+  from: z.string().min(1).max(E164_MAX_CHARS).nullable(),
+  fromUserId: z.string().min(1).max(WHATSAPP_BSUID_MAX_CHARS).nullable().default(null),
+  // The sender's own number, only when they shared it through the contact request button.
+  sharedPhone: z.string().min(1).max(E164_MAX_CHARS).nullable().default(null),
   timestampIso: z.string().min(1),
   messageType: z.enum(WHATSAPP_MESSAGE_TYPES),
   text: z.string().max(WHATSAPP_TEXT_MAX_CHARS).nullable(),
@@ -51,7 +56,8 @@ export const recordStatusInputSchema = z.object({
   // Meta's own status word; only keys the stream of an unrecognised status, never stored in the event.
   rawStatus: z.string().max(RAW_STATUS_MAX_CHARS).nullable(),
   timestampIso: z.string().min(1),
-  recipient: z.string().min(1).max(E164_MAX_CHARS),
+  recipient: z.string().min(1).max(E164_MAX_CHARS).nullable(),
+  recipientUserId: z.string().min(1).max(WHATSAPP_BSUID_MAX_CHARS).nullable().default(null),
   errorCode: z.number().int().nullable(),
   // The `biz_opaque_callback_data` of the sent message; the delivery attempt id of a message sent as a delivery channel.
   callbackData: z.string().max(WHATSAPP_CALLBACK_DATA_MAX_CHARS).nullable().default(null),
@@ -63,7 +69,19 @@ export type RecordStatusInput = z.infer<typeof recordStatusInputSchema>;
 export const messageReceivedPayloadSchema = z.object({
   phoneNumberId: receiveMessageInputSchema.shape.phoneNumberId,
   wamid: receiveMessageInputSchema.shape.wamid,
-  from: z.string().min(1).max(piiCiphertextMaxLengthFor(E164_MAX_CHARS)),
+  from: z.string().min(1).max(piiCiphertextMaxLengthFor(E164_MAX_CHARS)).nullable(),
+  fromUserId: z
+    .string()
+    .min(1)
+    .max(piiCiphertextMaxLengthFor(WHATSAPP_BSUID_MAX_CHARS))
+    .nullable()
+    .default(null),
+  sharedPhone: z
+    .string()
+    .min(1)
+    .max(piiCiphertextMaxLengthFor(E164_MAX_CHARS))
+    .nullable()
+    .default(null),
   timestampIso: z.string().min(1),
   messageType: receiveMessageInputSchema.shape.messageType,
   text: z.string().max(piiCiphertextMaxLengthFor(WHATSAPP_TEXT_MAX_CHARS)).nullable(),
@@ -82,7 +100,13 @@ export const statusUpdatedPayloadSchema = z.object({
   wamid: recordStatusInputSchema.shape.wamid,
   status: recordStatusInputSchema.shape.status,
   timestampIso: z.string().min(1),
-  recipient: z.string().min(1).max(piiCiphertextMaxLengthFor(E164_MAX_CHARS)),
+  recipient: z.string().min(1).max(piiCiphertextMaxLengthFor(E164_MAX_CHARS)).nullable(),
+  recipientUserId: z
+    .string()
+    .min(1)
+    .max(piiCiphertextMaxLengthFor(WHATSAPP_BSUID_MAX_CHARS))
+    .nullable()
+    .default(null),
   errorCode: recordStatusInputSchema.shape.errorCode,
 });
 export type StatusUpdatedPayload = z.infer<typeof statusUpdatedPayloadSchema>;
@@ -90,7 +114,13 @@ export type StatusUpdatedPayload = z.infer<typeof statusUpdatedPayloadSchema>;
 export const throttledPayloadSchema = z.object({
   phoneNumberId: receiveMessageInputSchema.shape.phoneNumberId,
   wamid: receiveMessageInputSchema.shape.wamid,
-  from: z.string().min(1).max(piiCiphertextMaxLengthFor(E164_MAX_CHARS)),
+  from: z.string().min(1).max(piiCiphertextMaxLengthFor(E164_MAX_CHARS)).nullable(),
+  fromUserId: z
+    .string()
+    .min(1)
+    .max(piiCiphertextMaxLengthFor(WHATSAPP_BSUID_MAX_CHARS))
+    .nullable()
+    .default(null),
   timestampIso: z.string().min(1),
   retryAfterSeconds: z.number().int().min(0),
 });

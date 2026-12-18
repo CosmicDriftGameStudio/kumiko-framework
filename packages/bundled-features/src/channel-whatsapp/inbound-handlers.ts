@@ -18,7 +18,12 @@ import {
   WHATSAPP_THROTTLED_EVENT_QN,
 } from "./events.ts";
 import type { ResolvedWhatsappOptions } from "./options.ts";
-import { encryptWhatsappPii, WhatsappPiiFields } from "./pii.ts";
+import {
+  encryptWhatsappPii,
+  type WhatsappPiiField,
+  WhatsappPiiFields,
+  type WhatsappStreamSubject,
+} from "./pii.ts";
 
 const WHATSAPP_STREAM_LOCK_NAMESPACE = 0x77616d73;
 
@@ -33,6 +38,18 @@ const OUTCOME_STORED: InboundResult = { isSuccess: true, data: { outcome: "store
 const OUTCOME_DUPLICATE: InboundResult = { isSuccess: true, data: { outcome: "duplicate" } };
 const OUTCOME_THROTTLED: InboundResult = { isSuccess: true, data: { outcome: "throttled" } };
 
+async function encryptOptionalWhatsappPii(
+  tenantId: TenantId,
+  stream: WhatsappStreamSubject,
+  field: WhatsappPiiField,
+  value: string | null,
+  requestId: string,
+): Promise<string | null> {
+  return value === null
+    ? null
+    : await encryptWhatsappPii(tenantId, stream, field, value, requestId);
+}
+
 type LimitContext = Pick<HandlerContext, "services" | "rateLimitDigest">;
 
 // Counts one message against every per-sender window. Only a RateLimitError means "throttled";
@@ -46,7 +63,7 @@ async function chargeSender(
   ctx: LimitContext,
   options: ResolvedWhatsappOptions,
   tenantId: TenantId,
-  from: string,
+  sender: string,
   wamid: string,
 ): Promise<RateLimitError | null> {
   if (options.senderRateLimits.length === 0) return null;
@@ -59,7 +76,8 @@ async function chargeSender(
   }
   const markerWindowSeconds = Math.max(...options.senderRateLimits.map((l) => l.windowSeconds));
   try {
-    await rateLimit.enforce(`whatsapp-inbound-charged:${tenantId}:${wamid}`, {
+    // Digest: a wamid can encode the sender's phone number.
+    await rateLimit.enforce(`whatsapp-inbound-charged:${tenantId}:${digest(wamid)}`, {
       limit: 1,
       windowSeconds: markerWindowSeconds,
     });
@@ -67,7 +85,7 @@ async function chargeSender(
     if (error instanceof RateLimitError) return null;
     throw error;
   }
-  const senderKey = `whatsapp-inbound:${tenantId}:${digest(from)}`;
+  const senderKey = `whatsapp-inbound:${tenantId}:${digest(sender)}`;
   try {
     await rateLimit.enforceAll(
       options.senderRateLimits.map(({ limit, windowSeconds }) => ({
@@ -101,14 +119,23 @@ export function createReceiveMessageHandler(options: ResolvedWhatsappOptions) {
       // Dedupe before the limit: Meta's redeliveries must not use up the sender's budget.
       if ((await ctx.events.load(aggregateId)).length > 0) return OUTCOME_DUPLICATE;
 
-      const throttle = await chargeSender(ctx, options, tenantId, input.from, input.wamid);
+      // The phone number keeps its bucket; a sender without one is counted by business-scoped user id.
+      const sender = input.from ?? input.fromUserId;
+      if (sender === null) {
+        throw new InternalError({ message: "channel-whatsapp: the message has no sender" });
+      }
+      const throttle = await chargeSender(ctx, options, tenantId, sender, input.wamid);
       const requestId = `channel-whatsapp:receive-message:${aggregateId}`;
-      const from = await encryptWhatsappPii(
-        tenantId,
-        { aggregateType: WHATSAPP_MESSAGE_AGGREGATE_TYPE, aggregateId },
+      const stream = { aggregateType: WHATSAPP_MESSAGE_AGGREGATE_TYPE, aggregateId };
+      const encrypt = (field: WhatsappPiiField, value: string | null) =>
+        encryptOptionalWhatsappPii(tenantId, stream, field, value, requestId);
+      const from = await encrypt(
         throttle ? WhatsappPiiFields.throttledFrom : WhatsappPiiFields.receivedFrom,
         input.from,
-        requestId,
+      );
+      const fromUserId = await encrypt(
+        throttle ? WhatsappPiiFields.throttledFromUserId : WhatsappPiiFields.receivedFromUserId,
+        input.fromUserId,
       );
 
       if (throttle) {
@@ -116,6 +143,7 @@ export function createReceiveMessageHandler(options: ResolvedWhatsappOptions) {
           phoneNumberId: input.phoneNumberId,
           wamid: input.wamid,
           from,
+          fromUserId,
           timestampIso: input.timestampIso,
           retryAfterSeconds: throttle.details.retryAfterSeconds,
         };
@@ -133,28 +161,12 @@ export function createReceiveMessageHandler(options: ResolvedWhatsappOptions) {
         phoneNumberId: input.phoneNumberId,
         wamid: input.wamid,
         from,
+        fromUserId,
+        sharedPhone: await encrypt(WhatsappPiiFields.receivedSharedPhone, input.sharedPhone),
         timestampIso: input.timestampIso,
         messageType: input.messageType,
-        text:
-          input.text === null
-            ? null
-            : await encryptWhatsappPii(
-                tenantId,
-                { aggregateType: WHATSAPP_MESSAGE_AGGREGATE_TYPE, aggregateId },
-                WhatsappPiiFields.receivedText,
-                input.text,
-                requestId,
-              ),
-        buttonPayload:
-          input.buttonPayload === null
-            ? null
-            : await encryptWhatsappPii(
-                tenantId,
-                { aggregateType: WHATSAPP_MESSAGE_AGGREGATE_TYPE, aggregateId },
-                WhatsappPiiFields.receivedButtonPayload,
-                input.buttonPayload,
-                requestId,
-              ),
+        text: await encrypt(WhatsappPiiFields.receivedText, input.text),
+        buttonPayload: await encrypt(WhatsappPiiFields.receivedButtonPayload, input.buttonPayload),
         contextWamid: input.contextWamid,
         mediaId: input.mediaId,
         mimeType: input.mimeType,
@@ -217,6 +229,9 @@ export function createRecordStatusHandler(options: ResolvedWhatsappOptions) {
       "Stores one delivery status (sent, delivered, read, failed) of an outbound WhatsApp message as a status-updated event; a repeated status of the same wamid is a duplicate.",
     handler: async (event, ctx) => {
       const input = event.payload;
+      if (input.recipient === null && input.recipientUserId === null) {
+        throw new InternalError({ message: "channel-whatsapp: the status has no recipient" });
+      }
       const tenantId = event.user.tenantId;
       const aggregateId = whatsappStatusAggregateId(
         tenantId,
@@ -232,17 +247,19 @@ export function createRecordStatusHandler(options: ResolvedWhatsappOptions) {
         return OUTCOME_DUPLICATE;
       }
 
+      const stream = { aggregateType: WHATSAPP_STATUS_AGGREGATE_TYPE, aggregateId };
+      const requestId = `channel-whatsapp:record-status:${aggregateId}`;
+      const encrypt = (field: WhatsappPiiField, value: string | null) =>
+        encryptOptionalWhatsappPii(tenantId, stream, field, value, requestId);
       const payload: StatusUpdatedPayload = {
         phoneNumberId: input.phoneNumberId,
         wamid: input.wamid,
         status: input.status,
         timestampIso: input.timestampIso,
-        recipient: await encryptWhatsappPii(
-          tenantId,
-          { aggregateType: WHATSAPP_STATUS_AGGREGATE_TYPE, aggregateId },
-          WhatsappPiiFields.statusRecipient,
-          input.recipient,
-          `channel-whatsapp:record-status:${aggregateId}`,
+        recipient: await encrypt(WhatsappPiiFields.statusRecipient, input.recipient),
+        recipientUserId: await encrypt(
+          WhatsappPiiFields.statusRecipientUserId,
+          input.recipientUserId,
         ),
         errorCode: input.errorCode,
       };

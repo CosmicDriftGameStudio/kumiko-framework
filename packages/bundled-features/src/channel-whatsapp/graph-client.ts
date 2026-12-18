@@ -5,6 +5,7 @@ import { SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { checkChatWebhookTarget } from "../delivery/index.ts";
 import {
+  WHATSAPP_BSUID_PATTERN,
   WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
   WHATSAPP_BUTTON_TITLE_MAX_CHARS,
   WHATSAPP_CALLBACK_DATA_MAX_CHARS,
@@ -50,10 +51,14 @@ export type WhatsappCallContext = {
   readonly secrets: SecretsContext | undefined;
 };
 
-type SendBase = {
+/** A phone number (`to`) or, for a sender who hides it, the business-scoped user id (`toUserId`); never both. */
+export type WhatsappRecipient =
+  | { readonly to: string; readonly toUserId?: never }
+  | { readonly toUserId: string; readonly to?: never };
+
+type SendBase = WhatsappRecipient & {
   // The sending number; one WhatsApp Business account can own several, so it is never config.
   readonly phoneNumberId: string;
-  readonly to: string;
   // wamid of the message this one answers (shown as a quoted reply).
   readonly replyToWamid?: string;
 };
@@ -79,6 +84,7 @@ export type WhatsappButtonsInput = SendBase & {
   readonly text: string;
   readonly buttons: readonly WhatsappReplyButton[];
 };
+export type WhatsappContactInfoRequestInput = SendBase & { readonly text: string };
 export type WhatsappMediaInput = SendBase & {
   readonly kind: "image";
   readonly link: string;
@@ -90,6 +96,11 @@ export type WhatsappClient = {
   sendTemplate(ctx: WhatsappCallContext, input: WhatsappTemplateInput): Promise<WhatsappSendResult>;
   sendButtons(ctx: WhatsappCallContext, input: WhatsappButtonsInput): Promise<WhatsappSendResult>;
   sendMedia(ctx: WhatsappCallContext, input: WhatsappMediaInput): Promise<WhatsappSendResult>;
+  // Asks the recipient to share their phone number; the answer arrives as a `contact_shared` message.
+  requestContactInfo(
+    ctx: WhatsappCallContext,
+    input: WhatsappContactInfoRequestInput,
+  ): Promise<WhatsappSendResult>;
   fetchMedia(ctx: WhatsappCallContext, mediaId: string): Promise<WhatsappMediaResult>;
 };
 
@@ -137,6 +148,13 @@ function isPublicMediaLink(link: string, requireHttps: boolean): boolean {
   } catch {
     return false;
   }
+}
+
+function recipientFieldOf(base: WhatsappRecipient): Record<string, string> | null {
+  if (base.toUserId !== undefined) {
+    return WHATSAPP_BSUID_PATTERN.test(base.toUserId) ? { recipient: base.toUserId } : null;
+  }
+  return RECIPIENT_PATTERN.test(base.to) ? { to: base.to.replace(/^\+/, "") } : null;
 }
 
 function isTimeout(err: unknown): boolean {
@@ -282,7 +300,8 @@ export function buildWhatsappClient(resolved: ResolvedWhatsappOptions): Whatsapp
     if (!PHONE_NUMBER_ID_PATTERN.test(base.phoneNumberId)) {
       return { ok: false, code: "invalid_phone_number_id" };
     }
-    if (!RECIPIENT_PATTERN.test(base.to)) return { ok: false, code: "invalid_recipient" };
+    const recipientField = recipientFieldOf(base);
+    if (recipientField === null) return { ok: false, code: "invalid_recipient" };
     const credentials = await readAccessToken(ctx);
     if (!credentials.ok) return credentials;
 
@@ -294,7 +313,7 @@ export function buildWhatsappClient(resolved: ResolvedWhatsappOptions): Whatsapp
         body: {
           messaging_product: "whatsapp",
           recipient_type: "individual",
-          to: base.to.replace(/^\+/, ""),
+          ...recipientField,
           ...(base.replyToWamid !== undefined && { context: { message_id: base.replyToWamid } }),
           ...content,
         },
@@ -427,6 +446,20 @@ export function buildWhatsappClient(resolved: ResolvedWhatsappOptions): Whatsapp
               reply: { id: payload, title },
             })),
           },
+        },
+      });
+    },
+
+    requestContactInfo: (ctx, input) => {
+      if (input.text === "" || input.text.length > WHATSAPP_TEXT_MAX_CHARS) {
+        return Promise.resolve({ ok: false, code: "invalid_message" });
+      }
+      return postMessage(ctx, input, {
+        type: "interactive",
+        interactive: {
+          type: "request_contact_info",
+          body: { text: input.text },
+          action: { name: "request_contact_info" },
         },
       });
     },
