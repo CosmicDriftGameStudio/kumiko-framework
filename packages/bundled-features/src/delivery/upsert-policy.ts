@@ -23,12 +23,21 @@ export type UpsertPolicyInput = {
   readonly mode: DeliveryMode | null;
   readonly locked: boolean;
   readonly setByUserId: string | null;
+  // Empty or left out = the default for every member.
+  readonly role?: string;
 };
 
-function policyAggregateId(tenantId: TenantId, category: string, channel: string): string {
+// The id of a default without a role stays what it was before roles existed, so those streams keep their identity.
+function policyAggregateId(
+  tenantId: TenantId,
+  category: string,
+  channel: string,
+  role: string,
+): string {
+  const base = `${tenantId}|${category}|${channel}`;
   return generateDeterministicId(
     "delivery:notification-policy",
-    `${tenantId}|${category}|${channel}`,
+    role === "" ? base : `${base}|${role}`,
   );
 }
 
@@ -37,6 +46,7 @@ function lookup(db: TenantDb, input: UpsertPolicyInput): Promise<PolicyLookupRow
     tenantId: input.tenantId,
     category: input.category,
     channel: input.channel,
+    role: input.role ?? "",
   });
 }
 
@@ -69,9 +79,10 @@ export async function upsertPolicy(
 
   const created = await executor.create(
     {
-      id: policyAggregateId(input.tenantId, input.category, input.channel),
+      id: policyAggregateId(input.tenantId, input.category, input.channel, input.role ?? ""),
       category: input.category,
       channel: input.channel,
+      role: input.role ?? "",
       ...changesOf(input),
     },
     actor,

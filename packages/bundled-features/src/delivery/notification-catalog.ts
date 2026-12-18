@@ -9,7 +9,7 @@ import {
   offersCollectedMail,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
-import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { DEFAULT_PROOF_KEEP_DAYS, EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import {
@@ -64,6 +64,12 @@ export function isChannelAllowedByCatalog(
   channel: string,
 ): boolean {
   return Object.hasOwn(entry.channels, channel);
+}
+
+// Undefined for a notification that keeps no proof.
+export function proofKeepDaysOf(entry: NotificationCatalogEntry): number | undefined {
+  if (entry.proof === undefined) return undefined;
+  return entry.proof.keepDays ?? DEFAULT_PROOF_KEEP_DAYS;
 }
 
 // Only security overrides an opt-out or an address unsubscribe, whatever priority the caller sends.

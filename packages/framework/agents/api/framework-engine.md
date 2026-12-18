@@ -1351,6 +1351,10 @@ type NotificationCatalogEntry = {
   channels: Readonly<Record<string, NotificationChannelDefault>>;
   timeToLiveMinutes: number;
   sound?: true;
+  proof?: {
+    keepDays?: number;
+  };
+  substitute?: true;
 };
 type NotificationDefinition = {
   name: string;

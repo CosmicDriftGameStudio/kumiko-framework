@@ -39,6 +39,8 @@ export const deliveryAttemptSchema = z.object({
   addressHash: z.string().optional(),
   // On the skipped event of a notification that went out inside a collected mail: that mail's attempt.
   collectedIntoAttemptId: z.string().uuid().optional(),
+  // The absent person this copy went out for; set on the first event of an attempt only.
+  onBehalfOfUserId: z.string().optional(),
 });
 
 export type DeliveryAttemptPayload = z.infer<typeof deliveryAttemptSchema>;

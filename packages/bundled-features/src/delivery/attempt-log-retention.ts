@@ -1,9 +1,15 @@
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
+import type { JobContext, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { deleteRowsWithoutReplayableStream } from "@cosmicdrift/kumiko-framework/event-store";
-import { type PruneEventsOptions, pruneEvents } from "@cosmicdrift/kumiko-framework/pipeline";
+import {
+  ConsumerLagError,
+  type PruneEventsOptions,
+  pruneEvents,
+} from "@cosmicdrift/kumiko-framework/pipeline";
+import { proofKeepDaysOf } from "./notification-catalog.ts";
 import { notificationTypeNames } from "./notification-type-aliases.ts";
+import { deleteExpiredProofs } from "./proofs.ts";
 import { deliveryAttemptsTable } from "./tables.ts";
 
 export const DEFAULT_ATTEMPT_LOG_RETENTION_DAYS = 90;
@@ -32,13 +38,21 @@ export function resolveAttemptLogRetentionDays(
   return days;
 }
 
-function securityNotificationTypes(registry: Registry): string[] {
-  const names = new Set<string>();
+// Days a notification type must stay by its kind or its proof, under every former name too; types
+// that fall under neither are left out. A type that is both gets the longer of the two.
+function typesByMinimumKeepDays(registry: Registry): Map<number, string[]> {
+  const byDays = new Map<number, string[]>();
   for (const [type, definition] of registry.getAllNotifications()) {
-    if (definition.catalog?.kind !== "security") continue;
-    for (const name of notificationTypeNames(registry, type)) names.add(name);
+    const catalog = definition.catalog;
+    if (catalog === undefined) continue;
+    const days = Math.max(
+      catalog.kind === "security" ? SECURITY_ATTEMPT_LOG_RETENTION_DAYS : 0,
+      proofKeepDaysOf(catalog) ?? 0,
+    );
+    if (days === 0) continue;
+    byDays.set(days, [...(byDays.get(days) ?? []), ...notificationTypeNames(registry, type)]);
   }
-  return [...names];
+  return byDays;
 }
 
 function cutoffOf(options: AttemptLogRetentionOptions, now: Temporal.Instant): Temporal.Instant {
@@ -121,36 +135,68 @@ async function pruneRowless(
   return pruned.deletedCount;
 }
 
-// Messages of kind "security" (also under a former name) stay for SECURITY_ATTEMPT_LOG_RETENTION_DAYS
-// unless the app's own period is longer; everything else goes after the period of the app.
-// Without a registry or a security notification the whole log goes after the period of the app.
+// Messages of kind "security" and of notifications with `proof` (also under a former name) stay for
+// their own number of days unless the app's own period is longer; everything else goes after the
+// period of the app. Without a registry or such a notification the whole log goes after the period
+// of the app.
 export async function runAttemptLogRetention(
   db: DbConnection,
   options: AttemptLogRetentionOptions,
 ): Promise<{ readonly deletedEvents: number; readonly deletedRows: number }> {
-  const securityTypes =
-    options.registry === undefined ? [] : securityNotificationTypes(options.registry);
+  const keptGroups =
+    options.registry === undefined
+      ? new Map<number, string[]>()
+      : typesByMinimumKeepDays(options.registry);
   const now = options.now ?? Temporal.Now.instant();
   const cutoff = cutoffOf(options, now);
-  if (securityTypes.length === 0) {
+  if (keptGroups.size === 0) {
     const all = await pruneScope(db, options, { cutoff });
     return { ...all, deletedEvents: all.deletedEvents + (await pruneRowless(db, options, cutoff)) };
   }
-  const securityCutoff = earlierOf(
-    cutoff,
-    now.subtract({ hours: SECURITY_ATTEMPT_LOG_RETENTION_DAYS * HOURS_PER_DAY }),
-  );
+  const keptTypes = [...keptGroups.values()].flat();
+  let longestCutoff = cutoff;
+  let deletedEvents = 0;
+  let deletedRows = 0;
   const others = await pruneScope(db, options, {
     cutoff,
-    notificationType: { notIn: securityTypes },
+    notificationType: { notIn: keptTypes },
   });
-  const security = await pruneScope(db, options, {
-    cutoff: securityCutoff,
-    notificationType: securityTypes,
+  deletedEvents += others.deletedEvents;
+  deletedRows += others.deletedRows;
+  for (const [days, types] of keptGroups) {
+    const groupCutoff = earlierOf(cutoff, now.subtract({ hours: days * HOURS_PER_DAY }));
+    longestCutoff = earlierOf(longestCutoff, groupCutoff);
+    const pruned = await pruneScope(db, options, {
+      cutoff: groupCutoff,
+      notificationType: types,
+    });
+    deletedEvents += pruned.deletedEvents;
+    deletedRows += pruned.deletedRows;
+  }
+  deletedEvents += await pruneRowless(db, options, longestCutoff);
+  return { deletedEvents, deletedRows };
+}
+
+// The sealed texts of proofs expire even when the attempt log itself is kept for good (days undefined).
+export async function pruneDeliveryHistory(
+  ctx: Pick<JobContext, "db" | "obs" | "registry">,
+  days: number | undefined,
+): Promise<void> {
+  const db = ctx.db.unsafeRawAllTenants();
+  ctx.obs.log.info("delivery proofs pruned", {
+    deleted: await deleteExpiredProofs(db, Temporal.Now.instant()),
   });
-  const rowless = await pruneRowless(db, options, securityCutoff);
-  return {
-    deletedEvents: others.deletedEvents + security.deletedEvents + rowless,
-    deletedRows: others.deletedRows + security.deletedRows,
-  };
+  if (days === undefined) return;
+  try {
+    const pruned = await runAttemptLogRetention(db, {
+      olderThanDays: days,
+      registry: ctx.registry,
+    });
+    ctx.obs.log.info("delivery attempt log pruned", pruned);
+  } catch (error) {
+    if (!(error instanceof ConsumerLagError)) throw error;
+    ctx.obs.log.warn("delivery attempt log retention postponed: an event consumer lags", {
+      consumer: error.laggingConsumer,
+    });
+  }
 }

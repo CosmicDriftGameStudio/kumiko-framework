@@ -123,7 +123,7 @@ export async function readPoliciesByTenant(
   const rows = await selectMany<NotificationPolicyRow & { tenantId: string; mode: string | null }>(
     db,
     notificationPoliciesTable,
-    { tenantId: [...tenantIds] },
+    { tenantId: [...tenantIds], role: "" },
   );
   const byTenant = new Map<string, NotificationPolicyRow[]>();
   for (const row of rows) {

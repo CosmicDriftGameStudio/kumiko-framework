@@ -13,12 +13,16 @@ export type NotificationPolicyRow = {
 
 type StoredPolicyRow = Omit<NotificationPolicyRow, "mode"> & { readonly mode: string | null };
 
-// A cleared default (null mode) says nothing and is left out.
+// A cleared default (null mode) says nothing and is left out. Only rows without a role count: a
+// default for one role must never act as the default for everyone.
 export async function selectNotificationPolicies(
   db: DbConnection | TenantDb,
   tenantId: TenantId,
 ): Promise<readonly NotificationPolicyRow[]> {
-  const rows = await selectMany<StoredPolicyRow>(db, notificationPoliciesTable, { tenantId });
+  const rows = await selectMany<StoredPolicyRow>(db, notificationPoliciesTable, {
+    tenantId,
+    role: "",
+  });
   return rows.flatMap((row) =>
     isDeliveryMode(row.mode)
       ? [

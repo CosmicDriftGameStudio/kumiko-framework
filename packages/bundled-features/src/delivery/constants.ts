@@ -56,6 +56,9 @@ export const deliveryPriorityRank: Record<NotifyPriority, number> = {
   low: 3,
 };
 
+// How long the text and log line of a mail with `proof` stay when the catalog entry gives no keepDays.
+export const DEFAULT_PROOF_KEEP_DAYS = 1095;
+
 // Local wall-clock hours of the tenant at which waiting notifications go out together.
 export const DEFAULT_COLLECTED_MAIL_HOURS: readonly number[] = [9, 15];
 

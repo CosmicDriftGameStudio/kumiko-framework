@@ -53,6 +53,10 @@
   },
   {
     "module": "delivery/tables",
+    "export": "deliveryAbsencesTable"
+  },
+  {
+    "module": "delivery/tables",
     "export": "deliveryAttemptsTable"
   },
   {

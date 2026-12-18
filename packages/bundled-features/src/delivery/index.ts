@@ -1,4 +1,5 @@
 export { sanitizePdfAttachmentFileName } from "../shared/index.ts";
+export { type AbsencePeriod, isAbsenceActive } from "./absence.ts";
 export { hashUnsubscribeAddress } from "./address-opt-out.ts";
 export {
   DELIVERY_ENVELOPE_DATA_KEYS,
@@ -51,6 +52,7 @@ export {
 } from "./chat-webhook-sender.ts";
 export type { DeliveryStatusValue } from "./constants.ts";
 export {
+  DEFAULT_PROOF_KEEP_DAYS,
   DELIVERY_ADDRESS_UNSUBSCRIBED_EVENT,
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
   DELIVERY_ATTEMPT_EVENT,
@@ -89,14 +91,26 @@ export {
   notificationPolicyTenantDestroyHook,
 } from "./policy-tenant-destroy.ts";
 export {
+  deleteExpiredProofs,
+  openProofContent,
+  type ProofContent,
+  proofContentSchema,
+  type StoreProofInput,
+  sealProofContent,
+  storeProof,
+} from "./proofs.ts";
+export {
   buildSystemChannelContext,
   type SystemChannelContextDeps,
   type SystemChannelContextOptions,
 } from "./system-channel-context.ts";
 export {
+  deliveryAbsenceEntity,
+  deliveryAbsencesTable,
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
   deliveryHoldsTable,
+  deliveryProofsTable,
   deliveryWithdrawalsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutEntity,

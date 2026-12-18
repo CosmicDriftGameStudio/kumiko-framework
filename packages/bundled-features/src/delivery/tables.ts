@@ -36,6 +36,8 @@ const DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX =
   "store_delivery_attempts_tenant_id_idempotency_key_idx";
 const DELIVERY_ATTEMPTS_TENANT_COLLECTED_INTO_INDEX =
   "store_delivery_attempts_tenant_id_collected_into_idx";
+const DELIVERY_ATTEMPTS_TENANT_RECIPIENT_CREATED_INDEX =
+  "store_delivery_attempts_tenant_id_recipient_id_created_at_idx";
 
 export const deliveryAttemptsTable = pgTable(
   "store_delivery_attempts",
@@ -61,6 +63,8 @@ export const deliveryAttemptsTable = pgTable(
     addressHash: text("address_hash"),
     // The attempt of the collected mail this notification went out in; null for every other row.
     collectedIntoAttemptId: uuid("collected_into_attempt_id"),
+    // The absent person this copy went out for; null for every notification sent to its own recipient.
+    onBehalfOfUserId: text("on_behalf_of_user_id"),
   },
   (t) => [
     index(DELIVERY_ATTEMPTS_TENANT_CREATED_INDEX).on(t.tenantId, t.createdAt),
@@ -68,6 +72,12 @@ export const deliveryAttemptsTable = pgTable(
     index(DELIVERY_ATTEMPTS_ADDRESS_TENANT_INDEX).on(t.addressHash, t.tenantId, t.createdAt),
     index(DELIVERY_ATTEMPTS_TENANT_IDEMPOTENCY_INDEX).on(t.tenantId, t.idempotencyKey),
     index(DELIVERY_ATTEMPTS_TENANT_COLLECTED_INTO_INDEX).on(t.tenantId, t.collectedIntoAttemptId),
+    // Last collected mail and the proof search of one person must not read a whole tenant's log.
+    index(DELIVERY_ATTEMPTS_TENANT_RECIPIENT_CREATED_INDEX).on(
+      t.tenantId,
+      t.recipientId,
+      t.createdAt,
+    ),
   ],
 );
 
@@ -115,6 +125,39 @@ export const deliveryCollectedItemsTableMeta: EntityTableMeta = requireEntityTab
   "deliveryCollectedItemsTable",
 );
 
+const PROOFS_TENANT_INDEX = "store_delivery_proofs_tenant_id_idx";
+const PROOFS_KEEP_UNTIL_INDEX = "store_delivery_proofs_keep_until_idx";
+const PROOFS_ATTEMPT_UNIQUE = "store_delivery_proofs_attempt_unique";
+
+// The text of a mail that has to stay provable. No events: the attempt's own stream carries the
+// history, this table only holds the sealed text until keep_until.
+export const deliveryProofsTable = pgTable(
+  "store_delivery_proofs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id").notNull(),
+    // Unique, so a retried send job never stores the proof twice.
+    deliveryAttemptId: uuid("delivery_attempt_id").notNull(),
+    // Null for a send to an address without an account.
+    recipientId: text("recipient_id"),
+    notificationType: text("notification_type").notNull(),
+    // Sealed under the key of the recipient (without an account: of the tenant), so forgetting the person makes it unreadable, also in backups.
+    content: text("content").notNull(),
+    keepUntil: instant("keep_until").notNull(),
+    createdAt: instant("created_at").default(sql`now()`).notNull(),
+  },
+  (t) => [
+    uniqueIndex(PROOFS_ATTEMPT_UNIQUE).on(t.deliveryAttemptId),
+    index(PROOFS_TENANT_INDEX).on(t.tenantId),
+    index(PROOFS_KEEP_UNTIL_INDEX).on(t.keepUntil),
+  ],
+);
+
+export const deliveryProofsTableMeta: EntityTableMeta = requireEntityTableMeta(
+  deliveryProofsTable,
+  "deliveryProofsTable",
+);
+
 // User-scoped opt-in/opt-out for (notificationType, channel) pairs. Post-ES
 // refactor: each row is a notificationPreference aggregate with
 // `.created / .updated / .deleted` lifecycle events written via the
@@ -150,6 +193,13 @@ export const notificationPolicyEntity = createEntity({
     mode: createTextField({ personal: false, reason: "technical_reference" }),
     locked: createBooleanField({ default: false }),
     setByUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+    // Empty = the default for every member; a role name narrows it to the members with that role.
+    role: createTextField({
+      required: true,
+      default: "",
+      personal: false,
+      reason: "technical_reference",
+    }),
   },
 });
 
@@ -162,12 +212,14 @@ export const notificationPoliciesTable = pgTable(
     mode: text("mode"),
     locked: boolean("locked").default(false).notNull(),
     setByUserId: text("set_by_user_id"),
+    role: text("role").default("").notNull(),
   },
   (table) => [
     uniqueIndex("read_notification_policies_unique").on(
       table.tenantId,
       table.category,
       table.channel,
+      table.role,
     ),
   ],
 );
@@ -305,6 +357,48 @@ export const deliveryWithdrawalsTable = pgTable(
     withdrawnAt: instant("withdrawn_at").notNull(),
   },
   (table) => [uniqueIndex("read_delivery_withdrawals_unique").on(table.tenantId, table.subjectKey)],
+);
+
+// A person is away from startsOn to endsOn and the notifications marked `substitute` also go to the
+// substitute. Whether someone is absent today is computed from these days, never stored. The days are
+// ISO text (YYYY-MM-DD) because the framework db entry does not export a calendar-day column.
+export const deliveryAbsenceEntity = createEntity({
+  name: "delivery-absence",
+  table: "read_delivery_absences",
+  fields: {
+    userId: createTextField({ required: true, personal: false, reason: "pseudonymous_fk" }),
+    substituteUserId: createTextField({
+      required: true,
+      personal: false,
+      reason: "pseudonymous_fk",
+    }),
+    startsOn: createTextField({
+      required: true,
+      personal: false,
+      reason: "names_an_occasion_not_a_person",
+    }),
+    endsOn: createTextField({
+      required: true,
+      personal: false,
+      reason: "names_an_occasion_not_a_person",
+    }),
+    cancelledAt: createTimestampField(),
+    setByUserId: createTextField({ personal: false, reason: "pseudonymous_fk" }),
+  },
+});
+
+export const deliveryAbsencesTable = pgTable(
+  "read_delivery_absences",
+  {
+    ...buildBaseColumns(false, "uuid"),
+    userId: text("user_id").notNull(),
+    substituteUserId: text("substitute_user_id").notNull(),
+    startsOn: text("starts_on").notNull(),
+    endsOn: text("ends_on").notNull(),
+    cancelledAt: instant("cancelled_at"),
+    setByUserId: text("set_by_user_id"),
+  },
+  (table) => [index("read_delivery_absences_tenant_user_idx").on(table.tenantId, table.userId)],
 );
 
 export const deliveryHoldsTable = pgTable("read_delivery_holds", {

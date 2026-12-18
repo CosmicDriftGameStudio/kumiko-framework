@@ -651,6 +651,11 @@ export type NotificationCatalogEntry = {
   readonly timeToLiveMinutes: number;
   // Push only: rings and breaks through a sleep focus the person allowed. Alarms only.
   readonly sound?: true;
+  // Mandatory mail whose text and log line stay as proof of what was sent; 3 years unless keepDays says
+  // otherwise. Never for messages that carry codes or sign-in links: the stored text would stay valid.
+  readonly proof?: { readonly keepDays?: number };
+  // Also goes to the substitute of a person who is absent.
+  readonly substitute?: true;
 };
 
 // Without a trigger the notification is only sent explicitly via ctx.notify;

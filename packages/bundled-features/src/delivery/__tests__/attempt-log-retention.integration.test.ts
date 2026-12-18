@@ -27,6 +27,9 @@ import type { DeliveryService } from "../types.ts";
 const SECURITY_TYPE = "retention:notify:sign-in";
 const RENAMED_SECURITY_TYPE = "retention:notify:old-sign-in";
 const NOTICE_TYPE = "retention:notify:news";
+const PROOF_TYPE = "retention:notify:contract";
+const RENAMED_PROOF_TYPE = "retention:notify:old-contract";
+const LONG_PROOF_TYPE = "retention:notify:long-contract";
 
 const retentionFeature = defineFeature("retention", (r) => {
   r.requires({ features: ["delivery"] });
@@ -38,6 +41,27 @@ const retentionFeature = defineFeature("retention", (r) => {
       category: "sign-in",
       channels: { inApp: "on" },
       timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
+    name: "contract",
+    renamedFrom: [RENAMED_PROOF_TYPE],
+    catalog: {
+      kind: "notice",
+      category: "contracts",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 60,
+      proof: {},
+    },
+  });
+  r.notification({
+    name: "long-contract",
+    catalog: {
+      kind: "notice",
+      category: "contracts",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 60,
+      proof: { keepDays: 2000 },
     },
   });
   r.notification({
@@ -168,6 +192,51 @@ describe("runAttemptLogRetention by kind", () => {
     });
 
     expect(await attemptCounts()).toEqual({ events: 1, rows: 1 });
+  });
+});
+
+describe("runAttemptLogRetention for messages with a proof", () => {
+  test("a proof message keeps its log line for 3 years, also under a former name", async () => {
+    await notifyAs([PROOF_TYPE, RENAMED_PROOF_TYPE, NOTICE_TYPE]);
+    await letConsumersCatchUp();
+    const hundredDaysLater = Temporal.Now.instant().add({ hours: 100 * ONE_DAY_HOURS });
+
+    await runAttemptLogRetention(db, {
+      olderThanDays: 90,
+      registry: stack.registry,
+      now: hundredDaysLater,
+    });
+
+    const remaining = await remainingTypes();
+    expect(remaining).toContain(PROOF_TYPE);
+    expect(remaining).toContain(RENAMED_PROOF_TYPE);
+    expect(remaining).not.toContain(NOTICE_TYPE);
+  });
+
+  test("a proof message goes after its own period, the default one earlier than keepDays", async () => {
+    await notifyAs([PROOF_TYPE, LONG_PROOF_TYPE]);
+    await letConsumersCatchUp();
+    const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
+
+    await runAttemptLogRetention(db, { olderThanDays: 90, registry: stack.registry, now: later });
+
+    const remaining = await remainingTypes();
+    expect(remaining).toContain(LONG_PROOF_TYPE);
+    expect(remaining).not.toContain(PROOF_TYPE);
+  });
+
+  test("a period of the app longer than the proof period wins", async () => {
+    await notifyAs([PROOF_TYPE]);
+    await letConsumersCatchUp();
+    const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
+
+    await runAttemptLogRetention(db, {
+      olderThanDays: 1200,
+      registry: stack.registry,
+      now: later,
+    });
+
+    expect(await remainingTypes()).toEqual([PROOF_TYPE]);
   });
 });
 

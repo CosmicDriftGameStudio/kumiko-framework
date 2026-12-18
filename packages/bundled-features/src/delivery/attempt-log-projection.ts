@@ -45,6 +45,7 @@ export function attemptRowWrite(
       idempotencyKey: p.idempotencyKey ?? null,
       addressHash: p.addressHash ?? null,
       collectedIntoAttemptId: p.collectedIntoAttemptId ?? null,
+      onBehalfOfUserId: p.onBehalfOfUserId ?? null,
     },
     update: {
       ...(!keepsStoredFeedback(p, storedError) && outcome),
@@ -57,6 +58,7 @@ export function attemptRowWrite(
       ...(p.collectedIntoAttemptId !== undefined && {
         collectedIntoAttemptId: p.collectedIntoAttemptId,
       }),
+      ...(p.onBehalfOfUserId !== undefined && { onBehalfOfUserId: p.onBehalfOfUserId }),
     },
   };
 }
