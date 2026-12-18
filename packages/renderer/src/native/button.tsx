@@ -15,8 +15,9 @@ import {
   PillButtonLookContext,
 } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
-import { fontFamilyStyle, isSystemLook, mainButtonColors, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type Variant = NonNullable<ButtonProps["variant"]>;

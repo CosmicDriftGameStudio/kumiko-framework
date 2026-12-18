@@ -22,10 +22,11 @@ import {
 } from "./list-controls-model.ts";
 import { FilterSheet } from "./list-filter-sheet.tsx";
 import { runToolbarAction } from "./list-header.tsx";
-import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { SectionedMenuSheet } from "./sectioned-menu-sheet.tsx";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 

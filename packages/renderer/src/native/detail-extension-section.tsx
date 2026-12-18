@@ -9,10 +9,10 @@ import {
 import { type EditSectionViewModel, EMPTY_VALUE_PLACEHOLDER } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { BareSection, CardContent, DetailSectionCard } from "./detail-section-card.tsx";
-import { isSystemLook } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import type { NativeDetailModel } from "./projection-detail-model.tsx";
 import { NativeGroup, NativeValueCell } from "./system-cells.tsx";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 const MASKED_VALUE = "••••••••";

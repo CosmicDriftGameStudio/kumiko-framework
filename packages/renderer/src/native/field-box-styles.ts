@@ -1,5 +1,6 @@
 import { Platform, StyleSheet } from "react-native";
-import { cardEdgeStyle, isSystemLook, type NativeTheme, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, type NativeTheme, radiusScale } from "./palette.ts";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles } from "./theme.tsx";
 
 export const FIELD_MIN_HEIGHT = 44;

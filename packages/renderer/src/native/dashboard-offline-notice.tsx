@@ -13,8 +13,8 @@ import { QueryErrorBanner } from "../app/query-state-banners.tsx";
 import type { DispatcherError } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
-import { isSystemLook } from "./palette.ts";
 import { NativeTitleSubtitle } from "./system-cells.tsx";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 type OfflineReport = {

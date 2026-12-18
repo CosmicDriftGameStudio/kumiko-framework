@@ -32,7 +32,7 @@ import type { SectionProps } from "../primitives.tsx";
 import { fieldContactHref, formattedPhoneHref, openContactLink } from "./contact-link.ts";
 import { FileFieldRow, ImageFieldRow } from "./detail-field-row.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
-import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { detailStyles } from "./row-detail.tsx";
 import {
   androidSectionHeading,
@@ -42,9 +42,11 @@ import {
 } from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
 import { NativeCell, NativeGroup } from "./system-cells.tsx";
+import { isSystemLook } from "./system-look.ts";
 import { DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { isExceptionTone, toneFill } from "./tone-colors.ts";
+import { isExceptionTone } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const partStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);

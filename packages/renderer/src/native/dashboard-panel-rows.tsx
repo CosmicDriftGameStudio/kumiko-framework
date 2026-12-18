@@ -34,7 +34,7 @@ import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery } from "./dashboard-queries.tsx";
 import { SYMBOL_ON_FILL } from "./dashboard-stat-tiles.tsx";
 import { RowRule, useIsWideLayout } from "./layout-helpers.tsx";
-import { cardEdgeStyle, fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { NativeSwipe, type NativeSwipeAction } from "./row-swipe.tsx";
 import {
   androidSectionHeading,
@@ -44,9 +44,11 @@ import {
 } from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
 import { useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { type NativeToneName, toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
+import { type NativeToneName, toneColors, toneNameOf } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const rowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);

@@ -15,8 +15,9 @@ import {
 } from "./embedded-list-row.tsx";
 import { NativeKeyValueList } from "./key-value-list.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
-import { fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const listStyles = createThemedStyles((colors) => {

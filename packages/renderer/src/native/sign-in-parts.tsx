@@ -30,16 +30,11 @@ import { useTranslation } from "../index.ts";
 import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
-import {
-  cardEdgeStyle,
-  fontFamilyStyle,
-  isSystemLook,
-  type NativeTheme,
-  radiusScale,
-} from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { isPortraitWindow } from "./sidebar-width.ts";
 import { mixHex } from "./surface-container.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { useNativeTheme } from "./theme.tsx";
 

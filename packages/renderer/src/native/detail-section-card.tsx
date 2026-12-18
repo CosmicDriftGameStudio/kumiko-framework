@@ -7,10 +7,11 @@ import type { EditFieldViewModel, Translate } from "../headless/index.ts";
 import { type ButtonProps, PrimitivesProvider, usePrimitives } from "../primitives.tsx";
 import { NativeButton } from "./button.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
-import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { FieldValueRow } from "./projection-detail-parts.tsx";
 import { detailStyles } from "./row-detail.tsx";
 import { iosSectionHeading } from "./section-heading.ts";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const cardStyles = createThemedStyles((colors) => {

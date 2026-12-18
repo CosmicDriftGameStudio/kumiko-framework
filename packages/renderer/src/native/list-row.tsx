@@ -25,7 +25,7 @@ import {
 } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
-import { fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
 import { RowButton, rowButtonOf } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
@@ -41,6 +41,7 @@ import { RowSelectionContext } from "./row-selection.ts";
 import { RowSwipe } from "./row-swipe.tsx";
 import { ScreenIconContext } from "./screen-icon-context.ts";
 import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import {
@@ -48,9 +49,9 @@ import {
   isSettledTone,
   type NativeToneName,
   toneColors,
-  toneFill,
   toneNameOf,
 } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const TILE_SIZE = 44;
 const AVATAR_SIZE = 40;

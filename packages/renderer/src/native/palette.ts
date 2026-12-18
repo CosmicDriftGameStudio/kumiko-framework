@@ -1,4 +1,3 @@
-import { Platform } from "react-native";
 import { mixHex, withColorRoles } from "./surface-container.ts";
 
 const LIGHT_COLORS = {
@@ -176,11 +175,6 @@ export function radiusScale(base: number): {
   readonly xl: number;
 } {
   return { sm: Math.max(0, base - 4), md: Math.max(0, base - 2), lg: base, xl: base + 4 };
-}
-
-/** iPhone with the system's own look; an app that declares its brand look keeps its own shapes. */
-export function isSystemLook(colors: NativeTheme): boolean {
-  return Platform.OS === "ios" && colors.brandLook !== true;
 }
 
 /** The hairline around a card in the brand look; the system look has none. */

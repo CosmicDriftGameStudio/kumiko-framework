@@ -15,10 +15,11 @@ import {
   SELECTION_END_KEY,
 } from "./header-spec.ts";
 import { type MainActionLabelContext, mainActionLabelOf } from "./main-action-label.ts";
-import { isSystemLook, type NativeTheme } from "./palette.ts";
+import type { NativeTheme } from "./palette.ts";
 import { headingFontOf, type ScreenHeaderControl, withHeadingFont } from "./screen-header.ts";
 import type { SheetHeaderStore } from "./sheet-header-context.ts";
 import { surfaceContainerOf } from "./surface-container.ts";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 export type {

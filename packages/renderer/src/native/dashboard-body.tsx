@@ -36,11 +36,12 @@ import { HomeStatusCard, HomeStatusContext } from "./dashboard-status-card.tsx";
 import { TextPanel } from "./dashboard-text-panel.tsx";
 import { HomeDashboardContext } from "./home-screen-context.ts";
 import { useIsWideLayout } from "./layout-helpers.tsx";
-import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
 import { shellStyles } from "./shell-styles.ts";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 export type NativeDashboardBodyProps = DashboardBodyProps & {

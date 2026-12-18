@@ -47,7 +47,7 @@ import {
 import { needsPager, PagerFooter } from "./list-pager.tsx";
 import { ListRow } from "./list-row.tsx";
 import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
-import { cardEdgeStyle, fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { headerSelectionOf, type SelectionBarModel, useListSelection } from "./row-selection.ts";
@@ -55,6 +55,7 @@ import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.t
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SELECTION_TOOLBAR_SPACE } from "./selection-toolbar.tsx";
 import { useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const tableStyles = createThemedStyles((colors) => {

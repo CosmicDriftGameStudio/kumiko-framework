@@ -17,7 +17,6 @@ import { CardFieldRows, DetailSectionCard, MainActions } from "./detail-section-
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
 import { DescriptionHelpInBar } from "./page-help-in-bar.tsx";
-import { isSystemLook } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import {
   type NativeDetailModel,
@@ -42,6 +41,7 @@ import { ActionGroup, detailStyles } from "./row-detail.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { useReloadOnReturn } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type RelatedListModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;

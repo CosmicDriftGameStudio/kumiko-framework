@@ -9,7 +9,8 @@ const { contrastRatio, nativeThemeFromAppTheme, relativeLuminance } = await impo
 const { DARK_COLORS, cardEdgeStyle, mainButtonColors } = await import("../palette.ts");
 const { brandSectionHeading } = await import("../section-heading.ts");
 const { barAccentOf } = await import("../header-bridge.ts");
-const { toneColors, toneFill } = await import("../tone-colors.ts");
+const { toneColors } = await import("../tone-colors.ts");
+const { toneFill } = await import("../tone-fill.ts");
 
 const solonLike: AppTheme = {
   colors: {

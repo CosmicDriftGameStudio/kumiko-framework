@@ -22,8 +22,9 @@ import { fieldLocaleOf } from "./device-locale.ts";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldChromeContext, FieldLabelContext } from "./field-context.ts";
 import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
-import { fontFamilyStyle, isSystemLook, type NativeTheme } from "./palette.ts";
+import { fontFamilyStyle, type NativeTheme } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 

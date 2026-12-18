@@ -3,7 +3,8 @@ import { StyleSheet, Text, View } from "react-native";
 import { useOptionalTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { type FieldChrome, FieldChromeContext } from "./field-context.ts";
-import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
+import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 export const fieldRowStyles = createThemedStyles((colors) => {

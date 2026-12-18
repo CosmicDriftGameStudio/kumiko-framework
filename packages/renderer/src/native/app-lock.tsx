@@ -11,9 +11,10 @@ import {
 import { AppState, type AppStateStatus, Keyboard, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "../index.ts";
-import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { LinkButton, SignInFrame, SubmitButton } from "./sign-in-parts.tsx";
 import type { NativeBiometrics } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 /** True while the cover or the lock page is up; whatever opens by itself waits, or it would lie above the lock. */

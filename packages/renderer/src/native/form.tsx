@@ -11,7 +11,7 @@ import { useFormBarPlacement } from "./form-bar-placement.ts";
 import { FormLeaveGuard } from "./form-leave-guard.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
-import { fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
 import { useRememberedScroll } from "./remembered-scroll.ts";
@@ -22,6 +22,7 @@ import {
   iosSectionHeading,
   sectionHeadingStyle,
 } from "./section-heading.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 

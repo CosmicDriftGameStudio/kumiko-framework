@@ -13,7 +13,7 @@ import type { RowDetail, RowDetailEntry } from "./row-detail-store.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneFill } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 export const detailStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);

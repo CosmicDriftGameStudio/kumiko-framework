@@ -23,16 +23,12 @@ import { useDashboardQuery, VisibleWhenGate } from "./dashboard-queries.tsx";
 import { useStatBoard } from "./dashboard-stat-board.tsx";
 import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { useIsWideLayout } from "./layout-helpers.tsx";
-import {
-  cardEdgeStyle,
-  fontFamilyStyle,
-  isSystemLook,
-  PRESS_RIPPLE,
-  radiusScale,
-} from "./palette.ts";
+import { cardEdgeStyle, fontFamilyStyle, PRESS_RIPPLE, radiusScale } from "./palette.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { type NativeToneName, toneColors, toneFill } from "./tone-colors.ts";
+import { type NativeToneName, toneColors } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 export const SYMBOL_ON_FILL = "#ffffff";
 const TILE_GAP = 12;
