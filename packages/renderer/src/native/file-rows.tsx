@@ -15,7 +15,7 @@ import { type DeviceFileToOpen, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { useNativeToast } from "./toast.tsx";
-import { toneFill } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const MIN_TAP_SIZE = 44;
 const THUMB_SIZE = 36;

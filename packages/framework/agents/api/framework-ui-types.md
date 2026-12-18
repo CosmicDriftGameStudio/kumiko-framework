@@ -312,7 +312,7 @@ type DashboardPanelEmptyState = {
   emptyHint?: string; // Second line under `emptyLabel`.
 };
 type DashboardPanelNarrow = { // Phone layout switch shared by every panel kind.
-  hideOnNarrow?: true | "web"; // Leaves the panel out below the `sm` breakpoint (phone).
+  hideOnNarrow?: true | "web" | "native"; // Leaves the panel out below the `sm` breakpoint (phone).
   hideInNativeApp?: true; // Leaves the panel out in the native app at every width and runs no query there; the browser still shows it, also on a phone.
   narrowOrder?: number; // Position below `sm`, like CSS `order`: panels are laid out by ascending value, a panel without one counts as 0, equal values keep the declared order.
   column?: DashboardPanelColumn; // "side" puts the panel in the narrow right column of a `layout: "main-side"` dashboard, "top" in a full-width block above both columns; panels without it fill the main column.
@@ -721,6 +721,8 @@ type ListTableSummaryRow = { // The query receives the list's current search, fi
 type ListToolbarActionsPlacement = (typeof LIST_TOOLBAR_ACTIONS_PLACEMENTS)[number];
 type NativeHintComponent = { // The declarative `native` branch of an extension section that only shows a note on the phone.
   hint: string;
+  valueField?: string; // iPhone system look: the section is a value row (title left, this record field right) with the hint as its footnote.
+  masked?: boolean; // Same, for a secret that is never shown: the value is a row of dots.
 };
 type NavBadgeDefinition = {
   query: string; // Qualified name of a query handler.

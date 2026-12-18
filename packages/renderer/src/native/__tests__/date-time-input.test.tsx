@@ -7,6 +7,7 @@ import type { InputProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Platform } = await import("react-native");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
@@ -325,19 +326,53 @@ describe("timestamp input with a system picker", () => {
     expect(wall).toHaveBeenCalledWith("2026-06-08T15:00");
   });
 
-  test("date and time take the brand color in the brand look, else the color of the system", () => {
+  test("date and time take the app's primary color as accent in the brand and system look, else the platform's own", () => {
     const field = (
       <WithPicker>
         <TimestampHarness initial="2026-06-08T10:00:00Z" onChange={() => {}} />
       </WithPicker>
     );
-    const { rerender } = render(
-      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>{field}</NativeThemeProvider>,
-    );
-    expect(screen.getByTestId("picker-date").dataset["accent"]).toBe(COLORS.primary);
-    expect(screen.getByTestId("picker-time").dataset["accent"]).toBe(COLORS.primary);
-    rerender(<NativeThemeProvider theme={COLORS}>{field}</NativeThemeProvider>);
-    expect(screen.getByTestId("picker-date").dataset["accent"]).toBeUndefined();
+    const accentOn = (os: "ios" | "android", theme: typeof COLORS): string | undefined => {
+      Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+      const { unmount } = render(<NativeThemeProvider theme={theme}>{field}</NativeThemeProvider>);
+      const accent = screen.getByTestId("picker-date").dataset["accent"];
+      unmount();
+      return accent;
+    };
+    const original = Platform.OS;
+    try {
+      expect(accentOn("android", { ...COLORS, brandLook: true })).toBe(COLORS.primary);
+      expect(accentOn("ios", { ...COLORS })).toBe(COLORS.primary);
+      expect(accentOn("android", { ...COLORS })).toBeUndefined();
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
+    }
+  });
+
+  test("an empty date is the tinted word without a grey pill on the system look, a pill in the brand look", () => {
+    const pillOn = (os: "ios" | "android", theme: typeof COLORS): string => {
+      Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+      const { unmount } = render(
+        <NativeThemeProvider theme={theme}>
+          <WithPicker>
+            <DateHarness initial="" onChange={() => {}} />
+          </WithPicker>
+        </NativeThemeProvider>,
+      );
+      const { backgroundColor } = getComputedStyle(
+        screen.getAllByRole("button", { name: "Choose" })[0] as HTMLElement,
+      );
+      unmount();
+      return backgroundColor;
+    };
+    const original = Platform.OS;
+    try {
+      const system = pillOn("ios", { ...COLORS });
+      expect(system).toBe("rgba(0, 0, 0, 0.00)");
+      expect(pillOn("ios", { ...COLORS, brandLook: true })).not.toBe(system);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
+    }
   });
 
   test("min and max reach the date picker", () => {

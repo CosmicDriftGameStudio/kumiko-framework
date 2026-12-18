@@ -3,7 +3,8 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { niceCeil } from "../app/chart-scale.ts";
 import { pointsWithin, rangeWindow } from "../app/chart-viewport.ts";
 import type { NativeTheme } from "./palette.ts";
-import { type NativeToneName, toneFill } from "./tone-colors.ts";
+import type { NativeToneName } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const DAY_MS = 86_400_000;
 // Same cut-over as the web axis: a window of up to two days is labelled by time of day.

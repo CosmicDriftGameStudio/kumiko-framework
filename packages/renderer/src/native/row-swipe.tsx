@@ -165,3 +165,71 @@ function IosRowSwipe({ row, actions, children }: RowSwipeProps): ReactNode {
     </SwipeRow>
   );
 }
+
+export type NativeSwipeTone = "ok" | "warn" | "danger" | "neutral";
+
+export type NativeSwipeAction = {
+  readonly id: string;
+  readonly label: string;
+  /** A neutral symbol key, drawn before the label. */
+  readonly symbol?: string;
+  readonly tone?: NativeSwipeTone;
+  readonly onPress: () => void;
+};
+
+function swipeFillOf(tone: NativeSwipeTone, theme: NativeTheme): string {
+  if (tone === "ok") return theme.statusOk;
+  if (tone === "warn") return theme.statusWarn;
+  if (tone === "danger") return theme.destructive;
+  return theme.mutedForeground;
+}
+
+/** Swipe actions for a hand-built row. Two fit: the first listed sits at the edge, a danger one wins the second place. Android has no swipe here: give the same actions to the hold menu. */
+export function NativeSwipe({
+  actions,
+  rest,
+  children,
+}: {
+  readonly actions: readonly NativeSwipeAction[];
+  /** The row's background at rest; the row itself stays see-through under the swipe control. */
+  readonly rest?: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { SwipeRow, Symbol: SymbolControl } = useSystemControls();
+  const theme = useNativeTheme();
+  const asRowActions = actions.map(
+    (action): DataTableRowAction => ({
+      id: action.id,
+      label: action.label,
+      onTrigger: action.onPress,
+      ...(action.tone === "danger" && { style: "danger" as const }),
+    }),
+  );
+  const picked = pickSwipeActions(asRowActions);
+  if (Platform.OS === "android" || SwipeRow === undefined || picked.length === 0) return children;
+  return (
+    <SwipeRow
+      fill={{ rest: rest ?? theme.card, swiped: theme.borderStrong }}
+      actions={picked.flatMap((row) => {
+        const action = actions.find((candidate) => candidate.id === row.id);
+        if (action === undefined) return [];
+        const text = theme.destructiveForeground;
+        return [
+          {
+            id: action.id,
+            label: action.label,
+            fill: swipeFillOf(action.tone ?? "neutral", theme),
+            text,
+            ...(SymbolControl !== undefined &&
+              action.symbol !== undefined && {
+                icon: <SymbolControl name={action.symbol} size={SWIPE_SYMBOL_SIZE} color={text} />,
+              }),
+            run: action.onPress,
+          },
+        ];
+      })}
+    >
+      {children}
+    </SwipeRow>
+  );
+}

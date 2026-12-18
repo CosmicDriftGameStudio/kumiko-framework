@@ -14,6 +14,30 @@ describe("page look and large title", () => {
     expect(merged.contentStyle).toEqual({ backgroundColor: "#f2f2f7" });
   });
 
+  test("on iOS the bar has no background of its own, so the scroll-edge effect of iOS 26 applies", () => {
+    const previousOs = Platform.OS;
+    Platform.OS = "ios";
+    try {
+      const options = pageLookOptions("#f2f2f7", undefined, false);
+      expect(options.headerStyle).toEqual({ backgroundColor: "transparent" });
+      expect(options.contentStyle).toEqual({ backgroundColor: "#f2f2f7" });
+    } finally {
+      Platform.OS = previousOs;
+    }
+  });
+
+  test("the brand look keeps its own bar background on iOS", () => {
+    const previousOs = Platform.OS;
+    Platform.OS = "ios";
+    try {
+      expect(pageLookOptions("#f6f4ef", undefined, true).headerStyle).toEqual({
+        backgroundColor: "#f6f4ef",
+      });
+    } finally {
+      Platform.OS = previousOs;
+    }
+  });
+
   test("on Android, without a system large title, the bar keeps the page's colour", () => {
     const previousOs = Platform.OS;
     Platform.OS = "android";

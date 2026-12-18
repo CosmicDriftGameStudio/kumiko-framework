@@ -8,10 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, type AppStateStatus, Keyboard, StyleSheet, View } from "react-native";
+import { AppState, type AppStateStatus, Keyboard, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "../index.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { LinkButton, SignInFrame, SubmitButton } from "./sign-in-parts.tsx";
 import type { NativeBiometrics } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme } from "./theme.tsx";
 
 /** True while the cover or the lock page is up; whatever opens by itself waits, or it would lie above the lock. */
@@ -69,6 +72,8 @@ export type AppLockProps = {
   /** Locked from the start: a session restored at cold start, never one just signed in. */
   readonly lockedAtStart: boolean;
   readonly appName?: string;
+  /** The sign-in brand; the iPhone system look centres it on the lock page. */
+  readonly brand?: ReactNode;
   readonly onSignOut: () => void;
   /** Biometrics and passcode are gone: the password has to be entered again. */
   readonly onUnavailable: () => void;
@@ -81,18 +86,69 @@ export type AppLockProps = {
 
 function LockPage({
   appName,
+  brand,
   cancelled,
   busy,
   onUnlock,
   onSignOut,
 }: {
   readonly appName: string | undefined;
+  readonly brand: ReactNode;
   readonly cancelled: boolean;
   readonly busy: boolean;
   readonly onUnlock: () => void;
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
+  const theme = useNativeTheme();
+  const insets = useSafeAreaInsets();
+  if (isSystemLook(theme)) {
+    // Like a bank app's lock: brand centred, one capsule, the way out always small at the bottom.
+    return (
+      <View
+        style={[
+          lockStyles.systemPage,
+          { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 16 },
+        ]}
+      >
+        <View style={lockStyles.systemCentre}>
+          {brand ?? (
+            <Text
+              accessibilityRole="header"
+              style={[
+                lockStyles.systemName,
+                { color: theme.foreground },
+                fontFamilyStyle(theme.headingFontFamily ?? theme.fontFamily),
+              ]}
+            >
+              {appName ?? t("kumiko.native.appLock.title")}
+            </Text>
+          )}
+          {cancelled ? (
+            <Text
+              testID="app-lock-cancelled"
+              style={[lockStyles.systemNotice, { color: theme.mutedForeground }]}
+            >
+              {t("kumiko.native.appLock.cancelled")}
+            </Text>
+          ) : null}
+          <SubmitButton
+            testId="app-lock-unlock"
+            label={t("kumiko.native.appLock.unlock")}
+            disabled={false}
+            busy={busy}
+            onPress={onUnlock}
+          />
+        </View>
+        <LinkButton
+          testId="app-lock-sign-out"
+          label={t("kumiko.native.appLock.signOut")}
+          onPress={onSignOut}
+          quiet
+        />
+      </View>
+    );
+  }
   return (
     <SignInFrame
       title={appName ?? t("kumiko.native.appLock.title")}
@@ -230,6 +286,7 @@ export function AppLock(props: AppLockProps): ReactNode {
             {locked && !covered ? (
               <LockPage
                 appName={props.appName}
+                brand={props.brand}
                 cancelled={cancelled}
                 busy={authenticating}
                 onUnlock={() => void unlock()}
@@ -244,3 +301,10 @@ export function AppLock(props: AppLockProps): ReactNode {
 }
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });
+
+const lockStyles = StyleSheet.create({
+  systemPage: { flex: 1, paddingHorizontal: 24, alignItems: "stretch" },
+  systemCentre: { flex: 1, justifyContent: "center", alignItems: "center", gap: 28 },
+  systemName: { fontSize: 28, fontWeight: "700" },
+  systemNotice: { fontSize: 14, lineHeight: 20, textAlign: "center" },
+});

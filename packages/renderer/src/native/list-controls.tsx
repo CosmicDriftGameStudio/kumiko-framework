@@ -26,6 +26,7 @@ import { fontFamilyStyle } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
 import { SectionedMenuSheet } from "./sectioned-menu-sheet.tsx";
 import { type SystemMenuAction, useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -35,6 +36,7 @@ const PAGE_INSET = 16;
 
 const controlStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
+  const system = isSystemLook(colors);
   return StyleSheet.create({
     facetStack: { gap: Platform.OS === "ios" ? 8 : 0 },
     chipScroll: { marginHorizontal: -TOOLBAR_INSET },
@@ -49,11 +51,15 @@ const controlStyles = createThemedStyles((colors) => {
       minHeight: 32,
       justifyContent: "center",
       paddingHorizontal: 12,
-      borderRadius: 8,
-      borderWidth: 1,
+      // iPhone system look: category pills like Mail, grey and frameless, the chosen one inverted.
+      borderRadius: system ? 999 : 8,
+      borderWidth: system ? 0 : 1,
       borderColor: colors.borderStrong,
+      ...(system ? { backgroundColor: colors.secondary } : {}),
     },
-    chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+    chipOn: system
+      ? { backgroundColor: colors.foreground }
+      : { backgroundColor: colors.primary, borderColor: colors.primary },
     chipScrollPage: { marginHorizontal: 0 },
     chipRowPage: { paddingVertical: 8, paddingHorizontal: PAGE_INSET },
     chipPageOn: {
@@ -65,7 +71,7 @@ const controlStyles = createThemedStyles((colors) => {
     },
     chipLabelPageOn: { color: colors.onSecondaryContainer },
     chipLabel: { fontSize: 14, fontWeight: "500", color: colors.foreground, ...font },
-    chipLabelOn: { color: colors.primaryForeground },
+    chipLabelOn: { color: system ? colors.background : colors.primaryForeground },
     picker: {
       flexDirection: "row",
       alignItems: "center",

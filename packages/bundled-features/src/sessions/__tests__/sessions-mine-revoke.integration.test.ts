@@ -49,7 +49,10 @@ describe("sessions feature — mine, revoke-all-others, ownership", () => {
     });
     expect(listRes.status).toBe(200);
     const body = (await listRes.json()) as {
-      data: { rows: Array<{ id: string; current: boolean }>; nextCursor: string | null };
+      data: {
+        rows: Array<{ id: string; current: boolean; os: string | null; thisDevice: string | null }>;
+        nextCursor: string | null;
+      };
     };
     expect(body.data.nextCursor).toBeNull();
     const ids = body.data.rows.map((r) => r.id);
@@ -62,6 +65,10 @@ describe("sessions feature — mine, revoke-all-others, ownership", () => {
     // The caller's OWN sid is flagged as current
     const currentRow = body.data.rows.find((r) => r.current);
     expect(currentRow?.id).toBe(c.sid);
+    const flat = body.data.rows;
+    expect(flat.find((r) => r.id === c.sid)?.thisDevice).toBe("sessions.mine.current.thisDevice");
+    expect(flat.find((r) => r.id === a.sid)?.thisDevice).toBeNull();
+    expect(flat.every((r) => r.os === null || typeof r.os === "string")).toBe(true);
   });
 
   test("session:mine hides an expired session that was never revoked", async () => {

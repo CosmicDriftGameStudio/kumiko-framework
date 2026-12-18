@@ -16,6 +16,7 @@ import { DetailInlineList, isInlineList } from "./detail-inline-list.tsx";
 import { CardFieldRows, DetailSectionCard, MainActions } from "./detail-section-card.tsx";
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
+import { DescriptionHelpInBar } from "./page-help-in-bar.tsx";
 import { ReportGap } from "./placeholders.tsx";
 import {
   type NativeDetailModel,
@@ -27,6 +28,8 @@ import {
   FieldGroup,
   FillSection,
   GroupTitle,
+  headerFieldKeysOf,
+  isEmptyField,
   MetricsGroup,
   recordTitleOf,
   ScreenDescription,
@@ -38,6 +41,7 @@ import { ActionGroup, detailStyles } from "./row-detail.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { useReloadOnReturn } from "./screen-return.ts";
 import { ScreenTitleContext } from "./screen-title-context.ts";
+import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 type RelatedListModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;
@@ -93,15 +97,17 @@ function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
 }
 
 // A section's own actions (privacy-center: restrict, delete) sit under its fields, drawn like the screen's actions.
-// A section whose fields are all hidden still shows its actions, e.g. delete before a deletion is pending.
+// A section whose fields are all hidden or empty still shows its actions under its own title, e.g. delete before a deletion is pending.
 function FieldSectionActions({
   section,
   model,
   record,
+  hasRows,
 }: {
   readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" | "chart" }>;
   readonly model: NativeDetailModel;
   readonly record: Readonly<Record<string, unknown>>;
+  readonly hasRows: boolean;
 }): ReactNode {
   const built =
     section.actions === undefined || section.actions.length === 0
@@ -110,11 +116,72 @@ function FieldSectionActions({
   if (built === undefined || built.length === 0) return null;
   return (
     <>
-      {section.kind === "chart" || section.visible ? null : <GroupTitle title={section.title} />}
+      {section.kind === "chart" || hasRows ? null : <GroupTitle title={section.title} />}
       <HeaderActions actions={built} record={record} destructive={false} />
       <HeaderActions actions={built} record={record} destructive />
     </>
   );
+}
+
+type FieldGroups = readonly {
+  readonly title?: string | undefined;
+  readonly fields: Extract<EditSectionViewModel, { readonly kind: "fields" }>["fields"];
+}[];
+
+// The system look shows neither empty fields nor what the header already says; a group left without rows disappears.
+function shownGroupsOf(
+  groups: FieldGroups,
+  model: NativeDetailModel,
+  system: boolean,
+): FieldGroups {
+  const duplicates = system ? headerFieldKeysOf(model.screen) : undefined;
+  return groups
+    .map((group) =>
+      duplicates === undefined
+        ? group
+        : {
+            ...group,
+            fields: group.fields.filter(
+              (field) =>
+                !duplicates.has(field.field) && !isEmptyField(field, model.locale, model.translate),
+            ),
+          },
+    )
+    .filter((group) => group.fields.some((field) => field.visible));
+}
+
+// Settings and Contacts give every titled block its own group with the heading above; a card's inner headings do not exist there.
+function SystemFieldGroups({
+  section,
+  groups,
+  model,
+}: {
+  readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" }>;
+  readonly groups: FieldGroups;
+  readonly model: NativeDetailModel;
+}): ReactNode {
+  return (
+    <>
+      {groups.map((group, index) => (
+        <FieldGroup
+          key={group.fields[0]?.field}
+          title={group.title ?? (index === 0 ? section.title : undefined)}
+          fields={group.fields}
+          featureName={model.featureName}
+          locale={model.locale}
+          translate={model.translate}
+          footnote={index === groups.length - 1 ? section.description : undefined}
+        />
+      ))}
+    </>
+  );
+}
+
+function groupsOf(
+  section: Extract<EditSectionViewModel, { readonly kind: "fields" }>,
+  fallbackTitle: string | undefined,
+): FieldGroups {
+  return section.groups ?? [{ title: fallbackTitle, fields: section.fields }];
 }
 
 // A section with an explanation reads as one card: heading, text, rows, then its actions as buttons.
@@ -129,11 +196,14 @@ function ExplainedFieldsCard({
     section.actions === undefined || section.actions.length === 0
       ? undefined
       : model.buildSectionActions(section.actions);
-  const groups = (section.groups ?? [{ title: undefined, fields: section.fields }]).filter(
-    (group) => group.fields.some((field) => field.visible),
-  );
+  const system = isSystemLook(useNativeTheme());
+  const groups = shownGroupsOf(groupsOf(section, undefined), model, system);
   const hasRows = section.visible && groups.length > 0;
   if (!hasRows && (built === undefined || built.length === 0)) return null;
+  const hasActions = built !== undefined && built.length > 0;
+  if (system && hasRows && !hasActions) {
+    return <SystemFieldGroups section={section} groups={groups} model={model} />;
+  }
   return (
     <DetailSectionCard
       title={section.title ?? ""}
@@ -161,6 +231,7 @@ function ExplainedFieldsCard({
 function sectionBlocksOf(
   model: NativeDetailModel,
   record: Readonly<Record<string, unknown>>,
+  system: boolean,
 ): ReactNode {
   return model.sections.map((section, index) => {
     if (section.kind === "extension") {
@@ -187,7 +258,7 @@ function sectionBlocksOf(
       return (
         <Fragment key={sectionKeyOf(section, index)}>
           <DetailChartSection section={section} />
-          <FieldSectionActions section={section} model={model} record={record} />
+          <FieldSectionActions section={section} model={model} record={record} hasRows />
         </Fragment>
       );
     }
@@ -200,9 +271,19 @@ function sectionBlocksOf(
         <ExplainedFieldsCard key={sectionKeyOf(section, index)} section={section} model={model} />
       );
     }
-    const actions = <FieldSectionActions section={section} model={model} record={record} />;
-    if (!section.visible) return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
-    const groups = section.groups ?? [{ title: section.title, fields: section.fields }];
+    const groups = section.visible
+      ? shownGroupsOf(groupsOf(section, section.title), model, system)
+      : [];
+    const actions = (
+      <FieldSectionActions
+        section={section}
+        model={model}
+        record={record}
+        hasRows={groups.length > 0}
+      />
+    );
+    if (groups.length === 0)
+      return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
     return (
       <Fragment key={sectionKeyOf(section, index)}>
         {groups.map((group) => (
@@ -278,13 +359,32 @@ function DetailContent({
   readonly rowActions: readonly RenderEditAction[];
 }): ReactNode {
   const openSection = useContext(OpenDetailSectionContext);
-  const brandLook = useNativeTheme().brandLook === true;
+  const theme = useNativeTheme();
+  const brandLook = theme.brandLook === true;
+  const setBarButtons = useContext(ScreenHeaderContext)?.setExtraButtons;
+  const description = screenDescriptionOf(model);
+  // On the iPhone the explanation sits behind the bar's help button instead of a paragraph under the title.
+  const helpInBar =
+    isSystemLook(theme) &&
+    setBarButtons !== undefined &&
+    description !== undefined &&
+    description !== ""
+      ? { text: description, setBarButtons }
+      : undefined;
   const mainActions = brandLook ? mainActionsOf(model, rowActions) : [];
   const otherActions = rowActions.filter((action) => !mainActions.includes(action));
   return (
     <>
       {model.refetchError}
-      <ScreenDescription text={screenDescriptionOf(model)} />
+      {helpInBar !== undefined ? (
+        <DescriptionHelpInBar
+          text={helpInBar.text}
+          title={model.translate("kumiko.pageHelp.button")}
+          setBarButtons={helpInBar.setBarButtons}
+        />
+      ) : (
+        <ScreenDescription text={description} />
+      )}
       <DetailHeaderBlock
         screen={model.screen}
         record={record}
@@ -304,7 +404,7 @@ function DetailContent({
       {model.leadingStepLists.map((section, index) => (
         <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />
       ))}
-      {sectionBlocksOf(model, record)}
+      {sectionBlocksOf(model, record, isSystemLook(theme))}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
       <HeaderActions actions={otherActions} record={record} destructive={false} />
       <HeaderActions actions={otherActions} record={record} destructive />

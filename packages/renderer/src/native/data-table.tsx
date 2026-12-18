@@ -55,7 +55,8 @@ import { ScreenHeaderContext, type ScreenHeaderControl } from "./screen-header.t
 import { ScreenTitleContext } from "./screen-title-context.ts";
 import { SELECTION_TOOLBAR_SPACE } from "./selection-toolbar.tsx";
 import { useSystemControls } from "./system-controls.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { isSystemLook } from "./system-look.ts";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const tableStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -223,6 +224,12 @@ function useHeaderFilterSheet(
 }
 
 // Only the list that is the screen itself takes over the navigation header; a list inside a form keeps its toolbar.
+// The menu label titles the bar, the list's own title comes from another key and often differs; a list that is the screen body owns the header on the iPhone system look regardless.
+function useNamesScreen(props: DataTableProps, headerTitle: string | undefined): boolean {
+  const isScreenBody = isSystemLook(useNativeTheme()) && props.screenPadding === true;
+  return headerTitle !== undefined && (props.toolbarTitle === headerTitle || isScreenBody);
+}
+
 function useScreenListHeader(
   props: DataTableProps,
   selection: {
@@ -253,10 +260,10 @@ function useScreenListHeader(
   const headerTitle = useContext(ScreenTitleContext);
   const header = useContext(ScreenHeaderContext);
   const { toolbarStart, toolbarEnd } = props;
-  const screenHeader =
-    headerTitle !== undefined && props.toolbarTitle === headerTitle ? header : undefined;
+  const namesScreen = useNamesScreen(props, headerTitle);
+  const screenHeader = namesScreen ? header : undefined;
   // The header already names the screen.
-  const toolbarTitle = props.toolbarTitle === headerTitle ? undefined : props.toolbarTitle;
+  const toolbarTitle = namesScreen ? undefined : props.toolbarTitle;
   const { create, rest: afterCreate } =
     screenHeader === undefined
       ? { create: undefined, rest: [toolbarEnd] }

@@ -227,15 +227,13 @@ describe("iOS fields stay grouped rows", () => {
   beforeEach(() => setPlatform("ios"));
   afterEach(() => setPlatform(originalOs as "android" | "ios"));
 
-  test("a text line draws no outlined field and keeps the required placeholder", () => {
+  test("a text line draws no outlined field and no required placeholder", () => {
     render(
       <NativeField id="title" label="Titel" required>
         <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
       </NativeField>,
     );
     expect(screen.queryByTestId("title-label-outline")).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Titel" }).getAttribute("placeholder")).toBe(
-      "Required",
-    );
+    expect(screen.getByRole("textbox", { name: "Titel" }).getAttribute("placeholder")).toBeNull();
   });
 });

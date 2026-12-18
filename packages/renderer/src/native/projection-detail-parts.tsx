@@ -41,8 +41,12 @@ import {
   sectionHeadingStyle,
 } from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
+import { NativeCell, NativeGroup } from "./system-cells.tsx";
+import { isSystemLook } from "./system-look.ts";
 import { DisclosureChevron } from "./system-symbol.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { isExceptionTone } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const partStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -50,6 +54,8 @@ const partStyles = createThemedStyles((colors) => {
     // Android's bar is a surface of its own without a large title under it, so the badge needs the gap to it.
     header: { marginHorizontal: 20, marginTop: Platform.OS === "android" ? 16 : 4, gap: 8 },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    statusLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+    statusDot: { width: 8, height: 8, borderRadius: 4 },
     subtitle: { fontSize: 15, color: colors.mutedForeground, ...font },
     subtitleLink: { color: colors.primary },
     screenDescription: {
@@ -137,6 +143,38 @@ export function fieldValueText(
   return readOnlyDisplayText(field, locale, translate);
 }
 
+/** Whether the read view would only show the placeholder dash for this field. */
+export function isEmptyField(
+  field: EditFieldViewModel,
+  locale: string,
+  translate: Translate,
+): boolean {
+  if (deriveNativeFileDisplay(field.renderer) !== undefined) {
+    return fileIdsOf(field.value).length === 0;
+  }
+  if (field.type === "reference" && field.refEntity !== undefined) {
+    return isEmptyCellValue(field.value);
+  }
+  return fieldValueText(field, locale, translate) === EMPTY_VALUE_PLACEHOLDER;
+}
+
+/** The fields the header already shows (title, status badges, subtitle parts); the body need not repeat them. */
+export function headerFieldKeysOf(screen: ProjectionDetailScreenWithTarget): ReadonlySet<string> {
+  const keys = new Set<string>();
+  const { header } = screen;
+  if (screen.recordTitleField !== undefined) keys.add(screen.recordTitleField);
+  if (header === undefined) return keys;
+  keys.add(header.title);
+  if (header.status !== undefined) keys.add(header.status);
+  if (header.secondaryStatus !== undefined) keys.add(header.secondaryStatus);
+  const { subtitle } = header;
+  if (typeof subtitle === "string") keys.add(subtitle);
+  else if (subtitle !== undefined) {
+    for (const part of subtitle) keys.add(typeof part === "string" ? part : part.field);
+  }
+  return keys;
+}
+
 export function recordTitleOf(
   screen: ProjectionDetailScreenWithTarget,
   record: Record_,
@@ -175,6 +213,64 @@ function subtitleOf(
   );
 }
 
+function DetailBadges({
+  header,
+  record,
+  statusText,
+  secondaryText,
+}: {
+  readonly header: NonNullable<ProjectionDetailScreenWithTarget["header"]>;
+  readonly record: Record_;
+  readonly statusText: string;
+  readonly secondaryText: string;
+}): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  const theme = useNativeTheme();
+  if (isSystemLook(theme)) {
+    // Contacts and Settings state the status as a grey line; only an exception gets a dot.
+    const entries = [
+      {
+        text: statusText,
+        tone: headerStatusTone(header, record),
+      },
+      {
+        text: secondaryText,
+        tone: headerSecondaryStatusTone(header, record),
+      },
+    ].filter((entry) => entry.text !== "");
+    const exceptionTone = entries.map((entry) => entry.tone).find(isExceptionTone);
+    return (
+      <View style={styles.statusLine} testID="projection-detail-status">
+        {exceptionTone === undefined ? null : (
+          <View
+            testID="projection-detail-status-dot"
+            style={[styles.statusDot, { backgroundColor: toneFill(theme, exceptionTone) }]}
+          />
+        )}
+        <Text style={styles.subtitle}>{entries.map((entry) => entry.text).join(" · ")}</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.badges}>
+      {header.status !== undefined && statusText !== "" ? (
+        <NativeStatusBadge
+          value={statusText}
+          tone={headerStatusTone(header, record)}
+          testId="projection-detail-status"
+        />
+      ) : null}
+      {header.secondaryStatus !== undefined && secondaryText !== "" ? (
+        <NativeStatusBadge
+          value={secondaryText}
+          tone={headerSecondaryStatusTone(header, record)}
+          testId="projection-detail-secondary-status"
+        />
+      ) : null}
+    </View>
+  );
+}
+
 /** Status badges and the record's subtitle under the large title. */
 export function DetailHeaderBlock(props: {
   readonly screen: ProjectionDetailScreenWithTarget;
@@ -184,6 +280,7 @@ export function DetailHeaderBlock(props: {
   readonly subtitleContext: SubtitleContext;
 }): ReactNode {
   const styles = useThemedStyles(partStyles);
+  const systemLook = isSystemLook(useNativeTheme());
   const { screen, record, translate } = props;
   const header = screen.header;
   const statusText = resolveHeaderStatusText(screen, record, translate);
@@ -192,49 +289,59 @@ export function DetailHeaderBlock(props: {
   const hasStatus = header?.status !== undefined && statusText !== "";
   const hasSecondary = header?.secondaryStatus !== undefined && secondaryText !== "";
   if (!hasStatus && !hasSecondary && subtitle.length === 0) return null;
+  // The iPhone system look has no link inside a line of text: the parts with a target become cells under the header.
+  const linkedParts = systemLook ? subtitle.filter((part) => part.onPress !== undefined) : [];
+  const plainSubtitle = systemLook
+    ? subtitle.filter((part) => part.onPress === undefined)
+    : subtitle;
   return (
-    <View style={styles.header} testID="projection-detail-header">
-      {hasStatus || hasSecondary ? (
-        <View style={styles.badges}>
-          {header !== undefined && hasStatus ? (
-            <NativeStatusBadge
-              value={statusText}
-              tone={headerStatusTone(header, record)}
-              testId="projection-detail-status"
+    <>
+      <View style={styles.header} testID="projection-detail-header">
+        {header !== undefined && (hasStatus || hasSecondary) ? (
+          <DetailBadges
+            header={header}
+            record={record}
+            statusText={statusText}
+            secondaryText={secondaryText}
+          />
+        ) : null}
+        {plainSubtitle.length === 0 ? null : (
+          <Text style={styles.subtitle} testID="projection-detail-subtitle">
+            {plainSubtitle.map((part, index) => (
+              <Fragment key={part.field}>
+                {index > 0 ? " · " : null}
+                {part.prefix === undefined ? null : `${part.prefix} `}
+                {part.onPress === undefined ? (
+                  part.text
+                ) : (
+                  <Text
+                    role="link"
+                    style={styles.subtitleLink}
+                    onPress={part.onPress}
+                    testID={`projection-detail-subtitle-${part.field}`}
+                  >
+                    {part.text}
+                  </Text>
+                )}
+              </Fragment>
+            ))}
+          </Text>
+        )}
+      </View>
+      {linkedParts.length === 0 ? null : (
+        <NativeGroup>
+          {linkedParts.map((part) => (
+            <NativeCell
+              key={part.field}
+              title={part.prefix ?? part.text}
+              {...(part.prefix !== undefined && { value: part.text })}
+              onPress={part.onPress ?? (() => {})}
+              testID={`projection-detail-subtitle-${part.field}`}
             />
-          ) : null}
-          {header !== undefined && hasSecondary ? (
-            <NativeStatusBadge
-              value={secondaryText}
-              tone={headerSecondaryStatusTone(header, record)}
-              testId="projection-detail-secondary-status"
-            />
-          ) : null}
-        </View>
-      ) : null}
-      {subtitle.length === 0 ? null : (
-        <Text style={styles.subtitle} testID="projection-detail-subtitle">
-          {subtitle.map((part, index) => (
-            <Fragment key={part.field}>
-              {index > 0 ? " · " : null}
-              {part.prefix === undefined ? null : `${part.prefix} `}
-              {part.onPress === undefined ? (
-                part.text
-              ) : (
-                <Text
-                  role="link"
-                  style={styles.subtitleLink}
-                  onPress={part.onPress}
-                  testID={`projection-detail-subtitle-${part.field}`}
-                >
-                  {part.text}
-                </Text>
-              )}
-            </Fragment>
           ))}
-        </Text>
+        </NativeGroup>
       )}
-    </View>
+    </>
   );
 }
 
@@ -312,6 +419,7 @@ export function ValueRow({
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
   const styles = useThemedStyles(partStyles);
+  const systemLook = isSystemLook(useNativeTheme());
   if (onPress === undefined && contactHref !== undefined) {
     return (
       <Pressable
@@ -339,7 +447,8 @@ export function ValueRow({
       >
         <Text style={base.label}>{label}</Text>
         <View style={[base.value, styles.sectionRowEnd]}>
-          <Text style={[base.valueText, styles.linkValue]}>{value}</Text>
+          {/* The system look shows the target by the chevron, like Settings; the value stays grey. */}
+          <Text style={[base.valueText, systemLook ? undefined : styles.linkValue]}>{value}</Text>
           {Platform.OS === "android" ? null : <DisclosureChevron />}
         </View>
       </Pressable>

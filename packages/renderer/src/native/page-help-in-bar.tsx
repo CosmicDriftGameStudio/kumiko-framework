@@ -1,11 +1,26 @@
 import { isValidElement, type ReactNode, useEffect, useState } from "react";
+import { StyleSheet, Text } from "react-native";
 import {
   PageHelpBody,
   PageHelpButton,
   type PageHelpButtonProps,
 } from "../components/page-help-button.tsx";
 import type { HeaderButtonSpec } from "./header-bridge.ts";
+import { fontFamilyStyle } from "./palette.ts";
 import { NativeSheet } from "./sheet.tsx";
+import { NativeGroup } from "./system-cells.tsx";
+import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+
+const helpStyles = createThemedStyles((colors) =>
+  StyleSheet.create({
+    text: {
+      padding: 16,
+      fontSize: 17,
+      color: colors.foreground,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
+  }),
+);
 
 type SetBarButtons = (buttons: readonly HeaderButtonSpec[]) => void;
 
@@ -41,6 +56,40 @@ export function PageHelpInBar({
       testID="page-help-drawer"
     >
       <PageHelpBody sections={sections} translate={translate} />
+    </NativeSheet>
+  );
+}
+
+/** A screen's description as a help button in the bar that opens the text in a sheet, so the page itself carries no explaining paragraph. */
+export function DescriptionHelpInBar({
+  text,
+  title,
+  setBarButtons,
+}: {
+  readonly text: string;
+  readonly title: string;
+  readonly setBarButtons: SetBarButtons;
+}): ReactNode {
+  const styles = useThemedStyles(helpStyles);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    setBarButtons([
+      { key: "help", label: title, symbol: "questionmark.circle", onPress: () => setOpen(true) },
+    ]);
+    return () => setBarButtons([]);
+  }, [setBarButtons, title]);
+  return (
+    <NativeSheet
+      visible={open}
+      title={title}
+      onClose={() => setOpen(false)}
+      testID="description-help-drawer"
+    >
+      <NativeGroup>
+        <Text selectable style={styles.text}>
+          {text}
+        </Text>
+      </NativeGroup>
     </NativeSheet>
   );
 }

@@ -25,6 +25,7 @@ import {
 } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
+import { NativeButton } from "./button.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import {
@@ -34,7 +35,7 @@ import {
   useHeaderBridge,
 } from "./header-bridge.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
-import type { SheetProps } from "./sheet.tsx";
+import { NativeSheet as ChromeSheet, type SheetProps } from "./sheet.tsx";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
 import { sheetLeftItemOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
@@ -380,4 +381,91 @@ function StackedSheet({ stack, ...props }: SheetProps & { readonly stack: SheetS
 export function SystemHeaderSheet(props: SheetProps): ReactNode {
   const { stack } = useSheetStackValue();
   return <StackedSheet stack={stack} {...props} />;
+}
+
+export type NativeFormSheetProps = {
+  readonly open: boolean;
+  readonly title: string;
+  /** The cross on the left. With `dirty` the sheet asks before it runs. */
+  readonly onCancel: () => void;
+  /** The check mark on the right. */
+  readonly onDone: () => void;
+  readonly doneDisabled?: boolean;
+  /** Unsaved edits are open: closing asks first and the swipe down is off. */
+  readonly dirty?: boolean;
+  /** Names the check mark for screen readers and the drawn fallback; default is the translated "Done". */
+  readonly doneLabel?: string;
+  readonly testID?: string;
+  readonly children: ReactNode;
+};
+
+function DoneAction({
+  label,
+  disabled,
+  dirty,
+  onDone,
+}: {
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly dirty: boolean;
+  readonly onDone: () => void;
+}): ReactNode {
+  const store = useContext(SheetHeaderContext);
+  const latestDone = useRef(onDone);
+  latestDone.current = onDone;
+  useEffect(() => {
+    store?.set({ label, disabled, loading: false, onPress: () => latestDone.current() });
+    return () => store?.set(null);
+  }, [store, label, disabled]);
+  useEffect(() => {
+    store?.setDirty?.(dirty);
+  }, [store, dirty]);
+  return null;
+}
+
+/** A sheet with a cross on the left and a check mark on the right: the system header on iPhone, a drawn header with a done button in the footer elsewhere. */
+export function NativeFormSheet({
+  open,
+  title,
+  onCancel,
+  onDone,
+  doneDisabled = false,
+  dirty = false,
+  doneLabel,
+  testID,
+  children,
+}: NativeFormSheetProps): ReactNode {
+  const t = useTranslation();
+  const askToDiscard = useDiscardQuestion();
+  const inSystemHeader = useContext(SheetChromeContext) !== undefined;
+  const label = doneLabel ?? t("kumiko.actions.done");
+  // The system sheet asks for itself while it knows the sheet is dirty.
+  const onClose =
+    !inSystemHeader && dirty
+      ? () => askToDiscard(onCancel, doneDisabled ? undefined : onDone)
+      : onCancel;
+  return (
+    <ChromeSheet
+      visible={open}
+      title={title}
+      onClose={onClose}
+      testID={testID}
+      footer={
+        inSystemHeader ? undefined : (
+          <NativeButton
+            variant="primary"
+            width="full"
+            disabled={doneDisabled}
+            onClick={onDone}
+            testId="sheet-done"
+          >
+            {label}
+          </NativeButton>
+        )
+      }
+    >
+      <DoneAction label={label} disabled={doneDisabled} dirty={dirty} onDone={onDone} />
+      {children}
+    </ChromeSheet>
+  );
 }

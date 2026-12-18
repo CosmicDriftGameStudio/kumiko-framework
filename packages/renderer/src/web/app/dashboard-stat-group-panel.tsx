@@ -91,7 +91,9 @@ function statsForViewport(
   stats: DashboardStatGroupPanel["stats"],
   belowSm: boolean,
 ): DashboardStatGroupPanel["stats"] {
-  return belowSm ? stats.filter((stat) => stat.hideOnNarrow === undefined) : stats;
+  return belowSm
+    ? stats.filter((stat) => stat.hideOnNarrow === undefined || stat.hideOnNarrow === "native")
+    : stats;
 }
 
 function StatCells({
