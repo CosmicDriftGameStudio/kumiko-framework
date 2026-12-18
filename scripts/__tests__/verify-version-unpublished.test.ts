@@ -1,10 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const SCRIPTS_DIR = fileURLToPath(new URL("..", import.meta.url));
+import { afterAll, describe, expect, test } from "bun:test";
+import { createNpmStubRepo } from "./npm-stub-repo";
 
 const NPM_STUB = `#!/usr/bin/env bash
 if [ "$1" = "view" ]; then
@@ -22,33 +17,11 @@ fi
 exit 1
 `;
 
-let stubDir = "";
-let repoDir = "";
+const repo = createNpmStubRepo("verify-version-unpublished.sh", NPM_STUB);
+repo.setVersion("0.431.0");
+const runCheck = (env: Record<string, string>) => repo.run([], env);
 
-function runCheck(env: Record<string, string>) {
-  const result = Bun.spawnSync(["bash", "scripts/verify-version-unpublished.sh"], {
-    cwd: repoDir,
-    env: { PATH: `${stubDir}:${process.env["PATH"] ?? ""}`, HOME: process.env["HOME"] ?? "", ...env },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return { code: result.exitCode, output: `${result.stdout.toString()}${result.stderr.toString()}` };
-}
-
-beforeAll(() => {
-  stubDir = mkdtempSync(join(tmpdir(), "verify-unpublished-stubs-"));
-  writeFileSync(join(stubDir, "npm"), NPM_STUB, { mode: 0o755 });
-  repoDir = mkdtempSync(join(tmpdir(), "verify-unpublished-repo-"));
-  mkdirSync(join(repoDir, "scripts"));
-  mkdirSync(join(repoDir, "packages/framework"), { recursive: true });
-  writeFileSync(join(repoDir, "packages/framework/package.json"), JSON.stringify({ name: "@cosmicdrift/kumiko-framework", version: "0.431.0" }));
-  copyFileSync(join(SCRIPTS_DIR, "verify-version-unpublished.sh"), join(repoDir, "scripts", "verify-version-unpublished.sh"));
-});
-
-afterAll(() => {
-  rmSync(stubDir, { recursive: true, force: true });
-  rmSync(repoDir, { recursive: true, force: true });
-});
+afterAll(repo.remove);
 
 describe("verify-version-unpublished.sh", () => {
   test("a version npm answers E404 for passes", () => {

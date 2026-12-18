@@ -1,10 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const SCRIPTS_DIR = fileURLToPath(new URL("..", import.meta.url));
+import { afterAll, describe, expect, test } from "bun:test";
+import { createNpmStubRepo } from "./npm-stub-repo";
 
 const NPM_STUB = `#!/usr/bin/env bash
 if [ "$1" = "view" ] && [ "$3" = "dist-tags.latest" ]; then
@@ -18,36 +13,11 @@ fi
 exit 1
 `;
 
-let stubDir = "";
-let repoDir = "";
+const repo = createNpmStubRepo("guard-hotfix-line.sh", NPM_STUB);
+const { setVersion } = repo;
+const runGuard = (branch: string, env: Record<string, string>) => repo.run([branch], env);
 
-function setVersion(version: string): void {
-  writeFileSync(join(repoDir, "packages/framework/package.json"), JSON.stringify({ name: "@cosmicdrift/kumiko-framework", version }));
-}
-
-function runGuard(branch: string, env: Record<string, string>) {
-  const result = Bun.spawnSync(["bash", "scripts/guard-hotfix-line.sh", branch], {
-    cwd: repoDir,
-    env: { PATH: `${stubDir}:${process.env["PATH"] ?? ""}`, HOME: process.env["HOME"] ?? "", ...env },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return { code: result.exitCode, output: `${result.stdout.toString()}${result.stderr.toString()}` };
-}
-
-beforeAll(() => {
-  stubDir = mkdtempSync(join(tmpdir(), "guard-hotfix-stubs-"));
-  writeFileSync(join(stubDir, "npm"), NPM_STUB, { mode: 0o755 });
-  repoDir = mkdtempSync(join(tmpdir(), "guard-hotfix-repo-"));
-  mkdirSync(join(repoDir, "scripts"));
-  mkdirSync(join(repoDir, "packages/framework"), { recursive: true });
-  copyFileSync(join(SCRIPTS_DIR, "guard-hotfix-line.sh"), join(repoDir, "scripts", "guard-hotfix-line.sh"));
-});
-
-afterAll(() => {
-  rmSync(stubDir, { recursive: true, force: true });
-  rmSync(repoDir, { recursive: true, force: true });
-});
+afterAll(repo.remove);
 
 describe("guard-hotfix-line.sh", () => {
   test("same line on branch, package and npm latest passes", () => {
