@@ -23,6 +23,11 @@ export type BroadcastScopeValue = (typeof BroadcastScope)[keyof typeof Broadcast
 export const RecipientState = { waiting: "waiting", handedOver: "handed-over" } as const;
 export type RecipientStateValue = (typeof RecipientState)[keyof typeof RecipientState];
 
+// What the recipient table freezes for a person who deleted their account: the numbers of a
+// finished broadcast must not change when someone leaves.
+export type PersonResult =
+  "sent" | "bounced" | "only-app" | "on-the-way" | "waiting" | "stopped" | "not-reached";
+
 export const BroadcastHandlers = {
   create: "broadcasts:write:create",
   change: "broadcasts:write:change",

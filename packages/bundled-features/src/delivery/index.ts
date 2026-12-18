@@ -115,6 +115,7 @@ export {
   type TenantSender,
   tenantSenderFor,
 } from "./sender-settings.ts";
+export { SENDER_TEST_MAIL_EN } from "./sender-test-strings.ts";
 export {
   buildSystemChannelContext,
   type SystemChannelContextDeps,

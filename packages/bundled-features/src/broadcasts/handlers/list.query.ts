@@ -1,5 +1,6 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { BroadcastScope, BroadcastState } from "../constants.ts";
 import { loadResults } from "../results.ts";
@@ -7,6 +8,12 @@ import { broadcastDb } from "../store.ts";
 import { type BroadcastRow, broadcastsTable } from "../tables.ts";
 import { listFilter, MAX_ROWS, moment, resultColumnText, textOf } from "./query-text.ts";
 import { operator } from "./shared.ts";
+
+function instantOf(value: string | undefined): Temporal.Instant | undefined {
+  if (value === undefined) return undefined;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? undefined : Temporal.Instant.fromEpochMilliseconds(ms);
+}
 
 export const listBroadcastsQuery = defineQueryHandler({
   name: "list",
@@ -23,27 +30,49 @@ export const listBroadcastsQuery = defineQueryHandler({
   handler: async (query, ctx) => {
     const db = broadcastDb(ctx);
     const text = textOf(ctx);
-    const states = new Set<string>((query.payload.filters ?? []).flatMap((f) => f.value));
+    const states = (query.payload.filters ?? []).flatMap((f) => f.value);
     const needle = query.payload.search?.toLowerCase();
-    const all = await selectMany<BroadcastRow>(
-      db,
-      broadcastsTable,
-      {},
-      {
-        orderBy: { col: "insertedAt", direction: "desc" },
+    const from = instantOf(query.payload.from);
+    const toEnd = instantOf(query.payload.to)?.add({ hours: 24 });
+    // State and period narrow the query itself, so the newest 25 are taken from what matches.
+    const where = {
+      ...(states.length > 0 && { state: { in: states } }),
+      ...((from !== undefined || toEnd !== undefined) && {
+        insertedAt: {
+          ...(from !== undefined && { gte: from }),
+          ...(toEnd !== undefined && { lte: toEnd }),
+        },
+      }),
+    };
+    const newestFirst = { col: "insertedAt", direction: "desc" } as const;
+    let rows: readonly BroadcastRow[];
+    if (needle === undefined || needle === "") {
+      rows = await selectMany<BroadcastRow>(db, broadcastsTable, where, {
+        orderBy: newestFirst,
         limit: MAX_ROWS,
-      },
-    );
-    const from = query.payload.from === undefined ? undefined : Date.parse(query.payload.from);
-    const to = query.payload.to === undefined ? undefined : Date.parse(query.payload.to);
-    const rows = all.filter((row) => {
-      if (states.size > 0 && !states.has(row.state)) return false;
-      if (needle !== undefined && !row.subject.toLowerCase().includes(needle)) return false;
-      const at = row.insertedAt.epochMilliseconds;
-      return (
-        (from === undefined || at >= from) && (to === undefined || at <= to + 24 * 3600 * 1000)
+      });
+    } else {
+      // The subject search ignores case, which the query cannot: find the matches first, then cut to 25.
+      const subjects = await selectMany<Pick<BroadcastRow, "id" | "subject">>(
+        db,
+        broadcastsTable,
+        where,
+        { fields: ["id", "subject"], orderBy: newestFirst },
       );
-    });
+      const ids = subjects
+        .filter((row) => row.subject.toLowerCase().includes(needle))
+        .slice(0, MAX_ROWS)
+        .map((row) => row.id);
+      rows =
+        ids.length === 0
+          ? []
+          : await selectMany<BroadcastRow>(
+              db,
+              broadcastsTable,
+              { id: { in: ids } },
+              { orderBy: newestFirst },
+            );
+    }
     return {
       rows: await Promise.all(
         rows.map(async (row) => {

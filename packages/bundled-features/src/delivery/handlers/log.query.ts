@@ -302,9 +302,9 @@ function matchingNotificationTypes(
   return matches;
 }
 
-const SEARCHABLE_PEOPLE_LIMIT = 500;
-
-// People with at least one logged delivery whose name contains the search text.
+// People with at least one delivery inside the filters whose name contains the search text. The
+// ids come from the deliveries themselves, so old rows and former members stay findable and a
+// recipient filter already set cannot be replaced by the search.
 async function matchingPeople(
   db: TenantDb,
   registry: Registry,
@@ -313,16 +313,27 @@ async function matchingPeople(
 ): Promise<readonly string[]> {
   const needle = search?.toLowerCase();
   if (needle === undefined || needle === "") return [];
-  const recent = await selectMany<DeliveryLogRow>(db, deliveryAttemptsTable, where, {
-    orderBy: [{ col: "createdAt", direction: "desc" }],
-    limit: SEARCHABLE_PEOPLE_LIMIT,
-  });
-  const names = await loadDisplayNames(db, registry, recent);
-  const matching = new Set<string>();
+  if (registry.getFeature(USER_FEATURE) === undefined) return [];
+  const recipients = await selectMany<{ recipientId: string | null }>(
+    db,
+    deliveryAttemptsTable,
+    where,
+    {
+      distinctOn: ["recipientId"],
+      fields: ["recipientId"],
+      orderBy: [{ col: "recipientId", direction: "asc" }],
+    },
+  );
+  const recipientIds = recipients
+    .map((row) => row.recipientId)
+    .filter((id): id is string => id !== null && id !== SYSTEM_USER_ID && isUuid(id));
+  if (recipientIds.length === 0) return [];
+  const names = await resolveUserDisplayNames(db, recipientIds);
+  const matching: string[] = [];
   for (const [id, name] of names) {
-    if (name.toLowerCase().includes(needle)) matching.add(id);
+    if (name.toLowerCase().includes(needle)) matching.push(id);
   }
-  return [...matching];
+  return matching;
 }
 
 // The search matches the plain names of the kinds of message people see in the list. A name that

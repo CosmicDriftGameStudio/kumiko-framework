@@ -45,7 +45,6 @@ export const approveBroadcastWrite = defineWriteHandler({
         mailOnly: false,
       });
     }
-    const excludedCount = audience.excluded.reduce((sum, group) => sum + group.count, 0);
     const approved = await broadcastExecutor.update(
       {
         id: row.id,
@@ -57,7 +56,6 @@ export const approveBroadcastWrite = defineWriteHandler({
           approvalWithdrawnByUserId: null,
           approvalWithdrawnAt: null,
           recipientCount: audience.recipients.length,
-          excludedCount,
           excludedJson: JSON.stringify(audience.excluded),
         },
       },

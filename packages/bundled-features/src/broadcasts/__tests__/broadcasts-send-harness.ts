@@ -69,7 +69,8 @@ const mailProbe = defineFeature("broadcast-mail-probe", (r) => {
     name: DELIVERY_CHANNEL_EXTENSION,
     entity: "email",
     mode: "queued",
-    resolve: async (userId: string) => `${userId}@mail.test`,
+    resolve: async (userId: string) =>
+      peopleWithoutAddress.has(userId) ? null : `${userId}@mail.test`,
     render: async () => ({ html: "<p>x</p>", subject: "x" }),
     send: async (address: string): Promise<ChannelResult> => {
       sentMails.push(address);
@@ -79,6 +80,8 @@ const mailProbe = defineFeature("broadcast-mail-probe", (r) => {
 });
 
 export const sentMails: string[] = [];
+// People the mail channel finds no address for.
+export const peopleWithoutAddress = new Set<string>();
 export const queuedJobs: DispatchedJob[] = [];
 // People whose hand-over throws, to prove one failing person does not block the rest.
 export const failingPeople = new Set<string>();
@@ -89,6 +92,7 @@ export function resetSendState(): void {
   sentMails.length = 0;
   queuedJobs.length = 0;
   failingPeople.clear();
+  peopleWithoutAddress.clear();
   beforeNotify.hook = undefined;
 }
 

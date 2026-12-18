@@ -1,22 +1,32 @@
 import type { UserDataDeleteHook, UserDataExportHook } from "@cosmicdrift/kumiko-framework/engine";
-import { broadcastRecipientsTable } from "../../broadcasts/index.ts";
+import {
+  type BroadcastRecipientRow,
+  broadcastRecipientsTable,
+  detachDeletedPerson,
+} from "../../broadcasts/index.ts";
 import { featureMounted } from "./feature-mounted.ts";
-
-// The send list of a broadcast names the person only by id and has no event stream, so a direct
-// DELETE is rebuild-safe. The sums of the broadcast stay: they count rows, they do not name anyone.
 
 export const broadcastRecipientExportHook: UserDataExportHook = async (ctx) => {
   if (!featureMounted(ctx, "broadcasts")) return null;
-  const rows = await ctx.db.selectMany(broadcastRecipientsTable, { userId: ctx.userId });
+  const rows = await ctx.db.selectMany<
+    Pick<BroadcastRecipientRow, "broadcastId" | "state" | "createdAt">
+  >(broadcastRecipientsTable, { userId: ctx.userId });
   if (rows.length === 0) return null;
   return {
     entity: "broadcast-recipient",
-    rows: rows.map((r) => ({ state: r["state"] ?? null, round: r["round"] ?? null })),
+    rows: rows.map((r) => ({
+      broadcastId: r.broadcastId,
+      state: r.state,
+      createdAt: r.createdAt.toString(),
+    })),
   };
 };
 
+// The send list names the person only by id, but its rows are the sums of a proof that must read
+// the same in a year. So the row stays with its outcome and loses the id instead of being deleted.
+// It runs before the delivery hooks, which drop the person's queued mails and change that outcome.
 export const broadcastRecipientDeleteHook: UserDataDeleteHook = async (ctx) => {
   // skip: broadcasts not mounted, its table does not exist.
   if (!featureMounted(ctx, "broadcasts")) return;
-  await ctx.db.deleteMany(broadcastRecipientsTable, { userId: ctx.userId });
+  await detachDeletedPerson(ctx.db, ctx.userId);
 };

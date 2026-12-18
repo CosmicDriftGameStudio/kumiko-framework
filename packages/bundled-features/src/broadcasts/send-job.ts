@@ -29,6 +29,12 @@ import {
 
 const systemUser = createSystemUser(SYSTEM_TENANT_ID);
 
+function laterOf(a: Temporal.Instant | null, b: Temporal.Instant | null): Temporal.Instant | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Temporal.Instant.compare(a, b) >= 0 ? a : b;
+}
+
 function isDue(row: BroadcastRow, now: Temporal.Instant): boolean {
   return row.sendAt === null || Temporal.Instant.compare(row.sendAt, now) <= 0;
 }
@@ -119,8 +125,9 @@ async function finishWhenNothingIsOpen(
   broadcastId: string,
 ): Promise<void> {
   const row = await loadBroadcast(db, broadcastId);
-  if (row === undefined || row.state !== BroadcastState.sending) return;
-  const startedAt = row.sendAt ?? row.approvedAt;
+  if (row === undefined || !isRunning(row)) return;
+  // The lifetime counts from when the sending could start: a date in the past (or none) means right after approval.
+  const startedAt = laterOf(row.sendAt, row.approvedAt);
   const expired =
     startedAt !== null &&
     Temporal.Instant.compare(

@@ -48,10 +48,12 @@ describe("a team leader may do nothing", () => {
     for (const name of Object.values(BroadcastHandlers)) {
       const refused = await send.stack.http.writeErr(name, payload, leader);
       expect(refused.code, name).not.toBe("validation_error");
+      expect(refused.httpStatus, name).toBe(403);
     }
     for (const name of Object.values(BroadcastQueries)) {
       const refused = await send.stack.http.queryErr(name, payload, leader);
       expect(refused.code, name).not.toBe("validation_error");
+      expect(refused.httpStatus, name).toBe(403);
     }
   });
 });

@@ -28,7 +28,8 @@ export const copyBroadcastWrite = defineWriteHandler({
         linkUrl: row.linkUrl,
         linkLabel: row.linkLabel,
         chosenTenantIds: row.chosenTenantIds,
-        sendAt: row.sendAt,
+        // A copy is a new message: the old date would be in the past by the time it is approved.
+        sendAt: null,
       },
       systemUser,
       db,

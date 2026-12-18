@@ -188,6 +188,7 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.recipients.col.message": { en: "Message" },
   "broadcasts.recipients.col.result": { en: "Result" },
   "broadcasts.recipients.empty": { en: "Nobody yet" },
+  "broadcasts.recipients.deletedAccount": { en: "Deleted account" },
   "broadcasts.notify.approval.title": { en: "Approval needed: {subject}" },
   "broadcasts.notify.approval.body": { en: "A broadcast message waits for a second person." },
   "broadcasts.notify.rejected.title": { en: "Rejected: {subject}" },
@@ -210,5 +211,7 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Subject and text are needed, and a link needs its label",
   },
   "broadcasts.errors.broadcast_probe_limit": { en: "At most {limit} tests per hour" },
-  "broadcasts.errors.broadcast_no_address": { en: "No email address is stored for you" },
+  "broadcasts.errors.broadcast_no_address": {
+    en: "The test could not reach you: no email address is stored or mail is switched off",
+  },
 };

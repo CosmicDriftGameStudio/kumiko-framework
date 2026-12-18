@@ -13,7 +13,7 @@ Delivery administration: proof of a sent mail, substitutes, the sender of a work
 
 <!-- kumiko-changes
 feature: delivery
-type: feature
+type: improvement
 title: Proof of sent mails, substitutes, workspace sender and defaults per role
 detail: New screens "Absences" (a member for themselves, an admin for everyone) and "Sender" (name and reply address per workspace as normal config values, with a test mail to oneself; sign-in and security mails keep the app's name), and a role choice in the team defaults (of several roles or a role and everyone the stronger default wins). A substitute's copy names the absent person in the title, the mail subject and the mail footer and carries no unsubscribe link. The proof detail shows address and text only to those who may open them. New tables store_delivery_proofs and read_delivery_absences, column on_behalf_of_user_id on store_delivery_attempts, column role on read_notification_policies. The retention job keeps log lines of proof messages as long as the proof, deletes expired proofs and is registered even with attemptLogRetentionDays false. Detail screens with cards print in two columns without navigation.
 migration: Apps that mount delivery run `kumiko-schema generate` and ship the migration that adds the tables store_delivery_proofs and read_delivery_absences, the columns on_behalf_of_user_id and role, the index store_delivery_attempts_tenant_id_recipient_id_created_at_idx and recreates the unique index of read_notification_policies with role. Existing defaults get the role empty and keep applying to everyone.

@@ -51,7 +51,12 @@ const ADMINISTRATIONS = [NOTICES_TENANTS.berger.tenantId, NOTICES_TENANTS.nord.t
 const SENT_SUBJECT = "Neue Funktion: Mitteilungen";
 const STOP_REASON = "Falscher Termin im Text";
 const REJECT_NOTE = "Die Umfrage braucht erst eine Einwilligung, bitte den Absatz dazu ergänzen.";
-const SCHEDULED_AT = "2027-01-04T08:00:00Z";
+// Relative to today so the scheduled message stays in the future whenever the demo is started;
+// a full hour, because that is the grid the form offers.
+const SCHEDULED_AT = Temporal.Now.instant()
+  .add({ hours: 17 * 24 })
+  .round({ smallestUnit: "hour" })
+  .toString();
 
 export const seedBroadcasts: SeedFn = async (stack) => {
   const operatorOf = (id: string): SessionUser => ({

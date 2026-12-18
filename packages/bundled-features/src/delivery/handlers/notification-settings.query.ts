@@ -7,7 +7,7 @@ import type {
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { mailAddressHash } from "../address-block.ts";
-import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
+import { collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
@@ -48,7 +48,6 @@ export const notificationSettingsQuery = defineQueryHandler({
     "Returns the calling user's notification settings per category and channel for every tenant they belong to: own choice, effective value, team default, whether it is locked and by whom; use it to draw the settings screen.",
   systemScope: true,
   handler: async (query, ctx): Promise<NotificationSettingsResult> => {
-    const collectedMailHours = collectedMailHoursOf(ctx.registry);
     const { id: userId, tenantId: currentTenantId } = query.user;
     const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId, ctx.locale);
     const tenantIds = memberships.map((membership) => membership.tenantId);

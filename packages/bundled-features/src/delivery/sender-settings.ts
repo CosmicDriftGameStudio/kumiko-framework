@@ -23,18 +23,6 @@ const hasControlCharacter = (value: string): boolean =>
     return code < 0x20 || code === 0x7f;
   });
 
-const senderNameSchema = z
-  .string()
-  .max(80)
-  .refine((value) => !hasControlCharacter(value), "must be one line without control characters")
-  .refine((value) => !value.includes("@"), "must not contain an address");
-
-const replyToSchema = z
-  .string()
-  .max(254)
-  .refine((value) => !hasControlCharacter(value), "must be one line without control characters")
-  .pipe(z.email());
-
 export type SenderField = keyof typeof SenderConfigKeys;
 
 export type SenderIssue = "tooLong" | "controlCharacter" | "containsAddress" | "invalidAddress";
@@ -45,9 +33,9 @@ export function senderIssue(field: SenderField, value: string): SenderIssue | nu
   if (value.length > (field === "senderName" ? 80 : 254)) return "tooLong";
   if (hasControlCharacter(value)) return "controlCharacter";
   if (field === "senderName") {
-    return senderNameSchema.safeParse(value.trim()).success ? null : "containsAddress";
+    return value.includes("@") ? "containsAddress" : null;
   }
-  return replyToSchema.safeParse(value.trim()).success ? null : "invalidAddress";
+  return z.email().safeParse(value.trim()).success ? null : "invalidAddress";
 }
 
 export function savedReplyTo(raw: unknown): string | undefined {

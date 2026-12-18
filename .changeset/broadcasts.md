@@ -6,7 +6,7 @@ New feature `broadcasts`: broadcast messages from the operator to all or chosen 
 
 <!-- kumiko-changes
 feature: broadcasts
-type: feature
+type: improvement
 title: Broadcast messages with second approval and stop
 detail: A SystemAdmin writes a text, a different SystemAdmin approves it after seeing the text and the checked recipient count. The recipient list is frozen at approval, one job hands the message to delivery person by person (email and in-app entry, category `operator-news`, 14 days). One press on stop withdraws everything still queued and nobody gets anything more by email; continue sends only to those whose mail has not gone out. A probe goes to the own address only, at most 10 per hour. Subject keys with the prefix `broadcast:` are reserved to this feature.
 migration: None. The table `store_broadcast_recipients` and the entity `broadcast` come with the next migration of the app.

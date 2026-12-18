@@ -5,11 +5,7 @@ import {
   PII_ERASED_SENTINEL,
   type SubjectId,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import {
-  type DbConnection,
-  deleteMany,
-  insertOnConflictDoNothing,
-} from "@cosmicdrift/kumiko-framework/db";
+import { type DbConnection, deleteMany, upsertOnConflict } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { type EnvelopeCipher, isStoredEnvelope } from "@cosmicdrift/kumiko-framework/secrets";
@@ -140,7 +136,7 @@ export async function openProofContent(
   return parseJsonContent(plaintext);
 }
 
-// The unique attempt id makes a retried send job a no-op instead of a second proof.
+// One proof per attempt: a retry renders anew, so the latest try replaces text and keep date.
 export async function storeProof(
   db: DbConnection,
   input: StoreProofInput,
@@ -151,7 +147,7 @@ export async function storeProof(
     { tenantId: input.tenantId, recipientId: input.recipientId },
     cipher,
   );
-  await insertOnConflictDoNothing(
+  await upsertOnConflict(
     db,
     deliveryProofsTable,
     {
@@ -162,7 +158,7 @@ export async function storeProof(
       content,
       keepUntil: input.keepUntil,
     },
-    { conflictKeys: ["deliveryAttemptId"] },
+    { conflictKeys: ["deliveryAttemptId"], update: { content, keepUntil: input.keepUntil } },
   );
 }
 

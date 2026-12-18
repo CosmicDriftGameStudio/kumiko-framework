@@ -71,6 +71,7 @@ function timesOf(
 function keepNoteOf(input: {
   readonly hasText: boolean;
   readonly neverLeft: boolean;
+  readonly isWaiting: boolean;
   readonly proof: ProofRow | undefined;
   readonly keepsProof: boolean;
   readonly personDeleted: boolean;
@@ -79,17 +80,28 @@ function keepNoteOf(input: {
   readonly timeZone: string;
 }): ProofNote {
   const { proof } = input;
-  if (input.neverLeft) return { key: "delivery.proof.keep.notSent" };
   if (input.hasText && proof !== undefined) {
-    return {
-      key: "delivery.proof.keep.until",
-      params: { date: dayText(proof.keepUntil, input.locale, input.timeZone) },
-    };
+    const date = dayText(proof.keepUntil, input.locale, input.timeZone);
+    // A send that failed after the text was sealed keeps that text: it is the attempt's, not a sent mail's.
+    return input.neverLeft
+      ? { key: "delivery.proof.keep.untilNotSent", params: { date } }
+      : { key: "delivery.proof.keep.until", params: { date } };
   }
+  if (input.neverLeft) return { key: "delivery.proof.keep.notSent" };
   if (!input.keepsProof) return { key: "delivery.proof.keep.none" };
   if (input.personDeleted) return { key: "delivery.proof.keep.deleted" };
   if (proof !== undefined) return { key: "delivery.proof.keep.locked" };
+  if (input.isWaiting) return { key: "delivery.proof.keep.waiting" };
   return { key: input.expired ? "delivery.proof.keep.expired" : "delivery.proof.keep.missing" };
+}
+
+async function loadAttempt(db: TenantDb, tenantId: string, id: string): Promise<AttemptRow> {
+  // A malformed id is an unknown delivery, not a database cast error.
+  const [row] = isUuid(id)
+    ? await selectMany<AttemptRow>(db, deliveryAttemptsTable, { id, tenantId })
+    : [];
+  if (row === undefined) throw new NotFoundError("deliveryAttempt", id);
+  return row;
 }
 
 export function createProofDetailQuery(roles: readonly string[]) {
@@ -104,11 +116,7 @@ export function createProofDetailQuery(roles: readonly string[]) {
     handler: async (query, ctx) => {
       const { tenantId } = query.user;
       const db = ctx.systemDb.scopedTo(tenantId);
-      const [row] = await selectMany<AttemptRow>(db, deliveryAttemptsTable, {
-        id: query.payload.id,
-        tenantId,
-      });
-      if (row === undefined) throw new NotFoundError("deliveryAttempt", query.payload.id);
+      const row = await loadAttempt(db, tenantId, query.payload.id);
 
       const entry = catalogEntryOf(ctx.registry, row.notificationType);
       const keepDays = entry === undefined ? undefined : proofKeepDaysOf(entry);
@@ -169,6 +177,7 @@ export function createProofDetailQuery(roles: readonly string[]) {
         keepNote: keepNoteOf({
           hasText: content !== null,
           neverLeft: stages.neverLeft,
+          isWaiting: row.status === "queued",
           proof,
           keepsProof: keepDays !== undefined,
           personDeleted,

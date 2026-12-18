@@ -43,6 +43,9 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
     "No se conservó ningún texto de este mensaje. El tipo, la hora y el resultado se conservan.",
   "delivery.proof.keep.locked": "El texto se conserva, pero ahora mismo no se puede abrir.",
   "delivery.proof.keep.notSent": "El correo no salió, por eso no hay texto.",
+  "delivery.proof.keep.waiting": "El texto se guarda en cuanto sale el correo.",
+  "delivery.proof.keep.untilNotSent":
+    "El correo no salió. Este es el texto del intento. En la app nadie puede cambiar este registro. El registro y el texto se conservan hasta el {date}; si la persona elimina su cuenta, el texto desaparece antes.",
   "delivery.proof.next.bounced":
     "Mira la dirección. El siguiente paso es otra dirección o el correo postal. Esta página no vuelve a enviar nada.",
   "delivery.proof.next.blocked":

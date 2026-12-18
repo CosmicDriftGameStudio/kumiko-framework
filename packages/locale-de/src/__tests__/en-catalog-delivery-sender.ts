@@ -30,7 +30,7 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "screen:sender-settings.title": "Sender",
   "delivery:nav.sender": "Sender",
   "delivery:write:send-sender-test:title": "Send a test mail to myself",
-  "mail.senderTest.subject": "Test mail: this is how your mails arrive",
+  "mail.senderTest.subject": "Test email: this is how your emails arrive",
   "mail.senderTest.intro":
     "This is a test mail, sent only to you. The name in front of the address and the address that replies go to are the ones you saved for {workspace}. Nobody else got it.",
   "delivery.team.appliesTo": "Applies to",

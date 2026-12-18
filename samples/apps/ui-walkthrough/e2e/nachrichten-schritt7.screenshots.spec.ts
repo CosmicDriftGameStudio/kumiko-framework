@@ -25,6 +25,15 @@ const PHONE = { width: 390, height: 844 } as const;
 test.use({ locale: "de-DE", viewport: DESKTOP });
 test.describe.configure({ mode: "serial" });
 
+// The end of a substitute entry in the form's own format, relative to the day the pictures are taken.
+function daysFromToday(days: number): string {
+  return new Date(Date.now() + days * 24 * 3600 * 1000).toLocaleDateString("de-DE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
 async function signIn(page: Page, email: string, password: string): Promise<void> {
   const res = await page.request.post("/api/auth/login", { data: { email, password } });
   expect(res.ok()).toBe(true);
@@ -119,7 +128,7 @@ test("substitutes: list and new entry with the proposed substitute", async ({ pa
   await expect(page.getByText("Jonas Berger").first()).toBeVisible();
   await expect(page.getByText("Ab heute heißt: gilt sofort.")).toBeVisible();
   await shot(page, "vertretung-vorschlag");
-  await page.getByRole("textbox", { name: "bis (einschließlich)" }).fill("28.12.2026");
+  await page.getByRole("textbox", { name: "bis (einschließlich)" }).fill(daysFromToday(10));
   await shot(page, "vertretung-neu", true);
 });
 

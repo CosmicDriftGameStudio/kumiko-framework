@@ -4,7 +4,7 @@ import { parseRoles } from "@cosmicdrift/kumiko-framework/utils";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
-import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
+import { collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailOfCurrentTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import {
@@ -74,7 +74,6 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
     "Returns, for the admin's own tenant, the team default of every notice and alarm category on the mail channel, whether it is locked, how many members there are and who chose something else themselves (name and value, at most 100 names plus the total); use it to draw the team settings screen.",
   systemScope: true,
   handler: async (query, ctx): Promise<TeamNotificationSettingsResult> => {
-    const collectedMailHours = collectedMailHoursOf(ctx.registry);
     // scopedTo only accepts the handler's own tenant, so another tenant cannot be asked for.
     const { tenantId, id: userId } = query.user;
     const memberships = await readOwnMemberships(ctx.systemDb, userId);

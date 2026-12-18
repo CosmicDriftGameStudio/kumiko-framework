@@ -34,26 +34,36 @@ const httpsUrl = z
     }
   });
 
+// A cleared form field arrives as an empty string and means "nothing". optional() keeps the key
+// optional in the inferred type.
+function blankAsNothing<T extends z.ZodType>(schema: T) {
+  return z
+    .preprocess(
+      (value) => (typeof value === "string" && value.trim() === "" ? null : value),
+      schema.nullish(),
+    )
+    .optional();
+}
+
 // What the author types; the same fields on create and change. An empty sendAt means "right after approval".
 export const contentSchema = z.object({
   subject: z.string().trim().min(3).max(150),
   text: z.string().trim().min(1).max(5000),
-  linkUrl: httpsUrl.nullish(),
-  linkLabel: z.string().trim().min(1).max(80).nullish(),
+  linkUrl: blankAsNothing(httpsUrl),
+  linkLabel: blankAsNothing(z.string().trim().min(1).max(80)),
   scope: z.enum([BroadcastScope.all, BroadcastScope.chosen]),
   chosenTenantIds: z.array(z.string().min(1)).max(2000).nullish(),
   reach: z.enum([BroadcastReach.leaders, BroadcastReach.allMembers]),
-  sendAt: z
-    .string()
-    .refine((value) => {
+  sendAt: blankAsNothing(
+    z.string().refine((value) => {
       try {
         Temporal.Instant.from(value);
         return true;
       } catch {
         return false;
       }
-    })
-    .nullish(),
+    }),
+  ),
 });
 export type BroadcastContent = z.infer<typeof contentSchema>;
 
@@ -76,10 +86,7 @@ export function contentChanges(content: BroadcastContent) {
         ? JSON.stringify(content.chosenTenantIds ?? [])
         : null,
     reach: content.reach,
-    sendAt:
-      content.sendAt === null || content.sendAt === undefined || content.sendAt === ""
-        ? null
-        : Temporal.Instant.from(content.sendAt),
+    sendAt: content.sendAt == null ? null : Temporal.Instant.from(content.sendAt),
   };
 }
 
@@ -91,7 +98,6 @@ const DRAFT_RESET = {
   approvedByUserId: null,
   approvedAt: null,
   recipientCount: null,
-  excludedCount: null,
   excludedJson: null,
 } as const;
 

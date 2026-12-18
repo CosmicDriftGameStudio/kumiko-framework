@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -25,8 +26,12 @@ import { seedUser } from "../../user/seeding.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { PROOF_DETAIL_QUERY, type ProofNote } from "../proof-names.ts";
-import { storeProof } from "../proofs.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { openProofContent, storeProof } from "../proofs.ts";
+import {
+  deliveryAttemptsTable,
+  deliveryProofsTable,
+  notificationPreferencesTable,
+} from "../tables.ts";
 
 type Detail = {
   readonly typeLabel: string;
@@ -90,6 +95,9 @@ const ids = {
   onBehalf: crypto.randomUUID(),
   blocked: crypto.randomUUID(),
   collected: crypto.randomUUID(),
+  failedWithText: crypto.randomUUID(),
+  waiting: crypto.randomUUID(),
+  retried: crypto.randomUUID(),
 };
 let annaId = "";
 let thomasId = "";
@@ -151,10 +159,14 @@ beforeAll(async () => {
       error: "collected_into",
       recipientId: thomasId,
     }),
+    attempt(ids.failedWithText, { status: "failed", error: "send_failed", recipientId: thomasId }),
+    attempt(ids.waiting, { status: "queued", recipientId: thomasId }),
+    attempt(ids.retried, { recipientId: thomasId }),
   ]);
   const keepUntil = NOW.add({ hours: 24 * 365 * 3 });
   for (const [id, owner, tenant, subject] of [
     [ids.arrived, annaId, tenantId, "Mahnung Nr. 4711"],
+    [ids.failedWithText, thomasId, tenantId, "Versuch Nr. 1"],
     [ids.deleted, goneId, tenantId, "Geheim"],
     [ids.foreign, annaId, otherTenantId, "Fremde Mahnung"],
   ] as const) {
@@ -260,6 +272,48 @@ describe("proof page", () => {
     expect(detail.typeLabel.length).toBeGreaterThan(0);
   });
 
+  test("a send that failed after the text was sealed shows that text as the attempt's, not as a sent mail", async () => {
+    const detail = await detailOf(ids.failedWithText);
+    expect(detail.wasSent).toBe(false);
+    expect(detail.hasContent).toBe(true);
+    expect(detail.subject).toBe("Versuch Nr. 1");
+    expect(detail.stepSent.key).toBe("delivery.proof.sent.failed");
+    expect(detail.keepNote.key).toBe("delivery.proof.keep.untilNotSent");
+    expect(detail.keepNote.params?.["date"]).toBeDefined();
+  });
+
+  test("a mail that still waits says the text is saved once it goes out", async () => {
+    const detail = await detailOf(ids.waiting);
+    expect(detail.hasContent).toBe(false);
+    expect(detail.keepNote).toEqual({ key: "delivery.proof.keep.waiting" });
+  });
+
+  test("a retried attempt shows the text of the latest try and keeps one proof", async () => {
+    const store = (subject: string) =>
+      storeProof(
+        stack.db,
+        {
+          tenantId,
+          deliveryAttemptId: ids.retried,
+          recipientId: thomasId,
+          notificationType: PROVEN,
+          content: { subject, address: "retry@example.com", text: subject },
+          keepUntil: NOW.add({ hours: 24 * 365 * 3 }),
+        },
+        undefined,
+      );
+    await store("Erster Text");
+    await store("Zweiter Text");
+    const rows = await selectMany<{ content: string }>(stack.db, deliveryProofsTable, {
+      deliveryAttemptId: ids.retried,
+    });
+    expect(rows).toHaveLength(1);
+    expect((await openProofContent(rows[0]?.content ?? "", { tenantId }, undefined))?.subject).toBe(
+      "Zweiter Text",
+    );
+    expect((await detailOf(ids.retried)).subject).toBe("Zweiter Text");
+  });
+
   test("a substitution names the person it was meant for, on the page and in the list", async () => {
     const detail = await detailOf(ids.onBehalf);
     expect(detail.isOnBehalf).toBe(true);
@@ -278,6 +332,11 @@ describe("proof page", () => {
 });
 
 describe("who may open it", () => {
+  test("a malformed id is an unknown delivery, not a database error", async () => {
+    const err = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: "not-a-uuid" }, admin);
+    expect(err.httpStatus).toBe(404);
+  });
+
   test("another workspace gets nothing, not even for a known id", async () => {
     const err = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: ids.foreign }, admin);
     expect(err.httpStatus).toBe(404);
@@ -307,11 +366,11 @@ describe("log filters and search", () => {
       )
     ).rows.map((row) => row.id);
 
-  test('"Nicht angekommen" shows what came back or was blocked, not what arrived or is merely collected', async () => {
+  test("the filter for messages that did not arrive shows what came back or was blocked, not what arrived or is merely collected", async () => {
     const found = await idsOf({
       filters: [{ field: "status", op: "in", value: ["notArrived"] }],
     });
-    expect(new Set(found)).toEqual(new Set([ids.bounced, ids.blocked]));
+    expect(new Set(found)).toEqual(new Set([ids.bounced, ids.blocked, ids.failedWithText]));
   });
 
   test("the result filter by plain status and the person filter narrow the list", async () => {
@@ -329,11 +388,53 @@ describe("log filters and search", () => {
     expect(await idsOf({ search: "niemand-mit-diesem-namen" })).toEqual([]);
   });
 
+  test("a search cannot replace a person filter already set", async () => {
+    // Thomas stood in for Anna: searching "anna" inside Thomas's rows must not bring Anna's own rows back.
+    const found = await idsOf({
+      filters: [{ field: "recipientId", op: "in", value: [thomasId] }],
+      search: "anna",
+    });
+    expect(found).toEqual([]);
+  });
+
   test("the date range narrows the list", async () => {
     const tomorrow = NOW.add({ hours: 24 }).toString();
     expect(await idsOf({ from: tomorrow })).toEqual([]);
     expect((await idsOf({ from: NOW.subtract({ hours: 24 }).toString() })).length).toBeGreaterThan(
       0,
     );
+  });
+});
+
+describe("search in a long log", () => {
+  test("finds a person whose only delivery is older than the 500 newest rows", async () => {
+    const { id: oldId } = await seedUser(stack.db, {
+      email: "olga@example.com",
+      displayName: "Olga Alt",
+      passwordHash: "x",
+      emailVerified: true,
+    });
+    const rowOf = (recipientId: string, createdAt: Temporal.Instant) => ({
+      id: crypto.randomUUID(),
+      tenantId,
+      notificationType: PLAIN,
+      channel: "email",
+      recipientId,
+      recipientAddress: null,
+      status: "sent",
+      createdAt,
+    });
+    await seedRows(stack.db, deliveryAttemptsTable, [
+      rowOf(oldId, NOW.subtract({ hours: 24 * 400 })),
+      ...Array.from({ length: 501 }, () => rowOf(thomasId, NOW)),
+    ]);
+
+    const { rows } = await stack.http.queryOk<{ rows: readonly { recipientId: string }[] }>(
+      DeliveryQueries.log,
+      { limit: 50, search: "olga" },
+      admin,
+    );
+
+    expect(rows.map((row) => row.recipientId)).toEqual([oldId]);
   });
 });

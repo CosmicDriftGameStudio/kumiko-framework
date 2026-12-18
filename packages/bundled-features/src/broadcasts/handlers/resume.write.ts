@@ -1,4 +1,4 @@
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../../delivery/index.ts";
 import {
@@ -10,7 +10,7 @@ import {
 } from "../constants.ts";
 import { failBroadcast } from "../rules.ts";
 import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
-import { broadcastRecipientsTable } from "../tables.ts";
+import { type BroadcastRecipientRow, broadcastRecipientsTable } from "../tables.ts";
 
 import { hidden, operator, seen, systemUser } from "./shared.ts";
 
@@ -44,6 +44,37 @@ function summarizeAttempts(attempts: readonly AttemptRow[]): Map<string, Attempt
   return byUser;
 }
 
+type SendListEntry = Pick<BroadcastRecipientRow, "id" | "userId" | "state" | "mailOnly" | "result">;
+
+type NextTurn = Pick<BroadcastRecipientRow, "state" | "mailOnly">;
+
+const MAIL_SETTLED: NextTurn = { state: RecipientState.handedOver, mailOnly: false };
+const MAIL_MISSING: NextTurn = { state: RecipientState.waiting, mailOnly: true };
+const NOTHING_YET: NextTurn = { state: RecipientState.waiting, mailOnly: false };
+
+// Someone with any attempt already has the app entry; only the mail is missing.
+function nextTurnOf(summary: AttemptSummary | undefined): NextTurn {
+  if (summary === undefined) return NOTHING_YET;
+  return summary.mailFinal || summary.mailOptedOut ? MAIL_SETTLED : MAIL_MISSING;
+}
+
+// Every person is classified again, not only the handed-over ones: a crash between the hand-over
+// and saving the state leaves a waiting row whose app entry and mail already exist.
+// A person who deleted their account has a frozen result and a random id; nothing to send.
+async function reclassify(
+  db: TenantDb,
+  people: readonly SendListEntry[],
+  byUser: ReadonlyMap<string, AttemptSummary>,
+): Promise<void> {
+  for (const next of [MAIL_SETTLED, MAIL_MISSING, NOTHING_YET]) {
+    const ids = people
+      .filter((p) => p.result === null && nextTurnOf(byUser.get(p.userId)) === next)
+      .filter((p) => p.state !== next.state || p.mailOnly !== next.mailOnly)
+      .map((p) => p.id);
+    if (ids.length > 0) await db.updateMany(broadcastRecipientsTable, next, { id: { in: ids } });
+  }
+}
+
 export const resumeBroadcastWrite = defineWriteHandler({
   name: "resume",
   schema: seen,
@@ -65,40 +96,24 @@ export const resumeBroadcastWrite = defineWriteHandler({
       { fields: ["recipientId", "channel", "status", "error"] },
     );
     const byUser = summarizeAttempts(attempts);
-    const handedOver = await selectMany<{ readonly id: string; readonly userId: string }>(
+    const people = await selectMany<SendListEntry>(
       db,
       broadcastRecipientsTable,
-      { broadcastId: row.id, state: RecipientState.handedOver },
-      { fields: ["id", "userId"] },
+      { broadcastId: row.id },
+      { fields: ["id", "userId", "state", "mailOnly", "result"] },
     );
-    const unfinished = handedOver.filter((r) => {
-      const entry = byUser.get(r.userId);
-      return entry === undefined || (!entry.mailFinal && !entry.mailOptedOut);
-    });
-    // Someone with any attempt already has the app entry; only the mail is missing.
-    const mailOnlyIds = unfinished
-      .filter((r) => byUser.get(r.userId)?.any === true)
-      .map((r) => r.id);
-    const freshIds = unfinished.filter((r) => byUser.get(r.userId) === undefined).map((r) => r.id);
-    if (mailOnlyIds.length > 0) {
-      await db.updateMany(
-        broadcastRecipientsTable,
-        { state: RecipientState.waiting, mailOnly: true },
-        { id: { in: mailOnlyIds } },
-      );
-    }
-    if (freshIds.length > 0) {
-      await db.updateMany(
-        broadcastRecipientsTable,
-        { state: RecipientState.waiting, mailOnly: false },
-        { id: { in: freshIds } },
-      );
-    }
+    await reclassify(db, people, byUser);
     const resumed = await broadcastExecutor.update(
       {
         id: row.id,
         version: row.version,
-        changes: { state: BroadcastState.sending, round: row.round + 1, stopReason: null },
+        changes: {
+          state: BroadcastState.sending,
+          round: row.round + 1,
+          stopReason: null,
+          stoppedByUserId: null,
+          stoppedAt: null,
+        },
       },
       systemUser,
       db,

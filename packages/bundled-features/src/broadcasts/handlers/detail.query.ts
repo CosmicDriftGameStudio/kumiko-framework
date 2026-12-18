@@ -1,6 +1,6 @@
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
-import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { loadTenantNames } from "../../delivery/index.ts";
 import { resolveUserDisplayNames } from "../../user/index.ts";
@@ -230,7 +230,7 @@ export const broadcastDetailQuery = defineQueryHandler({
       approveConfirm: text("broadcasts.approve.confirm", {
         n: n(countNow),
         when:
-          row.sendAt === null
+          row.sendAt === null || Temporal.Instant.compare(row.sendAt, Temporal.Now.instant()) <= 0
             ? text("broadcasts.when.now")
             : moment(row.sendAt, ctx.tz.user, ctx.locale),
       }),

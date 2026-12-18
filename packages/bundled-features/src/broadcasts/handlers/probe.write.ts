@@ -41,7 +41,11 @@ export const probeBroadcastWrite = defineWriteHandler({
     if (lastHour.length >= PROBE_LIMIT_PER_HOUR) {
       return failBroadcast(BroadcastErrors.probeLimit, { limit: PROBE_LIMIT_PER_HOUR });
     }
-    await ctx.notify?.(BroadcastNotifications.message, {
+    // skip: no delivery mounted, the probe cannot go anywhere
+    if (ctx.notify === undefined) return failBroadcast(BroadcastErrors.noAddress);
+    // immediate: inside the write the delivery would wait for the commit and report nothing back.
+    const sent = await ctx.notify(BroadcastNotifications.message, {
+      immediate: true,
       to: event.user.id,
       subjectKey: `${PROBE_SUBJECT_KEY_PREFIX}${row.id}`,
       idempotencyKey: `${keyPrefix}${generateId()}`,
@@ -51,6 +55,11 @@ export const probeBroadcastWrite = defineWriteHandler({
         target: null,
       },
     });
+    // No address, a blocked address or a switched-off mail leaves nothing but a skipped row: not a probe.
+    const mailWentOut = sent.deliveries.some(
+      (d) => d.channel === EMAIL_CHANNEL_NAME && (d.status === "sent" || d.status === "queued"),
+    );
+    if (!mailWentOut) return failBroadcast(BroadcastErrors.noAddress);
     return { isSuccess: true, data: { id: row.id } };
   },
 });

@@ -51,7 +51,11 @@ export const sendSenderTestWrite = defineWriteHandler({
       immediate: true,
       locale,
     });
-    if (result.kind === "dispatched" && result.deliveries.some((d) => d.status === "failed")) {
+    // Blocked address, opt-out, kill switch or no mail channel log "skipped" or nothing: not a sent test.
+    const wentOut =
+      result.kind !== "dispatched" ||
+      result.deliveries.some((d) => d.status === "sent" || d.status === "queued");
+    if (!wentOut) {
       return unprocessable(DeliveryErrors.senderTestFailed, "delivery.errors.senderTestFailed");
     }
     // The page tells the person where the answer to the test mail must arrive.

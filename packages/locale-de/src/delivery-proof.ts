@@ -43,6 +43,9 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
     "Zu dieser Nachricht wurde kein Text aufbewahrt. Art, Zeit und Ergebnis bleiben.",
   "delivery.proof.keep.locked": "Der Text ist aufbewahrt, lässt sich aber gerade nicht öffnen.",
   "delivery.proof.keep.notSent": "Die Mail ging nicht raus, darum gibt es keinen Text.",
+  "delivery.proof.keep.waiting": "Der Text wird gespeichert, sobald die Mail rausgeht.",
+  "delivery.proof.keep.untilNotSent":
+    "Die Mail ging nicht raus. Das ist der Text des Versuchs. In der App kann niemand diesen Eintrag ändern. Eintrag und Text bleiben bis {date}; löscht die Person ihr Konto, verschwindet der Text früher.",
   "delivery.proof.next.bounced":
     "Nächster Schritt: eine andere Adresse oder die Post. Die Adresse lässt sich ansehen. Diese Seite schickt nichts erneut ab.",
   "delivery.proof.next.blocked":

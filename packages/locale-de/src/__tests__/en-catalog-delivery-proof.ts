@@ -41,6 +41,9 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
     "The text was not kept for this message. Kind, time and result remain.",
   "delivery.proof.keep.locked": "The text is kept but cannot be opened right now.",
   "delivery.proof.keep.notSent": "The mail did not go out, so there is no text.",
+  "delivery.proof.keep.waiting": "The text is saved as soon as the mail goes out.",
+  "delivery.proof.keep.untilNotSent":
+    "The mail did not go out. This is the text of the attempt. Nobody can change this entry in the app. The entry and its text are kept until {date}; if the person deletes their account, the text disappears earlier.",
   "delivery.proof.next.bounced":
     "Look at the address. Another address or the post is the next step. This page sends nothing again.",
   "delivery.proof.next.blocked":

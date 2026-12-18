@@ -96,7 +96,7 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.action.edit": "Modifier",
   "broadcasts.action.probe": "Test pour moi",
   "broadcasts.action.probe.done":
-    "Test envoyé à toi. L’objet commence par « Test : », il ne compte pas comme envoi.",
+    "Test envoyé à votre adresse. L’objet commence par « Test : », il ne compte pas comme envoi.",
   "broadcasts.action.submit": "Soumettre à validation",
   "broadcasts.action.submit.done": "Soumis. Les autres opérateurs sont prévenus.",
   "broadcasts.action.approve": "Valider",
@@ -112,7 +112,7 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.action.recipients": "Qui l'a reçu",
   "broadcasts.action.print": "Imprimer le justificatif",
   "broadcasts.approve.blocked":
-    "Ce texte vient de toi ou a été modifié par toi. Une autre personne doit le valider.",
+    "Ce texte vient de vous ou a été modifié par vous. Une autre personne doit le valider.",
   "broadcasts.approve.confirm":
     "À {n} personnes dans l'app et par e-mail, {when}. Qui a désactivé les e-mails le reçoit seulement dans l'app.",
   "broadcasts.approve.confirmBox": "{sentence}",
@@ -171,5 +171,26 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.errors.broadcast_incomplete":
     "L'objet et le texte sont requis, et un lien a besoin de son libellé",
   "broadcasts.errors.broadcast_probe_limit": "Au plus {limit} tests par heure",
-  "broadcasts.errors.broadcast_no_address": "Aucune adresse e-mail n'est enregistrée pour toi",
+  "broadcasts.errors.broadcast_no_address":
+    "Le test n'a pas pu vous parvenir : aucune adresse e-mail enregistrée ou l'e-mail est désactivé",
+  "broadcasts:entity:__action-form__:field:id": "Message",
+  "broadcasts:entity:__action-form__:field:version": "Version",
+  "broadcasts:entity:__action-form__:field:reach:option:leaders": "Seulement la direction",
+  "broadcasts:entity:__action-form__:field:reach:option:all-members": "Tous les membres",
+  "broadcasts:entity:__action-form__:field:scope:option:all": "Toutes les équipes",
+  "broadcasts:entity:__action-form__:field:scope:option:chosen": "Équipes choisies",
+  "broadcasts.list.col.written": "Écrit",
+  "broadcasts.detail.field.rejectedText": "Refusé par",
+  "broadcasts.detail.field.approveConfirm": "Envoi",
+  "broadcasts.detail.section.approval": "Ce qui se passe à la validation",
+  "broadcasts.detail.section.text": "Comment le message arrive",
+  "broadcasts.detail.section.recipients": "Destinataires",
+  "broadcasts.detail.section.result": "Résultat",
+  "broadcasts.detail.section.history": "Historique",
+  "broadcasts.who.rejected": "{name}, {when}",
+  "broadcasts.tenants.all": "Les {n} équipes",
+  "broadcasts.tenants.more": "et {n} autres",
+  "broadcasts.person.not-approved": "Pas encore validé",
+  "broadcasts.recipients.col.message": "Message",
+  "broadcasts.recipients.deletedAccount": "Compte supprimé",
 };

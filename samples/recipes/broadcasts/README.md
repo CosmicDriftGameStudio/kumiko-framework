@@ -22,4 +22,9 @@ delivery + channel-in-app (+ channel-email in a real app)
 broadcasts → the operator screens, the approval flow and the send job
 ```
 
-The test in `src/__tests__/feature.integration.test.ts` runs two operators from draft through approval to stop.
+## Using it: the flow of an operator console
+
+A host needs three things: `write`, `query` and a way to see why a call was refused. The flow below is embedded from `usage.ts`. This recipe's integration test (`src/__tests__/feature.integration.test.ts`) runs it with two operators against the real dispatcher and database: the author writes and submits, is refused when approving the own text (`broadcast_same_author`), the second operator approves, and stop ends the message.
+
+```ts file=<rootDir>/_samples/recipes-broadcasts/src/usage.ts
+```

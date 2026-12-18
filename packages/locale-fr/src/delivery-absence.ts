@@ -22,7 +22,7 @@ export const deliveryAbsenceFr: Readonly<Record<string, string>> = {
   "delivery.absence.end.done": "Le remplacement est terminé.",
   "delivery.absence.empty.title": "Pas encore de remplacement",
   "delivery.absence.empty.hint":
-    "Indique qui prend le relais pendant une absence. Le remplacement se termine tout seul le dernier jour.",
+    "Indiquez qui prend le relais pendant une absence. Le remplacement se termine tout seul le dernier jour.",
   "delivery.absence.field.userId": "Qui est absent",
   "delivery.absence.field.substituteUserId": "Remplaçant",
   "delivery.absence.field.startsOn": "Du",
@@ -36,13 +36,13 @@ export const deliveryAbsenceFr: Readonly<Record<string, string>> = {
   "delivery.absence.done": "Le remplacement est enregistré.",
   "delivery.absence.titleFor": "Remplacement de {name}",
   "delivery.absence.titleNoName": "Remplacement",
-  "delivery.errors.absenceOnlyOwn": "Tu ne peux enregistrer un remplacement que pour toi.",
+  "delivery.errors.absenceOnlyOwn": "Vous ne pouvez enregistrer un remplacement que pour vous.",
   "delivery.errors.absenceSamePerson": "Le remplaçant doit être une autre personne.",
   "delivery.errors.absenceEndBeforeStart": "Le dernier jour ne peut pas précéder le premier.",
   "delivery.errors.absenceInPast": "Le dernier jour est déjà passé.",
   "delivery.errors.absenceNotMember": "Les deux personnes doivent faire partie de l'équipe.",
   "delivery.errors.absenceOverlap":
-    "{name} a déjà un remplaçant du {from} au {to}. Mets-y d'abord fin ou choisis d'autres jours.",
+    "{name} a déjà un remplaçant du {from} au {to}. Mettez-y d'abord fin ou choisissez d'autres jours.",
   "delivery.errors.absenceNotFound": "Ce remplacement n'existe pas.",
   "delivery.errors.absenceAlreadyEnded": "Ce remplacement est déjà terminé.",
 };

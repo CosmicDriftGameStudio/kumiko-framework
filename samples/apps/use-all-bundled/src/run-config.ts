@@ -25,6 +25,7 @@ import {
 import { createAuthPasskeyFeature } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
 import { createBillingFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import { createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
+import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
 import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
 import { createCapOverviewFeature } from "@cosmicdrift/kumiko-bundled-features/cap-overview";
 import { createChannelDiscordFeature } from "@cosmicdrift/kumiko-bundled-features/channel-discord";
@@ -46,7 +47,6 @@ import { createComplianceProfilesOpsFeature } from "@cosmicdrift/kumiko-bundled-
 import { createConnectorsFeature } from "@cosmicdrift/kumiko-bundled-features/connectors";
 import { createCustomFieldsFeature } from "@cosmicdrift/kumiko-bundled-features/custom-fields";
 import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
-import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
 import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createDerivativesSharpFeature } from "@cosmicdrift/kumiko-bundled-features/derivatives-sharp";
 import { createDocumentDraftFeature } from "@cosmicdrift/kumiko-bundled-features/document-draft";

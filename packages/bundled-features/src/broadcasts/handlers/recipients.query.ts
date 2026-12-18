@@ -6,7 +6,7 @@ import { resolveUserDisplayNames } from "../../user/index.ts";
 import { resolveAudience } from "../audience.ts";
 import { loadResults, type PersonResult } from "../results.ts";
 import { broadcastDb, loadBroadcast } from "../store.ts";
-import { broadcastRecipientsTable } from "../tables.ts";
+import { type BroadcastRecipientRow, broadcastRecipientsTable } from "../tables.ts";
 import { MAX_RECIPIENT_ROWS, textOf } from "./query-text.ts";
 import { operator } from "./shared.ts";
 
@@ -25,12 +25,20 @@ export const broadcastRecipientsQuery = defineQueryHandler({
     if (row === undefined) return { rows: [] };
     // Before approval nobody is frozen yet: the list is the same count the approval would freeze.
     const frozen = row.recipientCount !== null;
-    const people = frozen
-      ? await selectMany<{ readonly userId: string; readonly tenantId: string }>(
+    const people: readonly {
+      readonly userId: string;
+      readonly tenantId: string;
+      readonly result?: PersonResult | null;
+    }[] = frozen
+      ? await selectMany<Pick<BroadcastRecipientRow, "userId" | "tenantId" | "result">>(
           db,
           broadcastRecipientsTable,
           { broadcastId: row.id },
-          { fields: ["userId", "tenantId"], orderBy: { col: "id" }, limit: MAX_RECIPIENT_ROWS },
+          {
+            fields: ["userId", "tenantId", "result"],
+            orderBy: { col: "id" },
+            limit: MAX_RECIPIENT_ROWS,
+          },
         )
       : (await resolveAudience(db, row)).recipients.slice(0, MAX_RECIPIENT_ROWS);
     const results = frozen ? await loadResults(db, row) : undefined;
@@ -49,7 +57,10 @@ export const broadcastRecipientsQuery = defineQueryHandler({
     return {
       rows: people.map((p) => ({
         id: p.userId,
-        name: names.get(p.userId) ?? "?",
+        name:
+          p.result == null
+            ? (names.get(p.userId) ?? "?")
+            : text("broadcasts.recipients.deletedAccount"),
         tenantName: tenantNames.get(p.tenantId) ?? p.tenantId,
         resultText: label(results?.perUser.get(p.userId)),
       })),

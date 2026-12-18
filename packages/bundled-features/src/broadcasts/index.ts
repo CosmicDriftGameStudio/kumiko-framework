@@ -1,6 +1,7 @@
 export {
   BROADCAST_SEND_JOB,
   BROADCASTS_FEATURE,
+  BroadcastErrors,
   BroadcastHandlers,
   BroadcastNotifications,
   BroadcastQueries,
@@ -10,5 +11,10 @@ export {
   BroadcastState,
 } from "./constants.ts";
 export { createBroadcastsFeature } from "./feature.ts";
-export { broadcastRecipientsTable } from "./tables.ts";
+export { detachDeletedPerson } from "./forget-recipient.ts";
+export {
+  type BroadcastRecipientRow,
+  broadcastRecipientsTable,
+  broadcastsTable,
+} from "./tables.ts";
 export { broadcastTenantDestroyHook } from "./tenant-destroy.ts";

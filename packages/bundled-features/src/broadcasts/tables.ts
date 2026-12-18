@@ -24,6 +24,7 @@ import type {
   BroadcastReachValue,
   BroadcastScopeValue,
   BroadcastStateValue,
+  PersonResult,
   RecipientStateValue,
 } from "./constants.ts";
 
@@ -67,7 +68,6 @@ export const broadcastEntity = createEntity({
     stopReason: createTextField(operatorText),
     rejectionNote: createTextField(operatorText),
     recipientCount: createNumberField({ integer: true }),
-    excludedCount: createNumberField({ integer: true }),
     // JSON list of { tenantId, reason, count } frozen with the approval.
     excludedJson: createLongTextField(technical),
   },
@@ -102,7 +102,6 @@ export const broadcastsTable = pgTable("read_broadcasts", {
   stopReason: text("stop_reason"),
   rejectionNote: text("rejection_note"),
   recipientCount: integer("recipient_count"),
-  excludedCount: integer("excluded_count"),
   excludedJson: text("excluded_json"),
 });
 
@@ -137,7 +136,6 @@ export type BroadcastRow = {
   readonly stopReason: string | null;
   readonly rejectionNote: string | null;
   readonly recipientCount: number | null;
-  readonly excludedCount: number | null;
   readonly excludedJson: string | null;
 };
 
@@ -156,6 +154,8 @@ export const broadcastRecipientsTable = pgTable(
     userId: text("user_id").notNull(),
     state: text("state").notNull().$type<RecipientStateValue>(),
     mailOnly: boolean("mail_only").notNull().default(false),
+    // Set when the person deleted their account: the row stays with a random userId and this outcome.
+    result: text("result").$type<PersonResult>(),
     createdAt: instant("created_at").default(sql`now()`).notNull(),
   },
   (t) => [
@@ -177,4 +177,6 @@ export type BroadcastRecipientRow = {
   readonly state: RecipientStateValue;
   // Set on resume for people whose app entry already exists: only the mail is sent again.
   readonly mailOnly: boolean;
+  readonly result: PersonResult | null;
+  readonly createdAt: Temporal.Instant;
 };

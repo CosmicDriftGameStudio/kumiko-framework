@@ -32,7 +32,6 @@ export function blankBroadcast(id: string, userId: string, content: BroadcastCon
     stopReason: null,
     rejectionNote: null,
     recipientCount: null,
-    excludedCount: null,
     excludedJson: null,
   };
 }

@@ -30,29 +30,87 @@ delivery + channel-in-app (+ channel-email in a real app)
 broadcasts → the operator screens, the approval flow and the send job
 ```
 
-The test in `src/__tests__/feature.integration.test.ts` runs two operators from draft through approval to stop.
+## Using it: the flow of an operator console
+
+A host needs three things: `write`, `query` and a way to see why a call was refused. The flow below is embedded from `usage.ts`. This recipe's integration test (`src/__tests__/feature.integration.test.ts`) runs it with two operators against the real dispatcher and database: the author writes and submits, is refused when approving the own text (`broadcast_same_author`), the second operator approves, and stop ends the message.
+
+```ts file=<rootDir>/_samples/recipes-broadcasts/src/usage.ts
+```
 
 ## Source files
 
 ### src/__tests__/feature.integration.test.ts
 
 ```ts
-// A message is written and cannot be approved by its author.
-// The author cannot approve alone; the full flow with two operators is in
-// packages/bundled-features/src/broadcasts/__tests__.
+// The documented flow with two operators: write, submit, the author is refused, the second operator
+// approves, stop. The code is the one embedded on the docs page (usage.ts, broadcastFlow).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
-import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
-import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
-import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import {
+  BroadcastErrors,
+  BroadcastState,
+  broadcastRecipientsTable,
+  broadcastsTable,
+  createBroadcastsFeature,
+} from "@cosmicdrift/kumiko-bundled-features/broadcasts";
+import {
+  createChannelInAppFeature,
+  inAppMessagesTable,
+} from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import {
+  configValuesTable,
+  createConfigFeature,
+} from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createDeliveryFeature,
+  deliveryWithdrawalsTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
+import {
+  createTenantFeature,
+  tenantMembershipsTable,
+} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import {
+  seedTenant,
+  seedTenantMembership,
+} from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { type BroadcastClient, broadcastFlow } from "../usage";
+
+const TENANT = testTenantId(9101);
 
 let stack: TestStack;
-const first = createTestUser({ id: 9101, roles: ["SystemAdmin"] });
+
+type Operator = ReturnType<typeof createTestUser>;
+
+async function seedOperator(name: string): Promise<Operator> {
+  const { id } = await seedUser(stack.db, {
+    email: `${name}@example.com`,
+    displayName: name,
+    passwordHash: "x",
+    emailVerified: true,
+    locale: "de",
+    roles: ["SystemAdmin"],
+  });
+  return createTestUser({ id, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] });
+}
+
+// Adapt the test stack to the host-facing client the docs embed uses.
+const clientOf = (as: Operator): BroadcastClient => ({
+  write: <T>(type: string, payload: unknown) => stack.http.writeOk<T>(type, payload, as),
+  query: <T>(type: string, payload: unknown) => stack.http.queryOk<T>(type, payload, as),
+  refused: async (type, payload) => {
+    const refusal = await stack.http.writeErr(type, payload, as);
+    return refusal.i18nKey ?? "";
+  },
+});
 
 beforeAll(async () => {
   stack = await setupTestStack({
@@ -65,6 +123,27 @@ beforeAll(async () => {
       createBroadcastsFeature(),
     ],
   });
+  await unsafePushTables(stack.db, {
+    configValuesTable,
+    tenantMembershipsTable,
+    deliveryWithdrawalsTable,
+    inAppMessagesTable,
+    broadcastsTable,
+    broadcastRecipientsTable,
+  });
+  await seedTenant(stack.db, { id: TENANT, key: `t-${TENANT}`, name: "Hausverwaltung Berger" });
+  const member = await seedUser(stack.db, {
+    email: "member@example.com",
+    displayName: "Lena Member",
+    passwordHash: "x",
+    emailVerified: true,
+    locale: "de",
+  });
+  await seedTenantMembership(stack.db, {
+    userId: member.id,
+    tenantId: TENANT,
+    roles: ["TenantMember"],
+  });
 });
 
 afterAll(async () => {
@@ -72,23 +151,78 @@ afterAll(async () => {
 });
 
 describe("broadcast message flow", () => {
-  test("the author cannot approve alone", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "broadcasts:write:create",
-      {
-        subject: "Wartung am Samstag",
-        text: "Von 6 bis 7 Uhr nicht erreichbar.",
-        scope: "all",
-        reach: "all-members",
-      },
-      first,
-    );
-    expect(id).toBeTruthy();
-    await stack.http.writeErr(
-      "broadcasts:write:approve",
-      { id, version: 1, expectedCount: 0 },
-      first,
-    );
+  test("the author is refused, the second operator approves, stop ends it", async () => {
+    const author = clientOf(await seedOperator("author"));
+    const approver = clientOf(await seedOperator("approver"));
+
+    const result = await broadcastFlow(author, approver);
+
+    expect(result.authorRefusal).toBe(`broadcasts.errors.${BroadcastErrors.sameAuthor}`);
+    expect(result.recipientCount).toBe(1);
+    expect(result.approvedState).toBe(BroadcastState.approved);
+    expect(result.stoppedState).toBe(BroadcastState.stopped);
   });
 });
+```
+
+### src/usage.ts
+
+```ts
+// Broadcasts: the flow an operator console drives.
+//
+// Two operators and four calls per message. A host needs only `write`, `query` and a way to see why
+// a call was refused, which any app dispatcher provides. This recipe's integration test runs
+// `broadcastFlow` below against the real dispatcher and database.
+
+export type BroadcastClient = {
+  write: <T>(type: string, payload: unknown) => Promise<T>;
+  query: <T>(type: string, payload: unknown) => Promise<T>;
+  // The call must be refused; answers the message key of the reason.
+  refused: (type: string, payload: unknown) => Promise<string>;
+};
+
+type Detail = { readonly version: number; readonly countNow: number; readonly state: string };
+
+const STOP_REASON = "Falscher Termin im Text";
+
+export async function broadcastFlow(author: BroadcastClient, approver: BroadcastClient) {
+  // 1. The author writes the text. Nothing is sent before a second operator approves it.
+  const { id } = await author.write<{ id: string }>("broadcasts:write:create", {
+    subject: "Wartung am Samstag",
+    text: "Von 6 bis 7 Uhr nicht erreichbar.",
+    scope: "all",
+    reach: "all-members",
+  });
+  const draft = await author.query<Detail>("broadcasts:query:detail", { id });
+  await author.write("broadcasts:write:submit", { id, version: draft.version });
+
+  // 2. The author cannot approve the own text; the refusal names the rule.
+  const submitted = await author.query<Detail>("broadcasts:query:detail", { id });
+  const authorRefusal = await author.refused("broadcasts:write:approve", {
+    id,
+    version: submitted.version,
+    expectedCount: submitted.countNow,
+  });
+
+  // 3. The second operator approves the version and the recipient count they saw.
+  const seen = await approver.query<Detail>("broadcasts:query:detail", { id });
+  await approver.write("broadcasts:write:approve", {
+    id,
+    version: seen.version,
+    expectedCount: seen.countNow,
+  });
+  const approved = await approver.query<Detail>("broadcasts:query:detail", { id });
+
+  // 4. One press on stop catches everything still queued, in every tenant.
+  await approver.write("broadcasts:write:stop", { id, reason: STOP_REASON });
+  const stopped = await approver.query<Detail>("broadcasts:query:detail", { id });
+
+  return {
+    id,
+    authorRefusal,
+    recipientCount: seen.countNow,
+    approvedState: approved.state,
+    stoppedState: stopped.state,
+  };
+}
 ```

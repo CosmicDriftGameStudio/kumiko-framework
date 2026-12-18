@@ -2,13 +2,11 @@
 // a closed tenant does not hold the end back, and the page counts what the log says.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { broadcastRecipientDeleteHook } from "../../user-data-rights-defaults/hooks/broadcast-recipient.userdata-hook.ts";
 import {
   BroadcastHandlers,
   BroadcastNotifications,
@@ -169,6 +167,26 @@ describe("sending and resuming", () => {
     expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
   });
 
+  test("a stop and resume after the crash still sends nobody twice", async () => {
+    const mia = await newMember(send, firstTenantId);
+    const id = await approvedBroadcast(send, author, reviewer);
+    await oneMinute(send);
+    // The hand-over happened but the state write was lost; then the operator stops and resumes.
+    await updateMany(
+      send.stack.db,
+      broadcastRecipientsTable,
+      { state: RecipientState.waiting },
+      { userId: mia },
+    );
+    await stopBroadcast(send, id, reviewer);
+    await resume(id);
+    await oneMinute(send);
+    await oneMinute(send);
+    expect(mailsTo(mia)).toBe(1);
+    expect(await appEntriesOf(send, mia)).toHaveLength(1);
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  });
+
   test("a closed tenant does not hold the end back and counts as not reached", async () => {
     const north = await newMember(send, secondTenantId);
     const id = await approvedBroadcast(send, author, reviewer);
@@ -194,22 +212,5 @@ describe("sending and resuming", () => {
       { id: secondTenantId },
       { projectionOnly: "test reopens the tenant" },
     );
-  });
-
-  test("deleting a person removes their rows from every broadcast", async () => {
-    const gone = await newMember(send, firstTenantId);
-    await approvedBroadcast(send, author, reviewer);
-    await broadcastRecipientDeleteHook(
-      {
-        db: createTenantDb({ db: send.stack.db, tenantId: firstTenantId, mode: "tenant" }),
-        registry: send.stack.registry,
-        tenantId: firstTenantId,
-        userId: gone,
-      },
-      "delete",
-    );
-    expect(
-      await selectMany(send.stack.db, broadcastRecipientsTable, { userId: gone }),
-    ).toHaveLength(0);
   });
 });

@@ -1,7 +1,12 @@
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../delivery/index.ts";
 import { inactiveTenantIds } from "./audience.ts";
-import { broadcastKeyPrefix, RecipientState, WITHDRAWN_ERROR } from "./constants.ts";
+import {
+  broadcastKeyPrefix,
+  type PersonResult,
+  RecipientState,
+  WITHDRAWN_ERROR,
+} from "./constants.ts";
 import { isEnded } from "./rules.ts";
 import {
   type BroadcastRecipientRow,
@@ -9,8 +14,7 @@ import {
   broadcastRecipientsTable,
 } from "./tables.ts";
 
-export type PersonResult =
-  "sent" | "bounced" | "only-app" | "on-the-way" | "waiting" | "stopped" | "not-reached";
+export type { PersonResult };
 
 export type BroadcastResults = {
   readonly perUser: ReadonlyMap<string, PersonResult>;
@@ -64,15 +68,51 @@ function personResult(
   return mail?.error === WITHDRAWN_ERROR ? "stopped" : "only-app";
 }
 
+// A person whose account is going away: what their mail came to, frozen into the row so the sums
+// stay the same. Only the delivery log of their own tenant is read; whether the broadcast was
+// stopped is not known here, so an open outcome is kept as "waiting" and settled by settledResult.
+export async function frozenResultOf(
+  db: TenantDb,
+  person: Pick<BroadcastRecipientRow, "userId" | "tenantId" | "broadcastId" | "state">,
+): Promise<PersonResult> {
+  const attempts = await selectMany<AttemptRow>(
+    db,
+    deliveryAttemptsTable,
+    {
+      tenantId: person.tenantId,
+      recipientId: person.userId,
+      idempotencyKey: { startsWith: broadcastKeyPrefix(person.broadcastId) },
+      channel: EMAIL_CHANNEL_NAME,
+    },
+    { fields: ["recipientId", "status", "error"] },
+  );
+  const result = personResult(person.state, bestMailPerUser(attempts).get(person.userId), {
+    closed: false,
+    ended: false,
+  });
+  return result === "on-the-way" ? "waiting" : result;
+}
+
+// A frozen outcome that was still open when the account went: the mail can never go out any more.
+// A stopped message says so, otherwise the person was not reached.
+function settledResult(frozen: PersonResult, ended: boolean): PersonResult {
+  if (frozen !== "waiting") return frozen;
+  return ended ? "stopped" : "not-reached";
+}
+
 // Mail outcome per person from the delivery log: "sent" means handed to the mail provider, not
 // read or arrived. A person whose mail was skipped on their own choice only has the app entry; a mail
 // the stop dropped counts as stopped. Someone in a tenant closed after approval was not reached.
 export async function loadResults(db: TenantDb, row: BroadcastRow): Promise<BroadcastResults> {
-  const people = await selectMany<Pick<BroadcastRecipientRow, "userId" | "tenantId" | "state">>(
+  const people = await selectMany<
+    Pick<BroadcastRecipientRow, "userId" | "tenantId" | "state" | "result">
+  >(
     db,
     broadcastRecipientsTable,
     { broadcastId: row.id },
-    { fields: ["userId", "tenantId", "state"] },
+    {
+      fields: ["userId", "tenantId", "state", "result"],
+    },
   );
   const closed = new Set(await inactiveTenantIds(db));
   const attempts = await selectMany<AttemptRow>(
@@ -98,11 +138,13 @@ export async function loadResults(db: TenantDb, row: BroadcastRow): Promise<Broa
   };
   const perUser = new Map<string, PersonResult>();
   for (const person of people) {
-    const mail = mailByUser.get(person.userId);
-    const result = personResult(person.state, mail, {
-      closed: closed.has(person.tenantId),
-      ended,
-    });
+    const result =
+      person.result === null
+        ? personResult(person.state, mailByUser.get(person.userId), {
+            closed: closed.has(person.tenantId),
+            ended,
+          })
+        : settledResult(person.result, ended);
     perUser.set(person.userId, result);
     sums[result] += 1;
   }

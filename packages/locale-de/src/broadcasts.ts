@@ -187,7 +187,9 @@ export const broadcastsDe: Readonly<Record<string, string>> = {
     "Zum Freigeben braucht es eine zweite Betreiberperson",
   "broadcasts.errors.broadcast_no_recipients": "Niemand würde diese Nachricht bekommen",
   "broadcasts.errors.broadcast_incomplete":
-    "Betreff und Text fehlen, und ein Link braucht seine Beschriftung",
+    "Betreff und Text sind nötig, und ein Link braucht seine Beschriftung",
   "broadcasts.errors.broadcast_probe_limit": "Höchstens {limit} Proben pro Stunde",
-  "broadcasts.errors.broadcast_no_address": "Für diese Person ist keine E-Mail-Adresse hinterlegt",
+  "broadcasts.errors.broadcast_no_address":
+    "Die Probe ging nicht raus: Es ist keine E-Mail-Adresse hinterlegt, oder E-Mails sind abgeschaltet",
+  "broadcasts.recipients.deletedAccount": "Gelöschtes Konto",
 };

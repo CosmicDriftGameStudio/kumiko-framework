@@ -203,12 +203,11 @@ export function teamDefaultFor(
   entry: NotificationCatalogEntry,
   channelName: string,
   policies: readonly NotificationPolicyRow[],
-  roles: readonly string[] = [],
 ): TeamDefault | undefined {
   if (channelName !== EMAIL_CHANNEL_NAME || (entry.kind !== "notice" && entry.kind !== "alarm")) {
     return undefined;
   }
-  const policy = resolveDefaultForRoles(policies, entry.category, channelName, roles);
+  const policy = resolveDefaultForRoles(policies, entry.category, channelName, []);
   return policy === undefined ? undefined : { mode: policy.mode, locked: policy.locked };
 }
 

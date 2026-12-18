@@ -188,5 +188,7 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.errors.broadcast_incomplete":
     "Subject and text are needed, and a link needs its label",
   "broadcasts.errors.broadcast_probe_limit": "At most {limit} tests per hour",
-  "broadcasts.errors.broadcast_no_address": "No email address is stored for you",
+  "broadcasts.errors.broadcast_no_address":
+    "The test could not reach you: no email address is stored or mail is switched off",
+  "broadcasts.recipients.deletedAccount": "Deleted account",
 };

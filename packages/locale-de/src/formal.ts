@@ -672,6 +672,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Ihre Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
   "delivery.errors.absenceOnlyOwn": "Sie können nur für sich selbst eine Vertretung eintragen.",
+  "delivery.errors.absenceOverlap":
+    "{name} hat von {from} bis {to} schon eine Vertretung. Beenden Sie sie zuerst oder wählen Sie andere Tage.",
   "delivery.absence.empty.hint":
     "Tragen Sie ein, wer einspringt, wenn jemand weg ist. Am letzten Tag endet sie von selbst.",
   "delivery.errors.modeOrEnabled":

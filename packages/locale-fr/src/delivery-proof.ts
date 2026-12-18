@@ -45,8 +45,11 @@ export const deliveryProofFr: Readonly<Record<string, string>> = {
   "delivery.proof.keep.locked":
     "Le texte est conservé, mais il ne peut pas être ouvert pour le moment.",
   "delivery.proof.keep.notSent": "L'e-mail n'est pas parti, il n'y a donc pas de texte.",
+  "delivery.proof.keep.waiting": "Le texte est conservé dès que l'e-mail part.",
+  "delivery.proof.keep.untilNotSent":
+    "L'e-mail n'est pas parti. Voici le texte de la tentative. Dans l'app, personne ne peut modifier cette entrée. L'entrée et le texte sont conservés jusqu'au {date} ; si la personne supprime son compte, le texte disparaît plus tôt.",
   "delivery.proof.next.bounced":
-    "Regarde l'adresse. Une autre adresse ou le courrier postal est l'étape suivante. Cette page n'envoie plus rien.",
+    "Regardez l'adresse. Une autre adresse ou le courrier postal est l'étape suivante. Cette page n'envoie plus rien.",
   "delivery.proof.next.blocked":
     "Étape suivante : une autre adresse ou le courrier postal. Le blocage peut être consulté sous « Adresses bloquées ». Cette page n'envoie rien de nouveau.",
   "delivery.proof.viewAddress": "Voir l'adresse",

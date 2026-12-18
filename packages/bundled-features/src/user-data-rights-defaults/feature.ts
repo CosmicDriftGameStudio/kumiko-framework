@@ -1,6 +1,7 @@
 import {
   defineFeature,
   EXT_USER_DATA,
+  EXT_USER_DATA_ORDER,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { apiTokenDeleteHook, apiTokenExportHook } from "./hooks/api-token.userdata-hook.ts";
@@ -162,6 +163,7 @@ export function createUserDataRightsDefaultsFeature(): FeatureDefinition {
       entity: "broadcast-recipient",
       export: broadcastRecipientExportHook,
       delete: broadcastRecipientDeleteHook,
+      order: EXT_USER_DATA_ORDER.REDACT_BEFORE_OWNER,
     });
 
     r.applyExtension({

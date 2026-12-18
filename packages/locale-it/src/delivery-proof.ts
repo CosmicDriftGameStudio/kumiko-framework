@@ -43,6 +43,9 @@ export const deliveryProofIt: Readonly<Record<string, string>> = {
     "Per questo messaggio non è stato conservato alcun testo. Tipo, ora e risultato restano.",
   "delivery.proof.keep.locked": "Il testo è conservato, ma al momento non si può aprire.",
   "delivery.proof.keep.notSent": "L'e-mail non è partita, quindi non c'è alcun testo.",
+  "delivery.proof.keep.waiting": "Il testo viene salvato non appena l'e-mail parte.",
+  "delivery.proof.keep.untilNotSent":
+    "L'e-mail non è partita. Questo è il testo del tentativo. Nell'app nessuno può modificare questa voce. La voce e il testo restano fino al {date}; se la persona elimina il suo account, il testo scompare prima.",
   "delivery.proof.next.bounced":
     "Guarda l'indirizzo. Il passo successivo è un altro indirizzo o la posta. Questa pagina non invia nulla di nuovo.",
   "delivery.proof.next.blocked":
