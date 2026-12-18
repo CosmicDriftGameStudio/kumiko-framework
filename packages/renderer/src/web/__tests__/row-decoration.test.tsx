@@ -236,7 +236,15 @@ describe("useRowDecoration after a failed refresh", () => {
     let failing = false;
     const query: MockQueryHandler = async () =>
       failing
-        ? { isSuccess: false, error: { code, httpStatus: 0, i18nKey: "", message: code } }
+        ? {
+            isSuccess: false,
+            error: {
+              code,
+              httpStatus: code === "access_denied" ? 403 : 0,
+              i18nKey: "",
+              message: code,
+            },
+          }
         : { isSuccess: true, data: { rows: [{ id: "a", stage: "kept" }] } };
     const dispatcher = createMockDispatcher({ query });
     const tree = (rows: readonly HarnessRow[]) => (
@@ -256,9 +264,35 @@ describe("useRowDecoration after a failed refresh", () => {
 });
 
 describe("useRowDecoration recovery", () => {
-  const failure = (code: string) => ({
+  const failure = (code: string, httpStatus = code === "access_denied" ? 403 : 0) => ({
     isSuccess: false as const,
-    error: { code, httpStatus: 0, i18nKey: "", message: code },
+    error: { code, httpStatus, i18nKey: "", message: code },
+  });
+
+  test("a server error followed by the identical answer shows the decoration again", async () => {
+    let failing = false;
+    const query: MockQueryHandler = async () =>
+      failing
+        ? failure("internal_error", 500)
+        : { isSuccess: true, data: { rows: [{ id: "a", stage: "kept" }] } };
+    const dispatcher = createMockDispatcher({ query });
+    const tree = (rows: readonly HarnessRow[]) => (
+      <DispatcherProvider dispatcher={dispatcher} retainedAnswers={5}>
+        <Harness rows={rows} resetKey="k1" token={rows} />
+        <Failure />
+      </DispatcherProvider>
+    );
+    const view = render(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("out").textContent).toBe("kept"));
+
+    failing = true;
+    view.rerender(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe("internal_error"));
+
+    failing = false;
+    view.rerender(tree([{ id: "a", stage: "raw" }]));
+    await waitFor(() => expect(screen.getByTestId("error").textContent).toBe(""));
+    expect(screen.getByTestId("out").textContent).toBe("kept");
   });
 
   test("after a network error the next list answer with the same ids asks again", async () => {

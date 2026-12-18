@@ -412,6 +412,8 @@ describe("setPreference for all memberships", () => {
 
     const settings = await overview(user);
     expect(settings.tenants.map((tenant) => tenant.tenantId)).toContain(SYSTEM_TENANT_ID);
+    const systemTenant = settings.tenants.find((tenant) => tenant.tenantId === SYSTEM_TENANT_ID);
+    expect(systemTenant?.tenantName).toBe("Platform");
 
     const result = await setOwn(user, "category:alerts", "never", { scope: "all-memberships" });
     expect(result.results?.map((entry) => entry.tenantId)).toContain(SYSTEM_TENANT_ID);

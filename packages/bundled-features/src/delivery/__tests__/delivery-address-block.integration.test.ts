@@ -229,6 +229,24 @@ describe("delivered after a block", () => {
   });
 });
 
+describe("a repeated bounce of a live block", () => {
+  test("moves the block forward, so a late delivered of an older mail does not lift it", async () => {
+    const tenant = testTenantId(813);
+    const address = "again@example.com";
+    const [first] = await sendOne(tenant, NOTICE, address);
+    await feedback(first?.id ?? "", "undeliverable", "again-1");
+
+    const [mailA] = await sendOne(tenant, SECURITY, address);
+    const sentB = await sendOne(tenant, SECURITY, address);
+    const mailB = sentB.find((row) => row.id !== mailA?.id);
+    expect(mailB?.status).toBe("sent");
+
+    await feedback(mailB?.id ?? "", "undeliverable", "again-2");
+    await feedback(mailA?.id ?? "", "delivered", "again-3");
+    expect(await activeBlocks(tenant)).toEqual([expect.objectContaining({ active: true })]);
+  });
+});
+
 describe("lifting a block", () => {
   test("a tenant admin cannot lift, the system admin can, mails flow again", async () => {
     const tenant = testTenantId(806);

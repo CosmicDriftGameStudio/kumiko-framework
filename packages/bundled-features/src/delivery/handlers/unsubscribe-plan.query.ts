@@ -58,7 +58,12 @@ export const unsubscribePlanQuery = defineQueryHandler({
       return { entries: [], maskedAddress: null, linkTenantId: query.user.tenantId, topic };
     }
 
-    const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId);
+    const memberships = await readRecipientTenants(
+      ctx.systemDb,
+      ctx.registry,
+      userId,
+      resolveMailLocale(query.payload.locale ?? "en"),
+    );
     // skip: the person left every tenant, the link acts on the tenant it was sent from
     if (memberships.length === 0) return null;
     const tenantIds = memberships.map((membership) => membership.tenantId);

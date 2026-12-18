@@ -10,6 +10,7 @@ import {
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import { isDeliveryMode, type PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../shared/index.ts";
@@ -56,6 +57,7 @@ export async function readRecipientTenants(
   systemDb: UncheckedSystemDb,
   registry: Registry,
   userId: string,
+  locale: string,
 ): Promise<readonly OwnMembership[]> {
   const memberships = await readOwnMemberships(systemDb, userId);
   if (memberships.some((membership) => membership.tenantId === SYSTEM_TENANT_ID)) {
@@ -66,8 +68,9 @@ export async function readRecipientTenants(
     "checks whether the signed-in person is an active SystemAdmin, who receives platform notifications in the system tenant without a membership",
   );
   if (!(await isActiveSystemAdmin(db, userId))) return memberships;
-  return [...memberships, { tenantId: SYSTEM_TENANT_ID, tenantName: SYSTEM_TENANT_ID }].sort(
-    (a, b) => a.tenantName.localeCompare(b.tenantName),
+  const tenantName = createDeclaredI18n(registry).t("delivery.settings.systemTenant", locale);
+  return [...memberships, { tenantId: SYSTEM_TENANT_ID, tenantName }].sort((a, b) =>
+    a.tenantName.localeCompare(b.tenantName),
   );
 }
 

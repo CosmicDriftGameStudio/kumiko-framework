@@ -178,10 +178,8 @@ export async function applyConfirmedEmailChange(
     version: owner.version,
     changes: { email: change.newEmail, emailVerified: true },
   });
-  if (!written.isSuccess) {
-    return written.error.code === VERSION_CONFLICT_CODE ? invalidVerificationToken() : written;
-  }
-  onLinkSpent();
+  // A write failure, also a version conflict, leaves the link valid: the client may retry it.
+  if (!written.isSuccess) return written;
 
   // The old mailbox learns of the change, so an owner whose sign-in was stolen notices it. The new
   // address stays out of the mail: the old mailbox may belong to somebody else by now.
@@ -200,6 +198,8 @@ export async function applyConfirmedEmailChange(
     locale,
     priority: "critical",
   });
+  // Last, so a failing notify gives the link back; if the update stays, the address digest no longer matches.
+  onLinkSpent();
   return { isSuccess: true, data: { kind: "email-changed" } };
 }
 

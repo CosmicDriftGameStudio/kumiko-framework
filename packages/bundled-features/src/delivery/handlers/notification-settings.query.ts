@@ -47,7 +47,7 @@ export const notificationSettingsQuery = defineQueryHandler({
   systemScope: true,
   handler: async (query, ctx): Promise<NotificationSettingsResult> => {
     const { id: userId, tenantId: currentTenantId } = query.user;
-    const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId);
+    const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId, ctx.locale);
     const tenantIds = memberships.map((membership) => membership.tenantId);
     const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds);
     const prefDb = ctx.systemDb.acknowledgeCrossTenant(

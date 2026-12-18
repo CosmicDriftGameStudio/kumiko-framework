@@ -156,6 +156,7 @@ export function createOutboxRunner(options: {
         if (
           item.state !== "sending" ||
           sendingNow.has(item.id) ||
+          store.isSent(item.id) ||
           !isOutboxItemOf(item, userId, tenantId)
         )
           continue;
@@ -170,10 +171,11 @@ export function createOutboxRunner(options: {
   async function drain(): Promise<PassResult> {
     // A failed clean-up must not hold back the items that did load.
     await store.ready.catch(() => undefined);
-    await releaseStuckSending();
+    // Removing first: a sent item must not be written back to waiting, and a full disk is freed by the removal.
     for (const item of store.snapshot()) {
       if (store.isSent(item.id)) await store.removeSent(item.id);
     }
+    await releaseStuckSending();
     const triedThisPass = new Set<string>();
     let result: PassResult = "done";
     while (!stopped && !options.isOffline()) {

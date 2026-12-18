@@ -121,7 +121,7 @@ export type QueryHubOptions = {
 };
 
 // A refusal says the old data must not be shown any more, whatever it was answered before.
-function isAccessRefusal(error: DispatcherError): boolean {
+export function isAccessRefusal(error: DispatcherError): boolean {
   return error.httpStatus === 401 || error.httpStatus === 403 || error.httpStatus === 404;
 }
 

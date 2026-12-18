@@ -139,9 +139,9 @@ export const setPreferenceWrite = defineWriteHandler({
 
     // The recipient tenants come from the database only; tenantIds can just narrow them. Without the
     // current tenant in the selection nothing is written there.
-    const memberships = (await readRecipientTenants(ctx.systemDb, ctx.registry, userId)).filter(
-      (membership) => tenantIds === undefined || tenantIds.includes(membership.tenantId),
-    );
+    const memberships = (
+      await readRecipientTenants(ctx.systemDb, ctx.registry, userId, ctx.locale)
+    ).filter((membership) => tenantIds === undefined || tenantIds.includes(membership.tenantId));
     const outcome = memberships.some((membership) => membership.tenantId === tenantId)
       ? await writeHere()
       : undefined;

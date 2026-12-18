@@ -86,7 +86,9 @@ async function applyToExisting(
   existing: BlockRow,
   input: SetAddressBlockInput,
 ): Promise<WriteResult<SetAddressBlockInput>> {
-  if (existing.active === input.active) return { isSuccess: true, data: input };
+  // skip: a lift of an already lifted block changes nothing
+  if (!input.active && !existing.active) return { isSuccess: true, data: input };
+  // A repeated bounce of a live block is written again: it moves the time a later "delivered" is compared against.
   const updated = await executor.update(
     {
       id: existing.id,

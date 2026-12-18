@@ -23,6 +23,7 @@ import {
   postJson,
   STATIC_NETWORK_REASON,
   STATIC_RATE_LIMITED_REASON,
+  STATIC_UNKNOWN_REASON,
   type StaticFailure,
   type StaticRequestOptions,
 } from "./static-client.ts";
@@ -215,7 +216,10 @@ export async function verifyEmail(token: string): Promise<AuthTokenResult> {
 const RETRYABLE_REASONS: ReadonlySet<string> = new Set([
   STATIC_NETWORK_REASON,
   STATIC_RATE_LIMITED_REASON,
+  // A proxy answering 502/503/504 during a deploy has no Kumiko error body.
+  STATIC_UNKNOWN_REASON,
   "internal_error",
+  "version_conflict",
 ]);
 
 // Needs a session, so it goes through /api/write; a signed-out visitor signs in first and returns.

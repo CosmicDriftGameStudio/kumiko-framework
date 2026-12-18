@@ -168,6 +168,8 @@ export interface RunRetentionCleanupResult {
   readonly skipped: readonly RetentionCleanupSkip[];
 }
 
+// id-cursor paging like purgeHardDeleteRowsWithFiles: rows whose op fails stay in the table, so an
+// unordered limit-page would fetch the same stuck rows every run. batchLimit bounds the successes.
 async function purgeMatchingRows(
   db: DbRunner,
   table: SchemaTable,
@@ -175,11 +177,21 @@ async function purgeMatchingRows(
   batchLimit: number,
   op: (id: EntityId) => Promise<{ readonly isSuccess: boolean }>,
 ): Promise<number> {
-  const rows = await selectMany<{ id: EntityId }>(db, table, where, { limit: batchLimit });
   let count = 0;
-  for (const row of rows) {
-    const res = await op(row.id);
-    if (res.isSuccess) count++;
+  let cursor: EntityId | null = null;
+  while (count < batchLimit) {
+    const pageWhere: WhereObject = cursor === null ? where : { ...where, id: { gt: cursor } };
+    const rows = await selectMany<{ id: EntityId }>(db, table, pageWhere, {
+      limit: batchLimit,
+      orderBy: { col: "id" },
+    });
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      cursor = row.id;
+      const res = await op(row.id);
+      if (res.isSuccess) count++;
+      if (count >= batchLimit) break;
+    }
   }
   return count;
 }

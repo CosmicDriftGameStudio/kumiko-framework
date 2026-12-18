@@ -461,6 +461,40 @@ describe("outbox runner", () => {
     expect(disk.files.has(`outbox-item-${item.id}.json`)).toBe(false);
   });
 
+  test("a sent item still on sending is removed even when writes fail, never put back to waiting", async () => {
+    const disk = fakeDisk();
+    const base = fakeFileStore(disk);
+    let failRemoval = true;
+    const store = outboxStoreFor({
+      ...base,
+      remove: async (name) => {
+        if (failRemoval && name.startsWith("outbox-item-")) throw new Error("busy");
+        return base.remove(name);
+      },
+      writeText: async (name, text) => {
+        if (!failRemoval && text.includes('"state":"waiting"')) throw new Error("disk full");
+        return base.writeText(name, text);
+      },
+    });
+    const item = await addItem(store);
+    let sends = 0;
+    const { runner } = runnerFor(store, {
+      inspection: async () => {
+        sends += 1;
+        return "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(store.snapshot()).toMatchObject([{ id: item.id, state: "sending" }]);
+
+    failRemoval = false;
+    runner.kick();
+    await settle();
+    expect(sends).toBe(1);
+    expect(store.snapshot()).toEqual([]);
+  });
+
   test("an item of another tenant is never sent; one without tenant belongs to the person", async () => {
     const store = startedStore(fakeDisk());
     const otherTenant = await addItem(store, { tenantId: "tenant-2" });

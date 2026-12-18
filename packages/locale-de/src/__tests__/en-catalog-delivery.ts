@@ -143,6 +143,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.savedBoth": "Saved for both workspaces",
   "delivery.settings.savedAll": "Saved for all {count} workspaces",
   "delivery.settings.savedOnly": "Saved, only for {name}",
+  "delivery.settings.systemTenant": "Platform",
   "delivery.settings.partialTitle": "Not saved everywhere",
   "delivery.settings.partialSaved": "Saved for {names}.",
   "delivery.settings.partialLocked": "{names}: fixed by the team, not changed.",

@@ -52,6 +52,7 @@ export const notificationSettingsIt: Readonly<Record<string, string>> = {
   "delivery.settings.savedBoth": "Salvato per entrambe le amministrazioni",
   "delivery.settings.savedAll": "Salvato per tutte e {count} le amministrazioni",
   "delivery.settings.savedOnly": "Salvato, solo per {name}",
+  "delivery.settings.systemTenant": "Piattaforma",
   "delivery.settings.partialTitle": "Non salvato ovunque",
   "delivery.settings.partialSaved": "Salvato per {names}.",
   "delivery.settings.partialLocked": "{names}: stabilito dal team, non modificato.",

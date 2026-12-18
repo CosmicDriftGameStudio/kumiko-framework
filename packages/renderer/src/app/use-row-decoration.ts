@@ -1,6 +1,7 @@
 import type { ListRowDecoration } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isAccessRefusal } from "../context/query-hub.ts";
 import { useQuery } from "../hooks/use-query.ts";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -178,13 +179,15 @@ export function useRowDecoration(
   const fieldsById = accumulated.fieldsById;
   // Without a connection the list keeps its last rows, so their decoration stays with them.
   const refused = error !== null && error.code !== "network_error";
+  // Other failures keep the fields: a retained answer that comes back unchanged does not absorb again.
+  const accessRefused = error !== null && isAccessRefusal(error);
   useEffect(() => {
     // A refusal says the old data must not be shown any more, also not after a later network error.
-    if (!refused) return;
+    if (!accessRefused) return;
     setStored((current) =>
       current.fieldsById.size === 0 ? current : { ...current, fieldsById: new Map() },
     );
-  }, [refused]);
+  }, [accessRefused]);
   const decorated = decoration !== undefined && !refused;
   return useMemo(
     () => (decorated ? applyDecorationFields(rows, fieldsById) : rows),
