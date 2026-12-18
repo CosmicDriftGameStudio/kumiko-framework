@@ -2,7 +2,7 @@
 // Focus: tenant isolation — a cross-tenant reference must NEVER be resolved
 // (TenantDb filters it), or eager loading would leak foreign rows into _refs.
 
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
@@ -17,7 +17,6 @@ import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import {
   configurePiiSubjectKms,
   encryptPiiFieldValues,
-  InMemoryKmsAdapter,
   isPiiCiphertext,
 } from "../../crypto/index.ts";
 import {
@@ -50,6 +49,7 @@ import {
 } from "../row-level-security-scope.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { createTenantDb } from "../tenant-db.ts";
+import { CountingKmsAdapter } from "./counting-kms-adapter.ts";
 
 const authorEntity = createEntity({
   name: "author",
@@ -168,7 +168,7 @@ const UNRESTRICTED = "88888888-8888-4888-8888-888888888888";
 const BROKEN = "77777777-7777-4777-8777-777777777777";
 const TEST_KEY = Buffer.from("a]bJm#kP9xQ2@wN!vL$hR5yT8eU0iO3f").toString("base64");
 const cipher = createTestEnvelopeCipher(TEST_KEY);
-const kms = new InMemoryKmsAdapter();
+const kms = new CountingKmsAdapter();
 
 const ownerUser = createTestUser({ id: 71, roles: ["admin"], tenantId: tenantA });
 const otherUser = createTestUser({ id: 72, roles: ["admin"], tenantId: tenantA });
@@ -535,24 +535,17 @@ describe("enrichWithReferences", () => {
     }
 
     test("share one key lookup", async () => {
-      const getKey = spyOn(kms, "getKey");
-      try {
-        expect(await referencedEmails()).toEqual(ids.map((id) => `${id}@acme.test`));
-        expect(getKey).toHaveBeenCalledTimes(1);
-      } finally {
-        getKey.mockRestore();
-      }
+      kms.keyLookups = 0;
+      expect(await referencedEmails()).toEqual(ids.map((id) => `${id}@acme.test`));
+      expect(kms.keyLookups).toBe(1);
     });
 
     test("a failed lookup drops one row, the next row asks again", async () => {
-      const getKey = spyOn(kms, "getKey").mockRejectedValueOnce(new Error("connection lost"));
-      try {
-        const emails = await referencedEmails();
-        expect(emails.filter((email) => email === undefined)).toHaveLength(1);
-        expect(getKey).toHaveBeenCalledTimes(2);
-      } finally {
-        getKey.mockRestore();
-      }
+      kms.keyLookups = 0;
+      kms.isNextLookupLost = true;
+      const emails = await referencedEmails();
+      expect(emails.filter((email) => email === undefined)).toHaveLength(1);
+      expect(kms.keyLookups).toBe(2);
     });
   });
 });

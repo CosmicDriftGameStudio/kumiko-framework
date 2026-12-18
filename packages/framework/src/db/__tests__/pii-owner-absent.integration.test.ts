@@ -4,7 +4,7 @@
 // with SubjectResolutionError. Real HTTP + setupTestStack; the DB is only read
 // for the raw-storage asserts.
 
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { configureBlindIndexKey, resetBlindIndexKeyForTests } from "../../crypto/blind-index.ts";
@@ -21,6 +21,7 @@ import { rebuildProjection } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { generateId } from "../../utils/index.ts";
 import { asRawClient } from "../query.ts";
+import { CountingKmsAdapter } from "./counting-kms-adapter.ts";
 
 const admin = TestUsers.admin;
 const OWNER = generateId();
@@ -135,17 +136,17 @@ async function listedNames(): Promise<unknown[]> {
 
 describe("key lookups of one list read", () => {
   test("rows of the same subject share one lookup, a later list looks up again", async () => {
-    const kms = new InMemoryKmsAdapter();
+    const kms = new CountingKmsAdapter();
     configurePiiSubjectKms(kms);
     for (const name of ["a", "b", "c"]) await createRow({ name });
     await createRow({ name: "owned", ownerId: OWNER });
-    const getKey = spyOn(kms, "getKey");
+    kms.keyLookups = 0;
 
     expect(await listedNames()).toEqual(["a", "b", "c", "owned"]);
-    expect(getKey).toHaveBeenCalledTimes(2);
+    expect(kms.keyLookups).toBe(2);
 
     await listedNames();
-    expect(getKey).toHaveBeenCalledTimes(4);
+    expect(kms.keyLookups).toBe(4);
   });
 
   test("a key erased between two lists reads as erased, other subjects stay readable", async () => {
