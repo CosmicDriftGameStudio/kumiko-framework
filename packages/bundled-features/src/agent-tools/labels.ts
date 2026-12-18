@@ -32,7 +32,18 @@ export function entryAsLabels(entry: TranslationEntry): Readonly<Record<string, 
   );
 }
 
-const labelsIndexByTranslations = new WeakMap<TranslationKeys, Map<string, SuffixMatch>>();
+/** One process serves one app, but test runs hold many registries; a per-registry cache cost
+ *  ~5.5 MB each. Only the last-used translations keep their index, so two registries queried
+ *  alternately are rebuilt on every switch. */
+function lastUsedIndex<Index>(
+  build: (translations: TranslationKeys) => Index,
+): (translations: TranslationKeys) => Index {
+  let slot: { readonly translations: TranslationKeys; readonly index: Index } | undefined;
+  return (translations) => {
+    if (slot?.translations !== translations) slot = { translations, index: build(translations) };
+    return slot.index;
+  };
+}
 
 type SuffixMatch = { readonly key: string; readonly labels: Readonly<Record<string, string>> };
 
@@ -67,34 +78,27 @@ export function labelsForSuffix(
   return suffixMatch(translations, suffix)?.labels ?? {};
 }
 
+const suffixIndexOf = lastUsedIndex(buildSuffixIndex);
+
 function suffixMatch(translations: TranslationKeys, suffix: string): SuffixMatch | undefined {
-  let index = labelsIndexByTranslations.get(translations);
-  if (index === undefined) {
-    index = buildSuffixIndex(translations);
-    labelsIndexByTranslations.set(translations, index);
-  }
-  return index.get(suffix);
+  return suffixIndexOf(translations).get(suffix);
 }
 
 const LOCALE_PACKAGE_PREFIX = "locale-";
 
-const localePackageKeysByTranslations = new WeakMap<TranslationKeys, Map<string, string[]>>();
-
 /** Locale packages register their entries as `locale-<xx>:<key>`; map each `<key>` to
  *  the registered keys that carry it, in code-point order. */
-function localePackageKeys(translations: TranslationKeys): Map<string, string[]> {
-  let index = localePackageKeysByTranslations.get(translations);
-  if (index === undefined) {
-    index = new Map<string, string[]>();
-    for (const key of Object.keys(translations).sort(compareByCodepoint)) {
-      if (!key.startsWith(LOCALE_PACKAGE_PREFIX)) continue;
-      const name = key.slice(key.indexOf(":") + 1);
-      index.set(name, [...(index.get(name) ?? []), key]);
-    }
-    localePackageKeysByTranslations.set(translations, index);
+function buildLocalePackageKeys(translations: TranslationKeys): Map<string, string[]> {
+  const index = new Map<string, string[]>();
+  for (const key of Object.keys(translations).sort(compareByCodepoint)) {
+    if (!key.startsWith(LOCALE_PACKAGE_PREFIX)) continue;
+    const name = key.slice(key.indexOf(":") + 1);
+    index.set(name, [...(index.get(name) ?? []), key]);
   }
   return index;
 }
+
+const localePackageKeys = lastUsedIndex(buildLocalePackageKeys);
 
 /** The labels of `fullKey` per locale, completed by locale packages that translate it
  *  under `locale-<xx>:<fullKey>` or, for `<feature>:<key>`, under `locale-<xx>:<key>`.

@@ -13,7 +13,11 @@ import {
   type LocalKeyKmsAdapter,
 } from "../crypto/index.ts";
 import { personalFieldsRekeyedOnOwnerTransition } from "../crypto/owner-transition-rekey.ts";
-import type { ErasedSubjectHandling } from "../crypto/pii-field-encryption.ts";
+import {
+  type ErasedSubjectHandling,
+  readEachSubjectKeyOnce,
+  type SubjectKeyReader,
+} from "../crypto/pii-field-encryption.ts";
 import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
 import type { WhereObject } from "../db/query.ts";
 import { scalarFieldDefault } from "../engine/field-approval.ts";
@@ -173,6 +177,8 @@ export type DecryptForReadOptions = {
   // Read paths (list/detail) degrade an undecryptable encrypted field to null
   // and report its name here; write paths omit it and keep failing loud.
   readonly degradeUndecryptable?: (field: string) => void;
+  // Shared by the rows of one list read, so rows of the same subject cost one key lookup.
+  readonly subjectKeys?: SubjectKeyReader;
 };
 
 export type WriteSnapshot =
@@ -244,6 +250,7 @@ export type ExecutorContext = {
     row: Record<string, unknown>,
     opts?: DecryptForReadOptions,
   ) => Promise<Record<string, unknown>>;
+  readonly subjectKeysForOneRead: () => Pick<DecryptForReadOptions, "subjectKeys">;
   readonly ownerTransitionRekeys: (
     previous: Record<string, unknown>,
     mergedNew: Record<string, unknown>,
@@ -374,6 +381,11 @@ export function buildExecutorContext(
     return options.kms ?? configuredPiiSubjectKms();
   }
 
+  function subjectKeysForOneRead(): Pick<DecryptForReadOptions, "subjectKeys"> {
+    const kms = piiKms();
+    return kms ? { subjectKeys: readEachSubjectKeyOnce(kms) } : {};
+  }
+
   function kmsContextFor(user?: SessionUser, keyTenantId?: TenantId): KmsContext {
     return {
       requestId: requestContext.get()?.requestId ?? "event-store-executor",
@@ -442,7 +454,12 @@ export function buildExecutorContext(
     let out = row;
     const kms = piiKms();
     if (hasPiiDecryptFields && kms) {
-      out = await decryptPiiFieldValues(out, piiDecryptFields, kms, kmsContextFor());
+      out = await decryptPiiFieldValues(
+        out,
+        piiDecryptFields,
+        opts?.subjectKeys ?? kms,
+        kmsContextFor(),
+      );
     }
     if (hasEncryptedFields) {
       out = await decryptEntityFieldValues(
@@ -720,6 +737,7 @@ export function buildExecutorContext(
     expectColumnOf,
     encryptForStorage,
     decryptForRead,
+    subjectKeysForOneRead,
     ownerTransitionRekeys,
     applyDefaults,
     stripSensitive,
