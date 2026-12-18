@@ -259,7 +259,7 @@ function logIdentity(row: CollectedItemRow, tenantId: TenantId) {
 }
 
 function itemIdsHash(rows: readonly CollectedItemRow[]): string {
-  const ids = rows.map((row) => row.deliveryAttemptId).sort();
+  const ids = rows.map((row) => row.deliveryAttemptId).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 16);
 }
 
@@ -784,5 +784,6 @@ export function registerCollectedMail(
     name: "collected-mail",
     variables: COLLECTED_MAIL_VARIABLES,
     localizedTemplate: collectedMailTemplate,
+    optionalTemplate: true,
   });
 }

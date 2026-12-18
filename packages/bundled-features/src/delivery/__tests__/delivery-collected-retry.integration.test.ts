@@ -2,7 +2,6 @@
 // collection already took the item) leaves exactly one waiting item and never a second mail.
 
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -12,58 +11,28 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
 import {
   createTestEnvelopeCipher,
   deleteRows,
   resetBlindIndexKeyForTests,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  authMailRendererFeatures,
-  seedAuthMailTemplates,
-} from "../../auth-email-password/__tests__/auth-mail-stack.ts";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
-import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
+import { USER_STATUS, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { collectedMailJob } from "../collected-mail.ts";
 import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryJobs } from "../constants.ts";
-import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryCollectedItemsTable,
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
-import { createDeliveryTestContext } from "../testing.ts";
+import { deliveryAttemptsTable, deliveryCollectedItemsTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 import {
-  createDeliveryJobContext,
-  createRecordingJobRunner,
-  type DispatchedJob,
-} from "./delivery-job-context.ts";
-import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
-import { scopedForTest } from "./scoped-delivery-service.ts";
+  collectedMailJobContext,
+  DEADLINES_CATEGORY_TEXTS,
+  setupCollectedMailStack,
+} from "./collected-mail-harness.ts";
+import type { DispatchedJob } from "./delivery-job-context.ts";
 
 const tenantId: TenantId = testTenantId(941);
 const cipher = createTestEnvelopeCipher();
@@ -86,8 +55,7 @@ const probe = defineFeature("retry-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.translations({
     keys: {
-      "delivery.category.deadlines.label": { en: "Deadlines" },
-      "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+      ...DEADLINES_CATEGORY_TEXTS,
     },
   });
   r.notification({ name: "plain", catalog });
@@ -98,48 +66,12 @@ let service: DeliveryService;
 let counter = 0;
 
 beforeAll(async () => {
-  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createPlainFallbackEmailFeature({
-        transport,
-        resolveEmail: async (userId: string) => `${userId}@mail.test`,
-      }),
-      ...authMailRendererFeatures(),
-      probe,
-    ],
-    extraContext: (deps) => {
-      const ctx = createDeliveryTestContext(deps, {
-        jobRunner: createRecordingJobRunner(queued) as never, // @cast-boundary test-seam — the service only calls dispatch()
-        idempotencyRedis: deps.redis,
-        addressCipher: cipher,
-      });
-      service = scopedForTest(ctx.deliveryService);
-      const resolver = createConfigResolver();
-      return {
-        ...ctx,
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
-      };
-    },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    inAppMessagesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  ({ stack, service } = await setupCollectedMailStack({
+    probe,
+    transport,
+    queued,
+    delivery: { addressCipher: cipher },
+  }));
   await seedTenant(stack.db, { id: tenantId, key: "acme-retry", name: "Acme" });
 });
 
@@ -150,19 +82,8 @@ afterAll(async () => {
 
 afterEach(() => setSystemTime());
 
-function jobContext(jobCipher: EnvelopeCipher = cipher): JobContext {
-  const systemUser = createSystemUser(tenantId);
-  return {
-    ...createDeliveryJobContext({ stack, tenantId, cipher: jobCipher }),
-    systemUser,
-    tz: createTzContext({
-      tenant: "Europe/Berlin",
-      clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
-    }),
-    notify: (type: string, options: Record<string, unknown>) =>
-      service.notify(type, options, systemUser, tenantId),
-  } as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
-}
+const jobContext = (jobCipher: EnvelopeCipher = cipher): JobContext =>
+  collectedMailJobContext({ stack, service }, { tenantId, cipher: jobCipher });
 
 async function member(mode: "collected" | "immediate" = "collected"): Promise<string> {
   counter += 1;

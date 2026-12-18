@@ -181,6 +181,7 @@ export function supportsCollected(
   hours: readonly number[],
 ): boolean {
   return (
+    hours.length > 0 &&
     channelName === EMAIL_CHANNEL_NAME &&
     entry.kind === "notice" &&
     offersCollectedMail(entry.kind, Object.keys(entry.channels)) &&

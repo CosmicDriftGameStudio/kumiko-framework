@@ -3,7 +3,7 @@ import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-f
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
-import { collectedMailHoursOf } from "../collected-mail-hours.ts";
+import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
 import { collectedMailOfCurrentTenant } from "../collected-mail-schedule.ts";
 import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "../db/queries/policies.ts";
@@ -160,7 +160,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       tenantName,
       memberCount: members.length,
       categories,
-      collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectedMailHours),
+      collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectionScheduleOf(ctx.registry)),
     };
   },
 });

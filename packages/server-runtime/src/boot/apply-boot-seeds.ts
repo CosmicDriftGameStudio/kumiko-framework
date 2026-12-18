@@ -21,9 +21,14 @@ export async function applyBootSeeds(deps: {
       await seedAllConfigValues(deps.registry, deps.db, deps.cipher);
       // Loaded lazily: the seeding module pulls the document sanitizer (happy-dom),
       // which apps without notification templates must not pay for at boot.
+      const hasResolver = deps.registry.getFeature("template-resolver") !== undefined;
       const hasNotificationTemplates = Array.from(
         deps.registry.getAllNotifications().values(),
-      ).some((notification) => notification.template !== undefined);
+      ).some(
+        (notification) =>
+          notification.template !== undefined &&
+          (hasResolver || notification.optionalTemplate !== true),
+      );
       if (hasNotificationTemplates) {
         const { seedNotificationTemplates } = await import(
           "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding"

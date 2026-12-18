@@ -253,6 +253,7 @@ export type FeatureRegistrar<TFeature extends string = string> = {
     readonly meta?: Readonly<Record<string, NotificationTemplateMeta>>;
     readonly localizedTemplate?: () => NotificationLocalizedTemplate;
     readonly renamedFrom?: readonly string[];
+    readonly optionalTemplate?: boolean;
     readonly systemOnly?: boolean;
     readonly unsubscribe?: boolean;
     readonly requiresOptIn?: boolean;
