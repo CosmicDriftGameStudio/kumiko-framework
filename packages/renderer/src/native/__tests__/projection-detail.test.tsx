@@ -1095,6 +1095,40 @@ describe("NativeProjectionDetail in the iPhone system look", () => {
     screen.getByText("What we hold");
   });
 
+  test("a field a metric tile already shows is left out, and its group goes with it", async () => {
+    setPlatformOs("ios");
+    const withMetric: ProjectionDetailScreenDefinition = {
+      ...recordScreen,
+      metrics: [{ field: "total", label: "Total" }],
+    };
+    render(
+      inNativeDetail(
+        newCalls(),
+        <NativeProjectionDetail schema={schema} screen={withMetric} entityId="c-1" />,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+    expect(screen.queryByTestId("projection-detail-field-total")).toBeNull();
+    expect(screen.queryByText("Assignment")).toBeNull();
+    screen.getByTestId("projection-detail-metric-total");
+  });
+
+  test("a field whose metric tile is hidden on the phone stays in its section", async () => {
+    setPlatformOs("ios");
+    const hiddenTile: ProjectionDetailScreenDefinition = {
+      ...recordScreen,
+      metrics: [{ field: "total", label: "Total", hideOnNarrow: true }],
+    };
+    render(
+      inNativeDetail(
+        newCalls(),
+        <NativeProjectionDetail schema={schema} screen={hiddenTile} entityId="c-1" />,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("projection-detail-field-total"));
+    expect(screen.queryByTestId("projection-detail-metric-total")).toBeNull();
+  });
+
   test("a visible section whose fields are all empty keeps its title above its actions", async () => {
     setPlatformOs("ios");
     render(

@@ -281,4 +281,31 @@ describe("account page change password", () => {
     fireEvent.click(screen.getByTestId("email-request-back"));
     expect(titles.at(-1)).toBe("Change password");
   });
+
+  test("the large title is asked for in the iPhone system look only", () => {
+    const originalOs = Platform.OS;
+    const seen: Record<string, number> = {};
+    const header = (key: string) => ({
+      setSpec: () => {},
+      enableLargeTitle: () => {
+        seen[key] = (seen[key] ?? 0) + 1;
+      },
+      setTitle: () => {},
+    });
+    try {
+      for (const os of ["ios", "android"] as const) {
+        Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+        render(
+          <ScreenHeaderContext value={header(os)}>
+            {page([], [], [], withEmail)}
+          </ScreenHeaderContext>,
+        );
+        cleanup();
+      }
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    }
+    expect(seen["ios"]).toBeGreaterThan(0);
+    expect(seen["android"]).toBeUndefined();
+  });
 });

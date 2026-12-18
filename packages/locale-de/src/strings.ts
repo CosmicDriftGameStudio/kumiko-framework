@@ -1336,6 +1336,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.outbox.unreadableTitle": "Beschädigter Eintrag",
   "kumiko.native.outbox.error.unreadable": "Dieser Eintrag ließ sich auf diesem Gerät nicht lesen.",
   "kumiko.native.outbox.error.unexpected": "Senden ist unerwartet fehlgeschlagen.",
+  "kumiko.native.outbox.error.noConnection":
+    "Keine Verbindung zum Server. Es wird gesendet, sobald das Netz wieder da ist.",
+  "kumiko.native.outbox.error.serverUnavailable":
+    "Der Server antwortet nicht. Neuer Versuch gleich.",
+  "kumiko.native.outbox.sendAgain": "Erneut senden",
   "kumiko.list.selection.start": "Auswählen",
   "kumiko.native.signIn.rateLimitedRetry":
     "Zu viele Versuche. Versuche es in {seconds} Sekunden erneut.",

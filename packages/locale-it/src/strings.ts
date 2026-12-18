@@ -1333,6 +1333,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.outbox.unreadableTitle": "Voce danneggiata",
   "kumiko.native.outbox.error.unreadable": "Impossibile leggere questa voce su questo dispositivo.",
   "kumiko.native.outbox.error.unexpected": "Invio non riuscito per un errore imprevisto.",
+  "kumiko.native.outbox.error.noConnection":
+    "Nessuna connessione al server. Verrà inviato appena la rete torna disponibile.",
+  "kumiko.native.outbox.error.serverUnavailable":
+    "Il server non risponde. Nuovo tentativo a breve.",
+  "kumiko.native.outbox.sendAgain": "Invia di nuovo",
   "kumiko.list.selection.start": "Seleziona",
   "kumiko.native.signIn.rateLimitedRetry": "Troppi tentativi. Riprova tra {seconds} secondi.",
   "kumiko.native.mfa.title": "Codice di verifica",

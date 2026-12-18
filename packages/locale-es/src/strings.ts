@@ -1327,6 +1327,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.outbox.unreadableTitle": "Registro dañado",
   "kumiko.native.outbox.error.unreadable": "No se pudo leer este registro en este dispositivo.",
   "kumiko.native.outbox.error.unexpected": "El envío falló de forma inesperada.",
+  "kumiko.native.outbox.error.noConnection":
+    "Sin conexión con el servidor. Se enviará en cuanto vuelva la red.",
+  "kumiko.native.outbox.error.serverUnavailable":
+    "El servidor no responde. Se reintentará en breve.",
+  "kumiko.native.outbox.sendAgain": "Enviar de nuevo",
   "kumiko.list.selection.start": "Seleccionar",
   "kumiko.native.signIn.rateLimitedRetry":
     "Demasiados intentos. Vuelve a intentarlo en {seconds} segundos.",

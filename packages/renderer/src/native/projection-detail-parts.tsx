@@ -158,10 +158,17 @@ export function isEmptyField(
   return fieldValueText(field, locale, translate) === EMPTY_VALUE_PLACEHOLDER;
 }
 
-/** The fields the header already shows (title, status badges, subtitle parts); the body need not repeat them. */
-export function headerFieldKeysOf(screen: ProjectionDetailScreenWithTarget): ReadonlySet<string> {
+/** The fields the header already shows (title, status badges, subtitle parts, metric tiles); the body need not repeat them. */
+export function headerFieldKeysOf(
+  screen: ProjectionDetailScreenWithTarget,
+  shownMetrics: ProjectionDetailScreenWithTarget["metrics"],
+): ReadonlySet<string> {
   const keys = new Set<string>();
   const { header } = screen;
+  // Only a tile that is drawn names its field; one hidden on the phone or by its tab or condition would leave the field nowhere.
+  for (const metric of shownMetrics ?? []) {
+    if (metric.hideOnNarrow !== true) keys.add(metric.field);
+  }
   if (screen.recordTitleField !== undefined) keys.add(screen.recordTitleField);
   if (header === undefined) return keys;
   keys.add(header.title);
@@ -488,10 +495,13 @@ export function MetricsGroup({
   readonly locale: string;
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
+  const system = isSystemLook(useNativeTheme());
   // A metric without a value says nothing on the phone; its label alone would read as a dash.
   const shown = metrics.flatMap((metric) => {
     if (metric.hideOnNarrow === true) return [];
-    const value = formatOrRaw(metric.format, record[metric.field], translate, locale);
+    const formatted = formatOrRaw(metric.format, record[metric.field], translate, locale);
+    // A figure the server already wrote as the dash counts as no value in the system look.
+    const value = system && formatted === EMPTY_VALUE_PLACEHOLDER ? "" : formatted;
     const subField = metric.subFieldNarrow ?? metric.subField;
     const sub = subField === undefined ? undefined : record[subField];
     const subText = typeof sub === "string" || typeof sub === "number" ? String(sub) : "";
@@ -640,6 +650,7 @@ export type SectionRowModel = {
 export function SectionRows({ rows }: { readonly rows: readonly SectionRowModel[] }): ReactNode {
   const base = useThemedStyles(detailStyles);
   const styles = useThemedStyles(partStyles);
+  const system = isSystemLook(useNativeTheme());
   if (rows.length === 0) return null;
   return (
     <View style={base.group}>
@@ -655,7 +666,7 @@ export function SectionRows({ rows }: { readonly rows: readonly SectionRowModel[
           >
             <Text style={base.label}>{row.title}</Text>
             <View style={styles.sectionRowEnd}>
-              {row.count === undefined ? null : (
+              {row.count === undefined || (system && row.count === 0) ? null : (
                 <Text style={styles.sectionCount}>{row.count}</Text>
               )}
               {Platform.OS === "android" ? null : <DisclosureChevron />}

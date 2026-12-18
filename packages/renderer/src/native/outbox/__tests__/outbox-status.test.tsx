@@ -18,6 +18,18 @@ type Sender = import("../outbox-runner.ts").OutboxSender;
 
 afterEach(cleanup);
 
+const swipes: { id: string; label: string }[][] = [];
+function RecordingSwipeRow({
+  actions,
+  children,
+}: {
+  readonly actions: readonly { id: string; label: string }[];
+  readonly children: ReactNode;
+}): ReactElement {
+  swipes.push([...actions]);
+  return <div>{children}</div>;
+}
+
 function fakeNetwork(initiallyOnline: boolean) {
   let online = initiallyOnline;
   const listeners = new Set<(value: boolean) => void>();
@@ -48,7 +60,13 @@ function Capture(): ReactNode {
   return (
     <button
       type="button"
-      onClick={() => void outbox.enqueue({ kind: "Inspection", payload: { n: 1 } })}
+      onClick={() =>
+        void outbox.enqueue({
+          kind: "Inspection",
+          payload: { n: 1 },
+          title: "Heizung ausgefallen",
+        })
+      }
     >
       capture
     </button>
@@ -160,6 +178,94 @@ describe("outbox status line", () => {
     await userEvent.click(retry);
     await waitFor(() => expect(screen.queryByTestId("outbox-status-line")).toBeNull());
     alert.mockRestore();
+  });
+
+  test("a failed entry is listed under the start of its text, not under its kind", async () => {
+    const net = fakeNetwork(true);
+    render(
+      app({
+        fileStore: fakeFileStore(fakeDisk()),
+        network: net.network,
+        senders: { Inspection: async () => ({ failed: "kumiko.native.outbox.error.unexpected" }) },
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "capture" }));
+    await userEvent.click(await screen.findByText("1 entry not sent"));
+    await screen.findByText("Heizung ausgefallen");
+  });
+
+  test("an entry cut off while the server hung is listed as waiting for the network, not as failed", async () => {
+    const net = fakeNetwork(true);
+    render(
+      app({
+        fileStore: fakeFileStore(fakeDisk()),
+        network: net.network,
+        senders: {
+          Inspection: async () => {
+            throw new DOMException("The operation was aborted", "AbortError");
+          },
+        },
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "capture" }));
+    await userEvent.click(await screen.findByTestId("outbox-status-line"));
+    await screen.findByText(/^No connection to the server\./);
+  });
+
+  test("in the iPhone system look a failed entry is a grouped cell with swipe actions, not a card with buttons", async () => {
+    const { Platform } = await import("react-native");
+    const { SystemControlsContext } = await import("../../system-controls.ts");
+    const before = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    try {
+      const net = fakeNetwork(true);
+      render(
+        <SystemControlsContext
+          value={{
+            SwipeRow: RecordingSwipeRow,
+          }}
+        >
+          {app({
+            fileStore: fakeFileStore(fakeDisk()),
+            network: net.network,
+            senders: {
+              Inspection: async () => ({ failed: "kumiko.native.outbox.error.unexpected" }),
+            },
+          })}
+        </SystemControlsContext>,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "capture" }));
+      await userEvent.click(await screen.findByText("1 entry not sent"));
+      await screen.findByText("Heizung ausgefallen");
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(swipes.at(-1)?.map((action) => action.label)).toEqual(["Delete", "Send again"]);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: before, configurable: true });
+    }
+  });
+
+  test("without a swipe row the system look keeps the buttons, so Delete stays reachable", async () => {
+    const { Platform } = await import("react-native");
+    const before = Platform.OS;
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    try {
+      const net = fakeNetwork(true);
+      render(
+        app({
+          fileStore: fakeFileStore(fakeDisk()),
+          network: net.network,
+          senders: {
+            Inspection: async () => ({ failed: "kumiko.native.outbox.error.unexpected" }),
+          },
+        }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "capture" }));
+      await userEvent.click(await screen.findByText("1 entry not sent"));
+      await screen.findByRole("button", { name: "Delete" });
+      screen.getByRole("button", { name: "Try again" });
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: before, configurable: true });
+    }
   });
 
   test("another user never sees the entries", async () => {

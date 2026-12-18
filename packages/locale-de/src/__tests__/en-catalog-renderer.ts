@@ -458,6 +458,11 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.outbox.unreadableTitle": "Damaged entry",
   "kumiko.native.outbox.error.unreadable": "This entry could not be read on this device.",
   "kumiko.native.outbox.error.unexpected": "Sending failed unexpectedly.",
+  "kumiko.native.outbox.error.noConnection":
+    "No connection to the server. It will be sent as soon as the network is back.",
+  "kumiko.native.outbox.error.serverUnavailable":
+    "The server is not answering. Trying again shortly.",
+  "kumiko.native.outbox.sendAgain": "Send again",
   "kumiko.list.selection.start": "Select",
   "kumiko.native.home.inWeb": "On the web",
   "kumiko.native.account": "Account",
