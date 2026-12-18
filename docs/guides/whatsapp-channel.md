@@ -42,7 +42,7 @@ With `delivery` set, the feature requires `delivery` and registers the queued ch
 - The aggregate id is derived from tenant and wamid. A redelivered message is stored once and answered 200. If a dispatch fails the route answers 500, so Meta redelivers; the dedupe makes that safe.
 - No media is fetched in the request path. The event carries the media id and mime type; load the bytes later with `fetchMedia`.
 
-Sender number, text, button payload and status recipient are PII. They are stored as tenant-key ciphertext (encrypted before the event is appended), so erasing the tenant key makes them unreadable. Read them with `readWhatsappMessagePii(tenantId, payload)`.
+Sender number and user id, shared phone, text, button payload and status recipient are PII. They are stored as tenant-key ciphertext (encrypted before the event is appended), so erasing the tenant key makes them unreadable. Read them with `readWhatsappMessagePii(tenantId, payload)`.
 
 ### Sender limit
 
@@ -59,9 +59,15 @@ const sent = await client.sendText(
 // { ok: true, wamid } or { ok: false, code: "missing_credentials" | "invalid_recipient" | "rejected" | ... }
 ```
 
-`sendText`, `sendTemplate`, `sendButtons` (payload freely chosen, returned in the button reply) and `sendMedia` (image by link) all take the sending `phoneNumberId`. Outside the 24-hour window Meta rejects free text with code 131047 (`WHATSAPP_OUTSIDE_WINDOW_ERROR_CODE`); use a template then. `sendTemplate` also takes `quickReplyPayloads` (1 to 10 payloads, one per quick-reply button of the template, which must be the template's first buttons since payload i goes to button index i; a tap returns the payload as `buttonPayload`) and `headerImageLink` (https URL for an image header). Tokens never appear in results, errors or logs.
+`sendText`, `sendTemplate`, `sendButtons` (payload freely chosen, returned in the button reply), `sendMedia` (image by link) and `requestContactInfo` all take the sending `phoneNumberId` and a recipient: `to` (phone) or `toUserId` (business-scoped user id), never both. Outside the 24-hour window Meta rejects free text with code 131047 (`WHATSAPP_OUTSIDE_WINDOW_ERROR_CODE`); use a template then. `sendTemplate` also takes `quickReplyPayloads` (1 to 10 payloads, one per quick-reply button of the template, which must be the template's first buttons since payload i goes to button index i; a tap returns the payload as `buttonPayload`) and `headerImageLink` (https URL for an image header). Tokens never appear in results, errors or logs.
 
 `fetchMedia(ctx, mediaId)` asks the Graph API for the URL and mime type, then downloads the bytes. The URL from the Graph answer is checked against `allowedHosts` (default `graph.facebook.com` and `lookaside.fbsbx.com`) and https before the bearer token is sent.
+
+### Senders without a phone number
+
+A WhatsApp user with a username may hide the phone number. Meta then sends only a business-scoped user id (BSUID, for example `US.13491208655302741918`), which also arrives for senders whose number is visible. The event carries `from` (phone, nullable) and `fromUserId` (nullable); at least one is set, and `readWhatsappMessagePii` returns both. The per-sender limit counts by phone when present, else by user id.
+
+To answer such a sender, pass `toUserId` instead of `to` to any send. `requestContactInfo(ctx, { phoneNumberId, toUserId, text })` asks them to share their number; the answer is a `contact_shared` message whose `sharedPhone` is the number. A contact card the sender forwards from their address book is a plain `other` message and never sets `sharedPhone`. Statuses of messages sent to a user id carry `recipientUserId` and a null `recipient`. Events stored before this change still read: the new fields default to null.
 
 ## Consumers
 

@@ -27,6 +27,7 @@ function channelAnswering(
     sendText: unused,
     sendButtons: unused,
     sendMedia: unused,
+    requestContactInfo: unused,
     fetchMedia: unused,
     sendTemplate: async (_ctx, input) => {
       calls.push({ callbackData: input.callbackData });

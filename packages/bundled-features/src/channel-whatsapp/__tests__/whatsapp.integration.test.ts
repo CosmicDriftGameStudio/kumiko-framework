@@ -28,18 +28,25 @@ import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { whatsappMessageAggregateId, whatsappStatusAggregateId } from "../aggregate-id.ts";
 import { WHATSAPP_SECRET_KEYS, type WhatsappStatusKind } from "../constants.ts";
 import {
+  messageReceivedPayloadSchema,
+  statusUpdatedPayloadSchema,
   WHATSAPP_MESSAGE_RECEIVED_EVENT_QN,
   WHATSAPP_STATUS_UPDATED_EVENT_QN,
   WHATSAPP_THROTTLED_EVENT_QN,
 } from "../events.ts";
 import { createChannelWhatsappFeature } from "../feature.ts";
-import { createWhatsappClient, type WhatsappCallContext } from "../graph-client.ts";
+import {
+  createWhatsappClient,
+  type WhatsappCallContext,
+  type WhatsappRecipient,
+} from "../graph-client.ts";
 import type { ChannelWhatsappOptions } from "../options.ts";
 import { readWhatsappMessagePii, readWhatsappStatusPii, readWhatsappThrottledPii } from "../pii.ts";
 import {
   createInMemoryMeta,
   deliverMetaWebhook,
   metaButtonReplyMessage,
+  metaContactMessage,
   metaMediaMessage,
   metaStatus,
   metaTextMessage,
@@ -280,6 +287,8 @@ describe("inbound messages", () => {
 
     expect(await readWhatsappMessagePii(TENANT, payload)).toEqual({
       from: `+${from}`,
+      fromUserId: null,
+      sharedPhone: null,
       text: "Wann habt ihr offen?",
       buttonPayload: null,
     });
@@ -455,6 +464,205 @@ describe("inbound messages", () => {
   });
 });
 
+const BSUID = "DE.13491208655302741918";
+let bsuidCounter = 0;
+
+// The sender limit is per id, so each test gets its own.
+function uniqueBsuid(): string {
+  bsuidCounter += 1;
+  return `DE.2000${String(bsuidCounter).padStart(10, "0")}`;
+}
+
+describe("senders without a phone number", () => {
+  test("a message with only a business-scoped user id is stored; the id is ciphertext and the reader returns it", async () => {
+    const BSUID = uniqueBsuid();
+    const wamid = "wamid.BSUID1";
+    const res = await post(
+      metaWebhookPayload({
+        phoneNumberId: PHONE_NUMBER_ID,
+        messages: [metaTextMessage({ fromUserId: BSUID, wamid, text: "Hallo ohne Nummer" })],
+      }),
+    );
+    expect(await res.json()).toMatchObject({ stored: 1, skipped: 0 });
+    const payload = payloadRecord((await messageEvents(wamid))[0]);
+    expect(payload["from"]).toBeNull();
+    expect(isPiiCiphertext(payload["fromUserId"])).toBe(true);
+    expect(JSON.stringify(payload)).not.toContain(BSUID);
+    expect(await readWhatsappMessagePii(TENANT, payload)).toEqual({
+      from: null,
+      fromUserId: BSUID,
+      sharedPhone: null,
+      text: "Hallo ohne Nummer",
+      buttonPayload: null,
+    });
+  });
+
+  test("a message with both carries both; a malformed user id costs nothing when the phone is there", async () => {
+    const BSUID = uniqueBsuid();
+    const from = uniqueSender();
+    await post(
+      metaWebhookPayload({
+        phoneNumberId: PHONE_NUMBER_ID,
+        messages: [
+          metaTextMessage({ from, fromUserId: BSUID, wamid: "wamid.BOTH1", text: "beides" }),
+          metaTextMessage({
+            from: uniqueSender(),
+            fromUserId: "not a bsuid",
+            wamid: "wamid.BOTH2",
+            text: "kaputte id",
+          }),
+        ],
+      }),
+    );
+    expect(
+      await readWhatsappMessagePii(TENANT, payloadRecord((await messageEvents("wamid.BOTH1"))[0])),
+    ).toMatchObject({
+      from: `+${from}`,
+      fromUserId: BSUID,
+    });
+    expect(
+      await readWhatsappMessagePii(TENANT, payloadRecord((await messageEvents("wamid.BOTH2"))[0])),
+    ).toMatchObject({
+      fromUserId: null,
+    });
+  });
+
+  test("a message with an invalid phone and a valid user id is stored without a phone", async () => {
+    const BSUID = uniqueBsuid();
+    await post(
+      metaWebhookPayload({
+        phoneNumberId: PHONE_NUMBER_ID,
+        messages: [
+          metaTextMessage({ from: "12", fromUserId: BSUID, wamid: "wamid.BADFROM", text: "x" }),
+        ],
+      }),
+    );
+    expect(
+      await readWhatsappMessagePii(
+        TENANT,
+        payloadRecord((await messageEvents("wamid.BADFROM"))[0]),
+      ),
+    ).toMatchObject({
+      from: null,
+      fromUserId: BSUID,
+    });
+  });
+
+  test("a message with neither a phone nor a valid user id is skipped", async () => {
+    const res = await post(
+      metaWebhookPayload({
+        phoneNumberId: PHONE_NUMBER_ID,
+        messages: [
+          metaTextMessage({ wamid: "wamid.NOSENDER1", text: "x" }),
+          metaTextMessage({ fromUserId: "bad", wamid: "wamid.NOSENDER2", text: "x" }),
+        ],
+      }),
+    );
+    expect(await res.json()).toMatchObject({ stored: 0, skipped: 2 });
+    expect(await messageEvents("wamid.NOSENDER1")).toHaveLength(0);
+  });
+
+  test("a contact shared through the request button is contact_shared with the phone; a forwarded card is other without one", async () => {
+    const BSUID = uniqueBsuid();
+    const shared = uniqueSender();
+    const forwarded = uniqueSender();
+    await post(
+      metaWebhookPayload({
+        phoneNumberId: PHONE_NUMBER_ID,
+        messages: [
+          metaContactMessage({
+            fromUserId: BSUID,
+            wamid: "wamid.SHARED1",
+            origin: "contact_request",
+            phone: shared,
+          }),
+          metaContactMessage({
+            fromUserId: BSUID,
+            wamid: "wamid.SHARED2",
+            origin: "other",
+            phone: forwarded,
+          }),
+        ],
+      }),
+    );
+    const sharedPayload = payloadRecord((await messageEvents("wamid.SHARED1"))[0]);
+    expect(sharedPayload["messageType"]).toBe("contact_shared");
+    expect(JSON.stringify(sharedPayload)).not.toContain(shared);
+    expect(await readWhatsappMessagePii(TENANT, sharedPayload)).toMatchObject({
+      fromUserId: BSUID,
+      sharedPhone: `+${shared}`,
+    });
+    const forwardedPayload = payloadRecord((await messageEvents("wamid.SHARED2"))[0]);
+    expect(forwardedPayload["messageType"]).toBe("other");
+    expect(await readWhatsappMessagePii(TENANT, forwardedPayload)).toMatchObject({
+      sharedPhone: null,
+    });
+  });
+
+  test("an event stored before the user id fields existed is still readable", async () => {
+    const { from, ...rest } = payloadRecord((await messageEvents("wamid.TEXT1"))[0]);
+    const legacy = {
+      from,
+      ...Object.fromEntries(
+        Object.entries(rest).filter(([key]) => key !== "fromUserId" && key !== "sharedPhone"),
+      ),
+    };
+    const parsed = messageReceivedPayloadSchema.parse(legacy);
+    expect(parsed.fromUserId).toBeNull();
+    expect(parsed.sharedPhone).toBeNull();
+    expect(await readWhatsappMessagePii(TENANT, legacy)).toMatchObject({ fromUserId: null });
+    const status = statusUpdatedPayloadSchema.parse({
+      phoneNumberId: PHONE_NUMBER_ID,
+      wamid: "wamid.LEGACY",
+      status: "sent",
+      timestampIso: "2025-11-05T00:00:00Z",
+      recipient: "ciphertext",
+      errorCode: null,
+    });
+    expect(status.recipientUserId).toBeNull();
+  });
+
+  test("the per-sender limit also throttles a sender known only by user id", async () => {
+    const bsuid = "DE.99887766554433221100";
+    const send = (wamid: string) =>
+      post(
+        metaWebhookPayload({
+          phoneNumberId: PHONE_NUMBER_ID,
+          messages: [metaTextMessage({ fromUserId: bsuid, wamid, text: "x" })],
+        }),
+      );
+    await send("wamid.BLIM1");
+    await send("wamid.BLIM2");
+    const third = await send("wamid.BLIM3");
+    expect(await third.json()).toMatchObject({ throttled: 1, stored: 0 });
+    const throttled = payloadRecord((await messageEvents("wamid.BLIM3"))[0]);
+    expect(await readWhatsappThrottledPii(TENANT, throttled)).toEqual({
+      from: null,
+      fromUserId: bsuid,
+    });
+  });
+
+  test("a status with only recipient_user_id is stored and its reader returns the id", async () => {
+    const BSUID = uniqueBsuid();
+    const res = await post(
+      metaWebhookPayload({
+        phoneNumberId: PHONE_NUMBER_ID,
+        statuses: [
+          metaStatus({ wamid: "wamid.BST1", status: "delivered", recipientUserId: BSUID }),
+        ],
+      }),
+    );
+    expect(await res.json()).toMatchObject({ stored: 1, skipped: 0 });
+    const payload = payloadRecord((await statusEvents("wamid.BST1", "delivered"))[0]);
+    expect(payload["recipient"]).toBeNull();
+    expect(JSON.stringify(payload)).not.toContain(BSUID);
+    expect(await readWhatsappStatusPii(TENANT, payload)).toEqual({
+      recipient: null,
+      recipientUserId: BSUID,
+    });
+  });
+});
+
 describe("status callbacks", () => {
   test("statuses are normalized; an unknown status becomes other and nothing crashes", async () => {
     const recipient = uniqueSender();
@@ -502,7 +710,10 @@ describe("status callbacks", () => {
     );
     const payload = payloadRecord((await statusEvents("wamid.ST5", "delivered"))[0]);
     expect(JSON.stringify(payload)).not.toContain(recipient);
-    expect(await readWhatsappStatusPii(TENANT, payload)).toEqual({ recipient: `+${recipient}` });
+    expect(await readWhatsappStatusPii(TENANT, payload)).toEqual({
+      recipient: `+${recipient}`,
+      recipientUserId: null,
+    });
     await expect(readWhatsappStatusPii(TENANT, { status: "delivered" })).rejects.toThrow(
       "no recipient",
     );
@@ -561,7 +772,10 @@ describe("per-sender limit", () => {
     expect(await messageEvents("wamid.LIM3")).toHaveLength(1);
 
     const throttledPayload = payloadRecord(throttled[0]);
-    expect(await readWhatsappThrottledPii(TENANT, throttledPayload)).toEqual({ from: `+${from}` });
+    expect(await readWhatsappThrottledPii(TENANT, throttledPayload)).toEqual({
+      from: `+${from}`,
+      fromUserId: null,
+    });
     // Each reader is bound to its event's field name: the wrong one fails on the AAD, not silently.
     await expect(readWhatsappMessagePii(TENANT, throttledPayload)).rejects.toThrow();
     await expect(readWhatsappThrottledPii(TENANT, { wamid: "x" })).rejects.toThrow("no sender");
@@ -741,6 +955,77 @@ describe("sending", () => {
       httpStatus: 400,
       metaCode: 131047,
     });
+  });
+});
+
+describe("sending to a business-scoped user id", () => {
+  test("a send to a user id puts recipient and no to in the body; to a phone it is the other way round", async () => {
+    meta.reset();
+    const base = { phoneNumberId: PHONE_NUMBER_ID, text: "Hallo" };
+    const toUser = await client.sendText(callContext(), { ...base, toUserId: BSUID });
+    const toPhone = await client.sendText(callContext(), { ...base, to: uniqueSender() });
+    expect(toUser.ok && toPhone.ok).toBe(true);
+    const [userBody, phoneBody] = meta.sent.map((message) => message.body);
+    expect(userBody).toMatchObject({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      recipient: BSUID,
+    });
+    expect(userBody).not.toHaveProperty("to");
+    expect(phoneBody).toHaveProperty("to");
+    expect(phoneBody).not.toHaveProperty("recipient");
+  });
+
+  test("an invalid user id is invalid_recipient and never reaches the network", async () => {
+    meta.reset();
+    expect(
+      await client.sendText(callContext(), {
+        phoneNumberId: PHONE_NUMBER_ID,
+        toUserId: "nope",
+        text: "x",
+      }),
+    ).toEqual({ ok: false, code: "invalid_recipient" });
+    expect(meta.requests).toHaveLength(0);
+  });
+
+  test("a recipient must be a phone or a user id, not both and not neither", () => {
+    const accepts = (recipient: WhatsappRecipient) => recipient;
+    expect(accepts({ to: "4915100000001" })).toEqual({ to: "4915100000001" });
+    expect(accepts({ toUserId: BSUID })).toEqual({ toUserId: BSUID });
+    // @ts-expect-error both recipients do not compile
+    accepts({ to: "4915100000001", toUserId: BSUID });
+    // @ts-expect-error no recipient does not compile
+    accepts({});
+  });
+
+  test("requestContactInfo posts the contact request payload to a user id", async () => {
+    meta.reset();
+    const result = await client.requestContactInfo(callContext(), {
+      phoneNumberId: PHONE_NUMBER_ID,
+      toUserId: BSUID,
+      text: "Please share your number",
+      replyToWamid: "wamid.ASKED",
+    });
+    expect(result.ok).toBe(true);
+    expect(meta.sent[0]?.body).toEqual({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      recipient: BSUID,
+      context: { message_id: "wamid.ASKED" },
+      type: "interactive",
+      interactive: {
+        type: "request_contact_info",
+        body: { text: "Please share your number" },
+        action: { name: "request_contact_info" },
+      },
+    });
+    expect(
+      await client.requestContactInfo(callContext(), {
+        phoneNumberId: PHONE_NUMBER_ID,
+        to: uniqueSender(),
+        text: "",
+      }),
+    ).toEqual({ ok: false, code: "invalid_message" });
   });
 });
 

@@ -289,14 +289,25 @@ async function attemptById(id: string): Promise<AttemptRow | undefined> {
 function statusWebhook(
   tenantId: TenantId,
   appSecret: string,
-  status: { wamid: string; status: string; callbackData?: string; errorCode?: number },
+  status: {
+    wamid: string;
+    status: string;
+    callbackData?: string;
+    errorCode?: number;
+    recipientUserId?: string;
+  },
 ) {
   return deliverMetaWebhook(stack.app, {
     tenantId,
     appSecret,
     payload: metaWebhookPayload({
       phoneNumberId: PHONE_NUMBER_ID,
-      statuses: [metaStatus({ ...status, recipient: ROUTE_PHONE })],
+      statuses: [
+        metaStatus({
+          ...status,
+          ...(status.recipientUserId === undefined && { recipient: ROUTE_PHONE }),
+        }),
+      ],
     }),
   });
 }
@@ -428,6 +439,18 @@ describe("status reports from Meta", () => {
       callbackData: attempt.id,
     });
     expect(res.status).toBe(200);
+    expect(await attemptById(attempt.id)).toMatchObject({ status: "sent", confirmed: true });
+  });
+
+  test("a status that names only the business-scoped user id still reaches the attempt", async () => {
+    const attempt = await sendOne(tenantA, "+4915100000097");
+    const res = await statusWebhook(tenantA, APP_SECRET_A, {
+      wamid: meta.sent.at(-1)?.wamid ?? "",
+      status: "delivered",
+      callbackData: attempt.id,
+      recipientUserId: "DE.13491208655302741918",
+    });
+    expect(await res.json()).toMatchObject({ stored: 1, skipped: 0 });
     expect(await attemptById(attempt.id)).toMatchObject({ status: "sent", confirmed: true });
   });
 

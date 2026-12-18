@@ -1,6 +1,7 @@
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import {
+  WHATSAPP_BSUID_PATTERN,
   WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
   WHATSAPP_CALLBACK_DATA_MAX_CHARS,
   WHATSAPP_STATUS_KINDS,
@@ -19,9 +20,24 @@ import {
 // Meta adds fields and message types without notice. Every nested object is `.catch(undefined)`,
 // so one unexpected shape costs that detail and not the whole message.
 const mediaSchema = z.object({ id: z.string().optional(), mime_type: z.string().optional() });
+const sharedContactSchema = z.object({
+  origin: z.string().optional().catch(undefined),
+  phones: z
+    .array(
+      z
+        .object({
+          wa_id: z.string().optional().catch(undefined),
+          phone: z.string().optional().catch(undefined),
+        })
+        .catch({}),
+    )
+    .optional()
+    .catch(undefined),
+});
 const messageSchema = z.object({
   id: z.string().min(1),
-  from: z.string(),
+  from: z.string().optional().catch(undefined),
+  from_user_id: z.string().optional().catch(undefined),
   timestamp: z.string().optional(),
   type: z.string().optional(),
   text: z.object({ body: z.string() }).optional().catch(undefined),
@@ -40,6 +56,7 @@ const messageSchema = z.object({
     .object({ payload: z.string().optional(), text: z.string().optional() })
     .optional()
     .catch(undefined),
+  contacts: z.array(sharedContactSchema.catch({})).optional().catch(undefined),
   context: z.object({ id: z.string().optional() }).optional().catch(undefined),
 });
 type MetaMessage = z.infer<typeof messageSchema>;
@@ -48,7 +65,8 @@ const statusSchema = z.object({
   id: z.string().min(1),
   status: z.string().optional(),
   timestamp: z.string().optional(),
-  recipient_id: z.string().optional(),
+  recipient_id: z.string().optional().catch(undefined),
+  recipient_user_id: z.string().optional().catch(undefined),
   biz_opaque_callback_data: z.string().optional().catch(undefined),
   errors: z
     .array(z.object({ code: z.number().int().optional().catch(undefined) }))
@@ -95,6 +113,14 @@ function toE164(raw: string): string | null {
   return DIGITS_PATTERN.test(digits) ? `+${digits}` : null;
 }
 
+function optionalE164(raw: string | undefined): string | null {
+  return raw === undefined ? null : toE164(raw);
+}
+
+function optionalBsuid(raw: string | undefined): string | null {
+  return raw !== undefined && WHATSAPP_BSUID_PATTERN.test(raw) ? raw : null;
+}
+
 function toIso(unixSeconds: string | undefined, fallbackIso: string): string {
   const seconds = Number(unixSeconds);
   return unixSeconds !== undefined &&
@@ -111,10 +137,16 @@ function clip(value: string, maxChars: number): string {
 
 type MessageContent = Pick<
   ReceiveMessageInput,
-  "messageType" | "text" | "buttonPayload" | "mediaId" | "mimeType"
+  "messageType" | "text" | "buttonPayload" | "mediaId" | "mimeType" | "sharedPhone"
 >;
 
-const NO_CONTENT = { text: null, buttonPayload: null, mediaId: null, mimeType: null };
+const NO_CONTENT = {
+  text: null,
+  buttonPayload: null,
+  mediaId: null,
+  mimeType: null,
+  sharedPhone: null,
+};
 
 function optionalClip(value: string | undefined, maxChars: number): string | null {
   return value === undefined ? null : clip(value, maxChars);
@@ -164,6 +196,17 @@ function mediaContentOf(message: MetaMessage): MessageContent | null {
   };
 }
 
+function sharedContactContentOf(message: MetaMessage): MessageContent | null {
+  if (message.type !== "contacts") return null;
+  // Only a card sent through the contact request button is the sender's own number; any other card is forwarded from an address book.
+  const request = message.contacts?.find((contact) => contact.origin === "contact_request");
+  const sharedPhone = (request?.phones ?? [])
+    .map((entry) => optionalE164(entry.wa_id) ?? optionalE164(entry.phone))
+    .find((phone) => phone !== null);
+  if (sharedPhone === undefined || sharedPhone === null) return null;
+  return { ...NO_CONTENT, messageType: "contact_shared", sharedPhone };
+}
+
 function contentOf(message: MetaMessage): MessageContent {
   if (message.type === "text" && message.text) {
     return {
@@ -173,7 +216,9 @@ function contentOf(message: MetaMessage): MessageContent {
     };
   }
   return (
-    buttonContentOf(message) ?? mediaContentOf(message) ?? { ...NO_CONTENT, messageType: "other" }
+    buttonContentOf(message) ??
+    mediaContentOf(message) ??
+    sharedContactContentOf(message) ?? { ...NO_CONTENT, messageType: "other" }
   );
 }
 
@@ -188,12 +233,14 @@ function normalizeMessage(
   if (message.id.length > WAMID_MAX_CHARS || phoneNumberId.length > PHONE_NUMBER_ID_MAX_CHARS) {
     return null;
   }
-  const from = toE164(message.from);
-  if (from === null) return null;
+  const from = optionalE164(message.from);
+  const fromUserId = optionalBsuid(message.from_user_id);
+  if (from === null && fromUserId === null) return null;
   return {
     phoneNumberId,
     wamid: message.id,
     from,
+    fromUserId,
     timestampIso: toIso(message.timestamp, nowIso),
     contextWamid: optionalId(message.context?.id),
     ...contentOf(message),
@@ -215,8 +262,9 @@ function normalizeStatus(
   if (status.id.length > WAMID_MAX_CHARS || phoneNumberId.length > PHONE_NUMBER_ID_MAX_CHARS) {
     return null;
   }
-  const recipient = toE164(status.recipient_id ?? "");
-  if (recipient === null) return null;
+  const recipient = optionalE164(status.recipient_id);
+  const recipientUserId = optionalBsuid(status.recipient_user_id);
+  if (recipient === null && recipientUserId === null) return null;
   return {
     phoneNumberId,
     wamid: status.id,
@@ -224,6 +272,7 @@ function normalizeStatus(
     rawStatus: status.status === undefined ? null : clip(status.status, RAW_STATUS_MAX_CHARS),
     timestampIso: toIso(status.timestamp, nowIso),
     recipient,
+    recipientUserId,
     errorCode: status.errors?.[0]?.code ?? null,
     callbackData: optionalCallbackData(status.biz_opaque_callback_data),
   };

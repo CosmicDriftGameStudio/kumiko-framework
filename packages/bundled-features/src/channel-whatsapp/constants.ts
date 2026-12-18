@@ -31,6 +31,7 @@ export const WHATSAPP_MESSAGE_TYPES = [
   "audio",
   "image",
   "interactive_button",
+  "contact_shared",
   "other",
 ] as const;
 export type WhatsappMessageType = (typeof WHATSAPP_MESSAGE_TYPES)[number];
@@ -44,6 +45,9 @@ export const WHATSAPP_TEXT_MAX_CHARS = 4096;
 export const WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS = 256;
 export const WHATSAPP_BUTTON_TITLE_MAX_CHARS = 20;
 export const WHATSAPP_CALLBACK_DATA_MAX_CHARS = 512;
+export const WHATSAPP_BSUID_MAX_CHARS = 131;
+// Business-scoped user id of a sender who hides the phone number: country code, ".", up to 128 alphanumerics.
+export const WHATSAPP_BSUID_PATTERN = /^[A-Za-z]{2}\.[A-Za-z0-9]{1,128}$/;
 export const WHATSAPP_MAX_REPLY_BUTTONS = 3;
 export const WHATSAPP_MAX_TEMPLATE_BUTTONS = 10;
 
