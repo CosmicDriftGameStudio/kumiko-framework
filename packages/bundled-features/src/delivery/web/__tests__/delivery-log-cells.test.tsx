@@ -218,6 +218,19 @@ describe("delivery log cells", () => {
       }
     });
 
+    test("a combined email without a known time still reads as a whole sentence", () => {
+      render(
+        <Wrapper>
+          <DeliveryErrorCell
+            value="collected_into"
+            row={{ status: "skipped", error: "collected_into" }}
+            column={{ field: "error" }}
+          />
+        </Wrapper>,
+      );
+      screen.getByText("Sent in a combined email");
+    });
+
     test("a combined email that never left gives its own reason instead of a sending time", () => {
       const reasons: ReadonlyArray<[Record<string, unknown>, string]> = [
         [{ status: "skipped", error: "held", createdAt: sentAt }, "Sending is on hold"],

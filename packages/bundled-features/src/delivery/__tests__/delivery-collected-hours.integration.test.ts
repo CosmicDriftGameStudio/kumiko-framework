@@ -7,9 +7,12 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
+  type JobContext,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
+import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import {
   createTestEnvelopeCipher,
   resetBlindIndexKeyForTests,
@@ -21,6 +24,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -38,6 +42,7 @@ import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
+import { collectedMailJob, resolveCollectedMailHours } from "../collected-mail.ts";
 import { COLLECTED_MAIL_NOTIFICATION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob, requireTenantScopedDeps } from "../jobs.ts";
@@ -85,7 +90,10 @@ const probe = defineFeature("hours-probe", (r) => {
   });
 });
 
-async function startStack(collectedMailHours: readonly number[] | undefined): Promise<{
+async function startStack(
+  collectedMailHours: readonly number[] | undefined,
+  defaultLocale?: string,
+): Promise<{
   stack: TestStack;
   service: DeliveryService;
 }> {
@@ -104,11 +112,13 @@ async function startStack(collectedMailHours: readonly number[] | undefined): Pr
       ...authMailRendererFeatures(),
       probe,
     ],
+    ...(defaultLocale !== undefined && { defaultLocale }),
     extraContext: (deps) => {
       const ctx = createDeliveryTestContext(deps, {
         jobRunner: createRecordingJobRunner(queued) as never, // @cast-boundary test-seam — the service only calls dispatch()
         idempotencyRedis: deps.redis,
         addressCipher: cipher,
+        ...(defaultLocale !== undefined && { defaultLocale }),
       });
       service = scopedForTest(ctx.deliveryService);
       const resolver = createConfigResolver();
@@ -311,5 +321,66 @@ describe("an app with the default collection times", () => {
   test("the same 19 hour notice cannot be set to collected", async () => {
     const userId = await newMember(stack);
     expect((await choose(stack, userId)).ok).toBe(false);
+  });
+});
+
+describe("an app whose default language is German", () => {
+  let stack: TestStack;
+  let service: DeliveryService;
+
+  beforeAll(async () => {
+    localeDe();
+    ({ stack, service } = await startStack([8, 12, 16], "de"));
+  });
+  afterAll(async () => {
+    await stack.cleanup();
+  });
+
+  test("a person and an administration without a language get the collected mail in German", async () => {
+    const userId = await newMember(stack);
+    expect((await choose(stack, userId)).ok).toBe(true);
+    const systemUser = createSystemUser(tenantId);
+    const jobContext = (): JobContext =>
+      ({
+        ...createDeliveryJobContext({ stack, tenantId, cipher, defaultLocale: "de" }),
+        systemUser,
+        tz: createTzContext({
+          tenant: "UTC",
+          clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
+        }),
+        notify: (type: string, options: Record<string, unknown>) =>
+          service.notify(type, options, systemUser, tenantId),
+      }) as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
+    const runQueued = async (name: string) => {
+      for (const job of queued.filter((entry) => entry.name === name)) {
+        await deliverySendJob(job.payload, jobContext());
+      }
+    };
+
+    setSystemTime(new Date("2026-06-10T04:00:00Z"));
+    queued.length = 0;
+    await service.notify(
+      NINETEEN_HOURS,
+      { to: userId, data: { title: "Neunzehn", body: "Text" } },
+      systemUser,
+      tenantId,
+    );
+    await runQueued(DeliveryJobs.send);
+
+    transport.sent.length = 0;
+    setSystemTime(new Date("2026-06-10T08:30:00Z"));
+    queued.length = 0;
+    await collectedMailJob(jobContext(), [8, 12, 16]);
+    await runQueued(DeliveryJobs.send);
+
+    const [mail] = transport.sent.filter((entry) => entry.to === `${userId}@mail.test`);
+    expect(mail?.subject).toBe("1 neue Mitteilung in Acme");
+    expect(mail?.html).toContain("Eingegangen");
+  });
+});
+
+describe("resolveCollectedMailHours", () => {
+  test("lists the hours once and in order", () => {
+    expect(resolveCollectedMailHours([15, 9, 9])).toEqual([9, 15]);
   });
 });

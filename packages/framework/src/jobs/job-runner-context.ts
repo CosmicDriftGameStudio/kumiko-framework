@@ -218,6 +218,7 @@ function buildJobContext(
     lifecycle: scope.context.signal ? { signal: scope.context.signal } : {},
     ...(notify !== undefined && { notify }),
     ...(config !== undefined && { config }),
+    defaultLocale: scope.context.defaultLocale,
     ...(configForTenant && { tenants: { config: configForTenant } }),
     ...(systemDb && { systemDb }),
     ...(crossTenantReads && { crossTenantReads }),

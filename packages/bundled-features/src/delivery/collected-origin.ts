@@ -1,7 +1,9 @@
 import type { NotificationTemplateContext, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import { EMAIL_CHANNEL_NAME } from "./constants.ts";
-import { IN_APP_CHANNEL_NAME } from "./notification-catalog.ts";
+import { catalogEntryOf, IN_APP_CHANNEL_NAME, supportsCollected } from "./notification-catalog.ts";
+import type { ChannelMessage } from "./types.ts";
 
 // What a line of the collected mail needs from the notification as the caller sent it. An email
 // template replaces the message data, so link and wording would be lost if the line only read that.
@@ -44,13 +46,10 @@ const wordsOf = (title: string | undefined, text: string | undefined) => ({
   ...(text !== undefined && { text }),
 });
 
-// The app's own mail template decides what the mail may say: wording of the list stays out.
-function ownMailWords(
-  template: Template,
-  data: Readonly<Record<string, unknown>>,
-  context: NotificationTemplateContext | undefined,
-) {
-  const own = renderOrElse(template, data, context, {});
+// The app's own mail template decides what the mail may say: wording of the list stays out. The
+// message data of a templated mail is the template's output (footer keys removed), not the call's.
+function ownMailWords(message: ChannelMessage) {
+  const own = message.data ?? {};
   return {
     mailTemplate: true,
     ...wordsOf(nonEmptyString(own["title"]), nonEmptyString(own["body"])),
@@ -84,10 +83,30 @@ function inAppWords(
   );
 }
 
+// Only a mail that can wait for the collected mail needs the origin; others skip the work.
+export function collectedOriginFor(
+  registry: Registry,
+  channelName: string,
+  data: Readonly<Record<string, unknown>> | undefined,
+  message: ChannelMessage,
+  context: NotificationTemplateContext | undefined,
+): CollectedOrigin | undefined {
+  const { notificationType } = message;
+  const entry = catalogEntryOf(registry, notificationType);
+  if (
+    entry === undefined ||
+    !supportsCollected(entry, channelName, collectedMailHoursOf(registry))
+  ) {
+    return undefined;
+  }
+  return collectedOriginOf(registry, notificationType, data, message, context);
+}
+
 export function collectedOriginOf(
   registry: Registry,
   notificationType: string,
   data: Readonly<Record<string, unknown>> | undefined,
+  message: ChannelMessage,
   context: NotificationTemplateContext | undefined,
 ): CollectedOrigin | undefined {
   if (data === undefined) return undefined;
@@ -101,7 +120,7 @@ export function collectedOriginOf(
   const mailTemplate = templates?.[EMAIL_CHANNEL_NAME];
   const words =
     mailTemplate !== undefined
-      ? ownMailWords(mailTemplate, data, context)
+      ? ownMailWords(message)
       : definition?.template !== undefined
         ? declaredVariableWords(definition.variables, data)
         : inAppWords(templates?.[IN_APP_CHANNEL_NAME], data, context);

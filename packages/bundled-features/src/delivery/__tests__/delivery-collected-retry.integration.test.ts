@@ -10,6 +10,7 @@ import {
   type JobContext,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
 import {
@@ -149,10 +150,10 @@ afterAll(async () => {
 
 afterEach(() => setSystemTime());
 
-function jobContext(): JobContext {
+function jobContext(jobCipher: EnvelopeCipher = cipher): JobContext {
   const systemUser = createSystemUser(tenantId);
   return {
-    ...createDeliveryJobContext({ stack, tenantId, cipher }),
+    ...createDeliveryJobContext({ stack, tenantId, cipher: jobCipher }),
     systemUser,
     tz: createTzContext({
       tenant: "Europe/Berlin",
@@ -194,10 +195,10 @@ async function queueItem(userId: string, data: Record<string, unknown>) {
   return jobs;
 }
 
-async function collect(): Promise<void> {
-  setSystemTime(AFTER_NINE);
+async function collect(at = AFTER_NINE, jobCipher: EnvelopeCipher = cipher): Promise<void> {
+  setSystemTime(at);
   queued.length = 0;
-  await collectedMailJob(jobContext(), DEFAULT_COLLECTED_MAIL_HOURS);
+  await collectedMailJob(jobContext(jobCipher), DEFAULT_COLLECTED_MAIL_HOURS);
   for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
     await deliverySendJob(job.payload, jobContext());
   }
@@ -315,9 +316,7 @@ describe("a send job that runs twice", () => {
   });
 });
 
-test("a person deleted while the item waits: it ends without an address and without a mail", async () => {
-  const userId = await member();
-  await queueItem(userId, { title: "Gone" });
+async function deletePerson(userId: string): Promise<void> {
   await updateRows(
     stack.db,
     userTable,
@@ -325,13 +324,99 @@ test("a person deleted while the item waits: it ends without an address and with
     { id: userId },
     { projectionOnly: "test marks the person as deleted" },
   );
-  transport.sent.length = 0;
-  await collect();
-  expect(mailsTo(userId)).toHaveLength(0);
-  expect(await waiting(userId)).toHaveLength(0);
-  expect(await attemptOf(userId)).toMatchObject({
-    status: "skipped",
-    error: "recipient_deleted",
-    recipientAddress: null,
+}
+
+describe("a person deleted while the item waits", () => {
+  test("it ends without an address and without a mail", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Gone" });
+    await deletePerson(userId);
+    transport.sent.length = 0;
+    await collect();
+    expect(mailsTo(userId)).toHaveLength(0);
+    expect(await waiting(userId)).toHaveLength(0);
+    expect(await attemptOf(userId)).toMatchObject({
+      status: "skipped",
+      error: "recipient_deleted",
+      recipientAddress: null,
+    });
   });
+
+  test("an item that expired meanwhile brings no address back either", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Gone and late" });
+    await deletePerson(userId);
+    transport.sent.length = 0;
+    await collect(new Date("2026-06-12T07:30:00Z"));
+    expect(mailsTo(userId)).toHaveLength(0);
+    expect(await attemptOf(userId)).toMatchObject({
+      status: "skipped",
+      error: "expired",
+      recipientAddress: null,
+    });
+  });
+});
+
+describe("an item whose content cannot be opened", () => {
+  const waitingAttempts = async (userId: string, status: string) =>
+    selectMany<{ error: string | null }>(stack.db, deliveryAttemptsTable, {
+      recipientId: userId,
+      notificationType: PLAIN,
+      channel: "email",
+      status,
+    });
+
+  test("a key service that is briefly away loses nothing: the item waits and the next run sends it", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "First" });
+    await queueItem(userId, { title: "Second" });
+    let calls = 0;
+    const unreachableOnce: EnvelopeCipher = {
+      ...cipher,
+      decrypt: async (stored, scope) => {
+        calls += 1;
+        if (calls === 1) throw new Error("key service unreachable");
+        return cipher.decrypt(stored, scope);
+      },
+    };
+    transport.sent.length = 0;
+    await collect(AFTER_NINE, unreachableOnce);
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(await waiting(userId)).toHaveLength(1);
+    expect(await waitingAttempts(userId, "failed")).toHaveLength(0);
+
+    await collect(new Date("2026-06-10T07:45:00Z"));
+    expect(mailsTo(userId)).toHaveLength(2);
+    expect(await waiting(userId)).toHaveLength(0);
+    expect(await waitingAttempts(userId, "failed")).toHaveLength(0);
+  });
+
+  test.each([
+    ["is no sealed text at all", async () => "not an envelope"],
+    [
+      "was sealed as something else",
+      async () => cipher.encrypt('{"purpose":"other"}', { tenantId }),
+    ],
+  ])(
+    "content that %s ends as failed, and the person's other items still go out",
+    async (_name, broken) => {
+      const userId = await member();
+      await queueItem(userId, { title: "Broken" });
+      await updateRows(
+        stack.db,
+        deliveryCollectedItemsTable,
+        { content: await broken() },
+        { recipientId: userId },
+        { projectionOnly: "test damages the sealed content of the waiting item" },
+      );
+      await queueItem(userId, { title: "Fine" });
+      transport.sent.length = 0;
+      await collect();
+      expect(mailsTo(userId)).toHaveLength(1);
+      expect(await waiting(userId)).toHaveLength(0);
+      expect(await waitingAttempts(userId, "failed")).toEqual([
+        expect.objectContaining({ error: "send_failed" }),
+      ]);
+    },
+  );
 });

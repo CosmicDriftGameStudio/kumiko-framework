@@ -690,6 +690,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Zurückgezogen",
   "delivery.error.collected": "Wartet auf die gesammelte E-Mail",
   "delivery.error.collected_into": "Gesammelt gesendet: {when}",
+  "delivery.error.collected_into_unknown": "Gesammelt gesendet",
   "delivery.error.collectedAt": "Kommt gesammelt: {when}",
   "delivery.log.collectedCountOne": "1 Mitteilung",
   "delivery.log.collectedCountMany": "{count} Mitteilungen",

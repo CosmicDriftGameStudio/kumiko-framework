@@ -52,6 +52,7 @@ import { isDeliveryChannelStopped } from "./kill-switch.ts";
 import { catalogEntryOf, isExpired } from "./notification-catalog.ts";
 import { createNotificationLabeller } from "./notification-label.ts";
 import { readOwnEmail } from "./own-address.ts";
+import { SealedPayloadInvalidError } from "./parse-sealed-payload.ts";
 import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
 import {
   deliveryAttemptsTable,
@@ -295,8 +296,10 @@ const targetSchema = z.object({
     .optional(),
 });
 
+// Parsed, not just compared: the mail's link variable rejects an address that is no URL, and that
+// would stop every other line of the mail too.
 const isAbsoluteHttps = (value: unknown): value is string =>
-  typeof value === "string" && value.startsWith("https://");
+  typeof value === "string" && URL.canParse(value) && new URL(value).protocol === "https:";
 
 // The address the notification brings wins; otherwise its target, if the app can place it.
 function linkOf(
@@ -343,10 +346,26 @@ type MailBasics = {
   readonly labelOf: (type: string) => string;
 };
 
+const CONTENT_BROKEN = "content_broken";
+const CONTENT_UNAVAILABLE = "content_unavailable";
+
+// What the cipher says when the stored text is no envelope at all (no key lookup ran).
+const ENVELOPE_MALFORMED_KEY = "secrets.errors.envelope_malformed";
+
+// Only content that can never be read again is broken. Everything else (key service unreachable,
+// key version not loaded in this worker) may work on the next run, so the item stays; its
+// expiry check ends it at the latest.
+function isPermanentlyUnreadable(error: unknown): boolean {
+  return (
+    error instanceof SealedPayloadInvalidError ||
+    (error instanceof InternalError && error.i18nKey === ENVELOPE_MALFORMED_KEY)
+  );
+}
+
 async function openItem(
   collection: Collection,
   row: CollectedItemRow,
-): Promise<DeliveryJobContent | undefined> {
+): Promise<DeliveryJobContent | typeof CONTENT_BROKEN | typeof CONTENT_UNAVAILABLE> {
   const { ctx, tenantId } = collection;
   try {
     return await openJobContent(
@@ -356,7 +375,7 @@ async function openItem(
     );
   } catch (error) {
     ctx.obs.log.warn("collected item could not be opened", { error: errorKindOf(error) });
-    return undefined;
+    return isPermanentlyUnreadable(error) ? CONTENT_BROKEN : CONTENT_UNAVAILABLE;
   }
 }
 
@@ -374,16 +393,13 @@ function lineOf(
   if (origin?.title !== undefined) {
     return { title: origin.title, text: origin.text ?? message.body };
   }
-  if (message.title !== row.notificationType) return { title: message.title, text: message.body };
+  if (message.title !== "" && message.title !== row.notificationType) {
+    return { title: message.title, text: message.body };
+  }
   return { title: basics.labelOf(row.notificationType), text: origin?.text ?? message.body };
 }
 
 // Turns one waiting row into a line, or ends/keeps it: null means "not in this mail".
-// A deleted person's address must not come back into the log.
-function addressForSkip(reason: DeliveryErrorCode, address: string | undefined): string | null {
-  return reason === "recipient_deleted" ? null : (address ?? null);
-}
-
 async function openForMail(
   collection: Collection,
   basics: MailBasics,
@@ -393,23 +409,19 @@ async function openForMail(
   const { ctx, db, registry, tenantId } = collection;
   const reason = recheck ? await skipReasonNow(row, db, registry, tenantId) : undefined;
   if (reason === STILL_HELD) return undefined;
-  const content = await openItem(collection, row);
   if (reason !== undefined) {
     await appendAttemptEvent(
       db,
       registry,
       row.deliveryAttemptId,
-      entryFor(
-        logIdentity(row, tenantId),
-        "skipped",
-        reason,
-        addressForSkip(reason, content?.address),
-      ),
+      entryFor(logIdentity(row, tenantId), "skipped", reason, null),
     );
     await removeItem(db, row);
     return undefined;
   }
-  if (content === undefined) {
+  const content = await openItem(collection, row);
+  if (content === CONTENT_UNAVAILABLE) return undefined;
+  if (content === CONTENT_BROKEN) {
     await appendAttemptEvent(
       db,
       registry,
@@ -474,7 +486,7 @@ async function collectForRecipient(
     });
   }
   const tenantConfig = ctx.config;
-  const context = await createTemplateContextResolver(registry, undefined).forRecipient({
+  const context = await createTemplateContextResolver(registry, ctx.defaultLocale).forRecipient({
     db,
     userId: recipientId,
     requestedLocale: undefined,
@@ -620,12 +632,7 @@ async function sendMail(
         db,
         registry,
         item.row.deliveryAttemptId,
-        entryFor(
-          logIdentity(item.row, tenantId),
-          "skipped",
-          reason,
-          addressForSkip(reason, item.address),
-        ),
+        entryFor(logIdentity(item.row, tenantId), "skipped", reason, null),
       );
       await removeItem(db, item.row);
     }
@@ -633,7 +640,7 @@ async function sendMail(
   }
   for (const item of kept) {
     await appendAttemptEvent(db, registry, item.row.deliveryAttemptId, {
-      ...entryFor(logIdentity(item.row, tenantId), "skipped", "collected_into", item.address),
+      ...entryFor(logIdentity(item.row, tenantId), "skipped", "collected_into", null),
       ...(queued.attemptId !== undefined && { collectedIntoAttemptId: queued.attemptId }),
     });
     await removeItem(db, item.row);
@@ -735,7 +742,7 @@ export function resolveCollectedMailHours(hours: readonly number[] | undefined):
   ) {
     throw new Error("delivery: collectedMailHours must list whole hours from 0 to 23");
   }
-  return hours;
+  return [...new Set(hours)].sort((a, b) => a - b);
 }
 
 export function registerCollectedMail(

@@ -881,6 +881,8 @@ export type JobContext = {
   readonly notify?: NotifyFn;
   readonly services: ContextServices;
   readonly lifecycle: JobLifecycle;
+  // The app's boot-configured default locale; absent when the app set none.
+  readonly defaultLocale?: string | undefined;
 };
 
 // --- Handler Functions ---

@@ -1067,6 +1067,7 @@ type JobContext = {
   notify?: NotifyFn;
   services: ContextServices;
   lifecycle: JobLifecycle;
+  defaultLocale?: string | undefined;
 };
 type JobDeferral = {
   kind: "job-deferral";

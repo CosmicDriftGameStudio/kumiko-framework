@@ -702,6 +702,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Retiré",
   "delivery.error.collected": "En attente de l'e-mail groupé",
   "delivery.error.collected_into": "Envoyé groupé : {when}",
+  "delivery.error.collected_into_unknown": "Envoyé groupé",
   "delivery.error.collectedAt": "E-mail groupé : {when}",
   "delivery.log.collectedCountOne": "1 notification",
   "delivery.log.collectedCountMany": "{count} notifications",
