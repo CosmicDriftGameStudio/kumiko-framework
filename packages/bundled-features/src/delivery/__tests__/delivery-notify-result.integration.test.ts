@@ -54,6 +54,7 @@ const cipher = createTestEnvelopeCipher();
 function serviceWith(options: {
   withSecrets: boolean;
   jobRunner?: ReturnType<typeof recordingDispatcher>;
+  maxPerHour?: number;
 }) {
   return createDeliveryService({
     db: harness.stack.db,
@@ -62,6 +63,13 @@ function serviceWith(options: {
     addressCipher: cipher,
     ...(options.withSecrets && { secrets: harness.secrets }),
     ...(options.jobRunner && { jobRunner: options.jobRunner }),
+    ...(options.maxPerHour !== undefined && {
+      rateLimit: {
+        redis: harness.stack.redis.redis,
+        maxPerHour: options.maxPerHour,
+        keyPrefix: "test:notify-result:rate",
+      },
+    }),
   });
 }
 
@@ -146,6 +154,25 @@ describe("DeliveryService.notify result and delivery paths", () => {
     );
 
     expect(result.deliveries).toEqual([]);
+  });
+
+  test("the hourly limit neither stops nor counts a security message", async () => {
+    await harness.setSecret(SLACK_SECRET_KEY, `${stub.origin}${WEBHOOK_PATH}`);
+    const service = serviceWith({ withSecrets: true, maxPerHour: 1 });
+    const send = async (priority: "critical" | "normal") => {
+      const result = await service.notify(
+        "app:notify:limited",
+        { route: { slack: "ops" }, data: { title: "hello" }, priority },
+        tenantAdmin,
+        tenantAdmin.tenantId,
+      );
+      return result.deliveries.map((delivery) => [delivery.status, delivery.error]);
+    };
+
+    expect(await send("critical")).toEqual([["sent", null]]);
+    expect(await send("normal")).toEqual([["sent", null]]);
+    expect(await send("normal")).toEqual([["skipped", "rate_limited"]]);
+    expect(await send("critical")).toEqual([["sent", null]]);
   });
 
   test("the delivery log listens to the attempt stream and a notify signals it", async () => {

@@ -59,6 +59,15 @@ export function entriesOfCategory(
   return entries;
 }
 
+// An "address" entry never asks a setting; an "operator" entry matters only to a SystemAdmin.
+export function isMemberEntry(entry: NotificationCatalogEntry): boolean {
+  return entry.audience === undefined;
+}
+
+export function isSettingsEntryFor(entry: NotificationCatalogEntry, isOperator: boolean): boolean {
+  return isMemberEntry(entry) || (entry.audience === "operator" && isOperator);
+}
+
 export function isChannelAllowedByCatalog(
   entry: NotificationCatalogEntry,
   channel: string,

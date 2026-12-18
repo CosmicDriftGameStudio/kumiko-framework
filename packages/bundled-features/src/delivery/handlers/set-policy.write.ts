@@ -11,6 +11,7 @@ import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import {
   entriesOfCategory,
   isChannelAllowedByCatalog,
+  isMemberEntry,
   supportsCollected,
   supportsWhenUnread,
 } from "../notification-catalog.ts";
@@ -53,7 +54,7 @@ export const setPolicyWrite = defineWriteHandler({
     const { category, channel, mode, locked, role } = event.payload;
     const { id: userId, tenantId } = event.user;
 
-    const entries = entriesOfCategory(ctx.registry, category);
+    const entries = entriesOfCategory(ctx.registry, category).filter(isMemberEntry);
     if (entries.length === 0) {
       return unprocessable(DeliveryErrors.unknownCategory, "delivery.errors.unknownCategory", {
         category,

@@ -331,6 +331,9 @@ export async function bootWorkerProcess(
     ...(profile.deliverQueuedInline === true && { deliverQueuedInline: true }),
     ...(bootLogger && { log: bootLogger }),
     ...(unsubscribeLinks && { unsubscribeLinks }),
+    ...(options.deliveryMaxPerHour !== undefined && {
+      deliveryMaxPerHour: options.deliveryMaxPerHour,
+    }),
   });
   const bootExtraContext: Record<string, unknown> = {
     ...autoExtraContext,

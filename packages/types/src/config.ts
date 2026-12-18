@@ -663,7 +663,13 @@ export type NotificationCatalogEntry = {
    * with the recipient's tenant.
    */
   readonly sender?: NotificationSender;
+  // Who receives it. Default: the members of the administration. "address": goes to an address with
+  // no account (route: { email }), where no setting is ever asked, so it gets no switch. "operator":
+  // goes only to SystemAdmins, so only they see its switch.
+  readonly audience?: NotificationAudience;
 };
+
+export type NotificationAudience = "address" | "operator";
 
 export type NotificationSender = "tenant" | "platform";
 

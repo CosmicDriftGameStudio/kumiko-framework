@@ -17,6 +17,7 @@ import {
   resolvePersonNames,
   setterOf,
 } from "../member-settings-data.ts";
+import { isSettingsEntryFor } from "../notification-catalog.ts";
 import {
   catalogCategories,
   categoryTeamDefault,
@@ -80,7 +81,10 @@ export const notificationSettingsQuery = defineQueryHandler({
 
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
-    for (const info of catalogCategories(ctx.registry)) {
+    const isOperator = query.user.roles.includes("SystemAdmin");
+    for (const info of catalogCategories(ctx.registry, (entry) =>
+      isSettingsEntryFor(entry, isOperator),
+    )) {
       const labelKey = `delivery.category.${info.category}.label`;
       const hintKey = `delivery.category.${info.category}.hint`;
       if (info.kind === "security") {

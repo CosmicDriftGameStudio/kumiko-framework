@@ -473,6 +473,11 @@ export type AppRuntimeOptions = {
   /** Boot default locale (BCP-47) for ctx.locale when the request carries
    *  no locale signal. Merged into AppContext before extraContext (app wins). */
   readonly defaultLocale?: string;
+  /** Most sends per hour for each channel and administration (mail, push, chat; mails to a bare
+   *  address count too). Over it a send is logged as skipped (`rate_limited`). Security mails such
+   *  as sign-in codes and the app entry neither count nor stop. Default: no limit. A positive whole
+   *  number; boot fails otherwise. */
+  readonly deliveryMaxPerHour?: number;
   /** MasterKeyProvider replacing the env KEK (`KUMIKO_SECRETS_MASTER_KEY_V<n>`)
    *  for `ctx.services.secrets`, encrypted config keys and `encrypted: true` entity
    *  fields. Default: `createEnvMasterKeyProvider`. Use it for KMS backends

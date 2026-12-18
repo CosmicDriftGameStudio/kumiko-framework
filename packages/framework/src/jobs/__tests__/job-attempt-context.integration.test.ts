@@ -10,7 +10,12 @@ import {
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import * as z from "zod";
-import { createRegistry, defineFeature, emitEvent } from "../../engine/index.ts";
+import {
+  createRegistry,
+  defineFeature,
+  emitEvent,
+  type NotifyFactory,
+} from "../../engine/index.ts";
 import { createDistributedLock } from "../../pipeline/distributed-lock.ts";
 import { RedisKeys } from "../../pipeline/redis-keys.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -192,6 +197,41 @@ describe("JobContext.attempt / finalAttempt through the runner's other entry poi
       await rawQueue.close();
       await runner.stop();
       lockRedis.disconnect();
+      await purgeWorkerKeys(queueNamePrefix);
+    }
+  });
+
+  test("a notify the job builds itself goes to the job's own runner when it names none", async () => {
+    const seenRunners: unknown[] = [];
+    const notifyFactory: NotifyFactory = (_user, _tenantId, jobDispatcher) => async () => {
+      seenRunners.push(jobDispatcher);
+      return { kind: "dispatched", deliveries: [] };
+    };
+    const feature = defineFeature("ownnotify", (r) => {
+      r.job({
+        name: "send",
+        trigger: { manual: true },
+        handler: async (_payload, ctx) => {
+          const buildNotify = ctx.services._notifyFactory;
+          await buildNotify?.(ctx.systemUser, ctx.systemUser.tenantId)("some-notice", { to: "u1" });
+        },
+      });
+    });
+    const queueNamePrefix = uniquePrefix("notify");
+    const runner = createJobRunner({
+      registry: createRegistry([feature]),
+      context: { _notifyFactory: notifyFactory },
+      redisUrl,
+      consumerLane: "worker",
+      queueNamePrefix,
+    });
+    try {
+      await runner.start();
+      await runner.dispatch("ownnotify:job:send", {});
+      await waitFor(() => seenRunners.length === 1);
+      expect(seenRunners).toEqual([runner]);
+    } finally {
+      await runner.stop();
       await purgeWorkerKeys(queueNamePrefix);
     }
   });

@@ -237,6 +237,7 @@ export function MyDevicesScreen({ appName }: { readonly appName?: string }): Rea
 
   return (
     <Stack className="max-w-4xl p-6">
+      {error !== null && <div role="alert">{t("channel-push.devices.loadFailed")}</div>}
       <p className="text-muted-foreground">{t(leadKeyOf(data.administrationCount))}</p>
       {data.rows.length === 0 ? (
         <div>{t("channel-push.devices.empty")}</div>

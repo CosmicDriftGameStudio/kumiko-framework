@@ -29,11 +29,14 @@ export type CatalogCategoryInfo = {
 };
 
 // Categories in the order the catalog registered them; one category belongs to one kind.
-export function catalogCategories(registry: Registry): readonly CatalogCategoryInfo[] {
+export function catalogCategories(
+  registry: Registry,
+  includeEntry: (entry: NotificationCatalogEntry) => boolean = () => true,
+): readonly CatalogCategoryInfo[] {
   const collectedHours = collectedMailHoursOf(registry);
   const byCategory = new Map<string, { name: string; entry: NotificationCatalogEntry }[]>();
   for (const [name, definition] of registry.getAllNotifications()) {
-    if (definition.catalog === undefined) continue;
+    if (definition.catalog === undefined || !includeEntry(definition.catalog)) continue;
     const list = byCategory.get(definition.catalog.category) ?? [];
     list.push({ name, entry: definition.catalog });
     byCategory.set(definition.catalog.category, list);

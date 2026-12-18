@@ -70,6 +70,7 @@ import { createMailLinks } from "./mail-links.ts";
 import {
   catalogEntryOf,
   catalogPreferenceVerdict,
+  IN_APP_CHANNEL_NAME,
   isChannelAllowedByCatalog,
   overridesOptOut,
   preferenceTypeNamesFor,
@@ -120,6 +121,19 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
   const withMailLinks = createMailLinks({ registry, links: unsubscribeLinks, log: logError });
 
   if (rateLimit) registerDeliveryRateLimitScript(rateLimit.redis);
+
+  // The limit caps what leaves the app. The app entry always shows, and a sign-in code must arrive
+  // even when other mails used up the hour.
+  async function withinRateLimit(
+    tenantId: TenantId,
+    channelName: string,
+    notificationType: string,
+    priority: NotifyPriority,
+  ): Promise<boolean> {
+    if (rateLimit === undefined || channelName === IN_APP_CHANNEL_NAME) return true;
+    if (isSecurityMail(registry, notificationType, priority)) return true;
+    return checkDeliveryRateLimit(rateLimit, tenantId, channelName);
+  }
 
   const tenantRecipientDeps = { registry, tenantUserIdsQuery, escapeHatchAuditSink, log: logError };
 
@@ -478,7 +492,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             );
     if (verdict !== "open") return verdict;
     // Per recipient and channel on purpose: every call consumes a rate-limit token.
-    if (rateLimit && !(await checkDeliveryRateLimit(rateLimit, tenantId, channelName))) {
+    if (!(await withinRateLimit(tenantId, channelName, notificationType, priority))) {
       return "rate_limited";
     }
     return "open";
@@ -891,21 +905,18 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         continue;
       }
 
-      if (rateLimit) {
-        const allowed = await checkDeliveryRateLimit(rateLimit, tenantId, channel.name);
-        if (!allowed) {
-          await logDelivery(run, {
-            tenantId,
-            notificationType,
-            channel: channel.name,
-            recipientId,
-            recipientAddress: address,
-            status: "skipped",
-            error: "rate_limited",
-            priority,
-          });
-          continue;
-        }
+      if (!(await withinRateLimit(tenantId, channel.name, notificationType, priority))) {
+        await logDelivery(run, {
+          tenantId,
+          notificationType,
+          channel: channel.name,
+          recipientId,
+          recipientAddress: address,
+          status: "skipped",
+          error: "rate_limited",
+          priority,
+        });
+        continue;
       }
 
       try {

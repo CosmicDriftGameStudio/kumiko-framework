@@ -15,6 +15,7 @@ import {
   categoryOfPreferenceType,
   entriesOfCategory,
   IN_APP_CHANNEL_NAME,
+  isSettingsEntryFor,
   kindOfCategory,
   supportsCollected,
   supportsWhenUnread,
@@ -80,6 +81,24 @@ function kindOfType(registry: Registry, notificationType: string) {
   return category === undefined
     ? catalogEntryOf(registry, notificationType)?.kind
     : kindOfCategory(registry, category);
+}
+
+// A category whose entries never ask a setting for this person has no switch, so it is refused like an
+// unknown one. Unsubscribe links do not come through here: they act on a single notification.
+export function categoryWithoutSettings(
+  registry: Registry,
+  notificationType: string,
+  isOperator: boolean,
+): WriteFailure | undefined {
+  const category = categoryOfPreferenceType(notificationType);
+  if (category === undefined) return undefined;
+  const entries = entriesOfCategory(registry, category);
+  if (entries.length === 0 || entries.some((entry) => isSettingsEntryFor(entry, isOperator))) {
+    return undefined;
+  }
+  return unprocessable(DeliveryErrors.unknownCategory, "delivery.errors.unknownCategory", {
+    category,
+  });
 }
 
 // Checks that do not depend on the tenant: the same catalog applies in every tenant.

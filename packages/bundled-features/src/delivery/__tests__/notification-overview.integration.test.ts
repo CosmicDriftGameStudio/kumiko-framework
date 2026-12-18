@@ -60,6 +60,10 @@ const probe = defineFeature("ovw", (r) => {
       "delivery.category.appalerts.hint": { en: "Only in the app." },
       "delivery.category.account.label": { en: "Account" },
       "delivery.category.account.hint": { en: "Sign-in and security." },
+      "delivery.category.mailed.label": { en: "Mailed" },
+      "delivery.category.mailed.hint": { en: "Goes to an address." },
+      "delivery.category.ops.label": { en: "Operations" },
+      "delivery.category.ops.hint": { en: "For the operator." },
     },
   });
   r.notification({
@@ -97,6 +101,26 @@ const probe = defineFeature("ovw", (r) => {
       category: "appalerts",
       channels: { inApp: "on" },
       timeToLiveMinutes: 60,
+    },
+  });
+  r.notification({
+    name: "address-a",
+    catalog: {
+      kind: "notice",
+      category: "mailed",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      audience: "address",
+    },
+  });
+  r.notification({
+    name: "operator-a",
+    catalog: {
+      kind: "notice",
+      category: "ops",
+      channels: { email: "on" },
+      timeToLiveMinutes: 60,
+      audience: "operator",
     },
   });
   r.notification({
@@ -420,6 +444,39 @@ describe("setPreference for all memberships", () => {
     expect(await categoryRowsOf(id, SYSTEM_TENANT_ID)).toHaveLength(1);
   });
 
+  test("a category for an address has no switch, an operator category only for a SystemAdmin", async () => {
+    const anna = await person("Anna Adresse", [tenantA]);
+    const member = await overview(asUser(anna, tenantA));
+    expect(member.categories.map((c) => c.category)).not.toContain("mailed");
+    expect(member.categories.map((c) => c.category)).not.toContain("ops");
+    const operator = await overview(asUser(anna, tenantA, ["Member", "SystemAdmin"]));
+    expect(operator.categories.map((c) => c.category)).toContain("ops");
+    expect(operator.categories.map((c) => c.category)).not.toContain("mailed");
+  });
+
+  test("writing a choice for a category without a switch is refused like an unknown one", async () => {
+    const anna = await person("Anna Ohne Schalter", [tenantA]);
+    const body = (category: string) => ({
+      notificationType: `category:${category}`,
+      channel: "email",
+      mode: "never",
+    });
+    for (const category of ["mailed", "ops"]) {
+      const refused = await stack.http.write(
+        "delivery:write:set-preference",
+        body(category),
+        asUser(anna, tenantA),
+      );
+      expect(refused.ok).toBe(false);
+    }
+    const allowed = await stack.http.write(
+      "delivery:write:set-preference",
+      body("ops"),
+      asUser(anna, tenantA, ["Member", "SystemAdmin"]),
+    );
+    expect(allowed.ok).toBe(true);
+  });
+
   test("the default scope writes the current tenant only", async () => {
     const anna = await person("Anna Sechs", [tenantA, tenantB]);
     const result = await setOwn(asUser(anna, tenantB), "category:alerts", "when-unread");
@@ -430,6 +487,19 @@ describe("setPreference for all memberships", () => {
 });
 
 describe("team overview", () => {
+  test("lists neither an address category nor an operator category", async () => {
+    const owner = await person("Olga Ohne Adresse", [tenantA], ["TenantAdmin"]);
+    const result = await teamOverview(asUser(owner, tenantA, ["TenantAdmin"]));
+    expect(result.categories.map((c) => c.category)).not.toContain("mailed");
+    expect(result.categories.map((c) => c.category)).not.toContain("ops");
+    const refused = await stack.http.write(
+      "delivery:write:set-policy",
+      { category: "mailed", channel: "email", mode: "never", locked: false },
+      asUser(owner, tenantA, ["TenantAdmin"]),
+    );
+    expect(refused.ok).toBe(false);
+  });
+
   test("a member is refused", async () => {
     const member = await person("Mitglied", [tenantA]);
     const error = await stack.http.queryErr(

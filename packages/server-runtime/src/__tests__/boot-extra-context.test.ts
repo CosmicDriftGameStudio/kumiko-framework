@@ -49,6 +49,21 @@ describe("buildBootExtraContext — framework-default provider autowire", () => 
     expect(typeof ctx["_deliveryAttemptLogFactory"]).toBe("function");
   });
 
+  test("deliveryMaxPerHour must be a positive whole number and needs Redis", () => {
+    const boot = (deliveryMaxPerHour: number) =>
+      buildBootExtraContext({
+        db: fakeDb,
+        features: [createDeliveryFeature()],
+        envSource: {},
+        registry,
+        hasAuth: false,
+        deliveryMaxPerHour,
+      });
+    expect(() => boot(0)).toThrow(/deliveryMaxPerHour must be a positive whole number/);
+    expect(() => boot(2.5)).toThrow(/deliveryMaxPerHour must be a positive whole number/);
+    expect(() => boot(100)).toThrow(/deliveryMaxPerHour needs Redis/);
+  });
+
   test("appOverrides without auth or delivery feature aborts instead of being dropped", () => {
     expect(() =>
       buildBootExtraContext({
