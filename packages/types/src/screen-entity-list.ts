@@ -106,6 +106,10 @@ export type ListColumnSpec =
       readonly cardTitle?: true;
       /** Marks the column that holds the time of the row (native shells draw it as the card's time). The column also stays among the card's meta lines. At most one per list; not with `hideOnNarrow`. Without it the first timestamp, date or relative-time column is used. */
       readonly cardTime?: true;
+      /** Marks the column that names a person: iPhone rows draw its initials as a round monogram avatar (like Contacts). Without it a row draws no avatar. */
+      readonly cardAvatar?: true;
+      /** Marks the column whose value picks the row's symbol: the map gives a symbol key per value (e.g. `{ iOS: "iphone" }`). iPhone rows draw it grey left of the title, like the device list in Settings; the column itself stays out of the row's lines. A value the map does not know draws no symbol. */
+      readonly cardSymbol?: Readonly<Record<string, string>>;
       /** Timestamp or relativeTime column: a value older than this many days shows the date only, without the time. */
       readonly dateOnlyAfterDays?: number;
       /** Start state for the column picker: the column begins hidden and the

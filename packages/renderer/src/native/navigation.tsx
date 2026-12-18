@@ -446,7 +446,12 @@ export function NativeNavigation({
     [theme, transparent],
   );
   const pageLook = useMemo(
-    () => pageLookOptions(transparent ? "transparent" : theme.background, headingFontOf(theme)),
+    () =>
+      pageLookOptions(
+        transparent ? "transparent" : theme.background,
+        headingFontOf(theme),
+        theme.brandLook === true,
+      ),
     [theme, transparent],
   );
 

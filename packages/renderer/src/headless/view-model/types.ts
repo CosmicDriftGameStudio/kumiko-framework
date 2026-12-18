@@ -195,6 +195,10 @@ export type ListColumnViewModel = {
   readonly cardTitle?: true;
   /** Mirrors `ListColumnSpec.cardTime`. */
   readonly cardTime?: true;
+  /** Mirrors `ListColumnSpec.cardAvatar`. */
+  readonly cardAvatar?: true;
+  /** Mirrors `ListColumnSpec.cardSymbol`. */
+  readonly cardSymbol?: Readonly<Record<string, string>>;
   /** Mirrors `ListColumnSpec.dateOnlyAfterDays`. */
   readonly dateOnlyAfterDays?: number;
 };

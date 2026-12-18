@@ -1140,6 +1140,9 @@ export const frameworkEnCatalog: Readonly<Record<string, string>> = {
   "audit.log.entity.template-resource": "Template",
   "sessions.mine.current.yes": "This session",
   "sessions.mine.current.no": "—",
+  "sessions.mine.col.os": "System",
+  "sessions.mine.col.lastSeenAt": "Last active",
+  "sessions.mine.current.thisDevice": "This device",
   "sessions.list.col.device": "Device",
   "sessions.device.unknown": "Unknown device",
   "jobs.screen.event-consumers.subtitle":

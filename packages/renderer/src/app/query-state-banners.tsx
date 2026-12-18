@@ -3,7 +3,7 @@ import type { DispatcherError, Translate } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import { ErrorReference } from "./error-reference.tsx";
-import { StaleNoticeContext } from "./stale-notice-context.ts";
+import { OfflineLineContext, StaleNoticeContext } from "./stale-notice-context.ts";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 export function QueryLoadingBanner(): ReactNode {
@@ -34,10 +34,14 @@ export function QueryErrorBanner({
   const { Banner, Button } = usePrimitives();
   const t = useTranslation();
   const stampOf = useContext(StaleNoticeContext);
+  const offlineLine = useContext(OfflineLineContext);
   const offlineSince =
     stampOf !== undefined && answeredAt != null && error.code === "network_error"
       ? stampOf(answeredAt)
       : undefined;
+  if (offlineSince !== undefined && answeredAt != null && offlineLine !== undefined) {
+    return offlineLine({ answeredAt, onRetry });
+  }
   if (offlineSince !== undefined) {
     return (
       <Banner

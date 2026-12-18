@@ -23,7 +23,7 @@ const { showsSearchField } = await import("../combobox-input.tsx");
 
 const { sheetLeftItemOptions } = await import("../sheet-header.tsx");
 const { homeGroupsOf } = await import("../home-groups.ts");
-const { toneFill } = await import("../tone-colors.ts");
+const { toneFill } = await import("../tone-fill.ts");
 const { COLORS, DARK_COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 

@@ -22,8 +22,9 @@ import {
   iosSectionHeading,
   sectionHeadingStyle,
 } from "./section-heading.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const SCREEN_PADDING = 16;
 const GROUP_TEXT_INSET = 16;
@@ -317,12 +318,15 @@ function SectionTitleRow({
   readonly showTitle: boolean;
 }): ReactNode {
   const styles = useThemedStyles(sectionStyles);
+  // The system's group headers are words only.
+  const system = isSystemLook(useNativeTheme());
+  const showIcon = icon !== undefined && !system;
   return (
     <View style={styles.titleRow}>
       <View style={styles.titles}>
         {showTitle && (
           <View role="heading" style={styles.heading}>
-            {icon !== undefined && <ControlSymbol name={icon} size={14} />}
+            {showIcon && icon !== undefined && <ControlSymbol name={icon} size={14} />}
             <Text style={sectionHeadingStyle(styles.titleLabel, styles.titleLabelAndroid)}>
               {title}
             </Text>

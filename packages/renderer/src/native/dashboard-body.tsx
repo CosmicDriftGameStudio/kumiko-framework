@@ -41,7 +41,8 @@ import { ReportGap } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
 import { shellStyles } from "./shell-styles.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { isSystemLook } from "./system-look.ts";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 export type NativeDashboardBodyProps = DashboardBodyProps & {
   /** The start page: sums the stat tiles up in a status card on top. */
@@ -153,6 +154,10 @@ function BlockView({
   readonly narrow: boolean;
 }): ReactNode {
   const statusLeads = useContext(HomeStatusContext) !== undefined;
+  const systemLook = isSystemLook(useNativeTheme());
+  const wide = useIsWideLayout();
+  // The iPhone system look draws the heading as the group's own title.
+  const groupInRows = systemLook && !wide;
   if (block.kind === "panel") {
     return (
       <VisibleWhenGate panel={block.panel} screenParams={screenParams}>
@@ -168,19 +173,20 @@ function BlockView({
   }
   const grid = (
     <View testID={`dashboard-panel-${block.id}`}>
-      {withStatus && statusLeads ? (
+      {withStatus && (statusLeads || groupInRows) ? (
         <HomeStatusCard stats={statusStats} groupLink={block.link} />
       ) : null}
-      {block.label === undefined ? null : (
+      {block.label === undefined || groupInRows ? null : (
         <GroupHeading title={translate(block.label)} iconKey={block.iconKey} />
       )}
-      {withStatus && !statusLeads ? (
+      {withStatus && !statusLeads && !groupInRows ? (
         <HomeStatusCard stats={statusStats} groupLink={block.link} />
       ) : null}
       <StatTileGrid
         stats={block.stats}
         groupLink={block.link}
         columns={block.columns}
+        title={block.label === undefined ? undefined : translate(block.label)}
         screenParams={screenParams}
         translate={translate}
       />
@@ -243,7 +249,9 @@ export function NativeDashboardBody({
   const ownRefresh = useScreenRefresh(hostRefresh === undefined);
   const wide = useIsWideLayout();
   const panels = panelsInNarrowOrder(screen.panels, !wide).filter(
-    (panel) => panel.hideInNativeApp !== true && (wide || panel.hideOnNarrow !== true),
+    (panel) =>
+      panel.hideInNativeApp !== true &&
+      (wide || (panel.hideOnNarrow !== true && panel.hideOnNarrow !== "native")),
   );
   const blocks = dashboardBlocksOf(panels);
   const statusBlocks = blocks.filter((block) => block.kind === "stats");

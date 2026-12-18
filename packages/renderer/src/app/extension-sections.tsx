@@ -44,6 +44,19 @@ export function extensionSectionName(
   return known ?? names[0];
 }
 
+/** What a `native: { hint }` branch shows as a value on the iPhone system look: a record field, or dots for a secret. */
+export function nativeHintValueOf(
+  component: PlatformComponent,
+): { readonly field?: string; readonly masked: boolean } | undefined {
+  const { native } = component;
+  if (native === null || typeof native !== "object") return undefined;
+  const field =
+    "valueField" in native && typeof native.valueField === "string" ? native.valueField : undefined;
+  const masked = "masked" in native && native.masked === true;
+  if (field === undefined && !masked) return undefined;
+  return { ...(field !== undefined && { field }), masked };
+}
+
 /** The i18n key of a `native: { hint }` branch, which stands in for a native component. */
 export function nativeHintOf(component: PlatformComponent): string | undefined {
   const { native } = component;

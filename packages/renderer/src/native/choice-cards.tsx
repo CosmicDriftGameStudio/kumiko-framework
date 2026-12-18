@@ -8,7 +8,8 @@ import { RowRule } from "./layout-helpers.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
+import { toneColors, toneNameOf } from "./tone-colors.ts";
+import { toneFill } from "./tone-fill.ts";
 
 const TONE_DOT_SIZE = 14;
 

@@ -19,6 +19,7 @@ describe("nativeThemeFromAppTheme", () => {
   test("brand keeps the app's own main colour while the tint takes primary", () => {
     const appTheme: AppTheme = {
       colors: { primary: "#112233", "primary-foreground": "#ffeedd", tint: "#ff0000" },
+      nativeLook: "brand",
     };
     const theme = nativeThemeFromAppTheme(appTheme, "light", "ios");
     expect(theme.primary).toBe("#ff0000");
@@ -37,7 +38,10 @@ describe("nativeThemeFromAppTheme", () => {
   });
 
   test("brand survives the system accent that replaces a grey base colour", () => {
-    const appTheme: AppTheme = { colors: { primary: "#1a1c1e", "primary-foreground": "#ffffff" } };
+    const appTheme: AppTheme = {
+      colors: { primary: "#1a1c1e", "primary-foreground": "#ffffff" },
+      nativeLook: "brand",
+    };
     const theme = nativeThemeFromAppTheme(appTheme, "light", "ios");
     expect(theme.primary).toBe("#007AFF");
     expect(theme.brand).toBe("#1a1c1e");

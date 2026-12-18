@@ -504,6 +504,7 @@ export const rendererEnCatalog: Readonly<Record<string, string>> = {
   "kumiko.native.appLock.title": "Locked",
   "kumiko.native.appLock.unlock": "Unlock",
   "kumiko.native.appLock.signOut": "Sign out",
+  "kumiko.native.dashboard.statUrgent": "urgent",
   "kumiko.native.appLock.reason": "Unlock the app",
   "kumiko.native.appLock.cancelled": "Unlock to continue, or sign out.",
   "kumiko.native.session-expired": "Your session has expired. Please sign in again.",

@@ -45,7 +45,13 @@ export type PlatformComponent = {
 };
 
 /** The declarative `native` branch of an extension section that only shows a note on the phone. */
-export type NativeHintComponent = { readonly hint: string };
+export type NativeHintComponent = {
+  readonly hint: string;
+  /** iPhone system look: the section is a value row (title left, this record field right) with the hint as its footnote. */
+  readonly valueField?: string;
+  /** Same, for a secret that is never shown: the value is a row of dots. */
+  readonly masked?: boolean;
+};
 
 // Closed set of unit identifiers for `{ format: "unit" }` (no bare `string`
 // per house convention). "m2" has no ECMA-402 sanctioned unit — Intl throws

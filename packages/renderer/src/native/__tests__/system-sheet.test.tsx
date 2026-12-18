@@ -22,7 +22,10 @@ import {
 type FakeRoute = { readonly key: string; readonly name: string; readonly params?: unknown };
 type ResetState = { readonly routes: readonly { name: string; key?: string; params?: unknown }[] };
 type HeaderOptions = {
-  readonly unstable_headerRightItems?: () => readonly { readonly label: string }[];
+  readonly unstable_headerRightItems?: () => readonly {
+    readonly label: string;
+    readonly disabled?: boolean;
+  }[];
   readonly headerShadowVisible?: boolean;
   readonly gestureEnabled?: boolean;
   readonly unstable_headerLeftItems?: () => readonly FakeHeaderItem[];
@@ -156,7 +159,7 @@ mock.module("@react-navigation/native", () => ({
 mockNativeStack();
 
 await import("../test-setup/react-native-web-alias.ts");
-const { SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
+const { NativeFormSheet, SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
   "../system-sheet.tsx"
 );
 const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
@@ -567,5 +570,87 @@ describe("a form in a system sheet with unsaved edits", () => {
     await settle();
     expect(present).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("NativeFormSheet in the system header", () => {
+  function rightItems() {
+    return (
+      fake.headerOptions
+        .findLast((options) => options.unstable_headerRightItems !== undefined)
+        ?.unstable_headerRightItems?.() ?? []
+    );
+  }
+
+  test("shows the cross on the left and the done check on the right", async () => {
+    const onCancel = mock(() => {});
+    render(
+      sharedStack(
+        <NativeFormSheet open title="Antwort" onCancel={onCancel} onDone={noop} doneLabel="Fertig">
+          <span data-testid="content" />
+        </NativeFormSheet>,
+      ),
+    );
+    await settle();
+    screen.getByTestId("content");
+    expect(rightItems().map((item) => item.label)).toEqual(["Fertig"]);
+    const cross = fake.headerOptions
+      .findLast((options) => options.unstable_headerLeftItems !== undefined)
+      ?.unstable_headerLeftItems?.()[0];
+    if (cross?.type !== "button") throw new Error("no cross");
+    act(() => cross.onPress());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  test("doneDisabled locks the check, and it runs onDone once enabled", async () => {
+    const onDone = mock(() => {});
+    const sheet = (disabled: boolean): ReactElement =>
+      sharedStack(
+        <NativeFormSheet
+          open
+          title="Antwort"
+          onCancel={noop}
+          onDone={onDone}
+          doneDisabled={disabled}
+          doneLabel="Fertig"
+        >
+          <span />
+        </NativeFormSheet>,
+      );
+    const view = render(sheet(true));
+    await settle();
+    expect(rightItems()[0]?.disabled).toBe(true);
+    view.rerender(sheet(false));
+    await settle();
+    expect(rightItems()[0]?.disabled).toBeUndefined();
+    const item = rightItems()[0];
+    const press = item !== undefined && "onPress" in item ? item.onPress : undefined;
+    if (typeof press !== "function") throw new Error("no done button");
+    act(() => press());
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  test("without the system header the done button sits in the footer and honours doneDisabled", async () => {
+    const onDone = mock(() => {});
+    const view = render(
+      <NativeFormSheet open title="Antwort" onCancel={noop} onDone={onDone} doneLabel="Fertig">
+        <span />
+      </NativeFormSheet>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Fertig" }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <NativeFormSheet
+        open
+        title="Antwort"
+        onCancel={noop}
+        onDone={onDone}
+        doneDisabled
+        doneLabel="Fertig"
+      >
+        <span />
+      </NativeFormSheet>,
+    );
+    expect(screen.getByTestId("sheet-done").getAttribute("aria-disabled")).toBe("true");
   });
 });

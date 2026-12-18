@@ -18,14 +18,18 @@ export type ScreenHeaderControl = {
 
 export const ScreenHeaderContext = createContext<ScreenHeaderControl | undefined>(undefined);
 
-/** No rule under the bar: it shares the page's background, like the system apps. */
+/** No rule under the bar: it shares the page's background, like the system apps; on iOS the bar has none of its own. */
 export function pageLookOptions(
   background: string,
   headingFontFamily?: string,
+  ownBarBackground = true,
 ): NativeStackNavigationOptions {
   return {
     headerShadowVisible: false,
-    headerStyle: { backgroundColor: background },
+    // iOS 26 draws its scroll-edge effect only on a bar without its own background; native-stack would fill an unset one with the card colour.
+    headerStyle: {
+      backgroundColor: Platform.OS === "ios" && !ownBarBackground ? "transparent" : background,
+    },
     contentStyle: { backgroundColor: background },
     ...(headingFontFamily !== undefined && {
       headerTitleStyle: fontFamilyStyle(headingFontFamily),

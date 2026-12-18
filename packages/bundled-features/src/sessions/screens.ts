@@ -13,11 +13,21 @@ import {
   SessionQueries,
 } from "./constants.ts";
 import { SESSION_DEVICE_CELL_COMPONENT } from "./web/constants.ts";
+import type { UserAgentOperatingSystem } from "./web/user-agent.ts";
 
 const DEVICE_RENDERER = {
   react: { __component: SESSION_DEVICE_CELL_COMPONENT },
   native: { format: "i18nText" },
 } as const;
+
+const DEVICE_SYMBOL_BY_OS = {
+  iOS: "iphone",
+  Android: "iphone",
+  macOS: "laptopcomputer",
+  Windows: "laptopcomputer",
+  ChromeOS: "laptopcomputer",
+  Linux: "laptopcomputer",
+} as const satisfies Readonly<Record<UserAgentOperatingSystem, string>>;
 
 export const createSessionListScreen = (
   adminRoles: readonly string[] = access.admin,
@@ -129,10 +139,36 @@ export const sessionMineScreen: ProjectionListScreenDefinition = {
       label: i18nKey("sessions.mine.col.userAgent"),
       renderer: DEVICE_RENDERER,
     },
-    { field: "ip", label: i18nKey("sessions.mine.col.ip"), emptyPlaceholder: "—" },
+    // Drawn as the row's symbol on the phone, like the device list in Settings.
+    {
+      field: "os",
+      label: i18nKey("sessions.mine.col.os"),
+      cardSymbol: DEVICE_SYMBOL_BY_OS,
+      showOnNarrowOnly: true,
+    },
+    {
+      field: "lastSeenAt",
+      label: i18nKey("sessions.mine.col.lastSeenAt"),
+      renderer: { format: "relativeTime" },
+      cardLabel: true,
+    },
+    {
+      field: "thisDevice",
+      label: i18nKey("sessions.mine.col.current"),
+      renderer: { format: "i18nText" },
+      showOnNarrowOnly: true,
+    },
+    // An address like "::1" says nothing to someone on a phone; the wide layout keeps it.
+    {
+      field: "ip",
+      label: i18nKey("sessions.mine.col.ip"),
+      emptyPlaceholder: "—",
+      hideOnNarrow: true,
+    },
     {
       field: "current",
       label: i18nKey("sessions.mine.col.current"),
+      hideOnNarrow: true,
       renderer: {
         format: "boolean",
         trueLabel: i18nKey("sessions.mine.current.yes"),
@@ -142,6 +178,7 @@ export const sessionMineScreen: ProjectionListScreenDefinition = {
     {
       field: "createdAt",
       label: i18nKey("sessions.list.col.createdAt"),
+      hideOnNarrow: true,
       renderer: { format: "timestamp" },
     },
     {

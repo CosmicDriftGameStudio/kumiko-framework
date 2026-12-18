@@ -22,8 +22,9 @@ import { fieldLocaleOf } from "./device-locale.ts";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldChromeContext, FieldLabelContext } from "./field-context.ts";
 import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, type NativeTheme } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
+import { isSystemLook } from "./system-look.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -40,6 +41,8 @@ const dateTimeStyles = createThemedStyles((colors) => {
       backgroundColor: colors.borderRow,
       justifyContent: "center",
     },
+    // The system look's empty date is the tinted word on the row, not a button.
+    startTint: { minHeight: 36, paddingVertical: 6, justifyContent: "center" },
     // In an outlined field the resting label is the invitation, so the whole field is the tap target.
     outlinedControls: { flex: 1 },
     outlinedPair: { gap: 16 },
@@ -50,6 +53,7 @@ const dateTimeStyles = createThemedStyles((colors) => {
     clearOutlined: { minHeight: 24 },
     calendar: { minHeight: 24, minWidth: 24, alignItems: "center", justifyContent: "center" },
     startText: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
+    startInvite: { color: colors.primary },
     typed: {
       flex: 1,
       minHeight: 24,
@@ -91,8 +95,11 @@ function StartButton({
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
   const outlined = useFieldChrome()?.outlined === true;
-  // A required field names itself through the placeholder ("Pflichtfeld"); others invite a choice.
-  const text = useInputPlaceholder(undefined) ?? t("kumiko.field.choose");
+  // A required field names itself through the placeholder ("Pflichtfeld"), except on the iPhone system look, where the tinted "Choose" invites; others invite a choice.
+  const placeholder = useInputPlaceholder(undefined);
+  const text = placeholder ?? t("kumiko.field.choose");
+  const colors = useNativeTheme();
+  const invites = placeholder === undefined && isSystemLook(colors);
   return (
     <Pressable
       role="button"
@@ -100,9 +107,11 @@ function StartButton({
       disabled={disabled === true}
       accessibilityState={{ disabled: disabled === true }}
       onPress={() => onPick(startValueOf(withTime))}
-      style={outlined ? styles.startOutlined : styles.start}
+      style={outlined ? styles.startOutlined : invites ? styles.startTint : styles.start}
     >
-      {outlined ? null : <Text style={styles.startText}>{text}</Text>}
+      {outlined ? null : (
+        <Text style={[styles.startText, invites && styles.startInvite]}>{text}</Text>
+      )}
     </Pressable>
   );
 }
@@ -138,6 +147,11 @@ function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
       <ControlSymbol name="x" size={FIELD_FONT_SIZE - 3} />
     </Pressable>
   );
+}
+
+/** The app's tint on the picker only where the look is the app's own (brand) or the system's (iPhone); Android keeps its dialogs. */
+function pickerAccentOf(theme: NativeTheme): { readonly accentColor?: string } {
+  return theme.brandLook === true || isSystemLook(theme) ? { accentColor: theme.primary } : {};
 }
 
 function PickerPair({
@@ -180,7 +194,7 @@ function PickerPair({
     value,
     locale,
     ...(disabled !== undefined && { disabled }),
-    ...(theme.brandLook === true && { accentColor: theme.primary }),
+    ...pickerAccentOf(theme),
   };
   return (
     <View style={styles.pickers}>

@@ -10,6 +10,7 @@ import type {
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { TzContext } from "@cosmicdrift/kumiko-types/tz-context";
 import type { JobsOptions, Queue } from "bullmq";
+import { ErrorCode } from "bullmq";
 import { requestContext } from "../api/request-context.ts";
 import type { ConnectionTenantDb } from "../db/tenant-db.ts";
 import type { AppContext, JobRunIn } from "../engine/types/index.ts";
@@ -506,4 +507,28 @@ export function jobsActivatedBefore<T extends { readonly id?: string | undefined
   const selfIndex =
     selfJobId === undefined ? -1 : activeNewestFirst.findIndex((job) => job.id === selfJobId);
   return selfIndex === -1 ? activeNewestFirst : activeNewestFirst.slice(selfIndex + 1);
+}
+
+const SCHEDULER_COLLISION_RETRY_MS = 1000;
+
+function isSchedulerJobIdCollision(err: unknown): boolean {
+  return err instanceof Error && "code" in err && err.code === ErrorCode.SchedulerJobIdCollision;
+}
+
+// Concurrent runners (API + worker, replicas) upsert the same scheduler id at boot. A
+// collision means the slot job already exists and the scheduler was not stored; retrying
+// after a second resolves a slot that is due now, a slot further out still throws.
+export async function upsertJobSchedulerRetryOnCollision(
+  queue: Pick<Queue, "upsertJobScheduler">,
+  schedulerId: string,
+  repeat: Parameters<Queue["upsertJobScheduler"]>[1],
+  template: Parameters<Queue["upsertJobScheduler"]>[2],
+): Promise<void> {
+  try {
+    await queue.upsertJobScheduler(schedulerId, repeat, template);
+  } catch (err) {
+    if (!isSchedulerJobIdCollision(err)) throw err;
+    await new Promise((resolve) => setTimeout(resolve, SCHEDULER_COLLISION_RETRY_MS));
+    await queue.upsertJobScheduler(schedulerId, repeat, template);
+  }
 }

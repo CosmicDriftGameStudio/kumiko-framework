@@ -130,7 +130,7 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
                   title: i18nKey("profile.email.title"),
                   component: {
                     react: { __component: CHANGE_EMAIL_SECTION_EXTENSION_NAME },
-                    native: { hint: "profile.email.nativeHint" },
+                    native: { hint: "profile.email.nativeHint", valueField: "email" },
                   },
                   entityName: "user",
                 },
@@ -141,7 +141,7 @@ export function createUserProfileFeature(options?: UserProfileFeatureOptions): F
             title: i18nKey("profile.password.title"),
             component: {
               react: { __component: CHANGE_PASSWORD_SECTION_EXTENSION_NAME },
-              native: { hint: "profile.password.nativeHint" },
+              native: { hint: "profile.password.nativeHint", masked: true },
             },
             entityName: "user",
           },

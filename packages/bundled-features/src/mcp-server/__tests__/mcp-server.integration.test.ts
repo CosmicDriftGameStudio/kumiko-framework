@@ -958,6 +958,17 @@ describe("token kinds", () => {
     expect(names.filter((name) => /token|revoke/i.test(name))).toEqual([]);
   });
 
+  test("a browser session without a token is refused with 403, not 401", async () => {
+    const jwt = await stack.jwt.sign({
+      id: "00000000-0000-4000-8000-0000000000aa",
+      tenantId: TENANT_A,
+      roles: ["User"],
+      signedInAt: Math.floor(Date.now() / 1000),
+    });
+    const res = await post(jwt, { jsonrpc: "2.0", id: 1, method: "ping" });
+    expect(res.status).toBe(403);
+  });
+
   test("an API token is refused on /api/mcp", async () => {
     const res = await post(apiToken, { jsonrpc: "2.0", id: 1, method: "ping" });
     expect(res.status).toBe(403);

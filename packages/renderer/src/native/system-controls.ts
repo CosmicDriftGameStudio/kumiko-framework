@@ -14,7 +14,15 @@ export type NativeSymbolName =
   | "bell-fill"
   | "bell-off-fill"
   | "waveform"
-  | "sidebar-left";
+  | "sidebar-left"
+  | "compose"
+  | "photo-stack"
+  | "pause"
+  | "alert-triangle-fill"
+  | "alert-circle-fill"
+  | "iphone"
+  | "ipad"
+  | "laptopcomputer";
 
 export type SystemMenuAction = {
   readonly id: string;

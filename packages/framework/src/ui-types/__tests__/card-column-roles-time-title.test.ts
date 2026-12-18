@@ -58,3 +58,20 @@ describe("cardColumnRoles time", () => {
     expect(cardColumnRoles([{ field: "name" }, { field: "x" }]).time).toBeUndefined();
   });
 });
+
+describe("cardColumnRoles symbol", () => {
+  test("the cardSymbol column is the symbol role and stays out of the meta lines", () => {
+    const columns = [
+      { field: "name" },
+      { field: "os", cardSymbol: { iOS: "iphone" } },
+      { field: "seen" },
+    ];
+    const roles = cardColumnRoles(columns);
+    expect(roles.symbol?.field).toBe("os");
+    expect(roles.meta.map((col) => col.field)).toEqual(["seen"]);
+  });
+
+  test("without a cardSymbol column there is no symbol role", () => {
+    expect(cardColumnRoles([{ field: "a" }, { field: "b" }]).symbol).toBeUndefined();
+  });
+});

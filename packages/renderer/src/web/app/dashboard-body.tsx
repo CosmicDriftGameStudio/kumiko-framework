@@ -248,7 +248,10 @@ function renderDashboardPanel(
 ): ReactNode {
   if (panel.kind === "screen") {
     return (
-      <HiddenOnNarrow key={panel.id} hide={panel.hideOnNarrow !== undefined}>
+      <HiddenOnNarrow
+        key={panel.id}
+        hide={panel.hideOnNarrow === true || panel.hideOnNarrow === "web"}
+      >
         <ScreenPanelTile
           panel={panel}
           featureName={featureName}
@@ -269,7 +272,10 @@ function renderDashboardPanel(
             : undefined,
         );
   return (
-    <HiddenOnNarrow key={panel.id} hide={panel.hideOnNarrow !== undefined}>
+    <HiddenOnNarrow
+      key={panel.id}
+      hide={panel.hideOnNarrow === true || panel.hideOnNarrow === "web"}
+    >
       <GatedGridCell
         panel={panel}
         screenParams={screenParams}

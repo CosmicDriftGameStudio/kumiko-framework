@@ -10,6 +10,8 @@ const { initialsOf } = await import("../row-initials.ts");
 const { rowPreviewOf } = await import("../list-row.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
+const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
@@ -28,6 +30,12 @@ describe("initialsOf", () => {
   });
 });
 
+const TONED_COLUMNS = LEASE_COLUMNS.map((column) =>
+  column.field === "status"
+    ? { ...column, optionTones: { active: "ok", "notice-given": "warn" } as const }
+    : column,
+);
+
 describe("initials avatar on iOS", () => {
   const originalOs = Platform.OS;
   beforeEach(() => {
@@ -37,20 +45,91 @@ describe("initials avatar on iOS", () => {
     Platform.OS = originalOs;
   });
 
-  test("a row without status tone shows the initials of its title", () => {
-    render(<NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />);
+  test("a list that names its person column shows the initials of that column", () => {
+    const columns = NO_STATUS_COLUMNS.map((col) =>
+      col.field === "tenant" ? { ...col, cardAvatar: true as const } : col,
+    );
+    render(<NativeDataTable columns={columns} rows={LEASE_ROWS} />);
     expect(screen.getAllByTestId("row-avatar")).toHaveLength(LEASE_ROWS.length);
   });
 
-  test("a row with a status keeps its status tile", () => {
-    render(<NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(0, 2)} />);
+  test("without a declared person column no row wears initials", () => {
+    render(<NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />);
     expect(screen.queryByTestId("row-avatar")).toBeNull();
+  });
+
+  test("a brand look keeps the initials of the title on rows without a status", () => {
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        <NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />
+      </NativeThemeProvider>,
+    );
+    expect(screen.getAllByTestId("row-avatar")).toHaveLength(LEASE_ROWS.length);
+  });
+
+  test("a row with a status shows no tile and no avatar, a dot only for an exception", () => {
+    render(<NativeDataTable columns={TONED_COLUMNS} rows={LEASE_ROWS.slice(1, 3)} />);
+    expect(screen.queryByTestId("row-avatar")).toBeNull();
+    expect(screen.queryByTestId("row-tile")).toBeNull();
+    expect(screen.getAllByTestId("row-status-dot")).toHaveLength(1);
   });
 
   test("Android keeps no avatar here", () => {
     Platform.OS = "android";
     render(<NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />);
     expect(screen.queryByTestId("row-avatar")).toBeNull();
+  });
+});
+
+describe("symbol row on iOS", () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Platform.OS = originalOs;
+  });
+
+  const symbolColumns = [
+    ...NO_STATUS_COLUMNS,
+    {
+      field: "kind",
+      label: "Art",
+      type: "text" as const,
+      sortable: false,
+      cardSymbol: { house: "home" },
+    },
+  ];
+  const symbolRows = LEASE_ROWS.map((row, index) => ({
+    ...row,
+    values: { ...row.values, kind: index === 0 ? "house" : "unknown" },
+  }));
+
+  test("a row whose value the map knows draws the symbol and no avatar, other rows none", () => {
+    Platform.OS = "ios";
+    const columns = symbolColumns.map((col) =>
+      col.field === "tenant" ? { ...col, cardAvatar: true as const } : col,
+    );
+    render(<NativeDataTable columns={columns} rows={symbolRows} />);
+    expect(screen.getAllByTestId("row-symbol")).toHaveLength(1);
+    expect(screen.getAllByTestId("row-avatar")).toHaveLength(symbolRows.length - 1);
+  });
+
+  test("the symbol column is not repeated in the row's lines", () => {
+    Platform.OS = "ios";
+    render(<NativeDataTable columns={symbolColumns} rows={symbolRows} />);
+    expect(screen.queryByText("house")).toBeNull();
+  });
+
+  test("Android and a brand look draw no symbol", () => {
+    Platform.OS = "android";
+    const { unmount } = render(<NativeDataTable columns={symbolColumns} rows={symbolRows} />);
+    expect(screen.queryByTestId("row-symbol")).toBeNull();
+    unmount();
+    Platform.OS = "ios";
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        <NativeDataTable columns={symbolColumns} rows={symbolRows} />
+      </NativeThemeProvider>,
+    );
+    expect(screen.queryByTestId("row-symbol")).toBeNull();
   });
 });
 
