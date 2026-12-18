@@ -11,7 +11,10 @@ import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  resetBlindIndexKeyForTests,
+  resetPiiSubjectKmsForTests,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createComplianceProfilesFeature,
@@ -65,6 +68,9 @@ let stack: TestStack;
 let nextTenant = 4900;
 
 beforeAll(async () => {
+  // With a blind index key left over from another file in the same worker, seedUser finds the
+  // member by address, every tenant gets the same user and the per-user limit ends the file early.
+  resetBlindIndexKeyForTests();
   stack = await setupReadinessStack({
     features: [
       createComplianceProfilesFeature(),

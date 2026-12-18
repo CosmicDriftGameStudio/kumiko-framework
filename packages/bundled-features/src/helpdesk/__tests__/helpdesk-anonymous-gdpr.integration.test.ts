@@ -8,7 +8,10 @@ import { createEventStoreExecutor, fetchOne } from "@cosmicdrift/kumiko-framewor
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  resetBlindIndexKeyForTests,
+  resetPiiSubjectKmsForTests,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { runForgetCleanup } from "../../user-data-rights/run-forget-cleanup.ts";
@@ -33,6 +36,8 @@ beforeAll(async () => {
 afterAll(async () => {
   ctx.telegram.stop();
   await ctx.stack.cleanup();
+  resetPiiSubjectKmsForTests();
+  resetBlindIndexKeyForTests();
 });
 
 beforeEach(async () => {

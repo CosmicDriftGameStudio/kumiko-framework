@@ -21,6 +21,7 @@ import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   createManualClock,
+  resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
@@ -227,6 +228,8 @@ beforeAll(async () => {
 afterAll(async () => {
   ctx.telegram.stop();
   await ctx.stack.cleanup();
+  resetPiiSubjectKmsForTests();
+  resetBlindIndexKeyForTests();
 });
 
 beforeEach(async () => {
