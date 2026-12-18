@@ -4,7 +4,7 @@
 // with SubjectResolutionError. Real HTTP + setupTestStack; the DB is only read
 // for the raw-storage asserts.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { configureBlindIndexKey, resetBlindIndexKeyForTests } from "../../crypto/blind-index.ts";
@@ -12,6 +12,7 @@ import { InMemoryKmsAdapter } from "../../crypto/in-memory-kms-adapter.ts";
 import {
   configurePiiSubjectKms,
   PII_CIPHERTEXT_PREFIX,
+  PII_ERASED_SENTINEL,
 } from "../../crypto/pii-field-encryption.ts";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { append } from "../../event-store/index.ts";
@@ -45,6 +46,7 @@ const CREATE = "ownerabsent:write:item:create";
 const UPDATE = "ownerabsent:write:item:update";
 const DELETE = "ownerabsent:write:item:delete";
 const DETAIL = "ownerabsent:query:item:detail";
+const LIST = "ownerabsent:query:item:list";
 const PROJECTION = "ownerabsent:projection:item-entity";
 const TENANT_PREFIX = `${PII_CIPHERTEXT_PREFIX}tenant:${admin.tenantId}:`;
 const USER_PREFIX = `${PII_CIPHERTEXT_PREFIX}user:${OWNER}:`;
@@ -125,6 +127,39 @@ async function projectionColumns(id: string): Promise<Record<string, unknown>> {
   if (!row) throw new Error(`no row ${id}`);
   return row;
 }
+
+async function listedNames(): Promise<unknown[]> {
+  const page = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(LIST, {}, admin);
+  return page.rows.map((row) => row["name"]).sort();
+}
+
+describe("key lookups of one list read", () => {
+  test("rows of the same subject share one lookup, a later list looks up again", async () => {
+    const kms = new InMemoryKmsAdapter();
+    configurePiiSubjectKms(kms);
+    for (const name of ["a", "b", "c"]) await createRow({ name });
+    await createRow({ name: "owned", ownerId: OWNER });
+    const getKey = spyOn(kms, "getKey");
+
+    expect(await listedNames()).toEqual(["a", "b", "c", "owned"]);
+    expect(getKey).toHaveBeenCalledTimes(2);
+
+    await listedNames();
+    expect(getKey).toHaveBeenCalledTimes(4);
+  });
+
+  test("a key erased between two lists reads as erased, other subjects stay readable", async () => {
+    const kms = new InMemoryKmsAdapter();
+    configurePiiSubjectKms(kms);
+    await createRow({ name: "a" });
+    await createRow({ name: "owned", ownerId: OWNER });
+    expect(await listedNames()).toEqual(["a", "owned"]);
+
+    await kms.eraseKey({ kind: "user", userId: OWNER });
+
+    expect(await listedNames()).toEqual([PII_ERASED_SENTINEL, "a"].sort());
+  });
+});
 
 describe("entity PII whenAbsent: tenant", () => {
   test("update of an ownerless row encrypts under the tenant key; rebuild equals live", async () => {
