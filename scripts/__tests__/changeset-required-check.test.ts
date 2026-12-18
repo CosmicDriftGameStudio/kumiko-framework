@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe("changeset-required-check.sh", () => {
-  test.each(["renovate/lockfile-maintenance", "changeset-release/main"])(
+  test.each(["renovate/lockfile-maintenance", "changeset-release/main", "changeset-release/release/0.429"])(
     "branch %s is exempt even with a changed package and no changeset",
     (branch) => {
       initRepo({ withChangesetConfig: true });
@@ -149,6 +149,6 @@ describe("pre-push-extra.sh entry points", () => {
     const stepBlock = step.slice(0, step.indexOf("- name: Run static checks"));
     expect(stepBlock).toContain("HEAD_REF: ${{ github.head_ref }}");
     expect(stepBlock).not.toContain("renovate/");
-    expect(stepBlock).not.toContain("changeset-release/main");
+    expect(stepBlock).not.toContain("changeset-release/");
   });
 });

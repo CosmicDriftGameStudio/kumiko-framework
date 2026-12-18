@@ -96,6 +96,7 @@ do not fail it, so review the list after every upgrade.
   list, see above. `scripts/guard-changes-json.ts` enforces `migration`;
   `scripts/changeset-required-check.sh` enforces that a changeset exists.
 - The Version PR is never auto-merged.
+- The same two rules hold for the Version PR of a hotfix branch `release/0.X`, see [hotfix runbook](../runbooks/hotfix-release.md).
 
 ## Path to 1.0
 

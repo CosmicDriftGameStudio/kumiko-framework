@@ -99,9 +99,34 @@ export function collectChangelogs(
   return result;
 }
 
+const RELEASE_TABLE_ROWS = 10;
+
+// Built from the unfiltered changelogs so `--from` cannot change the counts.
+export function breakingPerReleaseTable(
+  changelogs: Map<string, readonly ChangelogEntry[]>,
+): string[] {
+  const counts = new Map<string, number>();
+  for (const entries of changelogs.values()) {
+    for (const entry of entries) {
+      counts.set(entry.version, (counts.get(entry.version) ?? 0) + (entry.type === "breaking" ? 1 : 0));
+    }
+  }
+  const latest = [...counts.keys()].sort((a, b) => compareVersions(b, a)).slice(0, RELEASE_TABLE_ROWS);
+  if (latest.length === 0) return [];
+  return [
+    "## Breaking entries per release",
+    "",
+    "| Version | Breaking entries |",
+    "| --- | --- |",
+    ...latest.map((version) => `| ${version} | ${counts.get(version) ?? 0} |`),
+    "",
+  ];
+}
+
 function generateMarkdown(
   changelogs: Map<string, readonly ChangelogEntry[]>,
   verifiedDate: string,
+  allChangelogs: Map<string, readonly ChangelogEntry[]> = changelogs,
 ): string {
   const lines: string[] = [];
 
@@ -120,6 +145,7 @@ function generateMarkdown(
   lines.push("This document lists breaking changes across all bundled features.");
   lines.push("Use `kumiko upgrade` to check what's new since your current version.");
   lines.push("");
+  lines.push(...breakingPerReleaseTable(allChangelogs));
 
   // Collect all breaking changes
   const breaking: Array<{ feature: string; entry: ChangelogEntry }> = [];
@@ -215,13 +241,14 @@ function main() {
   }
 
   const changelogs = collectChangelogs(fromVersion);
+  const allChangelogs = fromVersion ? collectChangelogs() : changelogs;
   const today = Temporal.Now.instant().toString().slice(0, 10);
   // Keep the committed `verified` date when only the date would change:
   // the CI step regenerates and then runs `git diff --exit-code`, so a
   // fresh stamp on unchanged content turns every day after the last commit
   // into a red pipeline.
   const markdown = keepVerifiedDateIfUnchanged(
-    generateMarkdown(changelogs, today),
+    generateMarkdown(changelogs, today, allChangelogs),
     outPath,
     today,
   );

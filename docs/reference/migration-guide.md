@@ -2,13 +2,28 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-15
+verified: 2026-12-18
 ---
 
 # Migration Guide
 
 This document lists breaking changes across all bundled features.
 Use `kumiko upgrade` to check what's new since your current version.
+
+## Breaking entries per release
+
+| Version | Breaking entries |
+| --- | --- |
+| 0.429.0 | 11 |
+| 0.428.0 | 22 |
+| 0.427.0 | 4 |
+| 0.426.1 | 0 |
+| 0.426.0 | 2 |
+| 0.425.1 | 0 |
+| 0.425.0 | 153 |
+| 0.424.1 | 0 |
+| 0.424.0 | 2 |
+| 0.423.0 | 4 |
 
 ## 0.429.0
 
