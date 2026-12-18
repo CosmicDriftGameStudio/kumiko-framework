@@ -382,11 +382,26 @@ export function serializeJsonbValue(field: string, value: unknown): string {
   return json;
 }
 
+export type SubjectKeyReader = Pick<LocalKeyKmsAdapter, "getKey">;
+
+// For one read of many rows only: held any longer, a key erased on another pod would stay usable here.
+export function readEachSubjectKeyOnce(kms: SubjectKeyReader): SubjectKeyReader {
+  const lookups = new Map<string, Promise<SubjectDek>>();
+  return {
+    getKey(subject, kmsCtx) {
+      const subjectKey = subjectIdToKey(subject);
+      const lookup = lookups.get(subjectKey) ?? kms.getKey(subject, kmsCtx);
+      lookups.set(subjectKey, lookup);
+      return lookup;
+    },
+  };
+}
+
 // One key lookup per distinct subject per call; no cache across calls, KeyErased must hold across pods.
 export async function decryptPiiFieldValues(
   row: Record<string, unknown>,
   piiFields: readonly string[],
-  kms: LocalKeyKmsAdapter,
+  kms: SubjectKeyReader,
   kmsCtx: KmsContext,
 ): Promise<Record<string, unknown>> {
   if (piiFields.length === 0) return row;

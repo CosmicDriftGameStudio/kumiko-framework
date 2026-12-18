@@ -42,7 +42,7 @@ function emptyListPage(totalCount: boolean) {
 export function createReadVerbs(
   ctx: ExecutorContext,
 ): Pick<EventStoreExecutor, "list" | "detail" | "aggregate"> {
-  const { table, entity, idFilter, loadDetailRow, decryptForRead } = ctx;
+  const { table, entity, idFilter, loadDetailRow, decryptForRead, subjectKeysForOneRead } = ctx;
 
   return {
     // list + detail are unchanged from crud-executor — projections are the
@@ -113,8 +113,9 @@ export function createReadVerbs(
       const derivedValues = fields === undefined ? derived?.takeValues(rawRows) : undefined;
       const tableInfo = extractTableInfo(table);
       const encryptedRows = rawRows.map((r) => coerceAndRehydrateRow(r, tableInfo, entity));
+      const readOptions = { degradeUndecryptable: () => {}, ...subjectKeysForOneRead() };
       const decryptedRows = await Promise.all(
-        encryptedRows.map((r) => decryptForRead(r, { degradeUndecryptable: () => {} })),
+        encryptedRows.map((r) => decryptForRead(r, readOptions)),
       );
 
       let storedRows: Record<string, unknown>[];

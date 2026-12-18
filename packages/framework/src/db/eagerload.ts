@@ -25,6 +25,7 @@ import {
   configuredPiiSubjectKms,
   decryptPiiFieldValues,
 } from "../crypto/index.ts";
+import { readEachSubjectKeyOnce, type SubjectKeyReader } from "../crypto/pii-field-encryption.ts";
 import { coerceRow, selectMany } from "../db/query.ts";
 import { filterReadFields } from "../engine/field-access.ts";
 import { shiftParams, tableNameOf } from "../engine/ownership.ts";
@@ -112,7 +113,7 @@ async function decryptReferencedRow(
   row: Record<string, unknown>,
   piiFields: readonly string[],
   encryptedFields: ReadonlySet<string>,
-  kms: ReturnType<typeof configuredPiiSubjectKms>,
+  kms: SubjectKeyReader | undefined,
 ): Promise<Record<string, unknown>> {
   let out = row;
   if (piiFields.length > 0 && kms) {
@@ -198,6 +199,7 @@ async function buildRefLookupMap(
   kms: ReturnType<typeof configuredPiiSubjectKms>,
 ): Promise<Map<string, Record<string, unknown>>> {
   const map = new Map<string, Record<string, unknown>>();
+  const subjectKeys = kms && readEachSubjectKeyOnce(kms);
   for (const r of rawRefRows) {
     let decrypted: Record<string, unknown>;
     try {
@@ -205,7 +207,7 @@ async function buildRefLookupMap(
         rehydrateCompoundTypes(r, refEntity),
         piiFields,
         encryptedFields,
-        kms,
+        subjectKeys,
       );
     } catch (e) {
       log.warn("failed to read referenced row", {
