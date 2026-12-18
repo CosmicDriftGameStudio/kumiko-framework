@@ -168,7 +168,7 @@ describe("delivery log cells", () => {
             <DeliveryErrorCell value="collected" row={row} column={{ field: "error" }} />
           </Wrapper>,
         );
-        screen.getByText("Waiting for the combined email: today, 9:00");
+        screen.getByText("In the next combined email: today, 9:00 AM");
       } finally {
         setSystemTime();
       }

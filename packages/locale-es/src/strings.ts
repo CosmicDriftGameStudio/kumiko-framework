@@ -680,7 +680,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Retirado",
   "delivery.error.collected": "Espera al correo reunido",
   "delivery.error.collected_into": "En el correo reunido de las {time}",
-  "delivery.error.collectedAt": "Espera al correo reunido: {when}",
+  "delivery.error.collectedAt": "Correo reunido: {when}",
   "delivery.log.collectedCountOne": "1 notificación",
   "delivery.log.collectedCountMany": "{count} notificaciones",
   "delivery.error.no_address": "Sin dirección",

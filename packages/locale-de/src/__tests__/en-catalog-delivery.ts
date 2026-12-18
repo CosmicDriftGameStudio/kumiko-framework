@@ -75,7 +75,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Withdrawn",
   "delivery.error.collected": "Waiting for the combined email",
   "delivery.error.collected_into": "In the combined email from {time}",
-  "delivery.error.collectedAt": "Waiting for the combined email: {when}",
+  "delivery.error.collectedAt": "In the next combined email: {when}",
   "delivery.log.collectedCountOne": "1 notification",
   "delivery.log.collectedCountMany": "{count} notifications",
   "delivery.error.not_a_member": "Person is no longer a member",
