@@ -24,6 +24,7 @@ type LogRow = {
   readonly collectedNextAt: string | null;
   readonly collectedTimeZone: string | null;
   readonly collectedCount: number | null;
+  readonly collectedIntoAttemptId: string | null;
 };
 
 const berlin = testTenantId(961);
@@ -156,6 +157,11 @@ describe("a sent combined email says how many notifications it holds", () => {
     expect(byId.get(mailId)?.collectedCount).toBe(3);
     expect(byId.get(otherMailId)?.collectedCount).toBe(1);
     expect(rows.find((row) => row.type !== COLLECTED_MAIL_NOTIFICATION)?.collectedCount).toBeNull();
+    // A notification sent inside a mail names that mail's time in its administration's zone.
+    const zonesOfItems = rows
+      .filter((row) => row.collectedIntoAttemptId !== null)
+      .map((row) => `${row.tenantId === tokyo ? "tokyo" : "berlin"}:${row.collectedTimeZone}`);
+    expect(new Set(zonesOfItems)).toEqual(new Set(["berlin:Europe/Berlin", "tokyo:Asia/Tokyo"]));
 
     const own = await stack.http.queryOk<{ rows: readonly LogRow[] }>(
       DeliveryQueries.log,

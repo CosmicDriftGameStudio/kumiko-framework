@@ -379,6 +379,11 @@ function lineOf(
 }
 
 // Turns one waiting row into a line, or ends/keeps it: null means "not in this mail".
+// A deleted person's address must not come back into the log.
+function addressForSkip(reason: DeliveryErrorCode, address: string | undefined): string | null {
+  return reason === "recipient_deleted" ? null : (address ?? null);
+}
+
 async function openForMail(
   collection: Collection,
   basics: MailBasics,
@@ -394,7 +399,12 @@ async function openForMail(
       db,
       registry,
       row.deliveryAttemptId,
-      entryFor(logIdentity(row, tenantId), "skipped", reason, content?.address ?? null),
+      entryFor(
+        logIdentity(row, tenantId),
+        "skipped",
+        reason,
+        addressForSkip(reason, content?.address),
+      ),
     );
     await removeItem(db, row);
     return undefined;
@@ -610,7 +620,12 @@ async function sendMail(
         db,
         registry,
         item.row.deliveryAttemptId,
-        entryFor(logIdentity(item.row, tenantId), "skipped", reason, item.address),
+        entryFor(
+          logIdentity(item.row, tenantId),
+          "skipped",
+          reason,
+          addressForSkip(reason, item.address),
+        ),
       );
       await removeItem(db, item.row);
     }

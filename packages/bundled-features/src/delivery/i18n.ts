@@ -43,7 +43,7 @@ const ERROR_LABELS = {
   held: "Sending is on hold",
   withdrawn: "Withdrawn",
   collected: "Waiting for the combined email",
-  collected_into: "In the combined email from {time}",
+  collected_into: "Sent combined: {when}",
   no_address: "No address",
   unsubscribed: "Unsubscribed",
   duplicate_idempotency_key: "Duplicate request",

@@ -3,17 +3,21 @@
 
 import { type ColumnRendererProps, useLocale, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { HTTP_ERROR_CODE_PATTERN } from "@cosmicdrift/kumiko-types/handlers";
-import { collectedWhenText, formatTime } from "@cosmicdrift/kumiko-types/notification-settings";
+import { collectedWhenText } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { ReactNode } from "react";
 import { translateOrRaw } from "../../shared/web/index.ts";
-import { collectedIntoOf } from "./delivery-status-cell.tsx";
+import { type CollectedIntoRow, collectedIntoOf } from "./delivery-status-cell.tsx";
+import { DeliveryStatus } from "./public-names.ts";
 
 export function DeliveryErrorCell({ row }: ColumnRendererProps): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
-  const error = row["error"];
-  if (typeof error !== "string" || error === "") return collectedCountText(row, t);
+  const rowError = row["error"];
+  if (typeof rowError !== "string" || rowError === "") return collectedCountText(row, t);
+  const into = rowError === "collected_into" ? collectedIntoOf(row) : null;
+  // The combined email may still wait or never have left: then its own reason is the true one.
+  const error = into === null ? rowError : reasonOfCollectedMail(into);
   const http = HTTP_ERROR_CODE_PATTERN.exec(error);
   if (http) return t("delivery.error.http", { status: http[1] });
   // A push without an address means no device is signed in, not a missing address.
@@ -28,11 +32,22 @@ export function DeliveryErrorCell({ row }: ColumnRendererProps): ReactNode {
     if (when !== "") return t("delivery.error.collectedAt", { when });
   }
   if (error === "collected_into") {
-    return t("delivery.error.collected_into", {
-      time: formatTime(collectedIntoOf(row)?.createdAt ?? null, locale),
-    });
+    const timeZone = row["collectedTimeZone"];
+    const when = collectedWhenText(
+      into?.createdAt ?? null,
+      Temporal.Now.instant(),
+      locale,
+      t,
+      typeof timeZone === "string" ? timeZone : undefined,
+    );
+    return t("delivery.error.collected_into", { when });
   }
   return translateOrRaw(t, `delivery.error.${error}`, error);
+}
+
+function reasonOfCollectedMail(into: CollectedIntoRow): string {
+  if (into.status === DeliveryStatus.sent) return "collected_into";
+  return into.error ?? (into.status === DeliveryStatus.queued ? "collected" : "collected_into");
 }
 
 // A collected mail without an error says how many notifications it holds.

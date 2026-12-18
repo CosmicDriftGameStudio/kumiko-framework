@@ -9,13 +9,18 @@ const FEEDBACK_FAILURE = {
 
 const FEEDBACK_FAILURE_CODES: ReadonlySet<string> = new Set(Object.values(FEEDBACK_FAILURE));
 
+// A failed row with one of these codes is the provider's verdict, not a send attempt that may be retried.
+export function isProviderFeedbackFailure(error: string | null | undefined): boolean {
+  return error != null && FEEDBACK_FAILURE_CODES.has(error);
+}
+
 // A provider report can land before the job logs "sent"; "sent" must not lift that verdict.
 // A plain "failed" (send_failed) followed by a retry that sends is not a report and still applies.
 function keepsStoredFeedback(
   p: DeliveryAttemptPayload,
   storedError: string | null | undefined,
 ): boolean {
-  return p.status === "sent" && storedError != null && FEEDBACK_FAILURE_CODES.has(storedError);
+  return p.status === "sent" && isProviderFeedbackFailure(storedError);
 }
 
 // An async attempt accrues several events on one stream (queued, then sent or failed): the first

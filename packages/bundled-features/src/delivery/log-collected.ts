@@ -14,6 +14,7 @@ type LogRowForCollected = {
   readonly notificationType: string;
   readonly status: string;
   readonly error: string | null;
+  readonly collectedIntoAttemptId: string | null;
 };
 
 // How many notifications each collected mail on the page holds. Counted only among the tenants of
@@ -45,8 +46,8 @@ export async function loadCollectedCounts(
 
 export type CollectedWaiting = { readonly nextAt: string; readonly timeZone: string };
 
-// The next collection time of each administration that has a row still waiting on the page, in
-// that administration's own zone; computed once per administration.
+// The next collection time of each administration that has a row on the page waiting for or already
+// sent in a collected mail, in that administration's own zone; computed once per administration.
 export async function loadCollectedWaiting(
   args: {
     readonly db: TenantDb;
@@ -61,7 +62,11 @@ export async function loadCollectedWaiting(
   const tenantIds = [
     ...new Set(
       rows
-        .filter((row) => row.status === "queued" && row.error === "collected")
+        .filter(
+          (row) =>
+            (row.status === "queued" && row.error === "collected") ||
+            row.collectedIntoAttemptId !== null,
+        )
         .flatMap((row) => parseTenantId(row.tenantId) ?? []),
     ),
   ];

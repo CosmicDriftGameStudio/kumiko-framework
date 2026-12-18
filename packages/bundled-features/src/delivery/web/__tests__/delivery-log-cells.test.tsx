@@ -8,7 +8,6 @@ import {
   translationsByLocaleFromKeys,
 } from "@cosmicdrift/kumiko-renderer";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
-import { formatTime } from "@cosmicdrift/kumiko-types/notification-settings";
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { DELIVERY_I18N } from "../../i18n.ts";
@@ -199,15 +198,45 @@ describe("delivery log cells", () => {
     });
 
     test("a notification inside a combined email names its time and shows what became of that email", () => {
-      const row = intoRow({ status: "sent", error: null, createdAt: sentAt });
-      statusOf(row);
-      screen.getByText("Sent");
-      render(
-        <Wrapper>
-          <DeliveryErrorCell value="collected_into" row={row} column={{ field: "error" }} />
-        </Wrapper>,
-      );
-      screen.getByText(`In the combined email from ${formatTime(sentAt, "en")}`);
+      // 2026-12-19 08:00 UTC is 17:00 in Tokyo, the zone of the administration, and not the device's.
+      setSystemTime(new Date("2026-12-20T10:00:00Z"));
+      try {
+        const row = {
+          ...intoRow({ status: "sent", error: null, createdAt: "2026-12-19T08:00:00Z" }),
+          collectedTimeZone: "Asia/Tokyo",
+        };
+        statusOf(row);
+        screen.getByText("Sent");
+        render(
+          <Wrapper>
+            <DeliveryErrorCell value="collected_into" row={row} column={{ field: "error" }} />
+          </Wrapper>,
+        );
+        screen.getByText("Sent combined: yesterday, 5:00 PM");
+      } finally {
+        setSystemTime();
+      }
+    });
+
+    test("a combined email that never left gives its own reason instead of a sending time", () => {
+      const reasons: ReadonlyArray<[Record<string, unknown>, string]> = [
+        [{ status: "skipped", error: "held", createdAt: sentAt }, "Sending is on hold"],
+        [{ status: "failed", error: "send_failed", createdAt: sentAt }, "Sending failed"],
+        [{ status: "queued", error: null, createdAt: sentAt }, "Waiting for the combined email"],
+      ];
+      for (const [into, text] of reasons) {
+        const view = render(
+          <Wrapper>
+            <DeliveryErrorCell
+              value="collected_into"
+              row={intoRow(into)}
+              column={{ field: "error" }}
+            />
+          </Wrapper>,
+        );
+        screen.getByText(text);
+        view.unmount();
+      }
     });
 
     test("a combined email that bounced looks like a failure, not like skipped", () => {

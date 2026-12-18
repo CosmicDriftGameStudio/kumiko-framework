@@ -9,6 +9,7 @@ import * as z from "zod";
 import { mailAddressHash } from "../address-block.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
+import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import {
   readPoliciesByTenant,
@@ -139,6 +140,18 @@ export const notificationSettingsQuery = defineQueryHandler({
         currentTenantId,
         userId,
         tenantIds,
+        collectingTenantIds: new Set(
+          categories.flatMap((category) =>
+            category.perTenant
+              .filter((state) =>
+                state.channels.some(
+                  (channel) =>
+                    channel.channel === EMAIL_CHANNEL_NAME && channel.effective === "collected",
+                ),
+              )
+              .map((state) => state.tenantId),
+          ),
+        ),
         hours: collectedMailHours,
       }),
     };

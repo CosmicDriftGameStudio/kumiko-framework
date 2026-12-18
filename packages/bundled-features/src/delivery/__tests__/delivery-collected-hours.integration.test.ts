@@ -13,6 +13,7 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   createTestEnvelopeCipher,
   resetBlindIndexKeyForTests,
+  seedRow,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
@@ -37,7 +38,7 @@ import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { DeliveryJobs } from "../constants.ts";
+import { COLLECTED_MAIL_NOTIFICATION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob, requireTenantScopedDeps } from "../jobs.ts";
 import { mailFooterNoteFor } from "../mail-footer-note.ts";
@@ -207,6 +208,72 @@ describe("an app with the collection times 8, 12 and 16", () => {
   test("the footer of an urgent mail says why it comes at once and names the topic", async () => {
     const userId = await newMember(stack);
     expect((await choose(stack, userId)).ok).toBe(true);
+    const ctx = createDeliveryJobContext({ stack, tenantId, cipher });
+    const { systemDb } = ctx;
+    const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
+    if (systemDb === undefined || entry === undefined) throw new Error("test stack incomplete");
+    const note = await mailFooterNoteFor({
+      db: requireTenantScopedDeps(ctx, tenantId).db,
+      systemDb,
+      registry: stack.registry,
+      tenantId,
+      userId,
+      entry,
+      notificationType: NINETEEN_HOURS,
+      channelName: "email",
+      locale: "en",
+      settingsUrl: undefined,
+      hasUnsubscribeLink: false,
+      collectedHours: [8, 12, 16],
+    });
+    expect(note?.reason).toBe(
+      'You get this email right away because it is urgent. Everything else about "Updates" arrives combined.',
+    );
+  });
+
+  test("the time of the last collected mail comes only for a person who gets collected mail", async () => {
+    const collecting = await newMember(stack);
+    const other = await newMember(stack);
+    expect((await choose(stack, collecting)).ok).toBe(true);
+    for (const recipientId of [collecting, other]) {
+      await seedRow(
+        stack.db,
+        deliveryAttemptsTable,
+        {
+          id: crypto.randomUUID(),
+          tenantId,
+          notificationType: COLLECTED_MAIL_NOTIFICATION,
+          channel: "email",
+          recipientId,
+          status: "sent",
+        },
+        { projectionOnly: "test records a collected mail that went out" },
+      );
+    }
+    const lastOf = async (userId: string) =>
+      (
+        await stack.http.queryOk<{ collectedMail: { lastAtByTenant: Record<string, string> } }>(
+          "delivery:query:notification-settings",
+          {},
+          createTestUser({ id: userId, tenantId }),
+        )
+      ).collectedMail.lastAtByTenant;
+    expect(Object.keys(await lastOf(collecting))).toEqual([tenantId]);
+    expect(await lastOf(other)).toEqual({});
+  });
+
+  test("a locked team default of collected still gives an urgent mail the reason it came at once", async () => {
+    const userId = await newMember(stack);
+    const admin = createTestUser({ id: 9006, roles: ["TenantAdmin"], tenantId });
+    expect(
+      (
+        await stack.http.write(
+          "delivery:write:set-policy",
+          { category: "updates", channel: "email", mode: "collected", locked: true },
+          admin,
+        )
+      ).ok,
+    ).toBe(true);
     const ctx = createDeliveryJobContext({ stack, tenantId, cipher });
     const { systemDb } = ctx;
     const entry = catalogEntryOf(stack.registry, NINETEEN_HOURS);
