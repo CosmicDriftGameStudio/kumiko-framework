@@ -7,7 +7,7 @@ export const UNSUBSCRIBE_PAGE_EN = {
   "mail.footerNote.reasonImmediate":
     'You get this email because you set "{topic}" to arrive right away.',
   "mail.footerNote.reasonCollected":
-    "You get this email because you chose to receive notices in one email at fixed times of the day.",
+    "You get this email because notifications for you arrive together at fixed times of the day.",
   "mail.collected.subjectOne": "1 new notification in {workspace}",
   "mail.collected.subjectMany": "{count} new notifications in {workspace}",
   "mail.collected.intro": "This is what is new in {workspace}.",

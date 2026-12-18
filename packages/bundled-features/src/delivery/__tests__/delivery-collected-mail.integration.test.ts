@@ -13,6 +13,7 @@ import {
   defineFeature,
   defineWriteHandler,
   type JobContext,
+  SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -67,6 +68,8 @@ import {
 import { COLLECTED_MAIL_NOTIFICATION, DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
+import { supportsCollected } from "../notification-catalog.ts";
+import { catalogCategories } from "../notification-settings-view.ts";
 import { notificationPolicyTenantDestroyHook } from "../policy-tenant-destroy.ts";
 import {
   deliveryAttemptsTable,
@@ -91,11 +94,14 @@ const otherTenantId: TenantId = testTenantId(932);
 const cipher = createTestEnvelopeCipher();
 const transport = createInMemoryTransport();
 const queued: DispatchedJob[] = [];
+let settingsUrlForMails: string | undefined = "https://app.test/settings/notifications";
 
 const DEADLINE = "collected-probe:notify:deadline";
 const REPORT = "collected-probe:notify:report";
 const LOGIN = "collected-probe:notify:login";
 const FIRE = "collected-probe:notify:fire";
+const PROMO = "collected-probe:notify:promo";
+const MAIL_ONLY = "collected-probe:notify:mailonly";
 
 // 06:00 in Berlin (summer time); the first collection time after it is 09:00 = 07:00Z.
 const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
@@ -114,6 +120,10 @@ const probe = defineFeature("collected-probe", (r) => {
       "delivery.category.logins.hint": { en: "New sign-ins." },
       "delivery.category.fires.label": { en: "Fires" },
       "delivery.category.fires.hint": { en: "Fires." },
+      "delivery.category.promos.label": { en: "Offers" },
+      "delivery.category.promos.hint": { en: "Offers." },
+      "delivery.category.mailonly.label": { en: "Mail only" },
+      "delivery.category.mailonly.hint": { en: "Only by mail." },
     },
   });
   r.writeHandler(
@@ -160,6 +170,26 @@ const probe = defineFeature("collected-probe", (r) => {
     },
   });
   r.notification({
+    name: "promo",
+    requiresOptIn: true,
+    unsubscribe: true,
+    catalog: {
+      kind: "marketing",
+      category: "promos",
+      channels: { inApp: "off", email: "off" },
+      timeToLiveMinutes: 7 * 24 * 60,
+    },
+  });
+  r.notification({
+    name: "mailonly",
+    catalog: {
+      kind: "notice",
+      category: "mailonly",
+      channels: { email: "on" },
+      timeToLiveMinutes: 7 * 24 * 60,
+    },
+  });
+  r.notification({
     name: "fire",
     catalog: {
       kind: "alarm",
@@ -201,7 +231,10 @@ beforeAll(async () => {
         unsubscribeLinks: {
           secret: "collected-mail-test-secret-32-chars",
           baseUrl: "https://app.test",
-          settingsUrl: "https://app.test/settings/notifications",
+          // A getter: the footer test switches the address off and on again.
+          get settingsUrl() {
+            return settingsUrlForMails;
+          },
         },
       });
       service = scopedForTest(ctx.deliveryService);
@@ -237,6 +270,7 @@ afterAll(async () => {
 afterEach(() => {
   setSystemTime();
   emailChannelStopped = false;
+  settingsUrlForMails = "https://app.test/settings/notifications";
 });
 
 function jobContext(tenant: TenantId = tenantId): JobContext {
@@ -287,12 +321,14 @@ type Item = {
   readonly target?: { readonly screenId: string; readonly entityId?: string };
   readonly priority?: "critical" | "normal" | "low";
   readonly inTenant?: TenantId;
+  readonly untitled?: boolean;
+  readonly queuedAt?: Date;
 };
 
 // notify() plus the queued email job, like the worker would run it right away.
 async function queueItem(userId: string, item: Item = {}): Promise<void> {
   const inTenant = item.inTenant ?? tenantId;
-  setSystemTime(QUEUED_AT);
+  setSystemTime(item.queuedAt ?? QUEUED_AT);
   queued.length = 0;
   await service.notify(
     item.type ?? DEADLINE,
@@ -300,7 +336,7 @@ async function queueItem(userId: string, item: Item = {}): Promise<void> {
       to: userId,
       ...(item.priority !== undefined && { priority: item.priority }),
       data: {
-        title: item.title ?? "Approve the budget",
+        ...(item.untitled !== true && { title: item.title ?? "Approve the budget" }),
         body: item.body ?? "By Friday",
         ...(item.url !== undefined && { url: item.url }),
         ...(item.target !== undefined && { target: item.target }),
@@ -926,5 +962,340 @@ describe("forgetting a person", () => {
     await runCollection();
     expect(mailsTo(gone)).toHaveLength(0);
     expect(mailsTo(stays)).toHaveLength(1);
+  });
+});
+
+const operator = createTestUser({ roles: ["SystemAdmin"], tenantId: SYSTEM_TENANT_ID });
+
+describe("an operator hold stops the collected items too", () => {
+  const holdOn = (body: Record<string, unknown>) =>
+    stack.http.writeOk<{ id: string }>(
+      DeliveryHandlers.holdDelivery,
+      { reason: "Provider incident", heldTenantId: tenantId, ...body },
+      operator,
+    );
+  const release = (id: string, mode: "send" | "discard") =>
+    stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode }, operator);
+
+  test.each([
+    ["the notification type", { notificationType: DEADLINE }],
+    ["the channel", { channel: "email" }],
+  ])(
+    "a hold on %s keeps the item waiting, and release with send puts it in the next mail",
+    async (_name, scope) => {
+      const userId = await member();
+      await queueItem(userId, { title: "Held one" });
+      transport.sent.length = 0;
+      const { id } = await holdOn(scope);
+      await runCollection();
+      expect(mailsTo(userId)).toHaveLength(0);
+      expect(await waiting(userId)).toHaveLength(1);
+
+      await release(id, "send");
+      await runCollection(new Date("2026-06-10T07:45:00Z"));
+      expect(mailsTo(userId)).toHaveLength(1);
+      expect(mailsTo(userId)[0]?.html).toContain("Held one");
+      expect(await waiting(userId)).toHaveLength(0);
+    },
+  );
+
+  test("release with discard ends the item as held and sends nothing", async () => {
+    // Another tenant: a discard hold stays in the records and would also swallow items that
+    // other tests queued before its release time.
+    const userId = await member("collected", otherTenantId);
+    await queueItem(userId, { title: "Discarded one", inTenant: otherTenantId });
+    transport.sent.length = 0;
+    setSystemTime(new Date("2026-06-10T04:05:00Z"));
+    const { id } = await holdOn({ heldTenantId: otherTenantId, channel: "email" });
+    await release(id, "discard");
+    await runCollection(new Date("2026-06-10T07:45:00Z"), otherTenantId);
+    expect(mailsTo(userId)).toHaveLength(0);
+    expect(await waiting(userId)).toHaveLength(0);
+    const [row] = await attemptsOf(userId, DEADLINE);
+    expect(`${row?.status}:${row?.error}`).toBe("skipped:held");
+  });
+});
+
+describe("one broken item does not block the person", () => {
+  test("the broken one fails in the log, the good one arrives", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Broken one" });
+    await updateRows(
+      stack.db,
+      deliveryCollectedItemsTable,
+      { content: "not-a-sealed-value" },
+      { recipientId: userId },
+      { projectionOnly: "test spoils the sealed content of the first waiting item" },
+    );
+    await queueItem(userId, { title: "Good one" });
+    transport.sent.length = 0;
+    await runCollection();
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(mailsTo(userId)[0]?.html).toContain("Good one");
+    expect(await waiting(userId)).toHaveLength(0);
+    const rows = await attemptsOf(userId, DEADLINE);
+    expect(rows.map((row) => `${row.status}:${row.error}`).sort()).toEqual([
+      "failed:send_failed",
+      "skipped:collected_into",
+    ]);
+  });
+});
+
+describe("a run that stopped halfway", () => {
+  test("the second run closes the leftover without a second mail", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "First" });
+    await queueItem(userId, { title: "Second" });
+    const rows = await waiting(userId);
+    const forced = "collected-mail:forced-key";
+    await updateRows(
+      stack.db,
+      deliveryCollectedItemsTable,
+      { mailKey: forced },
+      { recipientId: userId },
+      { projectionOnly: "test marks the rows as already tied to one mail" },
+    );
+    transport.sent.length = 0;
+    await runCollection();
+    expect(mailsTo(userId)).toHaveLength(1);
+
+    // the second item survives the abort that came after the first one was removed
+    const second = rows.find((row) => String(row["content"]) !== "");
+    if (second === undefined) throw new Error("no waiting item");
+    await queueCollectedItem(stack.db, {
+      tenantId,
+      recipientId: userId,
+      deliveryAttemptId: String(second["deliveryAttemptId"]),
+      notificationType: DEADLINE,
+      priority: "normal",
+      notifyCallId: undefined,
+      subjectKey: undefined,
+      queuedAtEpochMs: QUEUED_AT.getTime(),
+      sealedContent: String(second["content"]),
+    });
+    await updateRows(
+      stack.db,
+      deliveryCollectedItemsTable,
+      { mailKey: forced },
+      { recipientId: userId },
+      { projectionOnly: "test restores the leftover row with its mail key" },
+    );
+    await runCollection(new Date("2026-06-10T07:45:00Z"));
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(await waiting(userId)).toHaveLength(0);
+  });
+
+  test("an item the mail could not take yet keeps the key it was tied to", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Paused again" });
+    emailChannelStopped = true;
+    await runCollection();
+    const [row] = await waiting(userId);
+    expect(String(row?.["mailKey"] ?? "")).toContain(`collected-mail:${userId}:`);
+  });
+});
+
+describe("an old switch-off of all mail", () => {
+  test("does not stop the collected mail", async () => {
+    const userId = await member();
+    await seedRow(
+      stack.db,
+      notificationPreferencesTable,
+      {
+        id: crypto.randomUUID(),
+        tenantId,
+        userId,
+        notificationType: "*",
+        channel: "email",
+        enabled: false,
+      },
+      { projectionOnly: "test gives the person the old all-mail-off switch" },
+    );
+    await queueItem(userId, { title: "Still wanted" });
+    transport.sent.length = 0;
+    await runCollection();
+    expect(mailsTo(userId)).toHaveLength(1);
+  });
+});
+
+describe("a notification without a title of its own", () => {
+  test("shows a readable name, never the technical type", async () => {
+    const userId = await member();
+    await queueItem(userId, { untitled: true, body: "Details here" });
+    transport.sent.length = 0;
+    await runCollection();
+    const html = mailsTo(userId)[0]?.html ?? "";
+    expect(html).toContain("Deadlines");
+    expect(html).toContain("Details here");
+    expect(html).not.toContain(DEADLINE);
+  });
+});
+
+describe("the mail layout", () => {
+  test("title in bold, arrival small, link below", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Styled", url: "https://app.test/x" });
+    transport.sent.length = 0;
+    await runCollection();
+    const html = mailsTo(userId)[0]?.html ?? "";
+    expect(html).toMatch(/<strong>\s*Styled\s*<\/strong>/);
+    expect(html.indexOf("Styled")).toBeLessThan(html.indexOf("Open"));
+  });
+});
+
+describe("an address that unsubscribed while the item waited", () => {
+  test("the item ends as unsubscribed and no mail goes out", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Unwanted now" });
+    await seedRow(
+      stack.db,
+      notificationAddressOptOutsTable,
+      {
+        id: crypto.randomUUID(),
+        tenantId,
+        addressHash: hashUnsubscribeAddress(`${userId}@mail.test`),
+        notificationType: DEADLINE,
+        channel: "email",
+      },
+      { projectionOnly: "test unsubscribes the address like the mail link would" },
+    );
+    transport.sent.length = 0;
+    await runCollection();
+    expect(mailsTo(userId)).toHaveLength(0);
+    expect(await waiting(userId)).toHaveLength(0);
+    const [row] = await attemptsOf(userId, DEADLINE);
+    expect(`${row?.status}:${row?.error}`).toBe("skipped:unsubscribed");
+  });
+});
+
+describe("the address in the log", () => {
+  test("stays while the item waits", async () => {
+    const userId = await member();
+    await queueItem(userId);
+    const [row] = await selectMany<{ recipientAddress: string | null }>(
+      stack.db,
+      deliveryAttemptsTable,
+      { recipientId: userId, notificationType: DEADLINE, channel: "email" },
+    );
+    expect(row?.recipientAddress).not.toBeNull();
+  });
+});
+
+describe("what can be collected", () => {
+  const entryOf = (type: string) => {
+    const entry = stack.registry.getAllNotifications().get(type)?.catalog;
+    if (entry === undefined) throw new Error(`no catalog entry for ${type}`);
+    return entry;
+  };
+  const collectedChannelsOf = (category: string) =>
+    catalogCategories(stack.registry).find((info) => info.category === category)?.collectedChannels;
+
+  test("marketing and mail-only kinds are not offered, normal notices are", () => {
+    expect(collectedChannelsOf("deadlines")).toEqual(["email"]);
+    expect(collectedChannelsOf("promos")).toEqual([]);
+    expect(collectedChannelsOf("mailonly")).toEqual([]);
+  });
+
+  test("a choice for them is refused", async () => {
+    const userId = await member(undefined);
+    for (const notificationType of [PROMO, MAIL_ONLY]) {
+      const refused = await stack.http.write(
+        "delivery:write:set-preference",
+        { notificationType, channel: "email", mode: "collected" },
+        createTestUser({ id: userId, tenantId }),
+      );
+      expect(refused.ok).toBe(false);
+    }
+  });
+
+  test("the lifetime must span the largest gap between collection times plus two hours", () => {
+    const daily = entryOf(DEADLINE); // 24 h
+    expect(supportsCollected(daily, "email", [9, 15])).toBe(true);
+    expect(supportsCollected(daily, "email", [9])).toBe(false);
+    expect(supportsCollected({ ...daily, timeToLiveMinutes: 26 * 60 }, "email", [9])).toBe(true);
+    expect(supportsCollected({ ...daily, timeToLiveMinutes: 19 * 60 }, "email", [9, 15])).toBe(
+      false,
+    );
+  });
+});
+
+describe("a zone with a half-hour offset", () => {
+  test("the mail goes out at 9:00 local time", async () => {
+    const userId = await member();
+    // 08:30 in Kolkata; the first collection time after it is 09:00 = 03:30Z
+    await queueItem(userId, { title: "Kolkata", queuedAt: new Date("2026-06-10T03:00:00Z") });
+    transport.sent.length = 0;
+    setSystemTime(new Date("2026-06-10T03:30:00Z"));
+    queued.length = 0;
+    const base = jobContext();
+    await collectedMailJob(
+      {
+        ...base,
+        tz: createTzContext({
+          tenant: "Asia/Kolkata",
+          clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
+        }),
+      },
+      COLLECTED_MAIL_HOURS,
+    );
+    for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
+      await deliverySendJob(job.payload, jobContext());
+    }
+    expect(mailsTo(userId)).toHaveLength(1);
+  });
+});
+
+describe("the footer of the collected mail", () => {
+  const reason = "arrive together at fixed times of the day";
+
+  test("carries the reason and the settings link when the app names its settings address", async () => {
+    const userId = await member();
+    await queueItem(userId);
+    transport.sent.length = 0;
+    await runCollection();
+    const html = mailsTo(userId)[0]?.html ?? "";
+    expect(html).toContain(reason);
+    expect(html).toContain("Change notification settings");
+    expect(html).toContain('href="https://app.test/settings/notifications"');
+  });
+
+  test("carries only the reason without that address", async () => {
+    const userId = await member();
+    await queueItem(userId);
+    settingsUrlForMails = undefined;
+    await queueItem(userId, { title: "Second" });
+    transport.sent.length = 0;
+    await runCollection();
+    const html = mailsTo(userId)[0]?.html ?? "";
+    expect(html).toContain(reason);
+    expect(html).not.toContain("Change notification settings");
+  });
+});
+
+describe("an address change while the item waited", () => {
+  test("the new address, unsubscribed for the type, keeps the item out of the mail", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "Old address" });
+    // The mail goes to `${userId}@mail.test` (sealed), the account itself holds another address:
+    // the person's current one, which is the one that is unsubscribed here.
+    const current = `collected-${counter}@example.com`;
+    await seedRow(
+      stack.db,
+      notificationAddressOptOutsTable,
+      {
+        id: crypto.randomUUID(),
+        tenantId,
+        addressHash: hashUnsubscribeAddress(current),
+        notificationType: DEADLINE,
+        channel: "email",
+      },
+      { projectionOnly: "test unsubscribes the address the person has now" },
+    );
+    transport.sent.length = 0;
+    await runCollection();
+    expect(mailsTo(userId)).toHaveLength(0);
+    expect(await waiting(userId)).toHaveLength(0);
+    const [row] = await attemptsOf(userId, DEADLINE);
+    expect(`${row?.status}:${row?.error}`).toBe("skipped:unsubscribed");
   });
 });

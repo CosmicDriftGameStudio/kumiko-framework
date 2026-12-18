@@ -6,9 +6,10 @@ import type {
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   type DeliveryMode,
+  offersCollectedMail,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
-import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { DEFAULT_COLLECTED_MAIL_HOURS, EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import {
@@ -161,15 +162,29 @@ export function supportsWhenUnread(entry: NotificationCatalogEntry, channelName:
   );
 }
 
-// The collection runs at most twice a day, so a notice that lives shorter than a night would
-// expire inside the queue; urgent kinds are never collected.
-const COLLECTED_MIN_TIME_TO_LIVE_MINUTES = 24 * 60;
+// A notice must outlive the longest gap between two collection times plus a safety margin, or it
+// would expire inside the queue; urgent kinds are never collected.
+const COLLECTED_SAFETY_MARGIN_MINUTES = 2 * 60;
 
-export function supportsCollected(entry: NotificationCatalogEntry, channelName: string): boolean {
+export function collectedMinLifetimeMinutes(hours: readonly number[]): number {
+  const sorted = [...new Set(hours)].sort((a, b) => a - b);
+  const gaps = sorted.map((hour, index) => {
+    const next = sorted[index + 1] ?? (sorted[0] ?? hour) + 24;
+    return next - hour;
+  });
+  return Math.max(...gaps) * 60 + COLLECTED_SAFETY_MARGIN_MINUTES;
+}
+
+export function supportsCollected(
+  entry: NotificationCatalogEntry,
+  channelName: string,
+  hours: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS,
+): boolean {
   return (
     channelName === EMAIL_CHANNEL_NAME &&
-    (entry.kind === "notice" || entry.kind === "marketing") &&
-    entry.timeToLiveMinutes >= COLLECTED_MIN_TIME_TO_LIVE_MINUTES
+    entry.kind === "notice" &&
+    offersCollectedMail(entry.kind, Object.keys(entry.channels)) &&
+    entry.timeToLiveMinutes >= collectedMinLifetimeMinutes(hours)
   );
 }
 
@@ -231,7 +246,6 @@ export function catalogPreferenceVerdict(args: {
   readonly policies: readonly NotificationPolicyRow[];
   readonly names: readonly string[];
   readonly channelName: string;
-  readonly priority?: NotifyPriority;
 }): CatalogPreferenceVerdict {
   return catalogDeliveryMode(args) === "never" ? "preference_disabled" : "open";
 }

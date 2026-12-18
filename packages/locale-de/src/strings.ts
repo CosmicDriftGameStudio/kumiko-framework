@@ -650,6 +650,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.saving": "Speichert…",
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Gespeichert: {stored}. Das Feld nutzt jetzt {currency}; ein neuer Betrag wird in {currency} gespeichert.",
+  "delivery.notification.collected-mail": "Gesammelte E-Mail",
   "delivery.log.col.createdAt": "Zeit",
   "delivery.log.col.error": "Grund",
   "delivery.status.queued": "Wartet",
@@ -1992,7 +1993,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Deine Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
   "mail.footerNote.settingsLink": "Mitteilungen einstellen",
   "mail.footerNote.reasonCollected":
-    "Du bekommst diese E-Mail, weil du eingestellt hast, dass Hinweise gesammelt zu festen Uhrzeiten kommen.",
+    "Du bekommst diese E-Mail, weil Mitteilungen für dich gesammelt zu festen Uhrzeiten kommen.",
   "mail.collected.subjectOne": "1 neue Mitteilung in {workspace}",
   "mail.collected.subjectMany": "{count} neue Mitteilungen in {workspace}",
   "mail.collected.intro": "Das ist neu in {workspace}.",
@@ -4013,8 +4014,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.errors.resubscribeLimitReached": "Diese Adresse lässt sich hier nicht wieder anmelden",
   "delivery.errors.modeOrEnabled":
     "Gib entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
-  "delivery.errors.collectedNotPossible":
-    "„Gesammelt“ geht nur bei Hinweisen und Werbung, die einen Tag gültig bleiben",
+  "delivery.errors.collectedNotPossible": "„Gesammelt“ geht bei dieser Art von Mitteilung nicht.",
   "delivery.errors.whenUnreadNotPossible":
     "„Nur wenn ungelesen“ geht nur bei E-Mails zu Nachrichten, die auch in der App ankommen",
   "delivery.errors.lockedByPolicy":

@@ -4,6 +4,7 @@
 // a week of lifetime (so a person may have it collected into one mail), plus the handler the seed
 // calls to report some. Like notes-feature.ts it stays out of APP_FEATURES; nothing here ships to prod.
 
+import { inAppTarget } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import {
   defineFeature,
@@ -70,7 +71,10 @@ export const deadlineDemoFeature: FeatureDefinition = defineFeature(DEADLINE_DEM
         throw new Error("deadline:remind needs ctx.notify, mount the delivery feature");
       }
       const { userId, title, body } = event.payload;
-      await ctx.notify(DEADLINE_NEAR_NOTIFICATION, { to: userId, data: { title, body } });
+      await ctx.notify(DEADLINE_NEAR_NOTIFICATION, {
+        to: userId,
+        data: { title, body, target: inAppTarget("note-list") },
+      });
       return { isSuccess: true as const, data: {} };
     },
     access: { roles: [ROLES.TenantAdmin, ROLES.SystemAdmin] },

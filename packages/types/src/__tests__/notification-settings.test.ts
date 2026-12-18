@@ -9,6 +9,7 @@ import {
   isWeaker,
   type NotificationSettingsResult,
   nextCollectedText,
+  offersCollectedMail,
   type SettingsChannelState,
   strongerMode,
   viewOfCell,
@@ -149,6 +150,15 @@ describe("isInstantCategory", () => {
     expect(of("marketing", ["push", "email"])).toBe(false);
     expect(of("notice", ["push", "email"])).toBe(true);
     expect(of("notice", ["email"])).toBe(false);
+  });
+});
+
+describe("offersCollectedMail", () => {
+  test("is offered exactly where the mask shows a per-channel row with mail, never for marketing", () => {
+    expect(offersCollectedMail("notice", ["push", "email"])).toBe(true);
+    expect(offersCollectedMail("marketing", ["push", "email"])).toBe(false);
+    expect(offersCollectedMail("notice", ["email"])).toBe(false);
+    expect(offersCollectedMail("notice", ["push"])).toBe(false);
   });
 });
 

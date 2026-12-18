@@ -27,7 +27,7 @@ import {
 import { createAddressBlocksQuery } from "./handlers/address-blocks.query.ts";
 import { createAddressHistoryQuery } from "./handlers/address-history.query.ts";
 import { applyAttemptFeedbackWrite } from "./handlers/apply-attempt-feedback.write.ts";
-import { applyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
+import { createApplyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
 import { attemptsByKeysQuery } from "./handlers/attempts-by-keys.query.ts";
 import { holdDeliveryWrite } from "./handlers/hold-delivery.write.ts";
 import { holdOptionsQuery } from "./handlers/hold-options.query.ts";
@@ -42,8 +42,8 @@ import { recordMailFeedbackWrite } from "./handlers/record-mail-feedback.write.t
 import { releaseHoldWrite } from "./handlers/release-hold.write.ts";
 import { resubscribeAddressWrite } from "./handlers/resubscribe-address.write.ts";
 import { resubscribeUserWrite } from "./handlers/resubscribe-user.write.ts";
-import { setPolicyWrite } from "./handlers/set-policy.write.ts";
-import { setPreferenceWrite } from "./handlers/set-preference.write.ts";
+import { createSetPolicyWrite } from "./handlers/set-policy.write.ts";
+import { createSetPreferenceWrite } from "./handlers/set-preference.write.ts";
 import { createTeamNotificationSettingsQuery } from "./handlers/team-notification-settings.query.ts";
 import {
   unsubscribeAddressPayloadSchema,
@@ -250,9 +250,9 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       });
     }
     const handlers = {
-      setPreference: r.writeHandler(setPreferenceWrite),
-      setPolicy: r.writeHandler(setPolicyWrite),
-      applyMemberPreference: r.writeHandler(applyMemberPreferenceWrite),
+      setPreference: r.writeHandler(createSetPreferenceWrite(collectedMailHours)),
+      setPolicy: r.writeHandler(createSetPolicyWrite(collectedMailHours)),
+      applyMemberPreference: r.writeHandler(createApplyMemberPreferenceWrite(collectedMailHours)),
       unsubscribeAddress: r.writeHandler(unsubscribeAddressWrite),
       unsubscribeUser: r.writeHandler(unsubscribeUserWrite),
       resubscribeAddress: r.writeHandler(resubscribeAddressWrite),

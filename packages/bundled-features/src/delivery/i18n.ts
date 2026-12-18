@@ -94,7 +94,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Only if unread is possible for email on messages that also reach the app",
   },
   "delivery.errors.collectedNotPossible": {
-    en: "The combined email is only possible for notices and marketing that stay valid for a day",
+    en: "“Together in one email” is not possible for this kind of notification.",
   },
   "delivery.errors.lockedByPolicy": {
     en: "The owner has set a lower limit for this message; you can only choose the same or more",
@@ -135,6 +135,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.errors.holdAlreadyReleased": { en: "This hold is already released" },
   "screen:delivery-log.title": { en: "Delivery log" },
   "delivery:nav.deliveryLog": { en: "Delivery" },
+  "delivery.notification.collected-mail": { en: "Combined email" },
   "delivery.log.col.createdAt": { en: "Time" },
   "delivery.log.col.tenantId": { en: "Workspace" },
   "delivery.log.col.type": { en: "Message" },

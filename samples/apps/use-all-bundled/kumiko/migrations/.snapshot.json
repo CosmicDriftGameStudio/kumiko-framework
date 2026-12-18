@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T11:52:47.160Z",
+  "generatedAt": "2026-12-18T12:52:31.761Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -6574,6 +6574,11 @@
           "name": "queued_at",
           "pgType": "timestamptz",
           "notNull": true
+        },
+        {
+          "name": "mail_key",
+          "pgType": "text",
+          "notNull": false
         },
         {
           "name": "content",

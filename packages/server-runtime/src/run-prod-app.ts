@@ -552,6 +552,8 @@ export type AppRuntimeOptions = {
    *  a throw or a non-https value fall back to the app origin. The link carries the mail's
    *  locale, so the confirmation pages speak the mail's language. An app reacts to an address
    *  opt-out with an `r.job` triggered on `DeliveryHandlers.unsubscribeAddress`.
+   *  `settingsUrl` is the absolute address of the app's notification settings; mails of the catalog
+   *  (and the collected mail) then end with a "change notifications" link.
    *  In runDevApp the link base URL comes from `auth.mail.baseUrl` or `APP_BASE_URL` (no `auth.publicOrigin`). */
   readonly unsubscribe?: UnsubscribeOption;
   /** Hook for app-wired co-running components that need the system-write

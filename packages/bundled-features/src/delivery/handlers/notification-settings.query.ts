@@ -6,8 +6,6 @@ import type {
   SettingsChannelState,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
-import { decryptStoredPii, normalizeEmail } from "../../shared/index.ts";
-import { userTable } from "../../user/index.ts";
 import { mailAddressHash } from "../address-block.ts";
 import { collectedMailByTenant } from "../collected-mail-schedule.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
@@ -25,6 +23,7 @@ import {
   hasOwnCategoryChoice,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
+import { readOwnEmail } from "../own-address.ts";
 import { notificationAddressBlocksTable, notificationPreferencesTable } from "../tables.ts";
 
 export const createNotificationSettingsQuery = (collectedMailHours: readonly number[]) =>
@@ -85,7 +84,7 @@ export const createNotificationSettingsQuery = (collectedMailHours: readonly num
 
       const categories: SettingsCategory[] = [];
       const always: NotificationSettingsResult["always"][number][] = [];
-      for (const info of catalogCategories(ctx.registry)) {
+      for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
         const labelKey = `delivery.category.${info.category}.label`;
         const hintKey = `delivery.category.${info.category}.hint`;
         if (info.kind === "security") {
@@ -130,8 +129,7 @@ export const createNotificationSettingsQuery = (collectedMailHours: readonly num
           });
         }
       }
-      // A variable, not a literal: the screen types learn `collectedMail` in a separate step.
-      const result = {
+      return {
         currentTenantId,
         tenants: memberships.map(({ tenantId, tenantName }) => ({ tenantId, tenantName })),
         categories,
@@ -146,7 +144,6 @@ export const createNotificationSettingsQuery = (collectedMailHours: readonly num
           hours: collectedMailHours,
         }),
       };
-      return result;
     },
   });
 
@@ -155,8 +152,6 @@ async function readOwnAddressHash(
   db: Parameters<typeof selectMany>[0],
   userId: string,
 ): Promise<string | undefined> {
-  const [row] = await selectMany<{ email: string }>(db, userTable, { id: userId });
-  if (row === undefined) return undefined;
-  const email = await decryptStoredPii(row.email, "email", "delivery:own-address-block");
-  return mailAddressHash("email", normalizeEmail(email));
+  const email = await readOwnEmail(db, userId, "delivery:own-address-block");
+  return email === undefined ? undefined : mailAddressHash("email", email);
 }

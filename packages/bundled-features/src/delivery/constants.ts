@@ -56,6 +56,9 @@ export const deliveryPriorityRank: Record<NotifyPriority, number> = {
   low: 3,
 };
 
+// Local wall-clock hours of the tenant at which waiting notifications go out together.
+export const DEFAULT_COLLECTED_MAIL_HOURS: readonly number[] = [9, 15];
+
 export const COLLECTED_MAIL_NOTIFICATION_NAME = "collected-mail" as const;
 // The one mail that carries several waiting notices; never itself collected and not in the settings masks.
 export const COLLECTED_MAIL_NOTIFICATION = qn(

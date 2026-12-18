@@ -4,12 +4,14 @@ import {
   deleteMany,
   fetchOne,
   selectMany,
+  updateMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   type DeliveryErrorCode,
   type FeatureRegistrar,
   type JobContext,
   type NotificationLocalizedTemplate,
+  type NotificationTemplateContext,
   type NotifyDelivery,
   type Registry,
   type TemplateVariables,
@@ -29,9 +31,14 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
-import { COLLECTED_MAIL_NOTIFICATION, EMAIL_CHANNEL_NAME } from "./constants.ts";
+import {
+  COLLECTED_MAIL_NOTIFICATION,
+  DEFAULT_COLLECTED_MAIL_HOURS,
+  EMAIL_CHANNEL_NAME,
+} from "./constants.ts";
+import { isHeldNow, wasDiscardedByRelease } from "./delivery-hold.ts";
 import { wasWithdrawn } from "./delivery-withdrawal.ts";
-import { openJobContent } from "./job-content-seal.ts";
+import { type DeliveryJobContent, openJobContent } from "./job-content-seal.ts";
 import {
   deliveryModeNow,
   entryFor,
@@ -39,7 +46,10 @@ import {
   requireTenantScopedDeps,
   wasReadInApp,
 } from "./jobs.ts";
-import { catalogEntryOf, isExpired } from "./notification-catalog.ts";
+import { catalogEntryOf, IN_APP_CHANNEL_NAME, isExpired } from "./notification-catalog.ts";
+import { createNotificationLabeller } from "./notification-label.ts";
+import { readOwnEmail } from "./own-address.ts";
+import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
 import {
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
@@ -48,8 +58,7 @@ import {
 import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { loadTenantNames } from "./tenant-names.ts";
 
-// Local wall-clock hours of the tenant at which waiting notifications go out together.
-export const COLLECTED_MAIL_HOURS: readonly number[] = [9, 15];
+export const COLLECTED_MAIL_HOURS: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS;
 
 const SUBJECT_ONE_KEY = "mail.collected.subjectOne";
 
@@ -64,6 +73,7 @@ type CollectedItemRow = {
   readonly notifyCallId: string | null;
   readonly subjectKey: string | null;
   readonly queuedAt: Temporal.Instant;
+  readonly mailKey: string | null;
   readonly content: string;
 };
 
@@ -82,7 +92,12 @@ type SkipReason =
   | "recipient_deleted"
   | "not_a_member"
   | "preference_disabled"
-  | "already_read";
+  | "already_read"
+  | "held"
+  | "unsubscribed";
+
+// Not an end: the item stays and is looked at again at the next collection.
+const STILL_HELD = "still_held";
 
 type OpenItem = {
   readonly row: CollectedItemRow;
@@ -114,9 +129,9 @@ function bodyFor(locale: string): string {
   const open = escapeHtml(mailT(locale, "mail.collected.open"));
   const rowHtml = [
     `<h3 data-if="heading"><span data-variable="heading"></span></h3>`,
-    `<h4><span data-variable="title"></span></h4>`,
+    `<p><strong><span data-variable="title"></span></strong></p>`,
     `<p data-if="text"><span data-variable="text"></span></p>`,
-    `<p><span data-variable="arrived"></span></p>`,
+    `<p data-size="small"><span data-variable="arrived"></span></p>`,
     `<p data-if="link"><a href="{{link}}">${open}</a></p>`,
   ].join("");
   const introHtml = mailParagraph("{intro}");
@@ -192,7 +207,7 @@ async function skipReasonNow(
   db: DbConnection,
   registry: Registry,
   tenantId: TenantId,
-): Promise<SkipReason | undefined> {
+): Promise<SkipReason | typeof STILL_HELD | undefined> {
   const entry = catalogEntryOf(registry, row.notificationType);
   const queuedAtMs = row.queuedAt.epochMilliseconds;
   // A type that left the catalog cannot be judged any more; it counts as expired, not as sendable.
@@ -200,6 +215,14 @@ async function skipReasonNow(
   if (row.subjectKey !== null && (await wasWithdrawn(db, tenantId, row.subjectKey, queuedAtMs))) {
     return "withdrawn";
   }
+  // The same operator hold that stops a single mail of this type stops its collected copy.
+  const heldMessage = {
+    tenantId,
+    channel: EMAIL_CHANNEL_NAME,
+    notificationType: row.notificationType,
+  };
+  if (await wasDiscardedByRelease(db, registry, heldMessage, queuedAtMs)) return "held";
+  if (await isHeldNow(db, registry, heldMessage)) return STILL_HELD;
   const blocked = await recipientBlockReason(db, registry, tenantId, row.recipientId, entry);
   if (blocked === "recipient_deleted" || blocked === "not_a_member") return blocked;
   const mode = await deliveryModeNow(
@@ -309,12 +332,141 @@ async function removeItem(db: DbConnection, row: CollectedItemRow): Promise<void
   await deleteMany(db, deliveryCollectedItemsTable, { id: row.id });
 }
 
+type MailBasics = {
+  readonly currentAddress: string | undefined;
+  readonly context: NotificationTemplateContext;
+  readonly locale: string;
+  readonly labelOf: (type: string) => string;
+};
+
+async function openItem(
+  collection: Collection,
+  row: CollectedItemRow,
+): Promise<DeliveryJobContent | undefined> {
+  const { ctx, tenantId } = collection;
+  try {
+    return await openJobContent(
+      { sealedContent: row.content },
+      tenantId,
+      ctx.services.configEncryption,
+    );
+  } catch (error) {
+    ctx.obs.log.warn("collected item could not be opened", { error: errorKindOf(error) });
+    return undefined;
+  }
+}
+
+// A readable line even for a notification that brings no title of its own: the app list's title,
+// else the translated name of its kind, never the technical type name.
+function lineOf(
+  row: CollectedItemRow,
+  message: DeliveryJobContent["message"],
+  registry: Registry,
+  basics: MailBasics,
+): { readonly title: string; readonly text: string | undefined } {
+  if (message.title !== row.notificationType) return { title: message.title, text: message.body };
+  const inApp = registry.getAllNotifications().get(row.notificationType)?.templates?.[
+    IN_APP_CHANNEL_NAME
+  ];
+  if (inApp !== undefined && message.data !== undefined) {
+    try {
+      const shown = inApp({ ...message.data }, basics.context);
+      const { title, body } = shown;
+      if (typeof title === "string" && title !== "") {
+        return { title, text: typeof body === "string" ? body : message.body };
+      }
+    } catch {
+      // skip: a template that cannot render here falls back to the kind's name below
+    }
+  }
+  return { title: basics.labelOf(row.notificationType), text: message.body };
+}
+
+// Turns one waiting row into a line, or ends/keeps it: null means "not in this mail".
+async function openForMail(
+  collection: Collection,
+  basics: MailBasics,
+  row: CollectedItemRow,
+  recheck: boolean,
+): Promise<OpenItem | undefined> {
+  const { ctx, db, registry, tenantId } = collection;
+  const reason = recheck ? await skipReasonNow(row, db, registry, tenantId) : undefined;
+  if (reason === STILL_HELD) return undefined;
+  const content = await openItem(collection, row);
+  if (reason !== undefined) {
+    await appendAttemptEvent(
+      db,
+      registry,
+      row.deliveryAttemptId,
+      entryFor(logIdentity(row, tenantId), "skipped", reason, content?.address ?? null),
+    );
+    await removeItem(db, row);
+    return undefined;
+  }
+  if (content === undefined) {
+    await appendAttemptEvent(
+      db,
+      registry,
+      row.deliveryAttemptId,
+      entryFor(logIdentity(row, tenantId), "failed", "send_failed", null),
+    );
+    await removeItem(db, row);
+    return undefined;
+  }
+  const { address, message } = content;
+  if (recheck && (await wasUnsubscribedSince(collection, row, [address, basics.currentAddress]))) {
+    await appendAttemptEvent(
+      db,
+      registry,
+      row.deliveryAttemptId,
+      entryFor(logIdentity(row, tenantId), "skipped", "unsubscribed", null),
+    );
+    await removeItem(db, row);
+    return undefined;
+  }
+  const entry = catalogEntryOf(registry, row.notificationType);
+  const line = lineOf(row, message, registry, basics);
+  return {
+    row,
+    address,
+    title: line.title,
+    text: line.text,
+    link: linkOf(message.data, tenantId, collection.linkFor, ctx),
+    categoryLabel: basics.context.t(`delivery.category.${entry?.category ?? ""}.label`),
+  };
+}
+
+// The person may have used the unsubscribe link of an earlier mail after this item was queued.
+async function wasUnsubscribedSince(
+  collection: Collection,
+  row: CollectedItemRow,
+  addresses: readonly (string | undefined)[],
+): Promise<boolean> {
+  const { db, registry, tenantId } = collection;
+  const known = addresses.filter((address): address is string => address !== undefined);
+  const suppressed = await loadSuppressedAddresses(
+    registry,
+    db,
+    tenantId,
+    row.notificationType,
+    row.priority,
+    known,
+  );
+  return known.some((address) => isAddressSuppressed(suppressed, address, EMAIL_CHANNEL_NAME));
+}
+
 async function collectForRecipient(
   collection: Collection,
   recipientId: string,
   rows: readonly CollectedItemRow[],
 ): Promise<void> {
-  const { ctx, db, registry, tenantId } = collection;
+  const { ctx, db, registry } = collection;
+  // A missing cipher is a broken deployment, not a broken item: stop for the person, keep everything.
+  if (ctx.services.configEncryption === undefined) {
+    throw new InternalError({
+      message: "collected mail: process has no master key (configEncryption)",
+    });
+  }
   const tenantConfig = ctx.config;
   const context = await createTemplateContextResolver(registry, undefined).forRecipient({
     db,
@@ -323,39 +475,69 @@ async function collectForRecipient(
     tenantLocale: async () => tenantConfig?.(TENANT_LOCALE_CONFIG_KEY),
   });
   const language = resolveMailLocale(context.locale);
-  const locale = hasMailTranslationKey(language, SUBJECT_ONE_KEY) ? language : "en";
+  const basics: MailBasics = {
+    // Once per person and run: the address may have changed since the items were queued.
+    currentAddress: await readOwnEmail(db, recipientId, "delivery:collected-mail-recheck"),
+    context,
+    locale: hasMailTranslationKey(language, SUBJECT_ONE_KEY) ? language : "en",
+    labelOf: createNotificationLabeller(registry, context.locale),
+  };
 
-  const kept: OpenItem[] = [];
-  for (const row of rows) {
-    const { address, message } = await openJobContent(
-      { sealedContent: row.content },
-      tenantId,
-      ctx.services.configEncryption,
-    );
-    const reason = await skipReasonNow(row, db, registry, tenantId);
-    if (reason !== undefined) {
-      await appendAttemptEvent(
-        db,
-        registry,
-        row.deliveryAttemptId,
-        entryFor(logIdentity(row, tenantId), "skipped", reason, address),
-      );
-      await removeItem(db, row);
-      continue;
+  // A run that stopped halfway left rows tied to a mail: finish exactly that mail first.
+  const assigned = Map.groupBy(
+    rows.filter((row) => row.mailKey !== null),
+    (row) => row.mailKey,
+  );
+  for (const [mailKey, group] of assigned) {
+    if (mailKey === null) continue;
+    const items = await openAll(collection, basics, group, false);
+    if (items.length > 0 && !(await sendMail(collection, basics, recipientId, items, mailKey))) {
+      return;
     }
-    const entry = catalogEntryOf(registry, row.notificationType);
-    kept.push({
-      row,
-      address,
-      title: message.title,
-      text: message.body,
-      link: linkOf(message.data, tenantId, collection.linkFor, ctx),
-      categoryLabel: context.t(`delivery.category.${entry?.category ?? ""}.label`),
-    });
   }
-  if (kept.length === 0) return;
 
-  kept.sort(
+  const kept = await openAll(
+    collection,
+    basics,
+    rows.filter((row) => row.mailKey === null),
+    true,
+  );
+  if (kept.length === 0) return;
+  const idempotencyKey = `collected-mail:${recipientId}:${collection.boundary.toString()}:${itemIdsHash(kept.map((item) => item.row))}`;
+  await updateMany(
+    db,
+    deliveryCollectedItemsTable,
+    { mailKey: idempotencyKey },
+    { id: { in: kept.map((item) => item.row.id) } },
+  );
+  await sendMail(collection, basics, recipientId, kept, idempotencyKey);
+}
+
+async function openAll(
+  collection: Collection,
+  basics: MailBasics,
+  rows: readonly CollectedItemRow[],
+  recheck: boolean,
+): Promise<readonly OpenItem[]> {
+  const items: OpenItem[] = [];
+  for (const row of rows) {
+    const item = await openForMail(collection, basics, row, recheck);
+    if (item !== undefined) items.push(item);
+  }
+  return items;
+}
+
+// True when the mail is out (or was before) and its items are closed; false when it must wait.
+async function sendMail(
+  collection: Collection,
+  basics: MailBasics,
+  recipientId: string,
+  items: readonly OpenItem[],
+  idempotencyKey: string,
+): Promise<boolean> {
+  const { ctx, db, registry, tenantId } = collection;
+  const { locale } = basics;
+  const kept = [...items].sort(
     (a, b) =>
       PRIORITY_RANK[a.row.priority] - PRIORITY_RANK[b.row.priority] ||
       a.categoryLabel.localeCompare(b.categoryLabel) ||
@@ -366,7 +548,7 @@ async function collectForRecipient(
     dateStyle: "medium",
     timeStyle: "short",
   });
-  const items = kept.map((item, index) => ({
+  const lines = kept.map((item, index) => ({
     ...(item.categoryLabel !== kept[index - 1]?.categoryLabel && { heading: item.categoryLabel }),
     title: item.title,
     ...(item.text !== undefined && item.text !== "" && { text: item.text }),
@@ -376,7 +558,6 @@ async function collectForRecipient(
     ...(item.link !== undefined && { link: item.link }),
   }));
   const subjectParams = { workspace: collection.tenantName, count: String(kept.length) };
-  const idempotencyKey = `collected-mail:${recipientId}:${collection.boundary.toString()}:${itemIdsHash(kept.map((item) => item.row))}`;
 
   const queued = await queueMail(collection, recipientId, idempotencyKey, locale, {
     subject: mailT(
@@ -385,7 +566,7 @@ async function collectForRecipient(
       subjectParams,
     ),
     intro: mailT(locale, "mail.collected.intro", subjectParams),
-    items,
+    items: lines,
   });
   if (queued.kind === "refused") {
     // A refusal that cannot change ends the waiting with its true reason; a passing one (channel
@@ -393,7 +574,7 @@ async function collectForRecipient(
     const { reason } = queued;
     if (reason === undefined || !FINAL_MAIL_REFUSALS.has(reason)) {
       ctx.obs.log.warn("collected mail held back", { reason: reason ?? "not_sent" });
-      return;
+      return false;
     }
     for (const item of kept) {
       await appendAttemptEvent(
@@ -404,7 +585,7 @@ async function collectForRecipient(
       );
       await removeItem(db, item.row);
     }
-    return;
+    return true;
   }
   for (const item of kept) {
     await appendAttemptEvent(db, registry, item.row.deliveryAttemptId, {
@@ -413,6 +594,7 @@ async function collectForRecipient(
     });
     await removeItem(db, item.row);
   }
+  return true;
 }
 
 type MailOutcome =
@@ -520,12 +702,13 @@ export function registerCollectedMail(
   r.storeTable(deliveryCollectedItemsTableMeta, {
     reason: "read_side.delivery_collected_items_entityless_queue",
   });
-  // Per tenant on the full hour; the job itself decides whether a collection time has passed.
+  // Per tenant every quarter hour so zones with a half or quarter hour offset hit their collection
+  // time; the job itself decides whether one has passed and returns at once without due rows.
   // Literal names: the feature scanner cannot read a constant here. They mirror
   // DeliveryJobNames.collectedMail and COLLECTED_MAIL_NOTIFICATION_NAME.
   r.job({
     name: "collected-mail",
-    trigger: { cron: "0 * * * *" },
+    trigger: { cron: "*/15 * * * *" },
     perTenant: true,
     concurrency: "skip",
     handler: (_payload, ctx) => collectedMailJob(ctx, hours, linkFor),

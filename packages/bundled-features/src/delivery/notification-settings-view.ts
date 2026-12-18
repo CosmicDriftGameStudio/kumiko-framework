@@ -1,6 +1,6 @@
 import type { NotificationCatalogEntry, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
-import { EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { DEFAULT_COLLECTED_MAIL_HOURS, EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import { modeOfPreference, weakestMode } from "./effective-delivery-mode.ts";
@@ -28,7 +28,10 @@ export type CatalogCategoryInfo = {
 };
 
 // Categories in the order the catalog registered them; one category belongs to one kind.
-export function catalogCategories(registry: Registry): readonly CatalogCategoryInfo[] {
+export function catalogCategories(
+  registry: Registry,
+  collectedHours: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS,
+): readonly CatalogCategoryInfo[] {
   const byCategory = new Map<string, { name: string; entry: NotificationCatalogEntry }[]>();
   for (const [name, definition] of registry.getAllNotifications()) {
     if (definition.catalog === undefined) continue;
@@ -52,7 +55,7 @@ export function catalogCategories(registry: Registry): readonly CatalogCategoryI
           notifications.every(({ entry }) => supportsWhenUnread(entry, channel)),
         ),
         collectedChannels: channels.filter((channel) =>
-          notifications.every(({ entry }) => supportsCollected(entry, channel)),
+          notifications.every(({ entry }) => supportsCollected(entry, channel, collectedHours)),
         ),
         rings: notifications.some(({ entry }) => entry.sound === true),
       },

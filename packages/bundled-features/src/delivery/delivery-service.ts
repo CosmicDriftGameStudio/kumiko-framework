@@ -31,7 +31,12 @@ import {
 } from "./address-block.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
-import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs, deliveryPriorityRank } from "./constants.ts";
+import {
+  COLLECTED_MAIL_NOTIFICATION,
+  DELIVERY_CHANNEL_EXTENSION,
+  DeliveryJobs,
+  deliveryPriorityRank,
+} from "./constants.ts";
 import type { AddressOptOutKey } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
@@ -551,12 +556,16 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             names: notificationTypeNames(registry, notificationType),
             channelName,
           })
-        : uncatalogedPreferenceVerdict(
-            preferences.get(userId) ?? [],
-            notificationType,
-            channelName,
-            priority,
-          );
+        : notificationType === COLLECTED_MAIL_NOTIFICATION
+          ? // Its items were each judged against the person's own choices already; an old
+            // blanket opt-out must not drop what the finer "collected" choice asked for.
+            "open"
+          : uncatalogedPreferenceVerdict(
+              preferences.get(userId) ?? [],
+              notificationType,
+              channelName,
+              priority,
+            );
     if (verdict !== "open") return verdict;
     // Per recipient and channel on purpose: every call consumes a rate-limit token.
     if (rateLimit && !(await checkDeliveryRateLimit(rateLimit, tenantId, channelName))) {

@@ -93,7 +93,7 @@ export const createTeamNotificationSettingsQuery = (collectedMailHours: readonly
         policy: NotificationPolicyRow | undefined;
         deviating: Omit<TeamSettingsPerson, "displayName">[];
       }[] = [];
-      for (const info of catalogCategories(ctx.registry)) {
+      for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
         if (info.kind !== "notice" && info.kind !== "alarm") continue;
         if (!hasEmailChannel(info)) continue;
         const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, policies);
@@ -148,14 +148,12 @@ export const createTeamNotificationSettingsQuery = (collectedMailHours: readonly
           deviating: { total: item.deviating.length, people },
         };
       });
-      // A variable, not a literal: the screen types learn `collectedMail` in a separate step.
-      const result = {
+      return {
         tenantId,
         tenantName,
         memberCount: members.length,
         categories,
         collectedMail: collectedMailOfCurrentTenant(ctx.tz, collectedMailHours),
       };
-      return result;
     },
   });

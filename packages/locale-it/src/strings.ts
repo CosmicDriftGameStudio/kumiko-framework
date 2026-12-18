@@ -647,6 +647,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.saving": "Salvataggio…",
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Salvato: {stored}. Il campo ora usa {currency}; un nuovo importo viene salvato in {currency}.",
+  "delivery.notification.collected-mail": "E-mail riepilogativa",
   "delivery.log.col.createdAt": "Ora",
   "delivery.log.col.error": "Motivo",
   "delivery.status.queued": "In attesa",
@@ -1986,7 +1987,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Ricevi questa e-mail perché non hai aperto l'avviso nell'app per {minutes} minuti. La tua amministrazione ha stabilito che «{topic}» arrivi allora via e-mail. Chiedi a qualcuno con diritti di amministrazione se non lo vuoi.",
   "mail.footerNote.settingsLink": "Imposta le notifiche",
   "mail.footerNote.reasonCollected":
-    "Ricevi questa e-mail perché hai scelto di ricevere gli avvisi riuniti in una sola e-mail a orari fissi.",
+    "Ricevi questa e-mail perché le tue notifiche arrivano riunite in una sola e-mail a orari fissi.",
   "mail.collected.subjectOne": "1 nuova notifica in {workspace}",
   "mail.collected.subjectMany": "{count} nuove notifiche in {workspace}",
   "mail.collected.intro": "Ecco le novità in {workspace}.",
@@ -4019,7 +4020,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
     "Questo indirizzo non può essere iscritto di nuovo qui",
   "delivery.errors.modeOrEnabled": "Indica «Attivo» oppure «Consegna», non entrambi e non nessuno",
   "delivery.errors.collectedNotPossible":
-    "«Due volte al giorno in una e-mail» vale solo per avvisi e offerte che restano validi un giorno",
+    "«Tutto insieme in una e-mail» non è possibile per questo tipo di notifica.",
   "delivery.errors.whenUnreadNotPossible":
     "«Solo se non letto» è possibile solo per le e-mail di messaggi che arrivano anche nell'app",
   "delivery.errors.lockedByPolicy":

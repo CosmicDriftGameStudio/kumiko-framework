@@ -7,6 +7,7 @@ import {
   strongerMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { unprocessable } from "../shared/index.ts";
+import { DEFAULT_COLLECTED_MAIL_HOURS } from "./constants.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
 import {
@@ -66,9 +67,13 @@ function collectedAllowedFor(
   registry: Registry,
   notificationType: string,
   channel: string,
+  collectedHours: readonly number[],
 ): boolean {
   const entries = catalogEntriesOf(registry, notificationType);
-  return entries.length > 0 && entries.every((entry) => supportsCollected(entry, channel));
+  return (
+    entries.length > 0 &&
+    entries.every((entry) => supportsCollected(entry, channel, collectedHours))
+  );
 }
 
 function kindOfType(registry: Registry, notificationType: string) {
@@ -82,6 +87,7 @@ function kindOfType(registry: Registry, notificationType: string) {
 export function prepareMemberPreference(
   registry: Registry,
   choice: PreferenceChoice,
+  collectedHours: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS,
 ): PreparedPreference | WriteFailure {
   const requested = requestedModeOf(choice);
   if (requested === undefined) {
@@ -111,7 +117,10 @@ export function prepareMemberPreference(
       "delivery.errors.whenUnreadNotPossible",
     );
   }
-  if (requested === "collected" && !collectedAllowedFor(registry, notificationType, channel)) {
+  if (
+    requested === "collected" &&
+    !collectedAllowedFor(registry, notificationType, channel, collectedHours)
+  ) {
     return unprocessable(
       DeliveryErrors.collectedNotPossible,
       "delivery.errors.collectedNotPossible",

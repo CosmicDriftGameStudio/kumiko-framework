@@ -42,6 +42,17 @@ describe("resolveUnsubscribeWiring", () => {
     expect(unsubscribeLinks?.baseUrl).toBe("http://localhost:3000");
   });
 
+  test("settingsUrl is passed through when set and absent otherwise", () => {
+    const settingsUrl = "https://app.example.eu/notification-settings";
+    const withUrl = resolve({
+      mailBaseUrl: "https://a.example.eu",
+      unsubscribe: { secret: SECRET, settingsUrl },
+    });
+    expect(withUrl.unsubscribeLinks?.settingsUrl).toBe(settingsUrl);
+    const without = resolve({ mailBaseUrl: "https://a.example.eu" });
+    expect(without.unsubscribeLinks).toEqual({ secret: SECRET, baseUrl: "https://a.example.eu" });
+  });
+
   test("tenantOrigin is passed through to the links", () => {
     const tenantOrigin = async () => null;
     const { unsubscribeLinks } = resolve({

@@ -7,7 +7,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.errors.resubscribeLimitReached": "This address cannot be subscribed again here",
   "delivery.errors.modeOrEnabled": "Send either enabled or mode, not both and not neither",
   "delivery.errors.collectedNotPossible":
-    "The combined email is only possible for notices and marketing that stay valid for a day",
+    "“Together in one email” is not possible for this kind of notification.",
   "delivery.errors.whenUnreadNotPossible":
     "Only if unread is possible for email on messages that also reach the app",
   "delivery.errors.lockedByPolicy":
@@ -49,6 +49,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.category.token-alerts.label": "Access token alerts",
   "delivery.category.token-alerts.hint":
     "A warning when an access token is refused many times in an hour.",
+  "delivery.notification.collected-mail": "Combined email",
   "delivery.log.col.createdAt": "Time",
   "delivery.log.col.error": "Reason",
   "delivery.status.queued": "Waiting",
@@ -198,7 +199,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonImmediate":
     'You get this email because you set "{topic}" to arrive right away.',
   "mail.footerNote.reasonCollected":
-    "You get this email because you chose to receive notices in one email at fixed times of the day.",
+    "You get this email because notifications for you arrive together at fixed times of the day.",
   "mail.collected.subjectOne": "1 new notification in {workspace}",
   "mail.collected.subjectMany": "{count} new notifications in {workspace}",
   "mail.collected.intro": "This is what is new in {workspace}.",

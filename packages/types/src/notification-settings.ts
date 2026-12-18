@@ -177,6 +177,16 @@ export function isInstantCategory(category: SettingsCategory): boolean {
   );
 }
 
+// "Collected" is offered exactly where the mask shows the per-channel choice: a mail channel next
+// to another channel, never for marketing. Server and mask share this rule.
+export function offersCollectedMail(kind: string, channels: readonly string[]): boolean {
+  return (
+    kind !== "marketing" &&
+    channels.includes(EMAIL_CHANNEL) &&
+    channels.some((channel) => channel !== EMAIL_CHANNEL)
+  );
+}
+
 export type CellView = {
   /** One shared value, or null when the chosen workspaces differ. */
   readonly mode: DeliveryMode | null;

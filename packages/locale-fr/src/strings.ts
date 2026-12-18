@@ -661,6 +661,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "custom-fields.form.saving": "Enregistrement…",
   "custom-fields.form.moneyStoredInOtherCurrency":
     "Enregistré : {stored}. Le champ utilise désormais {currency} ; un nouveau montant est enregistré en {currency}.",
+  "delivery.notification.collected-mail": "E-mail groupé",
   "delivery.log.col.createdAt": "Heure",
   "delivery.log.col.error": "Motif",
   "delivery.status.queued": "En attente",
@@ -2009,7 +2010,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
     "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Votre administration a défini que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
   "mail.footerNote.settingsLink": "Régler les notifications",
   "mail.footerNote.reasonCollected":
-    "Vous recevez cet e-mail parce que vous avez choisi de recevoir les avis réunis dans un seul e-mail, à heures fixes.",
+    "Vous recevez cet e-mail parce que vos notifications arrivent réunies dans un seul e-mail, à heures fixes.",
   "mail.collected.subjectOne": "1 nouvelle notification dans {workspace}",
   "mail.collected.subjectMany": "{count} nouvelles notifications dans {workspace}",
   "mail.collected.intro": "Voici les nouveautés dans {workspace}.",
@@ -4054,7 +4055,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "delivery.errors.modeOrEnabled":
     "Indiquez soit « Activé », soit « Remise », pas les deux et pas aucun",
   "delivery.errors.collectedNotPossible":
-    "« Deux fois par jour en un e-mail » ne convient qu'aux avis et aux offres qui restent valables une journée",
+    "« Tout ensemble dans un e-mail » n'est pas possible pour ce type de notification.",
   "delivery.errors.whenUnreadNotPossible":
     "« Seulement si non lu » n'est possible que pour les e-mails de messages qui arrivent aussi dans l'application",
   "delivery.errors.lockedByPolicy":

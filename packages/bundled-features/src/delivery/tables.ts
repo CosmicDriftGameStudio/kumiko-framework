@@ -94,6 +94,9 @@ export const deliveryCollectedItemsTable = pgTable(
     notifyCallId: text("notify_call_id"),
     subjectKey: text("subject_key"),
     queuedAt: instant("queued_at").notNull(),
+    // Idempotency key of the collected mail this item was assigned to before it was queued; set so
+    // a run that stopped halfway finishes the same mail instead of building a second one.
+    mailKey: text("mail_key"),
     // Sealed like the job payload content; opened with the tenant's cipher when the mail is built.
     content: text("content").notNull(),
     createdAt: instant("created_at").default(sql`now()`).notNull(),

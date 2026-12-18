@@ -50,8 +50,8 @@ export function attemptRowWrite(
       ...(!keepsStoredFeedback(p, storedError) && outcome),
       // A provider report can land before the job logs "sent"; it must not be wiped.
       ...(p.confirmed !== undefined && { confirmed: p.confirmed }),
-      // The "held" marker carries no address; it must not wipe the one the queued event set.
-      ...(p.error !== "held" && { recipientAddress }),
+      // The "held" and "collected" markers carry no address; they must not wipe the one the queued event set.
+      ...(p.error !== "held" && p.error !== "collected" && { recipientAddress }),
       // A later event of the same attempt never overwrites the hash with null.
       ...(p.addressHash !== undefined && { addressHash: p.addressHash }),
       ...(p.collectedIntoAttemptId !== undefined && {
