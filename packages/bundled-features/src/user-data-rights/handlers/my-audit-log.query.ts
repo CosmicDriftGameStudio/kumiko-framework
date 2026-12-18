@@ -75,10 +75,10 @@ export const myAuditLogQuery = defineQueryHandler({
 
     // The payload of an event can hold business data of its tenant (previous states of other
     // people, settings), which a user who left that tenant must no longer read. For former
-    // tenants only type and time stay visible. Tenant-agnostic aggregates (the user's own account)
-    // live on the system tenant, where nobody is a member, and always stay readable.
+    // tenants only type and time stay visible. On the system tenant, where nobody is a member, only
+    // the user's own account aggregate stays readable: other tenant-agnostic aggregates the user once
+    // changed (as a former SystemAdmin) belong to someone else.
     const activeTenantIds = new Set<string>([
-      SYSTEM_TENANT_ID,
       ...(
         await selectMany<{ tenantId: string }>(
           ctx.db.unsafeRawAllTenants(),
@@ -90,8 +90,12 @@ export const myAuditLogQuery = defineQueryHandler({
       ).map((membership) => membership.tenantId),
     ]);
 
+    const isReadable = (r: { tenantId: string; aggregateId: string }): boolean =>
+      activeTenantIds.has(r.tenantId) ||
+      (r.tenantId === SYSTEM_TENANT_ID && r.aggregateId === query.user.id);
+
     const serialised = rows.map((r) =>
-      activeTenantIds.has(r["tenantId"])
+      isReadable(r)
         ? {
             id: String(r["id"]),
             aggregateId: r["aggregateId"],
