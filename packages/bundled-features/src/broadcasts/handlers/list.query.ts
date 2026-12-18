@@ -5,7 +5,7 @@ import { BroadcastScope, BroadcastState } from "../constants.ts";
 import { loadResults } from "../results.ts";
 import { broadcastDb } from "../store.ts";
 import { type BroadcastRow, broadcastsTable } from "../tables.ts";
-import { listFilter, MAX_ROWS, moment, resultSentence, textOf } from "./query-text.ts";
+import { listFilter, MAX_ROWS, moment, resultColumnText, textOf } from "./query-text.ts";
 import { operator } from "./shared.ts";
 
 export const listBroadcastsQuery = defineQueryHandler({
@@ -72,7 +72,7 @@ export const listBroadcastsQuery = defineQueryHandler({
               row.sendAt === null
                 ? text("broadcasts.when.afterApproval")
                 : moment(row.sendAt, ctx.tz.user, ctx.locale),
-            resultText: results === undefined ? "" : resultSentence(results, text, ctx.locale),
+            resultText: resultColumnText(row, results, text, ctx.locale),
           };
         }),
       ),

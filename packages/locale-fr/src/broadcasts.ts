@@ -46,7 +46,8 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.form.help.text": "Texte brut. Les sauts de ligne sont conservés.",
   "broadcasts.form.help.linkUrl":
     "Facultatif, liens https uniquement. Il figure en dernière ligne du texte.",
-  "broadcasts.form.help.reach": "Seulement la direction ou tous les membres des équipes choisies.",
+  "broadcasts.form.help.reach":
+    "La direction, c'est la personne qui gère l'équipe dans son administration. Le nombre de personnes apparaît ensuite dans le brouillon.",
   "broadcasts.form.help.sendAt": "Vide signifie : juste après la validation.",
   "broadcasts.form.submitCreate": "Enregistrer le brouillon",
   "broadcasts.form.submitChange": "Enregistrer les modifications",
@@ -58,7 +59,8 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.noteForm.submit": "Refuser",
   "broadcasts.noteForm.done": "Refusé. L'auteur en connaît le motif.",
   "broadcasts.reasonForm.field": "Motif",
-  "broadcasts.reasonForm.help": "Reste au registre. Ensuite, plus personne ne reçoit rien.",
+  "broadcasts.reasonForm.help":
+    "Tout ce qui n'est pas encore parti est arrêté, y compris les e-mails en file d'attente. Ce qui est déjà parti reste parti. Le motif reste au registre.",
   "broadcasts.reasonForm.submit": "Arrêter l'envoi",
   "broadcasts.reasonForm.done": "Arrêté. Plus personne ne reçoit d'e-mail.",
   "broadcasts.detail.field.rejectionNote": "Refusé parce que",
@@ -77,9 +79,18 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.cancelledText": "Annulé",
   "broadcasts.detail.field.stopReason": "Motif de l'arrêt",
   "broadcasts.detail.field.resultText": "Résultat",
+  "broadcasts.result.rejected": "Refusé, le motif figure dans le message",
+  "broadcasts.result.none": "rien envoyé pour l’instant",
+  "broadcasts.form.changeNotice":
+    "Si le message était déjà soumis ou approuvé, il faut ensuite une nouvelle approbation.",
+  "broadcasts.version.frozen": "Texte approuvé. Il ne peut plus être modifié.",
+  "broadcasts.detail.field.versionText": "Version",
+  "broadcasts.detail.field.notifiedText": "Ont été prévenus",
+  "broadcasts.detail.field.subject": "Objet",
   "broadcasts.action.edit": "Modifier",
   "broadcasts.action.probe": "Test pour moi",
-  "broadcasts.action.probe.done": "Test envoyé à ton adresse.",
+  "broadcasts.action.probe.done":
+    "Test envoyé à toi. L’objet commence par « Test : », il ne compte pas comme envoi.",
   "broadcasts.action.submit": "Soumettre à validation",
   "broadcasts.action.submit.done": "Soumis. Les autres opérateurs sont prévenus.",
   "broadcasts.action.approve": "Valider",
@@ -93,10 +104,11 @@ export const broadcastsFr: Readonly<Record<string, string>> = {
   "broadcasts.action.copy.done": "Copié comme nouveau brouillon.",
   "broadcasts.action.remove": "Supprimer le brouillon",
   "broadcasts.action.recipients": "Qui l'a reçu",
-  "broadcasts.action.print": "Imprimer",
+  "broadcasts.action.print": "Imprimer le justificatif",
   "broadcasts.approve.blocked":
     "Ce texte vient de toi ou a été modifié par toi. Une autre personne doit le valider.",
-  "broadcasts.approve.confirm": "À {n} personnes, e-mail et app, {when}",
+  "broadcasts.approve.confirm":
+    "À {n} personnes dans l'app et par e-mail, {when}. Qui a désactivé les e-mails le reçoit seulement dans l'app.",
   "broadcasts.approve.confirmBox": "{sentence}",
   "broadcasts.when.now": "tout de suite",
   "broadcasts.when.afterApproval": "juste après la validation",

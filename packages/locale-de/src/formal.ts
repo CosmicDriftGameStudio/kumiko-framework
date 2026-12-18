@@ -4,6 +4,8 @@ import { localeDeBundle } from "./strings";
 export type GermanAddress = "informal" | "formal";
 
 export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
+  "broadcasts.action.probe.done":
+    "Probe an Sie abgeschickt. Der Betreff beginnt mit „Probe:“, sie zählt nicht als Versand.",
   "auth.mail.loginLink.subject": "Ihr Anmeldelink",
   "auth.loginLink.reason": "Sie haben den Anmeldelink aus Ihrer E-Mail geöffnet.",
   "auth.loginLink.signingInAs": "Sie melden sich an als {name}",

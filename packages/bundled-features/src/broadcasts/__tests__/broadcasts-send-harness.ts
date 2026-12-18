@@ -243,6 +243,7 @@ export type BroadcastDetail = {
   version: number;
   state: string;
   resultText: string;
+  versionText: string;
   sums: Record<string, number> | null;
 };
 

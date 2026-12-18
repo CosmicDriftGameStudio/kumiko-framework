@@ -136,6 +136,17 @@ export const DELIVERY_ADMIN_TENANT = {
   tenantName: "Seeblick Hausverwaltung",
 } as const;
 
+// A switched-off administration with two people: a message to every administration lists it under "Nicht dabei".
+export const PAUSED_TENANT = {
+  tenantId: "00000000-0000-4000-8000-000000000051",
+  tenantKey: "hv-sonnental",
+  tenantName: "Hausverwaltung Sonnental",
+} as const;
+export const PAUSED_PEOPLE = [
+  { email: "karin@hv-sonnental.example", displayName: "Karin Sommer" },
+  { email: "tobias@hv-sonnental.example", displayName: "Tobias Wirth" },
+] as const;
+
 // The broadcast mail that really went through the send job and the mail renderer: the seed writes
 // it here, the screenshot spec opens it. Both resolve the name against the temp directory.
 export const BROADCAST_MAIL_FILE_NAME = "kumiko-walkthrough-broadcast-mail.html";

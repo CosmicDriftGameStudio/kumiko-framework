@@ -1,12 +1,8 @@
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../delivery/index.ts";
 import { inactiveTenantIds } from "./audience.ts";
-import {
-  BroadcastState,
-  broadcastKeyPrefix,
-  RecipientState,
-  WITHDRAWN_ERROR,
-} from "./constants.ts";
+import { broadcastKeyPrefix, RecipientState, WITHDRAWN_ERROR } from "./constants.ts";
+import { isEnded } from "./rules.ts";
 import {
   type BroadcastRecipientRow,
   type BroadcastRow,
@@ -90,7 +86,7 @@ export async function loadResults(db: TenantDb, row: BroadcastRow): Promise<Broa
     { fields: ["recipientId", "status", "error"] },
   );
   const mailByUser = bestMailPerUser(attempts);
-  const ended = row.state === BroadcastState.stopped || row.state === BroadcastState.cancelled;
+  const ended = isEnded(row);
   const sums: Record<PersonResult, number> = {
     sent: 0,
     bounced: 0,
