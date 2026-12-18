@@ -24,7 +24,6 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import * as z from "zod";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { InAppHandlers } from "../../channel-in-app/constants.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
@@ -61,6 +60,7 @@ import {
   deliveryCollectedItemsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
+  notificationPoliciesTable,
   notificationPreferencesTable,
 } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
