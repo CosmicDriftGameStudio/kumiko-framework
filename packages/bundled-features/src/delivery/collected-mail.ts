@@ -360,9 +360,8 @@ async function openItem(
   }
 }
 
-// A readable line even for a notification that brings no title of its own. With an own mail
-// template the line says only what that template says; else: the title as the app list shows it, else the mail's own, else the translated name of its kind, never the technical
-// type name.
+// A type with its own mail template gets only the words of that template. Others show the title of
+// the app list, else the mail's own. Without any title: the translated name of the kind.
 function lineOf(
   row: CollectedItemRow,
   content: DeliveryJobContent,
