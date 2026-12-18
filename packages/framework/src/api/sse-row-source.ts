@@ -26,7 +26,7 @@ export const SSE_ROW_MAX_BYTES = 16_384;
 
 function fitsRowBudget(row: SseRow): boolean {
   try {
-    return stringifyJson(row).length <= SSE_ROW_MAX_BYTES;
+    return Buffer.byteLength(stringifyJson(row)) <= SSE_ROW_MAX_BYTES;
   } catch {
     // skip: a row that cannot be serialised cannot be sent either
     return false;

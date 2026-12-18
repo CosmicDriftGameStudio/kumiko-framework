@@ -20,6 +20,7 @@ import { DEFAULT_JOB_RUN_RETENTION_DAYS } from "../../handlers/retention-cleanup
 import { encryptFailureError } from "../../job-run-logger.ts";
 import { jobRunsTable } from "../../job-run-table.ts";
 import { tenantJobRunsTable } from "../../tenant-job-run-table.ts";
+import { tenantIdsMatching } from "./tenant-ids-matching.ts";
 
 const STALE_DELETE_BATCH_SIZE = 500;
 
@@ -30,8 +31,8 @@ export type StaleRunSweepResult = {
   readonly runsMarkedFailed: number;
   readonly tenantRunsMarkedFailed: number;
   readonly tenantQueuedDropped: number;
-  // Tenants whose tenant-visible run rows changed, for the live signal.
-  readonly failedTenantIds: readonly string[];
+  // Tenants whose tenant-visible run rows changed (failed or dropped), for the live signal.
+  readonly changedTenantIds: readonly string[];
 };
 
 // A queued tenant row can legitimately wait much longer than a run takes (backlog, delay/backoff,
@@ -104,6 +105,7 @@ export async function markStaleJobRunsFailed(
     { status: "running", startedAt: { lt: cutoff } },
   );
   const queuedWhere = { status: "queued", updatedAt: { lt: queuedCutoff } };
+  const queuedOwnerIds = await tenantIdsMatching(db, tenantJobRunsTable, queuedWhere);
   const tenantQueuedStale = await deleteManyBatched(db, tenantJobRunsTable, queuedWhere, {
     limit: STALE_DELETE_BATCH_SIZE,
   });
@@ -112,6 +114,11 @@ export async function markStaleJobRunsFailed(
     runsMarkedFailed,
     tenantRunsMarkedFailed: tenantRunsFailed.length,
     tenantQueuedDropped: tenantQueuedStale.deleted,
-    failedTenantIds: [...new Set(tenantRunsFailed.map((row) => row.tenantId))],
+    changedTenantIds: [
+      ...new Set([
+        ...tenantRunsFailed.map((row) => row.tenantId),
+        ...(tenantQueuedStale.deleted > 0 ? queuedOwnerIds : []),
+      ]),
+    ],
   };
 }

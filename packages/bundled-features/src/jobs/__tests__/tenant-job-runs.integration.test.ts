@@ -34,6 +34,7 @@ import {
   testRunQueueNamePrefix,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import type { LiveSources } from "@cosmicdrift/kumiko-types/handlers";
 import { UnrecoverableError } from "bullmq";
 import type { Hono } from "hono";
 import * as z from "zod";
@@ -42,6 +43,7 @@ import { markStaleJobRunsFailed } from "../db/queries/stale-run-sweep.ts";
 import { createJobsFeature } from "../feature.ts";
 import { createJobRunLogger } from "../job-run-logger.ts";
 import { jobRunLogsTable, jobRunsTable } from "../job-run-table.ts";
+import { TENANT_JOB_FAILURE_SOURCE, TENANT_JOB_RUN_SOURCE } from "../live-sources.ts";
 import { tenantJobFailuresTable } from "../tenant-job-failure-table.ts";
 import { tenantJobRunsTable } from "../tenant-job-run-table.ts";
 import { JobQueries } from "../web/constants.ts";
@@ -711,6 +713,80 @@ describe("tenant run state housekeeping", () => {
     expect(await statusOf("ret-failed-old")).toBeUndefined();
     expect(await statusOf("ret-completed-new")).toBe("completed");
     expect(await statusOf("ret-running-old")).toBe("running");
+  });
+
+  test("the sweep and the retention name the tenants whose rows they removed", async () => {
+    await seed("signal-queued-lost", "queued", 24 * 40);
+    await seed("signal-completed-old", "completed", 24 * 40);
+
+    const swept = await markStaleJobRunsFailed(db, 24, 30);
+    const purged = await deleteStaleJobRuns(db, 30);
+
+    expect(swept.changedTenantIds).toEqual([tenantA]);
+    expect(purged.runTenantIds).toEqual([tenantA]);
+  });
+
+  test("nothing removed means no tenant to signal", async () => {
+    await markStaleJobRunsFailed(db, 24, 30);
+    await deleteStaleJobRuns(db, 30);
+
+    const swept = await markStaleJobRunsFailed(db, 24, 30);
+    const purged = await deleteStaleJobRuns(db, 30);
+
+    expect(swept.changedTenantIds).toEqual([]);
+    expect(purged.runTenantIds).toEqual([]);
+    expect(purged.failureTenantIds).toEqual([]);
+  });
+});
+
+describe("live signals of the tenant run logger", () => {
+  function recordingLogger() {
+    const signals: string[] = [];
+    const liveSources: LiveSources = {
+      changed: async (sourceName) => {
+        signals.push(sourceName);
+      },
+    };
+    const logger = createJobRunLogger({
+      db,
+      liveSources,
+      registry: createRegistry([appFeature, createJobsFeature()]),
+    });
+    return { logger, signals };
+  }
+
+  test("a successful run with no failure record to clear signals no failure list", async () => {
+    const { logger, signals } = recordingLogger();
+    const jobName = "app:job:signal-clean";
+    await logger.onJobComplete?.(jobName, "clean-1", 1, [], {
+      tenantId: tenantA,
+      finalAttempt: true,
+      tenantVisible: { subject: null, messageKey: null },
+    });
+    expect(signals).not.toContain(TENANT_JOB_FAILURE_SOURCE);
+  });
+
+  test("a successful run that clears a failure record signals the failure list", async () => {
+    const { logger, signals } = recordingLogger();
+    const jobName = "app:job:signal-recovered";
+    await logger.onJobFailed?.(jobName, "recover-1", "boom", [], {
+      tenantId: tenantA,
+      finalAttempt: true,
+      tenantVisible: { subject: null, messageKey: "app:errors.generationFailed" },
+    });
+    signals.length = 0;
+    await logger.onJobComplete?.(jobName, "recover-2", 1, [], {
+      tenantId: tenantA,
+      finalAttempt: true,
+      tenantVisible: { subject: null, messageKey: null },
+    });
+    expect(signals).toContain(TENANT_JOB_FAILURE_SOURCE);
+  });
+
+  test("dropping a job id without a queued row signals no run list", async () => {
+    const { logger, signals } = recordingLogger();
+    await logger.onJobDropped?.("app:job:signal-drop", "unknown-1", { tenantId: tenantA });
+    expect(signals).not.toContain(TENANT_JOB_RUN_SOURCE);
   });
 });
 

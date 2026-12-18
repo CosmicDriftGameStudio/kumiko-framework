@@ -4438,7 +4438,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.errors.mcpNotEnabled": "MCP non è attivato per il tuo account.",
   "pat.errors.notAMember": "Questo utente non è membro dell'organizzazione.",
   "pat.errors.unknownScope": "Questo ambito non è offerto dall'app.",
-  "pat.errors.tokenNotActive": "Questo token è revocato, scaduto o sconosciuto.",
+  "pat.errors.tokenNotActive": "Questo token è revocato o sconosciuto.",
   "pat.errors.kindNotAllowed": "Questa app non offre token di questo tipo.",
   "pat.errors.mcpLifetimeTooLong":
     "Un token MCP può essere valido al massimo {maxDays} giorni. Scegli una durata più breve.",

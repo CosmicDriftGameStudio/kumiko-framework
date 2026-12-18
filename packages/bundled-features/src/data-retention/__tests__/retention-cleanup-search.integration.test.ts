@@ -1,7 +1,7 @@
 // A retention hardDelete must drop the row's search document too; the sweep takes the adapter as an argument.
 
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
+import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import {
   eventsTable,
@@ -97,4 +97,34 @@ test("retention hard-delete removes the search document, the neighbour stays", a
 
   expect(result.hardDeleted).toBe(1);
   expect(await hitIds()).toEqual([live]);
+});
+
+test("a search index that fails for one row leaves that row for the next run and cleans the rest", async () => {
+  const stuck = await seedIndexedDoc("stuck doc", 24 * 60);
+  await seedIndexedDoc("other doc", 24 * 60);
+  const flakySearch = {
+    ...search,
+    remove: async (
+      tenantId: Parameters<typeof search.remove>[0],
+      entityType: string,
+      id: string,
+    ) => {
+      if (id === stuck) throw new Error("search backend unreachable");
+      await search.remove(tenantId, entityType, id);
+    },
+  };
+
+  const result = await runRetentionCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    tenantId: writer.tenantId,
+    preloadedTenantPreset: null,
+    now,
+    searchAdapter: flakySearch,
+  });
+
+  expect(result.hardDeleted).toBe(1);
+  expect(result.skipped).toEqual([{ entityName: docEntity.name, reason: "hard_delete_failed" }]);
+  const remaining = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
+  expect(remaining.map((row) => row.id)).toEqual([stuck]);
 });

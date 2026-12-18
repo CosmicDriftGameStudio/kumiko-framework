@@ -251,6 +251,8 @@ describe("system API: issue", () => {
     const actor = await newUser("scope@example.com");
     const unknown = await issue(actor.id, { scopes: ["nope:read"] });
     expect(unknown.error?.details?.reason).toBe(PatErrors.unknownScope);
+    const inherited = await issue(actor.id, { scopes: ["constructor:read"] });
+    expect(inherited.error?.details?.reason).toBe(PatErrors.unknownScope);
     const tooLong = await issue(actor.id, { ttlSeconds: 91 * 86_400 });
     expect(tooLong.isSuccess).toBe(false);
   });
@@ -307,6 +309,33 @@ describe("system API: rekey, revoke, lookup", () => {
     );
     expect(mine.rows.filter((r) => r.id === issued.tokenId)).toHaveLength(1);
     expect(mine.rows).toHaveLength(1);
+  });
+
+  test("rekey closes the open streams of the old secret and spares those of other tokens", async () => {
+    const actor = await newUser("rekey-stream@example.com");
+    const issued = await issueOk(actor.id);
+    const closed: string[] = [];
+    const unsubscribers = [issued.tokenId, "another-token"].map((patTokenId) =>
+      stack.sseBroker.subscribeAccessInvalidation(
+        actor.id,
+        () => {
+          closed.push(patTokenId);
+        },
+        { patTokenId },
+      ),
+    );
+    try {
+      const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
+        tokenId: issued.tokenId,
+        userId: actor.id,
+        ttlSeconds: 7200,
+      });
+      expect(rekeyed.isSuccess).toBe(true);
+      await stack.eventDispatcher?.runOnce();
+      expect(closed).toEqual([issued.tokenId]);
+    } finally {
+      for (const unsubscribe of unsubscribers) unsubscribe();
+    }
   });
 
   test("rekey also works after the token expired: the refresh case", async () => {

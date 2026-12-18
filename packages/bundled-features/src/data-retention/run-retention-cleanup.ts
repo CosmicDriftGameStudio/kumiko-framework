@@ -152,7 +152,8 @@ export interface RetentionCleanupSkip {
     | "record_key_field_without_anonymize"
     | "missing_file_storage"
     | "file_delete_failed"
-    | "anonymize_failed";
+    | "anonymize_failed"
+    | "hard_delete_failed";
 }
 
 export interface RunRetentionCleanupResult {
@@ -344,6 +345,22 @@ export async function forgetRowAndEraseKeys(args: {
   });
 }
 
+// A failing search index or KMS rolls the row back; it stays for the next run and must not stop the rest of the tenant.
+async function forgetRowFailingClosed(
+  args: Parameters<typeof forgetRowAndEraseKeys>[0],
+  onFailed: () => void,
+): Promise<{ readonly isSuccess: boolean }> {
+  try {
+    return await forgetRowAndEraseKeys(args);
+  } catch (err) {
+    log.warn(
+      `hardDelete tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)} failed, left for the next run: ${errorKindOf(err)}`,
+    );
+    onFailed();
+    return { isSuccess: false };
+  }
+}
+
 // All record-keyed fields of a row share one key, so erasing it also destroys a field that has no
 // anonymize function and would silently lose its content; in that case the key stays. File fields
 // count too: events of the old PII backfill can still carry them encrypted, and a rebuild would
@@ -499,7 +516,9 @@ async function purgeHardDeleteRowWithFiles(args: {
   readonly searchAdapter: SearchAdapter | undefined;
   readonly registry: Registry;
   readonly deleteWithoutFileStorage: boolean;
-  readonly onSkip: (reason: "missing_file_storage" | "file_delete_failed") => void;
+  readonly onSkip: (
+    reason: "missing_file_storage" | "file_delete_failed" | "hard_delete_failed",
+  ) => void;
 }): Promise<boolean> {
   const logContext = `tenant=${args.tenantId} entity=${args.entityName} row=${String(args.rowId)}`;
   const files = args.files;
@@ -545,19 +564,22 @@ async function purgeHardDeleteRowWithFiles(args: {
     return false;
   }
   return (
-    await forgetRowAndEraseKeys({
-      db: args.db,
-      executor: args.entityExecutor,
-      entity: args.entity,
-      entityName: args.entityName,
-      tenantId: args.tenantId,
-      systemUser: args.systemUser,
-      rowId: args.rowId,
-      row: args.row,
-      kms: args.kms,
-      registry: args.registry,
-      searchAdapter: args.searchAdapter,
-    })
+    await forgetRowFailingClosed(
+      {
+        db: args.db,
+        executor: args.entityExecutor,
+        entity: args.entity,
+        entityName: args.entityName,
+        tenantId: args.tenantId,
+        systemUser: args.systemUser,
+        rowId: args.rowId,
+        row: args.row,
+        kms: args.kms,
+        registry: args.registry,
+        searchAdapter: args.searchAdapter,
+      },
+      () => args.onSkip("hard_delete_failed"),
+    )
   ).isSuccess;
 }
 
@@ -586,7 +608,7 @@ async function purgeHardDeleteRowsWithFiles(args: {
   readonly skipped: RetentionCleanupSkip[];
 }): Promise<number> {
   const reasonsSeen = new Set<RetentionCleanupSkip["reason"]>();
-  const onSkip = (reason: "missing_file_storage" | "file_delete_failed") => {
+  const onSkip = (reason: "missing_file_storage" | "file_delete_failed" | "hard_delete_failed") => {
     // skip: reason already reported for this entity in this run
     if (reasonsSeen.has(reason)) return;
     reasonsSeen.add(reason);
@@ -765,19 +787,22 @@ async function hardDeleteMatchingRows(args: {
   const filePlan = planFileFields(args.entity.fields);
   if (filePlan.singleFields.length === 0 && filePlan.multiFields.length === 0) {
     return await purgeMatchingRows(args.db, args.table, args.where, args.batchLimit, (id) =>
-      forgetRowAndEraseKeys({
-        db: args.db,
-        executor,
-        entity: args.entity,
-        entityName: args.entityName,
-        tenantId: args.tenantId,
-        systemUser: args.systemUser,
-        rowId: id,
-        row: { id },
-        kms: args.kms,
-        registry: args.registry,
-        searchAdapter: args.searchAdapter,
-      }),
+      forgetRowFailingClosed(
+        {
+          db: args.db,
+          executor,
+          entity: args.entity,
+          entityName: args.entityName,
+          tenantId: args.tenantId,
+          systemUser: args.systemUser,
+          rowId: id,
+          row: { id },
+          kms: args.kms,
+          registry: args.registry,
+          searchAdapter: args.searchAdapter,
+        },
+        () => reportSkipOncePerEntity(args.skipped, args.entityName, "hard_delete_failed"),
+      ),
     );
   }
   const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
