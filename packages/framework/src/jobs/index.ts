@@ -1,3 +1,4 @@
+export { type DiscardQueuedJobsOptions, discardQueuedJobs } from "./discard-queued-jobs.ts";
 export type {
   JobDroppedMeta,
   JobLogEntry,

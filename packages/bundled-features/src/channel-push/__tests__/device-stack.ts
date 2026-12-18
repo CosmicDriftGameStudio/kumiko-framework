@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import type { SessionCreator } from "@cosmicdrift/kumiko-framework/api";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { discardQueuedJobs } from "@cosmicdrift/kumiko-framework/jobs";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createLateBoundHolder,
@@ -48,6 +49,7 @@ import { createChannelPushFeature } from "../feature.ts";
 import { createInMemoryPushTransport } from "../types.ts";
 
 export const DEVICE_TENANT = testTenantId(1);
+const DEVICE_QUEUE_LABEL = "channel-push-test-alarm";
 export const DEVICE_PASSWORD = "pw-long-enough";
 
 // A session user whose session id is known, so tests can compare and revoke by it.
@@ -72,6 +74,7 @@ export async function setupDeviceStack(
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const bound = sessionCallbacksFromLateBound(callbacks);
 
+  const queueNamePrefix = testRunQueueNamePrefix(DEVICE_QUEUE_LABEL);
   const stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -98,7 +101,7 @@ export async function setupDeviceStack(
     },
     jobs: {
       consumerLane: "worker",
-      queueNamePrefix: testRunQueueNamePrefix("channel-push-test-alarm"),
+      queueNamePrefix,
     },
   });
   callbacks.set(createSessionCallbacks({ db: stack.db }));
@@ -131,6 +134,7 @@ export async function setupDeviceStack(
       await stack.drainJobs();
     },
     reset: async () => {
+      await discardQueuedJobs({ redisUrl: stack.redis.redisUrl, queueNamePrefix });
       transport.sent.length = 0;
       await resetTestTables(stack.db, [
         userTable,
