@@ -97,7 +97,7 @@ describe("a list without network", () => {
     render(
       inApp(
         SYSTEM_LOOK(),
-        <StaleNoticeContext value={() => "08:12"}>
+        <StaleNoticeContext value={() => ({ time: "08:12", day: undefined })}>
           <OfflineLineContext value={undefined}>
             <QueryErrorBanner
               error={NETWORK_ERROR}

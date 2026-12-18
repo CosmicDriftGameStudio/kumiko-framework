@@ -27,6 +27,8 @@ type StoredDevice = {
 
 export type OwnDevice = {
   readonly sessionId: string;
+  // The administration the session was signed in to.
+  readonly tenantId: string;
   // Every live session of the same physical phone, the shown one included.
   readonly sessionIds: readonly string[];
   readonly name: string | null;
@@ -91,6 +93,7 @@ export async function ownDevicesOf(
           : null;
       return {
         sessionId: session.id,
+        tenantId: session.tenantId,
         sessionIds: [session.id],
         name: givenName ?? session.deviceLabel,
         kind,

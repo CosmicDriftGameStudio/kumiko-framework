@@ -1,5 +1,6 @@
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 import { useIsEmbeddedScreen } from "../context/embedded-screen-context.tsx";
+import { useInsideDrawer } from "../inside-drawer.ts";
 
 type StateFrame = ComponentType<{ readonly children: ReactNode }>;
 
@@ -10,7 +11,9 @@ export const ScreenStateFrameContext = createContext<StateFrame | undefined>(und
 export function ScreenStateFrame({ children }: { readonly children: ReactNode }): ReactNode {
   const Frame = useContext(ScreenStateFrameContext);
   const isEmbedded = useIsEmbeddedScreen();
-  return Frame === undefined || isEmbedded ? children : <Frame>{children}</Frame>;
+  // The drawer body scrolls on its own: a second scroll area inside it would nest.
+  const insideDrawer = useInsideDrawer();
+  return Frame === undefined || isEmbedded || insideDrawer ? children : <Frame>{children}</Frame>;
 }
 
 type PlacedNotices = {

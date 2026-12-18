@@ -47,6 +47,11 @@ export function VerifyEmailScreen({
             body: t("auth.confirmEmailChange.signInBody"),
             action: t("auth.confirmEmailChange.signIn"),
           },
+          retry: {
+            title: t("auth.confirmEmailChange.retryTitle"),
+            body: t("auth.confirmEmailChange.retryBody"),
+            action: t("auth.confirmEmailChange.retry"),
+          },
         }}
       />
     );

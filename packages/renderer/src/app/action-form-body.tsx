@@ -101,6 +101,7 @@ import {
   ScreenAccessDeniedBanner,
   ScreenMissingState,
 } from "./screen-shared.tsx";
+import { ScreenStateFrame } from "./screen-state-frame.tsx";
 import { UnsavedInputDialog, useUnsavedInputGuard } from "./unsaved-input-guard.tsx";
 
 // ---- drawer-kind actions: ToolbarAction + RowAction ----
@@ -874,14 +875,22 @@ export function ActionFormBody({
   }
   if (currencyUnresolved) {
     return (
-      <Banner padded variant="error" testId="kumiko-screen-currency-unresolved">
-        The tenant currency could not be loaded, so this form cannot be submitted.
-      </Banner>
+      <ScreenStateFrame>
+        <Banner padded variant="error" testId="kumiko-screen-currency-unresolved">
+          The tenant currency could not be loaded, so this form cannot be submitted.
+        </Banner>
+      </ScreenStateFrame>
     );
   }
   if (loadState !== undefined && loadState.status !== "ready") {
     return (
-      <ActionFormLoadStatus state={loadState} screenId={screen.id} translate={effectiveTranslate} />
+      <ScreenStateFrame>
+        <ActionFormLoadStatus
+          state={loadState}
+          screenId={screen.id}
+          translate={effectiveTranslate}
+        />
+      </ScreenStateFrame>
     );
   }
   const { preview } = screen;

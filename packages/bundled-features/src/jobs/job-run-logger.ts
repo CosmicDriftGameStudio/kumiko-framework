@@ -281,8 +281,10 @@ async function clearTenantJobFailure(
   const where = tenantJobFailureTarget(jobName, outcome);
   // skip: no tenant-visible target — nothing was ever recorded
   if (!where) return undefined;
-  await inTenantScope(where.tenantId, () => deleteMany(db, tenantJobFailuresTable, where));
-  return where.tenantId;
+  const deleted = await inTenantScope(where.tenantId, () =>
+    deleteMany(db, tenantJobFailuresTable, where),
+  );
+  return deleted > 0 ? where.tenantId : undefined;
 }
 
 // Tenant-visible run state. One row per BullMQ job in
@@ -461,7 +463,7 @@ async function dropTenantRunQueued(
   bullJobId: string,
   meta: JobDroppedMeta,
 ): Promise<string | undefined> {
-  await inTenantScope(meta.tenantId, () =>
+  const dropped = await inTenantScope(meta.tenantId, () =>
     deleteMany(db, tenantJobRunsTable, {
       tenantId: meta.tenantId,
       jobName,
@@ -469,7 +471,7 @@ async function dropTenantRunQueued(
       status: "queued",
     }),
   );
-  return meta.tenantId;
+  return dropped > 0 ? meta.tenantId : undefined;
 }
 
 const log = createFallbackLogger("job-run-logger");

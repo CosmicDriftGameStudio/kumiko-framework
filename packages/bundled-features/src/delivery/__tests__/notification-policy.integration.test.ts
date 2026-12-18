@@ -39,7 +39,7 @@ import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -228,6 +228,7 @@ async function newMember(): Promise<string> {
     passwordHash: "x",
     emailVerified: true,
   });
+  await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
   await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
   return id;
 }

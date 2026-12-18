@@ -8,9 +8,9 @@ export const deviceListEs: Readonly<Record<string, string>> = {
   "channel-push.devices.leadOne":
     "Aquí has iniciado sesión. En móviles y tabletas también ves si las notificaciones están activadas.",
   "channel-push.devices.leadTwo":
-    "Aquí has iniciado sesión. Cerrar la sesión vale para las dos administraciones. En móviles y tabletas también ves si las notificaciones están activadas.",
+    "Aquí has iniciado sesión. Un móvil o tableta con las notificaciones activadas se desconecta en las dos administraciones. En móviles y tabletas también ves si las notificaciones están activadas.",
   "channel-push.devices.leadMany":
-    "Aquí has iniciado sesión. Cerrar la sesión vale para todas tus administraciones. En móviles y tabletas también ves si las notificaciones están activadas.",
+    "Aquí has iniciado sesión. Un móvil o tableta con las notificaciones activadas se desconecta en todas tus administraciones. En móviles y tabletas también ves si las notificaciones están activadas.",
   "channel-push.devices.thisDevice": "Este dispositivo",
   "channel-push.devices.kindApp": "App",
   "channel-push.devices.unnamedPhone": "Móvil o tableta",

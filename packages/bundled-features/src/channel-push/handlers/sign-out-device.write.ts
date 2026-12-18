@@ -16,7 +16,7 @@ export const signOutDeviceWrite = defineWriteHandler({
     },
   },
   description:
-    "Signs one of the calling user's own devices out in every administration it is signed in to (a phone signed in to two administrations is one device); takes a sessionId from channel-push:query:my-devices. The device gets no more notifications and whoever uses it has to sign in again. An unknown id, a foreign id and a device that is already signed out are refused the same way.",
+    "Signs one of the calling user's own devices out in every administration it is signed in to (a phone with notifications on that is signed in to two administrations is one device; without a reported token, each administration's session is its own device); takes a sessionId from channel-push:query:my-devices. The device gets no more notifications and whoever uses it has to sign in again. An unknown id, a foreign id and a device that is already signed out are refused the same way.",
   agent: { risk: "high" },
   handler: async (event, ctx) => {
     const { sessionId } = event.payload;

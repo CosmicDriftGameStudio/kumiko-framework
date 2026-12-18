@@ -100,7 +100,10 @@ export function MyDevicesScreen(): ReactNode {
     const when = isToday(row.lastTest.at, now)
       ? t("kumiko.native.notifications.todayAt", { time: formatTime(row.lastTest.at, locale) })
       : formatDate(row.lastTest.at, locale);
-    return t("channel-push.devices.lastTest", { when, result: testResultOf(row.lastTest, t) });
+    return t(`kumiko.native.notifications.device.${variant}.lastTest`, {
+      when,
+      result: testResultOf(row.lastTest, t),
+    });
   };
   const quietLinesOf = (row: DeviceRow): readonly string[] => {
     const lines = [lastActiveOf(row)];
@@ -110,7 +113,7 @@ export function MyDevicesScreen(): ReactNode {
   };
   const hintLinesOf = (row: DeviceRow): readonly string[] => {
     const lines = unconfirmedOf(row)
-      ? [t("kumiko.native.notifications.device.unconfirmedHint")]
+      ? [t(`kumiko.native.notifications.device.${variant}.unconfirmedHint`)]
       : [howToSwitchOn(row)];
     if (row.kind === "phone_or_tablet" && !unconfirmedOf(row)) lines.push(lastTestOf(row));
     return lines.filter((line): line is string => line !== undefined);

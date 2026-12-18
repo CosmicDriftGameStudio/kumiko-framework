@@ -54,5 +54,6 @@ export function buildHandlerProjectionReader(scope: HandlerContextScope): Projec
       // Unknown projection: keep the grant check first, the ungated reader reports the real error.
       return projTable === undefined || hasTenantColumn(projTable);
     },
+    user,
   );
 }

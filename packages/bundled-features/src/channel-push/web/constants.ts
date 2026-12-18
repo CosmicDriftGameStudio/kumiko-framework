@@ -2,6 +2,7 @@ export const MY_DEVICES_SCREEN_ID = "my-devices";
 
 export const PushDeviceHandlers = {
   registerDevice: "channel-push:write:register-device",
+  releaseDeviceToken: "channel-push:write:release-device-token",
   removeSessionDevices: "channel-push:write:remove-session-devices",
   sendTest: "channel-push:write:send-test",
   answerTest: "channel-push:write:answer-test",

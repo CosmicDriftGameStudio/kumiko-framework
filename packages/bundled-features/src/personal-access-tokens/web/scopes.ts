@@ -29,13 +29,18 @@ export function parseGrant(grant: string): { domain: string; level: string } | n
   return { domain: grant.slice(0, idx), level: grant.slice(idx + 1) };
 }
 
+// Own-property lookup: a grant like "constructor:read" must not resolve to Object.prototype members.
+function scopeDefOf(config: PatScopeConfig, domain: string): PatScopeDef | undefined {
+  return Object.hasOwn(config, domain) ? config[domain] : undefined;
+}
+
 // Union of the webhook events of every granted domain; read level already suffices to subscribe.
 export function expandScopeEvents(config: PatScopeConfig, granted: readonly string[]): string[] {
   const out = new Set<string>();
   for (const grant of granted) {
     const parsed = parseGrant(grant);
     if (!parsed) continue;
-    for (const qn of config[parsed.domain]?.events ?? []) out.add(qn);
+    for (const qn of scopeDefOf(config, parsed.domain)?.events ?? []) out.add(qn);
   }
   return [...out];
 }
@@ -49,7 +54,7 @@ export function expandScopes(config: PatScopeConfig, granted: readonly string[])
   for (const grant of granted) {
     const parsed = parseGrant(grant);
     if (!parsed) continue;
-    const def = config[parsed.domain];
+    const def = scopeDefOf(config, parsed.domain);
     if (!def) continue;
     for (const q of def.read) out.add(q);
     if (parsed.level === "write") for (const q of def.write ?? []) out.add(q);
@@ -61,7 +66,7 @@ export function expandScopes(config: PatScopeConfig, granted: readonly string[])
 export function isGrantInCatalog(config: PatScopeConfig, grant: string): boolean {
   const parsed = parseGrant(grant);
   if (!parsed) return false;
-  const def = config[parsed.domain];
+  const def = scopeDefOf(config, parsed.domain);
   if (!def) return false;
   return parsed.level === "read" || (parsed.level === "write" && def.write !== undefined);
 }

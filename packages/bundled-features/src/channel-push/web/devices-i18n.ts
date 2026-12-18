@@ -8,10 +8,10 @@ export const MY_DEVICES_I18N: Readonly<Record<string, English>> = {
     en: "Here you are signed in. On phones and tablets you also see whether notifications are on there.",
   },
   "channel-push.devices.leadTwo": {
-    en: "Here you are signed in. Signing out applies to both administrations. On phones and tablets you also see whether notifications are on there.",
+    en: "Here you are signed in. Signing out a phone or tablet with notifications on applies to both administrations. On phones and tablets you also see whether notifications are on there.",
   },
   "channel-push.devices.leadMany": {
-    en: "Here you are signed in. Signing out applies to all your administrations. On phones and tablets you also see whether notifications are on there.",
+    en: "Here you are signed in. Signing out a phone or tablet with notifications on applies to all your administrations. On phones and tablets you also see whether notifications are on there.",
   },
   "channel-push.devices.thisDevice": { en: "This device" },
   "channel-push.devices.kindApp": { en: "App" },

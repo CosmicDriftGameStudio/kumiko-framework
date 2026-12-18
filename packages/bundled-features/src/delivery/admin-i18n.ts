@@ -40,7 +40,7 @@ export const DELIVERY_ADMIN_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.blocked.empty.title": { en: "No address is blocked." },
   "delivery.blocked.empty.hint": { en: "An address is blocked when emails to it come back." },
   "delivery.holds.notice": {
-    en: "Login codes and security emails always go out. In the app, messages keep appearing.",
+    en: "Login codes and security emails always go out. In the app, messages keep appearing. Messages without a catalog entry are only held when you pick them one by one.",
   },
   "delivery.holds.col.what": { en: "Message" },
   "delivery.holds.col.where": { en: "Where" },
@@ -70,7 +70,7 @@ export const DELIVERY_ADMIN_I18N: Readonly<Record<string, LocalizedString>> = {
   },
   "delivery.holdForm.field.everything": { en: "Hold everything" },
   "delivery.holdForm.help.everything": {
-    en: "Or narrow it down below: choose a workspace, a channel or a message. Login codes and security emails always go out.",
+    en: "Or narrow it down below: choose a workspace, a channel or a message. Login codes and security emails always go out. Messages without a catalog entry are only held when you pick them one by one.",
   },
   "delivery.holdForm.field.heldTenantId": { en: "Workspace" },
   "delivery.holdForm.field.channel": { en: "Channel" },

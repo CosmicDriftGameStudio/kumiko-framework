@@ -1324,7 +1324,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     expect(extrasCalls).toEqual([onCatalogTerms, onCatalogTerms]);
   });
 
-  test("create-checkout-session through a provider the catalog does not sell with keeps the catalog terms off", async () => {
+  test("create-checkout-session refuses a catalog plan through a provider the catalog does not sell with", async () => {
     trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
     const twoProviders = await setupTestStack({
       features: [
@@ -1351,7 +1351,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     try {
       await unsafeCreateEntityTable(twoProviders.db, tenantEntity);
       await unsafeCreateEntityTable(twoProviders.db, tenantComplianceProfileEntity);
-      await twoProviders.http.writeOk(
+      const res = await twoProviders.http.write(
         "billing-foundation:write:create-checkout-session",
         {
           providerName: "mock-uncatalogued-provider",
@@ -1361,7 +1361,8 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
         },
         adminFor(7320),
       );
-      expect(extrasCalls).toEqual([{ priceId: "price_pro" }]);
+      expect(res.status).toBe(422);
+      expect(extrasCalls).toEqual([]);
     } finally {
       await twoProviders.cleanup();
     }

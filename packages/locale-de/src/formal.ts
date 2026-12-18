@@ -24,10 +24,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "kumiko.native.notifications.declined.rejected.lead":
     "{provider} hat die Nachricht abgelehnt. Versuchen Sie es erneut; hilft das nicht, melden Sie sich auf diesem Gerät neu an.",
   "kumiko.native.notifications.declined.too_late.lead":
-    "{provider} hat ihn nach Ablauf der Frist geliefert, er zählt nicht. Versuchen Sie es erneut.",
+    "Er kam zu spät, um zu zählen, deshalb wurde nichts gesendet. Versuchen Sie es erneut.",
   "kumiko.native.notifications.pushGroupAlarm": "Alarme auf Ihre Geräte",
-  "kumiko.native.notifications.device.unconfirmedHint":
+  "kumiko.native.notifications.device.alarm.unconfirmedHint":
     "Öffnen Sie dort die App und sagen Sie, ob es geklingelt hat.",
+  "kumiko.native.notifications.device.notice.unconfirmedHint":
+    "Öffnen Sie dort die App und sagen Sie, ob sie angekommen ist.",
   "kumiko.native.notifications.help.lead":
     "Hilft das nicht, schreiben Sie uns. Wir sehen, ob {provider} den Testalarm angenommen hat.",
   "kumiko.native.signIn.intro": "Melden Sie sich mit Ihrem Konto an.",
@@ -696,8 +698,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Zu dieser Adresse gibt es in den letzten 90 Tagen keine Nachricht. Prüfen Sie die Schreibweise.",
   "delivery.holds.empty.hint":
     "Mit „Versand anhalten“ stoppen Sie wartende Nachrichten, zum Beispiel wenn eine Mail falschen Inhalt hat.",
+  "delivery.holds.notice":
+    "Anmeldecodes und Sicherheitsmails gehen immer raus. In der App erscheinen Nachrichten weiter. Nachrichten ohne Katalogeintrag werden nur angehalten, wenn Sie sie einzeln wählen.",
   "delivery.holdForm.help.everything":
-    "Oder unten eingrenzen: Wählen Sie eine Verwaltung, einen Kanal oder eine Nachricht. Anmeldecodes und Sicherheitsmails gehen immer raus.",
+    "Oder unten eingrenzen: Wählen Sie eine Verwaltung, einen Kanal oder eine Nachricht. Anmeldecodes und Sicherheitsmails gehen immer raus. Nachrichten ohne Katalogeintrag werden nur angehalten, wenn Sie sie einzeln wählen.",
   "delivery.holds.send.confirm":
     "{what}, {where}. Wartende Nachrichten: {waiting}. Jede geht in den nächsten 10 Minuten einmal raus, mit unverändertem Inhalt. Steht ein falscher Betrag drin, nehmen Sie stattdessen „Verwerfen“.",
   "delivery.errors.holdNeedsScope":
@@ -707,9 +711,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "channel-push.devices.leadOne":
     "Hier sind Sie angemeldet. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.leadTwo":
-    "Hier sind Sie angemeldet. Abmelden gilt für beide Verwaltungen. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
+    "Hier sind Sie angemeldet. Ein Handy oder Tablet mit eingeschalteten Mitteilungen melden Sie in beiden Verwaltungen ab. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.leadMany":
-    "Hier sind Sie angemeldet. Abmelden gilt für alle Ihre Verwaltungen. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
+    "Hier sind Sie angemeldet. Ein Handy oder Tablet mit eingeschalteten Mitteilungen melden Sie in allen Ihren Verwaltungen ab. Auf Handys und Tablets sehen Sie auch, ob Mitteilungen dort eingeschaltet sind.",
   "channel-push.devices.notYou":
     "Das waren nicht Sie? Melden Sie es ab und ändern Sie Ihr Passwort.",
   "channel-push.devices.hintUnknown":

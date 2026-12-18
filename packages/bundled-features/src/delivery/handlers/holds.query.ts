@@ -22,7 +22,9 @@ export const holdsQuery = defineQueryHandler({
     const i18n = createDeclaredI18n(ctx.registry);
     const text = (key: string, params?: Record<string, string>) => i18n.t(key, ctx.locale, params);
     const notificationLabel = createNotificationLabeller(ctx.registry, ctx.locale);
-    const holds = await selectMany<DeliveryHoldRow & { setByUserId: string | null }>(
+    const holds = await selectMany<
+      DeliveryHoldRow & { setByUserId: string | null; releasedByUserId: string | null }
+    >(
       db,
       deliveryHoldsTable,
       { tenantId: SYSTEM_TENANT_ID },
@@ -54,6 +56,7 @@ export const holdsQuery = defineQueryHandler({
             releaseMode: hold.releaseMode,
             releasedAt: hold.releasedAt,
             setByUserId: hold.setByUserId,
+            releasedByUserId: hold.releasedByUserId,
             what:
               hold.notificationType === null
                 ? text("delivery.holdForm.all.message")

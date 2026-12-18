@@ -106,7 +106,7 @@ describe("branded sign-in on wide windows", () => {
     setWindowWidth(1180);
     renderFrame();
     const row = screen.getByTestId("sign-in-aside").parentElement as HTMLElement;
-    expect(getComputedStyle(row).flexDirection).toBe("row");
+    expect(getComputedStyle(row).flexDirection).toBe("row-reverse");
     expect(getComputedStyle(row).alignItems).toBe("flex-start");
   });
 
@@ -178,6 +178,8 @@ describe("rotation", () => {
     try {
       render(frame());
       const before = screen.getByTestId("field");
+      before.focus();
+      expect(document.activeElement).toBe(before);
       setWindowWidth(1180, 820);
       act(() => {
         for (const handler of handlers) {
@@ -185,8 +187,11 @@ describe("rotation", () => {
         }
       });
       const aside = screen.getByTestId("sign-in-aside");
-      expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe("row");
+      expect(getComputedStyle(aside.parentElement as HTMLElement).flexDirection).toBe(
+        "row-reverse",
+      );
       expect(screen.getByTestId("field")).toBe(before);
+      expect(document.activeElement).toBe(before);
     } finally {
       listen.mockRestore();
     }

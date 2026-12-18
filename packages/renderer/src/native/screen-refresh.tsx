@@ -10,6 +10,7 @@ import {
 } from "react";
 import { RefreshControl, type RefreshControlProps } from "react-native";
 import { usePageVisibility } from "../context/page-visibility-context.tsx";
+import { rendererWarn } from "../dev-console.ts";
 
 type Refetch = () => Promise<void>;
 
@@ -44,10 +45,15 @@ export function useScreenRefresh(reloadOnForeground: boolean): ScreenRefreshHand
     }),
     [],
   );
-  const reloadAll = useCallback(
-    async () => void (await Promise.all([...queries.current].map((refetch) => refetch()))),
-    [],
-  );
+  const reloadAll = useCallback(async () => {
+    // `async` turns a synchronous throw into a rejection; every refetch still starts in the same tick.
+    const results = await Promise.allSettled(
+      [...queries.current].map(async (refetch) => refetch()),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") rendererWarn("A screen refetch failed", result.reason);
+    }
+  }, []);
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {

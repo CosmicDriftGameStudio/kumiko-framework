@@ -57,7 +57,7 @@ import {
 } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity, userTable } from "../../user/schema/user.ts";
 import { PushDeviceHandlers, PushDeviceQueries } from "../constants.ts";
@@ -212,6 +212,9 @@ beforeAll(async () => {
     tenantMembershipsTable,
     notificationPreferencesTable,
   });
+  for (const id of [TENANT, testTenantId(2), testTenantId(3)]) {
+    await seedTenant(stack.db, { id, key: `t-${id}`, name: "Tenant" });
+  }
 });
 
 afterAll(async () => {
@@ -348,6 +351,37 @@ describe("channel-push devices", () => {
     expect(transport.sent).toHaveLength(0);
     await ping(secondSession.token, second.userId);
     expect(transport.sent.map((message) => message.token)).toEqual(["token-shared-phone"]);
+  });
+
+  test("releasing a token removes the previous owner's device and registers nothing for the caller", async () => {
+    const first = await h.seedUser("released-a@example.com", PASSWORD);
+    await h.seedUser("released-b@example.com", PASSWORD);
+    const firstSession = await h.login("released-a@example.com", PASSWORD);
+    const secondSession = await h.login("released-b@example.com", PASSWORD);
+    await registerDevice(firstSession.token, "ios", "token-released-phone");
+    const released = await h.authedPost("/api/write", secondSession.token, {
+      type: PushDeviceHandlers.releaseDeviceToken,
+      payload: { token: "token-released-phone" },
+    });
+    expect(released.status).toBe(200);
+
+    expect(await selectMany(stack.db, pushDeviceTable, {})).toHaveLength(0);
+    await ping(secondSession.token, first.userId);
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  test("releasing a token keeps the caller's own device", async () => {
+    const { userId } = await h.seedUser("released-own@example.com", PASSWORD);
+    const session = await h.login("released-own@example.com", PASSWORD);
+    await registerDevice(session.token, "ios", "token-released-own");
+    const released = await h.authedPost("/api/write", session.token, {
+      type: PushDeviceHandlers.releaseDeviceToken,
+      payload: { token: "token-released-own" },
+    });
+    expect(released.status).toBe(200);
+
+    const rows = await selectMany<{ userId: string }>(stack.db, pushDeviceTable, {});
+    expect(rows.map((row) => row.userId)).toEqual([userId]);
   });
 
   test("a failing device is logged with its platform and id, without the token", async () => {
@@ -669,6 +703,19 @@ describe("channel-push devices", () => {
     expect(loggedLines.join("\n")).not.toContain("token-secret-value");
   });
 
+  test("a device the provider no longer knows is removed by the real send job", async () => {
+    const { userId } = await h.seedUser("job-dead@example.com", PASSWORD);
+    const session = await h.login("job-dead@example.com", PASSWORD);
+    await registerDevice(session.token, "ios", "token-gone");
+    transport.failure = "unregistered";
+    deliverThroughJobs = true;
+    await ping(session.token, userId);
+    await stack.drainJobs();
+
+    expect(await selectMany(stack.db, pushDeviceTable, {})).toHaveLength(0);
+    expect(loggedLines.join("\n")).not.toContain("push device removal failed");
+  });
+
   test("tenantHasPushDevices tells whether anyone in the tenant registered a device", async () => {
     await h.seedUser("any-device@example.com", PASSWORD);
     const session = await h.login("any-device@example.com", PASSWORD);
@@ -947,6 +994,7 @@ describe("push to the devices of every administration", () => {
       const annaSession = await h.login("anna-old@example.com", PASSWORD);
       await registerDevice(annaSession.token, "ios", "token-old-phone");
       const bert = await h.seedUser("bert-new@example.com", PASSWORD);
+      await seedTenant(stack.db, { id: OTHER_TENANT, key: `t-${OTHER_TENANT}`, name: "Tenant" });
       await seedTenantMembership(stack.db, {
         userId: bert.userId,
         tenantId: OTHER_TENANT,
@@ -975,6 +1023,7 @@ describe("push to the devices of every administration", () => {
       await h.seedUser("anna-race@example.com", PASSWORD);
       const annaSession = await h.login("anna-race@example.com", PASSWORD);
       const bert = await h.seedUser("bert-race@example.com", PASSWORD);
+      await seedTenant(stack.db, { id: OTHER_TENANT, key: `t-${OTHER_TENANT}`, name: "Tenant" });
       await seedTenantMembership(stack.db, {
         userId: bert.userId,
         tenantId: OTHER_TENANT,

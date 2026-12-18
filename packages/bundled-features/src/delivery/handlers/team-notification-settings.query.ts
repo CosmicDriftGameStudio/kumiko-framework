@@ -1,5 +1,5 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { access, defineQueryHandler, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import * as z from "zod";
 import { tenantMembershipsTable } from "../../tenant/index.ts";
@@ -12,6 +12,7 @@ import {
   categoryTeamDefault,
   effectiveCategoryMode,
   hasEmailChannel,
+  hasOwnCategoryChoice,
   ownCategoryMode,
 } from "../notification-settings-view.ts";
 import { notificationPreferencesTable } from "../tables.ts";
@@ -22,6 +23,29 @@ import type {
 } from "../web/settings-types.ts";
 
 const MAX_NAMED_PEOPLE = 100;
+
+type CategoryInfo = ReturnType<typeof catalogCategories>[number];
+type CategoryModeView = Omit<Parameters<typeof effectiveCategoryMode>[0], "rows">;
+
+function deviatingPeopleOf(args: {
+  readonly registry: Registry;
+  readonly info: CategoryInfo;
+  readonly teamMode: TeamSettingsCategory["defaultMode"];
+  readonly rowsByMember: ReadonlyMap<string, readonly NotificationPreferenceRow[]>;
+  readonly view: CategoryModeView;
+}): Omit<TeamSettingsPerson, "displayName">[] {
+  const { registry, info, teamMode, rowsByMember, view } = args;
+  const deviating: Omit<TeamSettingsPerson, "displayName">[] = [];
+  for (const userId of [...rowsByMember.keys()].sort(compareByCodepoint)) {
+    const userRows = rowsByMember.get(userId) ?? [];
+    if (!hasOwnCategoryChoice(registry, info, userRows, EMAIL_CHANNEL_NAME)) continue;
+    const effectiveMode = effectiveCategoryMode({ ...view, rows: userRows });
+    const own = ownCategoryMode(userRows, info.category, EMAIL_CHANNEL_NAME);
+    if ((own ?? effectiveMode) === teamMode) continue;
+    deviating.push({ userId, ownMode: own ?? effectiveMode, effectiveMode });
+  }
+  return deviating;
+}
 
 export const teamNotificationSettingsQuery = defineQueryHandler({
   name: "team-notification-settings",
@@ -48,7 +72,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
     const memberIds = new Set(members.map((member) => member.userId));
     const rows = await selectMany<NotificationPreferenceRow>(db, notificationPreferencesTable, {
       tenantId,
-      channel: EMAIL_CHANNEL_NAME,
+      channel: [EMAIL_CHANNEL_NAME, "*"],
       ...STANDING_CHOICE,
     });
     const rowsByMember = new Map<string, NotificationPreferenceRow[]>();
@@ -72,17 +96,13 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       const view = { registry: ctx.registry, info, policies, channel: EMAIL_CHANNEL_NAME };
       // What applies to someone who never chose: the team default, else the catalog default.
       const teamMode = effectiveCategoryMode({ ...view, rows: [] });
-      const deviating: Omit<TeamSettingsPerson, "displayName">[] = [];
-      for (const userId of [...rowsByMember.keys()].sort(compareByCodepoint)) {
-        const userRows = rowsByMember.get(userId) ?? [];
-        const own = ownCategoryMode(userRows, info.category, EMAIL_CHANNEL_NAME);
-        if (own === null || own === teamMode) continue;
-        deviating.push({
-          userId,
-          ownMode: own,
-          effectiveMode: effectiveCategoryMode({ ...view, rows: userRows }),
-        });
-      }
+      const deviating = deviatingPeopleOf({
+        registry: ctx.registry,
+        info,
+        teamMode,
+        rowsByMember,
+        view,
+      });
       // What the catalog alone would do, shown when no team default exists.
       const defaultMode = effectiveCategoryMode({ ...view, policies: [], rows: [] });
       found.push({

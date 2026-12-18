@@ -62,6 +62,21 @@ function leakyChannelFeature(name: string, behavior: "send" | "render", mode: "i
   });
 }
 
+const sentAttemptIds: string[] = [];
+
+const attemptIdProbeFeature = defineFeature("attempt-id-probe", (r) => {
+  r.requires({ features: ["delivery"] });
+  r.applyExtension({
+    name: DELIVERY_CHANNEL_EXTENSION,
+    entity: "attempt-id-probe",
+    mode: "inline",
+    send: async (_address, _message, ctx): Promise<ChannelResult> => {
+      if (ctx.deliveryAttemptId !== undefined) sentAttemptIds.push(ctx.deliveryAttemptId);
+      throw new Error(LEAKY_MESSAGE);
+    },
+  });
+});
+
 const probeFeature = defineFeature("codes-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.writeHandler(
@@ -94,6 +109,7 @@ async function buildStack(withJobs: boolean): Promise<TestStack> {
       createDeliveryFeature(),
       leakyChannelFeature("leaky-send", "send", "queued"),
       leakyChannelFeature("leaky-render", "render", "queued"),
+      attemptIdProbeFeature,
       probeFeature,
     ],
     ...(withJobs && { jobs: { consumerLane: "worker" } }),
@@ -161,6 +177,34 @@ describe("inline path (no job runner)", () => {
       expect(logLine).not.toContain("ops@example.com");
     },
   );
+});
+
+describe("inline failure keeps the attempt id the send was given", () => {
+  let stack: TestStack;
+
+  beforeAll(async () => {
+    stack = await buildStack(false);
+  });
+  afterAll(async () => {
+    await stack.cleanup();
+  });
+
+  test("the failed row is stored under the id the channel received", async () => {
+    sentAttemptIds.length = 0;
+    const notificationType = "app:notify:codes-attempt-id";
+
+    await stack.http.writeOk(
+      "codes-probe:write:ping",
+      { channel: "attempt-id-probe", notificationType, immediate: true },
+      admin,
+    );
+
+    expect(sentAttemptIds).toHaveLength(1);
+    const rows = await selectMany<{ id: string }>(stack.db, deliveryAttemptsTable, {
+      notificationType,
+    });
+    expect(rows.map((r) => r.id)).toEqual(sentAttemptIds);
+  });
 });
 
 describe("job path", () => {

@@ -55,7 +55,8 @@ const TWO_PANE_CONTENT_MAX_WIDTH =
 
 export const signInStyles = StyleSheet.create({
   pageBackdrop: { flex: 1, alignItems: "center" },
-  page: { flex: 1, width: "100%", maxWidth: AUTH_PAGE_MAX_WIDTH, paddingHorizontal: 24, gap: 14 },
+  pageScroll: { flex: 1, width: "100%", maxWidth: AUTH_PAGE_MAX_WIDTH },
+  page: { flexGrow: 1, paddingHorizontal: 24, gap: 14 },
   pageAndroid: { paddingHorizontal: 16 },
   title: { fontSize: 28, fontWeight: "700" },
   titleAndroid: { fontWeight: "400" },
@@ -112,7 +113,7 @@ const brandedStyles = StyleSheet.create({
   body: { width: "100%" },
   bodyCentered: { flexGrow: 1, justifyContent: "center" },
   layoutRow: {
-    flexDirection: "row",
+    flexDirection: "row-reverse",
     alignItems: "flex-start",
     justifyContent: "center",
     gap: TWO_PANE_GAP,
@@ -412,8 +413,8 @@ function BrandedSignInFrame({
       {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
     </View>
   );
-  const panes = stackedAside ? [mainPane, asidePane] : twoPane ? [asidePane, mainPane] : [mainPane];
-  // Keyed panes in one array (static JSX slots would remount on reorder): the card (and a focused input) survives a resize or rotation; reading order follows the visual order (form first when stacked).
+  // The main pane stays first in the tree; landscape only reverses the drawing (row-reverse), so rotating moves no native view and a focused input keeps focus and keyboard.
+  const panes = [mainPane, stackedAside || twoPane ? asidePane : null];
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
       {look.backdrop}
@@ -480,12 +481,16 @@ export function SignInFrame({
   }
   return (
     <View style={[signInStyles.pageBackdrop, { backgroundColor: colors.background }]}>
-      <View
-        style={[
+      <ScrollView
+        testID="sign-in-scroll"
+        style={signInStyles.pageScroll}
+        contentContainerStyle={[
           signInStyles.page,
           Platform.OS === "android" && signInStyles.pageAndroid,
           { paddingTop: insets.top + 48, paddingBottom: insets.bottom },
         ]}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         {back === undefined ? null : (
           <Pressable
@@ -540,7 +545,7 @@ export function SignInFrame({
         )}
         {children}
         {footer}
-      </View>
+      </ScrollView>
     </View>
   );
 }

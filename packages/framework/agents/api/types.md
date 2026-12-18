@@ -2001,6 +2001,12 @@ type DraftStorage = {
 };
 ```
 
+## packages/renderer/src/context/query-hub.ts
+
+```ts
+type QueryLoadOutcome = "answered" | "failed"; // "answered": a fresh answer for this key arrived, from this request or the one that replaced it.
+```
+
 ## packages/renderer/src/data-table-aggregate-types.ts
 
 ```ts
@@ -2753,6 +2759,9 @@ type ListSort = DataTableSort;
 type AnswerCount = {
   answerSeq: number;
   answeredAt: number | null;
+};
+type RefetchOutcome = {
+  refetchWithOutcome: () => Promise<QueryLoadOutcome>;
 };
 ```
 

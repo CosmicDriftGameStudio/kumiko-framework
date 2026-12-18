@@ -64,6 +64,7 @@ export { createNativePrimitives } from "./primitives.tsx";
 export { NativeSwipe, type NativeSwipeAction, type NativeSwipeTone } from "./row-swipe.tsx";
 export { type ScreenBarMenuEntry, type ScreenBarOptions, useScreenBar } from "./screen-bar.ts";
 export { useRegisterRefetch } from "./screen-refresh.tsx";
+export { NetworkUnreachableError } from "./server-access.ts";
 export type { SignInAccountActions } from "./sign-in-page.tsx";
 export {
   NativeButtonCell,

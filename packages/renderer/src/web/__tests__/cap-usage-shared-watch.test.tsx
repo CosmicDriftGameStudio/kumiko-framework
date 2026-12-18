@@ -67,6 +67,7 @@ describe("cap usage live reload", () => {
   test("a 403 on the usage stops the live reloads", async () => {
     let usageRequests = 0;
     const listeners = new Set<(event: LiveEvent) => void>();
+    const everRegistered: ((event: LiveEvent) => void)[] = [];
     const dispatcher = createMockDispatcher({
       query: async () => {
         usageRequests += 1;
@@ -80,6 +81,7 @@ describe("cap usage live reload", () => {
       <LiveEventsProvider
         value={(_entity, listener) => {
           listeners.add(listener);
+          everRegistered.push(listener);
           return () => listeners.delete(listener);
         }}
       >
@@ -90,8 +92,9 @@ describe("cap usage live reload", () => {
     );
     await advance(0);
     expect(usageRequests).toBe(1);
+    expect(everRegistered.length).toBeGreaterThan(0);
     expect(listeners.size).toBe(0);
-    for (const emit of listeners) {
+    for (const emit of everRegistered) {
       emit({
         type: "entity",
         data: { aggregateType: "note", eventType: "note.created", createdAt: "2026-01-01" },

@@ -76,7 +76,7 @@ const tableStyles = createThemedStyles((colors) => {
     sliced: { paddingBottom: 32 },
     belowFab: { paddingBottom: FAB_CLEARANCE },
     aboveToolbar: { paddingBottom: SELECTION_TOOLBAR_SPACE },
-    headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12 },
+    headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12, gap: 12 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",

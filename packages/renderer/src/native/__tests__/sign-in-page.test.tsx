@@ -31,6 +31,14 @@ describe("SignInPage fields", () => {
   });
 });
 
+describe("SignInPage without a brand", () => {
+  test("the form sits in a scroll view, so submit stays reachable when the keyboard shrinks the page", () => {
+    renderSignIn(undefined);
+    const scroll = screen.getByTestId("sign-in-scroll");
+    expect(scroll.contains(screen.getByTestId("login-submit"))).toBe(true);
+  });
+});
+
 describe("SignInPage app name", () => {
   test("the app name stands above the sign-in title", () => {
     renderSignIn("Status Desk");

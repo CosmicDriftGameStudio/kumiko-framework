@@ -417,6 +417,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "Der Link wurde schon benutzt, ist abgelaufen oder gehört zu einem anderen Konto. Trag die neue Adresse in deinem Profil noch einmal ein, dann bekommst du einen neuen Link.",
   "auth.confirmEmailChange.errorTitle": "E-Mail-Adresse nicht geändert",
+  "auth.confirmEmailChange.retry": "Erneut versuchen",
+  "auth.confirmEmailChange.retryBody":
+    "Die Verbindung ist abgebrochen oder der Server hat nicht geantwortet. Der Link kann noch gültig sein, versuch es einfach noch einmal.",
+  "auth.confirmEmailChange.retryTitle": "E-Mail-Adresse noch nicht bestätigt",
   "auth.confirmEmailChange.signIn": "Anmelden",
   "auth.confirmEmailChange.signInBody":
     "Melde dich in dem Konto an, dessen E-Mail-Adresse du ändern willst, noch mit der alten Adresse. Danach gilt die neue.",
@@ -1367,6 +1371,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.native.home.allClear": "Alles läuft",
   "kumiko.native.home.statusAsOf": "Stand {time}",
   "kumiko.native.stale.offlineAsOf": "Keine Verbindung, Stand {time}",
+  "kumiko.native.stale.offlineAsOfDay": "Keine Verbindung, Stand {day}, {time}",
   "kumiko.native.home.create": "Neu anlegen",
   "kumiko.native.home.searchEmpty": "Keine Treffer",
   "kumiko.native.home.showAll": "Alle anzeigen",
@@ -4067,6 +4072,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "channel-push:write:record-test-result:title": "Ergebnis eines Testalarms speichern",
   "channel-push:query:my-devices:title": "Meine Geräte",
   "channel-push:write:remove-session-devices:title": "Geräte abgemeldeter Sitzungen entfernen",
+  "channel-push:write:release-device-token:title": "Geräte-Token freigeben",
+  "channel-push:write:release-device-token:field:token": "Geräte-Token",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sitzungen",
   "readiness:write:run-probes:title": "Systemprüfung starten",
   "readiness:write:run-probes:field:includePaid": "Kostenpflichtige Prüfungen einbeziehen",
@@ -4439,7 +4446,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "pat.errors.mcpNotEnabled": "Für dein Konto ist MCP nicht freigeschaltet.",
   "pat.errors.notAMember": "Dieser Nutzer ist kein Mitglied des Mandanten.",
   "pat.errors.unknownScope": "Dieser Bereich wird von der App nicht angeboten.",
-  "pat.errors.tokenNotActive": "Dieses Token ist widerrufen, abgelaufen oder unbekannt.",
+  "pat.errors.tokenNotActive": "Dieses Token ist widerrufen oder unbekannt.",
   "pat.errors.kindNotAllowed": "Dieser Token-Typ wird in dieser App nicht angeboten.",
   "pat.errors.mcpLifetimeTooLong":
     "Ein MCP-Token darf höchstens {maxDays} Tage gültig sein. Wähle eine kürzere Laufzeit.",

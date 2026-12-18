@@ -37,6 +37,12 @@
       "matchUpdateTypes": ["major"]
     },
     {
+      "description": "A 0.x minor of React Native is a major: it comes only together with the Expo SDK that pins it, never in all-non-major",
+      "matchPackageNames": ["react-native", "/^@react-native\\//"],
+      "matchUpdateTypes": ["minor"],
+      "enabled": false
+    },
+    {
       "description": "v2 renames inputs and outputs, ignores the GITHUB_TOKEN env (the version PR would no longer trigger CI), drops the NPM_TOKEN .npmrc handling and pushes tags via the API; the release job needs a deliberate migration first",
       "matchPackageNames": ["changesets/action"],
       "allowedVersions": "<2"

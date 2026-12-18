@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-17T22:00:27.657Z",
+  "generatedAt": "2026-12-18T08:42:26.634Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -788,6 +788,11 @@
         },
         {
           "name": "set_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "released_by_user_id",
           "pgType": "text",
           "notNull": false
         }
@@ -6422,8 +6427,8 @@
           "columns": ["tenant_id", "created_at"]
         },
         {
-          "name": "store_delivery_attempts_tenant_id_address_hash_idx",
-          "columns": ["tenant_id", "address_hash", "created_at"]
+          "name": "store_delivery_attempts_address_hash_tenant_id_idx",
+          "columns": ["address_hash", "tenant_id", "created_at"]
         },
         {
           "name": "store_delivery_attempts_tenant_id_idempotency_key_idx",
@@ -8809,6 +8814,14 @@
     "letter-foundation:event:submitting": {
       "version": 1,
       "fingerprint": "7bd6ecb88a7ee7958b5e50725a97403e6e2990e6150175135290006967a26d72"
+    },
+    "personal-access-tokens:event:pat-issued": {
+      "version": 1,
+      "fingerprint": "71fc885c3798abb7b8453adc8a8270faef686abea5552e71a0114ee1ce4aaaae"
+    },
+    "personal-access-tokens:event:pat-rekeyed": {
+      "version": 1,
+      "fingerprint": "02dbcd06873292f5b79dfbf7242ab4001983d0ceec25953b5ce0a12bc83b3281"
     },
     "personal-access-tokens:event:pat-revoked": {
       "version": 1,

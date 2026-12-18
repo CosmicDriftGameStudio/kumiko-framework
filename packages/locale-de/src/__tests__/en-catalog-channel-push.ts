@@ -16,6 +16,8 @@ export const channelPushEnCatalog: Readonly<Record<string, string>> = {
   "channel-push:write:register-device:field:platform": "Platform",
   "channel-push:write:register-device:field:token": "Device token",
   "channel-push:write:remove-session-devices:title": "Remove devices of signed-out sessions",
+  "channel-push:write:release-device-token:title": "Release device token",
+  "channel-push:write:release-device-token:field:token": "Device token",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sessions",
   "channel-push:write:sign-out-device:field:sessionId": "Device",
   "channel-push:write:sign-out-other-devices:title": "Sign out all other devices",
@@ -23,9 +25,9 @@ export const channelPushEnCatalog: Readonly<Record<string, string>> = {
   "channel-push.devices.leadOne":
     "Here you are signed in. On phones and tablets you also see whether notifications are on there.",
   "channel-push.devices.leadTwo":
-    "Here you are signed in. Signing out applies to both administrations. On phones and tablets you also see whether notifications are on there.",
+    "Here you are signed in. Signing out a phone or tablet with notifications on applies to both administrations. On phones and tablets you also see whether notifications are on there.",
   "channel-push.devices.leadMany":
-    "Here you are signed in. Signing out applies to all your administrations. On phones and tablets you also see whether notifications are on there.",
+    "Here you are signed in. Signing out a phone or tablet with notifications on applies to all your administrations. On phones and tablets you also see whether notifications are on there.",
   "channel-push.devices.thisDevice": "This device",
   "channel-push.devices.kindApp": "App",
   "channel-push.devices.unnamedPhone": "Phone or tablet",

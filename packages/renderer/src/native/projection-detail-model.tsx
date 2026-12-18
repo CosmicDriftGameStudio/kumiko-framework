@@ -149,15 +149,25 @@ export function useNativeDetailModel(input: {
   });
   const record = detailQuery.data;
   const recordId = record?.["id"];
-  // Every related list is counted, tabs mode or not; the page lists them as rows keyed by relatedListKeyOf.
-  const countedSections = useMemo(
+  // Keyed from the raw section spec: the view model translates titles, so a key built from it later would differ by language.
+  const keyedSections = useMemo(
     () =>
       visibleSections.map((section) =>
-        "kind" in section && section.kind === "relatedList"
-          ? { ...section, id: relatedListKeyOf(section), count: true as const }
+        "kind" in section && section.kind === "relatedList" && section.id === undefined
+          ? { ...section, id: relatedListKeyOf(section) }
           : section,
       ),
     [visibleSections],
+  );
+  // Every related list is counted, tabs mode or not; the page lists them as rows keyed by relatedListKeyOf.
+  const countedSections = useMemo(
+    () =>
+      keyedSections.map((section) =>
+        "kind" in section && section.kind === "relatedList"
+          ? { ...section, count: true as const }
+          : section,
+      ),
+    [keyedSections],
   );
   const queryCounts = useRelatedListTabCounts({
     sections: countedSections,
@@ -166,22 +176,22 @@ export function useNativeDetailModel(input: {
   // A declared countField wins over the counting query, as in the tab strip.
   const counts = useMemo(() => {
     const merged: Record<string, number> = { ...queryCounts };
-    visibleSections.forEach((section) => {
+    keyedSections.forEach((section) => {
       if (!("kind" in section) || section.kind !== "relatedList") return;
       const declared = section.countField === undefined ? undefined : record?.[section.countField];
       if (typeof declared === "number" && Number.isFinite(declared))
         merged[relatedListKeyOf(section)] = declared;
     });
     return merged;
-  }, [queryCounts, visibleSections, record]);
+  }, [queryCounts, keyedSections, record]);
   // Every visible section, not only the active tab's: the phone lists tabs as rows instead of a strip.
   const allSectionsScreen = useMemo(
     () =>
       synthesizeProjectionDetailScreen({
         ...screen,
-        layout: { ...screen.layout, sections: visibleSections },
+        layout: { ...screen.layout, sections: keyedSections },
       }),
-    [screen, visibleSections],
+    [screen, keyedSections],
   );
   const sections = useMemo(
     () =>

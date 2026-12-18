@@ -97,6 +97,22 @@ describe("useInAppInbox live", () => {
     expect(countCalls()).toBe(2);
   });
 
+  test("opening the bell before the coalesce window ends does not drop the pending reload", async () => {
+    const { wrapper, deliver, countCalls } = setup();
+    const { rerender } = renderHook(({ open }) => useInAppInbox(open), {
+      wrapper,
+      initialProps: { open: false },
+    });
+    await advance(0);
+    expect(countCalls()).toBe(1);
+
+    deliver();
+    rerender({ open: true });
+    await advance(LIVE_REFETCH_COALESCE_MS);
+
+    expect(countCalls()).toBe(2);
+  });
+
   test("a hidden tab loads nothing and catches up once on return", async () => {
     const { wrapper, deliver, show, countCalls } = setup();
     const { result } = renderHook(() => useInAppInbox(false), { wrapper });

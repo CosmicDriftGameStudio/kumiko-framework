@@ -1,6 +1,7 @@
 import { FileUploadFailedError } from "../../file-upload.ts";
 import type { Dispatcher, DispatcherError } from "../../headless/index.ts";
 import type { NativeFileServer } from "../file-server.ts";
+import { NetworkUnreachableError } from "../server-access.ts";
 import type { DeviceFile } from "../system-controls.ts";
 import {
   isOutboxItemOf,
@@ -65,18 +66,29 @@ export function outboxOutcomeOfError(
   return isRetryableStatus(error.httpStatus) ? { retry: true } : { failed: error.i18nKey };
 }
 
-// A fetch that never reached the server throws a TypeError; that is a network failure, not a broken item.
+// Only a request that never reached the server is a network failure; any other TypeError is a bug in the sender or its data and fails the item.
 function outcomeOfThrown(error: unknown): OutboxSendOutcome {
   if (error instanceof FileUploadFailedError) {
     if (!error.fromServer) return { retry: true, noNetwork: true };
     if (isRetryableStatus(error.httpStatus)) return { retry: true };
     return { failed: error.i18nKey ?? OUTBOX_UNEXPECTED_ERROR_KEY };
   }
-  if (error instanceof TypeError) return { retry: true, noNetwork: true };
+  if (error instanceof NetworkUnreachableError) return { retry: true, noNetwork: true };
   return { failed: OUTBOX_UNEXPECTED_ERROR_KEY };
 }
 
 type PassResult = "done" | "retry-later";
+
+// Which runner is sending an item right now; a replaced runner may still be mid-send when its successor starts.
+const sendersByStore = new WeakMap<OutboxStore, Map<string, object>>();
+
+function sendersOf(store: OutboxStore): Map<string, object> {
+  const known = sendersByStore.get(store);
+  if (known !== undefined) return known;
+  const created = new Map<string, object>();
+  sendersByStore.set(store, created);
+  return created;
+}
 
 export type OutboxRunner = {
   /** Sends waiting items now; `resetBackoff` starts the wait over at the shortest delay. */
@@ -101,6 +113,9 @@ export function createOutboxRunner(options: {
   let again = false;
   let retryStep = 0;
   let cancelTimer: (() => void) | undefined;
+  const self = {};
+  const sendingNow = sendersOf(store);
+  let releasing = false;
 
   function nextSendable(triedThisPass: ReadonlySet<string>): OutboxItem | undefined {
     const senders = options.senders();
@@ -133,13 +148,34 @@ export function createOutboxRunner(options: {
     }
   }
 
+  // A write after the send attempt can fail (disk full) and leave "sending" behind, which nothing would pick up again.
+  async function releaseStuckSending(): Promise<void> {
+    releasing = true;
+    try {
+      for (const item of store.snapshot()) {
+        if (
+          item.state !== "sending" ||
+          sendingNow.has(item.id) ||
+          store.isSent(item.id) ||
+          !isOutboxItemOf(item, userId, tenantId)
+        )
+          continue;
+        await store.update(item.id, (current) => ({ ...current, state: "waiting" }));
+      }
+    } finally {
+      releasing = false;
+    }
+  }
+
   // Each waiting item gets one try per pass, so one the server keeps refusing never holds back the younger ones.
   async function drain(): Promise<PassResult> {
     // A failed clean-up must not hold back the items that did load.
     await store.ready.catch(() => undefined);
+    // Removing first: a sent item must not be written back to waiting, and a full disk is freed by the removal.
     for (const item of store.snapshot()) {
       if (store.isSent(item.id)) await store.removeSent(item.id);
     }
+    await releaseStuckSending();
     const triedThisPass = new Set<string>();
     let result: PassResult = "done";
     while (!stopped && !options.isOffline()) {
@@ -147,25 +183,30 @@ export function createOutboxRunner(options: {
       const sender = item === undefined ? undefined : options.senders()[item.kind];
       if (item === undefined || sender === undefined) return result;
       triedThisPass.add(item.id);
-      const outcome = await sendOne(item, sender);
-      if (outcome === "sent") {
-        await store.removeSent(item.id);
-        retryStep = 0;
-      } else if ("retry" in outcome) {
-        await store.update(item.id, ({ errorKey: _errorKey, ...current }) => ({
-          ...current,
-          state: "waiting",
-          attempts: current.attempts + 1,
-        }));
-        if (outcome.noNetwork === true) return "retry-later";
-        result = "retry-later";
-      } else {
-        await store.update(item.id, (current) => ({
-          ...current,
-          state: "failed",
-          attempts: current.attempts + 1,
-          errorKey: outcome.failed,
-        }));
+      sendingNow.set(item.id, self);
+      try {
+        const outcome = await sendOne(item, sender);
+        if (outcome === "sent") {
+          await store.removeSent(item.id);
+          retryStep = 0;
+        } else if ("retry" in outcome) {
+          await store.update(item.id, ({ errorKey: _errorKey, ...current }) => ({
+            ...current,
+            state: "waiting",
+            attempts: current.attempts + 1,
+          }));
+          if (outcome.noNetwork === true) return "retry-later";
+          result = "retry-later";
+        } else {
+          await store.update(item.id, (current) => ({
+            ...current,
+            state: "failed",
+            attempts: current.attempts + 1,
+            errorKey: outcome.failed,
+          }));
+        }
+      } finally {
+        sendingNow.delete(item.id);
       }
     }
     return result;
@@ -210,10 +251,28 @@ export function createOutboxRunner(options: {
     void pass();
   }
 
+  // A replaced runner puts its item back to "waiting" after this one finished its pass; without a nudge it would lie until the next foreground.
+  let lastStates = new Map(store.snapshot().map((item) => [item.id, item.state]));
+  const stopWatching = store.subscribe(() => {
+    const previous = lastStates;
+    lastStates = new Map(store.snapshot().map((item) => [item.id, item.state]));
+    const releasedByOther = store
+      .snapshot()
+      .some(
+        (item) =>
+          item.state === "waiting" &&
+          previous.get(item.id) === "sending" &&
+          sendingNow.get(item.id) !== self &&
+          isOutboxItemOf(item, userId, tenantId),
+      );
+    if (releasedByOther && !releasing) kick();
+  });
+
   return {
     kick,
     stop: () => {
       stopped = true;
+      stopWatching();
       cancelTimer?.();
       cancelTimer = undefined;
     },

@@ -43,12 +43,14 @@ export function useNotificationPreferenceSave({
 }): {
   readonly save: (category: SettingsCategory, channel: string, mode: DeliveryMode) => Promise<void>;
   readonly pending: Readonly<Record<string, DeliveryMode>>;
+  readonly takingBack: ReadonlySet<string>;
 } {
   const t = useTranslation();
   const locale = useLocale().locale();
   const dispatcher = useDispatcher();
   const { toast } = useToast();
   const [pending, setPending] = useState<Readonly<Record<string, DeliveryMode>>>({});
+  const [takingBack, setTakingBack] = useState<ReadonlySet<string>>(new Set());
   const multi = tenants.length > 1;
   const names = (list: readonly string[]): string =>
     new Intl.ListFormat(locale, { type: "conjunction" }).format(list);
@@ -71,10 +73,22 @@ export function useNotificationPreferenceSave({
       previous: ReadonlyMap<RequestedMode, readonly string[]>,
     ) =>
     async (): Promise<void> => {
+      // The cell stays locked until it shows the restored value; a choice made before that would be overwritten by the restore.
+      const key = cellKey(category.category, channel);
+      setTakingBack((current) => new Set([...current, key]));
+      const release = () =>
+        setTakingBack((current) => new Set([...current].filter((entry) => entry !== key)));
       const restored = await restoreModes(previous, (mode, tenantIds) =>
         write(category.category, channel, mode, tenantIds),
-      );
-      await refetch();
+      ).catch((error: unknown) => {
+        release();
+        throw error;
+      });
+      try {
+        await refetch();
+      } finally {
+        release();
+      }
       if (!restored.isSuccess) {
         toast({
           title: t("delivery.settings.undoFailedTitle"),
@@ -164,7 +178,7 @@ export function useNotificationPreferenceSave({
     });
   };
 
-  return { save, pending };
+  return { save, pending, takingBack };
 }
 
 function savedTitle(t: Translate, wholeAccount: boolean, affected: readonly TenantRef[]): string {

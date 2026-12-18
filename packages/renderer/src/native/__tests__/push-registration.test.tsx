@@ -9,9 +9,12 @@ import { cleanup, render, waitFor } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
-const { NativePushOpener, NativePushRegistration, REGISTER_DEVICE_HANDLER } = await import(
-  "../push.tsx"
-);
+const {
+  NativePushOpener,
+  NativePushRegistration,
+  REGISTER_DEVICE_HANDLER,
+  RELEASE_DEVICE_TOKEN_HANDLER,
+} = await import("../push.tsx");
 const { AppLockedContext } = await import("../app-lock.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
 type Push = NonNullable<import("../system-controls.ts").NativeSystemControls["push"]>;
@@ -248,12 +251,66 @@ describe("push registration", () => {
     const { rerender } = render(appFor(["Editor"]));
     await act(async () => {});
     expect(requestPermission).not.toHaveBeenCalled();
-    expect(writes).toHaveLength(0);
+    await waitFor(() => expect(writes).toEqual([RELEASE_DEVICE_TOKEN_HANDLER]));
 
     // A session restored offline learns its roles later, inside the same mounted tree.
     rerender(appFor(["Editor", "Owner"]));
-    await waitFor(() => expect(writes).toEqual([REGISTER_DEVICE_HANDLER]));
+    await waitFor(() =>
+      expect(writes).toEqual([RELEASE_DEVICE_TOKEN_HANDLER, REGISTER_DEVICE_HANDLER]),
+    );
     expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  test("a user without a push role releases the device token without registering or asking", async () => {
+    const requestPermission = mock(async () => true);
+    const writes: { readonly type: string; readonly payload: unknown }[] = [];
+    const dispatcher = createMockDispatcher({
+      write: (type, payload) => {
+        writes.push({ type, payload });
+        return { isSuccess: true, data: {} };
+      },
+    });
+    const push = pushBinding({
+      requestPermission,
+      getDeviceToken: async () => ({ platform: "ios", token: "token-of-this-phone" }),
+    });
+    render(
+      <SystemControlsContext value={{ push }}>
+        <UserRolesProvider roles={["Editor"]}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <NativePushRegistration pushRoles={["Admin"]} />
+          </DispatcherProvider>
+        </UserRolesProvider>
+      </SystemControlsContext>,
+    );
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      type: RELEASE_DEVICE_TOKEN_HANDLER,
+      payload: { token: "token-of-this-phone" },
+    });
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  test("a user without a push role and without a token writes nothing", async () => {
+    const writes: string[] = [];
+    const dispatcher = createMockDispatcher({
+      write: (type) => {
+        writes.push(type);
+        return { isSuccess: true, data: {} };
+      },
+    });
+    const push = pushBinding({ getDeviceToken: async () => undefined });
+    render(
+      <SystemControlsContext value={{ push }}>
+        <UserRolesProvider roles={["Editor"]}>
+          <DispatcherProvider dispatcher={dispatcher}>
+            <NativePushRegistration pushRoles={["Admin"]} />
+          </DispatcherProvider>
+        </UserRolesProvider>
+      </SystemControlsContext>,
+    );
+    await act(async () => {});
+    expect(writes).toHaveLength(0);
   });
 
   test("without a push binding nothing is written", async () => {

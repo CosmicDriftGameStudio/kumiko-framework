@@ -420,6 +420,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "Le lien a déjà été utilisé, a expiré ou appartient à un autre compte. Saisissez à nouveau la nouvelle adresse dans votre profil pour recevoir un nouveau lien.",
   "auth.confirmEmailChange.errorTitle": "Adresse e-mail non modifiée",
+  "auth.confirmEmailChange.retry": "Réessayer",
+  "auth.confirmEmailChange.retryBody":
+    "La connexion a été interrompue ou le serveur n’a pas répondu. Le lien peut encore être valable, vous pouvez donc réessayer.",
+  "auth.confirmEmailChange.retryTitle": "Adresse e-mail pas encore confirmée",
   "auth.confirmEmailChange.signIn": "Se connecter",
   "auth.confirmEmailChange.signInBody":
     "Connectez-vous au compte dont vous voulez modifier l'adresse e-mail, encore avec l'ancienne adresse. La nouvelle s'appliquera ensuite.",
@@ -1379,6 +1383,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.home.allClear": "Tout va bien",
   "kumiko.native.home.statusAsOf": "À jour à {time}",
   "kumiko.native.stale.offlineAsOf": "Pas de connexion, à jour à {time}",
+  "kumiko.native.stale.offlineAsOfDay": "Pas de connexion, à jour au {day} à {time}",
   "kumiko.native.home.create": "Créer",
   "kumiko.native.home.searchEmpty": "Aucun résultat",
   "kumiko.native.home.showAll": "Tout afficher",
@@ -4111,6 +4116,8 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "channel-push:write:record-test-result:title": "Enregistrer le résultat d’une alarme de test",
   "channel-push:query:my-devices:title": "Mes appareils",
   "channel-push:write:remove-session-devices:title": "Supprimer les appareils des sessions fermées",
+  "channel-push:write:release-device-token:title": "Libérer le jeton de l’appareil",
+  "channel-push:write:release-device-token:field:token": "Jeton de l’appareil",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sessions",
   "readiness:write:run-probes:title": "Lancer la vérification du système",
   "readiness:write:run-probes:field:includePaid": "Inclure les vérifications payantes",
@@ -4485,7 +4492,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "pat.errors.mcpNotEnabled": "MCP n'est pas activé pour votre compte.",
   "pat.errors.notAMember": "Cet utilisateur n'est pas membre de l'organisation.",
   "pat.errors.unknownScope": "Cette portée n'est pas proposée par l'application.",
-  "pat.errors.tokenNotActive": "Ce jeton est révoqué, expiré ou inconnu.",
+  "pat.errors.tokenNotActive": "Ce jeton est révoqué ou inconnu.",
   "pat.errors.kindNotAllowed": "Cette application ne propose pas de jetons de ce type.",
   "pat.errors.mcpLifetimeTooLong":
     "Un jeton MCP est valable {maxDays} jours au maximum. Choisissez une durée plus courte.",

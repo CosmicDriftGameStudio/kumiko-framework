@@ -47,6 +47,7 @@ export const answerTestWrite = defineWriteHandler({
         userId,
         sessionId: { in: [...(await sessionIdsOfSamePhone(db, userId, sessionId))] },
         lastTestAt: { ne: null },
+        lastTestOutcome: "accepted",
       },
       { orderBy: { col: "lastTestAt", direction: "desc" }, limit: 1 },
     );

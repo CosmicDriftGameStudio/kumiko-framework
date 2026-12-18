@@ -203,20 +203,14 @@ async function deliverableDevicesOf(
 
 type DeviceOutcome = "reached" | "permanent_failure" | "transient_failure";
 
-async function removeUnregisteredDevice(
-  device: DeliverableDevice,
-  ctx: ChannelContext,
+// The device row lives in its own tenant, so the delete runs as that tenant's system user. The
+// precondition is checked with the delete, so a token the device registered meanwhile survives.
+export async function removeDeviceInItsTenant(
+  db: Parameters<typeof pushDeviceExecutor.delete>[2],
+  log: ChannelContext["log"],
+  device: { readonly id: string; readonly tenantId: TenantId; readonly token: string },
 ): Promise<void> {
   try {
-    // The device row lives in its own tenant, so the delete runs as that tenant's system user. The
-    // precondition is checked with the delete, so a token the device registered meanwhile survives.
-    const db =
-      ctx.systemDb === undefined
-        ? ctx.db
-        : scopeTenantDbToTenant(
-            ctx.systemDb.acknowledgeCrossTenant(CROSS_TENANT_REASON),
-            device.tenantId,
-          );
     const result = await pushDeviceExecutor.delete(
       { id: device.id },
       createSystemUser(device.tenantId),
@@ -225,8 +219,22 @@ async function removeUnregisteredDevice(
     );
     if (!result.isSuccess) throw new Error(result.error.message);
   } catch (err) {
-    ctx.log?.warn(`push device removal failed: ${errorKindOf(err)}`, { deviceId: device.id });
+    log?.warn(`push device removal failed: ${errorKindOf(err)}`, { deviceId: device.id });
   }
+}
+
+async function removeUnregisteredDevice(
+  device: DeliverableDevice,
+  ctx: ChannelContext,
+): Promise<void> {
+  const db =
+    ctx.systemDb === undefined
+      ? ctx.db
+      : scopeTenantDbToTenant(
+          ctx.systemDb.acknowledgeCrossTenant(CROSS_TENANT_REASON),
+          device.tenantId,
+        );
+  await removeDeviceInItsTenant(db, ctx.log, device);
 }
 
 async function sendToDevice(

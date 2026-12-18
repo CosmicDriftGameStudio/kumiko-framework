@@ -232,6 +232,7 @@ async function newMember(): Promise<string> {
     passwordHash: "x",
     emailVerified: true,
   });
+  await seedTenant(stack.db, { id: tenantId, key: `t-${tenantId}`, name: "Tenant" });
   await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
   return id;
 }
@@ -784,6 +785,7 @@ describe("delivery catalog :: platform recipients in the system tenant", () => {
       emailVerified: true,
       roles: ["SystemAdmin"],
     });
+    await seedTenant(stack.db, { id: memberOf, key: `t-${memberOf}`, name: "Tenant" });
     await seedTenantMembership(stack.db, { userId: id, tenantId: memberOf, roles: ["Member"] });
     return id;
   }

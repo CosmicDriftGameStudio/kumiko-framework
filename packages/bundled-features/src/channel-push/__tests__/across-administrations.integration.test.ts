@@ -8,7 +8,7 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { buildChannelContext, withSystemDbFor } from "../../delivery/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import {
   PUSH_TEST_JOB,
   PUSH_TEST_MAX_LATENESS_MS,
@@ -38,6 +38,7 @@ let ctx: DeviceStack;
 
 beforeAll(async () => {
   ctx = await setupDeviceStack();
+  await seedTenant(ctx.stack.db, { id: OTHER_TENANT, key: "other", name: "Other" });
 });
 afterAll(async () => {
   await ctx.stack.cleanup();

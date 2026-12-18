@@ -408,6 +408,104 @@ describe("list panel row like the web card", () => {
     expect(screen.queryByTestId("dashboard-panel-cases-row-0-action-open")).toBeNull();
   });
 
+  test("a data column whose link cannot be resolved keeps its text in the row", async () => {
+    render(
+      inDashboard(
+        [
+          {
+            kind: "list",
+            id: "customers",
+            label: "Customers",
+            query: "demo:query:customers",
+            columns: [
+              { field: "name", cardTitle: true },
+              { field: "contact", linkScreenField: "contactScreen" },
+            ],
+          },
+        ],
+        {
+          navigations: [],
+          dispatcher: dispatcherAnswering({
+            "demo:query:customers": {
+              isSuccess: true,
+              data: { rows: [{ name: "Acme", contact: "Ada Lovelace" }] },
+            },
+          }),
+        },
+      ),
+    );
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-customers-row-0"));
+    expect(row.textContent).toContain("Ada Lovelace");
+    expect(screen.queryByTestId("dashboard-panel-customers-row-0-action-contact")).toBeNull();
+  });
+
+  test("a linked cardTitle column opens its screen when the panel has no rowLink", async () => {
+    const navigations: unknown[] = [];
+    render(
+      inDashboard(
+        [
+          {
+            kind: "list",
+            id: "customers",
+            label: "Customers",
+            query: "demo:query:customers",
+            columns: [{ field: "name", cardTitle: true, linkScreenField: "nameScreen" }],
+          },
+        ],
+        {
+          navigations,
+          dispatcher: dispatcherAnswering({
+            "demo:query:customers": {
+              isSuccess: true,
+              data: { rows: [{ name: "Acme", nameScreen: "demo:screen:case" }] },
+            },
+          }),
+        },
+      ),
+    );
+    fireEvent.click(await waitFor(() => screen.getByTestId("dashboard-panel-customers-row-0")));
+    expect(navigations).toEqual([{ screenId: "case" }]);
+  });
+
+  test("with a rowLink the actions sit beside the tappable row, not inside it", async () => {
+    const navigations: unknown[] = [];
+    render(
+      inDashboard(
+        [
+          {
+            ...casesPanel,
+            rowLink: { screenField: "rowScreen" },
+          },
+        ],
+        {
+          navigations,
+          dispatcher: dispatcherAnswering({
+            "demo:query:cases": {
+              isSuccess: true,
+              data: {
+                rows: [
+                  {
+                    matter: "Leaking roof",
+                    open: "Open case",
+                    openScreen: "demo:screen:case",
+                    rowScreen: "demo:screen:other",
+                  },
+                ],
+              },
+            },
+          }),
+        },
+      ),
+    );
+    const action = await waitFor(() =>
+      screen.getByTestId("dashboard-panel-cases-row-0-action-open"),
+    );
+    const row = screen.getByTestId("dashboard-panel-cases-row-0");
+    expect(row.contains(action)).toBe(false);
+    fireEvent.click(action);
+    expect(navigations).toEqual([{ screenId: "case" }]);
+  });
+
   const taskDashboard = (): ReactElement =>
     inDashboard(
       [

@@ -14,6 +14,7 @@ import { useTranslation } from "../i18n.tsx";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import type { HeaderSearchSpec } from "./header-bridge.ts";
+import { KeyboardRoomContext } from "./keyboard-room.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
@@ -135,9 +136,11 @@ function DrawnSheet({
           automaticallyAdjustKeyboardInsets
         >
           {/* A form in here keeps its own buttons: the header it would reach belongs to the sheet below. */}
-          <SheetHeaderContext value={undefined}>
-            <ScreenHeaderContext value={undefined}>{children}</ScreenHeaderContext>
-          </SheetHeaderContext>
+          <KeyboardRoomContext value={false}>
+            <SheetHeaderContext value={undefined}>
+              <ScreenHeaderContext value={undefined}>{children}</ScreenHeaderContext>
+            </SheetHeaderContext>
+          </KeyboardRoomContext>
         </ScrollView>
         {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
       </View>

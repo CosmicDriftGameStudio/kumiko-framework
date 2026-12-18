@@ -94,6 +94,7 @@ const rowStyles = createThemedStyles((colors) => {
     action: { fontSize: 17, color: colors.primary, ...font },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
+    rowBelow: { paddingHorizontal: 16, paddingBottom: 10 },
     rowAction: { minHeight: 44, justifyContent: "center" },
     todoActions: { paddingLeft: 16 + 10 + 12, paddingRight: 16 },
     error: { fontSize: 13, color: colors.statusBad, ...font },
@@ -170,11 +171,14 @@ function GroupRow({
   ruled,
   onPress,
   testId,
+  below,
   children,
 }: {
   readonly ruled: boolean;
   readonly onPress: (() => void) | undefined;
   readonly testId: string;
+  /** Controls that must stay outside a tappable row: iOS merges a Pressable's children into one VoiceOver element. */
+  readonly below?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -186,12 +190,19 @@ function GroupRow({
       </View>
     );
   }
-  return (
+  const pressable = (
     <Pressable role="button" testID={testId} style={styles.row} onPress={onPress}>
       {ruled ? <RowRule /> : null}
       {children}
       {Platform.OS === "android" ? null : <DisclosureChevron />}
     </Pressable>
+  );
+  if (below === undefined) return pressable;
+  return (
+    <View>
+      {pressable}
+      <View style={styles.rowBelow}>{below}</View>
+    </View>
   );
 }
 
@@ -355,6 +366,99 @@ export function PanelError({
   );
 }
 
+type PanelColumnOf = ReturnType<typeof panelColumnsOf>[number];
+type PanelRowValues = Readonly<Record<string, unknown>>;
+
+function rowBadgesOf(
+  columns: readonly PanelColumnOf[],
+  row: PanelRowValues,
+  locale: string,
+  translate: Translate,
+) {
+  return columns.flatMap((column) => {
+    const text = panelCellText(column, row, locale, translate);
+    const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
+    return text === ""
+      ? []
+      : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
+  });
+}
+
+function rowActionsOf(
+  columns: readonly PanelColumnOf[],
+  row: PanelRowValues,
+  locale: string,
+  translate: Translate,
+  linkOf: (column: PanelColumnOf) => { readonly onPress: () => void } | undefined,
+) {
+  const candidates = columns.map((column) => ({
+    column,
+    text: panelCellText(column, row, locale, translate),
+    link: linkOf(column),
+  }));
+  const actions = candidates.flatMap(({ column, text, link }) =>
+    text === "" || link === undefined ? [] : [{ column, text, onPress: link.onPress }],
+  );
+  // A data column whose link does not resolve keeps its text, like the web cell; only a bare button has nothing to show.
+  const unlinkedTexts = candidates
+    .filter(({ column, link }) => link === undefined && column.display !== "button")
+    .map(({ text }) => text);
+  return { actions, unlinkedTexts };
+}
+
+function RowActionButtons({
+  panelId,
+  index,
+  actions,
+}: {
+  readonly panelId: string;
+  readonly index: number;
+  readonly actions: ReturnType<typeof rowActionsOf>["actions"];
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  return (
+    <View style={styles.actions}>
+      {actions.map((action) => (
+        <Pressable
+          key={action.column.field}
+          role="button"
+          accessibilityLabel={action.text}
+          testID={`dashboard-panel-${panelId}-row-${index}-action-${action.column.field}`}
+          style={styles.rowAction}
+          onPress={action.onPress}
+        >
+          <Text style={styles.action}>{action.text}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function RowBadges({
+  panelId,
+  index,
+  badges,
+}: {
+  readonly panelId: string;
+  readonly index: number;
+  readonly badges: ReturnType<typeof rowBadgesOf>;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  if (badges.length === 0) return null;
+  return (
+    <View style={styles.badges}>
+      {badges.map((badge) => (
+        <NativeStatusBadge
+          key={badge.column.field}
+          value={badge.text}
+          tone={badge.tone}
+          testId={`dashboard-panel-${panelId}-row-${index}-badge-${badge.column.field}`}
+        />
+      ))}
+    </View>
+  );
+}
+
 type ListEnvelope = { readonly rows?: readonly Readonly<Record<string, unknown>>[] };
 
 function useFooterTarget(link: DashboardListPanel["footerLink"]): (() => void) | undefined {
@@ -426,34 +530,37 @@ export function ListPanel({
           (column) => panelTimeText(column, row, locale, translate, nowMs) !== undefined,
         );
         const detail = panelDetailText(columns, row, wide);
+        const badges = rowBadgesOf(layout.badges, row, locale, translate);
+        const linkOf = (column: (typeof columns)[number]) =>
+          column.linkScreenField === undefined
+            ? undefined
+            : screenLinkFor(
+                resolveScreenLink,
+                column.linkScreenField,
+                column.linkParamsField,
+              )(undefined, row);
+        const { actions, unlinkedTexts } = rowActionsOf(
+          layout.actions,
+          row,
+          locale,
+          translate,
+          linkOf,
+        );
         const lines = [
           ...layout.lines
             .filter((column) => column !== timeColumn)
             .map((column) => panelCellText(column, row, locale, translate)),
+          ...unlinkedTexts,
           ...(detail === undefined ? [] : [detail]),
         ].filter((text) => text !== "");
-        const badges = layout.badges.flatMap((column) => {
-          const text = panelCellText(column, row, locale, translate);
-          const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
-          return text === ""
-            ? []
-            : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
-        });
-        const actions = layout.actions.flatMap((column) => {
-          const text = panelCellText(column, row, locale, translate);
-          const link =
-            column.linkScreenField === undefined
-              ? undefined
-              : screenLinkFor(
-                  resolveScreenLink,
-                  column.linkScreenField,
-                  column.linkParamsField,
-                )(undefined, row);
-          return text === "" || link === undefined ? [] : [{ column, text, onPress: link.onPress }];
-        });
         const toneWord = panel.rowToneField === undefined ? undefined : row[panel.rowToneField];
         const tone = typeof toneWord === "string" ? toneNameOf(toneWord) : undefined;
-        const press = linkFor?.(row)?.onPress;
+        const titleLink = layout.title === undefined ? undefined : linkOf(layout.title);
+        const press = linkFor?.(row)?.onPress ?? titleLink?.onPress;
+        const actionsNode =
+          actions.length === 0 ? null : (
+            <RowActionButtons panelId={panel.id} index={index} actions={actions} />
+          );
         if (systemLook) {
           return (
             <TodoCell
@@ -480,6 +587,7 @@ export function ListPanel({
             ruled={index > 0}
             onPress={press}
             testId={`dashboard-panel-${panel.id}-row-${index}`}
+            below={press === undefined ? undefined : (actionsNode ?? undefined)}
           >
             {tone === undefined ? null : (
               <View style={[styles.tile, { backgroundColor: toneFill(theme, tone) }]}>
@@ -490,39 +598,13 @@ export function ListPanel({
               <Text style={styles.title} numberOfLines={2}>
                 {panelTitleText(panel, layout.title, row, locale, translate, wide)}
               </Text>
-              {badges.length === 0 ? null : (
-                <View style={styles.badges}>
-                  {badges.map((badge) => (
-                    <NativeStatusBadge
-                      key={badge.column.field}
-                      value={badge.text}
-                      tone={badge.tone}
-                      testId={`dashboard-panel-${panel.id}-row-${index}-badge-${badge.column.field}`}
-                    />
-                  ))}
-                </View>
-              )}
+              <RowBadges panelId={panel.id} index={index} badges={badges} />
               {withOccurrenceKeys(lines, (line) => line).map(({ entry: line, key: lineKey }) => (
                 <Text key={lineKey} style={styles.line} numberOfLines={2}>
                   {line}
                 </Text>
               ))}
-              {actions.length === 0 ? null : (
-                <View style={styles.actions}>
-                  {actions.map((action) => (
-                    <Pressable
-                      key={action.column.field}
-                      role="button"
-                      accessibilityLabel={action.text}
-                      testID={`dashboard-panel-${panel.id}-row-${index}-action-${action.column.field}`}
-                      style={styles.rowAction}
-                      onPress={action.onPress}
-                    >
-                      <Text style={styles.action}>{action.text}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
+              {press === undefined ? actionsNode : null}
             </View>
             {timeColumn === undefined ? null : (
               <Text style={styles.time}>

@@ -7,6 +7,7 @@ import { formatDeviceLabel, type ParsedDevice, parseUserAgent } from "./web/user
 
 export type OwnLiveSession = {
   readonly id: string;
+  readonly tenantId: string;
   readonly createdAt: unknown;
   readonly expiresAt: unknown;
   readonly signedInAt: unknown;
@@ -18,6 +19,7 @@ export type OwnLiveSession = {
 
 type SessionRow = {
   readonly id: string;
+  readonly tenantId: string;
   readonly createdAt: unknown;
   readonly expiresAt: unknown;
   readonly signedInAt: unknown;
@@ -45,6 +47,7 @@ export async function ownLiveSessions(
     const device = parseUserAgent(userAgent);
     return {
       id: row.id,
+      tenantId: row.tenantId,
       createdAt: row.createdAt,
       expiresAt: row.expiresAt,
       signedInAt: row.signedInAt,

@@ -172,6 +172,19 @@ export type CellView = {
   readonly floor: DeliveryMode | null;
 };
 
+/** The entries as they will look once `mode` is saved: a team default that is a floor keeps what is stronger. */
+export function withOptimisticMode(
+  entries: readonly CellEntry[],
+  mode: DeliveryMode | undefined,
+): readonly CellEntry[] {
+  if (mode === undefined) return entries;
+  return entries.map((entry) => {
+    const { locked, teamDefault } = entry.state;
+    const effective = locked && teamDefault !== null ? strongerMode(teamDefault, mode) : mode;
+    return { ...entry, state: { ...entry.state, effective } };
+  });
+}
+
 export function viewOfCell(entries: readonly CellEntry[]): CellView {
   const [first] = entries;
   if (first === undefined) return { mode: null, floor: null };

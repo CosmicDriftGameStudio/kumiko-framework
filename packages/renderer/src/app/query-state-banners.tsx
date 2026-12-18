@@ -33,11 +33,11 @@ export function QueryErrorBanner({
 }): ReactNode {
   const { Banner, Button } = usePrimitives();
   const t = useTranslation();
-  const formatClock = useContext(StaleNoticeContext);
+  const stampOf = useContext(StaleNoticeContext);
   const offlineLine = useContext(OfflineLineContext);
   const offlineSince =
-    formatClock !== undefined && answeredAt != null && error.code === "network_error"
-      ? formatClock(answeredAt)
+    stampOf !== undefined && answeredAt != null && error.code === "network_error"
+      ? stampOf(answeredAt)
       : undefined;
   if (offlineSince !== undefined && answeredAt != null && offlineLine !== undefined) {
     return offlineLine({ answeredAt, onRetry });
@@ -54,7 +54,12 @@ export function QueryErrorBanner({
           </Button>
         }
       >
-        {t("kumiko.native.stale.offlineAsOf", { time: offlineSince })}
+        {offlineSince.day === undefined
+          ? t("kumiko.native.stale.offlineAsOf", { time: offlineSince.time })
+          : t("kumiko.native.stale.offlineAsOfDay", {
+              day: offlineSince.day,
+              time: offlineSince.time,
+            })}
       </Banner>
     );
   }

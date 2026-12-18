@@ -123,7 +123,7 @@ function answeredList(
 ) {
   return infinite
     ? { rows: state.rows, answerToken: state.completeAnswer }
-    : { rows: data?.rows ?? NO_ROWS, answerToken };
+    : { rows: Array.isArray(data?.rows) ? data.rows : NO_ROWS, answerToken };
 }
 
 // The hub keeps the old data reference for an identical answer, so the answer count, not the
@@ -199,7 +199,7 @@ export function useScreenListRows({
   const infiniteStateRef = useRef(state);
   infiniteStateRef.current = state;
   const loadMoreInFlight = useRef(false);
-  const reloadPagesInFlight = useRef(false);
+  const reloadingPagesKey = useRef<string | null>(null);
 
   const readsOwnRows = !grouped && !restoring;
   const patchesRows = readsOwnRows && (patchEntityName !== undefined || calmLive);
@@ -294,8 +294,8 @@ export function useScreenListRows({
     }
     refreshAggregates();
     loadMoreInFlight.current = true;
-    reloadPagesInFlight.current = true;
     const requestKey = resetKeyRef.current;
+    reloadingPagesKey.current = requestKey;
     setInfiniteState((current) =>
       current.resetKey === requestKey ? { ...current, reloadingPages: true } : current,
     );
@@ -321,7 +321,7 @@ export function useScreenListRows({
       });
     } finally {
       loadMoreInFlight.current = false;
-      reloadPagesInFlight.current = false;
+      if (reloadingPagesKey.current === requestKey) reloadingPagesKey.current = null;
       setInfiniteState((current) =>
         current.resetKey === requestKey ? { ...current, reloadingPages: false } : current,
       );
@@ -348,8 +348,8 @@ export function useScreenListRows({
       reloadAfterPageKey.current = resetKeyRef.current;
       return;
     }
-    // skip: every loaded page is already being reloaded, a second click would only refetch page one beside it
-    if (reloadPagesInFlight.current) return;
+    // skip: every loaded page of this list is already being reloaded, a second click would only refetch page one beside it
+    if (reloadingPagesKey.current === resetKeyRef.current) return;
     if (!(await reloadLoadedPages())) await refetch();
   }, [reloadLoadedPages, refetch]);
   useEffect(() => {

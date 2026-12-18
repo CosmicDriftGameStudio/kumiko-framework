@@ -10,6 +10,7 @@ import {
 } from "react";
 import { View, type ViewProps } from "react-native";
 import { QueryErrorBanner } from "../app/query-state-banners.tsx";
+import { staleStampOf } from "../app/stale-notice-context.ts";
 import type { DispatcherError } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
@@ -57,11 +58,16 @@ export function OfflineSubtitle({
 }): ReactNode {
   const t = useTranslation();
   const formats = useNativeDashboardFormats();
+  const since = staleStampOf(formats, answeredAt);
   return (
     <View accessible {...retryAccessibilityProps(t("kumiko.actions.retry"), onRetry)}>
       <NativeTitleSubtitle
         testID="kumiko-screen-offline"
-        text={t("kumiko.native.stale.offlineAsOf", { time: formats.formatClock(answeredAt) })}
+        text={
+          since.day === undefined
+            ? t("kumiko.native.stale.offlineAsOf", { time: since.time })
+            : t("kumiko.native.stale.offlineAsOfDay", { day: since.day, time: since.time })
+        }
       />
     </View>
   );

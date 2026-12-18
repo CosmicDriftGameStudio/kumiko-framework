@@ -6,6 +6,7 @@ import { usePageVisibility } from "../context/page-visibility-context.tsx";
 import {
   isValidConcurrency,
   type QueryEntryState,
+  type QueryLoadOutcome,
   queryHubKey,
   selectQueryData,
 } from "../context/query-hub.ts";
@@ -33,6 +34,11 @@ export type UseQueryResult<TData> = {
   readonly error: DispatcherError | null;
   readonly loading: boolean;
   readonly refetch: () => Promise<void>;
+};
+
+type RefetchOutcome = {
+  // `refetch` that also says whether a fresh answer arrived, for a caller that must not go on without one.
+  readonly refetchWithOutcome: () => Promise<QueryLoadOutcome>;
 };
 
 type AnswerCount = {
@@ -81,17 +87,17 @@ export function useQuery<TPayload, TResult>(
   contract: QueryContract<TPayload, TResult>,
   payload: NoInfer<TPayload>,
   options?: UseQueryOptions,
-): UseQueryResult<TResult> & AnswerCount;
+): UseQueryResult<TResult> & AnswerCount & RefetchOutcome;
 export function useQuery<TData = unknown>(
   type: string,
   payload: unknown,
   options?: UseQueryOptions,
-): UseQueryResult<TData> & AnswerCount;
+): UseQueryResult<TData> & AnswerCount & RefetchOutcome;
 export function useQuery<TData>(
   target: string | QueryContract<unknown, TData>,
   payload: unknown,
   options: UseQueryOptions = {},
-): UseQueryResult<TData> & AnswerCount {
+): UseQueryResult<TData> & AnswerCount & RefetchOutcome {
   const type = qualifiedNameOf(target);
   const hub = useQueryHub();
   const {
@@ -148,6 +154,10 @@ export function useQuery<TData>(
   const answerSeq = useSyncExternalStore(subscribeAnswers, readAnswerSeq, readAnswerSeq);
 
   const refetch = useCallback((): Promise<void> => hub.load(key, "refetch"), [hub, key]);
+  const refetchWithOutcome = useCallback(
+    (): Promise<QueryLoadOutcome> => hub.loadWithOutcome(key, "refetch"),
+    [hub, key],
+  );
 
   const pageVisibility = usePageVisibility();
   useEffect(() => {
@@ -190,6 +200,7 @@ export function useQuery<TData>(
     // Read at render time: an error or any state change redraws, an unchanged answer wakes nobody.
     answeredAt: state?.settled === true && state.hasData ? hub.getAnsweredAt(key) : null,
     refetch,
+    refetchWithOutcome,
     answerSeq,
   };
 }

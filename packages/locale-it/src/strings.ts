@@ -411,6 +411,10 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "auth.confirmEmailChange.errorBody":
     "Il link è già stato usato, è scaduto o appartiene a un altro account. Inserisci di nuovo il nuovo indirizzo nel tuo profilo per ricevere un altro link.",
   "auth.confirmEmailChange.errorTitle": "Indirizzo e-mail non modificato",
+  "auth.confirmEmailChange.retry": "Riprova",
+  "auth.confirmEmailChange.retryBody":
+    "La connessione si è interrotta o il server non ha risposto. Il link potrebbe essere ancora valido, quindi puoi riprovare.",
+  "auth.confirmEmailChange.retryTitle": "Indirizzo e-mail non ancora confermato",
   "auth.confirmEmailChange.signIn": "Accedi",
   "auth.confirmEmailChange.signInBody":
     "Accedi all'account di cui vuoi cambiare l'indirizzo e-mail, ancora con il vecchio indirizzo. Poi varrà quello nuovo.",
@@ -1362,6 +1366,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.home.allClear": "Tutto in regola",
   "kumiko.native.home.statusAsOf": "Aggiornato alle {time}",
   "kumiko.native.stale.offlineAsOf": "Nessuna connessione, aggiornato alle {time}",
+  "kumiko.native.stale.offlineAsOfDay": "Nessuna connessione, aggiornato il {day} alle {time}",
   "kumiko.native.home.create": "Crea nuovo",
   "kumiko.native.home.searchEmpty": "Nessun risultato",
   "kumiko.native.home.showAll": "Mostra tutto",
@@ -4072,6 +4077,8 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "channel-push:write:record-test-result:title": "Salva il risultato di un allarme di prova",
   "channel-push:query:my-devices:title": "I miei dispositivi",
   "channel-push:write:remove-session-devices:title": "Rimuovi i dispositivi delle sessioni chiuse",
+  "channel-push:write:release-device-token:title": "Rilascia il token del dispositivo",
+  "channel-push:write:release-device-token:field:token": "Token del dispositivo",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sessioni",
   "readiness:write:run-probes:title": "Avvia controllo del sistema",
   "readiness:write:run-probes:field:includePaid": "Includi controlli a pagamento",
@@ -4435,7 +4442,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "pat.errors.mcpNotEnabled": "MCP non è attivato per il tuo account.",
   "pat.errors.notAMember": "Questo utente non è membro dell'organizzazione.",
   "pat.errors.unknownScope": "Questo ambito non è offerto dall'app.",
-  "pat.errors.tokenNotActive": "Questo token è revocato, scaduto o sconosciuto.",
+  "pat.errors.tokenNotActive": "Questo token è revocato o sconosciuto.",
   "pat.errors.kindNotAllowed": "Questa app non offre token di questo tipo.",
   "pat.errors.mcpLifetimeTooLong":
     "Un token MCP può essere valido al massimo {maxDays} giorni. Scegli una durata più breve.",

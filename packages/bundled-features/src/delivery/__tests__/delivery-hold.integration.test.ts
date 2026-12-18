@@ -189,6 +189,29 @@ describe("hold", () => {
     expect(again.status).toBe(422);
   });
 
+  test("the list says who set and who released a hold", async () => {
+    const setter = createTestUser({ id: 61, roles: ["SystemAdmin"], tenantId: SYSTEM_TENANT_ID });
+    const releaser = createTestUser({ id: 62, roles: ["SystemAdmin"], tenantId: SYSTEM_TENANT_ID });
+    const { id } = await harness.stack.http.writeOk<{ id: string }>(
+      DeliveryHandlers.holdDelivery,
+      { reason: "Provider incident", heldTenantId: testTenantId(997) },
+      setter,
+    );
+    await harness.stack.http.writeOk(
+      DeliveryHandlers.releaseHold,
+      { id, mode: "discard" },
+      releaser,
+    );
+
+    const listed = await harness.stack.http.queryOk<{
+      rows: { id: string; setByUserId: string | null; releasedByUserId: string | null }[];
+    }>(DeliveryQueries.holds, {}, operator);
+    const row = listed.rows.find((r) => r.id === id);
+    expect(row?.setByUserId).toBe(setter.id);
+    expect(row?.releasedByUserId).toBe(releaser.id);
+    expect(setter.id).not.toBe(releaser.id);
+  });
+
   test("the hold form offers only what a hold can stop", async () => {
     const options = (kind: "message" | "channel") =>
       harness.stack.http.queryOk<{ rows: { value: string; label: string }[] }>(

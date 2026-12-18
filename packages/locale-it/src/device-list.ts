@@ -7,9 +7,9 @@ export const deviceListIt: Readonly<Record<string, string>> = {
   "channel-push.devices.leadOne":
     "Qui hai effettuato l'accesso. Su telefoni e tablet vedi anche se le notifiche sono attive.",
   "channel-push.devices.leadTwo":
-    "Qui hai effettuato l'accesso. La disconnessione vale per entrambe le amministrazioni. Su telefoni e tablet vedi anche se le notifiche sono attive.",
+    "Qui hai effettuato l'accesso. Un telefono o tablet con le notifiche attive viene disconnesso in entrambe le amministrazioni. Su telefoni e tablet vedi anche se le notifiche sono attive.",
   "channel-push.devices.leadMany":
-    "Qui hai effettuato l'accesso. La disconnessione vale per tutte le tue amministrazioni. Su telefoni e tablet vedi anche se le notifiche sono attive.",
+    "Qui hai effettuato l'accesso. Un telefono o tablet con le notifiche attive viene disconnesso in tutte le tue amministrazioni. Su telefoni e tablet vedi anche se le notifiche sono attive.",
   "channel-push.devices.thisDevice": "Questo dispositivo",
   "channel-push.devices.kindApp": "App",
   "channel-push.devices.unnamedPhone": "Telefono o tablet",

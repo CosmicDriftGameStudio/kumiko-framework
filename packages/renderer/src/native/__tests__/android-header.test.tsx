@@ -15,6 +15,7 @@ const { LARGE_TITLE_HEIGHT } = await import("../header-spec.ts");
 const { COLORS } = await import("../palette.ts");
 const { largeTitleOptions, ScreenHeaderContext } = await import("../screen-header.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
 const { surfaceContainerOf } = await import("../surface-container.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
@@ -59,6 +60,25 @@ function LargeTitleHarness({
   onBridge(useHeaderBridge(navigation, largeTitleOptions));
   return null;
 }
+
+test("a search field takes the new hint color when only the muted foreground changes", () => {
+  const calls: NativeStackNavigationOptions[] = [];
+  const navigation = {
+    setOptions: (options: NativeStackNavigationOptions) => calls.push(options),
+  };
+  let bridge: Bridge | undefined;
+  const page = (mutedForeground: string): ReactElement => (
+    <NativeThemeProvider theme={{ ...COLORS, mutedForeground }}>
+      <BridgeHarness navigation={navigation} onBridge={(made) => (bridge = made)} />
+    </NativeThemeProvider>
+  );
+  const view = render(page("#999999"));
+  act(() => bridge?.setSpec({ search: { placeholder: "Suchen", onChangeText: () => {} } }));
+  expect(calls.at(-1)?.headerSearchBarOptions).toMatchObject({ hintTextColor: "#999999" });
+
+  view.rerender(page("#555555"));
+  expect(calls.at(-1)?.headerSearchBarOptions).toMatchObject({ hintTextColor: "#555555" });
+});
 
 test("a long record title that arrives after the page is up is set smaller", () => {
   const calls: NativeStackNavigationOptions[] = [];

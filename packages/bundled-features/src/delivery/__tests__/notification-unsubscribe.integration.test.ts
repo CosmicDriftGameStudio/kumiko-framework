@@ -33,6 +33,7 @@ import {
 } from "../tables.ts";
 import { createUnsubscribeRoutes } from "../unsubscribe.ts";
 import { signResubscribeToken, signUnsubscribeToken } from "../unsubscribe-tokens.ts";
+import { DeliveryQueries } from "../web/public-names.ts";
 
 const SECRET = "unsubscribe-secret-for-the-catalog-test-0123456789";
 const tenantA: TenantId = testTenantId(761);
@@ -40,6 +41,7 @@ const tenantB: TenantId = testTenantId(762);
 const tenantC: TenantId = testTenantId(763);
 
 const NOTICE = "unsub-cat:notify:deadline";
+const REMINDER = "unsub-cat:notify:deadline-reminder";
 const PLAIN = "unsub-cat:notify:plain";
 const SECURITY = "unsub-cat:notify:sign-in";
 const probe = defineFeature("unsub-cat", (r) => {
@@ -54,6 +56,16 @@ const probe = defineFeature("unsub-cat", (r) => {
   });
   r.notification({
     name: "deadline",
+    unsubscribe: true,
+    catalog: {
+      kind: "notice",
+      category: "deadlines",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+  });
+  r.notification({
+    name: "deadline-reminder",
     unsubscribe: true,
     catalog: {
       kind: "notice",
@@ -469,6 +481,36 @@ describe("the link switches off the whole topic", () => {
     expect(await emailNow()).toMatchObject({ own: "never", effective: "never" });
   });
 
+  test("unsubscribing a topic that is already off offers no undo, and an undo token with nothing to restore does not claim success", async () => {
+    const anna = await person("Anna Zweimal", [tenantA, tenantB]);
+    const token = await tokenFor(anna.id, tenantA);
+    expect(undoTokenOf(await (await confirmForm(token)).text())).toBeDefined();
+
+    const again = await (await confirmForm(token)).text();
+    expect(undoTokenOf(again)).toBeUndefined();
+    expect(again).not.toContain("Switch back on");
+
+    const emptyRestoreToken = await signResubscribeToken(
+      {
+        kind: "user",
+        userId: anna.id,
+        tenantId: tenantA,
+        notificationType: NOTICE,
+        channel: "email",
+        locale: undefined,
+      },
+      new TextEncoder().encode(SECRET),
+      [],
+    );
+    const res = await undo(emptyRestoreToken);
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain("subscribed again");
+    expect((await emailStateOf(anna.id, tenantA)).map((state) => state.effective)).toEqual([
+      "never",
+      "never",
+    ]);
+  });
+
   test("an old undo token without restore keeps the old single-notification behaviour", async () => {
     const anna = await person("Anna Alttoken", [tenantA]);
     await setMail(anna.id, tenantA, PLAIN, "never");
@@ -504,16 +546,49 @@ describe("the link switches off the whole topic", () => {
         RETURN NEW;
       END $$ LANGUAGE plpgsql`;
     await rawSql`CREATE TRIGGER unsub_cat_fail BEFORE INSERT OR UPDATE ON read_notification_preferences FOR EACH ROW EXECUTE FUNCTION unsub_cat_fail()`;
+    let failedPageUndoToken: string | undefined;
     try {
       const res = await confirmForm(await tokenFor(anna.id, tenantA));
       const html = await res.text();
+      expect(res.status).toBe(500);
       expect(html).not.toContain("Done.");
       expect(await prefRows(anna.id, tenantB)).toHaveLength(0);
+      failedPageUndoToken = undoTokenOf(html);
     } finally {
       await rawSql`DROP TRIGGER unsub_cat_fail ON read_notification_preferences`;
     }
+    expect(failedPageUndoToken).toBeDefined();
+    await undo(failedPageUndoToken ?? "");
+    expect((await emailStateOf(anna.id, tenantA)).map((state) => state.effective)).toEqual([
+      "immediate",
+      "immediate",
+    ]);
     expect((await prefRows(anna.id, tenantA)).map((row) => row.notificationType)).toEqual([
       "category:deadlines",
     ]);
+  });
+});
+
+describe("the plan reads the whole topic", () => {
+  const planOf = (userId: string, tenantId: TenantId) =>
+    stack.http.queryOk<{ entries: { tenantId: string; state: string }[] }>(
+      DeliveryQueries.unsubscribePlan,
+      { userId, notificationType: NOTICE, channel: "email" },
+      createTestUser({ id: userId, tenantId, roles: ["SystemAdmin"] }),
+    );
+
+  test("one notification switched off earlier is not 'already off' while another of the topic still mails", async () => {
+    const anna = await person("Anna Einzeln", [tenantA, tenantB]);
+    for (const tenantId of [tenantA, tenantB]) await setMail(anna.id, tenantId, NOTICE, "never");
+
+    const plan = await planOf(anna.id, tenantA);
+    expect(plan.entries.map((entry) => entry.state)).toEqual([
+      "will-unsubscribe",
+      "will-unsubscribe",
+    ]);
+
+    for (const tenantId of [tenantA, tenantB]) await setMail(anna.id, tenantId, REMINDER, "never");
+    const allOff = await planOf(anna.id, tenantA);
+    expect(allOff.entries.map((entry) => entry.state)).toEqual(["already-off", "already-off"]);
   });
 });
