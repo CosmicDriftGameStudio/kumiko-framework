@@ -28,17 +28,15 @@ describe("labels index slot", () => {
     }
   });
 
-  test("the first translation object is released once a second one has been used", () => {
-    const second = makeTranslations("B");
-    const firstRef = (() => {
-      const first = makeTranslations("A");
-      labelsForSuffix(first, ":entity:ticket:field:title");
-      localizedLabels(first, "owner:entity:ticket:field:title");
-      return new WeakRef(first);
-    })();
-    labelsForSuffix(second, ":entity:ticket:field:title");
-    localizedLabels(second, "owner:entity:ticket:field:title");
+  test("held translation objects do not keep their index once another one has been used", () => {
+    const held = Array.from({ length: 20 }, (_, index) => makeTranslations(String(index)));
+    // Only the index owns the returned labels object, so its lifetime is the lifetime of the index.
+    const indexedLabels = held.map(
+      (translations) => new WeakRef(labelsForSuffix(translations, ":entity:ticket:field:title")),
+    );
     Bun.gc(true);
-    expect(firstRef.deref()).toBeUndefined();
+    // The collector scans the stack conservatively, so single stragglers may survive a correct run.
+    expect(indexedLabels.filter((ref) => ref.deref() !== undefined).length).toBeLessThan(5);
+    expect(held).toHaveLength(20);
   });
 });
