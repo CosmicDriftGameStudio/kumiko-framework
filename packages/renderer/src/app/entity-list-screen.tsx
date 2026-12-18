@@ -116,10 +116,12 @@ export function EntityListScreen({
   const entity = schema.entities[screen.entity];
   if (!entity) {
     return (
-      <Banner padded variant="error" testId="kumiko-screen-entity-missing">
-        Entity <Text variant="code">{screen.entity}</Text> referenced by screen{" "}
-        <Text variant="code">{screen.id}</Text> not registered in the schema.
-      </Banner>
+      <ScreenStateFrame>
+        <Banner padded variant="error" testId="kumiko-screen-entity-missing">
+          Entity <Text variant="code">{screen.entity}</Text> referenced by screen{" "}
+          <Text variant="code">{screen.id}</Text> not registered in the schema.
+        </Banner>
+      </ScreenStateFrame>
     );
   }
   // Entity resolved — mount the inner component so useQuery only fires
@@ -866,7 +868,11 @@ function EntityListBody({
   });
 
   if (listRows.firstLoad) {
-    return <QueryLoadingBanner />;
+    return (
+      <ScreenStateFrame>
+        <QueryLoadingBanner />
+      </ScreenStateFrame>
+    );
   }
   if (listRows.error && !listRows.hasData) {
     return (

@@ -159,6 +159,14 @@ describe.each([
     expect(screen.getByTestId("screen-state-frame").contains(notice)).toBe(true);
   });
 
+  test("the first loading notice stands in a scroll area, so it starts below the bar", async () => {
+    const dispatcher = createMockDispatcher({ query: () => new Promise(() => {}) });
+    render(listPage({ answer: answered, dispatcher }, screenId, true));
+
+    const notice = await screen.findByTestId("kumiko-screen-loading");
+    expect(screen.getByTestId("screen-state-frame").contains(notice)).toBe(true);
+  });
+
   test("embedded in another page the notice gets no scroll area of its own", async () => {
     const network = networkAnswering({ isSuccess: false, error: NETWORK_ERROR });
     render(<EmbeddedScreenProvider>{listPage(network, screenId, true)}</EmbeddedScreenProvider>);
