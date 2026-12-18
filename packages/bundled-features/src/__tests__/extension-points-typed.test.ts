@@ -48,6 +48,7 @@ const TYPED_EXTENSION_POINTS = [
   "inboundMailProvider",
   "renderer",
   "deliveryChannel",
+  "deliveryCollectedMailHours",
   "subscriptionProvider",
   "mailTransport",
   "documentIngestProvider",

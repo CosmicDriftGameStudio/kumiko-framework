@@ -9,6 +9,12 @@ export const DELIVERY_COLLECTED_HOURS_EXTENSION = "deliveryCollectedMailHours" a
 
 type CollectedHoursOptions = { readonly hours: readonly number[] };
 
+declare module "@cosmicdrift/kumiko-framework/engine" {
+  interface KumikoExtensionOptionsMap {
+    [DELIVERY_COLLECTED_HOURS_EXTENSION]: CollectedHoursOptions;
+  }
+}
+
 function isCollectedHoursOptions(candidate: unknown): candidate is CollectedHoursOptions {
   return (
     typeof candidate === "object" &&

@@ -420,3 +420,32 @@ describe("an item whose content cannot be opened", () => {
     },
   );
 });
+
+describe("an item with an address that is no URL", () => {
+  test.each(["https://", "https://exa mple.com/x"])(
+    "%s loses its link, the mail goes out",
+    async (url) => {
+      const userId = await member();
+      await queueItem(userId, { title: "Broken link", url });
+      await queueItem(userId, { title: "Good link", url: "https://app.test/good" });
+      transport.sent.length = 0;
+      await collect();
+      expect(mailsTo(userId)).toHaveLength(1);
+      const html = mailsTo(userId)[0]?.html ?? "";
+      expect(html).toContain("Broken link");
+      expect(html).toContain("Good link");
+      expect(html).toContain("https://app.test/good");
+      expect(await waiting(userId)).toHaveLength(0);
+    },
+  );
+});
+
+describe("an item without a title of its own", () => {
+  test("an empty title counts as none", async () => {
+    const userId = await member();
+    await queueItem(userId, { title: "", body: "Details here" });
+    transport.sent.length = 0;
+    await collect();
+    expect(mailsTo(userId)[0]?.html ?? "").toMatch(/<strong>\s*Deadlines\s*<\/strong>/);
+  });
+});
