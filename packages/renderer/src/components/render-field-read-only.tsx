@@ -16,6 +16,17 @@ import { usePrimitives } from "../primitives.tsx";
 import { DISPLAY_TEXT_BY_TYPE, defaultDisplayText } from "./render-field-display-text.ts";
 import { stringValue } from "./render-field-values.ts";
 
+// A React cell that is not registered on this platform (the phone registers none) yields to the
+// `native` branch when that names a format, e.g. `native: { format: "file" }`.
+function nativeFormatOf(
+  renderer: FieldRenderer,
+  componentName: string | undefined,
+): Extract<FieldRenderer, { readonly format: string }> | undefined {
+  if (componentName === undefined) return undefined;
+  const nativeFormat = propertyOf(renderer, "native");
+  return isFormatSpec(nativeFormat) ? nativeFormat : undefined;
+}
+
 // Doesn't resolve the `string` (cross-feature QN) FieldRenderer variant — the
 // list-column path (DataTableCell) doesn't either, so this stays in parity.
 export function FieldRendererOutput({
@@ -29,18 +40,16 @@ export function FieldRendererOutput({
   readonly row?: Readonly<Record<string, unknown>>;
   readonly appLocale: string;
 }): ReactNode {
-  const { Text, JsonView } = usePrimitives();
-  const t = useTranslation();
+  const { Text } = usePrimitives();
   const valueTestId = `field-value-${field.field}`;
   const componentName =
     !isFormatSpec(renderer) && typeof renderer === "object" && renderer !== null
       ? extensionSectionName(renderer)
       : undefined;
   const Component = useColumnRenderer(componentName);
-  // A React cell that is not registered on this platform (the phone registers none) yields to the
-  // `native` branch when that names a format, e.g. `native: { format: "file" }`.
-  const nativeFormat = propertyOf(renderer, "native");
-  if (componentName !== undefined && Component === undefined && isFormatSpec(nativeFormat)) {
+  const nativeFormat =
+    Component === undefined ? nativeFormatOf(renderer, componentName) : undefined;
+  if (nativeFormat !== undefined) {
     return (
       <FieldRendererOutput
         field={field}
@@ -51,35 +60,7 @@ export function FieldRendererOutput({
     );
   }
   if (isFormatSpec(renderer)) {
-    // format:"json" wants the raw value: JsonView stringifies and highlights itself.
-    if (renderer.format === "json") {
-      return <JsonView value={field.value} indent={renderer.indent} testId={valueTestId} />;
-    }
-    if (renderer.format === "file" || renderer.format === "image") {
-      return <FileFieldValue field={field} renderer={renderer} testId={valueTestId} />;
-    }
-    // applyFormatSpec collapses an empty value to "" for list cells; a read-only field shows the
-    // placeholder instead so its label never stands alone. priority keeps its own emptyLabel.
-    if (isEmptyCellValue(field.value) && renderer.format !== "priority") {
-      return <Text testId={valueTestId}>{EMPTY_VALUE_PLACEHOLDER}</Text>;
-    }
-    // App locale as default when the FormatSpec declares none of its own —
-    // otherwise locale-sensitive formats (timestamp/date/number/decimal/
-    // bigInt/unit) fell back to Intl's runtime default instead of the app
-    // language chosen via LocaleProvider. Prefer renderer.locale
-    // when set; coalesce undefined (spread override) back to appLocale.
-    return (
-      <Text testId={valueTestId}>
-        {applyFormatSpec(
-          {
-            ...renderer,
-            locale: stringPropertyOf(renderer, "locale") ?? appLocale,
-          },
-          field.value,
-          t,
-        )}
-      </Text>
-    );
+    return <FormatSpecOutput field={field} renderer={renderer} appLocale={appLocale} />;
   }
   if (componentName !== undefined) {
     if (Component !== undefined) {
@@ -94,6 +75,49 @@ export function FieldRendererOutput({
     rendererWarn(`[kumiko] fieldRenderer "${componentName}" not registered`);
   }
   return <Text testId={valueTestId}>{stringValue(field.value)}</Text>;
+}
+
+function FormatSpecOutput({
+  field,
+  renderer,
+  appLocale,
+}: {
+  readonly field: EditFieldViewModel;
+  readonly renderer: Extract<FieldRenderer, { readonly format: string }>;
+  readonly appLocale: string;
+}): ReactNode {
+  const { Text, JsonView } = usePrimitives();
+  const t = useTranslation();
+  const valueTestId = `field-value-${field.field}`;
+  // format:"json" wants the raw value: JsonView stringifies and highlights itself.
+  if (renderer.format === "json") {
+    return <JsonView value={field.value} indent={renderer.indent} testId={valueTestId} />;
+  }
+  if (renderer.format === "file" || renderer.format === "image") {
+    return <FileFieldValue field={field} renderer={renderer} testId={valueTestId} />;
+  }
+  // applyFormatSpec collapses an empty value to "" for list cells; a read-only field shows the
+  // placeholder instead so its label never stands alone. priority keeps its own emptyLabel.
+  if (isEmptyCellValue(field.value) && renderer.format !== "priority") {
+    return <Text testId={valueTestId}>{EMPTY_VALUE_PLACEHOLDER}</Text>;
+  }
+  // App locale as default when the FormatSpec declares none of its own —
+  // otherwise locale-sensitive formats (timestamp/date/number/decimal/
+  // bigInt/unit) fell back to Intl's runtime default instead of the app
+  // language chosen via LocaleProvider. Prefer renderer.locale
+  // when set; coalesce undefined (spread override) back to appLocale.
+  return (
+    <Text testId={valueTestId}>
+      {applyFormatSpec(
+        {
+          ...renderer,
+          locale: stringPropertyOf(renderer, "locale") ?? appLocale,
+        },
+        field.value,
+        t,
+      )}
+    </Text>
+  );
 }
 
 function FileFieldValue({
