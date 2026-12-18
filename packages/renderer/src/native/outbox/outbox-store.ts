@@ -21,6 +21,8 @@ export type OutboxItem = {
   readonly id: string;
   /** Picks the sender. */
   readonly kind: string;
+  /** What the entry is about, written by the app; the list of unsent entries shows it instead of the kind. */
+  readonly title?: string;
   readonly userId: string;
   /** Tenant of the session that captured it; absent when the server did not name one. */
   readonly tenantId?: string;
@@ -33,7 +35,7 @@ export type OutboxItem = {
   readonly progress: unknown;
   readonly state: OutboxItemState;
   readonly attempts: number;
-  /** Translation key of the reason a failed item was not sent. */
+  /** Translation key of the reason an item has not gone out: the final one of a failed item, or the temporary one of a waiting item. */
   readonly errorKey?: string;
   /** The item file could not be read; it is kept and shown as failed, never sent. */
   readonly unreadable?: true;
@@ -56,6 +58,7 @@ export type OutboxStore = {
   readonly add: (item: {
     readonly id: string;
     readonly kind: string;
+    readonly title?: string;
     readonly userId: string;
     readonly tenantId: string | undefined;
     readonly createdAt: string;
@@ -112,13 +115,18 @@ function isOutboxFile(value: unknown): value is OutboxFile {
   );
 }
 
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === "string";
+}
+
 function isOutboxItem(value: unknown): value is OutboxItem {
   return (
     isPlainObject(value) &&
     typeof value["id"] === "string" &&
     typeof value["kind"] === "string" &&
+    isOptionalString(value["title"]) &&
     typeof value["userId"] === "string" &&
-    (value["tenantId"] === undefined || typeof value["tenantId"] === "string") &&
+    isOptionalString(value["tenantId"]) &&
     typeof value["createdAt"] === "string" &&
     "payload" in value &&
     Array.isArray(value["files"]) &&
@@ -275,6 +283,7 @@ function createOutboxStore(fileStore: NativeFileStore): OutboxStore {
           const item = await writeItem(fileStore, {
             id: input.id,
             kind: input.kind,
+            ...(input.title !== undefined && { title: input.title }),
             userId: input.userId,
             ...(input.tenantId !== undefined && { tenantId: input.tenantId }),
             createdAt: input.createdAt,

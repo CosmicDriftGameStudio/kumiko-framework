@@ -1,5 +1,6 @@
 import type { FetchLike } from "../live/index.ts";
 import { scheduleWithTimeout } from "./schedule-with-timeout.ts";
+import { NetworkUnreachableError } from "./server-access.ts";
 
 export const QUERY_TIMEOUT_MS = 20_000;
 
@@ -62,8 +63,8 @@ export function withQueryTimeout(
         headers: response.headers,
       });
     } catch (error) {
-      // A TypeError is what fetch throws when the network fails; an AbortError would read as the user's cancel.
-      if (timedOut) throw new TypeError(`Query timed out after ${ms} ms`);
+      // What fetch throws when the network fails; an AbortError would read as the user's cancel, and the outbox retries this one.
+      if (timedOut) throw new NetworkUnreachableError(`Query timed out after ${ms} ms`);
       throw error;
     } finally {
       cancel();

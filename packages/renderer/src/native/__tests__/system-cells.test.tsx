@@ -291,6 +291,32 @@ describe("NativeMailRow", () => {
     expect(preview).not.toContain("r-whiteSpace");
   });
 
+  test("a symbol stands in for the avatar, and an avatar text wins over it", () => {
+    const { rerender } = render(
+      <NativeMailRow
+        title="Meldung"
+        time="21:52"
+        subject="Heizung"
+        preview="Kalt."
+        symbol="doc"
+        onPress={noop}
+      />,
+    );
+    screen.getByTestId("mail-symbol");
+    rerender(
+      <NativeMailRow
+        title="Meldung"
+        time="21:52"
+        subject="Heizung"
+        preview="Kalt."
+        symbol="doc"
+        avatarText="AB"
+        onPress={noop}
+      />,
+    );
+    expect(screen.queryByTestId("mail-symbol")).toBeNull();
+  });
+
   test("urgent is a dot, a flag a mark, and screen readers hear both", () => {
     render(
       <NativeMailRow

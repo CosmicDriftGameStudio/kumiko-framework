@@ -4,6 +4,8 @@ import { useTranslation } from "../index.ts";
 import type { AccountContextValue } from "./account-context.ts";
 import { isAppInitiatedLeave } from "./app-initiated-leave.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
+import { isSystemLook } from "./system-look.ts";
+import { useNativeTheme } from "./theme.tsx";
 
 export type PasswordPage = "none" | "change" | "forgot";
 
@@ -26,6 +28,13 @@ export function useAccountSubpageTitle(page: PasswordPage): void {
   setTitleRef.current = header?.setTitle;
   const tRef = useRef(t);
   tRef.current = t;
+  const systemLook = isSystemLook(useNativeTheme());
+  const enableLargeTitleRef = useRef(header?.enableLargeTitle);
+  enableLargeTitleRef.current = header?.enableLargeTitle;
+  // Apple's Settings pages open with a large title; the brand look and Android keep the small bar title.
+  useEffect(() => {
+    if (systemLook) enableLargeTitleRef.current?.();
+  }, [systemLook]);
   const subpageShown = useRef(false);
   useEffect(() => {
     if (page === "none" && !subpageShown.current) return;

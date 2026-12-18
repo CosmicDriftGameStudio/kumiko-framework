@@ -43,6 +43,7 @@ import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
+import { useSearchCapsuleContentInset } from "./search-capsule-inset.ts";
 import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { SidebarSearchRow } from "./sidebar-search.tsx";
@@ -302,6 +303,7 @@ export function HomeList({
     hiddenQualifiedName,
     sidebar,
   });
+  const searchInset = useSearchCapsuleContentInset(!searchInList);
   const { scrollRef, viewport, revealRow } = useScrollReveal();
   const refresh = useScreenRefresh(true);
   // An app with its own look leads with its state; the account moves to the end like a settings entry.
@@ -327,6 +329,7 @@ export function HomeList({
                 style={inSidebar ? sidebarFill : styles.fill}
                 contentContainerStyle={belowFabStyleOf(createButton)}
                 contentInsetAdjustmentBehavior="automatic"
+                contentInset={searchInset}
                 keyboardShouldPersistTaps="handled"
               >
                 {collapsingTitle.largeTitle}

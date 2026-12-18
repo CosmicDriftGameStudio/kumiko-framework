@@ -29,6 +29,8 @@ export type OutboxSender = (item: OutboxItem, ctx: OutboxSendContext) => Promise
 
 export const OUTBOX_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
 export const OUTBOX_UNEXPECTED_ERROR_KEY = "kumiko.native.outbox.error.unexpected";
+export const OUTBOX_NO_CONNECTION_KEY = "kumiko.native.outbox.error.noConnection";
+export const OUTBOX_SERVER_UNAVAILABLE_KEY = "kumiko.native.outbox.error.serverUnavailable";
 
 /** Starts `run` after `ms`; the returned function cancels it. */
 export type OutboxSchedule = (run: () => void, ms: number) => () => void;
@@ -66,8 +68,19 @@ export function outboxOutcomeOfError(
   return isRetryableStatus(error.httpStatus) ? { retry: true } : { failed: error.i18nKey };
 }
 
-// Only a request that never reached the server is a network failure; any other TypeError is a bug in the sender or its data and fails the item.
+// A request cut off by a timeout or an abort ended without an answer: the server may just be slow or stopped, so it is tried again.
+function isCutOffRequest(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error.name === "AbortError" || error.name === "TimeoutError")
+  );
+}
+
+// Only a request that never reached the server (or was cut off without an answer) is a network failure; any other TypeError is a bug in the sender or its data and fails the item.
 function outcomeOfThrown(error: unknown): OutboxSendOutcome {
+  if (isCutOffRequest(error)) return { retry: true, noNetwork: true };
   if (error instanceof FileUploadFailedError) {
     if (!error.fromServer) return { retry: true, noNetwork: true };
     if (isRetryableStatus(error.httpStatus)) return { retry: true };
@@ -190,10 +203,13 @@ export function createOutboxRunner(options: {
           await store.removeSent(item.id);
           retryStep = 0;
         } else if ("retry" in outcome) {
-          await store.update(item.id, ({ errorKey: _errorKey, ...current }) => ({
+          // The reason stays on the waiting item, so the list can say why it has not gone out yet.
+          await store.update(item.id, (current) => ({
             ...current,
             state: "waiting",
             attempts: current.attempts + 1,
+            errorKey:
+              outcome.noNetwork === true ? OUTBOX_NO_CONNECTION_KEY : OUTBOX_SERVER_UNAVAILABLE_KEY,
           }));
           if (outcome.noNetwork === true) return "retry-later";
           result = "retry-later";

@@ -284,6 +284,56 @@ describe("outbox runner", () => {
     expect(call).toBe(5);
   });
 
+  test("a request cut off while the server hung is tried again and says there is no connection", async () => {
+    for (const name of ["AbortError", "TimeoutError"]) {
+      const store = startedStore(fakeDisk());
+      const item = await addItem(store);
+      const { runner } = runnerFor(store, {
+        inspection: async () => {
+          throw new DOMException("The operation was aborted", name);
+        },
+      });
+      runner.kick();
+      await settle();
+      expect(store.snapshot()).toMatchObject([
+        {
+          id: item.id,
+          state: "waiting",
+          errorKey: "kumiko.native.outbox.error.noConnection",
+        },
+      ]);
+    }
+  });
+
+  test("a server that answers 503 keeps the item waiting with its own reason", async () => {
+    const store = startedStore(fakeDisk());
+    await addItem(store);
+    const { runner } = runnerFor(store, {
+      inspection: async () =>
+        outboxOutcomeOfError({ code: "internal", httpStatus: 503, i18nKey: "x", message: "down" }),
+    });
+    runner.kick();
+    await settle();
+    expect(store.snapshot()).toMatchObject([
+      { state: "waiting", errorKey: "kumiko.native.outbox.error.serverUnavailable" },
+    ]);
+  });
+
+  test("an item keeps the title it was queued with", async () => {
+    const store = startedStore(fakeDisk());
+    const item = await store.add({
+      id: "titled",
+      kind: "inspection",
+      userId: "user-a",
+      tenantId: "tenant-1",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      payload: {},
+      files: [],
+      title: "Heizung ausgefallen",
+    });
+    expect(item.title).toBe("Heizung ausgefallen");
+  });
+
   test("a 4xx answer marks the item failed with the server's reason", () => {
     expect(
       outboxOutcomeOfError({

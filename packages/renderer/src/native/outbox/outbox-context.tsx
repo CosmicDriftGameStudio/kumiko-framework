@@ -39,6 +39,8 @@ export class OutboxUnavailableError extends Error {
 export type OutboxEnqueueInput = {
   /** Picks the sender in `outboxSenders`; the list of waiting items shows it through the translation. */
   readonly kind: string;
+  /** What the entry is about, e.g. the start of a message with the flat; shown in the list of unsent entries instead of the kind. */
+  readonly title?: string;
   /** Must survive JSON. */
   readonly payload: unknown;
   readonly files?: readonly OutboxFileInput[];
@@ -220,6 +222,7 @@ export function OutboxProvider({
       const item = await store.add({
         id: newOutboxId(),
         kind: input.kind,
+        ...(input.title !== undefined && { title: input.title }),
         userId,
         tenantId,
         createdAt: new Date(nowRef.current()).toISOString(),

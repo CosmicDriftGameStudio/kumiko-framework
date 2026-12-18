@@ -686,6 +686,14 @@ describe("the iPhone system look", () => {
     expect(navigations).toEqual([]);
   });
 
+  test("a to-do title may wrap to two lines instead of being cut after one", async () => {
+    setPlatformOs("ios");
+    render(dashboardOf(todoPanel, todoRows, []));
+    const title = await waitFor(() => screen.getByText("Leaking roof"));
+    // react-native-web keeps a single-line text on one line with white-space: nowrap; two lines clamp instead.
+    expect(title.className).not.toMatch(/whiteSpace/);
+  });
+
   test("without swipe rows and menus the actions stand as buttons in the cell", async () => {
     setPlatformOs("ios");
     const navigations: unknown[] = [];

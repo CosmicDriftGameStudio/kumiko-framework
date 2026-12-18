@@ -102,6 +102,7 @@ const rowStyles = createThemedStyles((colors) => {
     body: { flex: 1, paddingLeft: TEXT_GAP, gap: 2 },
     bodyBare: { paddingLeft: ROW_INSET },
     title: { fontSize: 17, fontWeight: "600", color: colors.foreground, ...font },
+    titleRegular: { fontWeight: "400" },
     textMuted: { color: colors.mutedForeground },
     textStruck: { textDecorationLine: "line-through" },
     tileMuted: { opacity: 0.45 },
@@ -310,6 +311,13 @@ function StatusTile({
   );
 }
 
+// A time column that carries its own label ("Last active: 18.12., 12:25") reads as a text line, not as the short trailing time.
+function trailingTimeOf<C extends ListColumnViewModel>(roles: {
+  readonly time?: C | undefined;
+}): C | undefined {
+  return roles.time?.cardLabel === true ? undefined : roles.time;
+}
+
 function metaPartOf(
   row: ListRowViewModel,
   col: ListColumnViewModel,
@@ -337,7 +345,7 @@ function splitMetaColumns<C extends ListColumnViewModel>({
   readonly hasText: (col: C) => boolean;
 }): { metaColumns: C[]; paragraphs: C[] } {
   const lineColumns = cardMetaLines(
-    roles.meta.filter((col) => col !== roles.time && !editedFields.has(col.field)),
+    roles.meta.filter((col) => col !== trailingTimeOf(roles) && !editedFields.has(col.field)),
   ).flat();
   const isParagraph = (col: C): boolean => paragraphsAllowed && col.multiline === true;
   return {
@@ -431,6 +439,8 @@ function RowText({
   const statusPart = statusPartOf(roles.status, row, editedFields, system, text);
   const dimmed = look.muted ? styles.textMuted : undefined;
   const struck = look.struck ? styles.textStruck : undefined;
+  // Settings and Contacts set the title regular; bold marks an exception or a column the author emphasised.
+  const regularTitle = system && dotTone === undefined && roles.title?.emphasis !== true;
   return (
     <View
       style={[
@@ -443,7 +453,13 @@ function RowText({
         {dotTone === undefined ? null : <StatusDot tone={dotTone} />}
         <Text
           numberOfLines={roles.title?.multiline === true ? 2 : 1}
-          style={[styles.title, styles.titleText, dimmed, struck]}
+          style={[
+            styles.title,
+            regularTitle ? styles.titleRegular : undefined,
+            styles.titleText,
+            dimmed,
+            struck,
+          ]}
         >
           {text(roles.title)}
         </Text>
@@ -600,7 +616,8 @@ function RowContent({
   const styles = useThemedStyles(rowStyles);
   const t = useTranslation();
   const roles = cardColumnRoles(props.columns);
-  const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
+  const trailingTime = trailingTimeOf(roles);
+  const time = trailingTime === undefined ? "" : timeText(row, trailingTime, locale, t, Date.now());
   // A tap in select mode chooses the row and opens nothing.
   const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
   const dotTone =

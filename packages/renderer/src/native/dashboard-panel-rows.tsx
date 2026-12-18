@@ -212,7 +212,7 @@ type TodoAction = {
   readonly onPress: () => void;
 };
 
-/** The "to do" cell of the iPhone system look: tone dot, one-line title, two-line sentence; a tap opens the row's link, swipe and long press hold the actions. Without both system controls the actions stand as small buttons in the cell. */
+/** The "to do" cell of the iPhone system look: tone dot, title of up to two lines, two-line sentence; a tap opens the row's link, swipe and long press hold the actions. Without both system controls the actions stand as small buttons in the cell. */
 function TodoCell({
   testId,
   ruled,
@@ -273,7 +273,7 @@ function TodoCell({
       />
       <View style={styles.texts}>
         <View style={styles.todoTop}>
-          <Text style={styles.todoTitle} numberOfLines={1}>
+          <Text style={styles.todoTitle} numberOfLines={2}>
             {title}
           </Text>
           {time === undefined ? null : <Text style={styles.time}>{time}</Text>}

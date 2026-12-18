@@ -149,7 +149,7 @@ export const sessionMineScreen: ProjectionListScreenDefinition = {
     {
       field: "lastSeenAt",
       label: i18nKey("sessions.mine.col.lastSeenAt"),
-      renderer: { format: "relativeTime" },
+      renderer: { format: "timestamp" },
       cardLabel: true,
     },
     {

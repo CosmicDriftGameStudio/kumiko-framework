@@ -105,6 +105,12 @@ const cellStyles = createThemedStyles((colors) => {
       justifyContent: "center",
     },
     avatarText: { fontSize: 17, fontWeight: "500", color: colors.destructiveForeground, ...font },
+    mailSymbol: {
+      width: AVATAR_SIZE,
+      height: AVATAR_SIZE,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     mailBody: { flex: 1, gap: 2 },
     mailTopLine: { flexDirection: "row", alignItems: "center", gap: 6 },
     mailDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.destructive },
@@ -544,6 +550,8 @@ export type NativeMenuAction = {
 export type NativeMailRowProps = {
   /** One or two letters on the grey disc; without it the row has no avatar. */
   readonly avatarText?: string;
+  /** A grey symbol key in the avatar's place, e.g. where the entry came from; `avatarText` wins when both are set. */
+  readonly symbol?: string;
   readonly title: string;
   readonly time: string;
   readonly subject: string;
@@ -589,6 +597,7 @@ function MailRowMenu({
 /** A mail-list row: sender and time on top, subject, two lines of preview. */
 export function NativeMailRow({
   avatarText,
+  symbol,
   title,
   time,
   subject,
@@ -603,6 +612,7 @@ export function NativeMailRow({
 }: NativeMailRowProps): ReactNode {
   const styles = useThemedStyles(cellStyles);
   const theme = useNativeTheme();
+  const hasLead = avatarText !== undefined || symbol !== undefined;
   const spoken = [urgent, flag, title, time, subject, preview].filter(
     (part): part is string => part !== undefined && part !== "",
   );
@@ -616,12 +626,14 @@ export function NativeMailRow({
           onPress={onPress}
           style={styles.mailRow}
         >
-          {ruled ? (
-            <RowRule inset={avatarText === undefined ? ROW_CONTENT_INSET : MAIL_TEXT_INSET} />
-          ) : null}
-          {avatarText === undefined ? null : (
+          {ruled ? <RowRule inset={hasLead ? MAIL_TEXT_INSET : ROW_CONTENT_INSET} /> : null}
+          {avatarText !== undefined ? (
             <View aria-hidden style={styles.avatar}>
               <Text style={styles.avatarText}>{avatarText}</Text>
+            </View>
+          ) : symbol === undefined ? null : (
+            <View aria-hidden testID="mail-symbol" style={styles.mailSymbol}>
+              <ControlSymbol name={symbol} size={26} color={theme.mutedForeground} />
             </View>
           )}
           <View style={styles.mailBody}>

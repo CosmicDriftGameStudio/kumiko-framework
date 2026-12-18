@@ -132,9 +132,11 @@ On Android the cover comes with the `background` state, which can be after the s
 
 ## Capturing without network
 
-A hand-built screen that records something in a place without reception hands it to the outbox instead of the server. With `fileStore` in the system controls, `useOutbox().enqueue({ kind, payload, files })` copies the files into private app storage, writes the entry last and resolves once it is stored; the user can leave the screen at once. Without `fileStore` it rejects with `OutboxUnavailableError`.
+A hand-built screen that records something in a place without reception hands it to the outbox instead of the server. With `fileStore` in the system controls, `useOutbox().enqueue({ kind, payload, files })` copies the files into private app storage, writes the entry last and resolves once it is stored (pass `title`, the start of the entry's text, so the list names it and not just its kind); the user can leave the screen at once. Without `fileStore` it rejects with `OutboxUnavailableError`.
 
 The app supplies one sender per `kind` through `outboxSenders` on `KumikoNativeApp`. The outbox sends one entry at a time, the oldest first, and only those of the signed-in user in the tenant of the session; an entry is never sent to another tenant, even for the same person. It tries again when an entry is added, when the network returns, when the app comes to the foreground and after a sign-in, and while the app stays open and online after 5, 15, 30 and 60 seconds, then every minute. No network, a 5xx and a 429 are retried, never marked failed. Each entry gets one try per round, so an entry the server keeps refusing or a failed one never holds back the younger ones; only a missing connection ends the round early. A sender reports that with `{ retry: true, noNetwork: true }`, which `outboxOutcomeOfError` sets for you.
+
+A request that was cut off (the server hung, the connection dropped, the query timeout ended it) is sent again with the usual waiting times and the list says "No connection to the server"; only a 4xx answer or a sender that throws something else marks the entry as not sent. On the iPhone the list is a grouped list, and a failed entry swipes to "Send again" and "Delete".
 
 ```tsx illustration
 import { type OutboxSender, outboxOutcomeOfError } from "@cosmicdrift/kumiko-renderer/native";
