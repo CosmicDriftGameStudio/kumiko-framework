@@ -8,6 +8,8 @@ import {
   hasChannel,
   isInstantCategory,
   isOn,
+  lastCollectedText,
+  latestCollectedAt,
   MODE_LABEL_KEYS,
   type NotificationSettingsResult,
   nextCollectedText,
@@ -18,7 +20,7 @@ import {
   withOptimisticMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { type ReactNode, useContext, useState } from "react";
+import { Fragment, type ReactNode, useContext, useState } from "react";
 import { ActivityIndicator, ScrollView } from "react-native";
 import { dispatcherErrorText, useLocale, useNav, useQuery, useTranslation } from "../../index.ts";
 import { NativeButton } from "../button.tsx";
@@ -236,12 +238,14 @@ function PushSwitches({
 }
 
 function MailRows({
+  data,
   mailChoices,
   switches,
   cell,
   save,
   openChoice,
 }: {
+  readonly data: NotificationSettingsResult;
   readonly mailChoices: readonly SettingsCategory[];
   readonly switches: readonly SettingsCategory[];
   readonly cell: CellOf;
@@ -252,25 +256,31 @@ function MailRows({
   const modeLabel = (mode: DeliveryMode): string => t(MODE_LABEL_KEYS[mode]);
   const onOffLabel = (mode: DeliveryMode): string =>
     t(isOn(mode) ? "delivery.settings.mode.on" : "delivery.settings.mode.off");
+  const isCollecting = (category: SettingsCategory): boolean =>
+    cell(category, CHANNEL_EMAIL).entries.some((entry) => entry.state.effective === "collected");
+  // The notes stand once, directly under the first category that is collected.
+  const firstCollecting = mailChoices.find(isCollecting);
   return (
     <>
       {mailChoices.map((category, index) => {
         const mail = cell(category, CHANNEL_EMAIL);
         return (
-          <Row
-            key={category.category}
-            testID={`notification-${category.category}-email`}
-            label={t(category.labelKey)}
-            trailing={
-              <ValueText>
-                {mail.view.mode === null
-                  ? t("delivery.settings.differs")
-                  : modeLabel(mail.view.mode)}
-              </ValueText>
-            }
-            ruled={index > 0}
-            onPress={() => openChoice(category.category)}
-          />
+          <Fragment key={category.category}>
+            <Row
+              testID={`notification-${category.category}-email`}
+              label={t(category.labelKey)}
+              trailing={
+                <ValueText>
+                  {mail.view.mode === null
+                    ? t("delivery.settings.differs")
+                    : modeLabel(mail.view.mode)}
+                </ValueText>
+              }
+              ruled={index > 0}
+              onPress={() => openChoice(category.category)}
+            />
+            {category === firstCollecting && <CollectedNotes data={data} />}
+          </Fragment>
         );
       })}
       {switches.map((category, index) => {
@@ -425,18 +435,29 @@ function MailBlockedNote({ data }: { readonly data: NotificationSettingsResult }
   );
 }
 
-/** When the next collected mail goes out: the earliest one among the administrations that collect, in that administration's time zone. */
-function NextCollectedNote({ data }: { readonly data: NotificationSettingsResult }): ReactNode {
+/** When the next collected mail goes out and when the last one went out: among the administrations that collect, in that administration's time zone. */
+function CollectedNotes({ data }: { readonly data: NotificationSettingsResult }): ReactNode {
   const t = useTranslation();
   const locale = useLocale().locale();
+  const now = Temporal.Now.instant();
   const next = earliestCollectedAt(data, data.tenants);
-  if (next === null) return null;
+  const latest = latestCollectedAt(data, data.tenants);
+  const last = lastCollectedText(latest?.lastAt ?? null, now, locale, t, latest?.timeZone);
   return (
-    <Note testID="notification-collected-next">
-      {t("delivery.settings.collectedNext", {
-        when: nextCollectedText(next.nextAt, Temporal.Now.instant(), locale, t, next.timeZone),
-      })}
-    </Note>
+    <>
+      {next !== null && (
+        <Note testID="notification-collected-next">
+          {t("delivery.settings.collectedNext", {
+            when: nextCollectedText(next.nextAt, now, locale, t, next.timeZone),
+          })}
+        </Note>
+      )}
+      {last !== "" && (
+        <Note testID="notification-collected-last">
+          {t("delivery.settings.collectedLast", { when: last })}
+        </Note>
+      )}
+    </>
   );
 }
 
@@ -503,6 +524,7 @@ function MainPage({
       {mailChoices.length + switches.length > 0 ? (
         <Group title={t("kumiko.native.notifications.mailGroup")}>
           <MailRows
+            data={data}
             mailChoices={mailChoices}
             switches={switches}
             cell={cell}
@@ -511,7 +533,6 @@ function MainPage({
           />
         </Group>
       ) : null}
-      <NextCollectedNote data={data} />
       <MailBlockedNote data={data} />
       {data.always.length > 0 ? (
         <Note testID="notification-always-note">{t("kumiko.native.notifications.mailAlways")}</Note>

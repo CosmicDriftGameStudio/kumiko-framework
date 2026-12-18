@@ -2,6 +2,7 @@ import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import * as z from "zod";
+import { collectedOriginSchema } from "./collected-origin.ts";
 import { parseSealedPayload } from "./parse-sealed-payload.ts";
 
 export const channelMessageSchema = z.object({
@@ -15,6 +16,7 @@ export const channelMessageSchema = z.object({
 const deliveryJobContentSchema = z.object({
   address: z.string(),
   message: channelMessageSchema,
+  origin: collectedOriginSchema.optional(),
 });
 
 export type DeliveryJobContent = z.infer<typeof deliveryJobContentSchema>;

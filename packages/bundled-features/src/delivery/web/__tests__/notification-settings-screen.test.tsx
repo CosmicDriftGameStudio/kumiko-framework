@@ -130,6 +130,7 @@ function fakeServer(options: {
     always: [{ category: "login", labelKey: "cat.login.label", hintKey: "cat.login.hint" }],
     collectedMail: {
       hours: [9, 15],
+      lastAt: "2026-12-18T08:00:00Z",
       nextAtByTenant: { t1: "2026-12-18T14:00:00Z", t2: "2026-12-19T08:00:00Z" },
       timeZoneByTenant: { t1: "Europe/Berlin", t2: "Europe/Berlin" },
     },
@@ -697,6 +698,7 @@ describe("NotificationSettingsScreen", () => {
       mount(none);
       await screen.findByText("Action needed");
       expect(screen.queryByText(/Next combined email/)).toBeNull();
+      expect(screen.queryByText(/Last combined email/)).toBeNull();
       cleanup();
 
       const both = fakeServer({
@@ -710,6 +712,7 @@ describe("NotificationSettingsScreen", () => {
       mount(both);
       await screen.findByText("Action needed");
       expect(await screen.findAllByText(/^Next combined email: today, 3:00\sPM$/)).toHaveLength(1);
+      expect(await screen.findAllByText(/^Last combined email: today, 9:00\sAM$/)).toHaveLength(1);
     });
 
     test("the sentence with the times stands at the field once collected is chosen, and not before", async () => {
@@ -719,16 +722,18 @@ describe("NotificationSettingsScreen", () => {
         collected: ["action"],
       });
       mount(chosen);
-      const sentence = await screen.findByText(/Everything new arrives together in one email/);
+      const sentence = await screen.findByText(
+        /Everything new about this arrives together in one email/,
+      );
       expect(sentence.textContent).toMatch(
-        /^Everything new arrives together in one email, at 9:00\sAM and 3:00\sPM\. Urgent things still arrive right away\.$/,
+        /^Everything new about this arrives together in one email, at 9:00\sAM and 3:00\sPM\. With nothing new, no email is sent\. What you have read by then is left out\. Notifications marked as urgent still arrive right away\.$/,
       );
       cleanup();
 
       const notChosen = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action"] });
       mount(notChosen);
       await screen.findByText("Action needed");
-      expect(screen.queryByText(/Everything new arrives together in one email/)).toBeNull();
+      expect(screen.queryByText(/Everything new about this arrives together/)).toBeNull();
     });
 
     test("with several workspaces in view the earliest next email is named", async () => {

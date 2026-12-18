@@ -39,6 +39,7 @@ const featureTexts = {
   "delivery.settings.mode.collected": "Collected",
   "delivery.settings.modeHint.collected": "Everything new comes in one email at {times}.",
   "delivery.settings.collectedNext": "Next collected email: {when}",
+  "delivery.settings.collectedLast": "Last collected email: {when}",
   "delivery.settings.timesAnd": "and",
   "delivery.settings.when.today": "today, {time}",
   "delivery.settings.when.tomorrow": "tomorrow, {time}",
@@ -99,6 +100,7 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
     always: [],
     collectedMail: {
       hours: [9, 15],
+      lastAt: null as string | null,
       nextAtByTenant: {} as Record<string, string>,
       timeZoneByTenant: {} as Record<string, string>,
     },
@@ -312,6 +314,7 @@ function collectedSettings(
     })),
     collectedMail: {
       hours: [9, 15],
+      lastAt: "2026-12-18T08:00:00Z",
       nextAtByTenant,
       timeZoneByTenant: Object.fromEntries(
         tenants.map((tenant) => [tenant.tenantId, "Europe/Berlin"]),
@@ -367,10 +370,39 @@ describe("collected mail", () => {
     expect((await screen.findByTestId("notification-collected-next")).textContent).toContain(
       "Next collected email:",
     );
+    expect((await screen.findByTestId("notification-collected-last")).textContent).toMatch(
+      /^Last collected email: today, 9:00\sAM$/,
+    );
     cleanup();
     mount(<SettingsScreen />, { settings: collectedSettings([mine], next, []) });
     await screen.findByTestId("notification-settings-page");
     expect(screen.queryByTestId("notification-collected-next")).toBeNull();
+    expect(screen.queryByTestId("notification-collected-last")).toBeNull();
+  });
+
+  test("the notes stand directly under the collected row, once, not under the other rows", async () => {
+    setSystemTime(new Date(noon));
+    const next = { "t-1": "2026-12-18T11:00:00Z" };
+    const base = collectedSettings([mine], next, ["t-1"]);
+    const [first] = base.categories;
+    if (first === undefined) throw new Error("fixture has a category");
+    const second = {
+      ...first,
+      category: "second",
+      labelKey: "cat.second.label",
+      perTenant: first.perTenant.map((entry) => ({ ...entry })),
+    };
+    mount(<SettingsScreen />, {
+      settings: { ...base, categories: [...base.categories, second] },
+    });
+    const page = await screen.findByTestId("notification-settings-page");
+    const order = Array.from(page.querySelectorAll("[data-testid]")).map((node) =>
+      node.getAttribute("data-testid"),
+    );
+    const row = order.indexOf("notification-outage-email");
+    expect(order[row + 1]).toBe("notification-collected-next");
+    expect(order[row + 2]).toBe("notification-collected-last");
+    expect(order.filter((id) => id === "notification-collected-next")).toHaveLength(1);
   });
 
   test("with several administrations the earliest one among those that collect counts", async () => {

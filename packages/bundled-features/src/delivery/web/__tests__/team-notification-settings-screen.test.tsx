@@ -346,7 +346,7 @@ describe("TeamNotificationSettingsScreen", () => {
       const { writes, user } = mount([category("digest", { collectedPossible: true })]);
       await screen.findByText("Weekly summary");
       expect(screen.getByText(/is the same for everyone in the team/).textContent).toMatch(
-        /^“Together in one email” is the same for everyone in the team: the email arrives at 9:00\sAM and 3:00\sPM\. Urgent things still arrive right away\.$/,
+        /^“Together in one email” is the same for everyone in the team: the email arrives at 9:00\sAM and 3:00\sPM\. In the app every notification still shows up right away\. Notifications marked as urgent also arrive by email right away\.$/,
       );
       expect(screen.getByText(/^Next combined email: /).textContent).toMatch(
         /^Next combined email: today, 3:00\sPM$/,

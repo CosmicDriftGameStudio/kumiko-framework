@@ -9,7 +9,7 @@ import {
   offersCollectedMail,
   WHEN_UNREAD_WAIT_MINUTES,
 } from "@cosmicdrift/kumiko-types/notification-settings";
-import { DEFAULT_COLLECTED_MAIL_HOURS, EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import {
@@ -178,7 +178,7 @@ export function collectedMinLifetimeMinutes(hours: readonly number[]): number {
 export function supportsCollected(
   entry: NotificationCatalogEntry,
   channelName: string,
-  hours: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS,
+  hours: readonly number[],
 ): boolean {
   return (
     channelName === EMAIL_CHANNEL_NAME &&
@@ -211,6 +211,8 @@ export function catalogDeliveryMode(args: {
   readonly policies: readonly NotificationPolicyRow[];
   readonly names: readonly string[];
   readonly channelName: string;
+  // The hours the app collects at: they decide whether the notification can wait for a mail at all.
+  readonly collectedHours: readonly number[];
   // A critical mail goes out at once, whatever collected mode its category is in.
   readonly priority?: NotifyPriority;
 }): DeliveryMode {
@@ -233,7 +235,7 @@ export function catalogDeliveryMode(args: {
   if (mode === "when-unread" && !supportsWhenUnread(entry, channelName)) return "immediate";
   if (
     mode === "collected" &&
-    (!supportsCollected(entry, channelName) || args.priority === "critical")
+    (!supportsCollected(entry, channelName, args.collectedHours) || args.priority === "critical")
   ) {
     return "immediate";
   }
@@ -246,6 +248,7 @@ export function catalogPreferenceVerdict(args: {
   readonly policies: readonly NotificationPolicyRow[];
   readonly names: readonly string[];
   readonly channelName: string;
+  readonly collectedHours: readonly number[];
 }): CatalogPreferenceVerdict {
   return catalogDeliveryMode(args) === "never" ? "preference_disabled" : "open";
 }

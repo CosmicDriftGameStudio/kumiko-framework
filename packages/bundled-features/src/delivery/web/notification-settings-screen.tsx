@@ -4,6 +4,8 @@ import {
   collectedTimesText,
   earliestCollectedAt,
   isInstantCategory,
+  lastCollectedText,
+  latestCollectedAt,
   type NotificationSettingsResult,
   nextCollectedText,
   type TenantRef,
@@ -70,7 +72,7 @@ function blockedNoticeText(
   });
 }
 
-/** Says once on the page when the next collected email comes; nothing while no category is collected. */
+/** Says once on the page when the next collected email comes and when the last one went out; nothing while no category is collected. */
 function NextCollectedLine({
   data,
   tenants,
@@ -89,8 +91,22 @@ function NextCollectedLine({
     t,
     earliest?.timeZone,
   );
-  if (when === "") return null;
-  return <Text variant="muted">{t("delivery.settings.collectedNext", { when })}</Text>;
+  const latest = latestCollectedAt(data, tenants);
+  const last = lastCollectedText(
+    latest?.lastAt ?? null,
+    Temporal.Now.instant(),
+    locale,
+    t,
+    latest?.timeZone,
+  );
+  return (
+    <>
+      {when !== "" && <Text variant="muted">{t("delivery.settings.collectedNext", { when })}</Text>}
+      {last !== "" && (
+        <Text variant="muted">{t("delivery.settings.collectedLast", { when: last })}</Text>
+      )}
+    </>
+  );
 }
 
 function SettingsBody({

@@ -111,6 +111,7 @@ export async function unsubscribeCategory(args: {
   readonly entry: NotificationCatalogEntry;
   readonly notificationType: string;
   readonly channel: string;
+  readonly collectedHours: readonly number[];
 }): Promise<CategoryUnsubscribed | WriteFailure> {
   const { db, registry, tenantId, userId, entry, notificationType, channel } = args;
   const names = namesInCategory(registry, entry.category);
@@ -128,6 +129,7 @@ export async function unsubscribeCategory(args: {
     policies,
     names: notificationTypeNames(registry, notificationType),
     channelName: channel,
+    collectedHours: args.collectedHours,
   });
 
   const failure = await writeChoices(args, [

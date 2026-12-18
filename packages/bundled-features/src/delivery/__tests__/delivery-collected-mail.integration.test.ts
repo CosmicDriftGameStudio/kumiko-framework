@@ -65,7 +65,12 @@ import {
   lastCollectionTime,
   nextCollectionTime,
 } from "../collected-mail.ts";
-import { COLLECTED_MAIL_NOTIFICATION, DeliveryHandlers, DeliveryJobs } from "../constants.ts";
+import {
+  COLLECTED_MAIL_NOTIFICATION,
+  DELIVERY_KILL_SWITCH_EXTENSION_KEY,
+  DeliveryHandlers,
+  DeliveryJobs,
+} from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
 import { supportsCollected } from "../notification-catalog.ts";
@@ -102,6 +107,7 @@ const LOGIN = "collected-probe:notify:login";
 const FIRE = "collected-probe:notify:fire";
 const PROMO = "collected-probe:notify:promo";
 const MAIL_ONLY = "collected-probe:notify:mailonly";
+const OWN_TEMPLATES = "collected-probe:notify:owntemplates";
 
 // 06:00 in Berlin (summer time); the first collection time after it is 09:00 = 07:00Z.
 const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
@@ -189,6 +195,23 @@ const probe = defineFeature("collected-probe", (r) => {
       timeToLiveMinutes: 7 * 24 * 60,
     },
   });
+  // Its own email template names neither a title nor a link: the line has to come from the call.
+  r.notification({
+    name: "owntemplates",
+    catalog: {
+      kind: "notice",
+      category: "deadlines",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+    templates: {
+      email: () => ({ headline: "Custom mail text" }),
+      inApp: (data) => ({
+        title: `Shown in the list: ${String(data["title"])}`,
+        body: "In-app text",
+      }),
+    },
+  });
   r.notification({
     name: "fire",
     catalog: {
@@ -274,7 +297,15 @@ afterEach(() => {
 });
 
 function jobContext(tenant: TenantId = tenantId): JobContext {
-  const base = createDeliveryJobContext({ stack, tenantId: tenant, cipher });
+  const base = createDeliveryJobContext({
+    stack,
+    tenantId: tenant,
+    cipher,
+    extensions: {
+      [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: async (_tenant: TenantId, channel: string) =>
+        emailChannelStopped && channel === "email",
+    },
+  });
   const systemUser = createSystemUser(tenant);
   return {
     ...base,
@@ -302,7 +333,7 @@ async function member(
   });
   await seedTenantMembership(stack.db, { userId: id, tenantId: inTenant, roles: ["Member"] });
   if (mode !== undefined) {
-    for (const notificationType of [DEADLINE, REPORT]) {
+    for (const notificationType of [DEADLINE, REPORT, OWN_TEMPLATES]) {
       await stack.http.writeOk(
         "delivery:write:set-preference",
         { notificationType, channel: "email", mode },
@@ -779,6 +810,8 @@ describe("a mail that is turned down", () => {
     await runCollection();
     expect(mailsTo(userId)).toHaveLength(0);
     expect(await waiting(userId)).toHaveLength(1);
+    // Nothing was built for the stopped channel, so no attempt of the collected mail exists either.
+    expect(await attemptsOf(userId, COLLECTED_MAIL_NOTIFICATION)).toHaveLength(0);
     const [waitingRow] = await attemptsOf(userId, DEADLINE);
     expect(`${waitingRow?.status}:${waitingRow?.error}`).toBe("queued:collected");
 
@@ -1313,7 +1346,9 @@ describe("what can be collected", () => {
     return entry;
   };
   const collectedChannelsOf = (category: string) =>
-    catalogCategories(stack.registry).find((info) => info.category === category)?.collectedChannels;
+    catalogCategories(stack.registry, COLLECTED_MAIL_HOURS).find(
+      (info) => info.category === category,
+    )?.collectedChannels;
 
   test("marketing and mail-only kinds are not offered, normal notices are", () => {
     expect(collectedChannelsOf("deadlines")).toEqual(["email"]);
@@ -1394,6 +1429,24 @@ describe("the footer of the collected mail", () => {
     const html = mailsTo(userId)[0]?.html ?? "";
     expect(html).toContain(reason);
     expect(html).not.toContain("Change notification settings");
+  });
+});
+
+describe("a type with its own email and in-app templates", () => {
+  test("every line keeps the title of the list and its link, and says nothing like undefined", async () => {
+    const userId = await member();
+    await queueItem(userId, {
+      type: OWN_TEMPLATES,
+      title: "Contract 7",
+      target: { screenId: "contracts:screen:detail", entityId: "7" },
+    });
+    transport.sent.length = 0;
+    await runCollection(AFTER_NINE, tenantId, (target) => `https://app.test/${target.screenId}`);
+    const html = mailsTo(userId)[0]?.html ?? "";
+    expect(html).toContain("Shown in the list: Contract 7");
+    expect(html).toContain("In-app text");
+    expect(html).toContain('href="https://app.test/contracts:screen:detail"');
+    expect(html).not.toContain("undefined");
   });
 });
 

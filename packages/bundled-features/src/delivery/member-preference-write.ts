@@ -7,7 +7,6 @@ import {
   strongerMode,
 } from "@cosmicdrift/kumiko-types/notification-settings";
 import { unprocessable } from "../shared/index.ts";
-import { DEFAULT_COLLECTED_MAIL_HOURS } from "./constants.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "./db/queries/preferences.ts";
 import {
@@ -87,7 +86,7 @@ function kindOfType(registry: Registry, notificationType: string) {
 export function prepareMemberPreference(
   registry: Registry,
   choice: PreferenceChoice,
-  collectedHours: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS,
+  collectedHours: readonly number[],
 ): PreparedPreference | WriteFailure {
   const requested = requestedModeOf(choice);
   if (requested === undefined) {

@@ -1163,7 +1163,12 @@
       "configReads": [],
       "exposesApis": [],
       "usesApis": [],
-      "extensionsUsed": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "deliveryCollectedMailHours",
+          "entityName": "hours"
+        }
+      ],
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [

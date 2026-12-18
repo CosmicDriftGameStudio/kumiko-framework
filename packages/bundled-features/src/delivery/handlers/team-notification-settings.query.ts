@@ -97,7 +97,13 @@ export const createTeamNotificationSettingsQuery = (collectedMailHours: readonly
         if (info.kind !== "notice" && info.kind !== "alarm") continue;
         if (!hasEmailChannel(info)) continue;
         const policy = categoryTeamDefault(info, EMAIL_CHANNEL_NAME, policies);
-        const view = { registry: ctx.registry, info, policies, channel: EMAIL_CHANNEL_NAME };
+        const view = {
+          registry: ctx.registry,
+          info,
+          policies,
+          channel: EMAIL_CHANNEL_NAME,
+          collectedHours: collectedMailHours,
+        };
         // What applies to someone who never chose: the team default, else the catalog default.
         const teamMode = effectiveCategoryMode({ ...view, rows: [] });
         const deviating = deviatingPeopleOf({

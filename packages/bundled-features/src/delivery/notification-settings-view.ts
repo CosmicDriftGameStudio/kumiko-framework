@@ -1,6 +1,6 @@
 import type { NotificationCatalogEntry, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
-import { DEFAULT_COLLECTED_MAIL_HOURS, EMAIL_CHANNEL_NAME } from "./constants.ts";
+import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import type { NotificationPolicyRow } from "./db/queries/policies.ts";
 import type { NotificationPreferenceRow } from "./db/queries/preferences.ts";
 import { modeOfPreference, weakestMode } from "./effective-delivery-mode.ts";
@@ -30,7 +30,7 @@ export type CatalogCategoryInfo = {
 // Categories in the order the catalog registered them; one category belongs to one kind.
 export function catalogCategories(
   registry: Registry,
-  collectedHours: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS,
+  collectedHours: readonly number[],
 ): readonly CatalogCategoryInfo[] {
   const byCategory = new Map<string, { name: string; entry: NotificationCatalogEntry }[]>();
   for (const [name, definition] of registry.getAllNotifications()) {
@@ -107,8 +107,9 @@ export function effectiveCategoryMode(args: {
   readonly rows: readonly NotificationPreferenceRow[];
   readonly policies: readonly NotificationPolicyRow[];
   readonly channel: string;
+  readonly collectedHours: readonly number[];
 }): DeliveryMode {
-  const { registry, info, rows, policies, channel } = args;
+  const { registry, info, rows, policies, channel, collectedHours } = args;
   const modes = info.notifications
     .filter(({ entry }) => Object.hasOwn(entry.channels, channel))
     .map(({ name, entry }) =>
@@ -118,6 +119,7 @@ export function effectiveCategoryMode(args: {
         policies,
         names: notificationTypeNames(registry, name),
         channelName: channel,
+        collectedHours,
       }),
     );
   return weakestMode(modes) ?? "never";

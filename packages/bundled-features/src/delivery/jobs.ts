@@ -38,6 +38,7 @@ import {
 import { appendAttemptEvent } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { queueCollectedItem } from "./collected-items.ts";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DeliveryJobs,
@@ -223,6 +224,7 @@ async function withCatalogFooterNote(
     locale: message.locale ?? "en",
     settingsUrl: typeof settingsUrl === "string" ? settingsUrl : undefined,
     hasUnsubscribeLink: typeof message.data?.["unsubscribeUrl"] === "string",
+    collectedHours: collectedMailHoursOf(ctx.registry),
   });
   return note === undefined ? message : withMailFooterNote(message, note);
 }
@@ -447,6 +449,7 @@ export async function deliveryModeNow(
     names,
     channelName: p.channelName,
     priority: p.priority,
+    collectedHours: collectedMailHoursOf(registry),
   });
 }
 

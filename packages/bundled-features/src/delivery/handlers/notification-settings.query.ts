@@ -118,6 +118,7 @@ export const createNotificationSettingsQuery = (collectedMailHours: readonly num
                     rows,
                     policies,
                     channel,
+                    collectedHours: collectedMailHours,
                   }),
                   teamDefault: policy?.mode ?? null,
                   locked: policy?.locked === true,
@@ -137,6 +138,7 @@ export const createNotificationSettingsQuery = (collectedMailHours: readonly num
         collectedMail: await collectedMailByTenant({
           db: prefDb,
           registry: ctx.registry,
+          configResolver: ctx.services.configResolver,
           tz: ctx.tz,
           currentTenantId,
           userId,

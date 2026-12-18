@@ -1985,11 +1985,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Recibes este correo porque no abriste el aviso en la aplicación durante {minutes} minutos. Tu administración ha establecido que «{topic}» llegue entonces por correo. Pregunta a alguien con derechos de administración si no lo quieres.",
   "mail.footerNote.settingsLink": "Ajustar notificaciones",
+  "mail.footerNote.reasonUrgentDespiteCollected":
+    "Recibes este correo al instante porque es urgente. Todo lo demás sobre «{topic}» llega reunido.",
   "mail.footerNote.reasonCollected":
     "Recibes este correo porque tus notificaciones llegan reunidas en un solo correo a horas fijas.",
   "mail.collected.subjectOne": "1 notificación nueva en {workspace}",
   "mail.collected.subjectMany": "{count} notificaciones nuevas en {workspace}",
-  "mail.collected.intro": "Esto es lo nuevo en {workspace}.",
+  "mail.collected.intro":
+    "Esto es lo nuevo en {workspace}. Lo que ya has leído o lo que está hecho ya no aparece aquí.",
   "mail.collected.arrived": "Recibido {time}",
   "mail.collected.open": "Abrir",
   "mail.footerNote.settingsLinkLocked": "Ver notificaciones",

@@ -179,7 +179,7 @@ export function EmailChoice({
       return t("delivery.settings.modeHint.whenUnread", { minutes: WHEN_UNREAD_WAIT_MINUTES });
     }
     if (mode === "collected")
-      return t("delivery.settings.modeHint.collected", { times: collectedTimes });
+      return t("delivery.settings.modeHint.collectedList", { times: collectedTimes });
     return t(neverHintKey(pushState));
   };
   const options = [
@@ -205,12 +205,14 @@ export function EmailChoice({
             {modeLabel("immediate")}
           </span>
         ) : (
-          // The hint of the chosen option stands under the field: the list with the hints is closed while the page is read.
+          // The full sentence of the chosen option stands under the field (the list with the short hints is closed while the page is read).
           <Field
             id={id}
             label={label}
             hideLabel
-            {...(view.mode === "collected" && { description: modeHint("collected") })}
+            {...(view.mode === "collected" && {
+              description: t("delivery.settings.modeHint.collected", { times: collectedTimes }),
+            })}
           >
             <Input
               kind="select"

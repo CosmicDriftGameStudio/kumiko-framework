@@ -183,12 +183,17 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "If you have not opened it for {minutes} minutes.",
   },
   "delivery.settings.modeHint.collected": {
+    en: "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
+  },
+  "delivery.settings.modeHint.collectedList": {
     en: "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
   },
   "delivery.settings.collectedNext": { en: "Next combined email: {when}" },
+  "delivery.settings.collectedLast": { en: "Last combined email: {when}" },
   "delivery.settings.timesAnd": { en: "and" },
   "delivery.settings.when.today": { en: "today, {time}" },
   "delivery.settings.when.tomorrow": { en: "tomorrow, {time}" },
+  "delivery.settings.when.yesterday": { en: "yesterday, {time}" },
   "delivery.settings.when.other": { en: "{date}, {time}" },
   "delivery.settings.modeHint.neverPushOff": {
     en: "No email. Phone and tablet are off too: you only see this when you check the app.",
@@ -262,7 +267,7 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Recommendation: send “{category}” to everyone by email once it has been unread for {minutes} minutes. Nobody can switch this off then. Whoever chose “{mode}” keeps it.",
   },
   "delivery.team.collectedExplain": {
-    en: "“Together in one email” is the same for everyone in the team: the email arrives at {times}. Urgent things still arrive right away.",
+    en: "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Notifications marked as urgent also arrive by email right away.",
   },
   "delivery.team.recommendButton": { en: "Apply recommendation" },
   "delivery.team.resultTitle": { en: "“{category}” now arrives for everyone by email" },

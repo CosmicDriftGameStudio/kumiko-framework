@@ -194,6 +194,14 @@ describe("collected mail", () => {
     expect(collected?.html).toContain("Approve the invoice");
     expect(collected?.html).not.toContain("Water damage in unit 4");
 
+    // the job closes the queue items after it hands the mail over; the log is complete only then
+    await waitFor(async () => {
+      const waiting = await selectMany(stack.db, deliveryCollectedItemsTable, {
+        recipientId: personId,
+      });
+      return waiting.length === 0;
+    });
+
     // 3. the log: both rows are "skipped, collected into" the one collected mail
     const [mail] = await attemptsOf(COLLECTED_MAIL);
     expect(mail?.status).toBe("sent");

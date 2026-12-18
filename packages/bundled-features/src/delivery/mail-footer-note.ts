@@ -48,6 +48,8 @@ function choiceReasonKey(args: {
   readonly channelName: string;
 }): NoteReason {
   if (args.mode === "when-unread") return "mail.footerNote.reasonWhenUnread";
+  // Only a critical mail reaches this branch in collected mode: it is the one that skips the wait.
+  if (args.mode === "collected") return "mail.footerNote.reasonUrgentDespiteCollected";
   const ownChoice = args.rows.some(
     (row) =>
       row.channel === args.channelName &&
@@ -71,6 +73,7 @@ export async function mailFooterNoteFor(args: {
   readonly locale: string;
   readonly settingsUrl: string | undefined;
   readonly hasUnsubscribeLink: boolean;
+  readonly collectedHours: readonly number[];
 }): Promise<MailFooterNote | undefined> {
   const { db, registry, tenantId, userId, entry, notificationType, channelName } = args;
   if (overridesOptOut(entry)) return undefined;
@@ -81,7 +84,14 @@ export async function mailFooterNoteFor(args: {
       userId,
     ) ?? [];
   const policies = await selectNotificationPolicies(db, tenantId);
-  const mode = catalogDeliveryMode({ entry, rows, policies, names, channelName });
+  const mode = catalogDeliveryMode({
+    entry,
+    rows,
+    policies,
+    names,
+    channelName,
+    collectedHours: args.collectedHours,
+  });
   const topic = createDeclaredI18n(registry).t(`delivery.category.${entry.category}.label`, lang);
   const teamDefault = teamDefaultFor(entry, channelName, policies);
   const locked = teamDefault?.locked === true && teamDefault.mode === mode;

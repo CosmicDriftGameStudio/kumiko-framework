@@ -128,7 +128,10 @@ export const APP_FEATURES = [
   createSessionsFeature(),
   // Without the jobs feature no job runner starts and a signed-out session keeps its push device.
   createJobsFeature(),
-  createDeliveryFeature(),
+  createDeliveryFeature({
+    // Same address the notices already put in their mail links (notice:send, `data.url`).
+    collectedMailLinkFor: (target) => `https://app.example.com/${target.screenId}`,
+  }),
   // One list for every administration a person works in; the bell shows its unread count.
   createChannelInAppFeature({ acrossMemberships: true }),
   noticesFeature,

@@ -111,6 +111,8 @@ export type NotificationSettingsResult = {
   readonly collectedMail: {
     /** Hours 0 to 23 in the time zone of the administration. */
     readonly hours: readonly number[];
+    /** ISO instant of the newest collected email sent to this person in any own tenant; null if none went out yet. */
+    readonly lastAt: string | null;
     readonly nextAtByTenant: Readonly<Record<string, string>>;
     /** IANA zone of each own tenant; the send times and "today" are read in it. */
     readonly timeZoneByTenant: Readonly<Record<string, string>>;
@@ -430,6 +432,55 @@ export function nextCollectedText(
     at.epochMilliseconds,
   );
   return t("delivery.settings.when.other", { date, time });
+}
+
+/** "today, 3:00 PM", "yesterday, 9:00 AM" or "{date}, {time}"; empty without a valid moment. `timeZone` defaults to the device's. */
+export function lastCollectedText(
+  lastAt: string | null,
+  now: Temporal.Instant,
+  locale: string,
+  t: Translate,
+  timeZone: string = Temporal.Now.timeZoneId(),
+): string {
+  const at = instantOf(lastAt);
+  if (at === null) return "";
+  const time = clockText(at, locale, timeZone);
+  const days = now
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDate()
+    .since(at.toZonedDateTimeISO(timeZone).toPlainDate(), { largestUnit: "days" }).days;
+  if (days === 0) return t("delivery.settings.when.today", { time });
+  if (days === 1) return t("delivery.settings.when.yesterday", { time });
+  const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone }).format(
+    at.epochMilliseconds,
+  );
+  return t("delivery.settings.when.other", { date, time });
+}
+
+/** The last collected email, with the zone of the first given workspace in which the person gets "collected" by email; null if none went out or none is chosen. */
+export function latestCollectedAt(
+  data: NotificationSettingsResult,
+  tenants: readonly TenantRef[],
+): { readonly lastAt: string; readonly timeZone: string } | null {
+  const { lastAt } = data.collectedMail;
+  if (instantOf(lastAt) === null || lastAt === null) return null;
+  const chosenIn = new Set(
+    data.categories.flatMap((category) =>
+      category.perTenant
+        .filter((tenantState) =>
+          tenantState.channels.some(
+            (state) => state.channel === EMAIL_CHANNEL && state.effective === "collected",
+          ),
+        )
+        .map((tenantState) => tenantState.tenantId),
+    ),
+  );
+  const tenant = tenants.find((candidate) => chosenIn.has(candidate.tenantId));
+  if (tenant === undefined) return null;
+  return {
+    lastAt,
+    timeZone: data.collectedMail.timeZoneByTenant[tenant.tenantId] ?? Temporal.Now.timeZoneId(),
+  };
 }
 
 /** The soonest next collected email over the given workspaces in which the person gets "collected" by email, with the zone of that workspace. */

@@ -125,14 +125,18 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.settings.mode.off": "Off",
   "delivery.settings.modeHint.immediate": "Every notice arrives as an email right away.",
   "delivery.settings.modeHint.collected":
+    "Everything new about this arrives together in one email, at {times}. With nothing new, no email is sent. What you have read by then is left out. Notifications marked as urgent still arrive right away.",
+  "delivery.settings.modeHint.collectedList":
     "Everything new arrives together in one email, at {times}. Urgent things still arrive right away.",
   "delivery.settings.collectedNext": "Next combined email: {when}",
+  "delivery.settings.collectedLast": "Last combined email: {when}",
   "delivery.settings.timesAnd": "and",
   "delivery.settings.when.today": "today, {time}",
   "delivery.settings.when.tomorrow": "tomorrow, {time}",
+  "delivery.settings.when.yesterday": "yesterday, {time}",
   "delivery.settings.when.other": "{date}, {time}",
   "delivery.team.collectedExplain":
-    "“Together in one email” is the same for everyone in the team: the email arrives at {times}. Urgent things still arrive right away.",
+    "“Together in one email” is the same for everyone in the team: the email arrives at {times}. In the app every notification still shows up right away. Notifications marked as urgent also arrive by email right away.",
   "delivery.settings.modeHint.whenUnread": "If you have not opened it for {minutes} minutes.",
   "delivery.settings.modeHint.neverPushOff":
     "No email. Phone and tablet are off too: you only see this when you check the app.",
@@ -198,11 +202,14 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "screen:team-notification-settings.title": "Notifications for the team",
   "mail.footerNote.reasonImmediate":
     'You get this email because you set "{topic}" to arrive right away.',
+  "mail.footerNote.reasonUrgentDespiteCollected":
+    'You get this email right away because it is urgent. Everything else about "{topic}" arrives combined.',
   "mail.footerNote.reasonCollected":
     "You get this email because notifications for you arrive together at fixed times of the day.",
   "mail.collected.subjectOne": "1 new notification in {workspace}",
   "mail.collected.subjectMany": "{count} new notifications in {workspace}",
-  "mail.collected.intro": "This is what is new in {workspace}.",
+  "mail.collected.intro":
+    "This is what is new in {workspace}. What you have already read or what is done is left out.",
   "mail.collected.arrived": "Arrived {time}",
   "mail.collected.open": "Open",
   "mail.footerNote.reasonWhenUnread":

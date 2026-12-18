@@ -139,7 +139,7 @@ const stubPushTransport: PushTransport = {
 // no token minted here is ever trusted by a deployment.
 const SMOKE_HMAC_SECRET = "use-all-bundled-smoke-hmac-key-0123456789";
 
-// Public address the sample's mails link back to (the collected mail's "Open" and the settings link).
+// Public address the sample's mails link back to (the collected mail's "Open" links).
 export const SAMPLE_APP_ORIGIN = "https://use-all-bundled.example.com";
 export const BUNDLED_JOIN_HOSTS = ["helpdesk-request"] as const;
 export const TAGS_NOTES_ROLES = ["TenantAdmin", "TenantMember", "SystemAdmin"] as const;

@@ -649,6 +649,12 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail.unsubscribe.keptMessage": "Sie haben nichts geändert. Die E-Mails kommen wie bisher.",
   "mail.footerNote.reasonImmediate":
     "Sie bekommen diese E-Mail, weil Sie „{topic}“ auf „sofort“ gestellt haben.",
+  "mail.footerNote.reasonUrgentDespiteCollected":
+    "Sie bekommen diese E-Mail sofort, weil sie dringend ist. Alles andere zu „{topic}“ kommt gesammelt.",
+  "delivery.settings.modeHint.collected":
+    "Alles Neue dazu kommt zusammen in einer E-Mail, um {times} Uhr. Gibt es nichts Neues, kommt keine E-Mail. Was Sie bis dahin gelesen haben, steht nicht mehr drin. Als dringend gekennzeichnete Mitteilungen kommen weiter sofort.",
+  "mail.collected.intro":
+    "Das ist neu in {workspace}. Was Sie schon gelesen haben oder was erledigt ist, steht hier nicht mehr.",
   "mail.footerNote.reasonCollected":
     "Sie bekommen diese E-Mail, weil Mitteilungen für Sie gesammelt zu festen Uhrzeiten kommen.",
   "mail.footerNote.reasonWhenUnread":

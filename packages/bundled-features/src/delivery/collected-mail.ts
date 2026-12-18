@@ -31,6 +31,7 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
+import { DELIVERY_COLLECTED_HOURS_EXTENSION } from "./collected-mail-hours.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DEFAULT_COLLECTED_MAIL_HOURS,
@@ -46,7 +47,8 @@ import {
   requireTenantScopedDeps,
   wasReadInApp,
 } from "./jobs.ts";
-import { catalogEntryOf, IN_APP_CHANNEL_NAME, isExpired } from "./notification-catalog.ts";
+import { isDeliveryChannelStopped } from "./kill-switch.ts";
+import { catalogEntryOf, isExpired } from "./notification-catalog.ts";
 import { createNotificationLabeller } from "./notification-label.ts";
 import { readOwnEmail } from "./own-address.ts";
 import { isAddressSuppressed, loadSuppressedAddresses } from "./suppressed-addresses.ts";
@@ -299,14 +301,16 @@ const isAbsoluteHttps = (value: unknown): value is string =>
 
 // The address the notification brings wins; otherwise its target, if the app can place it.
 function linkOf(
-  data: Readonly<Record<string, unknown>> | undefined,
+  content: DeliveryJobContent,
   tenantId: TenantId,
   linkFor: CollectedMailLinkFor | undefined,
   ctx: JobContext,
 ): string | undefined {
-  const url = data?.["url"];
+  // The caller's own data first; content queued before it was kept only has the message data.
+  const data = content.message.data;
+  const url = content.origin?.url ?? data?.["url"];
   if (isAbsoluteHttps(url)) return url;
-  const target = targetSchema.safeParse(data?.["target"]);
+  const target = targetSchema.safeParse(content.origin?.target ?? data?.["target"]);
   if (linkFor === undefined || !target.success) return undefined;
   try {
     const link = linkFor(target.data, { tenantId });
@@ -356,30 +360,20 @@ async function openItem(
   }
 }
 
-// A readable line even for a notification that brings no title of its own: the app list's title,
-// else the translated name of its kind, never the technical type name.
+// A readable line even for a notification that brings no title of its own: the title as the app
+// list shows it, else the mail's own, else the translated name of its kind, never the technical
+// type name.
 function lineOf(
   row: CollectedItemRow,
-  message: DeliveryJobContent["message"],
-  registry: Registry,
+  content: DeliveryJobContent,
   basics: MailBasics,
 ): { readonly title: string; readonly text: string | undefined } {
-  if (message.title !== row.notificationType) return { title: message.title, text: message.body };
-  const inApp = registry.getAllNotifications().get(row.notificationType)?.templates?.[
-    IN_APP_CHANNEL_NAME
-  ];
-  if (inApp !== undefined && message.data !== undefined) {
-    try {
-      const shown = inApp({ ...message.data }, basics.context);
-      const { title, body } = shown;
-      if (typeof title === "string" && title !== "") {
-        return { title, text: typeof body === "string" ? body : message.body };
-      }
-    } catch {
-      // skip: a template that cannot render here falls back to the kind's name below
-    }
+  const { message, origin } = content;
+  if (origin?.title !== undefined) {
+    return { title: origin.title, text: origin.text ?? message.body };
   }
-  return { title: basics.labelOf(row.notificationType), text: message.body };
+  if (message.title !== row.notificationType) return { title: message.title, text: message.body };
+  return { title: basics.labelOf(row.notificationType), text: origin?.text ?? message.body };
 }
 
 // Turns one waiting row into a line, or ends/keeps it: null means "not in this mail".
@@ -413,7 +407,7 @@ async function openForMail(
     await removeItem(db, row);
     return undefined;
   }
-  const { address, message } = content;
+  const { address } = content;
   if (recheck && (await wasUnsubscribedSince(collection, row, [address, basics.currentAddress]))) {
     await appendAttemptEvent(
       db,
@@ -425,13 +419,13 @@ async function openForMail(
     return undefined;
   }
   const entry = catalogEntryOf(registry, row.notificationType);
-  const line = lineOf(row, message, registry, basics);
+  const line = lineOf(row, content, basics);
   return {
     row,
     address,
     title: line.title,
     text: line.text,
-    link: linkOf(message.data, tenantId, collection.linkFor, ctx),
+    link: linkOf(content, tenantId, collection.linkFor, ctx),
     categoryLabel: basics.context.t(`delivery.category.${entry?.category ?? ""}.label`),
   };
 }
@@ -549,14 +543,13 @@ async function clearMailKey(db: DbConnection, ids: readonly string[]): Promise<v
   await updateMany(db, deliveryCollectedItemsTable, { mailKey: null }, { id: { in: [...ids] } });
 }
 
-// True when the mail is out (or was before) and its items are closed; false when it must wait.
 async function sendMail(
   collection: Collection,
   basics: MailBasics,
   recipientId: string,
   items: readonly OpenItem[],
   idempotencyKey: string,
-): Promise<boolean> {
+): Promise<void> {
   const { ctx, db, registry, tenantId } = collection;
   const { locale } = basics;
   const kept = [...items].sort(
@@ -601,7 +594,7 @@ async function sendMail(
         db,
         kept.map((item) => item.row.id),
       );
-      return false;
+      return;
     }
     for (const item of kept) {
       await appendAttemptEvent(
@@ -612,7 +605,7 @@ async function sendMail(
       );
       await removeItem(db, item.row);
     }
-    return true;
+    return;
   }
   for (const item of kept) {
     await appendAttemptEvent(db, registry, item.row.deliveryAttemptId, {
@@ -621,7 +614,6 @@ async function sendMail(
     });
     await removeItem(db, item.row);
   }
-  return true;
 }
 
 type MailOutcome =
@@ -673,6 +665,8 @@ export async function collectedMailJob(
   linkFor?: CollectedMailLinkFor,
 ): Promise<void> {
   const tenantId = ctx.systemUser.tenantId;
+  // A stopped channel would only refuse every mail after it was built; the items simply wait.
+  if (await isDeliveryChannelStopped(ctx.services.extensions, tenantId, EMAIL_CHANNEL_NAME)) return;
   const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
   const boundary = lastCollectionTime(ctx.tz.nowIn(ctx.tz.tenant), hours);
   const rows = await selectMany<CollectedItemRow>(
@@ -726,6 +720,14 @@ export function registerCollectedMail(
   linkFor: CollectedMailLinkFor | undefined,
 ): void {
   // Sealed notifications waiting for the next collected mail; written and deleted by delivery jobs only.
+  r.extendsRegistrar(DELIVERY_COLLECTED_HOURS_EXTENSION, {});
+  // One spread: the feature scanner reads a lone spread as an opaque options object, not the `hours` variable.
+  const hoursOptions = { hours };
+  r.applyExtension({
+    name: DELIVERY_COLLECTED_HOURS_EXTENSION,
+    entity: "hours",
+    ...hoursOptions,
+  });
   r.storeTable(deliveryCollectedItemsTableMeta, {
     reason: "read_side.delivery_collected_items_entityless_queue",
   });

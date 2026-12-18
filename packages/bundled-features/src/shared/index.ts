@@ -47,7 +47,11 @@ export {
   classifyStoredEnvelope,
   type StoredEnvelopeClassification,
 } from "./classify-stored-envelope.ts";
-export { collectExtensionOptions, validatedExtensionOptions } from "./collect-extension-options.ts";
+export {
+  collectExtensionOptions,
+  findExtensionOptions,
+  validatedExtensionOptions,
+} from "./collect-extension-options.ts";
 export {
   beginClaim,
   claimIdOfRequest,

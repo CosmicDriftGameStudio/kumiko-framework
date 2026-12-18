@@ -31,11 +31,14 @@ import {
 } from "./address-block.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
+import { collectedMailHoursOf } from "./collected-mail-hours.ts";
+import { type CollectedOrigin, collectedOriginOf } from "./collected-origin.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DELIVERY_CHANNEL_EXTENSION,
   DeliveryJobs,
   deliveryPriorityRank,
+  EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import type { AddressOptOutKey } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
@@ -268,6 +271,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     notificationType: string;
     priority: NotifyPriority;
     recipientIsUser?: boolean;
+    origin?: CollectedOrigin;
   };
 
   async function enqueueSend(args: DeliverArgs): Promise<void> {
@@ -281,6 +285,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       notificationType,
       priority,
       recipientIsUser,
+      origin,
     } = args;
     if (!run.jobDispatcher || !addressCipher) {
       throw new InternalError({
@@ -305,7 +310,11 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         DeliveryJobs.send,
         {
           channelName: channel.name,
-          ...(await sealJobContent({ address, message }, tenantId, addressCipher)),
+          ...(await sealJobContent(
+            { address, message, ...(origin !== undefined && { origin }) },
+            tenantId,
+            addressCipher,
+          )),
           tenantId,
           recipientId,
           notificationType,
@@ -557,6 +566,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             policies,
             names: notificationTypeNames(registry, notificationType),
             channelName,
+            collectedHours: collectedMailHoursOf(registry),
           })
         : notificationType === COLLECTED_MAIL_NOTIFICATION
           ? // Its items were each judged against the person's own choices already; an old
@@ -649,6 +659,66 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       }
     }
     return { addresses, gates, preferences, policies };
+  }
+
+  // After the gate and address checks, inside the caller's try: a failing language lookup or
+  // template fails this one delivery and leaves the other recipients untouched.
+  async function deliverRenderedToUser(
+    args: Omit<DeliverArgs, "message" | "recipientId" | "recipientIsUser" | "origin"> & {
+      readonly userId: string;
+      readonly data: Readonly<Record<string, unknown>> | undefined;
+    },
+  ): Promise<void> {
+    const {
+      run,
+      channel,
+      channelCtx,
+      address,
+      tenantId,
+      userId,
+      notificationType,
+      data,
+      priority,
+    } = args;
+    const templateContext = await templateContextFor(
+      run,
+      tenantId,
+      userId,
+      notificationType,
+      channel.name,
+    );
+    const message = buildChannelMessage(
+      registry,
+      templateContexts,
+      notificationType,
+      data,
+      channel.name,
+      run.locale,
+      templateContext,
+    );
+    const origin =
+      channel.name === EMAIL_CHANNEL_NAME
+        ? collectedOriginOf(registry, notificationType, data, templateContext)
+        : undefined;
+    await deliverViaChannel({
+      run,
+      channel,
+      address,
+      message: await withMailLinks(
+        run,
+        message,
+        channel.name,
+        { kind: "user", userId },
+        channelCtx,
+      ),
+      channelCtx,
+      tenantId,
+      recipientId: userId,
+      notificationType,
+      priority,
+      recipientIsUser: true,
+      ...(origin !== undefined && { origin }),
+    });
   }
 
   async function deliverToUser(
@@ -766,34 +836,16 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           continue;
         }
 
-        // After the gate and address checks, inside the try: a failing language lookup or
-        // template fails this one delivery and leaves the other recipients untouched.
-        const message = buildChannelMessage(
-          registry,
-          templateContexts,
-          notificationType,
-          data,
-          channel.name,
-          run.locale,
-          await templateContextFor(run, tenantId, userId, notificationType, channel.name),
-        );
-        await deliverViaChannel({
+        await deliverRenderedToUser({
           run,
           channel,
-          address,
-          message: await withMailLinks(
-            run,
-            message,
-            channel.name,
-            { kind: "user", userId },
-            channelCtx,
-          ),
           channelCtx,
+          address,
           tenantId,
-          recipientId: userId,
+          userId,
           notificationType,
+          data,
           priority,
-          recipientIsUser: true,
         });
       } catch (err) {
         logError.error(`${channel.name} channel_error: ${errorKindOf(err)}`, {

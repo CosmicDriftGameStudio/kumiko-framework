@@ -7,6 +7,8 @@ import {
   groupByPreviousMode,
   isInstantCategory,
   isWeaker,
+  lastCollectedText,
+  latestCollectedAt,
   type NotificationSettingsResult,
   nextCollectedText,
   offersCollectedMail,
@@ -186,6 +188,7 @@ const words: Record<string, string> = {
   "delivery.settings.timesAnd": "and",
   "delivery.settings.when.today": "today, {time}",
   "delivery.settings.when.tomorrow": "tomorrow, {time}",
+  "delivery.settings.when.yesterday": "yesterday, {time}",
   "delivery.settings.when.other": "{date}, {time}",
 };
 const translate = (key: string, params?: Readonly<Record<string, string | number>>): string =>
@@ -233,39 +236,43 @@ describe("nextCollectedText", () => {
   });
 });
 
-describe("earliestCollectedAt", () => {
-  function settings(
-    effective: Record<string, "collected" | "immediate">,
-    nextAtByTenant: Record<string, string>,
-  ): NotificationSettingsResult {
-    return {
-      currentTenantId: "a",
-      tenants: [],
-      always: [],
-      collectedMail: {
-        hours: [9, 15],
-        nextAtByTenant,
-        timeZoneByTenant: { a: "Europe/Berlin", b: "America/New_York" },
+function collectedSettings(
+  effective: Record<string, "collected" | "immediate">,
+  nextAtByTenant: Record<string, string> = {},
+  lastAt: string | null = null,
+): NotificationSettingsResult {
+  return {
+    currentTenantId: "a",
+    tenants: [],
+    always: [],
+    collectedMail: {
+      hours: [9, 15],
+      lastAt,
+      nextAtByTenant,
+      timeZoneByTenant: { a: "Europe/Berlin", b: "America/New_York" },
+    },
+    categories: [
+      {
+        category: "tasks",
+        kind: "notice",
+        labelKey: "l",
+        hintKey: "h",
+        channels: ["email"],
+        whenUnreadChannels: [],
+        collectedChannels: ["email"],
+        rings: false,
+        perTenant: Object.entries(effective).map(([tenantId, mode]) => ({
+          tenantId,
+          emailBlocked: false,
+          channels: [entry(tenantId, { effective: mode }).state],
+        })),
       },
-      categories: [
-        {
-          category: "tasks",
-          kind: "notice",
-          labelKey: "l",
-          hintKey: "h",
-          channels: ["email"],
-          whenUnreadChannels: [],
-          collectedChannels: ["email"],
-          rings: false,
-          perTenant: Object.entries(effective).map(([tenantId, mode]) => ({
-            tenantId,
-            emailBlocked: false,
-            channels: [entry(tenantId, { effective: mode }).state],
-          })),
-        },
-      ],
-    };
-  }
+    ],
+  };
+}
+const settings = collectedSettings;
+
+describe("earliestCollectedAt", () => {
   const tenants = [
     { tenantId: "a", tenantName: "A" },
     { tenantId: "b", tenantName: "B" },
@@ -299,6 +306,54 @@ describe("earliestCollectedAt", () => {
     ).toBe("2026-12-18T14:00:00Z");
     expect(
       earliestCollectedAt(settings({ a: "immediate", b: "immediate" }, next), tenants),
+    ).toBeNull();
+  });
+});
+
+describe("lastCollectedText", () => {
+  const zone = "Europe/Berlin";
+  const now = Temporal.Instant.from("2026-12-18T10:00:00Z");
+
+  test("today, yesterday and older days name the clock time of the zone", () => {
+    expect(lastCollectedText("2026-12-18T08:00:00Z", now, "de", translate, zone)).toBe(
+      "today, 9:00",
+    );
+    expect(lastCollectedText("2026-12-17T14:00:00Z", now, "de", translate, zone)).toBe(
+      "yesterday, 15:00",
+    );
+    expect(lastCollectedText("2026-12-10T08:00:00Z", now, "de", translate, zone)).toBe(
+      "10. Dezember, 9:00",
+    );
+  });
+
+  test("the day counts in the zone, not in UTC; no moment shows nothing", () => {
+    const lateEvening = Temporal.Instant.from("2026-12-18T23:30:00Z");
+    expect(lastCollectedText("2026-12-18T08:00:00Z", lateEvening, "de", translate, zone)).toBe(
+      "yesterday, 9:00",
+    );
+    expect(lastCollectedText(null, now, "de", translate, zone)).toBe("");
+  });
+});
+
+describe("latestCollectedAt", () => {
+  const tenants = [
+    { tenantId: "a", tenantName: "A" },
+    { tenantId: "b", tenantName: "B" },
+  ];
+  const sent = "2026-12-18T08:00:00Z";
+
+  test("returns the last send with the zone of the first workspace that gets collected mail", () => {
+    const base = collectedSettings({ a: "immediate", b: "collected" }, {}, sent);
+    expect(latestCollectedAt(base, tenants)).toEqual({
+      lastAt: sent,
+      timeZone: "America/New_York",
+    });
+  });
+
+  test("is null without a send or without the choice", () => {
+    expect(latestCollectedAt(collectedSettings({ a: "collected" }, {}, null), tenants)).toBeNull();
+    expect(
+      latestCollectedAt(collectedSettings({ a: "immediate", b: "immediate" }, {}, sent), tenants),
     ).toBeNull();
   });
 });
