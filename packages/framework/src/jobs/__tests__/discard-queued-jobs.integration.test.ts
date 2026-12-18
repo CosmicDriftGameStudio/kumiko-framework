@@ -41,6 +41,8 @@ describe("discardQueuedJobs", () => {
       expect(await queue.getWaitingCount()).toBe(0);
       const schedulers = await queue.getJobSchedulers();
       expect(schedulers.map((scheduler) => scheduler.key)).toEqual(["scheduler-keep"]);
+      const nextRuns = await queue.getDelayed();
+      expect(nextRuns.map((job) => job.repeatJobKey)).toEqual(["scheduler-keep"]);
     } finally {
       await queue.close();
       await obliterateJobQueues({ redisUrl: testRedis.redisUrl, queueNamePrefix });
