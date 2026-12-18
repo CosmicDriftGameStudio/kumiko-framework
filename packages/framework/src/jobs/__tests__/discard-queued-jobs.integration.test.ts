@@ -1,6 +1,7 @@
 // discardQueuedJobs empties a runner's lane queues of parked jobs and keeps its cron schedules.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestRedis,
   type TestRedis,
@@ -75,7 +76,7 @@ describe("discardQueuedJobs", () => {
 
       const discarded = discardQueuedJobs({ redisUrl: testRedis.redisUrl, queueNamePrefix });
       // The early job is gone once the first pass went through the worker lane.
-      while ((await workerQueue.getDelayedCount()) > 0) await Bun.sleep(5);
+      await waitFor(async () => expect(await workerQueue.getDelayedCount()).toBe(0));
       release.resolve();
       await discarded;
 
