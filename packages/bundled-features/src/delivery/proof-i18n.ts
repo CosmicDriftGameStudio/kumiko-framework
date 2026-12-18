@@ -7,7 +7,6 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.subline": { en: "Email to {name}, {when}" },
   "delivery.proof.section.send": { en: "Delivery proof" },
   "delivery.proof.section.known": { en: "What we know" },
-  "delivery.proof.section.text": { en: "Text of the mail" },
   "delivery.proof.field.tenant": { en: "Property management" },
   "delivery.proof.field.kind": { en: "Kind of message" },
   "delivery.proof.field.address": { en: "Address" },
@@ -15,13 +14,13 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.field.asOf": { en: "Information as of" },
   "delivery.proof.field.onBehalf": { en: "Substitution" },
   "delivery.proof.field.stepSent": { en: "Sent" },
-  "delivery.proof.field.stepAccepted": { en: "Accepted by the mail provider" },
+  "delivery.proof.field.stepAccepted": { en: "Accepted by the mail service" },
   "delivery.proof.field.stepBounced": { en: "Came back" },
   "delivery.proof.field.read": { en: "Read" },
   "delivery.proof.field.nextStep": { en: "What to do next" },
   "delivery.proof.field.text": { en: "Text of the mail" },
   "delivery.proof.field.keep": { en: "Kept" },
-  "delivery.proof.yes": { en: "Yes" },
+  "delivery.proof.accepted.yes": { en: "Yes. That does not yet mean it is in the inbox." },
   "delivery.proof.unknown": { en: "We do not know" },
   "delivery.proof.sent.yes": { en: "Yes" },
   "delivery.proof.sent.waiting": { en: "Not yet, it is waiting to be sent" },
@@ -37,7 +36,7 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.bounced.no": { en: "No, not so far" },
   "delivery.proof.notRead": { en: "We do not know whether the mail was read." },
   "delivery.proof.keep.until": {
-    en: "Nobody can change this entry in the app. The text is kept until {date}; if the person deletes their account, it disappears earlier.",
+    en: "Nobody can change this entry in the app. The entry and its text are kept until {date}; if the person deletes their account, the text disappears earlier.",
   },
   "delivery.proof.keep.none": { en: "The text of this kind of message is not kept." },
   "delivery.proof.keep.deleted": {
@@ -53,6 +52,9 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.keep.notSent": { en: "The mail did not go out, so there is no text." },
   "delivery.proof.next.bounced": {
     en: "Look at the address. Another address or the post is the next step. This page sends nothing again.",
+  },
+  "delivery.proof.next.blocked": {
+    en: "Next step: another address or the post. The block can be looked at under “Blocked addresses”. This page sends nothing again.",
   },
   "delivery.proof.viewAddress": { en: "View the address" },
   "delivery.proof.print": { en: "Print" },

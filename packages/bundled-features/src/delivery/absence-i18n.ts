@@ -6,7 +6,7 @@ export const DELIVERY_ABSENCE_I18N: Readonly<Record<string, LocalizedString>> = 
   "screen:delivery-absences.title": { en: "Substitutes" },
   "screen:delivery-absence-form.title": { en: "Enter a substitute" },
   "delivery.absence.notice": {
-    en: "Messages that someone has to react to also go to the substitute during this time. The person who is away still receives them. Permissions do not change.",
+    en: "Messages that someone has to react to also go to the substitute during this time. The person who is away still receives them. Permissions do not change. Login codes, security messages and personal items never go to the substitute. Everyone can enter and end a substitution only for themselves; the team lead can do it for everyone.",
   },
   "delivery.absence.col.person": { en: "Person" },
   "delivery.absence.col.substitute": { en: "Substitute" },

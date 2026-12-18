@@ -30,7 +30,6 @@ type AttemptRow = DeliveryLogRow & { addressHash: string | null };
 type ProofRow = { content: string; keepUntil: Temporal.Instant };
 
 const NOT_READ_NOTE: ProofNote = { key: "delivery.proof.notRead" };
-const NEXT_STEP_NOTE: ProofNote = { key: "delivery.proof.next.bounced" };
 
 async function isPersonDeleted(
   db: TenantDb,
@@ -55,6 +54,18 @@ async function recordProofOpened(ctx: HandlerContext, attemptId: string): Promis
 
 function dayText(instant: Temporal.Instant, locale: string, timeZone: string): string {
   return instant.toZonedDateTimeISO(timeZone).toLocaleString(locale, { dateStyle: "long" });
+}
+
+// A bounce can still arrive after this was read, so the page says when the facts were taken.
+function timesOf(
+  ctx: HandlerContext,
+  row: AttemptRow,
+): { readonly whenText: string; readonly asOfText: string } {
+  const timeText = (instant: Temporal.Instant): string =>
+    instant
+      .toZonedDateTimeISO(ctx.tz.tenant)
+      .toLocaleString(ctx.locale, { dateStyle: "long", timeStyle: "short" });
+  return { whenText: timeText(row.createdAt), asOfText: timeText(ctx.tz.now()) };
 }
 
 function keepNoteOf(input: {
@@ -111,7 +122,6 @@ export function createProofDetailQuery(roles: readonly string[]) {
         proof === undefined || personDeleted
           ? null
           : await openProofContent(proof.content, { tenantId }, ctx.services.configEncryption);
-      const text = content === null ? "" : proofPlainText(content);
       if (content !== null) await recordProofOpened(ctx, row.id);
 
       const displayNames = await loadDisplayNames(db, ctx.registry, [row]);
@@ -121,16 +131,9 @@ export function createProofDetailQuery(roles: readonly string[]) {
         createNotificationLabeller(ctx.registry, ctx.locale),
       );
       const stages = proofStages({ ...row, error: toClientError(row.error) });
-      const timeZone = ctx.tz.tenant;
       const onBehalfNote = onBehalfNoteOf(row, displayNames);
       const tenantNames = await loadTenantNames(db, [tenantId]);
-      const timeText = (instant: Temporal.Instant): string =>
-        instant
-          .toZonedDateTimeISO(timeZone)
-          .toLocaleString(ctx.locale, { dateStyle: "long", timeStyle: "short" });
-      const whenText = timeText(row.createdAt);
-      // A bounce can still arrive after this was read, so the page says when the facts were taken.
-      const asOfText = timeText(ctx.tz.now());
+      const times = timesOf(ctx, row);
       const address = content?.address ?? shown.recipient;
       const expired =
         keepDays !== undefined &&
@@ -149,15 +152,14 @@ export function createProofDetailQuery(roles: readonly string[]) {
         heading: content?.subject ?? shown.typeLabel,
         subline: createDeclaredI18n(ctx.registry).t("delivery.proof.subline", ctx.locale, {
           name: shown.recipientLabel,
-          when: whenText,
+          when: times.whenText,
         }),
-        whenText,
-        asOfText,
+        ...times,
         onBehalfNote,
         isOnBehalf: onBehalfNote !== null,
         hasContent: content !== null,
         subject: content?.subject ?? "",
-        text,
+        text: content === null ? "" : proofPlainText(content),
         stepSent: stages.sent,
         stepAccepted: stages.accepted,
         stepBounced: stages.bounced,
@@ -172,11 +174,12 @@ export function createProofDetailQuery(roles: readonly string[]) {
           personDeleted,
           expired,
           locale: ctx.locale,
-          timeZone,
+          timeZone: ctx.tz.tenant,
         }),
-        nextStepNote: stages.cameBack ? NEXT_STEP_NOTE : null,
+        nextStepNote: stages.nextStep,
+        hasNextStep: stages.nextStep !== null,
         addressHash: row.addressHash,
-        canViewAddress: stages.cameBack && row.addressHash !== null,
+        canViewAddress: stages.nextStep !== null && row.addressHash !== null,
       };
     },
   });

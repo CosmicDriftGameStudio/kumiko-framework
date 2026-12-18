@@ -110,7 +110,7 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
       sectionStyle: "cards",
       sections: [
         {
-          visibleWhen: { field: "cameBack", eq: true },
+          visibleWhen: { field: "hasNextStep", eq: true },
           fields: [{ field: "nextStepNote", renderer: NOTE_RENDERER }],
         },
         {
@@ -150,19 +150,12 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
               renderer: NOTE_RENDERER,
               visible: { field: "wasSent", eq: true },
             },
-          ],
-        },
-        {
-          visibleWhen: { field: "hasContent", eq: true },
-          fields: [
-            { field: "text", renderer: TEXT_RENDERER },
             { field: "keepNote", renderer: NOTE_RENDERER },
           ],
         },
         {
-          title: i18nKey("delivery.proof.section.text"),
-          visibleWhen: { field: "hasContent", eq: false },
-          fields: [{ field: "keepNote", renderer: NOTE_RENDERER }],
+          visibleWhen: { field: "hasContent", eq: true },
+          fields: [{ field: "text", renderer: TEXT_RENDERER }],
         },
       ],
     },

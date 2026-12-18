@@ -4,7 +4,7 @@ export const deliveryAbsenceEnCatalog: Readonly<Record<string, string>> = {
   "screen:delivery-absences.title": "Substitutes",
   "screen:delivery-absence-form.title": "Enter a substitute",
   "delivery.absence.notice":
-    "Messages that someone has to react to also go to the substitute during this time. The person who is away still receives them. Permissions do not change.",
+    "Messages that someone has to react to also go to the substitute during this time. The person who is away still receives them. Permissions do not change. Login codes, security messages and personal items never go to the substitute. Everyone can enter and end a substitution only for themselves; the team lead can do it for everyone.",
   "delivery.absence.col.person": "Person",
   "delivery.absence.col.substitute": "Substitute",
   "delivery.absence.col.from": "From",

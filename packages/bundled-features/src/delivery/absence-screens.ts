@@ -102,6 +102,7 @@ function absenceFormScreen(): ActionFormScreenDefinition {
       endsOn: i18nKey("delivery.absence.field.endsOn"),
     },
     fieldDescriptions: {
+      startsOn: i18nKey("delivery.absence.help.startsOn"),
       substituteUserId: i18nKey("delivery.absence.help.substituteUserId"),
       endsOn: i18nKey("delivery.absence.help.endsOn"),
     },

@@ -16,15 +16,16 @@ describe("proofStages", () => {
     expect(stages.sent).toEqual({ key: "delivery.proof.sent.skipped.address_blocked" });
     expect(stages.wasSent).toBe(false);
     expect(stages.neverLeft).toBe(true);
+    expect(stages.nextStep).toEqual({ key: "delivery.proof.next.blocked" });
     const limit = proofStages({
       status: "skipped",
       error: "blocked_address_daily_limit",
       confirmed: null,
     });
     expect(limit.sent).toEqual({ key: "delivery.proof.sent.skipped.blocked_address_daily_limit" });
-    expect(proofStages({ status: "skipped", error: "held", confirmed: null }).sent.key).toBe(
-      "delivery.proof.sent.skipped",
-    );
+    const held = proofStages({ status: "skipped", error: "held", confirmed: null });
+    expect(held.sent.key).toBe("delivery.proof.sent.skipped");
+    expect(held.nextStep).toBeNull();
   });
 
   test("a failed send names the reason and did not come back", () => {
@@ -42,7 +43,7 @@ describe("proofStages", () => {
     expect(stages.cameBack).toBe(true);
     expect(stages.accepted).toEqual({ key: "delivery.proof.unknown" });
     expect(proofStages({ status: "sent", error: null, confirmed: true }).accepted).toEqual({
-      key: "delivery.proof.yes",
+      key: "delivery.proof.accepted.yes",
     });
   });
 });

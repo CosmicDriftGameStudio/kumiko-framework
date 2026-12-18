@@ -22,6 +22,8 @@ export type ProofStages = {
   readonly wasSent: boolean;
   // Failed or skipped for good, as opposed to still waiting: there will be no text.
   readonly neverLeft: boolean;
+  // What to do next, for the cases where the page alone leaves the reader stuck.
+  readonly nextStep: ProofNote | null;
 };
 
 // Skip reasons that get their own sentence on the proof because the log line alone does not explain them.
@@ -36,34 +38,50 @@ function reasonKey(error: DeliveryErrorCode | null): string {
   return `delivery.error.${error}`;
 }
 
+function sentNoteOf(row: ProofStageInput, wasSent: boolean): ProofNote {
+  if (wasSent) return { key: "delivery.proof.sent.yes" };
+  if (row.status === "queued") return { key: "delivery.proof.sent.waiting" };
+  if (row.status === "failed") {
+    return { key: "delivery.proof.sent.failed", keyParams: { reason: reasonKey(row.error) } };
+  }
+  if (isBlockedAddressSkip(row) && row.error !== null) {
+    return { key: `delivery.proof.sent.skipped.${row.error}` };
+  }
+  return { key: "delivery.proof.sent.skipped", keyParams: { reason: reasonKey(row.error) } };
+}
+
+function isBlockedAddressSkip(row: ProofStageInput): boolean {
+  return (
+    row.status === "skipped" && row.error !== null && OWN_SENTENCE_SKIP_REASONS.includes(row.error)
+  );
+}
+
+function nextStepOf(row: ProofStageInput, cameBack: boolean): ProofNote | null {
+  if (cameBack) return { key: "delivery.proof.next.bounced" };
+  return isBlockedAddressSkip(row) ? { key: "delivery.proof.next.blocked" } : null;
+}
+
 // Three stages, each with only what the log really knows: a bounced mail was sent, a confirmed one was
 // accepted, and nothing says "read". The log keeps one time per attempt, so no stage carries its own.
 export function proofStages(row: ProofStageInput): ProofStages {
   const cameBack =
     row.status === "failed" && row.error !== null && BOUNCE_CODES.includes(row.error);
   const wasSent = row.status === "sent" || cameBack;
-  const keyParams = { reason: reasonKey(row.error) };
-  const sent: ProofNote = wasSent
-    ? { key: "delivery.proof.sent.yes" }
-    : row.status === "queued"
-      ? { key: "delivery.proof.sent.waiting" }
-      : row.status === "failed"
-        ? { key: "delivery.proof.sent.failed", keyParams }
-        : row.error !== null && OWN_SENTENCE_SKIP_REASONS.includes(row.error)
-          ? { key: `delivery.proof.sent.skipped.${row.error}` }
-          : { key: "delivery.proof.sent.skipped", keyParams };
   const accepted: ProofNote =
-    row.confirmed === true ? { key: "delivery.proof.yes" } : { key: "delivery.proof.unknown" };
+    row.confirmed === true
+      ? { key: "delivery.proof.accepted.yes" }
+      : { key: "delivery.proof.unknown" };
   const bounced: ProofNote = cameBack
-    ? { key: "delivery.proof.bounced.yes", keyParams }
+    ? { key: "delivery.proof.bounced.yes", keyParams: { reason: reasonKey(row.error) } }
     : { key: "delivery.proof.bounced.no" };
   return {
-    sent,
+    sent: sentNoteOf(row, wasSent),
     accepted,
     bounced,
     cameBack,
     wasSent,
     neverLeft: !wasSent && row.status !== "queued",
+    nextStep: nextStepOf(row, cameBack),
   };
 }
 

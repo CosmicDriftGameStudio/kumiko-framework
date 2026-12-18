@@ -5,7 +5,7 @@ export const deliveryAbsenceFr: Readonly<Record<string, string>> = {
   "screen:delivery-absences.title": "Remplacements",
   "screen:delivery-absence-form.title": "Enregistrer un remplacement",
   "delivery.absence.notice":
-    "Les messages qui demandent une réaction arrivent pendant ce temps aussi chez le remplaçant. La personne absente les reçoit toujours. Les droits ne changent pas.",
+    "Les messages qui demandent une réaction arrivent pendant ce temps aussi chez le remplaçant. La personne absente les reçoit toujours. Les droits ne changent pas. Les codes de connexion, les messages de sécurité et les éléments personnels ne vont jamais au remplaçant. Chacun ne peut saisir et terminer un remplacement que pour soi ; la direction peut le faire pour tous.",
   "delivery.absence.col.person": "Personne",
   "delivery.absence.col.substitute": "Remplaçant",
   "delivery.absence.col.from": "Du",

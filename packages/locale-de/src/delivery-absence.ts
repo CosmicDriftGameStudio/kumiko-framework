@@ -5,7 +5,7 @@ export const deliveryAbsenceDe: Readonly<Record<string, string>> = {
   "screen:delivery-absences.title": "Vertretungen",
   "screen:delivery-absence-form.title": "Vertretung eintragen",
   "delivery.absence.notice":
-    "Mitteilungen, auf die jemand reagieren muss, gehen in dieser Zeit zusätzlich an die Vertretung. Wer weg ist, bekommt sie weiter. Rechte ändern sich nicht.",
+    "Mitteilungen, auf die jemand reagieren muss, gehen in dieser Zeit zusätzlich an die Vertretung. Wer weg ist, bekommt sie weiter. Rechte ändern sich nicht. Anmeldecodes, Sicherheitsmitteilungen und Persönliches gehen nie an die Vertretung. Eintragen und beenden kann jeder nur für sich selbst, die Leitung für alle.",
   "delivery.absence.col.person": "Person",
   "delivery.absence.col.substitute": "Vertretung",
   "delivery.absence.col.from": "von",

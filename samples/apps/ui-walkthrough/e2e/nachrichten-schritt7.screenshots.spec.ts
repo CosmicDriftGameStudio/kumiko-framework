@@ -74,6 +74,12 @@ test("protocol with filters and a substitute row", async ({ page }) => {
   await signInNotices(page, NOTICES_PEOPLE.thomas.email);
   await page.goto("/delivery-log");
   await expect(page.getByText(/Vertretung für Anna Berger/).first()).toBeVisible();
+  // The broadcasts of the sample fill the first page; the team leader looks for one person.
+  await page.getByPlaceholder("Person oder Art").fill("Jonas");
+  await expect(
+    page.getByText("Thomas Berger", { exact: true }).and(page.getByRole("cell")),
+  ).toHaveCount(0);
+  await expect(page.getByText(/Vertretung für Anna Berger/).first()).toBeVisible();
   await shot(page, "protokoll", true);
 });
 
@@ -111,6 +117,8 @@ test("substitutes: list and new entry with the proposed substitute", async ({ pa
   await page.getByRole("button", { name: "Vertretung eintragen" }).first().click();
   await expect(page.getByText("Wer ist weg")).toBeVisible();
   await expect(page.getByText("Jonas Berger").first()).toBeVisible();
+  await expect(page.getByText("Ab heute heißt: gilt sofort.")).toBeVisible();
+  await shot(page, "vertretung-vorschlag");
   await page.getByRole("textbox", { name: "bis (einschließlich)" }).fill("28.12.2026");
   await shot(page, "vertretung-neu", true);
 });

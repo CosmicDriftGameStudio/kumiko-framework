@@ -35,6 +35,7 @@ type Detail = {
   readonly asOfText: string;
   readonly hasAddress: boolean;
   readonly wasSent: boolean;
+  readonly hasNextStep: boolean;
   readonly isOnBehalf: boolean;
   readonly onBehalfNote: ProofNote | null;
   readonly hasContent: boolean;
@@ -141,6 +142,7 @@ beforeAll(async () => {
     attempt(ids.blocked, {
       status: "skipped",
       error: "address_blocked",
+      addressHash: "hash-blocked",
       recipientId: thomasId,
     }),
     attempt(ids.collected, {
@@ -192,7 +194,7 @@ describe("proof page", () => {
     expect(detail.text).not.toContain("https://example.com/pay");
     expect(detail.text).not.toContain("<a");
     expect(detail.stepSent).toEqual({ key: "delivery.proof.sent.yes" });
-    expect(detail.stepAccepted).toEqual({ key: "delivery.proof.yes" });
+    expect(detail.stepAccepted).toEqual({ key: "delivery.proof.accepted.yes" });
     expect(detail.stepBounced).toEqual({ key: "delivery.proof.bounced.no" });
     expect(detail.notReadNote).toEqual({ key: "delivery.proof.notRead" });
     expect(detail.keepNote.key).toBe("delivery.proof.keep.until");
@@ -211,6 +213,9 @@ describe("proof page", () => {
     expect(detail.hasContent).toBe(false);
     expect(detail.keepNote).toEqual({ key: "delivery.proof.keep.notSent" });
     expect(detail.hasAddress).toBe(false);
+    expect(detail.hasNextStep).toBe(true);
+    expect(detail.nextStepNote).toEqual({ key: "delivery.proof.next.blocked" });
+    expect(detail.canViewAddress).toBe(true);
   });
 
   test("a mail that came back offers the address and the next step, and sends nothing", async () => {

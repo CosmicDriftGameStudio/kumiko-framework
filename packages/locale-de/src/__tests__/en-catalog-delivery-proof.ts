@@ -5,7 +5,6 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.subline": "Email to {name}, {when}",
   "delivery.proof.section.send": "Delivery proof",
   "delivery.proof.section.known": "What we know",
-  "delivery.proof.section.text": "Text of the mail",
   "delivery.proof.field.tenant": "Property management",
   "delivery.proof.field.kind": "Kind of message",
   "delivery.proof.field.address": "Address",
@@ -13,13 +12,13 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.field.asOf": "Information as of",
   "delivery.proof.field.onBehalf": "Substitution",
   "delivery.proof.field.stepSent": "Sent",
-  "delivery.proof.field.stepAccepted": "Accepted by the mail provider",
+  "delivery.proof.field.stepAccepted": "Accepted by the mail service",
   "delivery.proof.field.stepBounced": "Came back",
   "delivery.proof.field.read": "Read",
   "delivery.proof.field.nextStep": "What to do next",
   "delivery.proof.field.text": "Text of the mail",
   "delivery.proof.field.keep": "Kept",
-  "delivery.proof.yes": "Yes",
+  "delivery.proof.accepted.yes": "Yes. That does not yet mean it is in the inbox.",
   "delivery.proof.unknown": "We do not know",
   "delivery.proof.sent.yes": "Yes",
   "delivery.proof.sent.waiting": "Not yet, it is waiting to be sent",
@@ -33,7 +32,7 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.bounced.no": "No, not so far",
   "delivery.proof.notRead": "We do not know whether the mail was read.",
   "delivery.proof.keep.until":
-    "Nobody can change this entry in the app. The text is kept until {date}; if the person deletes their account, it disappears earlier.",
+    "Nobody can change this entry in the app. The entry and its text are kept until {date}; if the person deletes their account, the text disappears earlier.",
   "delivery.proof.keep.none": "The text of this kind of message is not kept.",
   "delivery.proof.keep.deleted":
     "The text was deleted with the account. Kind, time and result remain.",
@@ -44,6 +43,8 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.keep.notSent": "The mail did not go out, so there is no text.",
   "delivery.proof.next.bounced":
     "Look at the address. Another address or the post is the next step. This page sends nothing again.",
+  "delivery.proof.next.blocked":
+    "Next step: another address or the post. The block can be looked at under “Blocked addresses”. This page sends nothing again.",
   "delivery.proof.viewAddress": "View the address",
   "delivery.proof.print": "Print",
   "delivery.log.onBehalf": "Substitute for {name}",

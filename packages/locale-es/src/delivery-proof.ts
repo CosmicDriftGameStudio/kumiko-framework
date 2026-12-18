@@ -6,7 +6,6 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.subline": "Correo a {name}, {when}",
   "delivery.proof.section.send": "Comprobante de envío",
   "delivery.proof.section.known": "Lo que sabemos",
-  "delivery.proof.section.text": "Texto del correo",
   "delivery.proof.field.tenant": "Administración",
   "delivery.proof.field.kind": "Tipo de mensaje",
   "delivery.proof.field.address": "Dirección",
@@ -14,13 +13,13 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.field.asOf": "Estado de los datos",
   "delivery.proof.field.onBehalf": "Suplencia",
   "delivery.proof.field.stepSent": "Enviado",
-  "delivery.proof.field.stepAccepted": "Aceptado por el proveedor de correo",
+  "delivery.proof.field.stepAccepted": "Aceptado por el servicio de correo",
   "delivery.proof.field.stepBounced": "Devuelto",
   "delivery.proof.field.read": "Leído",
   "delivery.proof.field.nextStep": "Cómo continuar",
   "delivery.proof.field.text": "Texto del correo",
   "delivery.proof.field.keep": "Conservación",
-  "delivery.proof.yes": "Sí",
+  "delivery.proof.accepted.yes": "Sí. Eso aún no significa que esté en la bandeja de entrada.",
   "delivery.proof.unknown": "No lo sabemos",
   "delivery.proof.sent.yes": "Sí",
   "delivery.proof.sent.waiting": "Todavía no, está esperando para enviarse",
@@ -34,7 +33,7 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.bounced.no": "No, hasta ahora no",
   "delivery.proof.notRead": "No sabemos si se leyó el correo.",
   "delivery.proof.keep.until":
-    "En la app nadie puede modificar este registro. El texto se conserva hasta el {date}; si la persona elimina su cuenta, desaparece antes.",
+    "En la app nadie puede cambiar este registro. El registro y el texto se conservan hasta el {date}; si la persona elimina su cuenta, el texto desaparece antes.",
   "delivery.proof.keep.none": "El texto de este tipo de mensaje no se conserva.",
   "delivery.proof.keep.deleted":
     "El texto se borró junto con la cuenta. El tipo, la hora y el resultado se conservan.",
@@ -46,6 +45,8 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.keep.notSent": "El correo no salió, por eso no hay texto.",
   "delivery.proof.next.bounced":
     "Mira la dirección. El siguiente paso es otra dirección o el correo postal. Esta página no vuelve a enviar nada.",
+  "delivery.proof.next.blocked":
+    "Siguiente paso: otra dirección o el correo postal. El bloqueo se puede consultar en «Direcciones bloqueadas». Esta página no vuelve a enviar nada.",
   "delivery.proof.viewAddress": "Ver la dirección",
   "delivery.proof.print": "Imprimir",
   "delivery.log.onBehalf": "Suplencia de {name}",

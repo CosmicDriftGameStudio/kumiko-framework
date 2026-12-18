@@ -5,7 +5,7 @@ export const deliveryAbsenceEs: Readonly<Record<string, string>> = {
   "screen:delivery-absences.title": "Suplencias",
   "screen:delivery-absence-form.title": "Registrar una suplencia",
   "delivery.absence.notice":
-    "Los mensajes que requieren una reacción llegan en ese tiempo además al suplente. Quien está ausente los sigue recibiendo. Los permisos no cambian.",
+    "Los mensajes que requieren una reacción llegan en ese tiempo además al suplente. Quien está ausente los sigue recibiendo. Los permisos no cambian. Los códigos de acceso, los avisos de seguridad y lo personal nunca van al suplente. Cada persona solo puede registrar y terminar una suplencia para sí misma; la dirección puede hacerlo para todos.",
   "delivery.absence.col.person": "Persona",
   "delivery.absence.col.substitute": "Suplente",
   "delivery.absence.col.from": "Desde",

@@ -178,6 +178,109 @@ function MobileLabel({ children }: { readonly children: string }): ReactNode {
   );
 }
 
+function TeamRowTopic({
+  category,
+  memberCount,
+  role,
+  locked,
+}: {
+  readonly category: TeamSettingsCategory;
+  readonly memberCount: number;
+  readonly role: string;
+  readonly locked: boolean;
+}): ReactNode {
+  const t = useTranslation();
+  const { Text } = usePrimitives();
+  const modeLabel = useModeLabel();
+  const lockSentence = category.lockedForAll
+    ? t("delivery.team.lockedForAll")
+    : t("delivery.team.lockedApplies", { count: memberCount });
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-medium">{t(category.labelKey)}</span>
+      {role !== "" && (
+        <Text variant="muted">
+          {category.policy === null
+            ? t("delivery.team.roleLikeAll", { count: memberCount })
+            : t("delivery.team.roleOwn", { count: memberCount })}
+        </Text>
+      )}
+      <div className="flex flex-wrap items-baseline gap-x-1">
+        <Text variant="muted">
+          {locked
+            ? `${t(category.hintKey)} ${lockSentence} ${t("delivery.team.keepsMode", { mode: modeLabel("immediate") })}`
+            : t(category.hintKey)}
+        </Text>
+        <DeviatingPeople category={category} memberCount={memberCount} />
+      </div>
+    </div>
+  );
+}
+
+function TeamRowCanChange({
+  category,
+  role,
+  mode,
+  locked,
+  busy,
+  onSave,
+  onResetToAll,
+}: {
+  readonly category: TeamSettingsCategory;
+  readonly role: string;
+  readonly mode: DeliveryMode;
+  readonly locked: boolean;
+  readonly busy: boolean;
+  readonly onResetToAll: (category: TeamSettingsCategory) => Promise<boolean>;
+  readonly onSave: (
+    category: TeamSettingsCategory,
+    mode: DeliveryMode,
+    locked: boolean,
+  ) => Promise<boolean>;
+}): ReactNode {
+  const t = useTranslation();
+  const { Text, Field, Input, Button } = usePrimitives();
+  const label = t(category.labelKey);
+  const columnCanChange = t("delivery.team.columnCanChange");
+  return (
+    <div className="flex items-center justify-between gap-3 md:justify-start">
+      <MobileLabel>{columnCanChange}</MobileLabel>
+      <div className="flex items-center gap-3">
+        <Field
+          id={`team-${category.category}-change`}
+          label={`${label}: ${columnCanChange}`}
+          hideLabel
+        >
+          <Input
+            kind="boolean"
+            id={`team-${category.category}-change`}
+            name={`team-${category.category}-change`}
+            value={!locked}
+            disabled={busy || category.lockedForAll}
+            onChange={(allow) => void onSave(category, mode, !allow)}
+          />
+        </Field>
+        <span className="inline-flex items-center gap-1">
+          {locked && <Icon name="lock" className="size-4 text-muted-foreground" />}
+          <Text variant="muted">
+            {t(locked ? "delivery.team.canChangeNo" : "delivery.team.canChangeYes")}
+          </Text>
+        </span>
+        {role !== "" && category.policy !== null && !category.lockedForAll && (
+          <Button
+            variant="link"
+            size="sm"
+            disabled={busy}
+            onClick={() => void onResetToAll(category)}
+          >
+            {t("delivery.team.resetToAll")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TeamRow({
   category,
   memberCount,
@@ -198,7 +301,7 @@ function TeamRow({
   ) => Promise<boolean>;
 }): ReactNode {
   const t = useTranslation();
-  const { Text, Field, Input, Button } = usePrimitives();
+  const { Field, Input } = usePrimitives();
   const modeLabel = useModeLabel();
   const label = t(category.labelKey);
   const mode = category.policy?.mode ?? category.defaultMode;
@@ -210,30 +313,9 @@ function TeamRow({
       (candidate !== "collected" || category.collectedPossible),
   );
   const columnEmail = t("delivery.settings.columnEmail");
-  const columnCanChange = t("delivery.team.columnCanChange");
-  const lockSentence = lockedForAll
-    ? t("delivery.team.lockedForAll")
-    : t("delivery.team.lockedApplies", { count: memberCount });
   return (
     <TableRow grid={TEAM_GRID}>
-      <div className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{label}</span>
-        {role !== "" && (
-          <Text variant="muted">
-            {category.policy === null
-              ? t("delivery.team.roleLikeAll", { count: memberCount })
-              : t("delivery.team.roleOwn", { count: memberCount })}
-          </Text>
-        )}
-        <div className="flex flex-wrap items-baseline gap-x-1">
-          <Text variant="muted">
-            {locked
-              ? `${t(category.hintKey)} ${lockSentence} ${t("delivery.team.keepsMode", { mode: modeLabel("immediate") })}`
-              : t(category.hintKey)}
-          </Text>
-          <DeviatingPeople category={category} memberCount={memberCount} />
-        </div>
-      </div>
+      <TeamRowTopic category={category} memberCount={memberCount} role={role} locked={locked} />
       <div className="flex items-center justify-between gap-3">
         <MobileLabel>{columnEmail}</MobileLabel>
         <div className="min-w-0 max-w-[60%] flex-1 md:max-w-none">
@@ -260,41 +342,15 @@ function TeamRow({
           </Field>
         </div>
       </div>
-      <div className="flex items-center justify-between gap-3 md:justify-start">
-        <MobileLabel>{columnCanChange}</MobileLabel>
-        <div className="flex items-center gap-3">
-          <Field
-            id={`team-${category.category}-change`}
-            label={`${label}: ${columnCanChange}`}
-            hideLabel
-          >
-            <Input
-              kind="boolean"
-              id={`team-${category.category}-change`}
-              name={`team-${category.category}-change`}
-              value={!locked}
-              disabled={busy || lockedForAll}
-              onChange={(allow) => void onSave(category, mode, !allow)}
-            />
-          </Field>
-          <span className="inline-flex items-center gap-1">
-            {locked && <Icon name="lock" className="size-4 text-muted-foreground" />}
-            <Text variant="muted">
-              {t(locked ? "delivery.team.canChangeNo" : "delivery.team.canChangeYes")}
-            </Text>
-          </span>
-          {role !== "" && category.policy !== null && !lockedForAll && (
-            <Button
-              variant="link"
-              size="sm"
-              disabled={busy}
-              onClick={() => void onResetToAll(category)}
-            >
-              {t("delivery.team.resetToAll")}
-            </Button>
-          )}
-        </div>
-      </div>
+      <TeamRowCanChange
+        category={category}
+        role={role}
+        mode={mode}
+        locked={locked}
+        busy={busy}
+        onSave={onSave}
+        onResetToAll={onResetToAll}
+      />
     </TableRow>
   );
 }

@@ -6,7 +6,6 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.proof.subline": "E-Mail an {name}, {when}",
   "delivery.proof.section.send": "Versandnachweis",
   "delivery.proof.section.known": "Was wir wissen",
-  "delivery.proof.section.text": "Text der Mail",
   "delivery.proof.field.tenant": "Verwaltung",
   "delivery.proof.field.kind": "Art der Mitteilung",
   "delivery.proof.field.address": "Adresse",
@@ -14,13 +13,13 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.proof.field.asOf": "Stand der Angaben",
   "delivery.proof.field.onBehalf": "Vertretung",
   "delivery.proof.field.stepSent": "Abgeschickt",
-  "delivery.proof.field.stepAccepted": "Vom Anbieter angenommen",
+  "delivery.proof.field.stepAccepted": "Vom Mail-Dienst angenommen",
   "delivery.proof.field.stepBounced": "Zurückgekommen",
   "delivery.proof.field.read": "Gelesen",
   "delivery.proof.field.nextStep": "Wie es weitergeht",
   "delivery.proof.field.text": "Text der Mail",
   "delivery.proof.field.keep": "Aufbewahrung",
-  "delivery.proof.yes": "Ja",
+  "delivery.proof.accepted.yes": "Ja. Das heißt noch nicht, dass sie im Postfach liegt.",
   "delivery.proof.unknown": "Wissen wir nicht",
   "delivery.proof.sent.yes": "Ja",
   "delivery.proof.sent.waiting": "Noch nicht, sie wartet auf den Versand",
@@ -34,7 +33,7 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.proof.bounced.no": "Nein, bisher nicht",
   "delivery.proof.notRead": "Ob die Mail gelesen wurde, wissen wir nicht.",
   "delivery.proof.keep.until":
-    "In der App kann niemand diesen Eintrag ändern. Der Text bleibt bis {date}; löscht die Person ihr Konto, verschwindet er früher.",
+    "In der App kann niemand diesen Eintrag ändern. Eintrag und Text bleiben bis {date}; löscht die Person ihr Konto, verschwindet der Text früher.",
   "delivery.proof.keep.none": "Für diese Art wird der Text nicht aufbewahrt.",
   "delivery.proof.keep.deleted":
     "Der Text wurde mit dem Konto gelöscht. Art, Zeit und Ergebnis bleiben.",
@@ -46,6 +45,8 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.proof.keep.notSent": "Die Mail ging nicht raus, darum gibt es keinen Text.",
   "delivery.proof.next.bounced":
     "Nächster Schritt: eine andere Adresse oder die Post. Die Adresse lässt sich ansehen. Diese Seite schickt nichts erneut ab.",
+  "delivery.proof.next.blocked":
+    "Nächster Schritt: eine andere Adresse oder die Post. Die Sperre lässt sich bei „Gesperrte Adressen“ ansehen. Diese Seite schickt nichts erneut ab.",
   "delivery.proof.viewAddress": "Adresse ansehen",
   "delivery.proof.print": "Drucken",
   "delivery.log.onBehalf": "Vertretung für {name}",
