@@ -156,6 +156,7 @@ exports[`use-all-bundled agent exposure every bundled handler keeps its recorded
   "delivery:write:setPreference expose=true risk=mid",
   "delivery:write:unsubscribeAddress expose=false risk=mid",
   "delivery:write:unsubscribeUser expose=false risk=mid",
+  "delivery:write:withdraw expose=false risk=mid",
   "document-draft:query:blocks expose=true risk=low",
   "document-draft:query:by-subject expose=true risk=low",
   "document-draft:write:create expose=false risk=mid",

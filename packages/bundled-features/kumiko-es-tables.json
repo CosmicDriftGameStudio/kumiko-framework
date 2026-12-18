@@ -61,6 +61,10 @@
   },
   {
     "module": "delivery/tables",
+    "export": "deliveryWithdrawalsTable"
+  },
+  {
+    "module": "delivery/tables",
     "export": "notificationAddressBlocksTable"
   },
   {

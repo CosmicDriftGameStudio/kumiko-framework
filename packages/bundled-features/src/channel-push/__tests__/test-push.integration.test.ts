@@ -33,9 +33,12 @@ type TestReply = {
 };
 
 let ctx: DeviceStack;
+let pushStopped = false;
 
 beforeAll(async () => {
-  ctx = await setupDeviceStack();
+  ctx = await setupDeviceStack({
+    isChannelKilled: async (_tenantId, channelName) => pushStopped && channelName === "push",
+  });
 });
 afterAll(async () => {
   await ctx.stack.cleanup();
@@ -150,6 +153,22 @@ describe("test alarm job", () => {
     });
     expect(rows[0]?.["lastTestOutcome"]).toBe("accepted");
     expect(rows[0]?.["lastTestAt"]).not.toBeNull();
+  });
+
+  test("an emergency stop of push sends no test alarm and stores no outcome", async () => {
+    const { userId, user: phone } = await signIn("stopped@example.com");
+    await register(phone, { platform: "ios", token: "token-phone" });
+    pushStopped = true;
+    try {
+      await runJobNow(userId);
+    } finally {
+      pushStopped = false;
+    }
+    expect(ctx.transport.sent).toHaveLength(0);
+    const rows = await selectMany<Record<string, unknown>>(ctx.stack.db, pushDeviceTable, {
+      sessionId: phone.sid,
+    });
+    expect(rows[0]?.["lastTestOutcome"] ?? null).toBeNull();
   });
 
   test("a device in a disabled administration gets nothing", async () => {

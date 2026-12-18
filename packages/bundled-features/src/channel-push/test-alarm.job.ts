@@ -8,10 +8,12 @@ import {
 import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import { errorKindOf } from "@cosmicdrift/kumiko-framework/logging";
 import * as z from "zod";
+import { isDeliveryChannelStopped } from "../delivery/index.ts";
 import { liveSessionIds } from "../sessions/index.ts";
 import { acknowledgedSystemDb, decryptStoredPii } from "../shared/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import {
+  PUSH_CHANNEL_NAME,
   PUSH_TEST_BODY_KEY,
   PUSH_TEST_MAX_LATENESS_MS,
   PUSH_TEST_TITLE_KEY,
@@ -80,6 +82,18 @@ async function sendOne(
   }
 }
 
+function canReceiveTest(
+  device: TestDevice,
+  live: ReadonlySet<string>,
+): device is TestDevice & { readonly token: string } {
+  return (
+    live.has(device.sessionId) &&
+    device.permission !== "denied" &&
+    device.token !== null &&
+    device.token !== ""
+  );
+}
+
 // Waits by deferring, so the 10 seconds survive a restart and nothing sits in a timer. The device
 // list is read when the time has come: a device that signed out meanwhile gets nothing.
 export function createTestAlarmJob(options: {
@@ -112,9 +126,13 @@ export function createTestAlarmJob(options: {
     };
 
     for (const device of rows) {
-      if (!live.has(device.sessionId)) continue;
-      if (device.permission === "denied") continue;
-      if (device.token === null || device.token === "") continue;
+      if (!canReceiveTest(device, live)) continue;
+      // No test outcome says "held back by the operator", and "rejected" would blame the device.
+      if (
+        await isDeliveryChannelStopped(ctx.services.extensions, device.tenantId, PUSH_CHANNEL_NAME)
+      ) {
+        continue;
+      }
       // The same phone signed in to two administrations rings once.
       if (device.tokenHash !== null) {
         if (sentTokens.has(device.tokenHash)) continue;

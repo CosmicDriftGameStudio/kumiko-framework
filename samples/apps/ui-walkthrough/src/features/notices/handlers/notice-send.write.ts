@@ -23,6 +23,7 @@ export const noticeSendWrite = defineWriteHandler({
     detail: z.string().default(""),
     firstName: z.string().default(""),
     buttonLabel: z.string().default(""),
+    subjectKey: z.string().min(1).optional(),
   }),
   access: {
     openToAll: {
@@ -34,10 +35,11 @@ export const noticeSendWrite = defineWriteHandler({
     if (ctx.notify === undefined) {
       throw new Error("notice:send needs ctx.notify, mount the delivery feature");
     }
-    const { to, kind, title, detail, firstName, buttonLabel } = event.payload;
+    const { to, kind, title, detail, firstName, buttonLabel, subjectKey } = event.payload;
     await ctx.notify(NOTICE_NOTIFICATIONS[kind], {
       to,
       idempotencyKey: `${kind}:${to}:${title}`,
+      ...(subjectKey !== undefined && { subjectKey }),
       data: {
         title,
         detail,

@@ -26,6 +26,9 @@ export const inAppMessagesTable = pgTable(
     idempotencyKey: text("idempotency_key"),
     // Identifies the notify() call, so a send job can ask whether its message was read; null for rows from before.
     notifyCallId: text("notify_call_id"),
+    // Names the occasion of the message; withdrawing it marks the rows resolved.
+    subjectKey: text("subject_key"),
+    resolvedAt: instant("resolved_at"),
     createdAt: instant("created_at").default(sql`now()`).notNull(),
   },
   // Every inbox, unread-count, mark-all-read and userData export/delete read filters by tenant + user.
@@ -33,6 +36,7 @@ export const inAppMessagesTable = pgTable(
     index("in_app_messages_tenant_user_created_idx").on(t.tenantId, t.userId, t.createdAt),
     index("in_app_messages_idempotency_key_idx").on(t.idempotencyKey),
     index("in_app_messages_notify_call_id_idx").on(t.notifyCallId),
+    index("in_app_messages_tenant_subject_key_idx").on(t.tenantId, t.subjectKey),
   ],
 );
 

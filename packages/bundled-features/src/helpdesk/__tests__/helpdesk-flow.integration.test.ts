@@ -9,7 +9,10 @@ import { type SessionUser, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framewor
 import { FrameworkReasons } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  resetBlindIndexKeyForTests,
+  resetPiiSubjectKmsForTests,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { InAppHandlers, InAppQueries } from "../../channel-in-app/index.ts";
 import { DeliveryQueries } from "../../delivery/index.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
@@ -55,6 +58,8 @@ beforeAll(async () => {
 afterAll(async () => {
   ctx.telegram.stop();
   await ctx.stack.cleanup();
+  resetPiiSubjectKmsForTests();
+  resetBlindIndexKeyForTests();
 });
 
 beforeEach(async () => {

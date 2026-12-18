@@ -7,6 +7,7 @@ import {
   WHATSAPP_DEFAULT_MEDIA_MAX_BYTES,
   WHATSAPP_DEFAULT_TIMEOUT_MS,
 } from "./constants.ts";
+import type { WhatsappDeliveryOptions } from "./delivery-channel.ts";
 
 export type WhatsappTransport = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -34,6 +35,8 @@ export type ChannelWhatsappOptions = {
   readonly rateLimit?: RateLimitDeclaration;
   // Opt-in: a daily job erases the record keys of streams older than this many days. Unset: no job.
   readonly eventRetentionDays?: number;
+  // Opt-in: registers the `whatsapp` channel of the delivery system (approved templates, status reports on the attempt; the sending number is one value or resolved per tenant). Unset: WhatsApp stays a two-way channel only.
+  readonly delivery?: WhatsappDeliveryOptions;
 };
 
 export type ResolvedWhatsappOptions = {
@@ -47,6 +50,7 @@ export type ResolvedWhatsappOptions = {
   readonly senderRateLimits: readonly WhatsappSenderRateLimit[];
   readonly rateLimit: RateLimitDeclaration;
   readonly eventRetentionDays: number | undefined;
+  readonly delivery: WhatsappDeliveryOptions | undefined;
 };
 
 export const DEFAULT_WHATSAPP_SENDER_RATE_LIMITS: readonly WhatsappSenderRateLimit[] = [
@@ -60,6 +64,7 @@ export const DEFAULT_WHATSAPP_INBOUND_RATE_LIMIT: RateLimitDeclaration = {
   windowSeconds: 60,
 };
 
+const PHONE_NUMBER_ID_PATTERN = /^\d{1,32}$/;
 const API_VERSION_PATTERN = /^v\d+\.\d+$/;
 
 function isPositiveInteger(value: number): boolean {
@@ -116,6 +121,18 @@ function assertRateLimits(
   }
 }
 
+function assertDeliveryOptions(delivery: ChannelWhatsappOptions["delivery"]): void {
+  if (
+    delivery !== undefined &&
+    typeof delivery.phoneNumberId === "string" &&
+    !PHONE_NUMBER_ID_PATTERN.test(delivery.phoneNumberId)
+  ) {
+    throw new Error(
+      "channel-whatsapp: delivery.phoneNumberId must be the numeric phone number id or a function resolving it per tenant",
+    );
+  }
+}
+
 export function resolveWhatsappOptions(options: ChannelWhatsappOptions): ResolvedWhatsappOptions {
   const apiBaseUrl = (options.apiBaseUrl ?? WHATSAPP_DEFAULT_API_BASE_URL).replace(
     /(?<!\/)\/+$/,
@@ -140,6 +157,7 @@ export function resolveWhatsappOptions(options: ChannelWhatsappOptions): Resolve
   if (options.eventRetentionDays !== undefined && !isPositiveInteger(options.eventRetentionDays)) {
     throw new Error("channel-whatsapp: eventRetentionDays must be a positive integer");
   }
+  assertDeliveryOptions(options.delivery);
   if (!isPositiveInteger(mediaMaxBytes)) {
     throw new Error("channel-whatsapp: mediaMaxBytes must be a positive integer");
   }
@@ -155,5 +173,6 @@ export function resolveWhatsappOptions(options: ChannelWhatsappOptions): Resolve
     senderRateLimits,
     rateLimit,
     eventRetentionDays: options.eventRetentionDays,
+    delivery: options.delivery,
   };
 }

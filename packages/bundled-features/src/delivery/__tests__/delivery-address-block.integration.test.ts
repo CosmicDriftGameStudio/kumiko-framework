@@ -126,6 +126,26 @@ describe("feedback and block", () => {
     expect(inB.map((r) => r.status)).toEqual(["queued"]);
   });
 
+  test("a report that names another channel than the attempt's is answered like an unknown attempt and changes nothing", async () => {
+    const tenant = testTenantId(810);
+    const [row] = await sendOne(tenant, NOTICE, "channel-bound@example.com");
+    const result = await harness.stack.dispatcher.write(
+      DeliveryHandlers.recordMailFeedback,
+      {
+        deliveryAttemptId: row?.id ?? "",
+        outcome: "undeliverable",
+        blocksAddress: true,
+        providerEventId: "wa-1",
+        expectChannel: "whatsapp",
+      },
+      provider,
+    );
+    expectSuccess(result);
+    expect(result.data).toEqual({ outcome: "unknown_attempt" });
+    expect((await harness.attemptsOf(NOTICE, tenant))[0]).toMatchObject({ status: "sent" });
+    expect(await activeBlocks(tenant)).toEqual([]);
+  });
+
   test("a bounce that arrives before the send job wrote 'sent' stays on the attempt", async () => {
     const tenant = testTenantId(811);
     await notifyAddress(tenant, NOTICE, "early@example.com");

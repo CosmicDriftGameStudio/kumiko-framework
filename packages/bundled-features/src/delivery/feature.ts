@@ -51,6 +51,7 @@ import {
 import { unsubscribePageChromeQuery } from "./handlers/unsubscribe-page-chrome.query.ts";
 import { unsubscribePlanQuery } from "./handlers/unsubscribe-plan.query.ts";
 import { unsubscribeUserWrite } from "./handlers/unsubscribe-user.write.ts";
+import { withdrawWrite } from "./handlers/withdraw.write.ts";
 import { DELIVERY_I18N } from "./i18n.ts";
 import { deliveryRenderJob, deliverySendJob } from "./jobs.ts";
 import type { DeliveryFeatureOptions } from "./options.ts";
@@ -60,6 +61,8 @@ import {
   deliveryAttemptsTableMeta,
   deliveryHoldEntity,
   deliveryHoldsTable,
+  deliveryWithdrawalEntity,
+  deliveryWithdrawalsTable,
   notificationAddressBlockEntity,
   notificationAddressBlocksTable,
   notificationAddressOptOutEntity,
@@ -100,6 +103,8 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     r.entity({ ...notificationAddressOptOutEntity, backingTable: notificationAddressOptOutsTable });
     r.entity({ ...notificationAddressBlockEntity, backingTable: notificationAddressBlocksTable });
     r.entity({ ...deliveryHoldEntity, backingTable: deliveryHoldsTable });
+    // The unique (tenant, subjectKey) index lives only on the physical table, like the opt-outs above.
+    r.entity({ ...deliveryWithdrawalEntity, backingTable: deliveryWithdrawalsTable });
     // Projection of the deliveryAttempt stream without r.entity, hence storeTable instead of a read_ entity table.
     r.storeTable(deliveryAttemptsTableMeta, {
       reason: "read_side.delivery_attempt_log_entityless_projection",
@@ -255,6 +260,7 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       lookUpAddress: r.writeHandler(createLookUpAddressWrite(resolvedAccess)),
       holdDelivery: r.writeHandler(holdDeliveryWrite),
       releaseHold: r.writeHandler(releaseHoldWrite),
+      withdraw: r.writeHandler(withdrawWrite),
     };
     const queries = {
       log: r.queryHandler({ ...logQuery, access: { roles: resolvedAccess } }),

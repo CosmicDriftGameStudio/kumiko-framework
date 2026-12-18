@@ -41,6 +41,7 @@ const ERROR_LABELS = {
   address_blocked: "The address is blocked because mails bounced",
   blocked_address_daily_limit: "Daily limit for a blocked address reached",
   held: "Sending is on hold",
+  withdrawn: "Withdrawn",
   no_address: "No address",
   unsubscribed: "Unsubscribed",
   duplicate_idempotency_key: "Duplicate request",

@@ -680,6 +680,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "delivery.error.address_blocked": "Adresse gesperrt, E-Mails kamen zurück",
   "delivery.error.blocked_address_daily_limit": "Tagesgrenze für eine gesperrte Adresse erreicht",
   "delivery.error.held": "Der Versand ist angehalten",
+  "delivery.error.withdrawn": "Zurückgezogen",
   "delivery.error.no_address": "Keine Adresse",
   "delivery.error.unsubscribed": "Abgemeldet",
   "delivery.error.duplicate_idempotency_key": "Doppelte Anfrage",
@@ -1446,6 +1447,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.notifications.markAllRead": "Alle als gelesen markieren",
   "kumiko.notifications.loadMore": "Mehr laden",
   "kumiko.notifications.unread": "Ungelesen",
+  "kumiko.notifications.resolvedAt": "Erledigt, {time} Uhr",
   "kumiko.notifications.loadFailed": "Mitteilungen konnten nicht geladen werden.",
   "kumiko.notifications.settings": "Mitteilungen einstellen",
   "kumiko.notifications.switchFailed":

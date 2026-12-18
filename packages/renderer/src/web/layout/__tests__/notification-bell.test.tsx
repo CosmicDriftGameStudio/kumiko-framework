@@ -1,7 +1,11 @@
-import { describe, expect, test } from "bun:test";
-import type { InAppInboxResult } from "@cosmicdrift/kumiko-types/in-app-notification-types";
+import { describe, expect, setSystemTime, test } from "bun:test";
+import type {
+  InAppInboxResult,
+  InAppInboxRow,
+} from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import type { ReactNode } from "react";
 import type { NavTarget } from "../../../app/nav.tsx";
+import { formatClockOrDateTime } from "../../../headless/format/relative-time.ts";
 import type { Dispatcher } from "../../../headless/index.ts";
 import { isRecord } from "../../../headless/is-record.ts";
 import {
@@ -54,6 +58,7 @@ const inboxRows: InAppInboxResult = {
       body: "Printer is down",
       isRead: false,
       createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      resolvedAt: null,
       target: { screenId: "tickets:screen:detail", entityId: "t-7" },
     },
     {
@@ -63,6 +68,7 @@ const inboxRows: InAppInboxResult = {
       body: null,
       isRead: true,
       createdAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+      resolvedAt: null,
       target: null,
     },
     {
@@ -72,6 +78,7 @@ const inboxRows: InAppInboxResult = {
       body: null,
       isRead: true,
       createdAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
+      resolvedAt: null,
       target: {
         screenId: "tickets:screen:detail",
         filter: { field: "status", value: "open", label: "Open tickets" },
@@ -355,6 +362,39 @@ describe("NotificationBell", () => {
     act(() => live.emit("channel-in-app:event:delivered"));
     await screen.findByRole("button", { name: "Notifications, 4 unread" });
   });
+
+  test("a resolved signal reloads the list: the count drops and the row shows as resolved", async () => {
+    const calls: Calls = { queries: [], writes: [] };
+    const unread = { count: 1 };
+    const live = makeLive();
+    const openRow: InAppInboxRow = {
+      id: 40,
+      notificationType: "t:notify:outage",
+      title: "Printer is down",
+      body: null,
+      isRead: false,
+      createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      resolvedAt: null,
+      target: null,
+    };
+    const inbox: { total: number; nextCursor: null; rows: InAppInboxRow[] } = {
+      total: 1,
+      nextCursor: null,
+      rows: [openRow],
+    };
+    const dispatcher = makeDispatcher(calls, unread, inbox);
+    mount("channel-in-app", dispatcher, live.subscriber);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    await screen.findByText("Printer is down");
+    expect(screen.queryByText(/^Resolved, /)).toBeNull();
+
+    unread.count = 0;
+    inbox.rows[0] = { ...openRow, isRead: true, resolvedAt: new Date().toISOString() };
+    act(() => live.emit("channel-in-app:event:resolved"));
+
+    await screen.findByText(/^Resolved, /);
+    await screen.findByRole("button", { name: "Notifications" });
+  });
 });
 
 const twoTenantRows: InAppInboxResult = {
@@ -368,6 +408,7 @@ const twoTenantRows: InAppInboxResult = {
       body: null,
       isRead: false,
       createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      resolvedAt: null,
       target: { screenId: "tickets:screen:detail", entityId: "t-9" },
       tenantId: "tenant-b",
       tenantName: "Harbour Estates",
@@ -379,6 +420,7 @@ const twoTenantRows: InAppInboxResult = {
       body: null,
       isRead: false,
       createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      resolvedAt: null,
       target: { screenId: "tickets:screen:detail", entityId: "t-1" },
       tenantId: "tenant-a",
       tenantName: "Main Estates",
@@ -657,5 +699,91 @@ describe("NotificationBell in the overflow menu", () => {
     const header = document.querySelector('[data-kumiko-layout="header-actions"]');
     expect(header?.textContent).toBe("Assistant");
     expect(within(screen.getByTestId("shell-header-overflow")).queryByText("Assistant")).toBeNull();
+  });
+});
+
+describe("NotificationBell resolved rows", () => {
+  const resolvedRows: InAppInboxResult = {
+    total: 1,
+    nextCursor: null,
+    rows: [
+      {
+        id: 20,
+        notificationType: "t:notify:outage",
+        title: "Printer is down",
+        body: null,
+        isRead: true,
+        createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        resolvedAt: new Date(Date.now() - 60_000).toISOString(),
+        target: null,
+      },
+    ],
+  };
+
+  const resolvedAtRow = (resolvedAt: string): InAppInboxResult => {
+    const [first] = resolvedRows.rows;
+    if (first === undefined) throw new Error("fixture has no row");
+    return { ...resolvedRows, rows: [{ ...first, resolvedAt }] };
+  };
+
+  async function openBellWith(result: InAppInboxResult): Promise<void> {
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 1 }, result),
+      makeLive().subscriber,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    await screen.findByText("Printer is down");
+  }
+
+  const FIXED_NOW_MS = Date.UTC(2026, 11, 18, 15, 0, 0);
+
+  async function withFixedClock(run: () => Promise<void>): Promise<void> {
+    setSystemTime(new Date(FIXED_NOW_MS));
+    try {
+      await run();
+    } finally {
+      setSystemTime();
+    }
+  }
+
+  // The bell formats in the zone of the machine; the expectation goes through the same formatter so the
+  // test holds in every zone. The exact strings are pinned with an explicit zone in relative-time.test.ts.
+  function resolvedLabel(resolvedAtMs: number): string {
+    return `Resolved, ${formatClockOrDateTime(resolvedAtMs, FIXED_NOW_MS, "en")}`;
+  }
+
+  test("a row resolved today shows the clock time, no dot and no unread marker", async () => {
+    await withFixedClock(async () => {
+      const resolvedAtMs = Date.UTC(2026, 11, 18, 10, 0, 0);
+      await openBellWith(resolvedAtRow(new Date(resolvedAtMs).toISOString()));
+      const label = screen.getByText(/^Resolved, /);
+      expect(label.textContent).toBe(resolvedLabel(resolvedAtMs));
+      expect(label.textContent).not.toContain("2026");
+      expect(label.querySelector("[data-status-dot]")).toBeNull();
+      expect(screen.queryByText("Unread")).toBeNull();
+      expect(document.querySelector("[data-unread]")).toBeNull();
+    });
+  });
+
+  test("a row resolved on another day shows date and time", async () => {
+    await withFixedClock(async () => {
+      const resolvedAtMs = Date.UTC(2026, 11, 3, 10, 0, 0);
+      await openBellWith(resolvedAtRow(new Date(resolvedAtMs).toISOString()));
+      const label = await screen.findByText(/^Resolved, /);
+      expect(label.textContent).toBe(resolvedLabel(resolvedAtMs));
+      expect(label.textContent).toContain("Dec 3, 2026");
+    });
+  });
+
+  test("an open row has no Resolved label", async () => {
+    mount(
+      "channel-in-app",
+      makeDispatcher({ queries: [], writes: [] }, { count: 3 }),
+      makeLive().subscriber,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 3 unread" }));
+    await screen.findByText("Printer is down");
+    expect(screen.queryByText(/^Resolved, /)).toBeNull();
   });
 });

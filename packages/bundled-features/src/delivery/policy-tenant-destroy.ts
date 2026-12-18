@@ -7,6 +7,7 @@ import {
   archiveOutcomeToHookResult,
 } from "../shared/index.ts";
 import {
+  deliveryWithdrawalsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutsTable,
   notificationPoliciesTable,
@@ -14,12 +15,13 @@ import {
 import { DELIVERY_FEATURE } from "./web/public-names.ts";
 
 export const DELIVERY_TENANT_DESTROY_ARCHIVE_REASON =
-  "tenant-destroy archives each team default's, address block's and address opt-out's event-stream before the projection rows are deleted";
+  "tenant-destroy archives each team default's, address block's, address opt-out's and withdrawal's event-stream before the projection rows are deleted";
 
 const TENANT_ROWS = [
   { table: notificationPoliciesTable, aggregateType: "notification-policy" },
   { table: notificationAddressBlocksTable, aggregateType: "notification-address-block" },
   { table: notificationAddressOptOutsTable, aggregateType: "notification-address-opt-out" },
+  { table: deliveryWithdrawalsTable, aggregateType: "delivery-withdrawal" },
 ] as const;
 
 // Registered by tenant-lifecycle (delivery cannot require it), so a tenant without delivery must no-op.

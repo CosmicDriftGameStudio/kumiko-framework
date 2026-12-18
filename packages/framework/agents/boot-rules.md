@@ -103,6 +103,12 @@
 | --- | --- | --- | --- |
 | <a id="channel-push-catalog-push-needs-template"></a>`channel-push/catalog-push-needs-template` | A notification with a catalog entry that allows the push channel declares templates.push. | Add templates.push with a short text that carries no names, amounts or bank data: the general title would show on the lock screen. | `packages/bundled-features/src/channel-push/boot-rules.ts` |
 
+## channel-whatsapp
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="channel-whatsapp-catalog-whatsapp-needs-template"></a>`channel-whatsapp/catalog-whatsapp-needs-template` | A notification with a catalog entry that allows the whatsapp channel declares templates.whatsapp. | Add templates.whatsapp returning { template: { name, language, parameters? } } with the name of a template Meta approved. | `packages/bundled-features/src/channel-whatsapp/boot-rules.ts` |
+
 ## child-search
 
 | Rule | Summary | Fix | Source |

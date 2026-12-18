@@ -16,6 +16,7 @@ export const DeliveryHandlers = {
   lookUpAddress: "delivery:write:look-up-address",
   holdDelivery: "delivery:write:hold-delivery",
   releaseHold: "delivery:write:release-hold",
+  withdraw: "delivery:write:withdraw",
 } as const;
 
 // Stable path: links signed against it keep working. The unsubscribe route is

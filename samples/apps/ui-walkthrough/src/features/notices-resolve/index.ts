@@ -1,0 +1,1 @@
+export { noticesResolveFeature } from "./feature";

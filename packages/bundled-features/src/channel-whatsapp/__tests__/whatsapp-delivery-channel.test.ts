@@ -1,0 +1,105 @@
+import { describe, expect, test } from "bun:test";
+import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import type { ChannelContext, ChannelMessage } from "../../delivery/index.ts";
+import { createWhatsappDeliveryChannel, type PhoneNumberIdOf } from "../delivery-channel.ts";
+import type { WhatsappClient, WhatsappSendResult } from "../graph-client.ts";
+
+const tenantId: TenantId = testTenantId(910);
+const ATTEMPT_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const message: ChannelMessage = {
+  notificationType: "shop:notify:order",
+  title: "Order",
+  body: undefined,
+  data: { template: { name: "order_shipped", language: "pt_BR" } },
+};
+const context = { tenantId, deliveryAttemptId: ATTEMPT_ID } as unknown as ChannelContext; // @cast-boundary test-seam — the channel reads only tenantId and deliveryAttemptId
+
+function channelAnswering(
+  answer: WhatsappSendResult,
+  phoneNumberId: string | PhoneNumberIdOf = "109876543210",
+) {
+  const calls: { callbackData: string | undefined }[] = [];
+  const unused = async () => {
+    throw new Error("not used by the delivery channel");
+  };
+  const client: WhatsappClient = {
+    sendText: unused,
+    sendButtons: unused,
+    sendMedia: unused,
+    fetchMedia: unused,
+    sendTemplate: async (_ctx, input) => {
+      calls.push({ callbackData: input.callbackData });
+      return answer;
+    },
+  };
+  return {
+    calls,
+    channel: createWhatsappDeliveryChannel({ client, phoneNumberId }),
+  };
+}
+
+describe("whatsapp delivery channel on transient failures", () => {
+  for (const code of ["timeout", "unreachable"] as const) {
+    test(`${code} throws so the job tries again with the same attempt id`, async () => {
+      const { channel, calls } = channelAnswering({ ok: false, code });
+      await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
+      await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
+      expect(calls.map((call) => call.callbackData)).toEqual([ATTEMPT_ID, ATTEMPT_ID]);
+    });
+  }
+
+  for (const httpStatus of [429, 503]) {
+    test(`HTTP ${httpStatus} from Meta throws so the job tries again`, async () => {
+      const { channel } = channelAnswering({
+        ok: false,
+        code: "rejected",
+        httpStatus,
+        metaCode: null,
+      });
+      await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
+    });
+  }
+
+  test("a Meta throttle code on HTTP 400 throws so the job tries again", async () => {
+    const { channel } = channelAnswering({
+      ok: false,
+      code: "rejected",
+      httpStatus: 400,
+      metaCode: 130429,
+    });
+    await expect(channel.send("+4915100000043", message, context)).rejects.toThrow("send_failed");
+  });
+
+  test("a tenant without a sending number fails as missing_credentials and sends nothing", async () => {
+    const { channel, calls } = channelAnswering({ ok: true, wamid: "wamid.x" }, async () => null);
+    expect(await channel.send("+4915100000043", message, context)).toMatchObject({
+      status: "failed",
+      error: "missing_credentials",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a message without a template is skipped as channel_not_allowed", async () => {
+    const { channel, calls } = channelAnswering({ ok: true, wamid: "wamid.x" });
+    const plain: ChannelMessage = { ...message, data: { title: "Plain" } };
+    expect(await channel.send("+4915100000043", plain, context)).toMatchObject({
+      status: "skipped",
+      error: "channel_not_allowed",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a rejection by Meta ends the attempt without a retry", async () => {
+    const { channel } = channelAnswering({
+      ok: false,
+      code: "rejected",
+      httpStatus: 400,
+      metaCode: 131026,
+    });
+    expect(await channel.send("+4915100000043", message, context)).toMatchObject({
+      status: "failed",
+      error: "http_400",
+    });
+  });
+});

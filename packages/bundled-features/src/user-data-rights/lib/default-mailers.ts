@@ -22,6 +22,7 @@ import type {
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { hasMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
+import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import {
   buildChannelContext,
@@ -185,6 +186,9 @@ export type DeletionExecutedMailDeps = {
   readonly resolveTransport: (tenantId: string) => Promise<EmailTransport>;
   readonly configFor: (tenantId: TenantId) => ConfigAccessor | undefined;
   readonly secrets?: SecretsContext;
+  /** The operator's emergency stop for email; absent = never stopped. */
+  readonly isEmailStopped?: (tenantId: TenantId) => Promise<boolean>;
+  readonly log?: Pick<Logger, "warn">;
 };
 
 function emailChannelOf(registry: Registry): DeliveryChannel | undefined {
@@ -202,6 +206,11 @@ export function makeDefaultDeletionExecutedEmail(
     const tenantId = args.tenantIds[0];
     if (tenantId === undefined) {
       // skip: orphan user has no tenant whose transport could send the mail
+      return;
+    }
+    if (await deps.isEmailStopped?.(tenantId)) {
+      deps.log?.warn("deletion-executed mail not sent: the email channel is stopped", { tenantId });
+      // skip: the operator's emergency stop holds back every mail; the deletion itself is done
       return;
     }
     const type = GdprMailNotificationTypes.deletionExecuted;

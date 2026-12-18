@@ -14,7 +14,7 @@ import { decryptStoredPii } from "../shared/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
 import { isPushDevicePlatform } from "./constants.ts";
 import { pushDeviceExecutor, pushDeviceTable } from "./executor.ts";
-import { pushTokenHashOf } from "./token-hash.ts";
+import { pushCollapseKeyOf, pushTokenHashOf } from "./token-hash.ts";
 import {
   DEVICE_NOT_REGISTERED_CODE,
   isPushPermanentError,
@@ -51,6 +51,16 @@ function remainingSeconds(timeToLiveSeconds: number, queuedAtEpochMs: number | u
 // would reach Apple and Google.
 function pushContentOf(
   message: ChannelMessage,
+  ctx: Pick<ChannelContext, "registry" | "tenantId" | "queuedAtEpochMs" | "subjectKey">,
+): PushContent {
+  const content = pushContentWithoutCollapseKey(message, ctx);
+  return ctx.subjectKey === undefined
+    ? content
+    : { ...content, collapseKey: pushCollapseKeyOf(ctx.tenantId, ctx.subjectKey) };
+}
+
+function pushContentWithoutCollapseKey(
+  message: ChannelMessage,
   ctx: Pick<ChannelContext, "registry" | "queuedAtEpochMs">,
 ): PushContent {
   const entry = catalogEntryOf(ctx.registry, message.notificationType);
@@ -78,7 +88,7 @@ function pushContentOf(
 function pushContentForDevice(
   message: ChannelMessage,
   device: DeliverableDevice,
-  ctx: Pick<ChannelContext, "registry" | "tenantId" | "queuedAtEpochMs">,
+  ctx: Pick<ChannelContext, "registry" | "tenantId" | "queuedAtEpochMs" | "subjectKey">,
 ): PushContent {
   const content = pushContentOf(message, ctx);
   if (device.tenantId === ctx.tenantId) return content;

@@ -1,5 +1,6 @@
 import { smtpEnvSchema } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import { kmsEnvSchema } from "@cosmicdrift/kumiko-bundled-features/crypto-shredding/env";
+import { DELIVERY_FEATURE } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import {
   createS3EnvSchema,
   s3EnvSchema,
@@ -11,6 +12,7 @@ import {
 import { subscriptionStripeEnvSchema } from "@cosmicdrift/kumiko-bundled-features/subscription-stripe/env";
 import { type ComposedEnvSchema, readKumikoMeta } from "@cosmicdrift/kumiko-framework/env";
 import * as z from "zod";
+import { deliveryKillSwitchEnvSchema } from "../delivery-kill-switch.ts";
 import { isNamedS3FileProvider, s3KeysOf } from "./file-storage-option.ts";
 import { type BootOptionFields, isSeedFnList } from "./resolve-boot-options.ts";
 import { meiliEnvSchema, searchProviderOf } from "./search-option.ts";
@@ -133,6 +135,13 @@ function collectOptionEnvBlocks(options: BootOptionFields): OptionEnvBlock[] {
       shape: smtpEnvSchema.shape,
       required: ["SMTP_HOST"],
       descriptions: { SMTP_HOST: SMTP_HOST_REQUIRED_DESCRIPTION },
+    });
+  }
+  if (options.features.some((feature) => feature.name === DELIVERY_FEATURE)) {
+    blocks.push({
+      source: "delivery",
+      shape: deliveryKillSwitchEnvSchema.shape,
+      required: [],
     });
   }
   blocks.push(...fileStorageEnvBlocks(options.fileStorage));

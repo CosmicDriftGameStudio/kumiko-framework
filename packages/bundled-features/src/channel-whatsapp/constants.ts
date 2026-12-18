@@ -43,7 +43,14 @@ export type WhatsappStatusKind = (typeof WHATSAPP_STATUS_KINDS)[number];
 export const WHATSAPP_TEXT_MAX_CHARS = 4096;
 export const WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS = 256;
 export const WHATSAPP_BUTTON_TITLE_MAX_CHARS = 20;
+export const WHATSAPP_CALLBACK_DATA_MAX_CHARS = 512;
 export const WHATSAPP_MAX_REPLY_BUTTONS = 3;
 export const WHATSAPP_MAX_TEMPLATE_BUTTONS = 10;
 
 export const WHATSAPP_RETENTION_CURSOR_ENTITY = "whatsapp-retention-cursor" as const;
+
+export const WHATSAPP_CHANNEL_NAME = "whatsapp" as const;
+
+// Meta names its limits by error code and mostly answers them with HTTP 400: app call limit (4),
+// business account limit (80007), throughput (130429), too many messages to one recipient pair (131056).
+export const WHATSAPP_THROTTLE_META_CODES: readonly number[] = [4, 80007, 130429, 131056];

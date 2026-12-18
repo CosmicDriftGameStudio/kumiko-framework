@@ -69,6 +69,7 @@ export const deliveryEnCatalog: Readonly<Record<string, string>> = {
   "delivery.error.channel_not_allowed": "Channel not provided for this message",
   "delivery.error.expired": "Expired before it could be delivered",
   "delivery.error.already_read": "Already read in the app",
+  "delivery.error.withdrawn": "Withdrawn",
   "delivery.error.not_a_member": "Person is no longer a member",
   "delivery.error.recipient_deleted": "Person was deleted",
   "delivery.error.undeliverable": "The mailbox does not exist or accepts nothing",

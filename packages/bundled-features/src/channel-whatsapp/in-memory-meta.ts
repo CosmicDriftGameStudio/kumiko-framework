@@ -205,12 +205,14 @@ export function metaStatus(input: {
   readonly recipient: string;
   readonly timestamp?: string;
   readonly errorCode?: number;
+  readonly callbackData?: string;
 }): Readonly<Record<string, unknown>> {
   return {
     id: input.wamid,
     status: input.status,
     timestamp: input.timestamp ?? "1762300800",
     recipient_id: input.recipient,
+    ...(input.callbackData !== undefined && { biz_opaque_callback_data: input.callbackData }),
     ...(input.errorCode !== undefined && { errors: [{ code: input.errorCode, title: "failed" }] }),
   };
 }

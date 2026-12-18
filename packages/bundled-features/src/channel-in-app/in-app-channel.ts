@@ -1,4 +1,4 @@
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { tenantChannel } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { IN_APP_NOTIFICATION_DELIVERED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
@@ -40,6 +40,7 @@ export const inAppChannel: DeliveryChannel = {
       ...texts,
       idempotencyKey: ctx.idempotencyKey ?? null,
       notifyCallId: ctx.notifyCallId ?? null,
+      subjectKey: ctx.subjectKey ?? null,
     });
 
     if (ctx.sseBroker) {
@@ -67,5 +68,17 @@ export const inAppChannel: DeliveryChannel = {
       notifyCallId,
     });
     return messages.some((message) => message.isRead);
+  },
+
+  // readAt stays as it was: a message that was read before keeps the time it was read.
+  // Rows resolved earlier keep the time they were resolved.
+  async withdraw(db, { tenantId, subjectKey }) {
+    const changed = await updateMany<{ userId: string }>(
+      db,
+      inAppMessagesTable,
+      { isRead: true, resolvedAt: Temporal.Now.instant() },
+      { tenantId, subjectKey, resolvedAt: null },
+    );
+    return [...new Set(changed.map((row) => row.userId))];
   },
 };

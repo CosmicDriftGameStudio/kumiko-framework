@@ -2,12 +2,15 @@ import type { InAppInboxRow } from "@cosmicdrift/kumiko-types/in-app-notificatio
 import { Bell } from "lucide-react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { createContext, type ReactNode, type RefObject, useContext, useState } from "react";
+import { formatClockOrDateTime } from "../../headless/format/relative-time.ts";
 import { useRelativeTimeFormatter } from "../../hooks/relative-time.ts";
 import { useInAppInbox } from "../../hooks/use-in-app-inbox.ts";
 import { listFilterSearchParams } from "../../hooks/use-list-url-state.ts";
 import { lastSegment, useLocale, useNav, useTranslation } from "../../index.ts";
+import { serverNowMs } from "../../server-clock.ts";
 import { cn } from "../lib/cn.ts";
 import { useToast } from "../primitives/toast.tsx";
+import { StatusBadge } from "../widgets/status-badge.tsx";
 import { headerOverflowMenuItemClass } from "./header-overflow-menu.ts";
 
 const MAX_BADGE_COUNT = 99;
@@ -46,13 +49,16 @@ const panelClass =
 function NotificationRowItem({
   row,
   createdLabel,
+  resolvedLabel,
   onOpen,
 }: {
   readonly row: InAppInboxRow;
   readonly createdLabel: string;
+  readonly resolvedLabel: string | null;
   readonly onOpen: () => void;
 }): ReactNode {
   const t = useTranslation();
+  const resolved = resolvedLabel !== null;
   return (
     <li>
       <button
@@ -71,7 +77,11 @@ function NotificationRowItem({
         {!row.isRead && <span className="sr-only">{t("kumiko.notifications.unread")}</span>}
         <span className="min-w-0 flex-1">
           <span
-            className={cn("block line-clamp-3 break-words text-sm", !row.isRead && "font-semibold")}
+            className={cn(
+              "block line-clamp-3 break-words text-sm",
+              !row.isRead && "font-semibold",
+              resolved && "text-muted-foreground",
+            )}
           >
             {row.title}
           </span>
@@ -80,7 +90,12 @@ function NotificationRowItem({
               {row.body}
             </span>
           )}
-          <span className="block text-xs text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            {resolved && (
+              <StatusBadge tone="muted" dot={false} className="text-foreground">
+                {t("kumiko.notifications.resolvedAt", { time: resolvedLabel })}
+              </StatusBadge>
+            )}
             {row.tenantName ? `${row.tenantName} · ${createdLabel}` : createdLabel}
           </span>
         </span>
@@ -196,6 +211,11 @@ export function NotificationBell({
                 key={row.id}
                 row={row}
                 createdLabel={formatRelative(Date.parse(row.createdAt))}
+                resolvedLabel={
+                  row.resolvedAt === null
+                    ? null
+                    : formatClockOrDateTime(Date.parse(row.resolvedAt), serverNowMs(), locale)
+                }
                 onOpen={() => void openRow(row)}
               />
             ))}

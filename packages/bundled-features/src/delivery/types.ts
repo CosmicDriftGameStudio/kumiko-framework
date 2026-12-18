@@ -51,6 +51,8 @@ export type ChannelContext = {
   readonly idempotencyKey?: string | undefined;
   // Identifies this notify() call across the channels it reaches; unlike the idempotencyKey it is always set by the service.
   readonly notifyCallId?: string | undefined;
+  // Names the occasion of the notify() call; withdrawing it later retracts what was sent for it.
+  readonly subjectKey?: string | undefined;
   // When a queued message was queued; its time to live counts from here, not from the send.
   readonly queuedAtEpochMs?: number | undefined;
   // The attempt this send is logged under; a mail channel stamps it on the message so a provider report finds it again.
@@ -124,6 +126,12 @@ export type DeliveryChannel = {
   // Whether the person has read what this channel stored for that notify() call. Absent = the
   // channel cannot tell; no stored message counts as unread.
   wasRead?(db: DbConnection, message: DeliveredMessageRef): Promise<boolean>;
+  // Retracts what this channel stored or showed for the occasion; absent = nothing to retract.
+  // Returns the users whose view changed, so open sessions can reload; empty when nothing changed.
+  withdraw?(
+    db: TenantDb,
+    args: { tenantId: TenantId; subjectKey: string },
+  ): Promise<readonly string[]>;
 };
 
 export type DeliveredMessageRef = {
@@ -168,11 +176,17 @@ export type DeliveryService = {
 // payload — collectChannels derives it from the usage's entityName instead.
 export type DeliveryChannelPlugin = Omit<DeliveryChannel, "name">;
 
+const OPTIONAL_FUNCTION_HOOKS = ["render", "resolve", "wasRead", "withdraw"] as const;
+
 function hasOptionalHooks(o: object): boolean {
+  const functionHooksValid = OPTIONAL_FUNCTION_HOOKS.every(
+    (hook) =>
+      !(hook in o) ||
+      Reflect.get(o, hook) === undefined ||
+      typeof Reflect.get(o, hook) === "function",
+  );
   return (
-    (!("render" in o) || o.render === undefined || typeof o.render === "function") &&
-    (!("resolve" in o) || o.resolve === undefined || typeof o.resolve === "function") &&
-    (!("wasRead" in o) || o.wasRead === undefined || typeof o.wasRead === "function") &&
+    functionHooksValid &&
     (!("addressKind" in o) || o.addressKind === undefined || o.addressKind === "connection-name")
   );
 }

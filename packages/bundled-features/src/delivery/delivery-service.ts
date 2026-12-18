@@ -47,7 +47,9 @@ import {
   type RateLimitConfig,
   registerDeliveryRateLimitScript,
 } from "./delivery-rate-limit.ts";
+import { assertSubjectKey } from "./delivery-withdrawal.ts";
 import { sealJobContent } from "./job-content-seal.ts";
+import { type KillSwitchResolver, killSwitchVerdictOf } from "./kill-switch.ts";
 import { createMailLinks } from "./mail-links.ts";
 import {
   catalogEntryOf,
@@ -77,8 +79,6 @@ import {
   type RenderedMessage,
 } from "./types.ts";
 import type { UnsubscribeLinkConfig } from "./unsubscribe-link.ts";
-
-export type KillSwitchResolver = (tenantId: TenantId, channelName: string) => Promise<boolean>;
 
 export type DeliveryServiceOptions = {
   readonly db: DbConnection;
@@ -170,6 +170,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     // The caller's key as given, stamped on every attempt the call logs.
     readonly idempotencyKey: string | undefined;
     readonly callId: string;
+    readonly subjectKey: string | undefined;
     readonly filesForTenant: ((tenantId: string) => FileContext | undefined) | undefined;
     // One kill-switch lookup per tenant and channel per notify() call.
     readonly killSwitchVerdicts: Map<string, Promise<boolean>>;
@@ -308,6 +309,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
           ...(run.jobIdempotencyKey !== undefined && { idempotencyKey: run.jobIdempotencyKey }),
           ...(run.idempotencyKey !== undefined && { notifyIdempotencyKey: run.idempotencyKey }),
           notifyCallId: run.callId,
+          ...(run.subjectKey !== undefined && { subjectKey: run.subjectKey }),
           // Every type: a hold released with "discard" drops by queue time, catalog entry or not.
           queuedAt: Date.now(),
           ...(recipientIsUser === true &&
@@ -490,14 +492,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     tenantId: TenantId,
     channelName: string,
   ): Promise<boolean> {
-    if (!isChannelKilled) return Promise.resolve(false);
-    const key = `${tenantId}|${channelName}`;
-    let verdict = run.killSwitchVerdicts.get(key);
-    if (verdict === undefined) {
-      verdict = isChannelKilled(tenantId, channelName);
-      run.killSwitchVerdicts.set(key, verdict);
-    }
-    return verdict;
+    return killSwitchVerdictOf(isChannelKilled, run.killSwitchVerdicts, tenantId, channelName);
   }
 
   function uncatalogedPreferenceVerdict(
@@ -609,6 +604,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.idempotencyKey,
       logError,
       run.callId,
+      run.subjectKey,
     );
     for (const userId of userIds) {
       for (const channel of channels) {
@@ -666,6 +662,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.idempotencyKey,
       logError,
       run.callId,
+      run.subjectKey,
     );
 
     for (const channel of channels) {
@@ -826,6 +823,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.idempotencyKey,
       logError,
       run.callId,
+      run.subjectKey,
     );
     const suppressed = await loadSuppressedAddresses(
       registry,
@@ -1070,7 +1068,8 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     ) {
       assertNotifyTargetsOwnTenant(options, tenantId);
       assertNotificationVariables(registry, notificationType, options.data);
-      const { route, idempotencyKey } = options;
+      const { route, idempotencyKey, subjectKey } = options;
+      assertSubjectKey(subjectKey);
       const priority: NotifyPriority = options.priority ?? "normal";
       const run: NotifyRun = {
         db: deliveryDb ?? db,
@@ -1083,6 +1082,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         jobIdempotencyKey: jobIdempotencyKeyFor(channels, idempotencyKey, route),
         idempotencyKey,
         callId: crypto.randomUUID(),
+        subjectKey,
         filesForTenant:
           fileProviderResolver === undefined
             ? filesForTenant

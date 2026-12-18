@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-11-17
+verified: 2026-12-18
 ---
 
 # Infrastructure requirements by feature
@@ -163,6 +163,16 @@ pod's clients (fw#2625, fw#2630); with several replicas this needs `REDIS_URL`. 
 `delivery: "per-instance"`. Without a stable id the server generates a random one
 per boot, logs a warning, and such a consumer leaves an orphaned cursor row
 behind on every restart that pins event pruning.
+
+## Optional: emergency stop for delivery channels
+
+`KUMIKO_DELIVERY_KILLED_CHANNELS` stops delivery channels without a deploy. Set it to a comma-separated
+list of channel names (`email, push`; spaces are ignored) or to `*` for every channel. A stopped channel sends
+nothing for any tenant of the app, and that includes sign-in codes and security mails, which no preference or
+hold can stop. Skipped messages show as "Channel disabled" in the delivery log. Unset or empty means no stop.
+The variable is read at boot, so changing it needs a restart of the web and worker pods, and the boot log
+carries a warning naming the stopped channels. A name that is not a registered channel aborts the start.
+Messages that are already waiting are stopped too: the send job checks the stop again before it sends and logs "Channel disabled".
 
 ## Local dev stack
 

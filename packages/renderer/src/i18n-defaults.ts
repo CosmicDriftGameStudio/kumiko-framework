@@ -816,6 +816,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.notifications.markAllRead": "Mark all as read",
     "kumiko.notifications.loadMore": "Load more",
     "kumiko.notifications.unread": "Unread",
+    "kumiko.notifications.resolvedAt": "Resolved, {time}",
     "kumiko.notifications.loadFailed": "Notifications could not be loaded.",
     "kumiko.notifications.settings": "Notification settings",
     "kumiko.notifications.switchFailed": "This notification could not be opened. Please try again.",

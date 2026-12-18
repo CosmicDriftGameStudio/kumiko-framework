@@ -25,7 +25,9 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import {
   createDeliveryFeature,
+  DELIVERY_KILL_SWITCH_EXTENSION_KEY,
   deliveryAttemptsTable,
+  type KillSwitchResolver,
   notificationPreferencesTable,
 } from "../../delivery/index.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
@@ -63,7 +65,7 @@ export type DeviceStack = {
 };
 
 export async function setupDeviceStack(
-  options: { testSound?: boolean } = {},
+  options: { testSound?: boolean; isChannelKilled?: KillSwitchResolver } = {},
 ): Promise<DeviceStack> {
   const transport = createInMemoryPushTransport();
   const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
@@ -85,6 +87,9 @@ export async function setupDeviceStack(
     extraContext: () => ({
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
+      ...(options.isChannelKilled && {
+        [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: options.isChannelKilled,
+      }),
     }),
     authConfig: {
       ...bound.asAuthConfig(),

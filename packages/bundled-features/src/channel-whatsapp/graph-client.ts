@@ -7,6 +7,7 @@ import { checkChatWebhookTarget } from "../delivery/index.ts";
 import {
   WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
   WHATSAPP_BUTTON_TITLE_MAX_CHARS,
+  WHATSAPP_CALLBACK_DATA_MAX_CHARS,
   WHATSAPP_MAX_REPLY_BUTTONS,
   WHATSAPP_MAX_TEMPLATE_BUTTONS,
   WHATSAPP_SECRET_KEYS,
@@ -66,6 +67,8 @@ export type WhatsappTemplateInput = SendBase & {
   // position among all template buttons: quick-reply buttons must be the first ones; payload i goes to button index i.
   readonly quickReplyPayloads?: readonly string[];
   readonly headerImageLink?: string;
+  // Echoed back in the `biz_opaque_callback_data` of every status Meta reports for this message; longer values are left out.
+  readonly callbackData?: string;
 };
 export type WhatsappReplyButton = {
   // Echoed back unchanged in the `buttonPayload` of the answering message.
@@ -143,6 +146,25 @@ function isTimeout(err: unknown): boolean {
 function classifyTransportError(err: unknown): WhatsappSendFailure {
   if (err instanceof BlockedHostError) return { code: "host_not_allowed" };
   return { code: isTimeout(err) ? "timeout" : "unreachable" };
+}
+
+function callbackDataContent(callbackData: string | undefined): {
+  biz_opaque_callback_data?: string;
+} {
+  if (callbackData === undefined || callbackData.length > WHATSAPP_CALLBACK_DATA_MAX_CHARS) {
+    return {};
+  }
+  return { biz_opaque_callback_data: callbackData };
+}
+
+function isValidQuickReplyList(payloads: readonly string[]): boolean {
+  return (
+    payloads.length > 0 &&
+    payloads.length <= WHATSAPP_MAX_TEMPLATE_BUTTONS &&
+    payloads.every(
+      (payload) => payload !== "" && payload.length <= WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
+    )
+  );
 }
 
 export function createWhatsappClient(options: ChannelWhatsappOptions = {}): WhatsappClient {
@@ -345,14 +367,7 @@ export function buildWhatsappClient(resolved: ResolvedWhatsappOptions): Whatsapp
         return Promise.resolve({ ok: false, code: "invalid_message" });
       }
       const quickReplyPayloads = input.quickReplyPayloads;
-      if (
-        quickReplyPayloads !== undefined &&
-        (quickReplyPayloads.length === 0 ||
-          quickReplyPayloads.length > WHATSAPP_MAX_TEMPLATE_BUTTONS ||
-          quickReplyPayloads.some(
-            (payload) => payload === "" || payload.length > WHATSAPP_BUTTON_PAYLOAD_MAX_CHARS,
-          ))
-      ) {
+      if (quickReplyPayloads !== undefined && !isValidQuickReplyList(quickReplyPayloads)) {
         return Promise.resolve({ ok: false, code: "invalid_message" });
       }
       if (input.headerImageLink !== undefined && !isPublicMediaLink(input.headerImageLink, true)) {
@@ -383,6 +398,7 @@ export function buildWhatsappClient(resolved: ResolvedWhatsappOptions): Whatsapp
           language: { code: input.languageCode },
           ...(components.length > 0 && { components }),
         },
+        ...callbackDataContent(input.callbackData),
       });
     },
 

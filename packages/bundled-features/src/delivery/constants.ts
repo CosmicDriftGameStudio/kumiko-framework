@@ -6,6 +6,10 @@ import { DELIVERY_FEATURE, DeliveryJobNames } from "./web/public-names.ts";
 // channel-in-app, channel-slack, ...).
 export const DELIVERY_CHANNEL_EXTENSION = "deliveryChannel" as const;
 
+// ctx.services.extensions key under which the boot hands the emergency-stop resolver to the send job,
+// so a message that waited before the stop is still stopped.
+export const DELIVERY_KILL_SWITCH_EXTENSION_KEY = "deliveryKillSwitch" as const;
+
 export const EMAIL_CHANNEL_NAME = "email" as const;
 
 // Mail header that carries the attempt id, so a provider's bounce report finds its attempt.

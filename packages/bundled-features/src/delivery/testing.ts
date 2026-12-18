@@ -12,9 +12,10 @@ import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { EnvelopeCipher, SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
 import type { Redis } from "ioredis";
 import { createDeliveryAttemptLogFactory } from "./attempt-log-factory.ts";
+import { DELIVERY_KILL_SWITCH_EXTENSION_KEY } from "./constants.ts";
 import type { RateLimitConfig } from "./delivery-rate-limit.ts";
-import type { KillSwitchResolver } from "./delivery-service.ts";
 import { collectChannels, createDeliveryService } from "./delivery-service.ts";
+import type { KillSwitchResolver } from "./kill-switch.ts";
 import { createDeliveryNotifyFactory } from "./notify-factory.ts";
 import type { DeliveryService } from "./types.ts";
 import type { UnsubscribeLinkConfig } from "./unsubscribe-link.ts";
@@ -65,5 +66,8 @@ export function createDeliveryTestContext(
     _notifyFactory: createDeliveryNotifyFactory(deliveryService),
     _deliveryAttemptLogFactory: createDeliveryAttemptLogFactory(deliveryService),
     ...(options.addressCipher && { configEncryption: options.addressCipher }),
+    ...(options.isChannelKilled && {
+      [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: options.isChannelKilled,
+    }),
   };
 }

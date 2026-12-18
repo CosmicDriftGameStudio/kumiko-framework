@@ -56,6 +56,7 @@ export {
   DELIVERY_ATTEMPT_HEADER,
   DELIVERY_CHANNEL_EXTENSION,
   DELIVERY_FEATURE,
+  DELIVERY_KILL_SWITCH_EXTENSION_KEY,
   DELIVERY_LOG_SCREEN_ID,
   DELIVERY_UNSUBSCRIBE_PATH,
   DeliveryErrors,
@@ -70,7 +71,6 @@ export {
   collectChannels,
   createDeliveryService,
   type DeliveryServiceOptions,
-  type KillSwitchResolver,
 } from "./delivery-service.ts";
 export type { FeedbackOutcome } from "./events.ts";
 export { createDeliveryFeature } from "./feature.ts";
@@ -78,6 +78,7 @@ export {
   type UnsubscribeAddressPayload,
   unsubscribeAddressPayloadSchema,
 } from "./handlers/unsubscribe-address.write.ts";
+export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
@@ -94,6 +95,7 @@ export {
 export {
   deliveryAttemptsTable,
   deliveryHoldsTable,
+  deliveryWithdrawalsTable,
   notificationAddressBlocksTable,
   notificationAddressOptOutEntity,
   notificationAddressOptOutsTable,
