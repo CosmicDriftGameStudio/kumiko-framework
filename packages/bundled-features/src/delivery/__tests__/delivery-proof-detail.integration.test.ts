@@ -98,6 +98,7 @@ const ids = {
   failedWithText: crypto.randomUUID(),
   waiting: crypto.randomUUID(),
   retried: crypto.randomUUID(),
+  inApp: crypto.randomUUID(),
 };
 let annaId = "";
 let thomasId = "";
@@ -162,6 +163,7 @@ beforeAll(async () => {
     attempt(ids.failedWithText, { status: "failed", error: "send_failed", recipientId: thomasId }),
     attempt(ids.waiting, { status: "queued", recipientId: thomasId }),
     attempt(ids.retried, { recipientId: thomasId }),
+    attempt(ids.inApp, { channel: "inApp", recipientId: null }),
   ]);
   const keepUntil = NOW.add({ hours: 24 * 365 * 3 });
   for (const [id, owner, tenant, subject] of [
@@ -334,6 +336,11 @@ describe("proof page", () => {
 describe("who may open it", () => {
   test("a malformed id is an unknown delivery, not a database error", async () => {
     const err = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: "not-a-uuid" }, admin);
+    expect(err.httpStatus).toBe(404);
+  });
+
+  test("a delivery on another channel than email has no proof page", async () => {
+    const err = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: ids.inApp }, admin);
     expect(err.httpStatus).toBe(404);
   });
 

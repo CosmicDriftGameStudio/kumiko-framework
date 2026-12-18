@@ -1,4 +1,5 @@
-// A tenant that is deleted takes its recipient rows with it, those of every other tenant stay.
+// A tenant that is deleted leaves the sums of a sent message as they were: its recipient rows stay,
+// but point at no person any more; those of every other tenant are untouched.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -26,7 +27,7 @@ import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts"
 import { runTenantDestructionSweep } from "../../tenant-lifecycle/run-tenant-destroy.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
-import { BroadcastHandlers, BroadcastQueries } from "../constants.ts";
+import { BroadcastHandlers, BroadcastQueries, RecipientState } from "../constants.ts";
 import { createBroadcastsFeature } from "../feature.ts";
 import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
 import {
@@ -43,8 +44,15 @@ const SET_PROFILE = "compliance-profiles:write:set-profile";
 let stack: TestStack;
 let author: Operator;
 let reviewer: Operator;
+let leaId: string;
+let maxId: string;
 
-type Detail = { id: string; version: number; countNow: number };
+type Detail = {
+  id: string;
+  version: number;
+  countNow: number;
+  sums: Record<string, number> | null;
+};
 
 beforeAll(async () => {
   stack = await setupTestStack({
@@ -82,8 +90,8 @@ beforeAll(async () => {
   }
   author = await seedOperator(stack, "Anna Betrieb");
   reviewer = await seedOperator(stack, "Ben Betrieb");
-  await seedPerson(stack, "Lea", { tenantId: firstTenantId });
-  await seedPerson(stack, "Max", { tenantId: secondTenantId });
+  leaId = await seedPerson(stack, "Lea", { tenantId: firstTenantId });
+  maxId = await seedPerson(stack, "Max", { tenantId: secondTenantId });
 });
 
 afterAll(async () => {
@@ -91,7 +99,7 @@ afterAll(async () => {
 });
 
 describe("tenant deletion", () => {
-  test("the deletion pipeline removes the recipients of the deleted tenant and keeps the other", async () => {
+  test("the deletion pipeline detaches the recipients of the deleted tenant, keeps the sums and leaves the other tenant alone", async () => {
     const { id } = await stack.http.writeOk<{ id: string }>(
       BroadcastHandlers.create,
       sampleContent,
@@ -118,6 +126,7 @@ describe("tenant deletion", () => {
       createTestUser({ id: TestUsers.admin.id, tenantId: firstTenantId, roles: ["TenantAdmin"] }),
     );
     await updateTenantViaEventStore(stack.db, firstTenantId, { status: "destroying" });
+    const before = await stack.http.queryOk<Detail>(BroadcastQueries.detail, { id }, reviewer);
 
     const farFuture = getTemporal()
       .Now.instant()
@@ -131,11 +140,27 @@ describe("tenant deletion", () => {
     }
 
     expect(status).toBe("destroyed");
-    expect(
-      await selectMany(stack.db, broadcastRecipientsTable, { tenantId: firstTenantId }),
-    ).toHaveLength(0);
-    expect(
-      await selectMany(stack.db, broadcastRecipientsTable, { tenantId: secondTenantId }),
-    ).toHaveLength(1);
+    expect(await selectMany(stack.db, broadcastRecipientsTable, { userId: leaId })).toHaveLength(0);
+    const detached = await selectMany<{ userId: string; state: string; result: string | null }>(
+      stack.db,
+      broadcastRecipientsTable,
+      { broadcastId: id, tenantId: firstTenantId },
+    );
+    expect(detached).toHaveLength(1);
+    expect(detached[0]?.state).toBe(RecipientState.handedOver);
+    expect(detached[0]?.result).not.toBeNull();
+    const untouched = await selectMany<{ userId: string; state: string; result: string | null }>(
+      stack.db,
+      broadcastRecipientsTable,
+      { tenantId: secondTenantId },
+    );
+    expect(untouched).toHaveLength(1);
+    expect(untouched[0]?.userId).toBe(maxId);
+    expect(untouched[0]?.state).toBe(RecipientState.waiting);
+    expect(untouched[0]?.result).toBeNull();
+
+    const after = await stack.http.queryOk<Detail>(BroadcastQueries.detail, { id }, reviewer);
+    expect(after.sums).toEqual(before.sums);
+    expect(after.countNow).toBe(before.countNow);
   });
 });

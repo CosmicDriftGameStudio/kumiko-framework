@@ -15,6 +15,7 @@ export type AbsenceRow = AbsencePeriod & {
   readonly id: string;
   readonly userId: string;
   readonly substituteUserId: string;
+  readonly insertedAt: Temporal.Instant;
 };
 
 // One copy per substitute: when several absent people share a substitute, the copy names them all.
@@ -35,6 +36,20 @@ export async function tenantToday(
     .toPlainDate();
 }
 
+// Concurrent requests can leave two running absences for one person; only the newest one counts.
+export function newestPerPerson<T extends { userId: string; insertedAt: Temporal.Instant }>(
+  absences: readonly T[],
+): T[] {
+  const newest = new Map<string, T>();
+  for (const absence of absences) {
+    const kept = newest.get(absence.userId);
+    if (kept === undefined || Temporal.Instant.compare(absence.insertedAt, kept.insertedAt) > 0) {
+      newest.set(absence.userId, absence);
+    }
+  }
+  return [...newest.values()];
+}
+
 // The lookup runs for the original recipients only, so a substitute's own absence never chains on.
 export async function resolveSubstituteCopies(args: {
   readonly db: DbConnection;
@@ -51,9 +66,9 @@ export async function resolveSubstituteCopies(args: {
     endsOn: { gte: today.toString() },
   });
   const recipients = new Set(recipientIds);
-  const running = absences.filter(
-    (absence) => isAbsenceActive(absence, today) && !recipients.has(absence.substituteUserId),
-  );
+  const running = newestPerPerson(
+    absences.filter((absence) => isAbsenceActive(absence, today)),
+  ).filter((absence) => !recipients.has(absence.substituteUserId));
   if (running.length === 0) return [];
 
   const members = await selectMany<{ userId: string }>(

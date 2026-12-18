@@ -108,6 +108,7 @@ export const DeliveryErrors = {
   absenceNotFound: "absence_not_found",
   absenceAlreadyEnded: "absence_already_ended",
   unknownRole: "unknown_role",
+  tooManyRecipients: "too_many_recipients",
   senderTestNoAddress: "sender_test_no_address",
   senderTestFailed: "sender_test_failed",
 } as const;

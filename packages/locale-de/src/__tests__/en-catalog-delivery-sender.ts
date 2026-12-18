@@ -2,6 +2,8 @@
 
 export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "delivery.errors.unknownRole": "This role does not exist in the team",
+  "delivery.errors.tooManyRecipients":
+    "Too many recipients to search by name. Please choose a period first.",
   "delivery.errors.senderTestNoAddress":
     "There is no email address for this account, so no test mail can go out",
   "delivery.errors.senderTestFailed": "The test mail could not be sent",

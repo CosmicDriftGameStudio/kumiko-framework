@@ -6,6 +6,9 @@ type LocalizedString = { readonly en: string };
 // English copy of the sender settings, the test mail and the per-role team defaults.
 export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.errors.unknownRole": { en: "This role does not exist in the team" },
+  "delivery.errors.tooManyRecipients": {
+    en: "Too many recipients to search by name. Please choose a period first.",
+  },
   "delivery.errors.senderTestNoAddress": {
     en: "There is no email address for this account, so no test mail can go out",
   },

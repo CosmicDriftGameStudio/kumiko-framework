@@ -243,17 +243,22 @@ export const seedBroadcasts: SeedFn = async (stack) => {
     );
     await submit(sent);
     await approve(sent);
+    // A file of an earlier start must not pass for the mail of this one.
+    const mailFile = join(tmpdir(), BROADCAST_MAIL_FILE_NAME);
+    if (await Bun.file(mailFile).exists()) await Bun.file(mailFile).delete();
     // The minute tick would do this too; the seed asks for it so the result is there within seconds.
-    for (let round = 0; round < SEND_ROUNDS; round++) {
+    let state = (await detail(sent)).state;
+    for (let round = 0; round < SEND_ROUNDS && state !== BroadcastState.done; round++) {
       await stack.jobRunner?.dispatch(BROADCAST_SEND_JOB, {});
       await new Promise((resolve) => setTimeout(resolve, SEND_ROUND_WAIT_MS));
-      if ((await detail(sent)).state === BroadcastState.done) break;
+      state = (await detail(sent)).state;
     }
     const mail = demoMailTransport.sent.find((message) => message.subject === SENT_SUBJECT);
-    if (mail !== undefined) {
-      const subjectLine = `<p style="font:14px sans-serif;margin:0;padding:12px 16px;background:#f1f5f9">Betreff: <strong>${mail.subject}</strong></p>`;
-      await Bun.write(join(tmpdir(), BROADCAST_MAIL_FILE_NAME), `${subjectLine}${mail.html}`);
+    if (state !== BroadcastState.done || mail === undefined) {
+      throw new Error(`seed-broadcasts: the sent message did not go out (state ${state})`);
     }
+    const subjectLine = `<p style="font:14px sans-serif;margin:0;padding:12px 16px;background:#f1f5f9">Betreff: <strong>${mail.subject}</strong></p>`;
+    await Bun.write(mailFile, `${subjectLine}${mail.html}`);
   };
   void tell().catch((error: unknown) => {
     process.stderr.write(`seed-broadcasts failed: ${String(error)}\n`);

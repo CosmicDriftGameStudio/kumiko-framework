@@ -1,4 +1,4 @@
-import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import { type DbRunner, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../delivery/index.ts";
 import { inactiveTenantIds } from "./audience.ts";
 import {
@@ -72,7 +72,7 @@ function personResult(
 // stay the same. Only the delivery log of their own tenant is read; whether the broadcast was
 // stopped is not known here, so an open outcome is kept as "waiting" and settled by settledResult.
 export async function frozenResultOf(
-  db: TenantDb,
+  db: DbRunner | TenantDb,
   person: Pick<BroadcastRecipientRow, "userId" | "tenantId" | "broadcastId" | "state">,
 ): Promise<PersonResult> {
   const attempts = await selectMany<AttemptRow>(
@@ -103,7 +103,11 @@ function settledResult(frozen: PersonResult, ended: boolean): PersonResult {
 // Mail outcome per person from the delivery log: "sent" means handed to the mail provider, not
 // read or arrived. A person whose mail was skipped on their own choice only has the app entry; a mail
 // the stop dropped counts as stopped. Someone in a tenant closed after approval was not reached.
-export async function loadResults(db: TenantDb, row: BroadcastRow): Promise<BroadcastResults> {
+export async function loadResults(
+  db: TenantDb,
+  row: BroadcastRow,
+  inactiveIds?: readonly string[],
+): Promise<BroadcastResults> {
   const people = await selectMany<
     Pick<BroadcastRecipientRow, "userId" | "tenantId" | "state" | "result">
   >(
@@ -114,7 +118,7 @@ export async function loadResults(db: TenantDb, row: BroadcastRow): Promise<Broa
       fields: ["userId", "tenantId", "state", "result"],
     },
   );
-  const closed = new Set(await inactiveTenantIds(db));
+  const closed = new Set(inactiveIds ?? (await inactiveTenantIds(db)));
   const attempts = await selectMany<AttemptRow>(
     db,
     deliveryAttemptsTable,

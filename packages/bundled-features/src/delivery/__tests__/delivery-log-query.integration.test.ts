@@ -271,3 +271,28 @@ describe("delivery:query:attempts-by-keys", () => {
     expect(error.httpStatus).toBe(403);
   });
 });
+
+describe("delivery:query:log — canOpenProof", () => {
+  type ProofRow = LogRow & { readonly canOpenProof: boolean };
+  const proofFlags = async (user: typeof admin) => {
+    const page = await stack.http.queryOk<{ rows: readonly ProofRow[] }>(
+      DeliveryQueries.log,
+      { limit: 50 },
+      user,
+    );
+    return new Map(page.rows.map((row) => [row.type, row.canOpenProof]));
+  };
+
+  test("only an own email can be opened; other channels cannot", async () => {
+    const flags = await proofFlags(admin);
+    expect(flags.get("logtest:alpha")).toBe(true);
+    expect(flags.get("logtest:beta")).toBe(false);
+    expect(flags.get("logtest:gamma")).toBe(false);
+  });
+
+  test("a SystemAdmin sees the email of another workspace but cannot open its proof", async () => {
+    const flags = await proofFlags(systemAdmin);
+    expect(flags.get("logtest:alpha")).toBe(true);
+    expect(flags.get("logtest:other")).toBe(false);
+  });
+});

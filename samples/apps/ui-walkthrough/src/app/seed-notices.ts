@@ -155,27 +155,41 @@ export const seedNotices: SeedFn = async (stack) => {
   );
 
   // Substitutes: Jonas stands in for Anna today, an older one has ended, a later one has not begun.
-  const today = Temporal.Now.plainDateISO();
-  const enter = (userId: string, substituteUserId: string, from: number, to: number) =>
-    stack.dispatcher.write(
-      "delivery:write:create-absence",
-      {
-        userId,
-        substituteUserId,
-        startsOn: today.add({ days: from }).toString(),
-        endsOn: today.add({ days: to }).toString(),
-      },
-      thomasInBerger,
-    );
-  const entered = await enter(anna.id, jonas.id, 0, 14);
-  if (!entered.isSuccess)
-    throw new Error(`seed-notices: absence failed ${JSON.stringify(entered)}`);
-  const ended = await enter(petra.id, sabine.id, 0, 3);
-  const endedData: unknown = ended.isSuccess ? ended.data : undefined;
-  if (typeof endedData === "object" && endedData !== null && "id" in endedData) {
-    await stack.http.writeOk("delivery:write:end-absence", { id: endedData.id }, thomasInBerger);
+  // A start on an existing database keeps the absences it already has.
+  const absences = await stack.http.queryOk<{
+    rows: readonly { readonly userId: string; readonly state: string }[];
+  }>("delivery:query:absences", {}, thomasInBerger);
+  const annaIsAbsent = absences.rows.some((row) => row.userId === anna.id && row.state !== "ended");
+  if (!annaIsAbsent) {
+    const today = Temporal.Now.plainDateISO();
+    const enter = async (
+      userId: string,
+      substituteUserId: string,
+      from: number,
+      to: number,
+    ): Promise<string> => {
+      const entered = await stack.dispatcher.write(
+        "delivery:write:create-absence",
+        {
+          userId,
+          substituteUserId,
+          startsOn: today.add({ days: from }).toString(),
+          endsOn: today.add({ days: to }).toString(),
+        },
+        thomasInBerger,
+      );
+      if (!entered.isSuccess)
+        throw new Error(`seed-notices: absence failed ${JSON.stringify(entered)}`);
+      const data: unknown = entered.data;
+      if (typeof data === "object" && data !== null && "id" in data && typeof data.id === "string")
+        return data.id;
+      throw new Error("seed-notices: absence came back without an id");
+    };
+    await enter(anna.id, jonas.id, 0, 14);
+    const endedId = await enter(petra.id, sabine.id, 0, 3);
+    await stack.http.writeOk("delivery:write:end-absence", { id: endedId }, thomasInBerger);
+    await enter(jonas.id, sabine.id, 20, 30);
   }
-  await enter(jonas.id, sabine.id, 20, 30);
   // A reminder for Anna now also reaches Jonas, with "Vertretung für Anna Berger" as title.
   await send(
     annaInBerger,

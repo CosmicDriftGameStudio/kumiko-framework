@@ -101,12 +101,17 @@ test("the second person decides", async ({ page }) => {
 test("the author sees why she cannot approve", async ({ page }) => {
   await signIn(page, AUTHOR);
   await openMessage(page, "Wartung am Samstag");
+  await expect(
+    page.getByText("Eigener Text: Freigeben muss eine andere Person.").first(),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Freigeben" })).toBeDisabled();
   await shot(page, "rund-eigene");
 });
 
 test("a rejected draft shows the reason", async ({ page }) => {
   await signIn(page, AUTHOR);
   await openMessage(page, "Umfrage zur Hotline");
+  await expect(page.getByText("Die Umfrage braucht erst eine Einwilligung")).toBeVisible();
   await shot(page, "rund-abgelehnt");
 });
 

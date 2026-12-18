@@ -97,7 +97,7 @@
         "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Two people:: The person who wrote, last changed or submitted the text cannot approve it. Any change after submitting takes the message back to a draft.",
+      "readmeSummary": "Two people: The person who wrote, last changed or submitted the text cannot approve it. Any change after submitting takes the message back to a draft.",
       "primarySample": "recipes-broadcasts",
       "whenToUse": "The operator of your software sends one message to the people of many tenants and a second operator has to approve it before anything goes out.",
       "sampleBlurb": "A message is written, submitted and refused to its own author; a second operator approves it, then one press on stop catches everything still queued."

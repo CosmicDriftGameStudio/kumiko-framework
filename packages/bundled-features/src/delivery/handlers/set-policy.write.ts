@@ -1,5 +1,9 @@
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { DELIVERY_MODES } from "@cosmicdrift/kumiko-types/notification-settings";
+import {
+  access,
+  defineWriteHandler,
+  type NotificationCatalogEntry,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { DELIVERY_MODES, type DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { unprocessable } from "../../shared/index.ts";
 import { collectedMailHoursOf } from "../collected-mail-hours.ts";
@@ -13,6 +17,21 @@ import {
 import { roleCountsOfTenant } from "../team-roles.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
+
+function modeProblemOf(
+  mode: DeliveryMode | null,
+  entries: readonly NotificationCatalogEntry[],
+  channel: string,
+  collectedHours: ReturnType<typeof collectedMailHoursOf>,
+): "whenUnreadNotPossible" | "collectedNotPossible" | undefined {
+  if (mode === "when-unread" && !entries.every((entry) => supportsWhenUnread(entry, channel))) {
+    return "whenUnreadNotPossible";
+  }
+  const collects = (entry: NotificationCatalogEntry) =>
+    supportsCollected(entry, channel, collectedHours);
+  if (mode === "collected" && !entries.every(collects)) return "collectedNotPossible";
+  return undefined;
+}
 
 export const setPolicyWrite = defineWriteHandler({
   name: "setPolicy",
@@ -61,24 +80,13 @@ export const setPolicyWrite = defineWriteHandler({
         { channel },
       );
     }
-    if (mode === "when-unread" && !entries.every((entry) => supportsWhenUnread(entry, channel))) {
-      return unprocessable(
-        DeliveryErrors.whenUnreadNotPossible,
-        "delivery.errors.whenUnreadNotPossible",
-      );
-    }
-    if (
-      mode === "collected" &&
-      !entries.every((entry) => supportsCollected(entry, channel, collectedHours))
-    ) {
-      return unprocessable(
-        DeliveryErrors.collectedNotPossible,
-        "delivery.errors.collectedNotPossible",
-      );
+    const modeProblem = modeProblemOf(mode, entries, channel, collectedHours);
+    if (modeProblem !== undefined) {
+      return unprocessable(DeliveryErrors[modeProblem], `delivery.errors.${modeProblem}`);
     }
 
     const db = ctx.systemDb.scopedTo(tenantId);
-    if (role !== "" && !(await roleCountsOfTenant(db, tenantId)).has(role)) {
+    if (mode !== null && role !== "" && !(await roleCountsOfTenant(db, tenantId)).has(role)) {
       return unprocessable(DeliveryErrors.unknownRole, "delivery.errors.unknownRole", { role });
     }
 

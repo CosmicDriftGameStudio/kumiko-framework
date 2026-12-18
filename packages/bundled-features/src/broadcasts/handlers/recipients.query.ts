@@ -61,7 +61,8 @@ export const broadcastRecipientsQuery = defineQueryHandler({
           p.result == null
             ? (names.get(p.userId) ?? "?")
             : text("broadcasts.recipients.deletedAccount"),
-        tenantName: tenantNames.get(p.tenantId) ?? p.tenantId,
+        // The tenant of a detached row may be gone; its bare id would say nothing here.
+        tenantName: tenantNames.get(p.tenantId) ?? "",
         resultText: label(results?.perUser.get(p.userId)),
       })),
     };

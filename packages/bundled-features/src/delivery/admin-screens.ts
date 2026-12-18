@@ -81,6 +81,7 @@ function logScreen(roles: readonly string[]): ProjectionListScreenDefinition {
         screen: PROOF_DETAIL_SCREEN_ID,
         entityId: "id",
         rowClick: true,
+        visible: { field: "canOpenProof", eq: true },
       },
     ],
     toolbarActions: [

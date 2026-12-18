@@ -10,6 +10,7 @@ import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { USER_STATUS, userTable } from "../../user/index.ts";
+import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { hasUserFeature } from "../member-settings-data.ts";
 import { catalogEntryOf, proofKeepDaysOf } from "../notification-catalog.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
@@ -100,7 +101,10 @@ async function loadAttempt(db: TenantDb, tenantId: string, id: string): Promise<
   const [row] = isUuid(id)
     ? await selectMany<AttemptRow>(db, deliveryAttemptsTable, { id, tenantId })
     : [];
-  if (row === undefined) throw new NotFoundError("deliveryAttempt", id);
+  // Only mails have a proof page; another channel is as unknown as a missing id.
+  if (row === undefined || row.channel !== EMAIL_CHANNEL_NAME) {
+    throw new NotFoundError("deliveryAttempt", id);
+  }
   return row;
 }
 
@@ -110,7 +114,7 @@ export function createProofDetailQuery(roles: readonly string[]) {
     schema: z.object({ id: z.string().min(1).max(64) }),
     access: { roles },
     description:
-      "Returns one recorded delivery of the caller's own workspace for the proof page: kind of message, person, address, time in the workspace's time zone, the three stages (sent, accepted by the mail provider, came back), and, while one is kept, subject and plain text of the mail. Says plainly when no text is kept, when it was deleted with the account, or when it cannot be opened. Never claims the mail was read. A SystemAdmin sees only deliveries of their own workspace here.",
+      "Returns one recorded email delivery of the caller's own workspace for the proof page (other channels are not found): kind of message, person, address, time in the workspace's time zone, the three stages (sent, accepted by the mail provider, came back), and, while one is kept, subject and plain text of the mail. Says plainly when no text is kept, when it was deleted with the account, or when it cannot be opened. Never claims the mail was read. A SystemAdmin sees only deliveries of their own workspace here.",
     // The mail text of another workspace stays closed to everyone, SystemAdmin included.
     systemScope: true,
     handler: async (query, ctx) => {

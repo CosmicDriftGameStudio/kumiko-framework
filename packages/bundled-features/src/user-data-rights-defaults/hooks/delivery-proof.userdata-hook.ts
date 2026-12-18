@@ -26,7 +26,12 @@ export const deliveryProofExportHook: UserDataExportHook = async (ctx) => {
       keepUntil: String(row["keepUntil"] ?? ""),
       ...(content === null
         ? { contentOmitted: true }
-        : { subject: content.subject, text: content.text ?? null }),
+        : {
+            subject: content.subject,
+            text: content.text ?? null,
+            // A mail without a text part is proven by its html.
+            ...(content.text === undefined && content.html !== undefined && { html: content.html }),
+          }),
     });
   }
   return { entity: "delivery-proof", rows: exported };

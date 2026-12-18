@@ -3,8 +3,13 @@ import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settin
 import type { NotificationPolicyRow } from "../db/queries/policies.ts";
 import { resolveDefaultForRoles } from "../role-default.ts";
 
-function row(mode: DeliveryMode, locked: boolean, role?: string): NotificationPolicyRow {
-  return { category: "updates", channel: "email", mode, locked, setByUserId: null, role };
+function row(
+  mode: DeliveryMode,
+  locked: boolean,
+  role?: string,
+  setByUserId: string | null = null,
+): NotificationPolicyRow {
+  return { category: "updates", channel: "email", mode, locked, setByUserId, role };
 }
 const resolve = (rows: NotificationPolicyRow[], roles: string[]) =>
   resolveDefaultForRoles(rows, "updates", "email", roles);
@@ -46,5 +51,29 @@ describe("resolveDefaultForRoles", () => {
     const result = resolve(rows, ["Intern"]);
     expect(result?.mode).toBe("collected");
     expect(result?.locked).toBe(true);
+  });
+
+  test("the lock for all names its setter, not the role row that only set the mode", () => {
+    const rows = [row("immediate", true, undefined, "anna"), row("never", false, "Intern", "ben")];
+    const result = resolve(rows, ["Intern"]);
+    expect(result?.mode).toBe("immediate");
+    expect(result?.locked).toBe(true);
+    expect(result?.setByUserId).toBe("anna");
+  });
+
+  test("with several roles the one that locks names the setter", () => {
+    const rows = [
+      row("collected", false, "Intern", "ben"),
+      row("immediate", true, "Manager", "carla"),
+    ];
+    expect(resolve(rows, ["Intern", "Manager"])?.setByUserId).toBe("carla");
+  });
+
+  test("without a lock the row that decides the mode names the setter", () => {
+    const rows = [
+      row("collected", false, "Intern", "ben"),
+      row("immediate", false, "Manager", "carla"),
+    ];
+    expect(resolve(rows, ["Intern", "Manager"])?.setByUserId).toBe("carla");
   });
 });

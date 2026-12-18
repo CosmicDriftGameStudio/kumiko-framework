@@ -2,7 +2,12 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { resolveAudience } from "../audience.ts";
+import {
+  type Audience,
+  chosenTenantIdsOf,
+  inactiveTenantIds,
+  resolveAudience,
+} from "../audience.ts";
 import { BroadcastState } from "../constants.ts";
 import { loadResults } from "../results.ts";
 import { broadcastDb } from "../store.ts";
@@ -74,14 +79,24 @@ export const listBroadcastsQuery = defineQueryHandler({
               { orderBy: newestFirst },
             );
     }
+    let inactiveIds: Promise<string[]> | undefined;
+    const inactiveOnce = () => (inactiveIds ??= inactiveTenantIds(db));
+    const audiences = new Map<string, Promise<Audience>>();
+    const audienceOf = (row: BroadcastRow): Promise<Audience> => {
+      const key = JSON.stringify([row.scope, row.reach, chosenTenantIdsOf(row).sort()]);
+      const known = audiences.get(key);
+      if (known !== undefined) return known;
+      const resolving = resolveAudience(db, row);
+      audiences.set(key, resolving);
+      return resolving;
+    };
     return {
       rows: await Promise.all(
         rows.map(async (row) => {
           const started =
             row.state !== BroadcastState.draft && row.state !== BroadcastState.inReview;
-          const results = started ? await loadResults(db, row) : undefined;
-          const recipientCount =
-            row.recipientCount ?? (await resolveAudience(db, row)).recipients.length;
+          const results = started ? await loadResults(db, row, await inactiveOnce()) : undefined;
+          const recipientCount = row.recipientCount ?? (await audienceOf(row)).recipients.length;
           return {
             id: row.id,
             subject: row.subject,

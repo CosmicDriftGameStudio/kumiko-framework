@@ -266,7 +266,7 @@ function TeamRowCanChange({
             {t(locked ? "delivery.team.canChangeNo" : "delivery.team.canChangeYes")}
           </Text>
         </span>
-        {role !== "" && category.policy !== null && !category.lockedForAll && (
+        {role !== "" && category.policy !== null && (
           <Button
             variant="link"
             size="sm"
@@ -304,8 +304,10 @@ function TeamRow({
   const { Field, Input } = usePrimitives();
   const modeLabel = useModeLabel();
   const label = t(category.labelKey);
-  const mode = category.policy?.mode ?? category.defaultMode;
   const lockedForAll = category.lockedForAll;
+  const mode = lockedForAll
+    ? category.effectiveMode
+    : (category.policy?.mode ?? category.defaultMode);
   const locked = lockedForAll || (category.policy?.locked ?? false);
   const modes = DELIVERY_MODES.filter(
     (candidate) =>

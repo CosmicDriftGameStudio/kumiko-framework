@@ -1,6 +1,6 @@
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { unprocessable } from "../shared/index.ts";
 import {
   BroadcastReach,
   BroadcastScope,
@@ -8,19 +8,6 @@ import {
   type BroadcastStateValue,
 } from "./constants.ts";
 import type { BroadcastRow } from "./tables.ts";
-
-export function fail(
-  reason: string,
-  i18nKey: string,
-  i18nParams?: Record<string, string | number>,
-) {
-  return writeFailure(
-    new UnprocessableError(
-      reason,
-      i18nParams === undefined ? { i18nKey } : { i18nKey, i18nParams },
-    ),
-  );
-}
 
 const httpsUrl = z
   .string()
@@ -52,7 +39,7 @@ export const contentSchema = z.object({
   linkUrl: blankAsNothing(httpsUrl),
   linkLabel: blankAsNothing(z.string().trim().min(1).max(80)),
   scope: z.enum([BroadcastScope.all, BroadcastScope.chosen]),
-  chosenTenantIds: z.array(z.string().min(1)).max(2000).nullish(),
+  chosenTenantIds: z.array(z.string().uuid()).max(2000).nullish(),
   reach: z.enum([BroadcastReach.leaders, BroadcastReach.allMembers]),
   sendAt: blankAsNothing(
     z.string().refine((value) => {
@@ -142,5 +129,5 @@ export function isOwnText(
 
 // Error texts live under one key per reason; the reason doubles as the machine code.
 export function failBroadcast(reason: string, params?: Record<string, string | number>) {
-  return fail(reason, `broadcasts.errors.${reason}`, params);
+  return unprocessable(reason, `broadcasts.errors.${reason}`, undefined, params);
 }

@@ -10,6 +10,7 @@ import {
   BroadcastErrors,
   BroadcastHandlers,
   BroadcastQueries,
+  BroadcastScope,
   BroadcastState,
 } from "../constants.ts";
 import {
@@ -155,6 +156,15 @@ describe("the form", () => {
     expect(after.linkUrl).toBe("");
     expect(after.linkLabel).toBe("");
     expect(after.sendAt).toBeNull();
+  });
+
+  test("a chosen tenant that is no id is refused as an input error", async () => {
+    const refused = await send.stack.http.writeErr(
+      BroadcastHandlers.create,
+      { ...sampleContent, scope: BroadcastScope.chosen, chosenTenantIds: ["abc"] },
+      author,
+    );
+    expect(refused.code).toBe("validation_error");
   });
 
   test("a link without its label is still refused when only the label is emptied", async () => {

@@ -23,6 +23,8 @@ export type TeamSettingsCategory = {
   } | null;
   /** In a role view: the default for all is locked, so this role cannot go below it. */
   readonly lockedForAll: boolean;
+  /** What applies to someone of the shown view who never chose: the default for all or the role default, whichever wins. */
+  readonly effectiveMode: DeliveryMode;
   readonly deviating: {
     /** Everyone who chose something else themselves; `people` lists at most 100 of them. */
     readonly total: number;

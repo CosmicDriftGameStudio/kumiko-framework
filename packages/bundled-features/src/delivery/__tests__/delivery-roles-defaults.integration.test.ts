@@ -167,4 +167,55 @@ describe("defaults per role", () => {
     expect(result.roles.find((entry) => entry.role === "Praktikum")?.count).toBe(2);
     expect(result.roles.some((entry) => entry.role === "Ghost")).toBe(false);
   });
+
+  type TeamView = {
+    role: string;
+    roles: { role: string; count: number }[];
+    categories: {
+      category: string;
+      effectiveMode: string;
+      lockedForAll: boolean;
+      policy: { mode: string } | null;
+    }[];
+  };
+  const teamView = (role: string) =>
+    stack.http.queryOk<TeamView>("delivery:query:team-notification-settings", { role }, lead);
+
+  test("a role that lost its last person stays listed with a count of 0 until its default is removed", async () => {
+    await newMember(["Praktikum"]);
+    expect((await setRolePolicy(lead, "Praktikum")).ok).toBe(true);
+    await resetTestTables(stack.db, [tenantMembershipsTable]);
+
+    const listed = await teamView("Praktikum");
+    expect(listed.roles).toEqual([{ role: "Praktikum", count: 0 }]);
+    expect(listed.role).toBe("Praktikum");
+    expect(listed.categories.find((entry) => entry.category === "deadlines")?.policy?.mode).toBe(
+      "when-unread",
+    );
+
+    const removal = await stack.http.write(
+      SET_POLICY,
+      { ...rolePolicy("Praktikum"), mode: null },
+      lead,
+    );
+    expect(removal.ok).toBe(true);
+    const after = await teamView("Praktikum");
+    expect(after.roles).toEqual([]);
+    expect(after.role).toBe("");
+  });
+
+  test("a role under a default fixed for all shows what really applies", async () => {
+    await newMember(["Praktikum"]);
+    const forAll = { ...rolePolicy(""), mode: "immediate", locked: true };
+    expect((await stack.http.write(SET_POLICY, forAll, lead)).ok).toBe(true);
+    expect(
+      (await stack.http.write(SET_POLICY, { ...rolePolicy("Praktikum"), mode: "never" }, lead)).ok,
+    ).toBe(true);
+
+    const view = await teamView("Praktikum");
+    const deadlines = view.categories.find((entry) => entry.category === "deadlines");
+    expect(deadlines?.lockedForAll).toBe(true);
+    expect(deadlines?.policy?.mode).toBe("never");
+    expect(deadlines?.effectiveMode).toBe("immediate");
+  });
 });

@@ -17,12 +17,16 @@ import {
   type Registry,
   SYSTEM_USER_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { ValidationError } from "@cosmicdrift/kumiko-framework/errors";
+import { UnprocessableError, ValidationError } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { resolveUserDisplayNames, USER_FEATURE } from "../../user/index.ts";
-import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, type DeliveryStatusValue } from "../constants.ts";
+import {
+  DELIVERY_ATTEMPT_AGGREGATE_TYPE,
+  type DeliveryStatusValue,
+  EMAIL_CHANNEL_NAME,
+} from "../constants.ts";
 import {
   type CollectedWaiting,
   loadCollectedCounts,
@@ -32,6 +36,7 @@ import { createNotificationLabeller } from "../notification-label.ts";
 import { notificationTypeNames } from "../notification-type-aliases.ts";
 import { PROOF_STATUS_FILTER_NOT_ARRIVED, type ProofNote } from "../proof-names.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
+import { DeliveryErrors } from "../web/public-names.ts";
 
 export type DeliveryLogRow = {
   id: string;
@@ -302,6 +307,25 @@ function matchingNotificationTypes(
   return matches;
 }
 
+export const MAX_SEARCHED_PEOPLE = 5000;
+
+// Past the cap the names are not resolved: a matching kind of message still narrows the search, else the user must narrow it.
+export function searchPlanFor(
+  recipientCount: number,
+  matchingKindCount: number,
+): "by-name" | "by-kind" | "too-many" {
+  if (recipientCount <= MAX_SEARCHED_PEOPLE) return "by-name";
+  return matchingKindCount > 0 ? "by-kind" : "too-many";
+}
+
+// The mail proof page only exists for mails of the caller's own workspace.
+export function canOpenProofOf(
+  row: Pick<DeliveryLogRow, "channel" | "tenantId">,
+  callerTenantId: string,
+): boolean {
+  return row.channel === EMAIL_CHANNEL_NAME && row.tenantId === callerTenantId;
+}
+
 // People with at least one delivery inside the filters whose name contains the search text. The
 // ids come from the deliveries themselves, so old rows and former members stay findable and a
 // recipient filter already set cannot be replaced by the search.
@@ -310,7 +334,8 @@ async function matchingPeople(
   registry: Registry,
   where: WhereObject,
   search: string | undefined,
-): Promise<readonly string[]> {
+  matchingKindCount: number,
+): Promise<readonly string[] | "by-kind"> {
   const needle = search?.toLowerCase();
   if (needle === undefined || needle === "") return [];
   if (registry.getFeature(USER_FEATURE) === undefined) return [];
@@ -322,8 +347,16 @@ async function matchingPeople(
       distinctOn: ["recipientId"],
       fields: ["recipientId"],
       orderBy: [{ col: "recipientId", direction: "asc" }],
+      limit: MAX_SEARCHED_PEOPLE + 1,
     },
   );
+  const plan = searchPlanFor(recipients.length, matchingKindCount);
+  if (plan === "by-kind") return "by-kind";
+  if (plan === "too-many") {
+    throw new UnprocessableError(DeliveryErrors.tooManyRecipients, {
+      i18nKey: "delivery.errors.tooManyRecipients",
+    });
+  }
   const recipientIds = recipients
     .map((row) => row.recipientId)
     .filter((id): id is string => id !== null && id !== SYSTEM_USER_ID && isUuid(id));
@@ -346,7 +379,16 @@ async function searchedWhere(
   filterWhere: WhereObject,
 ): Promise<WhereObject | null> {
   const searched = matchingNotificationTypes(registry, typeLabel, search);
-  const searchedPeople = await matchingPeople(db, registry, filterWhere, search);
+  const searchedPeople = await matchingPeople(
+    db,
+    registry,
+    filterWhere,
+    search,
+    searched?.length ?? 0,
+  );
+  if (searchedPeople === "by-kind") {
+    return { ...filterWhere, notificationType: { in: searched ?? [] } };
+  }
   if (searched !== undefined && searched.length === 0 && searchedPeople.length === 0) return null;
   return {
     ...filterWhere,
@@ -373,9 +415,6 @@ async function pageOfRows(
   const cursor = cursorToken ? decodeSortCursor(sortColumn, cursorToken) : undefined;
   const beyondSortValue = sortDirection === "asc" ? "gt" : "lt";
 
-  // Keyset page = rows still tied on the cursor's sort value (id after the
-  // cursor's id), then rows strictly beyond it. Both halves are ordered the
-  // same way as the overall ORDER BY, so concatenation preserves it.
   const tiedRows =
     cursor !== undefined
       ? await selectMany<DeliveryLogRow>(
@@ -435,7 +474,7 @@ export const logQuery = definePagedQueryHandler({
   access: { roles: access.admin },
   liveSources: [DELIVERY_ATTEMPT_AGGREGATE_TYPE],
   description:
-    "Pages through recorded delivery attempts (notification type, channel, recipient, status, error, priority) for the caller's tenant, or across all tenants for a SystemAdmin; use it to investigate whether and why a notification reached someone.",
+    "Pages through recorded delivery attempts (notification type, channel, recipient, status, error, priority) for the caller's tenant, or across all tenants for a SystemAdmin; each row says whether its proof page can be opened (own workspace, email only). Use it to investigate whether and why a notification reached someone. A name search over more than 5000 recipients is refused until the period is narrowed.",
   systemScope: true,
   handler: async (query, ctx) => {
     // SystemAdmin acknowledges the cross-tenant read (PII-bearing delivery logs across all
@@ -509,6 +548,7 @@ export const logQuery = definePagedQueryHandler({
       rows: await Promise.all(
         rows.map(async (row) => ({
           ...(await toClientRow(row, displayNames, typeLabel, collectedInto, extras)),
+          canOpenProof: canOpenProofOf(row, query.user.tenantId),
           onBehalfNote: onBehalfNoteOf(row, displayNames),
         })),
       ),

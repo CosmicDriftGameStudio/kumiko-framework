@@ -3,6 +3,8 @@
 
 export const deliverySenderFr: Readonly<Record<string, string>> = {
   "delivery.errors.unknownRole": "Ce rôle n'existe pas dans l'équipe",
+  "delivery.errors.tooManyRecipients":
+    "Trop de destinataires pour une recherche par nom. Veuillez d'abord choisir une période.",
   "delivery.errors.senderTestNoAddress":
     "Ce compte n'a pas d'adresse e-mail, aucun e-mail de test ne peut donc être envoyé",
   "delivery.errors.senderTestFailed": "L'e-mail de test n'a pas pu être envoyé",

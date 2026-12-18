@@ -34,6 +34,19 @@ const MAX_NAMED_PEOPLE = 100;
 
 const isForAll = (row: NotificationPolicyRow): boolean => (row.role ?? "") === "";
 
+// A role that lost its last person keeps its stored default, so it stays listed (count 0) until the default is removed.
+function rolesWithStoredDefaults(
+  heldRoles: ReadonlyMap<string, number>,
+  policies: readonly NotificationPolicyRow[],
+): ReadonlyMap<string, number> {
+  const all = new Map(heldRoles);
+  for (const row of policies) {
+    const role = row.role ?? "";
+    if (role !== "" && !all.has(role)) all.set(role, 0);
+  }
+  return new Map([...all].sort(([a], [b]) => compareByCodepoint(a, b)));
+}
+
 type CategoryInfo = ReturnType<typeof catalogCategories>[number];
 type CategoryModeView = Omit<Parameters<typeof effectiveCategoryMode>[0], "rows">;
 
@@ -81,8 +94,8 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       memberships.find((membership) => membership.tenantId === tenantId)?.tenantName ?? tenantId;
     const db = ctx.systemDb.scopedTo(tenantId);
     const allPolicies = await selectAllNotificationPolicies(db, tenantId);
-    const roleCounts = await roleCountsOfTenant(db, tenantId);
-    // A role nobody holds here shows the view for everyone instead of an empty one.
+    const roleCounts = rolesWithStoredDefaults(await roleCountsOfTenant(db, tenantId), allPolicies);
+    // A role that nobody holds and has no default shows the view for everyone instead of an empty one.
     const role = roleCounts.has(query.payload.role) ? query.payload.role : "";
     const everyone = await selectMany<{ userId: string; roles: string }>(
       db,
@@ -116,6 +129,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
       info: ReturnType<typeof catalogCategories>[number];
       policy: NotificationPolicyRow | undefined;
       lockedForAll: boolean;
+      teamMode: TeamSettingsCategory["defaultMode"];
       deviating: Omit<TeamSettingsPerson, "displayName">[];
     }[] = [];
     for (const info of catalogCategories(ctx.registry)) {
@@ -153,6 +167,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
         info,
         policy,
         lockedForAll,
+        teamMode,
         deviating,
       });
     }
@@ -184,6 +199,7 @@ export const teamNotificationSettingsQuery = defineQueryHandler({
                 setBy: setterOf(names, item.policy.setByUserId),
               },
         lockedForAll: item.lockedForAll,
+        effectiveMode: item.teamMode,
         deviating: { total: item.deviating.length, people },
       };
     });

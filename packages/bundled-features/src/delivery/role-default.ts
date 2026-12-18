@@ -20,15 +20,26 @@ export function resolveDefaultForRoles(
   const [first, ...rest] = forRoles;
   if (first === undefined) return forAll;
   let mode = first.mode;
-  let locked = first.locked;
-  for (const row of rest) {
-    mode = strongerMode(mode, row.mode);
-    locked = locked || row.locked;
-  }
+  for (const row of rest) mode = strongerMode(mode, row.mode);
+  // The person who set the lock stands for the result; without a lock, the one who set the mode.
   if (forAll?.locked === true) {
-    return { ...first, role: "", mode: strongerMode(forAll.mode, mode), locked: true };
+    return {
+      ...first,
+      role: "",
+      mode: strongerMode(forAll.mode, mode),
+      locked: true,
+      setByUserId: forAll.setByUserId,
+    };
   }
-  return { ...first, role: "", mode, locked };
+  const lockingRow = forRoles.find((row) => row.locked);
+  const decidingRow = lockingRow ?? forRoles.find((row) => row.mode === mode) ?? first;
+  return {
+    ...first,
+    role: "",
+    mode,
+    locked: lockingRow !== undefined,
+    setByUserId: decidingRow.setByUserId,
+  };
 }
 
 // The rows one person sees: for every category and channel the default that applies to their roles.

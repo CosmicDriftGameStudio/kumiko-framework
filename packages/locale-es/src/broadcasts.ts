@@ -6,7 +6,7 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "screen:broadcast-form.title": "Nuevo mensaje general",
   "screen:broadcast-edit.title": "Cambiar mensaje general",
   "screen:broadcast-detail.title": "Mensaje general",
-  "screen:broadcast-recipients.title": "Quién lo recibió",
+  "screen:broadcast-recipients.title": "Quién lo recibe",
   "screen:broadcast-reject.title": "Rechazar",
   "screen:broadcast-stop.title": "Detener el envío",
   "broadcasts:nav.broadcasts": "Mensajes generales",
@@ -110,7 +110,7 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.action.copy": "Copiar",
   "broadcasts.action.copy.done": "Copiado como nuevo borrador.",
   "broadcasts.action.remove": "Eliminar borrador",
-  "broadcasts.action.recipients": "Quién lo recibió",
+  "broadcasts.action.recipients": "Quién lo recibe",
   "broadcasts.action.print": "Imprimir justificante",
   "broadcasts.approve.blocked":
     "Este texto es tuyo o lo cambiaste tú. Otra persona tiene que aprobarlo.",

@@ -55,6 +55,7 @@ function category(id: string, overrides: Partial<TeamSettingsCategory> = {}): Te
     defaultMode: "never",
     policy: null,
     lockedForAll: false,
+    effectiveMode: "never",
     deviating: { total: 0, people: [] },
     ...overrides,
   };
@@ -73,6 +74,7 @@ function mount(
   recommendedTeamCategories?: readonly string[],
   memberCount = 8,
   beforeRead: () => Promise<void> = async () => {},
+  view: Partial<TeamNotificationSettingsResult> = {},
 ) {
   const writes: { readonly type: string; readonly payload: unknown }[] = [];
   let current: TeamNotificationSettingsResult = {
@@ -83,6 +85,7 @@ function mount(
     roles: [],
     collectedMail: { hours: [9, 15], nextAt: "2026-12-18T14:00:00Z", timeZone: "Europe/Berlin" },
     categories,
+    ...view,
   };
   // A saved default shows up in the next read, like on the server.
   const applyPolicy = (payload: unknown): void => {
@@ -350,6 +353,43 @@ describe("TeamNotificationSettingsScreen", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText(/Person 0 “Never”/).textContent).toContain("and 5 more");
   });
+
+  test("a role under a default fixed for all shows what really applies and still offers 'Same as for everyone'", async () => {
+    const { writes, user } = mount(
+      [
+        category("digest", {
+          lockedForAll: true,
+          effectiveMode: "immediate",
+          policy: {
+            mode: "never",
+            locked: false,
+            setBy: { kind: "person", displayName: "Thomas Berger" },
+          },
+        }),
+      ],
+      undefined,
+      3,
+      async () => {},
+      {
+        role: "Intern",
+        roles: [
+          { role: "Intern", count: 3 },
+          { role: "Manager", count: 1 },
+        ],
+      },
+    );
+    await screen.findByText("Weekly summary");
+    expect(screen.getByTestId("combobox-team-digest-email").textContent).toContain("Immediately");
+    await user.click(screen.getByRole("button", { name: "Same as for everyone" }));
+    expect(writes[0]?.payload).toEqual({
+      category: "digest",
+      channel: "email",
+      mode: null,
+      locked: false,
+      role: "Intern",
+    });
+  });
+
   describe("together in one email", () => {
     // 11:00 in Berlin: the next send at 15:00 is today.
     beforeEach(() => setSystemTime(new Date("2026-12-18T10:00:00Z")));

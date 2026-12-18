@@ -63,7 +63,9 @@ export const absencesQuery = defineQueryHandler({
           ...(await newest({ userId: callerId })),
           ...(await newest({ substituteUserId: callerId })),
         ];
-    const members = await namedMembers(db, tenantId);
+    const shownIds = [...new Set(visible.flatMap((row) => [row.userId, row.substituteUserId]))];
+    // An empty list must not fall back to every member: namedMembers filters on `only` when given.
+    const members = shownIds.length === 0 ? [] : await namedMembers(db, tenantId, shownIds);
     const nameOf = new Map(members.map((member) => [member.id, member.name]));
     const i18n = createDeclaredI18n(ctx.registry);
     const today = ctx.tz.today(ctx.tz.tenant);

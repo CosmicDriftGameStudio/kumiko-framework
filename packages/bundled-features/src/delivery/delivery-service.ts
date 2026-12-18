@@ -1017,7 +1017,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
         );
       }
 
-      // The caller's own unsubscribe link belongs to the absent person; the copy gets its own.
+      // The caller's unsubscribe link belongs to the absent person; a substitute copy carries none.
       const { unsubscribeUrl: _absentPersonsLink, ...copyData } = data ?? {};
       for (const copy of copies) {
         await deliverToUser(

@@ -76,7 +76,11 @@ function ctx(userId: string) {
 }
 
 let attemptCounter = 0;
-async function proofFor(recipientId: string, subject: string): Promise<void> {
+async function proofFor(
+  recipientId: string,
+  subject: string,
+  body: { text?: string; html?: string } = { text: `text of ${subject}` },
+): Promise<void> {
   attemptCounter += 1;
   await storeProof(
     stack.db,
@@ -85,7 +89,7 @@ async function proofFor(recipientId: string, subject: string): Promise<void> {
       deliveryAttemptId: `dddddddd-dddd-4ddd-8ddd-${attemptCounter.toString().padStart(12, "0")}`,
       recipientId,
       notificationType: "app:notify:contract",
-      content: { subject, address: "person@example.com", text: `text of ${subject}` },
+      content: { subject, address: "person@example.com", ...body },
       keepUntil: Temporal.Now.instant().add({ hours: 24 }),
     },
     undefined,
@@ -108,6 +112,17 @@ describe("delivery-proof userData-hooks", () => {
     expect(result?.rows[0]).toMatchObject({
       subject: "Your contract",
       text: "text of Your contract",
+    });
+  });
+
+  test("a proof that only has html exports the html", async () => {
+    await proofFor(PERSON, "Your invoice", { html: "<p>Your invoice</p>" });
+
+    const result = await deliveryProofExportHook(ctx(PERSON));
+    expect(result?.rows[0]).toMatchObject({
+      subject: "Your invoice",
+      text: null,
+      html: "<p>Your invoice</p>",
     });
   });
 
