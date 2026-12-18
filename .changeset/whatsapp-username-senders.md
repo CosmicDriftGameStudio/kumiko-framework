@@ -18,5 +18,4 @@ feature: channel-whatsapp
 type: improvement
 title: WhatsApp sends to a user id and asks for the phone number
 detail: Every send of the WhatsApp client takes either `to` (phone) or `toUserId` (business-scoped user id), never both; an invalid user id is `invalid_recipient`. The new `requestContactInfo` asks a recipient to share their number; the answer arrives as the new message type `contact_shared` with `sharedPhone`, only when the sender used the request button, and a forwarded contact card stays `other`. The per-sender limit also counts senders known only by user id. The in-memory Meta test double builds messages with a user id only and shared contacts (`metaContactMessage`), and statuses with `recipientUserId`.
-affects: createWhatsappClient, WhatsappClient, WhatsappRecipient, WhatsappContactInfoRequestInput, metaContactMessage
 -->

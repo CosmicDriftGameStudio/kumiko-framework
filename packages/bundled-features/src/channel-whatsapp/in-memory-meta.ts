@@ -224,6 +224,7 @@ export function metaContactMessage(
     readonly wamid: string;
     readonly origin: "contact_request" | "other";
     readonly phone: string;
+    readonly waId?: string | null;
     readonly timestamp?: string;
   },
 ): MetaWebhookMessage {
@@ -235,7 +236,13 @@ export function metaContactMessage(
     contacts: [
       {
         origin: input.origin,
-        phones: [{ phone: input.phone, wa_id: input.phone, type: "MOBILE" }],
+        phones: [
+          {
+            phone: input.phone,
+            ...(input.waId !== null && { wa_id: input.waId ?? input.phone }),
+            type: "MOBILE",
+          },
+        ],
         name: { formatted_name: "Shared Contact" },
         vcard: null,
       },

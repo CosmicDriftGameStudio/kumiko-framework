@@ -201,7 +201,10 @@ function sharedContactContentOf(message: MetaMessage): MessageContent | null {
   // Only a card sent through the contact request button is the sender's own number; any other card is forwarded from an address book.
   const request = message.contacts?.find((contact) => contact.origin === "contact_request");
   const sharedPhone = (request?.phones ?? [])
-    .map((entry) => optionalE164(entry.wa_id) ?? optionalE164(entry.phone))
+    // `phone` is the display form of the card and may carry separators; `wa_id` never does.
+    .map(
+      (entry) => optionalE164(entry.wa_id) ?? optionalE164(entry.phone?.replace(/[\s().-]/g, "")),
+    )
     .find((phone) => phone !== null);
   if (sharedPhone === undefined || sharedPhone === null) return null;
   return { ...NO_CONTENT, messageType: "contact_shared", sharedPhone };

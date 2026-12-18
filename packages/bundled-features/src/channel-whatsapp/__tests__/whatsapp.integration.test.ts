@@ -582,6 +582,13 @@ describe("senders without a phone number", () => {
             origin: "other",
             phone: forwarded,
           }),
+          metaContactMessage({
+            fromUserId: uniqueBsuid(),
+            wamid: "wamid.SHARED3",
+            origin: "contact_request",
+            phone: "+1 (650) 555-12.34",
+            waId: null,
+          }),
         ],
       }),
     );
@@ -596,6 +603,10 @@ describe("senders without a phone number", () => {
     expect(forwardedPayload["messageType"]).toBe("other");
     expect(await readWhatsappMessagePii(TENANT, forwardedPayload)).toMatchObject({
       sharedPhone: null,
+    });
+    const formattedPayload = payloadRecord((await messageEvents("wamid.SHARED3"))[0]);
+    expect(await readWhatsappMessagePii(TENANT, formattedPayload)).toMatchObject({
+      sharedPhone: "+16505551234",
     });
   });
 
