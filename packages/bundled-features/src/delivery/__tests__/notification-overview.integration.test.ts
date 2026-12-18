@@ -4,7 +4,11 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   setupTestStack,
@@ -391,6 +395,25 @@ describe("setPreference for all memberships", () => {
     const updates = settings.categories.find((entry) => entry.category === "updates");
     const mail = updates?.perTenant[0]?.channels.find((entry) => entry.channel === "email");
     expect(mail?.effective).toBe("immediate");
+  });
+
+  test("a SystemAdmin sees the system tenant among the places and can switch a topic off there", async () => {
+    const { id } = await seedUser(stack.db, {
+      email: "overview-operator@example.com",
+      displayName: "Olli Operator",
+      passwordHash: "x",
+      emailVerified: true,
+      roles: ["SystemAdmin"],
+    });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: tenantA, roles: ["Member"] });
+    const user = asUser(id, tenantA);
+
+    const settings = await overview(user);
+    expect(settings.tenants.map((tenant) => tenant.tenantId)).toContain(SYSTEM_TENANT_ID);
+
+    const result = await setOwn(user, "category:alerts", "never", { scope: "all-memberships" });
+    expect(result.results?.map((entry) => entry.tenantId)).toContain(SYSTEM_TENANT_ID);
+    expect(await categoryRowsOf(id, SYSTEM_TENANT_ID)).toHaveLength(1);
   });
 
   test("the default scope writes the current tenant only", async () => {

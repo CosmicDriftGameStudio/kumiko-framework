@@ -93,6 +93,7 @@ async function dispatchRestore(
   verified: UserVerified & { readonly restore: readonly TenantRestore[] },
   deps: SignatureExtraRouteDeps,
 ): Promise<ResubscribeOutcome> {
+  if (verified.restore.length === 0) return "failed";
   for (const { tenantId: rawTenantId, ...restore } of verified.restore) {
     const tenantId = parseTenantId(rawTenantId);
     if (tenantId === null) return "failed";
@@ -374,6 +375,10 @@ async function unsubscribeWithPlan(
   if (applied.kind === "failed") return pageResponse(c, deps, { kind: "failed" }, pageScope, 500);
   if (!applied.anyChanged) {
     return pageResponse(c, deps, { kind: "locked", plan: applied.plan }, pageScope, 200);
+  }
+  // Nothing to put back (the topic was already off): an undo button would report success and do nothing.
+  if (applied.restore.length === 0) {
+    return pageResponse(c, deps, { kind: "unsubscribed", plan: applied.plan }, pageScope, 200);
   }
   return pageResponse(
     c,

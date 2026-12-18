@@ -12,7 +12,6 @@ import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
   type DeliveryErrorCode,
-  EXT_PRINCIPAL_STATUS,
   type JobContext,
   type JobDeferral,
   type JobHandlerFn,
@@ -57,6 +56,7 @@ import {
   mailFooterNoteFor,
   withMailFooterNote,
 } from "./mail-footer-note.ts";
+import { hasUserFeature } from "./member-settings-data.ts";
 import {
   catalogDeliveryMode,
   catalogEntryOf,
@@ -204,6 +204,24 @@ async function withCatalogFooterNote(
   return note === undefined ? message : withMailFooterNote(message, note);
 }
 
+// The footer is an add-on: a failing lookup (unreadable name, missing key) must not stop the mail.
+async function withCatalogFooterNoteOrPlain(
+  message: ChannelMessage,
+  p: z.infer<typeof sendJobPayloadSchema>,
+  ctx: JobContext,
+  tenantId: TenantId,
+): Promise<ChannelMessage> {
+  try {
+    return await withCatalogFooterNote(message, p, ctx, tenantId);
+  } catch (err) {
+    ctx.obs.log.warn(`delivery.${p.channelName} footer note failed: ${errorKindOf(err)}`, {
+      notificationType: p.notificationType,
+      channel: p.channelName,
+    });
+    return message;
+  }
+}
+
 function entryFor(
   p: JobBase,
   status: DeliveryLogEntry["status"],
@@ -310,10 +328,6 @@ async function openSendContent(
     content: await openJobContent(p, tenantId, ctx.services.configEncryption),
     rendered: undefined,
   };
-}
-
-function hasUserFeature(registry: Registry): boolean {
-  return registry.getExtensionUsages(EXT_PRINCIPAL_STATUS).length > 0;
 }
 
 async function isRecipientDeleted(
@@ -552,7 +566,7 @@ async function sendStep(
   }
   const { content } = opened;
   if (await skipBlockedAddress(p, db, registry, tenantId, content.address)) return undefined;
-  const message = await withCatalogFooterNote(toMessage(content.message), p, ctx, tenantId);
+  const message = await withCatalogFooterNoteOrPlain(toMessage(content.message), p, ctx, tenantId);
 
   let rendered: RenderedMessage | undefined = opened.rendered;
   if (rendered === undefined && channel.render) {

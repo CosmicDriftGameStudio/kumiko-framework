@@ -20,7 +20,7 @@ import {
 } from "../member-preference-write.ts";
 import {
   type OwnMembership,
-  readOwnMemberships,
+  readRecipientTenants,
   resolvePersonNames,
   setterOf,
 } from "../member-settings-data.ts";
@@ -139,7 +139,7 @@ export const setPreferenceWrite = defineWriteHandler({
 
     // Memberships come from the database only; tenantIds can just narrow them. Without the
     // current tenant in the selection nothing is written there.
-    const memberships = (await readOwnMemberships(ctx.systemDb, userId)).filter(
+    const memberships = (await readRecipientTenants(ctx.systemDb, ctx.registry, userId)).filter(
       (membership) => tenantIds === undefined || tenantIds.includes(membership.tenantId),
     );
     const outcome = memberships.some((membership) => membership.tenantId === tenantId)

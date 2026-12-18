@@ -128,6 +128,8 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
     r.job({
       name: "send-test-alarm",
       trigger: { manual: true },
+      // A device the provider reports as unregistered is removed; the app registers it again on its next start.
+      irreversibleWithoutEntryHandler: "rebuildable-derived-data",
       handler: (payload, ctx) => testAlarmJob(payload, ctx),
     });
     r.job({

@@ -11,8 +11,8 @@ import { userTable } from "../../user/index.ts";
 import { mailAddressHash } from "../address-block.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
 import {
-  readOwnMemberships,
   readPoliciesByTenant,
+  readRecipientTenants,
   resolvePersonNames,
   setterOf,
 } from "../member-settings-data.ts";
@@ -47,7 +47,7 @@ export const notificationSettingsQuery = defineQueryHandler({
   systemScope: true,
   handler: async (query, ctx): Promise<NotificationSettingsResult> => {
     const { id: userId, tenantId: currentTenantId } = query.user;
-    const memberships = await readOwnMemberships(ctx.systemDb, userId);
+    const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId);
     const tenantIds = memberships.map((membership) => membership.tenantId);
     const policiesByTenant = await readPoliciesByTenant(ctx.systemDb, tenantIds);
     const prefDb = ctx.systemDb.acknowledgeCrossTenant(

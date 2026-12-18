@@ -1,4 +1,4 @@
-import { updateMany, upsertByPk } from "@cosmicdrift/kumiko-framework/db";
+import { fetchOne, updateMany, upsertByPk } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   defineFeature,
@@ -151,9 +151,14 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       table: deliveryAttemptsTable,
       apply: {
         [DELIVERY_ATTEMPT_EVENT]: async (event, tx) => {
+          const payload = event.payload as DeliveryAttemptPayload; // @cast-boundary engine-payload
+          const stored = await fetchOne<{ error: string | null }>(tx, deliveryAttemptsTable, {
+            id: event.aggregateId,
+          });
           const { insert, update } = attemptRowWrite(
             connectionNameChannels,
-            event.payload as DeliveryAttemptPayload, // @cast-boundary engine-payload
+            payload,
+            stored?.error,
           );
           await upsertByPk(
             tx,

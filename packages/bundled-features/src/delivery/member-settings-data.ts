@@ -3,12 +3,19 @@ import {
   type TenantDb,
   type UncheckedSystemDb,
 } from "@cosmicdrift/kumiko-framework/db";
-import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  EXT_PRINCIPAL_STATUS,
+  parseTenantId,
+  type Registry,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { mapWithConcurrency } from "@cosmicdrift/kumiko-framework/utils";
 import { isDeliveryMode, type PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import { decryptStoredPii, KMS_POOL_CONCURRENCY } from "../shared/index.ts";
 import { activeMembershipsOf } from "../tenant/index.ts";
 import {
+  isActiveSystemAdmin,
   isPrincipalRowBlocked,
   USER_ANONYMIZED_DISPLAY_NAME,
   USER_DELETED_DISPLAY_NAME,
@@ -36,6 +43,32 @@ export async function readOwnMemberships(
       return tenantId === null ? [] : [{ tenantId, tenantName: tenantName ?? tenantId }];
     })
     .sort((a, b) => a.tenantName.localeCompare(b.tenantName));
+}
+
+export function hasUserFeature(registry: Registry): boolean {
+  return registry.getExtensionUsages(EXT_PRINCIPAL_STATUS).length > 0;
+}
+
+// The tenants a person receives notifications in: their memberships, plus the system tenant for an
+// active SystemAdmin, who gets platform mails there without a membership row (same rule as the
+// send gate in jobs.ts).
+export async function readRecipientTenants(
+  systemDb: UncheckedSystemDb,
+  registry: Registry,
+  userId: string,
+): Promise<readonly OwnMembership[]> {
+  const memberships = await readOwnMemberships(systemDb, userId);
+  if (memberships.some((membership) => membership.tenantId === SYSTEM_TENANT_ID)) {
+    return memberships;
+  }
+  if (!hasUserFeature(registry)) return memberships;
+  const db = systemDb.acknowledgeCrossTenant(
+    "checks whether the signed-in person is an active SystemAdmin, who receives platform notifications in the system tenant without a membership",
+  );
+  if (!(await isActiveSystemAdmin(db, userId))) return memberships;
+  return [...memberships, { tenantId: SYSTEM_TENANT_ID, tenantName: SYSTEM_TENANT_ID }].sort(
+    (a, b) => a.tenantName.localeCompare(b.tenantName),
+  );
 }
 
 type UserNameRow = {

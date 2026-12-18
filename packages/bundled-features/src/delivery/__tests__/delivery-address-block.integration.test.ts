@@ -125,6 +125,21 @@ describe("feedback and block", () => {
     expect(inB.map((r) => r.status)).toEqual(["queued"]);
   });
 
+  test("a bounce that arrives before the send job wrote 'sent' stays on the attempt", async () => {
+    const tenant = testTenantId(811);
+    await notifyAddress(tenant, NOTICE, "early@example.com");
+    const [queued] = await harness.attemptsOf(NOTICE, tenant);
+    expect(queued?.status).toBe("queued");
+    await feedback(queued?.id ?? "", "undeliverable", "early-1", false);
+
+    await harness.runSendJobs(tenant);
+
+    expect((await harness.attemptsOf(NOTICE, tenant))[0]).toMatchObject({
+      status: "failed",
+      error: "undeliverable",
+    });
+  });
+
   test("an unknown attempt id is a success without effect", async () => {
     const result = await feedback(crypto.randomUUID(), "undeliverable", "evt-x");
     expect(result.outcome).toBe("unknown_attempt");

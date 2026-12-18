@@ -469,6 +469,36 @@ describe("the link switches off the whole topic", () => {
     expect(await emailNow()).toMatchObject({ own: "never", effective: "never" });
   });
 
+  test("unsubscribing a topic that is already off offers no undo, and an undo token with nothing to restore does not claim success", async () => {
+    const anna = await person("Anna Zweimal", [tenantA, tenantB]);
+    const token = await tokenFor(anna.id, tenantA);
+    expect(undoTokenOf(await (await confirmForm(token)).text())).toBeDefined();
+
+    const again = await (await confirmForm(token)).text();
+    expect(undoTokenOf(again)).toBeUndefined();
+    expect(again).not.toContain("Switch back on");
+
+    const emptyRestoreToken = await signResubscribeToken(
+      {
+        kind: "user",
+        userId: anna.id,
+        tenantId: tenantA,
+        notificationType: NOTICE,
+        channel: "email",
+        locale: undefined,
+      },
+      new TextEncoder().encode(SECRET),
+      [],
+    );
+    const res = await undo(emptyRestoreToken);
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain("subscribed again");
+    expect((await emailStateOf(anna.id, tenantA)).map((state) => state.effective)).toEqual([
+      "never",
+      "never",
+    ]);
+  });
+
   test("an old undo token without restore keeps the old single-notification behaviour", async () => {
     const anna = await person("Anna Alttoken", [tenantA]);
     await setMail(anna.id, tenantA, PLAIN, "never");

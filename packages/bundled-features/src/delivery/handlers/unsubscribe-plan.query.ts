@@ -5,7 +5,7 @@ import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
-import { readOwnMemberships, readPoliciesByTenant } from "../member-settings-data.ts";
+import { readPoliciesByTenant, readRecipientTenants } from "../member-settings-data.ts";
 import {
   catalogDeliveryMode,
   catalogEntryOf,
@@ -57,7 +57,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
       return { entries: [], maskedAddress: null, linkTenantId: query.user.tenantId, topic };
     }
 
-    const memberships = await readOwnMemberships(ctx.systemDb, userId);
+    const memberships = await readRecipientTenants(ctx.systemDb, ctx.registry, userId);
     // skip: the person left every tenant, the link acts on the tenant it was sent from
     if (memberships.length === 0) return null;
     const tenantIds = memberships.map((membership) => membership.tenantId);

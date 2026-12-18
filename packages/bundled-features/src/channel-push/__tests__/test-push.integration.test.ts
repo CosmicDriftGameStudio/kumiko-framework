@@ -17,6 +17,7 @@ import {
   PushDeviceQueries,
 } from "../constants.ts";
 import { pushDeviceTable } from "../executor.ts";
+import { PushPermanentError } from "../types.ts";
 import {
   DEVICE_PASSWORD,
   DEVICE_TENANT,
@@ -184,6 +185,45 @@ describe("test alarm job", () => {
 
     await runJobNow(userId);
     expect(ctx.transport.sent.map((message) => message.token)).toEqual(["token-phone"]);
+  });
+
+  test("a token the provider no longer knows is removed and the outcome is rejected", async () => {
+    const { userId, user: phone } = await signIn("dead@example.com");
+    await register(phone, { platform: "ios", token: "token-dead" });
+    const sendOriginal = ctx.transport.send;
+    ctx.transport.send = async () => {
+      throw new PushPermanentError("DeviceNotRegistered");
+    };
+    try {
+      await runJobNow(userId);
+    } finally {
+      ctx.transport.send = sendOriginal;
+    }
+
+    const rows = await selectMany<Record<string, unknown>>(ctx.stack.db, pushDeviceTable, {
+      sessionId: phone.sid,
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  test("a failed send keeps the device and stores the outcome rejected", async () => {
+    const { userId, user: phone } = await signIn("down@example.com");
+    await register(phone, { platform: "ios", token: "token-down" });
+    const sendOriginal = ctx.transport.send;
+    ctx.transport.send = async () => {
+      throw new Error("provider unreachable");
+    };
+    try {
+      await runJobNow(userId);
+    } finally {
+      ctx.transport.send = sendOriginal;
+    }
+
+    const rows = await selectMany<Record<string, unknown>>(ctx.stack.db, pushDeviceTable, {
+      sessionId: phone.sid,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.["lastTestOutcome"]).toBe("rejected");
   });
 
   test("another person's devices are not reached", async () => {
