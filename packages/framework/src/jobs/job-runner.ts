@@ -54,6 +54,7 @@ import {
   stampGatedWriteOrigin,
   startQueueDepthPolling,
   timeoutReject,
+  upsertJobSchedulerRetryOnCollision,
 } from "./job-runner-helpers.ts";
 import {
   ACTIVE_TENANT_IDS_QUERY_NAME,
@@ -450,7 +451,8 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
           continue;
         }
         upserted.push({ schedulerId, otherFlagSchedulerId: otherFlagId });
-        await queue.upsertJobScheduler(
+        await upsertJobSchedulerRetryOnCollision(
+          queue,
           schedulerId,
           scheduleRepeatOptions(jobDef.trigger, options.maintenanceWindow),
           {
