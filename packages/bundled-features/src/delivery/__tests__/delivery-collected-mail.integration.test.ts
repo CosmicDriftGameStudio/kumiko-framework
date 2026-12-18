@@ -108,6 +108,7 @@ const FIRE = "collected-probe:notify:fire";
 const PROMO = "collected-probe:notify:promo";
 const MAIL_ONLY = "collected-probe:notify:mailonly";
 const OWN_TEMPLATES = "collected-probe:notify:owntemplates";
+const NO_TITLE = "collected-probe:notify:notitle";
 
 // 06:00 in Berlin (summer time); the first collection time after it is 09:00 = 07:00Z.
 const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
@@ -195,7 +196,7 @@ const probe = defineFeature("collected-probe", (r) => {
       timeToLiveMinutes: 7 * 24 * 60,
     },
   });
-  // Its own email template names neither a title nor a link: the line has to come from the call.
+  // The own email template is deliberately terse; the in-app list says more than the mail may.
   r.notification({
     name: "owntemplates",
     catalog: {
@@ -205,11 +206,21 @@ const probe = defineFeature("collected-probe", (r) => {
       timeToLiveMinutes: 24 * 60,
     },
     templates: {
-      email: () => ({ headline: "Custom mail text" }),
-      inApp: (data) => ({
-        title: `Shown in the list: ${String(data["title"])}`,
-        body: "In-app text",
-      }),
+      email: () => ({ title: "Something new, please sign in" }),
+      inApp: () => ({ title: "Shown in the list", body: "In-app text with 4,200 EUR" }),
+    },
+  });
+  r.notification({
+    name: "notitle",
+    catalog: {
+      kind: "notice",
+      category: "deadlines",
+      channels: { inApp: "on", email: "on" },
+      timeToLiveMinutes: 24 * 60,
+    },
+    templates: {
+      email: () => ({}),
+      inApp: () => ({ title: "Shown in the list", body: "In-app text" }),
     },
   });
   r.notification({
@@ -333,7 +344,7 @@ async function member(
   });
   await seedTenantMembership(stack.db, { userId: id, tenantId: inTenant, roles: ["Member"] });
   if (mode !== undefined) {
-    for (const notificationType of [DEADLINE, REPORT, OWN_TEMPLATES]) {
+    for (const notificationType of [DEADLINE, REPORT, OWN_TEMPLATES, NO_TITLE]) {
       await stack.http.writeOk(
         "delivery:write:set-preference",
         { notificationType, channel: "email", mode },
@@ -1432,21 +1443,30 @@ describe("the footer of the collected mail", () => {
   });
 });
 
-describe("a type with its own email and in-app templates", () => {
-  test("every line keeps the title of the list and its link, and says nothing like undefined", async () => {
+describe("a type with its own email template", () => {
+  async function mailOf(type: string, title: string, body?: string): Promise<string> {
     const userId = await member();
-    await queueItem(userId, {
-      type: OWN_TEMPLATES,
-      title: "Contract 7",
-      target: { screenId: "contracts:screen:detail", entityId: "7" },
-    });
+    const target = { screenId: "contracts:screen:detail", entityId: "7" };
+    await queueItem(userId, { type, title, ...(body !== undefined && { body }), target });
     transport.sent.length = 0;
-    await runCollection(AFTER_NINE, tenantId, (target) => `https://app.test/${target.screenId}`);
+    await runCollection(AFTER_NINE, tenantId, (t) => `https://app.test/${t.screenId}`);
     const html = mailsTo(userId)[0]?.html ?? "";
-    expect(html).toContain("Shown in the list: Contract 7");
-    expect(html).toContain("In-app text");
     expect(html).toContain('href="https://app.test/contracts:screen:detail"');
     expect(html).not.toContain("undefined");
+    expect(html).not.toContain("Shown in the list");
+    return html;
+  }
+
+  test("a line says what the mail template says, never the wording of the in-app list", async () => {
+    const html = await mailOf(OWN_TEMPLATES, "Contract 7");
+    expect(html).toContain("Something new, please sign in");
+    expect(html).not.toContain("4,200 EUR");
+  });
+
+  test("without a title from the template the name of the kind stands, and no text", async () => {
+    const html = await mailOf(NO_TITLE, "Contract 8", "Secret 99 EUR");
+    expect(html).toContain("Deadlines");
+    expect(html).not.toContain("Secret 99 EUR");
   });
 });
 

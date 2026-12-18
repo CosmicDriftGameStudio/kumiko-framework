@@ -1,5 +1,6 @@
 import type { NotificationTemplateContext, Registry } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { EMAIL_CHANNEL_NAME } from "./constants.ts";
 import { IN_APP_CHANNEL_NAME } from "./notification-catalog.ts";
 
 // What a line of the collected mail needs from the notification as the caller sent it. An email
@@ -9,6 +10,8 @@ export const collectedOriginSchema = z.object({
   target: z.unknown().optional(),
   title: z.string().optional(),
   text: z.string().optional(),
+  // The words are the app's own mail template's: a missing title or text stays missing.
+  mailTemplate: z.boolean().optional(),
 });
 
 export type CollectedOrigin = z.infer<typeof collectedOriginSchema>;
@@ -24,9 +27,33 @@ export function collectedOriginOf(
   context: NotificationTemplateContext | undefined,
 ): CollectedOrigin | undefined {
   if (data === undefined) return undefined;
-  const inApp = registry.getAllNotifications().get(notificationType)?.templates?.[
-    IN_APP_CHANNEL_NAME
-  ];
+  const templates = registry.getAllNotifications().get(notificationType)?.templates;
+  const url = nonEmptyString(data["url"]);
+  const link = {
+    ...(url !== undefined && { url }),
+    ...(data["target"] !== undefined && { target: data["target"] }),
+  };
+  // The app's own mail template decides what the mail may say: wording of the list stays out.
+  const mailTemplate = templates?.[EMAIL_CHANNEL_NAME];
+  if (mailTemplate !== undefined) {
+    let own: Readonly<Record<string, unknown>> = {};
+    if (context !== undefined) {
+      try {
+        own = mailTemplate({ ...data }, context);
+      } catch {
+        // skip: a template that cannot render here leaves the line with the name of its kind only
+      }
+    }
+    const title = nonEmptyString(own["title"]);
+    const text = nonEmptyString(own["body"]);
+    return {
+      ...link,
+      mailTemplate: true,
+      ...(title !== undefined && { title }),
+      ...(text !== undefined && { text }),
+    };
+  }
+  const inApp = templates?.[IN_APP_CHANNEL_NAME];
   let shown: Readonly<Record<string, unknown>> = data;
   if (inApp !== undefined && context !== undefined) {
     try {
@@ -35,12 +62,10 @@ export function collectedOriginOf(
       // skip: a template that cannot render here leaves the line to the call's own title and body
     }
   }
-  const url = nonEmptyString(data["url"]);
   const title = nonEmptyString(shown["title"]) ?? nonEmptyString(data["title"]);
   const text = nonEmptyString(shown["body"]) ?? nonEmptyString(data["body"]);
   return {
-    ...(url !== undefined && { url }),
-    ...(data["target"] !== undefined && { target: data["target"] }),
+    ...link,
     ...(title !== undefined && { title }),
     ...(text !== undefined && { text }),
   };

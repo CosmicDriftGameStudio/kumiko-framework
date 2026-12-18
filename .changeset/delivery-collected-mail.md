@@ -8,7 +8,7 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Mail choice "collected": a person (or a team default) can have notices arrive twice a day in one email per workspace instead of one by one. Marketing mails, mail-only notices, urgent mail, alarms and security mails are never collected. The `unsubscribe` option of `runProdApp` and `runDevApp` takes a `settingsUrl`, the address the footer link "change notification settings" points at.
+Mail choice "collected": a person (or a team default) can have notices arrive twice a day in one email per workspace instead of one by one. Marketing mails, mail-only notices, urgent mail, alarms and security mails are never collected. A line takes title and text from the notification's own `templates.email` when it has one (no title there: the name of its kind, no text there: none), else from the in-app list, else from the call; the link always comes from `data.url` or `data.target`. The `unsubscribe` option of `runProdApp` and `runDevApp` takes a `settingsUrl`, the address the footer link "change notification settings" points at.
 
 <!-- kumiko-changes
 feature: delivery

@@ -360,8 +360,8 @@ async function openItem(
   }
 }
 
-// A readable line even for a notification that brings no title of its own: the title as the app
-// list shows it, else the mail's own, else the translated name of its kind, never the technical
+// A readable line even for a notification that brings no title of its own. With an own mail
+// template the line says only what that template says; else: the title as the app list shows it, else the mail's own, else the translated name of its kind, never the technical
 // type name.
 function lineOf(
   row: CollectedItemRow,
@@ -369,6 +369,9 @@ function lineOf(
   basics: MailBasics,
 ): { readonly title: string; readonly text: string | undefined } {
   const { message, origin } = content;
+  if (origin?.mailTemplate === true) {
+    return { title: origin.title ?? basics.labelOf(row.notificationType), text: origin.text };
+  }
   if (origin?.title !== undefined) {
     return { title: origin.title, text: origin.text ?? message.body };
   }

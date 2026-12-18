@@ -99,13 +99,14 @@ function NextCollectedLine({
     t,
     latest?.timeZone,
   );
+  if (when === "" && last === "") return null;
   return (
-    <>
+    <div className="flex flex-col gap-1">
       {when !== "" && <Text variant="muted">{t("delivery.settings.collectedNext", { when })}</Text>}
       {last !== "" && (
         <Text variant="muted">{t("delivery.settings.collectedLast", { when: last })}</Text>
       )}
-    </>
+    </div>
   );
 }
 
