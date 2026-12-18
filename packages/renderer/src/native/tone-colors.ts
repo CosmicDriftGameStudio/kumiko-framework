@@ -2,7 +2,7 @@ import type { DashboardStatTone } from "@cosmicdrift/kumiko-types/screen";
 import type { ToastIntent } from "../headless/contracts/index.ts";
 import type { BannerProps, ProgressTone } from "../primitives.tsx";
 import type { StatusBadgeOptionTone } from "../status-tone.ts";
-import type { NativeColorField, NativeTheme } from "./palette.ts";
+import { isSystemLook, type NativeColorField, type NativeTheme } from "./palette.ts";
 
 type BannerVariant = NonNullable<BannerProps["variant"]>;
 
@@ -100,9 +100,24 @@ export function toneCardFill(tone: keyof typeof CARD_FILLS): string {
   return CARD_FILLS[tone];
 }
 
+// The iOS system look fills with the system tones, which the theme already holds.
+const SYSTEM_FILL_FIELD: Readonly<
+  Record<
+    Exclude<FillGroup, "brand">,
+    "statusOk" | "statusWarn" | "statusBad" | "statusNeutral" | "primary"
+  >
+> = {
+  ok: "statusOk",
+  warn: "statusWarn",
+  bad: "statusBad",
+  neutral: "statusNeutral",
+  active: "primary",
+};
+
 /** The strong fill color of a tone; brand tones take the theme's primary. */
 export function toneFill(theme: NativeTheme, tone: NativeToneName): string {
   const group = FILL_GROUP[tone];
   if (group === "brand") return theme.primary;
+  if (isSystemLook(theme)) return theme[SYSTEM_FILL_FIELD[group]];
   return FILLS[theme.dark ? "dark" : "light"][group];
 }

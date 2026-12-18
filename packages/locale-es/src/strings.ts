@@ -1369,6 +1369,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.appLock.title": "Bloqueada",
   "kumiko.native.appLock.unlock": "Desbloquear",
   "kumiko.native.appLock.signOut": "Cerrar sesión",
+  "kumiko.native.dashboard.statUrgent": "urgente",
   "kumiko.native.appLock.reason": "Desbloquear la app",
   "kumiko.native.appLock.cancelled": "Desbloquear para continuar o cerrar sesión.",
   "kumiko.native.session-expired": "Tu sesión ha caducado. Vuelve a iniciar sesión.",

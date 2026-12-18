@@ -12,6 +12,8 @@ export type CardRoleColumn = {
   readonly cardTitle?: boolean;
   /** Author-declared time column of the card. */
   readonly cardTime?: boolean;
+  /** Author-declared person column: its text gives the monogram avatar of an iPhone row. */
+  readonly cardAvatar?: boolean;
   readonly fileDisplay?: { readonly kind: string };
   /** A "to do" hint column: never the default card title. */
   readonly hint?: unknown;
@@ -28,6 +30,8 @@ export type CardColumnRoles<C extends CardRoleColumn> = {
   readonly meta: readonly C[];
   /** Pointer to the time column; it also stays in `meta`, so the web card is unchanged. */
   readonly time?: C;
+  /** Pointer to the column the iPhone row draws as a monogram avatar; it also keeps its place among title and meta. */
+  readonly avatar?: C;
 };
 
 // An explicit `{ format: "image" | "file" }` renderer wins over the field type, the
@@ -107,7 +111,8 @@ export function cardColumnRoles<C extends CardRoleColumn>(
     (col) => col !== title && col !== status && col !== lead && col.hideOnNarrow !== true,
   );
   const time = meta.find((col) => col.cardTime === true) ?? meta.find((col) => isTimeColumn(col));
-  return { image, lead, title, status, meta, time };
+  const avatar = columns.find((col) => col.cardAvatar === true);
+  return { image, lead, title, status, meta, time, ...(avatar !== undefined && { avatar }) };
 }
 
 // A run of consecutive `narrowInline` columns shares one line; every other column has its own.

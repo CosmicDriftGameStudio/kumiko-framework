@@ -32,7 +32,7 @@ import type { SectionProps } from "../primitives.tsx";
 import { fieldContactHref, formattedPhoneHref, openContactLink } from "./contact-link.ts";
 import { FileFieldRow, ImageFieldRow } from "./detail-field-row.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, isSystemLook } from "./palette.ts";
 import { detailStyles } from "./row-detail.tsx";
 import {
   androidSectionHeading,
@@ -41,8 +41,9 @@ import {
   sectionHeadingStyle,
 } from "./section-heading.ts";
 import { NativeStatusBadge } from "./status-badge.tsx";
+import { NativeCell, NativeGroup } from "./system-cells.tsx";
 import { DisclosureChevron } from "./system-symbol.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const partStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -175,6 +176,38 @@ function subtitleOf(
   );
 }
 
+function DetailBadges({
+  header,
+  record,
+  statusText,
+  secondaryText,
+}: {
+  readonly header: NonNullable<ProjectionDetailScreenWithTarget["header"]>;
+  readonly record: Record_;
+  readonly statusText: string;
+  readonly secondaryText: string;
+}): ReactNode {
+  const styles = useThemedStyles(partStyles);
+  return (
+    <View style={styles.badges}>
+      {header.status !== undefined && statusText !== "" ? (
+        <NativeStatusBadge
+          value={statusText}
+          tone={headerStatusTone(header, record)}
+          testId="projection-detail-status"
+        />
+      ) : null}
+      {header.secondaryStatus !== undefined && secondaryText !== "" ? (
+        <NativeStatusBadge
+          value={secondaryText}
+          tone={headerSecondaryStatusTone(header, record)}
+          testId="projection-detail-secondary-status"
+        />
+      ) : null}
+    </View>
+  );
+}
+
 /** Status badges and the record's subtitle under the large title. */
 export function DetailHeaderBlock(props: {
   readonly screen: ProjectionDetailScreenWithTarget;
@@ -184,6 +217,7 @@ export function DetailHeaderBlock(props: {
   readonly subtitleContext: SubtitleContext;
 }): ReactNode {
   const styles = useThemedStyles(partStyles);
+  const systemLook = isSystemLook(useNativeTheme());
   const { screen, record, translate } = props;
   const header = screen.header;
   const statusText = resolveHeaderStatusText(screen, record, translate);
@@ -192,49 +226,59 @@ export function DetailHeaderBlock(props: {
   const hasStatus = header?.status !== undefined && statusText !== "";
   const hasSecondary = header?.secondaryStatus !== undefined && secondaryText !== "";
   if (!hasStatus && !hasSecondary && subtitle.length === 0) return null;
+  // The iPhone system look has no link inside a line of text: the parts with a target become cells under the header.
+  const linkedParts = systemLook ? subtitle.filter((part) => part.onPress !== undefined) : [];
+  const plainSubtitle = systemLook
+    ? subtitle.filter((part) => part.onPress === undefined)
+    : subtitle;
   return (
-    <View style={styles.header} testID="projection-detail-header">
-      {hasStatus || hasSecondary ? (
-        <View style={styles.badges}>
-          {header !== undefined && hasStatus ? (
-            <NativeStatusBadge
-              value={statusText}
-              tone={headerStatusTone(header, record)}
-              testId="projection-detail-status"
+    <>
+      <View style={styles.header} testID="projection-detail-header">
+        {header !== undefined && (hasStatus || hasSecondary) ? (
+          <DetailBadges
+            header={header}
+            record={record}
+            statusText={statusText}
+            secondaryText={secondaryText}
+          />
+        ) : null}
+        {plainSubtitle.length === 0 ? null : (
+          <Text style={styles.subtitle} testID="projection-detail-subtitle">
+            {plainSubtitle.map((part, index) => (
+              <Fragment key={part.field}>
+                {index > 0 ? " · " : null}
+                {part.prefix === undefined ? null : `${part.prefix} `}
+                {part.onPress === undefined ? (
+                  part.text
+                ) : (
+                  <Text
+                    role="link"
+                    style={styles.subtitleLink}
+                    onPress={part.onPress}
+                    testID={`projection-detail-subtitle-${part.field}`}
+                  >
+                    {part.text}
+                  </Text>
+                )}
+              </Fragment>
+            ))}
+          </Text>
+        )}
+      </View>
+      {linkedParts.length === 0 ? null : (
+        <NativeGroup>
+          {linkedParts.map((part) => (
+            <NativeCell
+              key={part.field}
+              title={part.prefix ?? part.text}
+              {...(part.prefix !== undefined && { value: part.text })}
+              onPress={part.onPress ?? (() => {})}
+              testID={`projection-detail-subtitle-${part.field}`}
             />
-          ) : null}
-          {header !== undefined && hasSecondary ? (
-            <NativeStatusBadge
-              value={secondaryText}
-              tone={headerSecondaryStatusTone(header, record)}
-              testId="projection-detail-secondary-status"
-            />
-          ) : null}
-        </View>
-      ) : null}
-      {subtitle.length === 0 ? null : (
-        <Text style={styles.subtitle} testID="projection-detail-subtitle">
-          {subtitle.map((part, index) => (
-            <Fragment key={part.field}>
-              {index > 0 ? " · " : null}
-              {part.prefix === undefined ? null : `${part.prefix} `}
-              {part.onPress === undefined ? (
-                part.text
-              ) : (
-                <Text
-                  role="link"
-                  style={styles.subtitleLink}
-                  onPress={part.onPress}
-                  testID={`projection-detail-subtitle-${part.field}`}
-                >
-                  {part.text}
-                </Text>
-              )}
-            </Fragment>
           ))}
-        </Text>
+        </NativeGroup>
       )}
-    </View>
+    </>
   );
 }
 

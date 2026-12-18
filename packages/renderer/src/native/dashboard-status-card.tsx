@@ -8,11 +8,13 @@ import { homeStatusOf } from "../app/dashboard-home-status.ts";
 import { useNav } from "../app/nav.tsx";
 import { useTranslation } from "../index.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
+import { useScreenOffline } from "./dashboard-offline-notice.tsx";
 import { useStatBoard } from "./dashboard-stat-board.tsx";
 import { openStatTarget, SYMBOL_ON_FILL, useStatTargetOf } from "./dashboard-stat-tiles.tsx";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
+import { NativeGroup, NativeStatusCell, NativeTitleSubtitle } from "./system-cells.tsx";
 import { ControlSymbol } from "./system-symbol.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneCardFill } from "./tone-colors.ts";
 
 export type HomeStatusProps = {
@@ -56,6 +58,8 @@ export function HomeStatusCard({
   readonly groupLink?: DashboardStatGroupLink | undefined;
 }): ReactNode {
   const styles = useThemedStyles(statusStyles);
+  const systemLook = isSystemLook(useNativeTheme());
+  const offline = useScreenOffline();
   const t = useTranslation();
   const nav = useNav();
   const formats = useNativeDashboardFormats();
@@ -93,6 +97,28 @@ export function HomeStatusCard({
         asOf={asOf}
         onPress={target === undefined ? undefined : open}
       />
+    );
+  }
+  if (systemLook) {
+    // No coloured card: the time is the grey line under the large title (the offline line takes its place), a problem is one cell above the figures.
+    const problem =
+      status.tone === "ok" ? null : (
+        <NativeGroup>
+          <Pressable
+            role={target === undefined ? undefined : "button"}
+            accessibilityLabel={headline}
+            onPress={target === undefined ? undefined : open}
+            testID="dashboard-home-status-cell"
+          >
+            <NativeStatusCell tone={status.tone === "negative" ? "bad" : "warn"} text={headline} />
+          </Pressable>
+        </NativeGroup>
+      );
+    return (
+      <>
+        {offline ? null : <NativeTitleSubtitle testID="dashboard-home-asof" text={asOf} />}
+        {problem}
+      </>
     );
   }
   const card = (

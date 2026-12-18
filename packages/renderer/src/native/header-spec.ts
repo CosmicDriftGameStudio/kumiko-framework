@@ -29,6 +29,7 @@ export type HeaderButtonSpec = {
     | "plus"
     | "checkmark"
     | "info.circle"
+    | "questionmark.circle"
     | "ellipsis.circle"
     | "line.3.horizontal.decrease.circle"
     | "line.3.horizontal.decrease.circle.fill";

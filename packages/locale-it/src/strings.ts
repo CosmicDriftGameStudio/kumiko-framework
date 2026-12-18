@@ -1373,6 +1373,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "kumiko.native.appLock.title": "Bloccata",
   "kumiko.native.appLock.unlock": "Sblocca",
   "kumiko.native.appLock.signOut": "Esci",
+  "kumiko.native.dashboard.statUrgent": "urgente",
   "kumiko.native.appLock.reason": "Sblocca l'app",
   "kumiko.native.appLock.cancelled": "Sblocca per continuare oppure esci.",
   "kumiko.native.session-expired": "La tua sessione è scaduta. Accedi di nuovo.",

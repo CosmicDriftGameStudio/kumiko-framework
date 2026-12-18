@@ -115,6 +115,7 @@ function LockPage({
           testId="app-lock-sign-out"
           label={t("kumiko.native.appLock.signOut")}
           onPress={onSignOut}
+          quiet
         />
       ) : null}
     </SignInFrame>

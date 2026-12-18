@@ -3,8 +3,8 @@ import { StyleSheet, Text, View } from "react-native";
 import { useOptionalTranslation } from "../i18n.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { type FieldChrome, FieldChromeContext } from "./field-context.ts";
-import { fontFamilyStyle } from "./palette.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 export const fieldRowStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -37,6 +37,13 @@ export const fieldRowStyles = createThemedStyles((colors) => {
     labelError: { color: colors.destructive },
     changed: { fontSize: 12, color: colors.statusActive, ...font },
     locked: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
+    lockedValue: {
+      flex: 1,
+      textAlign: "right",
+      fontSize: FIELD_FONT_SIZE,
+      color: colors.mutedForeground,
+      ...font,
+    },
     value: {
       flex: 1,
       flexDirection: "row",
@@ -101,11 +108,12 @@ export function FieldRow({
   );
 }
 
-/** A required line or multi-line input shows "Required" as its placeholder (an outlined field marks it with a star on the label instead). */
+/** A required line or multi-line input shows "Required" as its placeholder (an outlined field marks it with a star on the label instead; the iPhone system look shows none, its empty cell is the invitation). */
 export function useInputPlaceholder(explicit: string | undefined): string | undefined {
   const chrome = useFieldChrome();
   const t = useOptionalTranslation();
-  if (chrome?.outlined === true) return explicit;
+  const systemLook = isSystemLook(useNativeTheme());
+  if (chrome?.outlined === true || systemLook) return explicit;
   if (chrome?.shape === "line" || chrome?.shape === "area") {
     const required = chrome.required ? t?.("kumiko.field.required-placeholder") : undefined;
     return explicit ?? required;
@@ -113,7 +121,7 @@ export function useInputPlaceholder(explicit: string | undefined): string | unde
   return explicit;
 }
 
-/** A locked line reads as one sentence, "Name: value"; the required star is for fields to fill in. */
+/** A locked line reads as one sentence, "Name: value", except on the iPhone system look: name left, value right, like a system settings row. */
 export function LockedFieldRow({
   chrome,
   text,
@@ -122,6 +130,14 @@ export function LockedFieldRow({
   readonly text: string;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
+  if (isSystemLook(useNativeTheme())) {
+    return (
+      <View style={styles.row} accessible accessibilityLabel={`${chrome.label}, ${text}`}>
+        <FieldRowLabel chrome={chrome} />
+        <Text style={styles.lockedValue}>{text}</Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.row}>
       <Text nativeID={chrome.labelId} style={styles.locked}>{`${chrome.label}: ${text}`}</Text>

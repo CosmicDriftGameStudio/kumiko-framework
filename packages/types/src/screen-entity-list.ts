@@ -106,6 +106,8 @@ export type ListColumnSpec =
       readonly cardTitle?: true;
       /** Marks the column that holds the time of the row (native shells draw it as the card's time). The column also stays among the card's meta lines. At most one per list; not with `hideOnNarrow`. Without it the first timestamp, date or relative-time column is used. */
       readonly cardTime?: true;
+      /** Marks the column that names a person: iPhone rows draw its initials as a round monogram avatar (like Contacts). Without it a row draws no avatar. */
+      readonly cardAvatar?: true;
       /** Timestamp or relativeTime column: a value older than this many days shows the date only, without the time. */
       readonly dateOnlyAfterDays?: number;
       /** Start state for the column picker: the column begins hidden and the

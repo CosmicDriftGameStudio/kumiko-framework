@@ -22,7 +22,7 @@ import { fieldLocaleOf } from "./device-locale.ts";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldChromeContext, FieldLabelContext } from "./field-context.ts";
 import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, isSystemLook } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -50,6 +50,7 @@ const dateTimeStyles = createThemedStyles((colors) => {
     clearOutlined: { minHeight: 24 },
     calendar: { minHeight: 24, minWidth: 24, alignItems: "center", justifyContent: "center" },
     startText: { fontSize: FIELD_FONT_SIZE, color: colors.foreground, ...font },
+    startInvite: { color: colors.primary },
     typed: {
       flex: 1,
       minHeight: 24,
@@ -91,8 +92,11 @@ function StartButton({
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
   const outlined = useFieldChrome()?.outlined === true;
-  // A required field names itself through the placeholder ("Pflichtfeld"); others invite a choice.
-  const text = useInputPlaceholder(undefined) ?? t("kumiko.field.choose");
+  // A required field names itself through the placeholder ("Pflichtfeld"), except on the iPhone system look, where the tinted "Choose" invites; others invite a choice.
+  const placeholder = useInputPlaceholder(undefined);
+  const text = placeholder ?? t("kumiko.field.choose");
+  const colors = useNativeTheme();
+  const invites = placeholder === undefined && isSystemLook(colors);
   return (
     <Pressable
       role="button"
@@ -102,7 +106,9 @@ function StartButton({
       onPress={() => onPick(startValueOf(withTime))}
       style={outlined ? styles.startOutlined : styles.start}
     >
-      {outlined ? null : <Text style={styles.startText}>{text}</Text>}
+      {outlined ? null : (
+        <Text style={[styles.startText, invites && styles.startInvite]}>{text}</Text>
+      )}
     </Pressable>
   );
 }
@@ -180,7 +186,7 @@ function PickerPair({
     value,
     locale,
     ...(disabled !== undefined && { disabled }),
-    ...(theme.brandLook === true && { accentColor: theme.primary }),
+    accentColor: theme.primary,
   };
   return (
     <View style={styles.pickers}>

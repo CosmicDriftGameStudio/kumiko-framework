@@ -1,4 +1,5 @@
-import { withColorRoles } from "./surface-container.ts";
+import { Platform } from "react-native";
+import { mixHex, withColorRoles } from "./surface-container.ts";
 
 const LIGHT_COLORS = {
   primary: "#1a1c1e",
@@ -98,6 +99,53 @@ export const DARK_COLORS: NativeTheme = withColorRoles({
   radius: DEFAULT_RADIUS,
 });
 
+const IOS_TONE_SURFACE_SHARE = 0.12;
+const IOS_DEFAULT_TINT = { light: "#24566a", dark: "#9dbbe0" } as const;
+
+function iosSystemTheme(scheme: "light" | "dark"): NativeTheme {
+  const dark = scheme === "dark";
+  const card = dark ? "#1c1c1e" : "#ffffff";
+  const tone = (ink: string): string => mixHex(card, ink, IOS_TONE_SURFACE_SHARE) ?? card;
+  const tint = IOS_DEFAULT_TINT[scheme];
+  const red = dark ? "#ff453a" : "#ff3b30";
+  const orange = dark ? "#ff9f0a" : "#ff9500";
+  const green = dark ? "#30d158" : "#34c759";
+  const gray = "#8e8e93";
+  return withColorRoles({
+    primary: tint,
+    primaryForeground: dark ? "#000000" : "#ffffff",
+    card,
+    foreground: dark ? "#ffffff" : "#000000",
+    mutedForeground: dark ? "#8d8d93" : "#8a8a8e",
+    background: dark ? "#000000" : "#f2f2f7",
+    secondary: dark ? "#2c2c2e" : "#e5e5ea",
+    destructive: red,
+    destructiveForeground: "#ffffff",
+    borderStrong: dark ? "#38383a" : "#c6c6c8",
+    borderRow: dark ? "#38383a" : "#c6c6c8",
+    statusOk: green,
+    statusOkSurface: tone(green),
+    statusWarn: orange,
+    statusWarnSurface: tone(orange),
+    statusBad: red,
+    statusBadSurface: tone(red),
+    statusCritical: red,
+    statusCriticalSurface: tone(red),
+    statusNeutral: gray,
+    statusNeutralSurface: tone(gray),
+    statusActive: tint,
+    statusActiveSurface: tone(tint),
+    brand: tint,
+    brandForeground: dark ? "#000000" : "#ffffff",
+    dark,
+    radius: DEFAULT_RADIUS,
+  });
+}
+
+/** What `nativeLook: "system"` means on iOS: system colours and the system font; only the tint comes from the app. */
+export const IOS_SYSTEM_LIGHT: NativeTheme = iosSystemTheme("light");
+export const IOS_SYSTEM_DARK: NativeTheme = iosSystemTheme("dark");
+
 /** The web scale (sm = r-4, md = r-2, lg = r, xl = r+4), floored at 0. */
 export function radiusScale(base: number): {
   readonly sm: number;
@@ -106,6 +154,11 @@ export function radiusScale(base: number): {
   readonly xl: number;
 } {
   return { sm: Math.max(0, base - 4), md: Math.max(0, base - 2), lg: base, xl: base + 4 };
+}
+
+/** iPhone with the system's own look; an app that declares its brand look keeps its own shapes. */
+export function isSystemLook(colors: NativeTheme): boolean {
+  return Platform.OS === "ios" && colors.brandLook !== true;
 }
 
 /** The hairline around a card in the brand look; the system look has none. */

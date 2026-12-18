@@ -111,6 +111,16 @@ export function withEmptyPlaceholderColumns(
   });
 }
 
+function cardRoleFlagsOf(
+  spec: ReturnType<typeof normalizeListColumn>,
+): Pick<ListColumnViewModel, "cardTime" | "cardAvatar"> {
+  const { cardTime, cardAvatar } = spec;
+  return {
+    ...(cardTime !== undefined && { cardTime }),
+    ...(cardAvatar !== undefined && { cardAvatar }),
+  };
+}
+
 export function withCellStyleColumns(
   columns: readonly ListColumnViewModel[],
   screen: EntityListScreenDefinition,
@@ -133,7 +143,6 @@ export function withCellStyleColumns(
       tone,
       cardBadge,
       cardTitle,
-      cardTime,
     } = spec;
     return {
       ...col,
@@ -148,7 +157,7 @@ export function withCellStyleColumns(
       ...(tone !== undefined && { tone }),
       ...(cardBadge !== undefined && { cardBadge }),
       ...(cardTitle !== undefined && { cardTitle }),
-      ...(cardTime !== undefined && { cardTime }),
+      ...cardRoleFlagsOf(spec),
     };
   });
 }

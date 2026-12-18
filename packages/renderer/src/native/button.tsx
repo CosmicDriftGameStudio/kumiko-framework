@@ -15,7 +15,7 @@ import {
   PillButtonLookContext,
 } from "./field-context.ts";
 import { FormSubmitContext } from "./form-submit-context.ts";
-import { fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, isSystemLook, mainButtonColors, radiusScale } from "./palette.ts";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -57,6 +57,12 @@ const buttonStyles = createThemedStyles((colors) => {
     danger: { backgroundColor: colors.destructive },
     bare: { backgroundColor: "transparent" },
     plain: { justifyContent: "flex-start" },
+    // iPhone system look: filled, tinted and gray buttons are capsules (.borderedProminent, .bordered).
+    capsule: { borderRadius: 999 },
+    capsuleFull: { borderRadius: 999, minHeight: SYSTEM_FULL_HEIGHT },
+    capsuleSecondary: { backgroundColor: colors.secondary, borderWidth: 0 },
+    systemLabel: { fontSize: 17, fontWeight: "600" },
+    systemTextLabel: { fontSize: 17, fontWeight: "400" },
     pressedTint: {
       borderWidth: 1,
       borderColor: colors.primary,
@@ -74,19 +80,22 @@ const buttonStyles = createThemedStyles((colors) => {
     plain: styles.plain,
   } satisfies Record<Variant, object>;
 
+  const system = isSystemLook(colors);
   const labelColor: Record<Variant, string> = {
     primary: mainButtonColors(colors).label,
-    secondary: colors.foreground,
+    secondary: system ? colors.primary : colors.foreground,
     danger: colors.destructiveForeground,
     link: colors.primary,
     "danger-ghost": colors.destructive,
     ghost: colors.primary,
     plain: colors.foreground,
   };
-  return { styles, variantStyle, labelColor };
+  return { styles, variantStyle, labelColor, system };
 });
 
 const MIN_TAP_HEIGHT = 44;
+const SYSTEM_FULL_HEIGHT = 50;
+const CAPSULE_VARIANTS: readonly Variant[] = ["primary", "secondary", "danger"];
 const VISIBLE_HEIGHT = { md: 36, sm: 32, icon: 36 } as const;
 // Link and plain buttons are as high as their text line.
 const TEXT_LINE_HEIGHT = 20;
@@ -185,16 +194,23 @@ function pressableStyleOf(
   },
 ): StyleProp<ViewStyle> {
   const { styles, variantStyle } = theme;
+  const capsule = theme.system && !look.keepsOwnSize && CAPSULE_VARIANTS.includes(look.variant);
   return [
     styles.base,
     sized,
     variantStyle[look.variant],
     state.pressed ? styles.pressedTint : undefined,
     state.full ? styles.full : undefined,
+    capsule ? (state.full ? styles.capsuleFull : styles.capsule) : undefined,
+    capsule && look.variant === "secondary" ? styles.capsuleSecondary : undefined,
     state.pill && sized !== undefined ? styles.pill : undefined,
     look.buttonStyle,
     state.blocked ? styles.dim : undefined,
   ];
+}
+
+function systemLabelOf(styles: ButtonTheme["styles"], variant: Variant): TextStyle {
+  return CAPSULE_VARIANTS.includes(variant) ? styles.systemLabel : styles.systemTextLabel;
 }
 
 function PlainButton({
@@ -227,7 +243,8 @@ function PlainButton({
   const labelStyle: TextStyle = {
     ...styles.label,
     color: pressed === true ? colors.primary : labelColor[variant],
-    ...(variant === "link" ? styles.underline : {}),
+    ...(variant === "link" && !theme.system ? styles.underline : {}),
+    ...(theme.system ? systemLabelOf(styles, variant) : {}),
     ...look.labelStyle,
   };
   const sized = sizedStyleOf(theme, look, size);

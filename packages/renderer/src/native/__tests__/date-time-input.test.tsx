@@ -325,7 +325,7 @@ describe("timestamp input with a system picker", () => {
     expect(wall).toHaveBeenCalledWith("2026-06-08T15:00");
   });
 
-  test("date and time take the brand color in the brand look, else the color of the system", () => {
+  test("date and time always take the app's primary color as their accent", () => {
     const field = (
       <WithPicker>
         <TimestampHarness initial="2026-06-08T10:00:00Z" onChange={() => {}} />
@@ -337,7 +337,7 @@ describe("timestamp input with a system picker", () => {
     expect(screen.getByTestId("picker-date").dataset["accent"]).toBe(COLORS.primary);
     expect(screen.getByTestId("picker-time").dataset["accent"]).toBe(COLORS.primary);
     rerender(<NativeThemeProvider theme={COLORS}>{field}</NativeThemeProvider>);
-    expect(screen.getByTestId("picker-date").dataset["accent"]).toBeUndefined();
+    expect(screen.getByTestId("picker-date").dataset["accent"]).toBe(COLORS.primary);
   });
 
   test("min and max reach the date picker", () => {

@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
+
+await import("../test-setup/react-native-web-alias.ts");
+mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
+const { Platform } = await import("react-native");
+const { NativeButton } = await import("../button.tsx");
+const { NativeStatusBadge } = await import("../status-badge.tsx");
+const { LockedFieldRow, useInputPlaceholder } = await import("../field-row.tsx");
+const { FieldChromeContext } = await import("../field-context.ts");
+const { SignInPage } = await import("../sign-in-page.tsx");
+const { SignInBrandProvider } = await import("../sign-in-parts.tsx");
+const { AppLock } = await import("../app-lock.tsx");
+const { NativeDataTable } = await import("../data-table.tsx");
+const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
+const { COLORS } = await import("../palette.ts");
+
+afterEach(cleanup);
+
+const originalOs = Platform.OS;
+function setPlatform(os: "android" | "ios" | "web"): void {
+  Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+}
+beforeEach(() => setPlatform("ios"));
+afterEach(() => setPlatform(originalOs as "android" | "ios" | "web"));
+
+const BRAND_LOOK = { ...COLORS, brandLook: true };
+// Styles are cached per theme object; a fresh object keeps this file's iOS styles apart from other files' Android ones.
+const SYSTEM_LOOK = { ...COLORS };
+
+function style(element: HTMLElement): CSSStyleDeclaration {
+  return getComputedStyle(element);
+}
+
+describe("buttons on the iPhone system look", () => {
+  test("a full-width primary button is a capsule of 50 points", () => {
+    render(
+      <NativeThemeProvider theme={SYSTEM_LOOK}>
+        <NativeButton variant="primary" width="full">
+          Anmelden
+        </NativeButton>
+      </NativeThemeProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Anmelden" });
+    expect(style(button).borderRadius).toBe("999px");
+    expect(style(button).minHeight).toBe("50px");
+  });
+
+  test("a secondary button has a grey fill, no frame and a tinted label", () => {
+    render(
+      <NativeThemeProvider theme={SYSTEM_LOOK}>
+        <NativeButton variant="secondary" width="full">
+          Bearbeiten
+        </NativeButton>
+      </NativeThemeProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Bearbeiten" });
+    expect(style(button).borderTopWidth === "" || style(button).borderTopWidth === "0px").toBe(
+      true,
+    );
+    expect(style(button).borderRadius).toBe("999px");
+    expect(style(screen.getByText("Bearbeiten")).textDecorationLine).not.toBe("underline");
+  });
+
+  test("a link button is not underlined", () => {
+    render(
+      <NativeThemeProvider theme={SYSTEM_LOOK}>
+        <NativeButton variant="link">Mehr</NativeButton>
+      </NativeThemeProvider>,
+    );
+    expect(style(screen.getByText("Mehr")).textDecorationLine).not.toBe("underline");
+  });
+
+  test("the brand look keeps the rounded bar", () => {
+    render(
+      <NativeThemeProvider theme={BRAND_LOOK}>
+        <NativeButton variant="primary" width="full">
+          Anmelden
+        </NativeButton>
+      </NativeThemeProvider>,
+    );
+    expect(style(screen.getByRole("button", { name: "Anmelden" })).borderRadius).not.toBe("999px");
+  });
+});
+
+const CHROME = {
+  shape: "line",
+  label: "Beleg-Nr.",
+  labelId: "beleg",
+  required: true,
+  hasError: false,
+} as const;
+
+function Placeholder(): React.ReactNode {
+  return <span data-testid="placeholder">{useInputPlaceholder(undefined) ?? "none"}</span>;
+}
+
+describe("field rows on the iPhone system look", () => {
+  test("a locked value stands right of its label in two texts, without a colon", () => {
+    render(<LockedFieldRow chrome={CHROME} text="R-2026-14" />);
+    screen.getByText("Beleg-Nr.");
+    expect(style(screen.getByText("R-2026-14")).textAlign).toBe("right");
+    expect(screen.queryByText(/:/)).toBeNull();
+  });
+
+  test("a required field shows no 'required' placeholder", () => {
+    render(
+      <FieldChromeContext value={CHROME}>
+        <Placeholder />
+      </FieldChromeContext>,
+    );
+    expect(screen.getByTestId("placeholder").textContent).toBe("none");
+  });
+
+  test("web keeps the 'required' placeholder", () => {
+    setPlatform("web");
+    render(
+      <FieldChromeContext value={CHROME}>
+        <Placeholder />
+      </FieldChromeContext>,
+    );
+    expect(screen.getByTestId("placeholder").textContent).not.toBe("none");
+  });
+
+  test("the brand look keeps the 'required' placeholder", () => {
+    render(
+      <NativeThemeProvider theme={BRAND_LOOK}>
+        <FieldChromeContext value={CHROME}>
+          <Placeholder />
+        </FieldChromeContext>
+      </NativeThemeProvider>,
+    );
+    expect(screen.getByTestId("placeholder").textContent).not.toBe("none");
+  });
+});
+
+describe("rows and chips on the iPhone system look", () => {
+  test("a screen symbol alone draws no tile, a status draws a dot", () => {
+    render(<NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(0, 1)} />);
+    expect(screen.queryByTestId("row-tile")).toBeNull();
+    expect(screen.getAllByTestId("row-status-dot")).toHaveLength(1);
+  });
+
+  test("the brand look keeps the status tile", () => {
+    render(
+      <NativeThemeProvider theme={BRAND_LOOK}>
+        <NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(0, 1)} />
+      </NativeThemeProvider>,
+    );
+    expect(screen.queryByTestId("row-status-dot")).toBeNull();
+    expect(screen.getAllByTestId("row-tile")).toHaveLength(1);
+  });
+
+  test("a status badge is coloured text without a fill", () => {
+    render(<NativeStatusBadge value="Laufend" tone="ok" testId="badge" />);
+    expect(style(screen.getByTestId("badge")).backgroundColor).not.toMatch(/rgb\(/);
+  });
+});
+
+describe("sign-in and lock page on the iPhone system look", () => {
+  test("the branded sign-in has no card with a frame around its fields", () => {
+    render(
+      <SignInBrandProvider brand={<span>Wortmarke</span>}>
+        <SignInPage serverUrl="http://localhost" onSignedIn={() => {}} />
+      </SignInBrandProvider>,
+    );
+    const email = screen.getByTestId("login-email");
+    expect(email.getAttribute("placeholder")).toBe("Email");
+    for (let node: HTMLElement | null = email; node !== null; node = node.parentElement) {
+      expect(style(node).borderTopWidth).not.toBe("1px");
+    }
+  });
+
+  test("the lock page has one capsule button", () => {
+    render(
+      <AppLock
+        biometrics={{ authenticate: () => new Promise(() => {}) } as never}
+        afterSeconds={60}
+        lockedAtStart
+        onSignOut={() => {}}
+        onUnavailable={() => {}}
+      >
+        <span>inhalt</span>
+      </AppLock>,
+    );
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(style(buttons[0] as HTMLElement).borderRadius).toBe("25px");
+  });
+});

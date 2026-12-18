@@ -29,6 +29,9 @@ const { NativeDashboardBody } = await import("../dashboard-body.tsx");
 const { StatBoardProvider, useStatBoard } = await import("../dashboard-stat-board.tsx");
 const { HomeStatusCard, HomeStatusContext } = await import("../dashboard-status-card.tsx");
 const { createGapCollector } = await import("../gaps.ts");
+const { Platform } = await import("react-native");
+const { COLORS } = await import("../palette.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
 const { GapCollectorProvider } = await import("../placeholders.tsx");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 
@@ -567,5 +570,107 @@ describe("stat board", () => {
     expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
     fireEvent.click(screen.getByTestId("hide-quiet"));
     await waitFor(() => screen.getByTestId("dashboard-home-status"));
+  });
+});
+
+describe("the start page in the iPhone system look", () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+  const setPlatformOs = (os: "ios" | "android"): void => {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+  };
+
+  test("no filled card: the time is a grey line, the problem one cell, the stats rows with the count on the right", async () => {
+    setPlatformOs("ios");
+    setWindowWidth(400);
+    render(inNativeDashboard([], createGapCollector(), true));
+
+    await waitFor(() => screen.getByTestId("dashboard-home-asof"));
+    expect(screen.queryByTestId("dashboard-home-status")).toBeNull();
+    expect(screen.getByTestId("dashboard-home-asof").textContent).toContain("statusAsOf");
+    expect(screen.getByTestId("dashboard-home-status-cell").textContent).toContain("2 Failed jobs");
+    const failed = screen.getByTestId("dashboard-stat-failed");
+    expect(failed.textContent).toContain("Failed jobs");
+    expect(failed.textContent).toMatch(/Failed jobs.*2/);
+    expect(screen.getByTestId("dashboard-stat-failed-urgent").getAttribute("data-testid")).toBe(
+      "dashboard-stat-failed-urgent",
+    );
+    expect(screen.getByTestId("dashboard-stat-open").textContent).toMatch(/Open jobs.*5/);
+    expect(screen.queryByTestId("dashboard-stat-open-urgent")).toBeNull();
+  });
+
+  test("a stat row opens its target", async () => {
+    setPlatformOs("ios");
+    setWindowWidth(400);
+    const navigations: unknown[][] = [];
+    render(inNativeDashboard(navigations, createGapCollector(), true));
+    fireEvent.click(await waitFor(() => screen.getByTestId("dashboard-stat-failed")));
+    expect(navigations).toHaveLength(1);
+  });
+
+  test("a wide window keeps the tiles", async () => {
+    setPlatformOs("ios");
+    setWindowWidth(1024);
+    render(inNativeDashboard([], createGapCollector(), true));
+    await waitFor(() => screen.getByTestId("dashboard-stat-failed"));
+    expect(screen.queryByTestId("dashboard-stat-failed-urgent")).toBeNull();
+    expect(screen.getByTestId("dashboard-stat-failed").getAttribute("aria-label")).toBe(
+      "Failed jobs, 2",
+    );
+  });
+
+  test("the brand look keeps the filled card", async () => {
+    setPlatformOs("ios");
+    setWindowWidth(400);
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        {inNativeDashboard([], createGapCollector(), true)}
+      </NativeThemeProvider>,
+    );
+    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    expect(screen.queryByTestId("dashboard-home-asof")).toBeNull();
+  });
+
+  test("Android keeps the filled card", async () => {
+    setPlatformOs("android");
+    setWindowWidth(400);
+    render(inNativeDashboard([], createGapCollector(), true));
+    await waitFor(() => screen.getByTestId("dashboard-home-status"));
+    expect(screen.queryByTestId("dashboard-home-asof")).toBeNull();
+  });
+});
+
+describe('hideOnNarrow "native"', () => {
+  const nativeHidden: DashboardScreenDefinition = {
+    id: "native-hidden",
+    type: "dashboard",
+    panels: [
+      {
+        kind: "text",
+        id: "app-has-its-own",
+        hideOnNarrow: "native",
+        blocks: [{ kind: "paragraph", text: "Replaced in the app." }],
+      },
+      {
+        kind: "text",
+        id: "stays",
+        blocks: [{ kind: "paragraph", text: "Stays." }],
+      },
+    ],
+  };
+
+  test("leaves the panel out on the phone without a gap, a wide window shows it", async () => {
+    setWindowWidth(400);
+    const gaps = createGapCollector();
+    const view = render(inNativeDashboard([], gaps, true, dispatcher, nativeHidden));
+    await waitFor(() => screen.getByTestId("dashboard-panel-stays"));
+    expect(screen.queryByTestId("dashboard-panel-app-has-its-own")).toBeNull();
+    expect(gaps.names()).toEqual([]);
+    view.unmount();
+    setWindowWidth(1024);
+    render(inNativeDashboard([], createGapCollector(), true, dispatcher, nativeHidden));
+    await waitFor(() => screen.getByTestId("dashboard-panel-app-has-its-own"));
   });
 });

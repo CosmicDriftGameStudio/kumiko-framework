@@ -60,8 +60,24 @@ export type { NativeTheme } from "./palette.ts";
 export { COLORS, DARK_COLORS } from "./palette.ts";
 export { createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
+export { NativeSwipe, type NativeSwipeAction, type NativeSwipeTone } from "./row-swipe.tsx";
 export { useRegisterRefetch } from "./screen-refresh.tsx";
 export type { SignInAccountActions } from "./sign-in-page.tsx";
+export {
+  NativeButtonCell,
+  NativeCell,
+  type NativeCellProps,
+  type NativeCellTone,
+  NativeContentUnavailable,
+  NativeGroup,
+  NativeMailRow,
+  type NativeMailRowProps,
+  type NativeMenuAction,
+  NativeStatusCell,
+  NativeTextCell,
+  NativeTitleSubtitle,
+  NativeValueCell,
+} from "./system-cells.tsx";
 export type {
   BiometricResult,
   DeviceFile,
@@ -82,6 +98,10 @@ export type {
   SystemSwipeAction,
 } from "./system-controls.ts";
 export { useSystemControls } from "./system-controls.ts";
+export {
+  NativeFormSheet as NativeSheet,
+  type NativeFormSheetProps as NativeSheetProps,
+} from "./system-sheet.tsx";
 export { NativeHeading, NativeText } from "./text.tsx";
 export { NativeThemeProvider, useNativeColorScheme, useNativeTheme } from "./theme.tsx";
 export { NativeToast, NativeToastHost, type NativeToastRequest, useNativeToast } from "./toast.tsx";

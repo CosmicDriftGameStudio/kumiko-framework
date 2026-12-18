@@ -1703,6 +1703,7 @@ type CardColumnRoles<C extends CardRoleColumn> = {
   status: C | undefined;
   meta: C[];
   time?: C; // Pointer to the time column; it also stays in `meta`, so the web card is unchanged.
+  avatar?: C; // Pointer to the column the iPhone row draws as a monogram avatar; it also keeps its place among title and meta.
 };
 type CardRoleColumn = {
   field: string;
@@ -1714,6 +1715,7 @@ type CardRoleColumn = {
   cardBadge?: boolean;
   cardTitle?: boolean; // Author-declared card title; wins over the heuristic and over `highlighted`.
   cardTime?: boolean; // Author-declared time column of the card.
+  cardAvatar?: boolean; // Author-declared person column: its text gives the monogram avatar of an iPhone row.
   fileDisplay?: {
     kind: string;
   };
@@ -2709,6 +2711,7 @@ type ListColumnViewModel = {
   cardBadge?: true; // Mirrors `ListColumnSpec.cardBadge`.
   cardTitle?: true; // Mirrors `ListColumnSpec.cardTitle`.
   cardTime?: true; // Mirrors `ListColumnSpec.cardTime`.
+  cardAvatar?: true; // Mirrors `ListColumnSpec.cardAvatar`.
   dateOnlyAfterDays?: number; // Mirrors `ListColumnSpec.dateOnlyAfterDays`.
 };
 type ListRowViewModel = {

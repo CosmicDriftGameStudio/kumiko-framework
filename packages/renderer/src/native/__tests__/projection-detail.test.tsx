@@ -31,7 +31,7 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert, Text } = await import("react-native");
+const { Alert, Platform, Text } = await import("react-native");
 const { COLORS } = await import("../palette.ts");
 const { createNativePrimitives } = await import("../primitives.tsx");
 const { NativeProjectionDetail } = await import("../projection-detail.tsx");
@@ -831,5 +831,152 @@ describe("NativeProjectionDetail reference fields and metrics", () => {
     expect(former.textContent).not.toContain("acc-gone");
     screen.getByTestId("projection-detail-metric-total");
     expect(screen.queryByTestId("projection-detail-metric-unpaid")).toBeNull();
+  });
+});
+
+describe("NativeProjectionDetail in the iPhone system look", () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+  const setPlatformOs = (os: "ios" | "android"): void => {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+  };
+
+  type Bar = { key: string; label: string; symbol: string; onPress: () => void };
+  function withBar(calls: Calls, bars: Bar[][], node: ReactNode): ReactElement {
+    return inNativeDetail(
+      calls,
+      <ScreenHeaderContext
+        value={{
+          setSpec: (spec) => calls.specs.push(spec),
+          enableLargeTitle: () => {},
+          setTitle: (title) => calls.titles.push(title),
+          setExtraButtons: (buttons) => bars.push([...buttons] as Bar[]),
+        }}
+      >
+        {node}
+      </ScreenHeaderContext>,
+    );
+  }
+  const newCalls = (): Calls => ({
+    titles: [],
+    navigations: [],
+    sections: [],
+    specs: [],
+    rowDetails: [],
+  });
+
+  test("the page description is help in the bar, not a paragraph; the group description is a footer after the fields", async () => {
+    setPlatformOs("ios");
+    const calls = newCalls();
+    const bars: Bar[][] = [];
+    render(
+      withBar(
+        calls,
+        bars,
+        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
+      ),
+    );
+
+    const footnote = await waitFor(() =>
+      screen.getByTestId("projection-detail-section-description"),
+    );
+    expect(screen.queryByTestId("projection-detail-description")).toBeNull();
+    const help = bars.flat().find((button) => button.key === "help");
+    expect(help?.symbol).toBe("questionmark.circle");
+    const firstField = screen.getAllByTestId("projection-detail-field-email")[0] as HTMLElement;
+    expect(
+      firstField.compareDocumentPosition(footnote) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(footnote.textContent).toBe("Shown only to you");
+  });
+
+  test("the help opens a sheet with the description", async () => {
+    setPlatformOs("ios");
+    const calls = newCalls();
+    const bars: Bar[][] = [];
+    render(
+      withBar(
+        calls,
+        bars,
+        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("projection-detail-section-description"));
+    expect(screen.queryByTestId("description-help-drawer")).toBeNull();
+    act(() =>
+      bars
+        .flat()
+        .find((button) => button.key === "help")
+        ?.onPress(),
+    );
+    const sheet = await waitFor(() => screen.getByTestId("description-help-drawer"));
+    expect(sheet.textContent).toContain("What we hold about you");
+  });
+
+  test("a subtitle part with a target is a navigation cell under the header, not a link in the line", async () => {
+    setPlatformOs("ios");
+    const calls = newCalls();
+    const linked: ProjectionDetailScreenDefinition = {
+      ...detailScreen,
+      header: {
+        title: "name",
+        subtitle: [
+          { field: "email" },
+          {
+            field: "company",
+            prefix: "Company",
+            navigate: { screen: "account-detail", entityId: "id" },
+          },
+        ],
+      },
+    };
+    render(
+      inNativeDetail(
+        calls,
+        <NativeProjectionDetail schema={schema} screen={linked} entityId="c-1" />,
+      ),
+    );
+    const cell = await waitFor(() => screen.getByTestId("projection-detail-subtitle-company"));
+    expect(cell.textContent).toContain("Company");
+    expect(cell.textContent).toContain("Analytical Engines");
+    expect(screen.getByTestId("projection-detail-subtitle").textContent).toBe("ada@example.com");
+    fireEvent.click(cell);
+    expect(calls.navigations).toEqual([
+      expect.objectContaining({ screenId: "account-detail", entityId: "c-1" }),
+    ]);
+  });
+
+  test("the brand look keeps the description paragraph", async () => {
+    setPlatformOs("ios");
+    const calls = newCalls();
+    const bars: Bar[][] = [];
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        {withBar(
+          calls,
+          bars,
+          <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
+        )}
+      </NativeThemeProvider>,
+    );
+    await waitFor(() => screen.getByTestId("projection-detail-description"));
+    expect(bars.flat().find((button) => button.key === "help")).toBeUndefined();
+  });
+
+  test("Android keeps the description paragraph", async () => {
+    setPlatformOs("android");
+    const calls = newCalls();
+    const bars: Bar[][] = [];
+    render(
+      withBar(
+        calls,
+        bars,
+        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
+      ),
+    );
+    await waitFor(() => screen.getByTestId("projection-detail-description"));
+    expect(bars.flat().find((button) => button.key === "help")).toBeUndefined();
   });
 });

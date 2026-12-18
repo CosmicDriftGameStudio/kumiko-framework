@@ -17,15 +17,22 @@ import { type NavApi, useNav } from "../app/nav.tsx";
 import { namedFilterNavigateAllows, navigateTargetAllows } from "../app/screen-access.ts";
 import type { VisibleWhenVerdict } from "../app/visible-when.ts";
 import type { Translate } from "../headless/index.ts";
-import { useAppFeatures, useUserRoles } from "../index.ts";
+import { useAppFeatures, useTranslation, useUserRoles } from "../index.ts";
 import { useNativeDashboardFormats } from "./dashboard-format.ts";
 import { useDashboardQuery, VisibleWhenGate } from "./dashboard-queries.tsx";
 import { useStatBoard } from "./dashboard-stat-board.tsx";
+import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { useIsWideLayout } from "./layout-helpers.tsx";
-import { cardEdgeStyle, fontFamilyStyle, PRESS_RIPPLE, radiusScale } from "./palette.ts";
+import {
+  cardEdgeStyle,
+  fontFamilyStyle,
+  isSystemLook,
+  PRESS_RIPPLE,
+  radiusScale,
+} from "./palette.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { type NativeToneName, toneFill } from "./tone-colors.ts";
+import { type NativeToneName, toneColors, toneFill } from "./tone-colors.ts";
 
 export const SYMBOL_ON_FILL = "#ffffff";
 const TILE_GAP = 12;
@@ -208,18 +215,101 @@ function StatCard({
   );
 }
 
+const URGENT_TONES: readonly NativeToneName[] = ["bad", "critical", "negative", "error", "danger"];
+
+/** A stat as a system list row: symbol, label, the count on the right (with a red mark before it while urgent), chevron. */
+function StatRow({
+  stat,
+  tone,
+  valueText,
+  label,
+  subText,
+  ruled,
+  onPress,
+  linked,
+}: {
+  readonly stat: DashboardStatPanel;
+  readonly tone: NativeToneName | undefined;
+  readonly valueText: string;
+  readonly label: string;
+  readonly subText: string | undefined;
+  readonly ruled: boolean;
+  readonly onPress: (() => void) | undefined;
+  readonly linked: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const theme = useNativeTheme();
+  const t = useTranslation();
+  const urgent = tone !== undefined && URGENT_TONES.includes(tone);
+  return (
+    <Row
+      testID={`dashboard-stat-${stat.id}`}
+      label={label}
+      hint={subText}
+      ruled={ruled}
+      chevron={linked}
+      onPress={onPress}
+      accessibilityLabel={statAccessibilityLabelOf(
+        urgent ? `${label}, ${t("kumiko.native.dashboard.statUrgent")}` : label,
+        valueText,
+      )}
+      leading={
+        stat.iconKey === undefined ? undefined : (
+          <ControlSymbol name={stat.iconKey} size={22} color={theme.primary} />
+        )
+      }
+      trailing={
+        <View style={statRowTrailing}>
+          {urgent ? (
+            <View testID={`dashboard-stat-${stat.id}-urgent`} aria-hidden>
+              <ControlSymbol
+                name="alert-triangle"
+                size={17}
+                color={toneColors(theme, "bad").text}
+              />
+            </View>
+          ) : null}
+          <Text numberOfLines={1} style={styles.count}>
+            {valueText}
+          </Text>
+        </View>
+      }
+    />
+  );
+}
+
+const statRowTrailing = { flexDirection: "row", alignItems: "center", gap: 6 } as const;
+
+function statValueTextOf(
+  input: {
+    readonly stat: DashboardStatPanel;
+    readonly numeric: number | undefined;
+    readonly rawValue: unknown;
+    readonly failed: boolean;
+  },
+  formats: ReturnType<typeof useNativeDashboardFormats>,
+  translate: Translate,
+): string {
+  const { stat, numeric, rawValue, failed } = input;
+  if (numeric !== undefined) return formats.formatStatValue(numeric, stat.valueFormat);
+  return resolveDashboardText(rawValue, translate, formats) ?? (failed ? "–" : "");
+}
+
 function StatTile({
   stat,
   groupLink,
   screenParams,
   translate,
   wide,
+  ruledRow,
 }: {
   readonly stat: DashboardStatPanel;
   readonly groupLink: DashboardStatGroupLink | undefined;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
   readonly wide: boolean;
+  /** Set where the iPhone system look draws the stat as a list row; the value says whether a rule stands above it. */
+  readonly ruledRow?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(tileStyles);
   const target = useStatTargetOf(groupLink)(stat);
@@ -243,14 +333,33 @@ function StatTile({
   // No selected data, no report: a tile without its figure must not let the status card say all clear.
   useStatReport(stat, data === null ? null : answeredAt, numeric, tone, translate);
 
-  const valueText =
-    numeric !== undefined
-      ? formats.formatStatValue(numeric, stat.valueFormat)
-      : (resolveDashboardText(rawValue, translate, formats) ?? (error === null ? "" : "–"));
+  const valueText = statValueTextOf(
+    { stat, numeric, rawValue, failed: error !== null },
+    formats,
+    translate,
+  );
+  const press = (): void => {
+    if (error !== null) void refetch();
+    else if (target !== undefined) openStatTarget(nav, target);
+  };
   const sub = stat.subField === undefined ? undefined : record[stat.subField];
   const subText = resolveDashboardText(sub, translate, formats);
-  const fillTone = activeToneOf(tone, numeric) ?? "muted";
-  const fill = toneFill(theme, fillTone);
+  const activeTone = activeToneOf(tone, numeric);
+  const fill = toneFill(theme, activeTone ?? "muted");
+  if (ruledRow !== undefined) {
+    return (
+      <StatRow
+        stat={stat}
+        tone={activeTone}
+        valueText={valueText}
+        label={label}
+        subText={subText}
+        ruled={ruledRow}
+        linked={target !== undefined}
+        onPress={target === undefined && error === null ? undefined : press}
+      />
+    );
+  }
   const body = (
     <StatCard
       stat={stat}
@@ -262,10 +371,6 @@ function StatTile({
     />
   );
   if (target === undefined && error === null) return body;
-  const press = (): void => {
-    if (error !== null) void refetch();
-    else if (target !== undefined) openStatTarget(nav, target);
-  };
   return (
     <Pressable
       role="button"
@@ -293,12 +398,14 @@ function GatedStatTile({
   screenParams,
   translate,
   wide,
+  ruledRow,
 }: {
   readonly stat: DashboardStatPanel;
   readonly groupLink: DashboardStatGroupLink | undefined;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
   readonly wide: boolean;
+  readonly ruledRow?: boolean;
 }): ReactNode {
   const { register, forget } = useStatBoard();
   useEffect(() => {
@@ -319,6 +426,7 @@ function GatedStatTile({
         screenParams={screenParams}
         translate={translate}
         wide={wide}
+        {...(ruledRow !== undefined && { ruledRow })}
       />
     </VisibleWhenGate>
   );
@@ -330,22 +438,45 @@ export function StatTileGrid({
   columns,
   screenParams,
   translate,
+  title,
 }: {
   readonly stats: readonly DashboardStatPanel[];
   readonly groupLink?: DashboardStatGroupLink | undefined;
+  /** The group's heading, drawn above the rows in the iPhone system look. */
+  readonly title?: string | undefined;
   readonly columns: number | undefined;
   readonly screenParams: ScreenParams;
   readonly translate: Translate;
 }): ReactNode {
   const styles = useThemedStyles(tileStyles);
+  const theme = useNativeTheme();
   const wide = useIsWideLayout();
   const navigateAllowed = useStatNavigateAllowed();
   const shown = stats.filter(
     (stat) =>
       stat.hideInNativeApp !== true &&
       navigateAllowed(stat) &&
-      (wide || stat.hideOnNarrow !== true),
+      (wide || (stat.hideOnNarrow !== true && stat.hideOnNarrow !== "native")),
   );
+  if (isSystemLook(theme) && !wide) {
+    return (
+      <View testID="dashboard-stat-grid">
+        <Group title={title}>
+          {shown.map((stat, index) => (
+            <GatedStatTile
+              key={stat.id}
+              stat={stat}
+              groupLink={groupLink}
+              screenParams={screenParams}
+              translate={translate}
+              wide={wide}
+              ruledRow={index > 0}
+            />
+          ))}
+        </Group>
+      </View>
+    );
+  }
   const perRow = wide ? (columns ?? Math.min(shown.length, MAX_WIDE_COLUMNS)) : PHONE_COLUMNS;
   return (
     <View style={styles.grid} testID="dashboard-stat-grid">

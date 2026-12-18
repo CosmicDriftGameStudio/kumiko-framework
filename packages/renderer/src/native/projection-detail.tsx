@@ -16,6 +16,8 @@ import { DetailInlineList, isInlineList } from "./detail-inline-list.tsx";
 import { CardFieldRows, DetailSectionCard, MainActions } from "./detail-section-card.tsx";
 import { type DetailSectionTarget, OpenDetailSectionContext } from "./detail-section-context.ts";
 import { isNavBarEditAction } from "./nav-bar-edit-action.ts";
+import { DescriptionHelpInBar } from "./page-help-in-bar.tsx";
+import { isSystemLook } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import {
   type NativeDetailModel,
@@ -278,13 +280,32 @@ function DetailContent({
   readonly rowActions: readonly RenderEditAction[];
 }): ReactNode {
   const openSection = useContext(OpenDetailSectionContext);
-  const brandLook = useNativeTheme().brandLook === true;
+  const theme = useNativeTheme();
+  const brandLook = theme.brandLook === true;
+  const setBarButtons = useContext(ScreenHeaderContext)?.setExtraButtons;
+  const description = screenDescriptionOf(model);
+  // On the iPhone the explanation sits behind the bar's help button instead of a paragraph under the title.
+  const helpInBar =
+    isSystemLook(theme) &&
+    setBarButtons !== undefined &&
+    description !== undefined &&
+    description !== ""
+      ? { text: description, setBarButtons }
+      : undefined;
   const mainActions = brandLook ? mainActionsOf(model, rowActions) : [];
   const otherActions = rowActions.filter((action) => !mainActions.includes(action));
   return (
     <>
       {model.refetchError}
-      <ScreenDescription text={screenDescriptionOf(model)} />
+      {helpInBar !== undefined ? (
+        <DescriptionHelpInBar
+          text={helpInBar.text}
+          title={model.translate("kumiko.pageHelp.button")}
+          setBarButtons={helpInBar.setBarButtons}
+        />
+      ) : (
+        <ScreenDescription text={description} />
+      )}
       <DetailHeaderBlock
         screen={model.screen}
         record={record}

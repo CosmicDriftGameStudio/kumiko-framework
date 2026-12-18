@@ -24,7 +24,7 @@ import {
   timeText,
 } from "./data-table-text.ts";
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
-import { fontFamilyStyle, radiusScale } from "./palette.ts";
+import { fontFamilyStyle, isSystemLook, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
 import { RowButton, rowButtonOf } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
@@ -42,9 +42,11 @@ import { ScreenIconContext } from "./screen-icon-context.ts";
 import { type SystemMenuPreview, useSystemControls } from "./system-controls.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
-import { toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
+import { type NativeToneName, toneColors, toneFill, toneNameOf } from "./tone-colors.ts";
 
 const TILE_SIZE = 44;
+const AVATAR_SIZE = 40;
+const DOT_SIZE = 10;
 const CIRCLE_SIZE = 24;
 const ROW_INSET = 16;
 const TEXT_GAP = 12;
@@ -65,13 +67,14 @@ const rowStyles = createThemedStyles((colors) => {
     },
     selectCircleOn: { backgroundColor: colors.primary, borderColor: colors.primary },
     rowSelected: { backgroundColor: colors.statusActiveSurface },
-    tileRound: { borderRadius: TILE_SIZE / 2 },
+    tileRound: { borderRadius: (isSystemLook(colors) ? AVATAR_SIZE : TILE_SIZE) / 2 },
+    statusDot: { width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2 },
     opener: { flex: 1, flexDirection: "row", alignItems: "center", paddingVertical: 10 },
     // Several lines of text: the tile stays at the first line, not beside the middle.
     openerEmbedded: { alignItems: "flex-start" },
     tile: {
-      width: TILE_SIZE,
-      height: TILE_SIZE,
+      width: isSystemLook(colors) ? AVATAR_SIZE : TILE_SIZE,
+      height: isSystemLook(colors) ? AVATAR_SIZE : TILE_SIZE,
       marginLeft: ROW_INSET,
       borderRadius: radiusScale(colors.radius).xl + 4,
       alignItems: "center",
@@ -177,14 +180,27 @@ function MetaLine({
 }
 
 // A row with neither a status tone nor a screen icon has nothing to put in a tile, so it draws none.
+// The system look draws no tile at all: the status is a dot before the title, and the screen's symbol says nothing about the row.
 function useRowTile(
   props: DataTableProps,
   row: ListRowViewModel,
 ): { readonly tone: ReturnType<typeof statusToneOf>; readonly drawn: boolean } {
   const icon = useContext(ScreenIconContext);
+  const system = isSystemLook(useNativeTheme());
   const roles = cardColumnRoles(props.columns);
   const tone = rowStatusTone(props.columns, row, roles.status, props.rowTone);
-  return { tone, drawn: tone !== undefined || icon !== undefined };
+  return { tone, drawn: !system && (tone !== undefined || icon !== undefined) };
+}
+
+function StatusDot({ tone }: { readonly tone: NativeToneName }): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  return (
+    <View
+      testID="row-status-dot"
+      style={[styles.statusDot, { backgroundColor: toneFill(theme, tone) }]}
+    />
+  );
 }
 
 function InitialsAvatar({ initials }: { readonly initials: string }): ReactNode {
@@ -219,7 +235,7 @@ function StatusTile({
     : toneFill(theme, tone ?? "muted");
   return (
     <View
-      testID={checked ? "row-checked" : undefined}
+      testID={checked ? "row-checked" : "row-tile"}
       style={[
         styles.tile,
         Platform.OS === "android" && styles.tileRound,
@@ -251,7 +267,9 @@ function RowText({
   opens,
   look,
   editedFields,
+  dotTone,
 }: {
+  readonly dotTone: NativeToneName | undefined;
   readonly columns: readonly ListColumnViewModel[];
   readonly row: ListRowViewModel;
   readonly locale: string | undefined;
@@ -305,6 +323,7 @@ function RowText({
       ]}
     >
       <View style={styles.titleLine}>
+        {dotTone === undefined ? null : <StatusDot tone={dotTone} />}
         <Text
           numberOfLines={roles.title?.multiline === true ? 2 : 1}
           style={[styles.title, styles.titleText, dimmed, struck]}
@@ -454,6 +473,7 @@ function RowContent({
   const time = roles.time === undefined ? "" : timeText(row, roles.time, locale, t, Date.now());
   // A tap in select mode chooses the row and opens nothing.
   const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
+  const dotTone = isSystemLook(useNativeTheme()) ? tile.tone : undefined;
   const tileNode =
     tile.initials !== "" && !checked ? (
       <InitialsAvatar initials={tile.initials} />
@@ -477,6 +497,7 @@ function RowContent({
         opens={opens}
         look={look}
         editedFields={editedFields}
+        dotTone={dotTone}
       />
       {hasChevron ? (
         <View style={styles.trailing}>
@@ -671,6 +692,7 @@ function RowTail({
   readonly hasCircle: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
+  const tileWidth = isSystemLook(useNativeTheme()) ? AVATAR_SIZE : TILE_SIZE;
   return (
     <>
       {button !== undefined && (
@@ -694,7 +716,7 @@ function RowTail({
             {
               left:
                 ROW_INSET +
-                (tileDrawn ? TILE_SIZE + TEXT_GAP : 0) +
+                (tileDrawn ? tileWidth + TEXT_GAP : 0) +
                 (hasCircle ? CIRCLE_SIZE + ROW_INSET : 0),
             },
           ]}
@@ -712,15 +734,30 @@ function ruleSideOf(first: boolean, last: boolean): "top" | "bottom" | undefined
 
 function checkedRowTileOf(
   baseTile: ReturnType<typeof useRowTile>,
-  title: string,
+  avatarText: string | undefined,
+  system: boolean,
   checked: boolean,
 ): { tile: ReturnType<typeof useRowTile> & { initials: string }; checkedTile: boolean } {
-  // Without a status or screen icon an iPhone row wears the initials of its title, like Contacts.
-  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(title) : "";
+  // The system look gives initials only to a list that names its person column; a brand-look iPhone row without a tile wears its title's initials.
+  const initials = system
+    ? initialsOf(avatarText ?? "")
+    : Platform.OS === "ios" && !baseTile.drawn
+      ? initialsOf(avatarText ?? "")
+      : "";
   // iPhone marks a chosen row with the circle at its left, Android with the check tile.
   const checkedTile = checked && Platform.OS === "android";
   const tile = { ...baseTile, initials, drawn: baseTile.drawn || checkedTile || initials !== "" };
   return { tile, checkedTile };
+}
+
+function avatarTextOf(
+  columns: DataTableProps["columns"],
+  row: ListRowViewModel,
+  locale: string | undefined,
+  t: Parameters<typeof cellText>[3],
+): string | undefined {
+  const column = cardColumnRoles(columns).avatar;
+  return column === undefined ? undefined : cellText(row, column, locale, t);
 }
 
 export function ListRow({
@@ -738,12 +775,15 @@ export function ListRow({
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
   const rowTestId = props.getRowTestId?.(row) ?? `row-${row.id}`;
+  const t = useTranslation();
   const { locale, actions, title, detailOpener, open, preview } = useListRowParts(props, row);
   const expansion = resolveRowExpansion(props);
   const expanded = props.expandedRowIds?.has(row.id) === true;
   const baseTile = useRowTile(props, row);
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
-  const { tile, checkedTile } = checkedRowTileOf(baseTile, title, checked);
+  const system = isSystemLook(theme);
+  const avatarText = system ? avatarTextOf(props.columns, row, locale, t) : title;
+  const { tile, checkedTile } = checkedRowTileOf(baseTile, avatarText, system, checked);
   const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);

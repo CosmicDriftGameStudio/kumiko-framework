@@ -10,6 +10,8 @@ const { initialsOf } = await import("../row-initials.ts");
 const { rowPreviewOf } = await import("../list-row.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
+const { NativeThemeProvider } = await import("../theme.tsx");
+const { COLORS } = await import("../palette.ts");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 
 afterEach(cleanup);
@@ -37,14 +39,33 @@ describe("initials avatar on iOS", () => {
     Platform.OS = originalOs;
   });
 
-  test("a row without status tone shows the initials of its title", () => {
-    render(<NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />);
+  test("a list that names its person column shows the initials of that column", () => {
+    const columns = NO_STATUS_COLUMNS.map((col) =>
+      col.field === "tenant" ? { ...col, cardAvatar: true as const } : col,
+    );
+    render(<NativeDataTable columns={columns} rows={LEASE_ROWS} />);
     expect(screen.getAllByTestId("row-avatar")).toHaveLength(LEASE_ROWS.length);
   });
 
-  test("a row with a status keeps its status tile", () => {
+  test("without a declared person column no row wears initials", () => {
+    render(<NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />);
+    expect(screen.queryByTestId("row-avatar")).toBeNull();
+  });
+
+  test("a brand look keeps the initials of the title on rows without a status", () => {
+    render(
+      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
+        <NativeDataTable columns={NO_STATUS_COLUMNS} rows={LEASE_ROWS} />
+      </NativeThemeProvider>,
+    );
+    expect(screen.getAllByTestId("row-avatar")).toHaveLength(LEASE_ROWS.length);
+  });
+
+  test("a row with a status shows a dot and no tile", () => {
     render(<NativeDataTable columns={LEASE_COLUMNS} rows={LEASE_ROWS.slice(0, 2)} />);
     expect(screen.queryByTestId("row-avatar")).toBeNull();
+    expect(screen.queryByTestId("row-tile")).toBeNull();
+    expect(screen.getAllByTestId("row-status-dot")).toHaveLength(2);
   });
 
   test("Android keeps no avatar here", () => {

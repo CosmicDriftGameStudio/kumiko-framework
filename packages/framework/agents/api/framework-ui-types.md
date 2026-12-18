@@ -312,7 +312,7 @@ type DashboardPanelEmptyState = {
   emptyHint?: string; // Second line under `emptyLabel`.
 };
 type DashboardPanelNarrow = { // Phone layout switch shared by every panel kind.
-  hideOnNarrow?: true | "web"; // Leaves the panel out below the `sm` breakpoint (phone).
+  hideOnNarrow?: true | "web" | "native"; // Leaves the panel out below the `sm` breakpoint (phone).
   hideInNativeApp?: true; // Leaves the panel out in the native app at every width and runs no query there; the browser still shows it, also on a phone.
   narrowOrder?: number; // Position below `sm`, like CSS `order`: panels are laid out by ascending value, a panel without one counts as 0, equal values keep the declared order.
   column?: DashboardPanelColumn; // "side" puts the panel in the narrow right column of a `layout: "main-side"` dashboard, "top" in a full-width block above both columns; panels without it fill the main column.

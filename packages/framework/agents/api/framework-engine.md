@@ -1160,6 +1160,7 @@ type ListColumnSpec =
     cardBadge?: true; // The phone card shows this column as its badge: right of the title, as an outlined neutral pill (a `display: "badge"` column keeps its own pill).
     cardTitle?: true; // Phone card: this column is the card title, instead of the first column that is no hint.
     cardTime?: true; // Marks the column that holds the time of the row (native shells draw it as the card's time).
+    cardAvatar?: true; // Marks the column that names a person: iPhone rows draw its initials as a round monogram avatar (like Contacts).
     dateOnlyAfterDays?: number; // Timestamp or relativeTime column: a value older than this many days shows the date only, without the time.
     hidden?: boolean; // Start state for the column picker: the column begins hidden and the user can show it.
     pinned?: ListColumnPin; // Start pin for the column: it sticks to this edge while the table scrolls horizontally.

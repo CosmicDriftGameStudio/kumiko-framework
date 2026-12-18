@@ -3,10 +3,12 @@ import {
   COLORS,
   DARK_COLORS,
   DEFAULT_RADIUS,
+  IOS_SYSTEM_DARK,
+  IOS_SYSTEM_LIGHT,
   type NativeColorField,
   type NativeTheme,
 } from "./palette.ts";
-import { channelsOf, withColorRoles } from "./surface-container.ts";
+import { channelsOf, mixHex, withColorRoles } from "./surface-container.ts";
 
 export type NativeColorScheme = "light" | "dark";
 
@@ -184,12 +186,45 @@ function accentOverride(
     : undefined;
 }
 
+const IOS_TONE_SURFACE_SHARE = 0.12;
+
+/** iOS "system" look: the system palette and font; the app contributes its tint (or brand primary) and radius. */
+function iosSystemTheme(appTheme: AppTheme | undefined, scheme: NativeColorScheme): NativeTheme {
+  const base = scheme === "dark" ? IOS_SYSTEM_DARK : IOS_SYSTEM_LIGHT;
+  const colors = appTheme?.colors;
+  const brandPrimary = nativeColorOf(colors?.primary, scheme);
+  const accent =
+    accentOverride(colors, scheme, "ios") ??
+    (brandPrimary === undefined
+      ? undefined
+      : {
+          primary: brandPrimary,
+          primaryForeground:
+            nativeColorOf(colors?.["primary-foreground"], scheme) ?? readableInkOn(brandPrimary),
+        });
+  const tinted =
+    accent === undefined
+      ? {}
+      : {
+          ...accent,
+          brand: accent.primary,
+          brandForeground: accent.primaryForeground,
+          statusActive: accent.primary,
+          statusActiveSurface:
+            mixHex(base.card, accent.primary, IOS_TONE_SURFACE_SHARE) ?? base.statusActiveSurface,
+        };
+  return withColorRoles({ ...base, ...tinted, radius: radiusInPoints(appTheme?.radius) });
+}
+
 /** Callers must memoize the result: styles are cached per theme object. */
 export function nativeThemeFromAppTheme(
   appTheme: AppTheme | undefined,
   scheme: NativeColorScheme,
   platform?: string,
 ): NativeTheme {
+  if (platform === "ios" && appTheme?.nativeLook !== "brand") {
+    return iosSystemTheme(appTheme, scheme);
+  }
   const base = scheme === "dark" ? DARK_COLORS : COLORS;
   const colors = appTheme?.colors ?? {};
   const mapped: Record<string, string> = {};

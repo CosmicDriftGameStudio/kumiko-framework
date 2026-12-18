@@ -1,4 +1,11 @@
-import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import {
   type HostInstance,
   Platform,
@@ -63,6 +70,7 @@ export const homeStyles = createThemedStyles((colors) => {
       paddingVertical: 8,
     },
     rowSelected: { backgroundColor: colors.secondary },
+    leading: { width: TILE_SIZE, alignItems: "center", justifyContent: "center" },
     tile: {
       width: TILE_SIZE,
       height: TILE_SIZE,
@@ -246,6 +254,49 @@ function RowText({
   );
 }
 
+function RowEnd({
+  checked,
+  chevron,
+}: {
+  readonly checked: boolean;
+  readonly chevron: boolean;
+}): ReactNode {
+  return (
+    <>
+      {checked ? <CurrentChoiceCheck /> : null}
+      {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
+    </>
+  );
+}
+
+function rowAccessProps(state: {
+  readonly holdsControl: boolean;
+  readonly pressable: boolean;
+  readonly accessibilityLabel: string | undefined;
+}): {
+  readonly accessible?: false;
+  readonly role?: "button";
+  readonly accessibilityLabel?: string;
+} {
+  if (state.holdsControl) return { accessible: false };
+  return {
+    ...(state.pressable && { role: "button" as const }),
+    ...(state.accessibilityLabel !== undefined && {
+      accessibilityLabel: state.accessibilityLabel,
+    }),
+  };
+}
+
+/** Scrolls the selected row into view once; the row ref stays with the caller. */
+function useRevealSelected(selected: boolean | undefined): RefObject<HostInstance | null> {
+  const reveal = useContext(RevealRowContext);
+  const rowRef = useRef<HostInstance>(null);
+  useEffect(() => {
+    if (selected === true && rowRef.current !== null) reveal?.(rowRef.current);
+  }, [selected, reveal]);
+  return rowRef;
+}
+
 export function Row({
   label,
   icon,
@@ -262,13 +313,20 @@ export function Row({
   hintNote,
   accent = false,
   holdsControl = false,
+  leading,
+  accessibilityLabel,
 }: {
   readonly label: string;
   readonly icon?: string | undefined;
+  /** A drawn mark in place of the icon tile: a bare symbol or dot that keeps the tile's width, so the rule and the text line up. */
+  readonly leading?: ReactNode;
   readonly testID: string;
   readonly selected?: boolean;
   readonly ruled: boolean;
-  readonly onPress: () => void;
+  /** Without it the row only shows: it is not a button and does not react to a tap. */
+  readonly onPress?: (() => void) | undefined;
+  /** Spoken in place of the texts on the row, e.g. to name an urgent state the symbol only shows. */
+  readonly accessibilityLabel?: string;
   readonly chevron?: boolean;
   readonly trailing?: ReactNode;
   /** One line cut off in the middle, for labels that are keys: both ends stay readable. */
@@ -286,29 +344,30 @@ export function Row({
   readonly holdsControl?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(homeStyles);
-  const reveal = useContext(RevealRowContext);
   const sidebar = useContext(SidebarLookContext);
   const onAccent = sidebar && selected === true;
   // In a list of choices iOS marks the current one with a check mark and leaves the row as it is.
   const checked = selected === true && !sidebar && Platform.OS === "ios";
   const highlighted = selected === true && !checked;
-  const tileDrawn = useSystemControls().Symbol !== undefined && icon !== undefined;
+  const symbolDrawn = useSystemControls().Symbol !== undefined && icon !== undefined;
+  const tileDrawn = leading !== undefined || symbolDrawn;
   const textInset = tileDrawn ? ROW_CONTENT_INSET + TILE_SIZE + ROW_GAP : ROW_CONTENT_INSET;
-  const rowRef = useRef<HostInstance>(null);
-  useEffect(() => {
-    if (selected === true && rowRef.current !== null) reveal?.(rowRef.current);
-  }, [selected, reveal]);
+  const rowRef = useRevealSelected(selected);
   return (
     <Pressable
       ref={rowRef}
-      {...(holdsControl ? { accessible: false } : { role: "button" as const })}
+      {...rowAccessProps({ holdsControl, pressable: onPress !== undefined, accessibilityLabel })}
       testID={testID}
       aria-selected={selected === true}
       style={rowStyleOf(styles, { sidebar, selected: highlighted })}
-      onPress={onPress}
+      {...(onPress !== undefined && { onPress })}
     >
       {ruled && !sidebar ? <RowRule inset={textInset} /> : null}
-      <RowTile icon={icon} onAccent={onAccent} />
+      {leading === undefined ? (
+        <RowTile icon={icon} onAccent={onAccent} />
+      ) : (
+        <View style={styles.leading}>{leading}</View>
+      )}
       <RowText
         label={label}
         hint={hint}
@@ -321,8 +380,7 @@ export function Row({
         accent={accent}
       />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
-      {checked ? <CurrentChoiceCheck /> : null}
-      {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
+      <RowEnd checked={checked} chevron={chevron} />
     </Pressable>
   );
 }

@@ -60,7 +60,10 @@ export function rowSummary(
   const [first, ...rest] = shown;
   return {
     title: first?.text ?? "",
-    subtitle: rest.map((entry) => `${entry.column.label}: ${entry.text}`).join(" · "),
+    // The system apps list bare values; the label is for the other platforms, which have no other cue.
+    subtitle: rest
+      .map((entry) => (Platform.OS === "ios" ? entry.text : `${entry.column.label}: ${entry.text}`))
+      .join(" · "),
   };
 }
 

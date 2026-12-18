@@ -30,7 +30,13 @@ import { useTranslation } from "../index.ts";
 import { AndroidOutlinedField, OutlineAwareTextInput } from "./android-outlined-field.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { HairlineRule, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
-import { cardEdgeStyle, fontFamilyStyle, type NativeTheme, radiusScale } from "./palette.ts";
+import {
+  cardEdgeStyle,
+  fontFamilyStyle,
+  isSystemLook,
+  type NativeTheme,
+  radiusScale,
+} from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { isPortraitWindow } from "./sidebar-width.ts";
 import { mixHex } from "./surface-container.ts";
@@ -162,6 +168,18 @@ const brandedStyles = StyleSheet.create({
   },
   promptRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
   promptLink: { fontSize: 15, textDecorationLine: "underline" },
+  promptLinkSystem: { fontSize: 15 },
+  // The iPhone system look puts the fields straight on the page: no outer card, the logo centred.
+  cardPlain: { gap: 14 },
+  brandSlotCentered: { alignItems: "center" },
+  fieldHint: { fontSize: 13, paddingHorizontal: ROW_INSET, paddingTop: 6 },
+  cellButton: {
+    minHeight: FIELD_MIN_HEIGHT,
+    justifyContent: "center",
+    paddingHorizontal: ROW_INSET,
+  },
+  cellButtonLabel: { fontSize: FIELD_FONT_SIZE },
+  linkQuietLabel: { fontSize: 15 },
   footer: { alignItems: "center" },
 });
 
@@ -205,6 +223,13 @@ export function useIsBrandedSignIn(): boolean {
   return useContext(SignInBrandContext) !== undefined;
 }
 
+/** A branded sign-in on an iPhone in the system look: grouped cells on the page instead of the brand card. */
+export function useIsSystemSignIn(): boolean {
+  const branded = useIsBrandedSignIn();
+  const colors = useNativeTheme();
+  return branded && isSystemLook(colors);
+}
+
 /** The card of the branded look: title, text and error above the page's own content. */
 export function BrandedCard({
   title,
@@ -220,9 +245,14 @@ export function BrandedCard({
   const colors = useNativeTheme();
   // A screen header that owns the title already says it.
   const titledByHeader = useContext(ScreenHeaderContext)?.setTitle !== undefined;
+  const system = isSystemLook(colors);
   return (
     <View
-      style={[brandedStyles.card, { backgroundColor: colors.card, borderColor: colors.borderRow }]}
+      style={
+        system
+          ? brandedStyles.cardPlain
+          : [brandedStyles.card, { backgroundColor: colors.card, borderColor: colors.borderRow }]
+      }
     >
       {titledByHeader ? null : (
         <Text
@@ -379,7 +409,13 @@ function BrandedSignInFrame({
       testID="sign-in-main"
       style={[brandedStyles.main, twoPane && { width: mainWidth }]}
     >
-      {look.brand === null ? null : <View style={brandedStyles.brandSlot}>{look.brand}</View>}
+      {look.brand === null ? null : (
+        <View
+          style={[brandedStyles.brandSlot, isSystemLook(colors) && brandedStyles.brandSlotCentered]}
+        >
+          {look.brand}
+        </View>
+      )}
       <BrandedCard title={title} notice={notice} error={error}>
         {children}
       </BrandedCard>
@@ -559,8 +595,9 @@ export function SignInTextField({
   const labelId = useId();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const branded = useIsBrandedSignIn();
+  const system = isSystemLook(colors);
   const textColor = { color: colors.foreground };
-  if (branded) {
+  if (branded && !system) {
     return (
       <View style={brandedStyles.field}>
         <View style={brandedStyles.labelRow}>
@@ -624,15 +661,31 @@ export function SignInTextField({
     );
   }
   if (Platform.OS !== "android") {
-    return (
+    const field = (
       <TextInput
         {...input}
         value={value}
         accessibilityLabel={label}
         placeholder={label}
         placeholderTextColor={colors.mutedForeground}
+        selectionColor={colors.primary}
         style={[signInStyles.input, textColor, fontFamilyStyle(colors.fontFamily), style]}
       />
+    );
+    if (hint === undefined) return field;
+    return (
+      <View>
+        {field}
+        <Text
+          style={[
+            brandedStyles.fieldHint,
+            { color: colors.mutedForeground },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
+        >
+          {hint}
+        </Text>
+      </View>
     );
   }
   return (
@@ -656,7 +709,10 @@ export function SignInTextField({
 /** The inputs of a sign-in page: ruled rows in one card, or on Android separate outlined fields 16 apart. */
 export function SignInFields({ children }: { readonly children: ReactNode }): ReactNode {
   const card = useCardStyle();
-  if (useIsBrandedSignIn()) return <View style={brandedStyles.fields}>{children}</View>;
+  const systemLook = isSystemLook(useNativeTheme());
+  if (useIsBrandedSignIn() && !systemLook) {
+    return <View style={brandedStyles.fields}>{children}</View>;
+  }
   if (Platform.OS === "android") return <View style={signInStyles.fieldsAndroid}>{children}</View>;
   return (
     <View style={card}>
@@ -678,14 +734,19 @@ type SubmitLook = {
 
 function submitLookOf(
   colors: NativeTheme,
-  state: { readonly branded: boolean; readonly disabled: boolean; readonly busy: boolean },
+  state: {
+    readonly branded: boolean;
+    readonly system: boolean;
+    readonly disabled: boolean;
+    readonly busy: boolean;
+  },
 ): SubmitLook {
   const inert = state.disabled || state.busy;
   // The brand button keeps its full colour while fields are open: pressing it says what is missing.
   if (state.branded) {
     return {
       box: [
-        brandedStyles.submit,
+        state.system ? signInStyles.submit : brandedStyles.submit,
         { backgroundColor: colors.brand ?? colors.primary },
         state.busy && brandedStyles.submitDim,
       ],
@@ -730,7 +791,7 @@ export function SubmitButton({
   const colors = useNativeTheme();
   const t = useTranslation();
   const branded = useIsBrandedSignIn();
-  const look = submitLookOf(colors, { branded, disabled, busy });
+  const look = submitLookOf(colors, { branded, system: isSystemLook(colors), disabled, busy });
   const [pressedTooEarly, setPressedTooEarly] = useState(false);
   // Valid again clears the hint, so emptying a field later does not show it without a new press.
   if (!disabled && pressedTooEarly) setPressedTooEarly(false);
@@ -774,7 +835,8 @@ export function SubmitButton({
   );
 }
 
-export function LinkButton({
+/** One tinted button cell in a group of its own, like "Forgot password?" in the system's sign-in forms. */
+export function SignInCellButton({
   testId,
   label,
   onPress,
@@ -784,12 +846,44 @@ export function LinkButton({
   readonly onPress: () => void;
 }): ReactNode {
   const colors = useNativeTheme();
+  const card = useCardStyle();
+  return (
+    <View style={card}>
+      <Pressable role="button" testID={testId} onPress={onPress} style={brandedStyles.cellButton}>
+        <Text
+          style={[
+            brandedStyles.cellButtonLabel,
+            { color: colors.primary },
+            fontFamilyStyle(colors.fontFamily),
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+export function LinkButton({
+  testId,
+  label,
+  onPress,
+  quiet = false,
+}: {
+  readonly testId: string;
+  readonly label: string;
+  readonly onPress: () => void;
+  /** A small grey text button, for the way out beside the page's one main button. */
+  readonly quiet?: boolean;
+}): ReactNode {
+  const colors = useNativeTheme();
   return (
     <Pressable role="button" testID={testId} onPress={onPress} style={signInStyles.link}>
       <Text
         style={[
           signInStyles.linkLabel,
-          { color: colors.primary },
+          quiet && brandedStyles.linkQuietLabel,
+          { color: quiet ? colors.mutedForeground : colors.primary },
           fontFamilyStyle(colors.fontFamily),
         ]}
       >
@@ -826,7 +920,7 @@ export function PromptLink({
       <Pressable role="button" testID={testId} hitSlop={LINK_HIT_SLOP} onPress={onPress}>
         <Text
           style={[
-            brandedStyles.promptLink,
+            isSystemLook(colors) ? brandedStyles.promptLinkSystem : brandedStyles.promptLink,
             { color: colors.primary },
             fontFamilyStyle(colors.fontFamily),
           ]}

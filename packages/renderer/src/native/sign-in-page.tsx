@@ -10,11 +10,13 @@ import { MfaCodePage, MfaSetupRequiredPage } from "./sign-in-mfa-pages.tsx";
 import {
   LinkButton,
   PromptLink,
+  SignInCellButton,
   SignInFields,
   SignInFrame,
   SignInTextField,
   SubmitButton,
   useIsBrandedSignIn,
+  useIsSystemSignIn,
 } from "./sign-in-parts.tsx";
 
 type Step =
@@ -122,6 +124,25 @@ function backKeyTarget(
   return restart;
 }
 
+type ForgotPasswordAction = ComponentProps<typeof SignInCellButton>;
+
+function inlineForgotPasswordOf(
+  inline: boolean,
+  action: ForgotPasswordAction | undefined,
+): { readonly labelAction?: ForgotPasswordAction } {
+  return inline && action !== undefined ? { labelAction: action } : {};
+}
+
+function ForgotPasswordCell({
+  system,
+  action,
+}: {
+  readonly system: boolean;
+  readonly action: ForgotPasswordAction | undefined;
+}): ReactNode {
+  return system && action !== undefined ? <SignInCellButton {...action} /> : null;
+}
+
 // The sign-in sits outside a NativeForm, so it uses the platform text input directly.
 export function SignInPage({
   serverUrl,
@@ -156,6 +177,7 @@ export function SignInPage({
   const t = useTranslation();
   const locale = useLocale().locale();
   const branded = useIsBrandedSignIn();
+  const systemSignIn = useIsSystemSignIn();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -294,8 +316,7 @@ export function SignInPage({
           autoCapitalize="none"
           autoCorrect={false}
           onSubmitEditing={() => void submit()}
-          {...(branded &&
-            forgotPasswordAction !== undefined && { labelAction: forgotPasswordAction })}
+          {...inlineForgotPasswordOf(branded && !systemSignIn, forgotPasswordAction)}
         />
       </SignInFields>
       <SubmitButton
@@ -305,6 +326,7 @@ export function SignInPage({
         busy={busy}
         onPress={() => void submit()}
       />
+      <ForgotPasswordCell system={systemSignIn} action={forgotPasswordAction} />
       <AccountPaths
         actions={accountActions}
         locked={locked}

@@ -1390,6 +1390,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.appLock.title": "Verrouillée",
   "kumiko.native.appLock.unlock": "Déverrouiller",
   "kumiko.native.appLock.signOut": "Se déconnecter",
+  "kumiko.native.dashboard.statUrgent": "urgent (à traiter)",
   "kumiko.native.appLock.reason": "Déverrouiller l'app",
   "kumiko.native.appLock.cancelled": "Déverrouiller pour continuer, ou se déconnecter.",
   "kumiko.native.session-expired": "Ta session a expiré. Reconnecte-toi.",

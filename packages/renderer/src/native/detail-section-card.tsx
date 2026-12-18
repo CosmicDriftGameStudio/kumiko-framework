@@ -7,10 +7,11 @@ import type { EditFieldViewModel, Translate } from "../headless/index.ts";
 import { type ButtonProps, PrimitivesProvider, usePrimitives } from "../primitives.tsx";
 import { NativeButton } from "./button.tsx";
 import { RuledRows } from "./layout-helpers.tsx";
-import { fontFamilyStyle } from "./palette.ts";
+import { fontFamilyStyle, isSystemLook } from "./palette.ts";
 import { FieldValueRow } from "./projection-detail-parts.tsx";
 import { detailStyles } from "./row-detail.tsx";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { iosSectionHeading } from "./section-heading.ts";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const cardStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -32,6 +33,21 @@ const cardStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...font,
     },
+    systemTitle: {
+      ...iosSectionHeading(colors),
+      paddingHorizontal: 32,
+      paddingTop: 24,
+      paddingBottom: 6,
+      ...font,
+    },
+    systemFooter: {
+      paddingHorizontal: 32,
+      paddingTop: 6,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      ...font,
+    },
+    afterHeading: { marginTop: 0 },
     actions: { padding: 16, gap: 8 },
     content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 12 },
     bare: { marginHorizontal: 16, marginTop: 20 },
@@ -120,6 +136,26 @@ export function DetailSectionCard({
 }): ReactNode {
   const base = useThemedStyles(detailStyles);
   const styles = useThemedStyles(cardStyles);
+  const explained = description !== undefined && description !== "";
+  if (isSystemLook(useNativeTheme())) {
+    // A grouped list: the title is the group header, the explanation the footer under the rows.
+    return (
+      <View testID={testId}>
+        <Text role="heading" style={styles.systemTitle}>
+          {title}
+        </Text>
+        <View style={[base.group, styles.afterHeading]}>
+          {children}
+          {actions === undefined ? null : <CardActions actions={actions} />}
+        </View>
+        {explained ? (
+          <Text style={styles.systemFooter} testID="projection-detail-section-description">
+            {description}
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <View style={base.group} testID={testId}>
       <Text role="heading" style={styles.title}>
