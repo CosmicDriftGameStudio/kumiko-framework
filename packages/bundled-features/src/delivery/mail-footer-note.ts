@@ -1,4 +1,8 @@
-import type { DbConnection, UncheckedSystemDb } from "@cosmicdrift/kumiko-framework/db";
+import {
+  type DbConnection,
+  selectMany,
+  type UncheckedSystemDb,
+} from "@cosmicdrift/kumiko-framework/db";
 import type {
   NotificationCatalogEntry,
   Registry,
@@ -7,6 +11,7 @@ import type {
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
+import { decryptTenantNames, tenantTable } from "../tenant/index.ts";
 import { selectNotificationPolicies } from "./db/queries/policies.ts";
 import { readOwnMemberships, resolvePersonNames, setterOf } from "./member-settings-data.ts";
 import {
@@ -43,6 +48,19 @@ export function withoutFooterKeys(
 
 type Params = Record<string, string>;
 
+// A platform recipient (SystemAdmin) reaches the system tenant without a membership row there.
+async function readTenantNameById(
+  systemDb: UncheckedSystemDb,
+  tenantId: TenantId,
+): Promise<string> {
+  const db = systemDb.acknowledgeCrossTenant(
+    "reads the name of the tenant a notification is sent in, for a recipient without a membership there",
+  );
+  const [row] = await selectMany<{ readonly name?: unknown }>(db, tenantTable, { id: tenantId });
+  const [named] = await decryptTenantNames(row ? [row] : [], tenantId);
+  return typeof named?.name === "string" ? named.name : "";
+}
+
 async function lockedReason(args: {
   readonly systemDb: UncheckedSystemDb;
   readonly tenantId: TenantId;
@@ -65,7 +83,7 @@ async function lockedReason(args: {
   );
   const workspace =
     (await readOwnMemberships(systemDb, userId)).find((m) => m.tenantId === tenantId)?.tenantName ??
-    "";
+    (await readTenantNameById(systemDb, tenantId));
   if (person.kind === "person") {
     return mailT(
       lang,

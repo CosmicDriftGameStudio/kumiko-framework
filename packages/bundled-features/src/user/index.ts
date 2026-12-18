@@ -1,3 +1,4 @@
+export { isActiveSystemAdmin, listActiveSystemAdminIds } from "./active-system-admins.ts";
 export { UserCommandSchemas } from "./command-schemas.ts";
 export {
   backfillUserStreamTenants,

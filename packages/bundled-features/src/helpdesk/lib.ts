@@ -24,7 +24,7 @@ import {
 } from "../shared/index.ts";
 import { tenantTable } from "../tenant/index.ts";
 import { TierEngineQueries } from "../tier-engine/index.ts";
-import { USER_STATUS, userTable } from "../user/index.ts";
+import { userTable } from "../user/index.ts";
 import {
   helpdeskReplyEntity,
   helpdeskReplyTable,
@@ -85,16 +85,6 @@ export function helpdeskDb(ctx: Pick<AppContext, "systemDb">): TenantDb {
 // Requests and replies are systemStream rows, so every write targets the system tenant's stream.
 export function platformActor(): SessionUser {
   return createSystemUser(SYSTEM_TENANT_ID);
-}
-
-export async function listSystemAdminIds(db: TenantDb): Promise<readonly string[]> {
-  const rows = await selectMany<{ readonly id: string }>(
-    db,
-    userTable,
-    { isDeleted: false, status: USER_STATUS.Active, roles: ROLES.SystemAdmin },
-    { fields: ["id"], orderBy: { col: "id" } },
-  );
-  return rows.map((r) => r.id);
 }
 
 export type UserLabel = { readonly name: string; readonly email: string | null };

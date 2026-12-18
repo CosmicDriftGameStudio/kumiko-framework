@@ -18,6 +18,7 @@ import {
   type JobHandlerFn,
   type NotificationCatalogEntry,
   type Registry,
+  SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
@@ -26,7 +27,7 @@ import * as z from "zod";
 import { fileContextForTenant } from "../file-foundation/index.ts";
 import { errorKindOf } from "../shared/index.ts";
 import { activeMemberTenantIds } from "../tenant/index.ts";
-import { USER_STATUS, userTable } from "../user/index.ts";
+import { isActiveSystemAdmin, USER_STATUS, userTable } from "../user/index.ts";
 import { isSecurityMail, mailAddressHash, selectBlockedAddressHashes } from "./address-block.ts";
 import {
   emailAttachmentRefSchema,
@@ -311,13 +312,17 @@ async function openSendContent(
   };
 }
 
+function hasUserFeature(registry: Registry): boolean {
+  return registry.getExtensionUsages(EXT_PRINCIPAL_STATUS).length > 0;
+}
+
 async function isRecipientDeleted(
   db: DbConnection,
   registry: Registry,
   userId: string,
 ): Promise<boolean> {
   // skip: without the user feature there is no user table to ask
-  if (registry.getExtensionUsages(EXT_PRINCIPAL_STATUS).length === 0) return false;
+  if (!hasUserFeature(registry)) return false;
   const row = await fetchOne<{ status: string; isDeleted: boolean }>(db, userTable, {
     id: userId,
   });
@@ -368,7 +373,16 @@ async function recipientBlockReason(
   if (overridesOptOut(entry)) return undefined;
   // delivery requires tenant, so the membership table is always there.
   const memberOf = await activeMemberTenantIds(db, recipientId);
-  return memberOf.has(tenantId) ? undefined : "not_a_member";
+  if (memberOf.has(tenantId)) return undefined;
+  // Platform recipients belong to the system tenant by role, not by membership row.
+  if (
+    tenantId === SYSTEM_TENANT_ID &&
+    hasUserFeature(registry) &&
+    (await isActiveSystemAdmin(db, recipientId))
+  ) {
+    return undefined;
+  }
+  return "not_a_member";
 }
 
 async function preferenceGate(

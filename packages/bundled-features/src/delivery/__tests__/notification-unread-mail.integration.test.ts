@@ -9,6 +9,7 @@ import {
   defineFeature,
   type JobContext,
   type NotifyJobDispatcher,
+  SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
@@ -28,7 +29,8 @@ import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -108,7 +110,7 @@ let stack: TestStack;
 let service: DeliveryService;
 let counter = 0;
 
-function jobContext(delays: number[]): JobContext {
+function jobContext(delays: number[], jobTenantId: TenantId = tenantId): JobContext {
   return {
     canDefer: true,
     defer: (delayMs: number) => {
@@ -123,7 +125,7 @@ function jobContext(delays: number[]): JobContext {
     systemDb: createSystemDbView(
       createTenantDb({
         db: stack.db,
-        tenantId,
+        tenantId: jobTenantId,
         mode: "system",
         reason: "test: job context mirrors the systemScope() grant",
         grants: { unsafeRaw: { reason: "test: job context", grants: ["unsafeRaw"] } },
@@ -158,6 +160,7 @@ beforeAll(async () => {
     },
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafeCreateEntityTable(stack.db, tenantEntity);
   await unsafePushTables(stack.db, {
     configValuesTable,
     tenantMembershipsTable,
@@ -191,14 +194,17 @@ async function memberWhoWantsMailOnlyIfUnread(): Promise<string> {
   return id;
 }
 
-async function notifyAndQueueMail(userId: string): Promise<Record<string, unknown>> {
+async function notifyAndQueueMail(
+  userId: string,
+  inTenant: TenantId = tenantId,
+): Promise<Record<string, unknown>> {
   queuedJobs.length = 0;
   mailsSent.length = 0;
   await service.notify(
     NOTICE,
     { to: userId, data: { title: "Deadline", body: "Approve by Friday" } },
-    createSystemUser(tenantId),
-    tenantId,
+    createSystemUser(inTenant),
+    inTenant,
   );
   const job = queuedJobs.find(
     (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
@@ -207,9 +213,12 @@ async function notifyAndQueueMail(userId: string): Promise<Record<string, unknow
   return job.payload;
 }
 
-async function runMailJobAfterTheWait(payload: Record<string, unknown>): Promise<void> {
+async function runMailJobAfterTheWait(
+  payload: Record<string, unknown>,
+  inTenant: TenantId = tenantId,
+): Promise<void> {
   setSystemTime(new Date(Date.now() + WHEN_UNREAD_WAIT_MS + 60_000));
-  await deliverySendJob(payload, jobContext([]));
+  await deliverySendJob(payload, jobContext([], inTenant));
 }
 
 async function mailAttemptOf(userId: string): Promise<string | undefined> {
@@ -350,5 +359,39 @@ describe("the footer of a fixed default names who to ask", () => {
     const userId = await member({ ownMode: "immediate" });
     const reason = String(await reasonOfNextMail(userId));
     expect(reason).toBe('You get this email because you set "Deadlines" to arrive right away.');
+  });
+});
+
+describe("the footer of a fixed default in the system tenant", () => {
+  test("a SystemAdmin without a membership there is told the name of the workspace", async () => {
+    await seedTenant(stack.db, { id: SYSTEM_TENANT_ID, key: "platform", name: "Platform Ops" });
+    counter += 1;
+    const { id: setterId } = await seedUser(stack.db, {
+      email: `platform-setter-${counter}@example.com`,
+      displayName: "Petra Platform",
+      passwordHash: "x",
+      emailVerified: true,
+    });
+    await stack.http.writeOk(
+      "delivery:write:set-policy",
+      { category: "deadlines", channel: "email", mode: "immediate", locked: true },
+      createTestUser({ id: setterId, tenantId: SYSTEM_TENANT_ID, roles: ["SystemAdmin"] }),
+    );
+    const { id: operatorId } = await seedUser(stack.db, {
+      email: `platform-operator-${counter}@example.com`,
+      displayName: "Operator",
+      passwordHash: "x",
+      emailVerified: true,
+      roles: ["SystemAdmin"],
+    });
+    await seedTenantMembership(stack.db, { userId: operatorId, tenantId, roles: ["Member"] });
+
+    const payload = await notifyAndQueueMail(operatorId, SYSTEM_TENANT_ID);
+    footerNotesSent.length = 0;
+    await runMailJobAfterTheWait(payload, SYSTEM_TENANT_ID);
+
+    const note = footerNotesSent[0];
+    const reason = typeof note === "object" && note !== null && "reason" in note ? note.reason : "";
+    expect(String(reason)).toContain("Platform Ops");
   });
 });

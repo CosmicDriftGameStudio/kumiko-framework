@@ -25,6 +25,7 @@ import {
   type TenantId,
   type UserDataDeleteHook,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -74,6 +75,8 @@ const seed = (db: unknown) =>
   createForgetSeeders(db as any, { write: async () => {} });
 
 beforeAll(async () => {
+  // The second suite seeds the user the first one forgot; a subject KMS left by another file would refuse that.
+  resetPiiSubjectKmsForTests();
   stack = await setupTestStack({
     features: [
       createUserFeature(),
