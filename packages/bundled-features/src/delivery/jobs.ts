@@ -656,6 +656,9 @@ function sendChannelContext(
     (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
     p.notifyIdempotencyKey,
     ctx.obs.log,
+    undefined,
+    undefined,
+    ctx.tenants?.config?.(SYSTEM_TENANT_ID),
   );
   const channelCtx = {
     ...withSystemDbFor(tenantCtx, db, p.channelName),
@@ -834,6 +837,9 @@ async function legacyRenderStep(p: LegacyRenderJobPayload, ctx: JobContext): Pro
     (fileTenantId) => fileContextForTenant(ctx, ctx.systemUser.tenantId, fileTenantId),
     p.notifyIdempotencyKey,
     ctx.obs.log,
+    undefined,
+    undefined,
+    ctx.tenants?.config?.(SYSTEM_TENANT_ID),
   );
   const channelCtx = withSystemDbFor(tenantCtx, db, p.channelName);
 

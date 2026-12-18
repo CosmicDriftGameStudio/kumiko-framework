@@ -24,6 +24,7 @@ import {
 import { FALLBACK_LOCALE } from "../template-resolver/index.ts";
 import type { EmailAttachmentRef, RenderedPdfAttachmentRef } from "./attachment-ref.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "./constants.ts";
+import { isPlatformNotification } from "./notification-sender.ts";
 import type { AttachmentOrigin, ChannelContext, RenderedMail } from "./types.ts";
 
 export function createTemplateMailRenderer(
@@ -31,12 +32,23 @@ export function createTemplateMailRenderer(
   registry: Registry,
   tenantId: TenantId,
   config: ConfigAccessor | undefined,
+  platformConfig?: ConfigAccessor,
 ): (payload: MailPayload) => Promise<RenderedMail> {
   return async (payload) => {
     const plugin = selectRendererPlugin(collectRendererPlugins(registry), "mail");
+    // A mail of the operator renders wholly as the system tenant: name, logo, color, layout and
+    // config all come from one brand, never a mix with the recipient's administration.
+    const asPlatform = isPlatformNotification(registry, payload.slug);
+    const renderTenantId = asPlatform ? SYSTEM_TENANT_ID : tenantId;
+    const renderConfig = asPlatform ? platformConfig : config;
     const response = await plugin.render(
       { kind: "mail", payload },
-      { db, registry, tenantId, ...(config !== undefined && { config }) },
+      {
+        db,
+        registry,
+        tenantId: renderTenantId,
+        ...(renderConfig !== undefined && { config: renderConfig }),
+      },
     );
     if (response.kind !== "mail") {
       throw new RendererError(
@@ -161,6 +173,7 @@ export function buildChannelContext(
   log?: Pick<Logger, "warn">,
   notifyCallId?: string,
   subjectKey?: string,
+  platformConfig?: ConfigAccessor,
 ): ChannelContext {
   return {
     db: createTenantDb({ db, tenantId, mode: "tenant" }),
@@ -173,7 +186,7 @@ export function buildChannelContext(
     ...(notifyCallId !== undefined && { notifyCallId }),
     ...(subjectKey !== undefined && { subjectKey }),
     ...(log !== undefined && { log }),
-    renderMail: createTemplateMailRenderer(db, registry, tenantId, tenantConfig),
+    renderMail: createTemplateMailRenderer(db, registry, tenantId, tenantConfig, platformConfig),
     ...(filesForTenant !== undefined && {
       readAttachment: createEmailAttachmentReader(
         db,

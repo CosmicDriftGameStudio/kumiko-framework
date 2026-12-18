@@ -9,6 +9,10 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "screen:broadcast-reject.title": "Reject",
   "screen:broadcast-stop.title": "Stop sending",
   "broadcasts:nav.broadcasts": "Broadcast messages",
+  "broadcasts:entity:__action-form__:field:reach:option:leaders": "Only the leaders",
+  "broadcasts:entity:__action-form__:field:reach:option:all-members": "All members",
+  "broadcasts:entity:__action-form__:field:scope:option:all": "All teams",
+  "broadcasts:entity:__action-form__:field:scope:option:chosen": "Chosen teams",
   "delivery.category.operator-news.label": "News from the operator",
   "delivery.category.operator-news.hint":
     "Announcements from the operator of this service to all or chosen teams.",
@@ -141,6 +145,7 @@ export const broadcastsEnCatalog: Readonly<Record<string, string>> = {
   "broadcasts.person.bounced": "Email came back",
   "broadcasts.person.only-app": "Only in the app",
   "broadcasts.person.on-the-way": "On the way",
+  "broadcasts.person.not-approved": "Not approved yet",
   "broadcasts.person.waiting": "Waiting",
   "broadcasts.person.stopped": "Stopped",
   "broadcasts.person.not-reached": "Not reached",

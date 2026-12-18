@@ -12,7 +12,10 @@ import type {
   Registry,
   TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { assertNotificationVariables } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  assertNotificationVariables,
+  SYSTEM_TENANT_ID,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import type { FileContext } from "@cosmicdrift/kumiko-framework/files";
 import { createFallbackLogger, type Logger } from "@cosmicdrift/kumiko-framework/logging";
@@ -566,6 +569,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       logError,
       run.callId,
       run.subjectKey,
+      tenantConfigFor?.(SYSTEM_TENANT_ID),
     );
     for (const userId of userIds) {
       for (const channel of channels) {
@@ -696,6 +700,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       logError,
       run.callId,
       run.subjectKey,
+      tenantConfigFor?.(SYSTEM_TENANT_ID),
     );
 
     for (const channel of channels) {
@@ -839,6 +844,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       logError,
       run.callId,
       run.subjectKey,
+      tenantConfigFor?.(SYSTEM_TENANT_ID),
     );
     const suppressed = await loadSuppressedAddresses(
       registry,

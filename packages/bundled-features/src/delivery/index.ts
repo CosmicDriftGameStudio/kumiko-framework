@@ -88,6 +88,7 @@ export {
 } from "./handlers/unsubscribe-address.write.ts";
 export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
+export { isPlatformNotification } from "./notification-sender.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";

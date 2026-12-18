@@ -2,7 +2,7 @@
 "@cosmicdrift/kumiko-bundled-features": patch
 ---
 
-New feature `broadcasts`: broadcast messages from the operator to all or chosen tenants, with a second person approving and a stop that catches what is already queued.
+New feature `broadcasts`: broadcast messages from the operator to all or chosen tenants, with a second person approving and a stop that catches what is already queued. The mail wears the look of the operator (name, logo, color, footer), not of the recipient's administration: a notification catalog entry takes `sender: "platform"` for that, and `isPlatformNotification` from delivery tells whether a type does.
 
 <!-- kumiko-changes
 feature: broadcasts

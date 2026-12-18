@@ -94,6 +94,8 @@ export const APP_FEATURES = [
   // Mounted individually: composeRendererStack() would add a second template-resolver.
   createRendererFoundationFeature(),
   createRendererMailHtmlFeature({
+    // Head of a mail the operator sends; without it such a mail names nobody at the top.
+    platformBrand: { title: "Nordlicht Mieterportal" },
     footer: ({ locale, ctx }) =>
       isNoticesTenant(ctx.tenantId)
         ? {

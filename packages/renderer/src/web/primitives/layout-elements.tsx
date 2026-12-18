@@ -534,8 +534,9 @@ export function DefaultText({
         </span>
       );
     default:
+      // pre-line keeps the author's line breaks in read-only detail values (native shows them already).
       return (
-        <span data-testid={testId} {...live}>
+        <span data-testid={testId} {...live} className="whitespace-pre-line">
           {children}
         </span>
       );
