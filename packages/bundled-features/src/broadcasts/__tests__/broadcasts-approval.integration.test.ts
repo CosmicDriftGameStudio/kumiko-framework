@@ -30,6 +30,7 @@ type Detail = {
   rejectedText: string;
   notifiedText: string;
   versionText: string;
+  resultText: string;
 };
 
 type ListRow = { id: string; resultText: string };
@@ -227,7 +228,9 @@ describe("what the screens say", () => {
       { id: approvedId, version: review.version, expectedCount: review.countNow },
       reviewer,
     );
-    expect(await resultTextOf(approvedId)).toBe("nothing sent yet");
+    const onThePage = (await detail(approvedId, reviewer)).resultText;
+    expect(onThePage).toContain("still open");
+    expect(await resultTextOf(approvedId)).toBe(onThePage);
   });
 
   test("a message waiting for approval names the other operators who were told, never the author", async () => {

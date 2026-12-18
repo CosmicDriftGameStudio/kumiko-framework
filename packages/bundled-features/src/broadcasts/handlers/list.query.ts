@@ -2,7 +2,8 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { BroadcastScope, BroadcastState } from "../constants.ts";
+import { resolveAudience } from "../audience.ts";
+import { BroadcastState } from "../constants.ts";
 import { loadResults } from "../results.ts";
 import { broadcastDb } from "../store.ts";
 import { type BroadcastRow, broadcastsTable } from "../tables.ts";
@@ -78,25 +79,17 @@ export const listBroadcastsQuery = defineQueryHandler({
         rows.map(async (row) => {
           const started =
             row.state !== BroadcastState.draft && row.state !== BroadcastState.inReview;
-          const results =
-            row.state === BroadcastState.approved || !started
-              ? undefined
-              : await loadResults(db, row);
+          const results = started ? await loadResults(db, row) : undefined;
+          const recipientCount =
+            row.recipientCount ?? (await resolveAudience(db, row)).recipients.length;
           return {
             id: row.id,
             subject: row.subject,
             state: row.state,
             insertedAt: row.insertedAt,
-            recipientsText:
-              row.recipientCount === null
-                ? text(
-                    row.scope === BroadcastScope.all
-                      ? "broadcasts.who.all"
-                      : "broadcasts.who.chosen",
-                  )
-                : text("broadcasts.who.count", {
-                    n: row.recipientCount.toLocaleString(ctx.locale),
-                  }),
+            recipientsText: text("broadcasts.who.count", {
+              n: recipientCount.toLocaleString(ctx.locale),
+            }),
             whenText:
               row.sendAt === null
                 ? text("broadcasts.when.afterApproval")

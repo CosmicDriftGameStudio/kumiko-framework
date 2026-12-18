@@ -211,6 +211,7 @@ export const broadcastDetailQuery = defineQueryHandler({
     const others = await listApproverIds(db, row, row.submittedByUserId ?? ctx.user.id);
     const state: BroadcastStateValue = row.state;
     const own = isOwnText(row, ctx.user.id);
+    const resultText = resultColumnText(row, results, text, ctx.locale);
     return {
       ...contentFields(row, state, text, ctx),
       countNow,
@@ -222,7 +223,9 @@ export const broadcastDetailQuery = defineQueryHandler({
       ...actorTexts(row, names, text, ctx),
       stopReason: row.stopReason ?? "",
       rejectionNote: row.rejectionNote ?? "",
-      resultText: resultColumnText(row, results, text, ctx.locale),
+      resultText,
+      // Who stopped it reads the sums next to the reason, not at the bottom of the page.
+      stoppedResultText: state === BroadcastState.stopped ? resultText : "",
       sums: results?.sums ?? null,
       ...stateFlags(state),
       hasResults: results !== undefined,
