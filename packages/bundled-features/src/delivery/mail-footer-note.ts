@@ -25,7 +25,7 @@ import "./unsubscribe-page-strings.ts";
 // Data key the app's settings address travels under; set at queueing from the link config.
 export const MAIL_SETTINGS_URL_DATA_KEY = "mailSettingsUrl";
 
-// Substitute copies: the spoken "Vertretung für Anna" prefix for the subject and the bare names for
+// Substitute copies: the spoken prefix for the subject ("substitute for Anna") and the bare names for
 // the footer sentence, both said in the substitute's language when the copy is queued.
 export const SUBSTITUTE_SUBJECT_PREFIX_DATA_KEY = "substituteSubjectPrefix";
 export const SUBSTITUTE_NAMES_DATA_KEY = "substituteNames";

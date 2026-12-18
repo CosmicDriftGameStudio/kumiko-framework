@@ -27,9 +27,12 @@ const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "auth-mfa/user-mfa-email": "id userId enabledAt lastUsedAt",
   "auth-passkey/user-passkey":
     "id userId credentialId publicKey signCount transports backedUp lastUsedAt",
+  "broadcasts/broadcast":
+    "id subject text linkUrl linkLabel scope chosenTenantIds reach sendAt state round writtenByUserId lastChangedByUserId submittedByUserId submittedAt approvedByUserId approvedAt stoppedByUserId stoppedAt rejectedByUserId rejectedAt approvalWithdrawnByUserId approvalWithdrawnAt cancelledByUserId cancelledAt stopReason rejectionNote recipientCount excludedJson",
   "readiness/probe-run":
     "id status includePaid includeSystemProbes triggeredByUserId requestedAt startedAt finishedAt durationMs okCount failedCount skippedCount results",
-  "delivery/notification-policy": "id category channel mode locked setByUserId",
+  "delivery/notification-policy": "id category channel mode locked setByUserId role",
+  "delivery/delivery-absence": "id userId substituteUserId startsOn endsOn cancelledAt setByUserId",
   "delivery/notification-preference":
     "id userId notificationType channel enabled onlyUnread followsDefault collected",
   "delivery/notification-address-opt-out": "id notificationType channel",

@@ -1,8 +1,8 @@
 import type { DeliveryErrorCode } from "@cosmicdrift/kumiko-framework/engine";
 import { HTTP_ERROR_CODE_PATTERN } from "@cosmicdrift/kumiko-types/handlers";
 import { convert as htmlToText } from "html-to-text";
-import type { ProofNote } from "./proof-names.ts";
 import type { ProofContent } from "./proofs.ts";
+import type { ProofNote } from "./web/proof-names.ts";
 
 // What the provider sends back for a mail it first accepted: these three codes are the only proof of a return.
 const BOUNCE_CODES: readonly string[] = ["undeliverable", "mailbox_full", "marked_as_spam"];

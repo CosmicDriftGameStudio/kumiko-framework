@@ -4053,6 +4053,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery:write:set-policy:field:channel": "Canal",
   "delivery:write:set-policy:field:mode": "Entrega",
   "delivery:write:set-policy:field:locked": "Bloqueado para todos",
+  "delivery:write:set-policy:field:role": "Rol",
+  "delivery:write:end-absence:title": "Terminar una suplencia",
+  "delivery:write:end-absence:field:id": "Suplencia",
   "delivery:write:apply-member-preference:title":
     "Aplicar una preferencia de notificación a un miembro",
   "delivery:write:apply-member-preference:field:userId": "Persona",

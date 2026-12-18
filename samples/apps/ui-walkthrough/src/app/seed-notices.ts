@@ -190,7 +190,7 @@ export const seedNotices: SeedFn = async (stack) => {
     await stack.http.writeOk("delivery:write:end-absence", { id: endedId }, thomasInBerger);
     await enter(jonas.id, sabine.id, 20, 30);
   }
-  // A reminder for Anna now also reaches Jonas, with "Vertretung für Anna Berger" as title.
+  // A reminder for Anna now also reaches Jonas, and its title names her.
   await send(
     annaInBerger,
     NoticeKinds.reminder,

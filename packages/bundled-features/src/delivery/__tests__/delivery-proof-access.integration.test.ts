@@ -21,9 +21,9 @@ import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { PROOF_DETAIL_QUERY } from "../proof-names.ts";
 import { storeProof } from "../proofs.ts";
 import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { PROOF_DETAIL_QUERY } from "../web/proof-names.ts";
 
 type AccessRow = {
   readonly actorId: string;

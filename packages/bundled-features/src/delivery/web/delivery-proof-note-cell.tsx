@@ -4,7 +4,7 @@
 import { type ColumnRendererProps, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
 import { translateOrRaw } from "../../shared/web/index.ts";
-import type { ProofNote } from "../proof-names.ts";
+import type { ProofNote } from "./proof-names.ts";
 
 function isProofNote(value: unknown): value is ProofNote {
   return (

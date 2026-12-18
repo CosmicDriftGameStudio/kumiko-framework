@@ -97,7 +97,6 @@ export {
   DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
   notificationPolicyTenantDestroyHook,
 } from "./policy-tenant-destroy.ts";
-export { PROOF_PRINT_ACTION } from "./proof-names.ts";
 export {
   deleteExpiredProofs,
   openProofContent,
@@ -169,3 +168,4 @@ export {
   type UnsubscribeRouteOptions,
   type UnsubscribeTokenPayload,
 } from "./unsubscribe-tokens.ts";
+export { PROOF_PRINT_ACTION } from "./web/proof-names.ts";

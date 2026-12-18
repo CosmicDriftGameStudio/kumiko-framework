@@ -92,6 +92,9 @@ export const DELIVERY_I18N: Readonly<Record<string, LocalizedString>> = {
   [handlerFieldLabelKey(H.setPolicy, "channel")]: { en: "Channel" },
   [handlerFieldLabelKey(H.setPolicy, "mode")]: { en: "Delivery" },
   [handlerFieldLabelKey(H.setPolicy, "locked")]: { en: "Locked for everyone" },
+  [handlerFieldLabelKey(H.setPolicy, "role")]: { en: "Role" },
+  [handlerTitleKey(H.endAbsence)]: { en: "End a substitution" },
+  [handlerFieldLabelKey(H.endAbsence, "id")]: { en: "Substitution" },
   "delivery.errors.modeOrEnabled": { en: "Send either enabled or mode, not both and not neither" },
   "delivery.errors.whenUnreadNotPossible": {
     en: "Only if unread is possible for email on messages that also reach the app",

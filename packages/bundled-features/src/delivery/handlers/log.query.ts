@@ -34,8 +34,8 @@ import {
 } from "../log-collected.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
 import { notificationTypeNames } from "../notification-type-aliases.ts";
-import { PROOF_STATUS_FILTER_NOT_ARRIVED, type ProofNote } from "../proof-names.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
+import { PROOF_STATUS_FILTER_NOT_ARRIVED, type ProofNote } from "../web/proof-names.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
 
 export type DeliveryLogRow = {
@@ -167,7 +167,7 @@ export async function loadDisplayNames(
   return resolveUserDisplayNames(db, recipientIds);
 }
 
-// "Vertretung für Anna Berger": a mail sent to a stand-in names the person it was meant for.
+// A mail sent to a stand-in names the person it was meant for.
 export function onBehalfNoteOf(
   row: Pick<DeliveryLogRow, "onBehalfOfUserId">,
   displayNames: ReadonlyMap<string, string>,

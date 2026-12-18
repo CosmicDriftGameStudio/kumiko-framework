@@ -25,13 +25,13 @@ import { USER_STATUS, userEntity, userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { PROOF_DETAIL_QUERY, type ProofNote } from "../proof-names.ts";
 import { openProofContent, storeProof } from "../proofs.ts";
 import {
   deliveryAttemptsTable,
   deliveryProofsTable,
   notificationPreferencesTable,
 } from "../tables.ts";
+import { PROOF_DETAIL_QUERY, type ProofNote } from "../web/proof-names.ts";
 
 type Detail = {
   readonly typeLabel: string;

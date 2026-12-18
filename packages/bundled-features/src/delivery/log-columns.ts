@@ -7,7 +7,7 @@ import {
   DELIVERY_TIME_CELL_COMPONENT,
   DELIVERY_TYPE_CELL_COMPONENT,
 } from "./constants.ts";
-import { PROOF_NOTE_CELL_COMPONENT } from "./proof-names.ts";
+import { PROOF_NOTE_CELL_COMPONENT } from "./web/proof-names.ts";
 
 export const DELIVERY_LOG_COLUMNS = [
   {

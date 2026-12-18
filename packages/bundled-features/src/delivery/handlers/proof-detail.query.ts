@@ -14,11 +14,11 @@ import { EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { hasUserFeature } from "../member-settings-data.ts";
 import { catalogEntryOf, proofKeepDaysOf } from "../notification-catalog.ts";
 import { createNotificationLabeller } from "../notification-label.ts";
-import type { ProofNote } from "../proof-names.ts";
 import { proofPlainText, proofStages } from "../proof-view.ts";
 import { openProofContent } from "../proofs.ts";
 import { deliveryAttemptsTable, deliveryProofsTable } from "../tables.ts";
 import { loadTenantNames } from "../tenant-names.ts";
+import type { ProofNote } from "../web/proof-names.ts";
 import {
   type DeliveryLogRow,
   loadDisplayNames,
@@ -113,6 +113,8 @@ export function createProofDetailQuery(roles: readonly string[]) {
     name: "proof-detail",
     schema: z.object({ id: z.string().min(1).max(64) }),
     access: { roles },
+    // Opening a sealed mail text is a logged act of a person.
+    agent: { expose: false },
     description:
       "Returns one recorded email delivery of the caller's own workspace for the proof page (other channels are not found): kind of message, person, address, time in the workspace's time zone, the three stages (sent, accepted by the mail provider, came back), and, while one is kept, subject and plain text of the mail. Says plainly when no text is kept, when it was deleted with the account, or when it cannot be opened. Never claims the mail was read. A SystemAdmin sees only deliveries of their own workspace here.",
     // The mail text of another workspace stays closed to everyone, SystemAdmin included.

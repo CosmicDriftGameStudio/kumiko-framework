@@ -18,7 +18,7 @@ import {
   PROOF_PRINT_ACTION,
   PROOF_STATUS_FILTER_NOT_ARRIVED,
   PROOF_TEXT_CELL_COMPONENT,
-} from "./proof-names.ts";
+} from "./web/proof-names.ts";
 
 type AdminScreenOptions = {
   readonly access: readonly string[];
