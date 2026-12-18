@@ -22,7 +22,7 @@ afterAll(async () => {
 });
 
 describe("discardQueuedJobs", () => {
-  test("drops a delayed job and keeps the cron scheduler", async () => {
+  test("drops delayed and waiting jobs without a worker and keeps the cron scheduler", async () => {
     const queueNamePrefix = testRunQueueNamePrefix("discard-queued");
     const queue = new Queue(`${queueNamePrefix}-worker`, {
       connection: parseRedisOpts(testRedis.redisUrl),
@@ -30,6 +30,7 @@ describe("discardQueuedJobs", () => {
     queue.on("error", () => {});
     try {
       await queue.add("parked", {}, { delay: 60_000 });
+      await queue.add("waiting", {});
       await queue.upsertJobScheduler("scheduler-keep", { pattern: "0 * * * *" }, { name: "cron" });
       expect(await queue.getDelayedCount()).toBeGreaterThan(0);
 
@@ -37,6 +38,7 @@ describe("discardQueuedJobs", () => {
 
       const parked = (await queue.getDelayed()).filter((job) => job.name === "parked");
       expect(parked).toHaveLength(0);
+      expect(await queue.getWaitingCount()).toBe(0);
       const schedulers = await queue.getJobSchedulers();
       expect(schedulers.map((scheduler) => scheduler.key)).toEqual(["scheduler-keep"]);
     } finally {

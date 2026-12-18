@@ -11,9 +11,10 @@ export type ObliterateJobQueuesOptions = {
   readonly bullmqPrefix?: string | undefined;
 };
 
-// Deletes the lane queues of a disposable runner by name, so the cost is the queues' own size
-// instead of a SCAN over the whole Redis. The runner must be stopped first.
-export async function obliterateJobQueues(options: ObliterateJobQueuesOptions): Promise<void> {
+export async function forEachLaneQueue(
+  options: ObliterateJobQueuesOptions,
+  action: (queue: Queue, lane: JobRunIn) => Promise<void>,
+): Promise<void> {
   const connection = parseRedisOpts(options.redisUrl);
   await Promise.all(
     JOB_RUNNER_LANES.map(async (lane) => {
@@ -24,10 +25,16 @@ export async function obliterateJobQueues(options: ObliterateJobQueuesOptions): 
         skipMetasUpdate: true,
       });
       try {
-        await queue.obliterate({ force: true });
+        await action(queue, lane);
       } finally {
         await queue.close();
       }
     }),
   );
+}
+
+// Deletes the lane queues of a disposable runner by name, so the cost is the queues' own size
+// instead of a SCAN over the whole Redis. The runner must be stopped first.
+export async function obliterateJobQueues(options: ObliterateJobQueuesOptions): Promise<void> {
+  await forEachLaneQueue(options, (queue) => queue.obliterate({ force: true }));
 }
