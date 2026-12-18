@@ -44,7 +44,8 @@ export const DELIVERY_LOG_COLUMNS = [
   {
     field: "onBehalfNote",
     label: i18nKey("delivery.log.col.note"),
-    hideOnNarrow: true,
+    // Shares the recipient's line on the phone: a fourth meta line would be cut off.
+    narrowInline: true,
     renderer: { react: { __component: PROOF_NOTE_CELL_COMPONENT } },
   },
   {

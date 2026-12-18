@@ -371,7 +371,7 @@ describe("proofKeepDaysOf", () => {
   test("is undefined without proof, 3 years by default and the entry's own keepDays otherwise", () => {
     expect(proofKeepDaysOf(entry("notice"))).toBeUndefined();
     expect(proofKeepDaysOf({ ...entry("notice"), proof: {} })).toBe(DEFAULT_PROOF_KEEP_DAYS);
-    expect(DEFAULT_PROOF_KEEP_DAYS).toBe(1095);
+    expect(DEFAULT_PROOF_KEEP_DAYS).toBe(1096);
     expect(proofKeepDaysOf({ ...entry("notice"), proof: { keepDays: 400 } })).toBe(400);
   });
 });

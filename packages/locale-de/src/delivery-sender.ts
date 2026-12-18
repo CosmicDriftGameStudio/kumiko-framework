@@ -21,7 +21,9 @@ export const deliverySenderDe: Readonly<Record<string, string>> = {
   "delivery.sender.test.description":
     "Schickt eine Mail nur an deine eigene Adresse. Erst speichern: Der Knopf arbeitet mit dem Gespeicherten.",
   "delivery.sender.test.button": "Test-Mail an mich",
-  "delivery.sender.test.sent": "Die Test-Mail ist an deine Adresse abgeschickt.",
+  "delivery.sender.test.sent": "Abgeschickt an deine Adresse.",
+  "delivery.sender.test.sentReply":
+    "Abgeschickt an deine Adresse. Antworte darauf: Die Antwort muss bei {value} ankommen.",
   "delivery.sender.error.tooLong": "Das ist zu lang",
   "delivery.sender.error.controlCharacter": "Nur eine Zeile, ohne Zeilenumbruch",
   "delivery.sender.error.containsAddress": "Der Name darf keine Adresse und kein @ enthalten",
@@ -37,7 +39,7 @@ export const deliverySenderDe: Readonly<Record<string, string>> = {
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Wie für alle. Betroffen: {count}",
   "delivery.team.introRole":
-    "So sind Mitteilungen für die Rolle {role} voreingestellt. Wer mehrere Rollen hat, für den gilt das Stärkere.",
+    "So sind Mitteilungen für die Rolle {role} voreingestellt. Neue Mitarbeitende mit dieser Rolle starten damit. Wer mehrere Rollen hat, für den gilt das Stärkere.",
   "delivery.team.roleOwn": "Eigene Vorgabe für diese Rolle. Betroffen: {count}",
   "delivery.team.lockedForAll": "Für alle festgelegt, auch diese Rolle kann nicht darunter gehen.",
   "delivery.team.resetToAll": "Wie für alle",

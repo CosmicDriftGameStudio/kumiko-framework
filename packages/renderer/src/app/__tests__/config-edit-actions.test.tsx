@@ -57,18 +57,20 @@ const TEXTS: Readonly<Record<string, string>> = {
   "contact.test.label": "Test message",
   "contact.test.button": "Send test",
   "contact.test.sent": "Test sent",
+  "contact.test.sentTo": "Test sent, answer at {value}",
   "contact.errors.chat": "Chat id missing",
   "kumiko.configEdit.action.saveFirst": "Save first",
 };
 
 const resolver = {
-  translate: (key: string) => TEXTS[key] ?? key,
+  translate: (key: string, params?: Readonly<Record<string, unknown>>) =>
+    (TEXTS[key] ?? key).replace("{value}", String(params?.["value"] ?? "")),
   locale: () => "en-US",
   timeZone: () => "UTC",
   subscribe: () => () => {},
 };
 
-function renderRow(dirty: boolean, write: MockWriteHandler) {
+function renderRow(dirty: boolean, write: MockWriteHandler, shown: ConfigEditAction = action) {
   return render(
     <LocaleProvider resolver={resolver}>
       <DispatcherProvider
@@ -77,7 +79,7 @@ function renderRow(dirty: boolean, write: MockWriteHandler) {
         })}
       >
         <PrimitivesProvider value={primitives}>
-          <ConfigEditActionRow action={action} dirty={dirty} />
+          <ConfigEditActionRow action={shown} dirty={dirty} />
         </PrimitivesProvider>
       </DispatcherProvider>
     </LocaleProvider>,
@@ -98,6 +100,33 @@ describe("ConfigEditActionRow", () => {
       ),
     );
     expect(write.mock.calls).toEqual([["helpdesk:write:send-test", {}]]);
+  });
+
+  test("a value in the handler's result picks the longer message and fills it in", async () => {
+    const withValue: ConfigEditAction = {
+      ...action,
+      successMessageWithValue: { resultField: "replyTo", message: "contact.test.sentTo" },
+    };
+    const answer = (replyTo: string) =>
+      mock<MockWriteHandler>(async (..._args: unknown[]) => ({
+        isSuccess: true,
+        data: { replyTo },
+      }));
+    const filled = renderRow(false, answer("a@b.example"), withValue);
+    fireEvent.click(filled.getByTestId("config-edit-action-send-test-button"));
+    await waitFor(() =>
+      expect(filled.getByTestId("config-edit-action-send-test-outcome").textContent).toBe(
+        "Test sent, answer at a@b.example",
+      ),
+    );
+    filled.unmount();
+    const empty = renderRow(false, answer(""), withValue);
+    fireEvent.click(empty.getByTestId("config-edit-action-send-test-button"));
+    await waitFor(() =>
+      expect(empty.getByTestId("config-edit-action-send-test-outcome").textContent).toBe(
+        "Test sent",
+      ),
+    );
   });
 
   test("a failing handler shows the translated error text", async () => {

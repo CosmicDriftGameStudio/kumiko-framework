@@ -10,6 +10,7 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.field.kind": "Kind of message",
   "delivery.proof.field.address": "Address",
   "delivery.proof.field.when": "Date and time",
+  "delivery.proof.field.asOf": "Information as of",
   "delivery.proof.field.onBehalf": "Substitution",
   "delivery.proof.field.stepSent": "Sent",
   "delivery.proof.field.stepAccepted": "Accepted by the mail provider",
@@ -24,11 +25,15 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.sent.waiting": "Not yet, it is waiting to be sent",
   "delivery.proof.sent.failed": "No, sending failed: {reason}",
   "delivery.proof.sent.skipped": "No, it was not sent: {reason}",
+  "delivery.proof.sent.skipped.address_blocked":
+    "No. The address was already blocked because earlier mails came back.",
+  "delivery.proof.sent.skipped.blocked_address_daily_limit":
+    "No. The address was blocked because earlier mails came back, and the daily limit for such addresses was reached.",
   "delivery.proof.bounced.yes": "Yes: {reason}",
   "delivery.proof.bounced.no": "No, not so far",
-  "delivery.proof.bounced.notSent": "No, the mail was not sent",
   "delivery.proof.notRead": "We do not know whether the mail was read.",
-  "delivery.proof.keep.until": "The text is kept until {date}.",
+  "delivery.proof.keep.until":
+    "Nobody can change this entry in the app. The text is kept until {date}; if the person deletes their account, it disappears earlier.",
   "delivery.proof.keep.none": "The text of this kind of message is not kept.",
   "delivery.proof.keep.deleted":
     "The text was deleted with the account. Kind, time and result remain.",
@@ -36,6 +41,7 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.keep.missing":
     "The text was not kept for this message. Kind, time and result remain.",
   "delivery.proof.keep.locked": "The text is kept but cannot be opened right now.",
+  "delivery.proof.keep.notSent": "The mail did not go out, so there is no text.",
   "delivery.proof.next.bounced":
     "Look at the address. Another address or the post is the next step. This page sends nothing again.",
   "delivery.proof.viewAddress": "View the address",

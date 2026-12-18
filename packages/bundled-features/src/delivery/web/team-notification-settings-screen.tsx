@@ -1,5 +1,5 @@
 import { useLocale, usePrimitives, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
-import { ErrorState, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
+import { ErrorState, Icon, LoadingState } from "@cosmicdrift/kumiko-renderer/web";
 import {
   DELIVERY_MODES,
   type DeliveryMode,
@@ -277,9 +277,12 @@ function TeamRow({
               onChange={(allow) => void onSave(category, mode, !allow)}
             />
           </Field>
-          <Text variant="muted">
-            {t(locked ? "delivery.team.canChangeNo" : "delivery.team.canChangeYes")}
-          </Text>
+          <span className="inline-flex items-center gap-1">
+            {locked && <Icon name="lock" className="size-4 text-muted-foreground" />}
+            <Text variant="muted">
+              {t(locked ? "delivery.team.canChangeNo" : "delivery.team.canChangeYes")}
+            </Text>
+          </span>
           {role !== "" && category.policy !== null && !lockedForAll && (
             <Button
               variant="link"

@@ -3,8 +3,14 @@
 // send job like the app does, so the log shows what a support person would see.
 
 import { seedAdmin } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
-import { DeliveryHandlers, DeliveryQueries } from "@cosmicdrift/kumiko-bundled-features/delivery";
+import {
+  DEFAULT_PROOF_KEEP_DAYS,
+  DeliveryHandlers,
+  DeliveryQueries,
+  deliveryProofsTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
 import type { SeedFn } from "@cosmicdrift/kumiko-dev-server";
+import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   type SessionUser,
@@ -114,6 +120,18 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     }
     throw new Error("seed-delivery-admin: the mail was not sent in time");
   };
+  // The job that seals the text runs at the real time, so a back-dated mail would keep its text
+  // three years from today; the deadline has to count from the day the mail was sent.
+  const keepFromSendDay = async (attemptId: string, days: number): Promise<void> => {
+    if (!isSeedModeEnabled()) return;
+    const sentAt = Temporal.Now.instant().subtract({ hours: days * 24 });
+    await updateMany(
+      stack.db,
+      deliveryProofsTable,
+      { keepUntil: sentAt.add({ hours: DEFAULT_PROOF_KEEP_DAYS * 24 }) },
+      { deliveryAttemptId: attemptId },
+    );
+  };
   const report = (
     attemptId: string,
     outcome: "delivered" | "undeliverable",
@@ -161,11 +179,13 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
       ),
     );
     const first = await sentMail(new Set());
+    await keepFromSendDay(first.id, DELIVERED_DAYS_AGO);
     await report(first.id, "delivered", "seed-delivered-1");
     await daysAgo(BOUNCED_DAYS_AGO, () =>
       notice(NoticeKinds.reminder, "Erinnerung: Betriebskostenabrechnung liegt bereit"),
     );
     const second = await sentMail(new Set([first.id]));
+    await keepFromSendDay(second.id, BOUNCED_DAYS_AGO);
 
     // The active hold catches a mail before the bounce blocks the address, so one mail waits.
     const active = await hold(ACTION_QN, ACTIVE_HOLD_NOTE);

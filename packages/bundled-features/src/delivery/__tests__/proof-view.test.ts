@@ -6,8 +6,25 @@ describe("proofStages", () => {
     const stages = proofStages({ status: "queued", error: null, confirmed: null });
     expect(stages.sent).toEqual({ key: "delivery.proof.sent.waiting" });
     expect(stages.accepted).toEqual({ key: "delivery.proof.unknown" });
-    expect(stages.bounced).toEqual({ key: "delivery.proof.bounced.notSent" });
+    expect(stages.wasSent).toBe(false);
+    expect(stages.neverLeft).toBe(false);
     expect(stages.cameBack).toBe(false);
+  });
+
+  test("a blocked address gets its own sentence and the later stages stay out", () => {
+    const stages = proofStages({ status: "skipped", error: "address_blocked", confirmed: null });
+    expect(stages.sent).toEqual({ key: "delivery.proof.sent.skipped.address_blocked" });
+    expect(stages.wasSent).toBe(false);
+    expect(stages.neverLeft).toBe(true);
+    const limit = proofStages({
+      status: "skipped",
+      error: "blocked_address_daily_limit",
+      confirmed: null,
+    });
+    expect(limit.sent).toEqual({ key: "delivery.proof.sent.skipped.blocked_address_daily_limit" });
+    expect(proofStages({ status: "skipped", error: "held", confirmed: null }).sent.key).toBe(
+      "delivery.proof.sent.skipped",
+    );
   });
 
   test("a failed send names the reason and did not come back", () => {

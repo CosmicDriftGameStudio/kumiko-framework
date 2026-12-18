@@ -21,7 +21,9 @@ export const deliverySenderIt: Readonly<Record<string, string>> = {
   "delivery.sender.test.description":
     "Invia un'e-mail solo al tuo indirizzo. Salva prima: il pulsante lavora su ciò che è salvato.",
   "delivery.sender.test.button": "E-mail di prova per me",
-  "delivery.sender.test.sent": "L'e-mail di prova è stata inviata al tuo indirizzo.",
+  "delivery.sender.test.sent": "Inviata al tuo indirizzo.",
+  "delivery.sender.test.sentReply":
+    "Inviata al tuo indirizzo. Rispondi: la risposta deve arrivare a {value}.",
   "delivery.sender.error.tooLong": "È troppo lungo",
   "delivery.sender.error.controlCharacter": "Solo una riga, senza a capo",
   "delivery.sender.error.containsAddress": "Il nome non può contenere un indirizzo né una @",
@@ -37,7 +39,7 @@ export const deliverySenderIt: Readonly<Record<string, string>> = {
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Come per tutti. Persone interessate: {count}",
   "delivery.team.introRole":
-    "Così sono preimpostate le notifiche per il ruolo {role}. Chi ha più ruoli riceve l'impostazione più forte.",
+    "Così sono preimpostate le notifiche per il ruolo {role}. Le nuove persone con questo ruolo partono con questo. Chi ha più ruoli riceve l'impostazione più forte.",
   "delivery.team.roleOwn": "Impostazione propria per questo ruolo. Persone interessate: {count}",
   "delivery.team.lockedForAll": "Fissato per tutti, quindi questo ruolo non può scendere sotto.",
   "delivery.team.resetToAll": "Come per tutti",

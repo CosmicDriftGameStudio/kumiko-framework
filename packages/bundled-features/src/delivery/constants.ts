@@ -57,7 +57,8 @@ export const deliveryPriorityRank: Record<NotifyPriority, number> = {
 };
 
 // How long the text and log line of a mail with `proof` stay when the catalog entry gives no keepDays.
-export const DEFAULT_PROOF_KEEP_DAYS = 1095;
+// 1096 and not 3 * 365: most three-year spans contain a leap day, so 1095 days would end a day early.
+export const DEFAULT_PROOF_KEEP_DAYS = 1096;
 
 // Local wall-clock hours of the tenant at which waiting notifications go out together.
 export const DEFAULT_COLLECTED_MAIL_HOURS: readonly number[] = [9, 15];

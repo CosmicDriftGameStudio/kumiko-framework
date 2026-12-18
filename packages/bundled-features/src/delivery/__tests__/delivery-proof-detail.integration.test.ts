@@ -32,6 +32,9 @@ type Detail = {
   readonly typeLabel: string;
   readonly recipientLabel: string;
   readonly whenText: string;
+  readonly asOfText: string;
+  readonly hasAddress: boolean;
+  readonly wasSent: boolean;
   readonly isOnBehalf: boolean;
   readonly onBehalfNote: ProofNote | null;
   readonly hasContent: boolean;
@@ -196,6 +199,18 @@ describe("proof page", () => {
     expect(detail.keepNote.params?.["date"]).toBeDefined();
     expect(detail.nextStepNote).toBeNull();
     expect(detail.whenText.length).toBeGreaterThan(0);
+    expect(detail.asOfText.length).toBeGreaterThan(0);
+    expect(detail.wasSent).toBe(true);
+    expect(detail.hasAddress).toBe(true);
+  });
+
+  test("a mail that never left says why in one sentence and has no later stages or text", async () => {
+    const detail = await detailOf(ids.blocked);
+    expect(detail.wasSent).toBe(false);
+    expect(detail.stepSent).toEqual({ key: "delivery.proof.sent.skipped.address_blocked" });
+    expect(detail.hasContent).toBe(false);
+    expect(detail.keepNote).toEqual({ key: "delivery.proof.keep.notSent" });
+    expect(detail.hasAddress).toBe(false);
   });
 
   test("a mail that came back offers the address and the next step, and sends nothing", async () => {

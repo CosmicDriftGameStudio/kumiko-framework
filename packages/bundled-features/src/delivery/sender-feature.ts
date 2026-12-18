@@ -117,6 +117,10 @@ const senderScreen: ConfigEditScreenDefinition = {
       buttonLabel: "delivery.sender.test.button",
       afterField: "replyTo",
       successMessage: "delivery.sender.test.sent",
+      successMessageWithValue: {
+        resultField: "replyTo",
+        message: "delivery.sender.test.sentReply",
+      },
     },
   ],
   access: { roles: ["TenantAdmin", "Admin", "SystemAdmin"] },

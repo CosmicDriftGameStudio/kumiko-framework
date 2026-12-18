@@ -59,6 +59,7 @@ function dayText(instant: Temporal.Instant, locale: string, timeZone: string): s
 
 function keepNoteOf(input: {
   readonly hasText: boolean;
+  readonly neverLeft: boolean;
   readonly proof: ProofRow | undefined;
   readonly keepsProof: boolean;
   readonly personDeleted: boolean;
@@ -67,6 +68,7 @@ function keepNoteOf(input: {
   readonly timeZone: string;
 }): ProofNote {
   const { proof } = input;
+  if (input.neverLeft) return { key: "delivery.proof.keep.notSent" };
   if (input.hasText && proof !== undefined) {
     return {
       key: "delivery.proof.keep.until",
@@ -122,9 +124,14 @@ export function createProofDetailQuery(roles: readonly string[]) {
       const timeZone = ctx.tz.tenant;
       const onBehalfNote = onBehalfNoteOf(row, displayNames);
       const tenantNames = await loadTenantNames(db, [tenantId]);
-      const whenText = row.createdAt
-        .toZonedDateTimeISO(timeZone)
-        .toLocaleString(ctx.locale, { dateStyle: "long", timeStyle: "short" });
+      const timeText = (instant: Temporal.Instant): string =>
+        instant
+          .toZonedDateTimeISO(timeZone)
+          .toLocaleString(ctx.locale, { dateStyle: "long", timeStyle: "short" });
+      const whenText = timeText(row.createdAt);
+      // A bounce can still arrive after this was read, so the page says when the facts were taken.
+      const asOfText = timeText(ctx.tz.now());
+      const address = content?.address ?? shown.recipient;
       const expired =
         keepDays !== undefined &&
         row.createdAt.add({ hours: keepDays * 24 }).epochMilliseconds <
@@ -135,7 +142,8 @@ export function createProofDetailQuery(roles: readonly string[]) {
         typeLabel: shown.typeLabel,
         recipientLabel: shown.recipientLabel,
         // The full address only comes from the kept proof; without it the masked one stays.
-        address: content?.address ?? shown.recipient,
+        address,
+        hasAddress: typeof address === "string" && address !== "",
         tenantName: tenantNames.get(tenantId) ?? "",
         // The mail's own subject titles the page; without a kept text the kind does.
         heading: content?.subject ?? shown.typeLabel,
@@ -144,6 +152,7 @@ export function createProofDetailQuery(roles: readonly string[]) {
           when: whenText,
         }),
         whenText,
+        asOfText,
         onBehalfNote,
         isOnBehalf: onBehalfNote !== null,
         hasContent: content !== null,
@@ -153,9 +162,11 @@ export function createProofDetailQuery(roles: readonly string[]) {
         stepAccepted: stages.accepted,
         stepBounced: stages.bounced,
         cameBack: stages.cameBack,
+        wasSent: stages.wasSent,
         notReadNote: NOT_READ_NOTE,
         keepNote: keepNoteOf({
           hasText: content !== null,
+          neverLeft: stages.neverLeft,
           proof,
           keepsProof: keepDays !== undefined,
           personDeleted,

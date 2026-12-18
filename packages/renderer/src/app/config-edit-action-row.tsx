@@ -3,11 +3,27 @@ import { type ReactNode, useState } from "react";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
-import { useClientActionRuntime } from "./client-actions.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";
 
 type Outcome = { readonly tone: "success" | "error"; readonly text: string };
 
+function successTextOf(
+  action: ConfigEditAction,
+  data: unknown,
+  translate: (key: string, params?: Readonly<Record<string, unknown>>) => string,
+): string | undefined {
+  const withValue = action.successMessageWithValue;
+  const value =
+    withValue !== undefined && typeof data === "object" && data !== null
+      ? Reflect.get(data, withValue.resultField)
+      : undefined;
+  if (withValue !== undefined && typeof value === "string" && value !== "") {
+    return translate(withValue.message, { value });
+  }
+  return action.successMessage === undefined ? undefined : translate(action.successMessage);
+}
+
+// The outcome stays under the button instead of a toast: the sentence says what to check next and has to be there until the person has done it.
 // Calls the handler with `{}` and never touches the form: the button waits for a saved form so
 // the handler works on what is stored, not on what is typed.
 export function ConfigEditActionRow({
@@ -23,14 +39,8 @@ export function ConfigEditActionRow({
   const t = useTranslation();
   const translateKey = translate ?? t;
   const dispatcher = useDispatcher();
-  const { notify } = useClientActionRuntime();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-
-  const report = (next: Outcome): void => {
-    if (notify !== undefined) notify(next);
-    else setOutcome(next);
-  };
 
   const run = async (): Promise<void> => {
     setBusy(true);
@@ -38,12 +48,13 @@ export function ConfigEditActionRow({
     try {
       const result = await dispatcher.write(action.handler, {});
       if (!result.isSuccess) {
-        report({ tone: "error", text: dispatcherErrorText(result.error, translateKey) });
-      } else if (action.successMessage !== undefined) {
-        report({ tone: "success", text: translateKey(action.successMessage) });
+        setOutcome({ tone: "error", text: dispatcherErrorText(result.error, translateKey) });
+      } else {
+        const text = successTextOf(action, result.data, translateKey);
+        if (text !== undefined) setOutcome({ tone: "success", text });
       }
     } catch {
-      report({ tone: "error", text: translateKey("kumiko.form.error.generic") });
+      setOutcome({ tone: "error", text: translateKey("kumiko.form.error.generic") });
     } finally {
       setBusy(false);
     }

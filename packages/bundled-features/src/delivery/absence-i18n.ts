@@ -32,8 +32,9 @@ export const DELIVERY_ABSENCE_I18N: Readonly<Record<string, LocalizedString>> = 
   "delivery.absence.field.startsOn": { en: "From" },
   "delivery.absence.field.endsOn": { en: "Until (including)" },
   "delivery.absence.help.substituteUserId": {
-    en: "This person gets the messages as well and reads who they stand in for.",
+    en: "This person gets the messages as well and reads who they stand in for. Next time this person is already suggested.",
   },
+  "delivery.absence.help.startsOn": { en: "From today means: it applies right away." },
   "delivery.absence.help.endsOn": {
     en: "The last day of the absence. After it nothing more goes to the substitute.",
   },

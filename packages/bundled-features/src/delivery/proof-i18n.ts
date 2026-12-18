@@ -12,6 +12,7 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.field.kind": { en: "Kind of message" },
   "delivery.proof.field.address": { en: "Address" },
   "delivery.proof.field.when": { en: "Date and time" },
+  "delivery.proof.field.asOf": { en: "Information as of" },
   "delivery.proof.field.onBehalf": { en: "Substitution" },
   "delivery.proof.field.stepSent": { en: "Sent" },
   "delivery.proof.field.stepAccepted": { en: "Accepted by the mail provider" },
@@ -26,11 +27,18 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.sent.waiting": { en: "Not yet, it is waiting to be sent" },
   "delivery.proof.sent.failed": { en: "No, sending failed: {reason}" },
   "delivery.proof.sent.skipped": { en: "No, it was not sent: {reason}" },
+  "delivery.proof.sent.skipped.address_blocked": {
+    en: "No. The address was already blocked because earlier mails came back.",
+  },
+  "delivery.proof.sent.skipped.blocked_address_daily_limit": {
+    en: "No. The address was blocked because earlier mails came back, and the daily limit for such addresses was reached.",
+  },
   "delivery.proof.bounced.yes": { en: "Yes: {reason}" },
   "delivery.proof.bounced.no": { en: "No, not so far" },
-  "delivery.proof.bounced.notSent": { en: "No, the mail was not sent" },
   "delivery.proof.notRead": { en: "We do not know whether the mail was read." },
-  "delivery.proof.keep.until": { en: "The text is kept until {date}." },
+  "delivery.proof.keep.until": {
+    en: "Nobody can change this entry in the app. The text is kept until {date}; if the person deletes their account, it disappears earlier.",
+  },
   "delivery.proof.keep.none": { en: "The text of this kind of message is not kept." },
   "delivery.proof.keep.deleted": {
     en: "The text was deleted with the account. Kind, time and result remain.",
@@ -42,6 +50,7 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "The text was not kept for this message. Kind, time and result remain.",
   },
   "delivery.proof.keep.locked": { en: "The text is kept but cannot be opened right now." },
+  "delivery.proof.keep.notSent": { en: "The mail did not go out, so there is no text." },
   "delivery.proof.next.bounced": {
     en: "Look at the address. Another address or the post is the next step. This page sends nothing again.",
   },

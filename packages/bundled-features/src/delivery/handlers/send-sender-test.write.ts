@@ -6,6 +6,7 @@ import { unprocessable } from "../../shared/index.ts";
 import { EMAIL_CHANNEL_NAME, SENDER_TEST_NOTIFICATION } from "../constants.ts";
 import { readOwnMemberships } from "../member-settings-data.ts";
 import { readOwnEmail } from "../own-address.ts";
+import { SenderConfigKeys, savedReplyTo } from "../sender-settings.ts";
 import { DeliveryErrors } from "../web/public-names.ts";
 
 // Goes to the person who presses the button and to nobody else: the recipient is the caller's own
@@ -53,6 +54,8 @@ export const sendSenderTestWrite = defineWriteHandler({
     if (result.kind === "dispatched" && result.deliveries.some((d) => d.status === "failed")) {
       return unprocessable(DeliveryErrors.senderTestFailed, "delivery.errors.senderTestFailed");
     }
-    return { isSuccess: true, data: { kind: "sent" as const } };
+    // The page tells the person where the answer to the test mail must arrive.
+    const replyTo = savedReplyTo(await ctx.config?.(SenderConfigKeys.replyTo)) ?? "";
+    return { isSuccess: true, data: { kind: "sent" as const, replyTo } };
   },
 });

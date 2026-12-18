@@ -30,7 +30,10 @@ export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Sends one mail to your own address only. Save first: the button works on what is saved.",
   },
   "delivery.sender.test.button": { en: "Test mail to me" },
-  "delivery.sender.test.sent": { en: "The test mail has been sent to your address." },
+  "delivery.sender.test.sent": { en: "Sent to your address." },
+  "delivery.sender.test.sentReply": {
+    en: "Sent to your address. Reply to it: the reply has to arrive at {value}.",
+  },
   "delivery.sender.error.tooLong": { en: "This is too long" },
   "delivery.sender.error.controlCharacter": { en: "One line only, without line breaks" },
   "delivery.sender.error.containsAddress": { en: "The name must not contain an address or an @" },
@@ -43,7 +46,7 @@ export const DELIVERY_SENDER_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.team.appliesToRole": { en: "{role} ({count})" },
   "delivery.team.roleLikeAll": { en: "Same as for everyone. People affected: {count}" },
   "delivery.team.introRole": {
-    en: "This is how notifications are preset for the role {role}. Anyone with several roles gets the stronger setting.",
+    en: "This is how notifications are preset for the role {role}. New team members with this role start with it. Anyone with several roles gets the stronger setting.",
   },
   "delivery.team.roleOwn": { en: "Own default for this role. People affected: {count}" },
   "delivery.team.lockedForAll": { en: "Fixed for everyone, so this role cannot go below it." },

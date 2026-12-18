@@ -21,7 +21,9 @@ export const deliverySenderEs: Readonly<Record<string, string>> = {
   "delivery.sender.test.description":
     "Envía un correo solo a tu propia dirección. Guarda primero: el botón trabaja con lo guardado.",
   "delivery.sender.test.button": "Correo de prueba para mí",
-  "delivery.sender.test.sent": "El correo de prueba se ha enviado a tu dirección.",
+  "delivery.sender.test.sent": "Enviado a tu dirección.",
+  "delivery.sender.test.sentReply":
+    "Enviado a tu dirección. Responde a él: la respuesta debe llegar a {value}.",
   "delivery.sender.error.tooLong": "Es demasiado largo",
   "delivery.sender.error.controlCharacter": "Solo una línea, sin saltos de línea",
   "delivery.sender.error.containsAddress": "El nombre no puede contener una dirección ni una @",
@@ -37,7 +39,7 @@ export const deliverySenderEs: Readonly<Record<string, string>> = {
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Igual que para todos. Personas afectadas: {count}",
   "delivery.team.introRole":
-    "Así están preconfiguradas las notificaciones para el rol {role}. Quien tiene varios roles recibe el ajuste más fuerte.",
+    "Así están preconfiguradas las notificaciones para el rol {role}. Las personas nuevas con este rol empiezan con ello. Quien tiene varios roles recibe el ajuste más fuerte.",
   "delivery.team.roleOwn": "Valor propio para este rol. Personas afectadas: {count}",
   "delivery.team.lockedForAll": "Fijado para todos, por eso este rol no puede quedar por debajo.",
   "delivery.team.resetToAll": "Igual que para todos",

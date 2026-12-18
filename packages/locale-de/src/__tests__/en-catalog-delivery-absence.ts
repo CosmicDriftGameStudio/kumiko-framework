@@ -27,7 +27,8 @@ export const deliveryAbsenceEnCatalog: Readonly<Record<string, string>> = {
   "delivery.absence.field.startsOn": "From",
   "delivery.absence.field.endsOn": "Until (including)",
   "delivery.absence.help.substituteUserId":
-    "This person gets the messages as well and reads who they stand in for.",
+    "This person gets the messages as well and reads who they stand in for. Next time this person is already suggested.",
+  "delivery.absence.help.startsOn": "From today means: it applies right away.",
   "delivery.absence.help.endsOn":
     "The last day of the absence. After it nothing more goes to the substitute.",
   "delivery.absence.submit": "Enter substitute",

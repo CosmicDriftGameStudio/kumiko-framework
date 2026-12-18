@@ -28,7 +28,8 @@ export const deliveryAbsenceEs: Readonly<Record<string, string>> = {
   "delivery.absence.field.startsOn": "Desde",
   "delivery.absence.field.endsOn": "Hasta (inclusive)",
   "delivery.absence.help.substituteUserId":
-    "Esta persona también recibe los avisos y lee a quién sustituye.",
+    "Esta persona también recibe los avisos y lee a quién sustituye. En la próxima entrada esta persona ya aparece sugerida.",
+  "delivery.absence.help.startsOn": "Desde hoy significa: vale de inmediato.",
   "delivery.absence.help.endsOn":
     "El último día de la ausencia. Después ya no llega nada al suplente.",
   "delivery.absence.submit": "Registrar suplencia",

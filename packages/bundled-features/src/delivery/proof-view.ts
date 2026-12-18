@@ -18,7 +18,17 @@ export type ProofStages = {
   readonly accepted: ProofNote;
   readonly bounced: ProofNote;
   readonly cameBack: boolean;
+  // False for a mail that never left: "accepted" and "came back" have nothing to say about it.
+  readonly wasSent: boolean;
+  // Failed or skipped for good, as opposed to still waiting: there will be no text.
+  readonly neverLeft: boolean;
 };
+
+// Skip reasons that get their own sentence on the proof because the log line alone does not explain them.
+const OWN_SENTENCE_SKIP_REASONS: readonly string[] = [
+  "address_blocked",
+  "blocked_address_daily_limit",
+];
 
 // A mail row never carries an http_NNN code (chat channels do), so that case reads as a channel error.
 function reasonKey(error: DeliveryErrorCode | null): string {
@@ -39,15 +49,22 @@ export function proofStages(row: ProofStageInput): ProofStages {
       ? { key: "delivery.proof.sent.waiting" }
       : row.status === "failed"
         ? { key: "delivery.proof.sent.failed", keyParams }
-        : { key: "delivery.proof.sent.skipped", keyParams };
+        : row.error !== null && OWN_SENTENCE_SKIP_REASONS.includes(row.error)
+          ? { key: `delivery.proof.sent.skipped.${row.error}` }
+          : { key: "delivery.proof.sent.skipped", keyParams };
   const accepted: ProofNote =
     row.confirmed === true ? { key: "delivery.proof.yes" } : { key: "delivery.proof.unknown" };
   const bounced: ProofNote = cameBack
     ? { key: "delivery.proof.bounced.yes", keyParams }
-    : wasSent
-      ? { key: "delivery.proof.bounced.no" }
-      : { key: "delivery.proof.bounced.notSent" };
-  return { sent, accepted, bounced, cameBack };
+    : { key: "delivery.proof.bounced.no" };
+  return {
+    sent,
+    accepted,
+    bounced,
+    cameBack,
+    wasSent,
+    neverLeft: !wasSent && row.status !== "queued",
+  };
 }
 
 // A proof shows the mail's HTML as text: the mail's own text part is uppercased by the renderer.

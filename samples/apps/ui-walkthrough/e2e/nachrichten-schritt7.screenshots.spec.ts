@@ -67,7 +67,7 @@ async function openProofOf(page: Page, resultText: RegExp | string): Promise<voi
     .filter({ hasText: "E-Mail" })
     .filter({ hasText: resultText });
   await mailRow.last().click();
-  await expect(page.getByText("Vom Anbieter angenommen").first()).toBeVisible();
+  await expect(page.getByText("Stand der Angaben").first()).toBeVisible();
 }
 
 test("protocol with filters and a substitute row", async ({ page }) => {
@@ -128,6 +128,18 @@ test("sender with preview", async ({ page }) => {
   await page.getByLabel("Antworten gehen an").fill("verwaltung@hv-berger.example");
   await expect(page.getByText("So sehen es die Empfänger")).toBeVisible();
   await shot(page, "absender");
+});
+
+test("sender test mail says it went out and what to check", async ({ page }) => {
+  await signInNotices(page, NOTICES_PEOPLE.thomas.email);
+  await page.goto("/sender-settings");
+  await page.getByLabel("Antworten gehen an").fill("verwaltung@hv-berger.example");
+  // The "sender with preview" test may have saved this value already; then nothing is left to save.
+  const save = page.getByRole("button", { name: "Änderungen speichern" });
+  if (await save.isEnabled()) await save.click();
+  await page.getByRole("button", { name: "Test-Mail an mich" }).click();
+  await expect(page.getByText("Abgeschickt an deine Adresse.")).toBeVisible();
+  await shot(page, "absender-test");
 });
 
 test("team defaults with a chosen role", async ({ page }) => {

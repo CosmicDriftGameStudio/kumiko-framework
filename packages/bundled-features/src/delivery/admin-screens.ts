@@ -120,13 +120,14 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
             "tenantName",
             "typeLabel",
             "recipientLabel",
-            "address",
+            { field: "address", visible: { field: "hasAddress", eq: true } },
             "whenText",
             {
               field: "onBehalfNote",
               renderer: NOTE_RENDERER,
               visible: { field: "isOnBehalf", eq: true },
             },
+            "asOfText",
           ],
         },
         {
@@ -134,9 +135,21 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
           width: "half",
           fields: [
             { field: "stepSent", renderer: NOTE_RENDERER },
-            { field: "stepAccepted", renderer: NOTE_RENDERER },
-            { field: "stepBounced", renderer: NOTE_RENDERER },
-            { field: "notReadNote", renderer: NOTE_RENDERER },
+            {
+              field: "stepAccepted",
+              renderer: NOTE_RENDERER,
+              visible: { field: "wasSent", eq: true },
+            },
+            {
+              field: "stepBounced",
+              renderer: NOTE_RENDERER,
+              visible: { field: "wasSent", eq: true },
+            },
+            {
+              field: "notReadNote",
+              renderer: NOTE_RENDERER,
+              visible: { field: "wasSent", eq: true },
+            },
           ],
         },
         {
@@ -159,6 +172,7 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
       recipientLabel: i18nKey("delivery.log.col.recipient"),
       address: i18nKey("delivery.proof.field.address"),
       whenText: i18nKey("delivery.proof.field.when"),
+      asOfText: i18nKey("delivery.proof.field.asOf"),
       onBehalfNote: i18nKey("delivery.proof.field.onBehalf"),
       stepSent: i18nKey("delivery.proof.field.stepSent"),
       stepAccepted: i18nKey("delivery.proof.field.stepAccepted"),

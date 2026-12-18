@@ -20,7 +20,9 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "delivery.sender.test.description":
     "Sends one mail to your own address only. Save first: the button works on what is saved.",
   "delivery.sender.test.button": "Test mail to me",
-  "delivery.sender.test.sent": "The test mail has been sent to your address.",
+  "delivery.sender.test.sent": "Sent to your address.",
+  "delivery.sender.test.sentReply":
+    "Sent to your address. Reply to it: the reply has to arrive at {value}.",
   "delivery.sender.error.tooLong": "This is too long",
   "delivery.sender.error.controlCharacter": "One line only, without line breaks",
   "delivery.sender.error.containsAddress": "The name must not contain an address or an @",
@@ -36,7 +38,7 @@ export const deliverySenderEnCatalog: Readonly<Record<string, string>> = {
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Same as for everyone. People affected: {count}",
   "delivery.team.introRole":
-    "This is how notifications are preset for the role {role}. Anyone with several roles gets the stronger setting.",
+    "This is how notifications are preset for the role {role}. New team members with this role start with it. Anyone with several roles gets the stronger setting.",
   "delivery.team.roleOwn": "Own default for this role. People affected: {count}",
   "delivery.team.lockedForAll": "Fixed for everyone, so this role cannot go below it.",
   "delivery.team.resetToAll": "Same as for everyone",

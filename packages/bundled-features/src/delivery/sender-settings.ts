@@ -49,6 +49,10 @@ export function senderIssue(field: SenderField, value: string): SenderIssue | nu
   return replyToSchema.safeParse(value.trim()).success ? null : "invalidAddress";
 }
 
+export function savedReplyTo(raw: unknown): string | undefined {
+  return cleanValue("replyTo", raw);
+}
+
 export type TenantSender = { readonly fromName?: string; readonly replyTo?: string };
 
 function cleanValue(field: SenderField, raw: unknown): string | undefined {

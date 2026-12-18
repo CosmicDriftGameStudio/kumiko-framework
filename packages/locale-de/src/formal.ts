@@ -670,6 +670,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonLockedWhenUnread":
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Ihre Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
   "delivery.errors.absenceOnlyOwn": "Sie können nur für sich selbst eine Vertretung eintragen.",
+  "delivery.absence.empty.hint":
+    "Tragen Sie ein, wer einspringt, wenn jemand weg ist. Am letzten Tag endet sie von selbst.",
   "delivery.errors.modeOrEnabled":
     "Geben Sie entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
   "delivery.errors.lockedByPolicy":
@@ -688,7 +690,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Ihre Mails kommen unter diesem Namen an, Antworten gehen an die Adresse darunter. Die Absenderadresse selbst bleibt dieselbe. Login- und Sicherheitsmails kommen weiter unter dem Namen der App. Nichts ändert sich, bis Sie speichern.",
   "delivery.sender.test.description":
     "Schickt eine Mail nur an Ihre eigene Adresse. Erst speichern: Der Knopf arbeitet mit dem Gespeicherten.",
-  "delivery.sender.test.sent": "Die Test-Mail ist an Ihre Adresse abgeschickt.",
+  "delivery.sender.test.sent": "Abgeschickt an Ihre Adresse.",
+  "delivery.sender.test.sentReply":
+    "Abgeschickt an Ihre Adresse. Antworten Sie darauf: Die Antwort muss bei {value} ankommen.",
   "mail.senderTest.subject": "Test-Mail: So kommen Ihre Mails an",
   "mail.senderTest.intro":
     "Das ist eine Test-Mail, nur an Sie geschickt. Der Name vor der Adresse und die Adresse für Antworten sind die, die Sie für {workspace} gespeichert haben. Sonst hat sie niemand bekommen.",

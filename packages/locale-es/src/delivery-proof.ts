@@ -11,6 +11,7 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.field.kind": "Tipo de mensaje",
   "delivery.proof.field.address": "Dirección",
   "delivery.proof.field.when": "Fecha y hora",
+  "delivery.proof.field.asOf": "Estado de los datos",
   "delivery.proof.field.onBehalf": "Suplencia",
   "delivery.proof.field.stepSent": "Enviado",
   "delivery.proof.field.stepAccepted": "Aceptado por el proveedor de correo",
@@ -25,11 +26,15 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.sent.waiting": "Todavía no, está esperando para enviarse",
   "delivery.proof.sent.failed": "No, el envío ha fallado: {reason}",
   "delivery.proof.sent.skipped": "No, no se envió: {reason}",
+  "delivery.proof.sent.skipped.address_blocked":
+    "No. La dirección ya estaba bloqueada porque correos anteriores fueron devueltos.",
+  "delivery.proof.sent.skipped.blocked_address_daily_limit":
+    "No. La dirección estaba bloqueada porque correos anteriores fueron devueltos, y se alcanzó el límite diario para estas direcciones.",
   "delivery.proof.bounced.yes": "Sí: {reason}",
   "delivery.proof.bounced.no": "No, hasta ahora no",
-  "delivery.proof.bounced.notSent": "No, el correo no se envió",
   "delivery.proof.notRead": "No sabemos si se leyó el correo.",
-  "delivery.proof.keep.until": "El texto se conserva hasta el {date}.",
+  "delivery.proof.keep.until":
+    "En la app nadie puede modificar este registro. El texto se conserva hasta el {date}; si la persona elimina su cuenta, desaparece antes.",
   "delivery.proof.keep.none": "El texto de este tipo de mensaje no se conserva.",
   "delivery.proof.keep.deleted":
     "El texto se borró junto con la cuenta. El tipo, la hora y el resultado se conservan.",
@@ -38,6 +43,7 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.keep.missing":
     "No se conservó ningún texto de este mensaje. El tipo, la hora y el resultado se conservan.",
   "delivery.proof.keep.locked": "El texto se conserva, pero ahora mismo no se puede abrir.",
+  "delivery.proof.keep.notSent": "El correo no salió, por eso no hay texto.",
   "delivery.proof.next.bounced":
     "Mira la dirección. El siguiente paso es otra dirección o el correo postal. Esta página no vuelve a enviar nada.",
   "delivery.proof.viewAddress": "Ver la dirección",
