@@ -3,9 +3,16 @@ name: kumiko-mcp-server
 description: Turn a Kumiko app into an MCP server and connect it to Claude. Use when the user wants Claude, Claude Code or n8n to read or call the data and handlers of their Kumiko app, asks for an MCP connector, a personal access token (kmcp_), or mentions the mcp-server feature.
 ---
 
-Kumiko apps from version 0.429.0 can answer MCP at `POST /api/mcp`. The app's low-risk query handlers become tools, limited by token scopes and the token owner's roles. Check the installed framework version first; older apps need the `upgrade-kumiko` skill.
+Kumiko apps from version 0.429.0 can answer MCP at `POST /api/mcp`. Only the generated entity tools (get, list, search, find-by) are exposed automatically, limited by token scopes and the token owner's roles. Own query handlers and proposal writes need an allowlist. Check the installed framework version first; older apps need the `upgrade-kumiko` skill.
 
-For options, write tools, token rules and error codes read the `mcp-server` entry in `node_modules/@cosmicdrift/kumiko-framework/agents/features.md` and the factories in `agents/features-index.md`. Do not guess them.
+`createMcpServerFeature` options:
+- `queryAllowlist: [qn, ...]`: own query handlers to expose as tools. Not listed means never a tool. An approved handler must not return personal data under its own field names: PII stripping only knows entity field names.
+- `writeAllowlist: [qn, ...]`: write handlers to expose; only `effect: "proposal"` ones ever are.
+- `generatedTools` (default true): `false` leaves only the allowlisted handlers.
+- `originAllowlist`: browser origins allowed to call the route (requests without `Origin` pass).
+- `oauth`: discovery metadata for OAuth clients; needs `auth.publicOrigin`.
+
+If a custom handler is missing or the tool list is empty, the cause is usually a missing allowlist entry. Details: `agents/features.md` in the framework package (`node_modules/@cosmicdrift/kumiko-framework/`); do not guess options.
 
 ## 1. Switch it on
 
@@ -32,4 +39,4 @@ Ask a question the scope covers. If the client lists no tools, the user tests th
 curl -s https://<your-app>/api/mcp -H "Authorization: Bearer $KUMIKO_MCP_TOKEN" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-403 `pat_not_mcp`: the token is not of kind `mcp`. 403 `feature_disabled`: `mcp-server` or `audit` is off for the tenant. Empty list: no low-risk query is covered by both the scopes and the owner's roles.
+403 `pat_not_mcp`: the token is not of kind `mcp`. 403 `feature_disabled`: `mcp-server` or `audit` is off for the tenant. 403 `origin_not_allowed`: browser origin missing in `originAllowlist`. Tool errors: `unknown_tool`, `timeout` (30 s), `result_too_large` (1 MiB), `budget_exceeded`. Empty list: no exposable query is covered by both the scopes and the owner's roles, or the handler is not in `queryAllowlist`.

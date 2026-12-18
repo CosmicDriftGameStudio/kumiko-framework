@@ -7,7 +7,9 @@ Kumiko apps are declared, not wired. Entities, handlers, screens and navigation 
 
 ## 1. Get a project
 
-- New app: `bun create kumiko-app <name>`, then `cd <name>` and `bun install`. Use bun, not npm or npx.
+- New app: `bun create kumiko-app <name> --yes` (without `--yes` an interactive picker opens). Use bun, not npm or npx. `--blank` scaffolds no demo data, so `src/features/tasks/feature.ts` does not exist; use the worked examples in `agents/examples.md` instead.
+- Then `cd <name>`, `bun install`, `cp .env.example .env`. Set `JWT_SECRET`, `KUMIKO_SECRETS_MASTER_KEY_V1` and, with the demo starter, `DEMO_ADMIN_PASSWORD` locally with `openssl rand` (for example `openssl rand -hex 32`); never print the values. Run `docker compose up -d` before `bun dev`.
+- `bun run boot` exits 0 with a message when variables are missing; that is no proof the app works. Check the output, not only the exit code.
 - Existing app: confirm `kumiko.config.ts` exists in the project root.
 - Docs for the user: https://docs.kumiko.rocks
 
