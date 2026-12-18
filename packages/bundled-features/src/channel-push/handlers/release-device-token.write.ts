@@ -12,6 +12,9 @@ export const releaseDeviceTokenWrite = defineWriteHandler({
     openToAll: {
       reason:
         "each signed-in user takes the push token of the device behind their own session away from every other session; the caller's session comes from the session, never from the payload, and nothing is stored for the caller",
+      // The owner binding of entity access rules does not apply to a hand-written handler in a
+      // systemScope feature, so the binding is stated here instead.
+      personalData: "tenant-members",
     },
   },
   description:
