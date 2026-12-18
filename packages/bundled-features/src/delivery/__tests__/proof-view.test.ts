@@ -31,13 +31,33 @@ describe("proofStages", () => {
 });
 
 describe("proofPlainText", () => {
-  test("takes the text part as it is", () => {
-    expect(proofPlainText({ subject: "s", html: "<p>x</p>", text: "Hallo" })).toBe("Hallo");
+  test("takes the html before the text part, so the mail's uppercased text part does not show", () => {
+    const content = {
+      subject: "s",
+      address: "a@example.com",
+      html: "<h1>Erinnerung</h1><p>Hallo</p>",
+      text: "ERINNERUNG\n\nHALLO",
+    };
+    expect(proofPlainText(content)).toBe("Erinnerung\n\nHallo");
+  });
+
+  test("falls back to the text part without html", () => {
+    expect(proofPlainText({ subject: "s", address: "a@example.com", text: "Hallo" })).toBe("Hallo");
+  });
+
+  test("never shows more than one blank line in a row", () => {
+    const text = proofPlainText({
+      subject: "s",
+      address: "a@example.com",
+      html: "<p>Eins</p><br><br><br><p>Zwei</p>",
+    });
+    expect(text).not.toMatch(/\n{3,}/);
   });
 
   test("turns html into text and drops the address behind a link", () => {
     const text = proofPlainText({
       subject: "s",
+      address: "a@example.com",
       html: '<p>Bitte <a href="https://example.com/pay?t=1">hier zahlen</a>.</p>',
     });
     expect(text).toContain("hier zahlen");

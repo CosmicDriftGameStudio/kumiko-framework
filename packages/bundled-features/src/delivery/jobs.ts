@@ -615,6 +615,7 @@ async function sealProofOf(
   ctx: JobContext,
   db: DbConnection,
   registry: Registry,
+  address: string,
   rendered: RenderedMessage | undefined,
 ): Promise<{ readonly error: unknown } | undefined> {
   if (rendered === undefined) return undefined;
@@ -628,6 +629,7 @@ async function sealProofOf(
         tenantId: p.tenantId,
         deliveryAttemptId: p.deliveryAttemptId,
         recipientId: p.recipientId,
+        address,
         rendered,
         now: () => ctx.tz.now(),
       },
@@ -705,7 +707,7 @@ async function sendStep(
     }
   }
 
-  const sealed = await sealProofOf(p, ctx, db, registry, rendered);
+  const sealed = await sealProofOf(p, ctx, db, registry, content.address, rendered);
   if (sealed !== undefined) {
     return failAttempt(ctx, db, registry, p, content.address, "send_failed", sealed.error);
   }

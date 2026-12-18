@@ -36,6 +36,7 @@ type Detail = {
   readonly onBehalfNote: ProofNote | null;
   readonly hasContent: boolean;
   readonly subject: string;
+  readonly address?: string;
   readonly text: string;
   readonly stepSent: ProofNote;
   readonly stepAccepted: ProofNote;
@@ -161,6 +162,7 @@ beforeAll(async () => {
         notificationType: PROVEN,
         content: {
           subject,
+          address: `${subject.split(" ")[0]?.toLowerCase()}@example.com`,
           html: `<p>${subject}</p><p><a href="https://example.com/pay">Jetzt zahlen</a></p>`,
         },
         keepUntil,
@@ -182,6 +184,7 @@ describe("proof page", () => {
     expect(detail.recipientLabel).toBe("Anna Berger");
     expect(detail.hasContent).toBe(true);
     expect(detail.subject).toBe("Mahnung Nr. 4711");
+    expect(detail.address).toBe("mahnung@example.com");
     expect(detail.text).toContain("Mahnung Nr. 4711");
     expect(detail.text).not.toContain("https://example.com/pay");
     expect(detail.text).not.toContain("<a");
@@ -214,6 +217,7 @@ describe("proof page", () => {
   test("a kind of message without proof says that no text is kept", async () => {
     const detail = await detailOf(ids.noProof);
     expect(detail.hasContent).toBe(false);
+    expect(detail.address ?? "").not.toContain("@example.com");
     expect(detail.keepNote).toEqual({ key: "delivery.proof.keep.none" });
   });
 
@@ -228,6 +232,8 @@ describe("proof page", () => {
     const detail = await detailOf(ids.deleted);
     expect(detail.hasContent).toBe(false);
     expect(detail.subject).toBe("");
+    // Only the masked address stays; the full one went with the text.
+    expect(detail.address ?? "").not.toContain("geheim@example.com");
     expect(detail.text).toBe("");
     expect(detail.keepNote).toEqual({ key: "delivery.proof.keep.deleted" });
     expect(detail.stepSent).toEqual({ key: "delivery.proof.sent.yes" });

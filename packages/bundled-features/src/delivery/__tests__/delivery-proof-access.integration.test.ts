@@ -101,7 +101,11 @@ async function seedStack(withAudit: boolean): Promise<{ stack: TestStack; attemp
       deliveryAttemptId: attemptId,
       recipientId: annaId,
       notificationType: PROVEN,
-      content: { subject: "Mahnung Nr. 4711", html: "<p>Mahnung Nr. 4711</p>" },
+      content: {
+        subject: "Mahnung Nr. 4711",
+        address: "anna@example.com",
+        html: "<p>Mahnung Nr. 4711</p>",
+      },
       keepUntil: Temporal.Now.instant().add({ hours: 24 * 365 * 3 }),
     },
     undefined,
@@ -142,7 +146,13 @@ describe("opening a proof text with the audit feature", () => {
   });
 
   test("opening the text writes exactly one entry with the person who opened it and no address", async () => {
-    await stack.http.queryOk(PROOF_DETAIL_QUERY, { id: attemptId }, admin);
+    const detail = await stack.http.queryOk<{ address: string }>(
+      PROOF_DETAIL_QUERY,
+      { id: attemptId },
+      admin,
+    );
+    // The owner sees the full address; the access log below must not carry it.
+    expect(detail.address).toBe("anna@example.com");
     const rows = await accessRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({

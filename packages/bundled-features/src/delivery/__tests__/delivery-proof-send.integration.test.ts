@@ -212,6 +212,7 @@ describe("the proof of a mandatory mail", () => {
     expect(proof?.content).not.toContain("Mahnung Nr. 4711");
     const opened = await openProofContent(proof?.content ?? "", { tenantId }, cipher);
     expect(opened?.subject).toBe("Mahnung Nr. 4711");
+    expect(opened?.address).toBe(`${userId}@mail.test`);
     expect(opened?.text).toContain("Mahnung Nr. 4711");
     // Without the key the text stays closed.
     expect(await openProofContent(proof?.content ?? "", { tenantId }, undefined)).toBeNull();

@@ -140,7 +140,6 @@ function proofDetailScreen(roles: readonly string[]): ProjectionDetailScreenDefi
           ],
         },
         {
-          title: i18nKey("delivery.proof.section.text"),
           visibleWhen: { field: "hasContent", eq: true },
           fields: [
             { field: "text", renderer: TEXT_RENDERER },

@@ -3,7 +3,7 @@
 export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "screen:delivery-proof-detail.title": "Proof of delivery",
   "delivery.proof.subline": "Email to {name}, {when}",
-  "delivery.proof.section.send": "Delivery",
+  "delivery.proof.section.send": "Delivery proof",
   "delivery.proof.section.known": "What we know",
   "delivery.proof.section.text": "Text of the mail",
   "delivery.proof.field.tenant": "Property management",
@@ -16,7 +16,7 @@ export const deliveryProofEnCatalog: Readonly<Record<string, string>> = {
   "delivery.proof.field.stepBounced": "Came back",
   "delivery.proof.field.read": "Read",
   "delivery.proof.field.nextStep": "What to do next",
-  "delivery.proof.field.text": "Text",
+  "delivery.proof.field.text": "Text of the mail",
   "delivery.proof.field.keep": "Kept",
   "delivery.proof.yes": "Yes",
   "delivery.proof.unknown": "We do not know",

@@ -134,7 +134,8 @@ export function createProofDetailQuery(roles: readonly string[]) {
         id: row.id,
         typeLabel: shown.typeLabel,
         recipientLabel: shown.recipientLabel,
-        address: shown.recipient,
+        // The full address only comes from the kept proof; without it the masked one stays.
+        address: content?.address ?? shown.recipient,
         tenantName: tenantNames.get(tenantId) ?? "",
         // The mail's own subject titles the page; without a kept text the kind does.
         heading: content?.subject ?? shown.typeLabel,

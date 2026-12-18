@@ -490,9 +490,9 @@ function gridCellsOf(rendered: readonly RenderedSection[]): readonly GridCell[] 
 }
 
 const SIX_COLUMN_SPAN = {
-  half: "lg:col-span-3",
-  third: "lg:col-span-2",
-  "two-thirds": "lg:col-span-4",
+  half: "lg:col-span-3 print:col-span-3",
+  third: "lg:col-span-2 print:col-span-2",
+  "two-thirds": "lg:col-span-4 print:col-span-4",
 } as const;
 
 function cellWidthTestId(width: "half" | "third" | "two-thirds" | undefined): string | undefined {
@@ -572,8 +572,8 @@ function renderCardGrid(
       testId="section-grid"
       className={
         sixColumns
-          ? "grid grid-cols-1 gap-4 lg:grid-cols-[repeat(6,minmax(0,1fr))]"
-          : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+          ? "grid grid-cols-1 gap-4 lg:grid-cols-[repeat(6,minmax(0,1fr))] print:grid-cols-[repeat(6,minmax(0,1fr))]"
+          : "grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
       }
     >
       {gridCellsOf(rendered).map((cell) => renderGridCell(cell, sixColumns, FillContainer))}

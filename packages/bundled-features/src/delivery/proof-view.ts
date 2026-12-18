@@ -50,12 +50,12 @@ export function proofStages(row: ProofStageInput): ProofStages {
   return { sent, accepted, bounced, cameBack };
 }
 
-// A proof shows the text part. Mails without one are turned into text; links stay unclickable
-// because nothing here renders markup, and the address behind a link text is dropped.
+// A proof shows the mail's HTML as text: the mail's own text part is uppercased by the renderer.
+// Links stay unclickable because nothing here renders markup, and the address behind a link text
+// is dropped.
 export function proofPlainText(content: ProofContent): string {
-  if (content.text !== undefined && content.text.trim() !== "") return content.text;
-  if (content.html === undefined) return "";
-  return htmlToText(content.html, {
+  if (content.html === undefined || content.html.trim() === "") return content.text ?? "";
+  const converted = htmlToText(content.html, {
     wordwrap: false,
     selectors: [
       { selector: "a", options: { ignoreHref: true } },
@@ -67,4 +67,5 @@ export function proofPlainText(content: ProofContent): string {
       })),
     ],
   });
+  return converted.replace(/\n{3,}/g, "\n\n").trim();
 }

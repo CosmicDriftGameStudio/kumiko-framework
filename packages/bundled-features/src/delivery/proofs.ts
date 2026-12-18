@@ -26,6 +26,8 @@ const FALLBACK_REQUEST_ID = "delivery-proof";
 
 export const proofContentSchema = z.object({
   subject: z.string(),
+  // The address the mail really went to; sealed with the text so it goes with the account.
+  address: z.string(),
   html: z.string().optional(),
   text: z.string().optional(),
 });
@@ -175,6 +177,7 @@ export type SealMailProofInput = {
   readonly tenantId: string;
   readonly deliveryAttemptId: string;
   readonly recipientId: string | null;
+  readonly address: string;
   readonly rendered: { readonly subject: string; readonly html?: string; readonly text?: string };
   readonly now: () => Temporal.Instant;
 };
@@ -200,6 +203,7 @@ export async function sealMailProof(
       notificationType: input.notificationType,
       content: {
         subject: input.rendered.subject,
+        address: input.address,
         html: input.rendered.html,
         ...(input.rendered.text !== undefined && { text: input.rendered.text }),
       },

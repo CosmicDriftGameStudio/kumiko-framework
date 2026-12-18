@@ -85,7 +85,7 @@ async function proofFor(recipientId: string, subject: string): Promise<void> {
       deliveryAttemptId: `dddddddd-dddd-4ddd-8ddd-${attemptCounter.toString().padStart(12, "0")}`,
       recipientId,
       notificationType: "app:notify:contract",
-      content: { subject, text: `text of ${subject}` },
+      content: { subject, address: "person@example.com", text: `text of ${subject}` },
       keepUntil: Temporal.Now.instant().add({ hours: 24 }),
     },
     undefined,

@@ -5,6 +5,7 @@
 
 import {
   captureScreenshot,
+  E2E_TIMEOUT_MS,
   expect,
   boundaryGuardedTest as test,
 } from "@cosmicdrift/kumiko-testing/e2e";
@@ -57,8 +58,10 @@ async function shot(page: Page, name: string, withPhone = false): Promise<void> 
 async function openProofOf(page: Page, resultText: RegExp | string): Promise<void> {
   await expect(async () => {
     await page.goto("/delivery-log");
-    await expect(page.getByText("Unzustellbar").first()).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 60_000 });
+    await expect(page.getByText("Unzustellbar").first()).toBeVisible({
+      timeout: E2E_TIMEOUT_MS.expect,
+    });
+  }).toPass({ timeout: E2E_TIMEOUT_MS.poll });
   const mailRow = page
     .getByRole("row")
     .filter({ hasText: "E-Mail" })

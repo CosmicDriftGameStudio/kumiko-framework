@@ -5,7 +5,7 @@ type LocalizedString = { readonly en: string };
 export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:delivery-proof-detail.title": { en: "Proof of delivery" },
   "delivery.proof.subline": { en: "Email to {name}, {when}" },
-  "delivery.proof.section.send": { en: "Delivery" },
+  "delivery.proof.section.send": { en: "Delivery proof" },
   "delivery.proof.section.known": { en: "What we know" },
   "delivery.proof.section.text": { en: "Text of the mail" },
   "delivery.proof.field.tenant": { en: "Property management" },
@@ -18,7 +18,7 @@ export const DELIVERY_PROOF_I18N: Readonly<Record<string, LocalizedString>> = {
   "delivery.proof.field.stepBounced": { en: "Came back" },
   "delivery.proof.field.read": { en: "Read" },
   "delivery.proof.field.nextStep": { en: "What to do next" },
-  "delivery.proof.field.text": { en: "Text" },
+  "delivery.proof.field.text": { en: "Text of the mail" },
   "delivery.proof.field.keep": { en: "Kept" },
   "delivery.proof.yes": { en: "Yes" },
   "delivery.proof.unknown": { en: "We do not know" },

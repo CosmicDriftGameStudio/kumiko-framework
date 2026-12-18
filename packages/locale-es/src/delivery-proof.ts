@@ -4,7 +4,7 @@
 export const deliveryProofEs: Readonly<Record<string, string>> = {
   "screen:delivery-proof-detail.title": "Justificante del correo",
   "delivery.proof.subline": "Correo a {name}, {when}",
-  "delivery.proof.section.send": "Envío",
+  "delivery.proof.section.send": "Comprobante de envío",
   "delivery.proof.section.known": "Lo que sabemos",
   "delivery.proof.section.text": "Texto del correo",
   "delivery.proof.field.tenant": "Administración",
@@ -17,7 +17,7 @@ export const deliveryProofEs: Readonly<Record<string, string>> = {
   "delivery.proof.field.stepBounced": "Devuelto",
   "delivery.proof.field.read": "Leído",
   "delivery.proof.field.nextStep": "Cómo continuar",
-  "delivery.proof.field.text": "Texto",
+  "delivery.proof.field.text": "Texto del correo",
   "delivery.proof.field.keep": "Conservación",
   "delivery.proof.yes": "Sí",
   "delivery.proof.unknown": "No lo sabemos",

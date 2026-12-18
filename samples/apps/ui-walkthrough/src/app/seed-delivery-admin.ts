@@ -59,6 +59,13 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     memberships: [{ ...DELIVERY_ADMIN_TENANT, roles: ["Admin"] }],
   });
   const recipient: SessionUser = { id: id as SessionUser["id"], tenantId, roles: ["Admin"] };
+  // The template seed created this account without a language; the mails read in the person's own.
+  const me = await stack.http.queryOk<{ version: number }>("user:query:user:me", {}, recipient);
+  await stack.http.writeOk(
+    "user:write:user:update",
+    { id, version: me.version, changes: { locale: "de" } },
+    recipient,
+  );
   const operator = createSystemUser(SYSTEM_TENANT_ID);
   // A real account, so the hold list can show who set it; the system user has no name to resolve.
   const platformAdmin = await seedAdmin(stack.db, {
@@ -88,10 +95,14 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     );
     return rows.filter((row) => row.channel === "email");
   };
-  const notice = (kind: (typeof NoticeKinds)[keyof typeof NoticeKinds], title: string) =>
+  const notice = (
+    kind: (typeof NoticeKinds)[keyof typeof NoticeKinds],
+    title: string,
+    detail = "",
+  ) =>
     stack.http.writeOk(
       "notices:write:notice:send",
-      { to: id, kind, title, detail: "", firstName: "A." },
+      { to: id, kind, title, detail, firstName: "A." },
       recipient,
     );
   // The send job runs in the background: wait until the new mail left, then report on it.
@@ -143,7 +154,11 @@ export const seedDeliveryAdmin: SeedFn = async (stack) => {
     }
 
     await daysAgo(DELIVERED_DAYS_AGO, () =>
-      notice(NoticeKinds.reminder, "Erinnerung: Wartung der Heizung am 12.01."),
+      notice(
+        NoticeKinds.reminder,
+        "Erinnerung: Wartung der Heizung am 12.01.",
+        "Am 12.01. wird zwischen 8 und 10 Uhr die Heizung in Ihrer Wohnung gewartet. Bitte ermöglichen Sie den Zugang.",
+      ),
     );
     const first = await sentMail(new Set());
     await report(first.id, "delivered", "seed-delivered-1");

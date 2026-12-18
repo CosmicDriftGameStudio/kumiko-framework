@@ -333,6 +333,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
             tenantId,
             deliveryAttemptId: attemptId,
             recipientId,
+            address,
             rendered,
             now: () => Temporal.Now.instant(),
           },
