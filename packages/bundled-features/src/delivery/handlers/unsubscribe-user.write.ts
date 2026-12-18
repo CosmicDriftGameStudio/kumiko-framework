@@ -1,7 +1,6 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { collectedMailHoursOf } from "../collected-mail-hours.ts";
 import {
   isPreparedPreference,
   lockedPolicyAbove,
@@ -41,28 +40,29 @@ export const unsubscribeUserWrite = defineWriteHandler({
       });
     }
     const { tenantId } = event.user;
-    const collectedHours = collectedMailHoursOf(ctx.registry);
     const current = currentNotificationType(ctx.registry, event.payload.notificationType);
     const entry = catalogEntryOf(ctx.registry, current);
     // The link was approved for the whole topic, so a notification of the catalog switches its
     // category off; the rest keeps the single-notification row.
     const topic = entry !== undefined && !overridesOptOut(entry) ? entry : undefined;
-    const prepared = prepareMemberPreference(
-      ctx.registry,
-      {
-        ...event.payload,
-        notificationType:
-          topic === undefined
-            ? event.payload.notificationType
-            : categoryPreferenceType(topic.category),
-        mode: "never",
-      },
-      collectedHours,
-    );
+    const prepared = prepareMemberPreference(ctx.registry, {
+      ...event.payload,
+      notificationType:
+        topic === undefined
+          ? event.payload.notificationType
+          : categoryPreferenceType(topic.category),
+      mode: "never",
+    });
     if (!isPreparedPreference(prepared)) return prepared;
     const db = ctx.systemDb.scopedTo(tenantId);
     // A locked default is a floor: writing "never" would only store a choice the gate ignores.
-    const lock = await lockedPolicyAbove(db, ctx.registry, tenantId, event.payload.userId, prepared);
+    const lock = await lockedPolicyAbove(
+      db,
+      ctx.registry,
+      tenantId,
+      event.payload.userId,
+      prepared,
+    );
     if (lock !== undefined) {
       return answerOf("locked");
     }
@@ -76,7 +76,6 @@ export const unsubscribeUserWrite = defineWriteHandler({
         entry: topic,
         notificationType: current,
         channel: event.payload.channel,
-        collectedHours,
       });
       if ("isSuccess" in outcome) return outcome;
       return answerOf("unsubscribed", outcome.restore);

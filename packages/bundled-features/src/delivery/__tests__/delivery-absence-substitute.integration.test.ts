@@ -4,7 +4,11 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  defineFeature,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
@@ -14,6 +18,7 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import type { ConfigKeyHandle, ConfigKeyType, ConfigValue } from "@cosmicdrift/kumiko-types/config";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
@@ -101,6 +106,16 @@ const probe = defineFeature("absence-probe", (r) => {
   });
 });
 
+async function zoneAccessor(qualifiedKey: string): Promise<string | number | boolean | undefined>;
+async function zoneAccessor<T extends ConfigKeyType>(
+  handle: ConfigKeyHandle<T>,
+): Promise<ConfigValue<T> | undefined>;
+async function zoneAccessor(key: string | ConfigKeyHandle): Promise<string | undefined> {
+  if (key !== "tenant:config:timezone") return undefined;
+  if (failZoneLookup) throw new Error("config store down");
+  return tenantZone;
+}
+
 // Auckland is 13 hours ahead of UTC in December, so its calendar day differs from the UTC one.
 let tenantZone: string | undefined = "Pacific/Auckland";
 let failZoneLookup = false;
@@ -111,9 +126,9 @@ let counter = 0;
 const leader = () => createTestUser({ id: 7001, tenantId, roles: ["TenantAdmin"] });
 
 beforeAll(async () => {
-  localeDe();
   stack = await setupTestStack({
     features: [
+      localeDe(),
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
@@ -124,11 +139,7 @@ beforeAll(async () => {
     extraContext: (deps) => {
       const ctx = createDeliveryTestContext(deps, {
         defaultLocale: "en",
-        tenantConfigFor: () => async (key) => {
-          if (key !== "tenant:config:timezone") return undefined;
-          if (failZoneLookup) throw new Error("config store down");
-          return tenantZone;
-        },
+        tenantConfigFor: () => zoneAccessor,
       });
       service = scopedForTest(ctx.deliveryService);
       return ctx;

@@ -26,11 +26,15 @@ export const deliveryProofDe: Readonly<Record<string, string>> = {
   "delivery.proof.notRead": "Ob die Mail gelesen wurde, wissen wir nicht.",
   "delivery.proof.keep.until": "Der Text bleibt bis {date}.",
   "delivery.proof.keep.none": "Für diese Art wird der Text nicht aufbewahrt.",
-  "delivery.proof.keep.deleted": "Der Text wurde mit dem Konto gelöscht. Art, Zeit und Ergebnis bleiben.",
-  "delivery.proof.keep.expired": "Der Text wird nicht mehr aufbewahrt. Art, Zeit und Ergebnis bleiben.",
-  "delivery.proof.keep.missing": "Zu dieser Nachricht wurde kein Text aufbewahrt. Art, Zeit und Ergebnis bleiben.",
+  "delivery.proof.keep.deleted":
+    "Der Text wurde mit dem Konto gelöscht. Art, Zeit und Ergebnis bleiben.",
+  "delivery.proof.keep.expired":
+    "Der Text wird nicht mehr aufbewahrt. Art, Zeit und Ergebnis bleiben.",
+  "delivery.proof.keep.missing":
+    "Zu dieser Nachricht wurde kein Text aufbewahrt. Art, Zeit und Ergebnis bleiben.",
   "delivery.proof.keep.locked": "Der Text ist aufbewahrt, lässt sich aber gerade nicht öffnen.",
-  "delivery.proof.next.bounced": "Nächster Schritt: eine andere Adresse oder die Post. Die Adresse lässt sich ansehen. Diese Seite schickt nichts erneut ab.",
+  "delivery.proof.next.bounced":
+    "Nächster Schritt: eine andere Adresse oder die Post. Die Adresse lässt sich ansehen. Diese Seite schickt nichts erneut ab.",
   "delivery.proof.viewAddress": "Adresse ansehen",
   "delivery.proof.print": "Drucken",
   "delivery.log.onBehalf": "Vertretung für {name}",

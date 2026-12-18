@@ -2,12 +2,11 @@ import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import * as z from "zod";
-import { unprocessable } from "../shared/index.ts";
-import { EMAIL_CHANNEL_NAME } from "./constants.ts";
-import { readOwnMemberships } from "./member-settings-data.ts";
-import { readOwnEmail } from "./own-address.ts";
-import { SENDER_TEST_NOTIFICATION } from "./sender-settings.ts";
-import { DeliveryErrors } from "./web/public-names.ts";
+import { unprocessable } from "../../shared/index.ts";
+import { EMAIL_CHANNEL_NAME, SENDER_TEST_NOTIFICATION } from "../constants.ts";
+import { readOwnMemberships } from "../member-settings-data.ts";
+import { readOwnEmail } from "../own-address.ts";
+import { DeliveryErrors } from "../web/public-names.ts";
 
 // Goes to the person who presses the button and to nobody else: the recipient is the caller's own
 // user id, never a value from the request.

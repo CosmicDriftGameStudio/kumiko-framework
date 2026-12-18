@@ -10,8 +10,6 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
-  defineFeature,
-  defineWriteHandler,
   type JobContext,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -31,8 +29,8 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import * as z from "zod";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -87,6 +85,17 @@ import {
 import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import {
+  DEADLINE,
+  FIRE,
+  LOGIN,
+  MAIL_ONLY,
+  NO_TITLE,
+  OWN_TEMPLATES,
+  PROMO,
+  probe,
+  REPORT,
+} from "./collected-probe-feature.ts";
+import {
   createDeliveryJobContext,
   createRecordingJobRunner,
   type DispatchedJob,
@@ -101,144 +110,16 @@ const transport = createInMemoryTransport();
 const queued: DispatchedJob[] = [];
 let settingsUrlForMails: string | undefined = "https://app.test/settings/notifications";
 
-const DEADLINE = "collected-probe:notify:deadline";
-const REPORT = "collected-probe:notify:report";
-const LOGIN = "collected-probe:notify:login";
-const FIRE = "collected-probe:notify:fire";
-const PROMO = "collected-probe:notify:promo";
-const MAIL_ONLY = "collected-probe:notify:mailonly";
-const OWN_TEMPLATES = "collected-probe:notify:owntemplates";
-const NO_TITLE = "collected-probe:notify:notitle";
-
 // 06:00 in Berlin (summer time); the first collection time after it is 09:00 = 07:00Z.
 const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
 const AFTER_NINE = new Date("2026-06-10T07:30:00Z");
-
-const probe = defineFeature("collected-probe", (r) => {
-  r.systemScope();
-  r.requires({ features: ["delivery"] });
-  r.translations({
-    keys: {
-      "delivery.category.deadlines.label": { en: "Deadlines" },
-      "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
-      "delivery.category.reports.label": { en: "Reports" },
-      "delivery.category.reports.hint": { en: "Finished reports." },
-      "delivery.category.logins.label": { en: "Sign-ins" },
-      "delivery.category.logins.hint": { en: "New sign-ins." },
-      "delivery.category.fires.label": { en: "Fires" },
-      "delivery.category.fires.hint": { en: "Fires." },
-      "delivery.category.promos.label": { en: "Offers" },
-      "delivery.category.promos.hint": { en: "Offers." },
-      "delivery.category.mailonly.label": { en: "Mail only" },
-      "delivery.category.mailonly.hint": { en: "Only by mail." },
-    },
-  });
-  r.writeHandler(
-    defineWriteHandler({
-      name: "resolve",
-      schema: z.object({ subjectKey: z.string() }),
-      access: { roles: ["User"] },
-      systemScope: true,
-      handler: async (event, ctx) => {
-        await ctx.dispatch.writeAs(
-          createSystemUser(event.user.tenantId),
-          DeliveryHandlers.withdraw,
-          { subjectKey: event.payload.subjectKey },
-        );
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-  r.notification({
-    name: "deadline",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-  });
-  r.notification({
-    name: "report",
-    catalog: {
-      kind: "notice",
-      category: "reports",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 7 * 24 * 60,
-    },
-  });
-  r.notification({
-    name: "login",
-    catalog: {
-      kind: "security",
-      category: "logins",
-      channels: { email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-  });
-  r.notification({
-    name: "promo",
-    requiresOptIn: true,
-    unsubscribe: true,
-    catalog: {
-      kind: "marketing",
-      category: "promos",
-      channels: { inApp: "off", email: "off" },
-      timeToLiveMinutes: 7 * 24 * 60,
-    },
-  });
-  r.notification({
-    name: "mailonly",
-    catalog: {
-      kind: "notice",
-      category: "mailonly",
-      channels: { email: "on" },
-      timeToLiveMinutes: 7 * 24 * 60,
-    },
-  });
-  // The own email template is deliberately terse; the in-app list says more than the mail may.
-  r.notification({
-    name: "owntemplates",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-    templates: {
-      email: () => ({ title: "Something new, please sign in" }),
-      inApp: () => ({ title: "Shown in the list", body: "In-app text with 4,200 EUR" }),
-    },
-  });
-  r.notification({
-    name: "notitle",
-    catalog: {
-      kind: "notice",
-      category: "deadlines",
-      channels: { inApp: "on", email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-    templates: {
-      email: () => ({}),
-      inApp: () => ({ title: "Shown in the list", body: "In-app text" }),
-    },
-  });
-  r.notification({
-    name: "fire",
-    catalog: {
-      kind: "alarm",
-      category: "fires",
-      channels: { email: "on" },
-      timeToLiveMinutes: 24 * 60,
-    },
-  });
-});
 
 let stack: TestStack;
 let service: DeliveryService;
 let counter = 0;
 let mailJobsRun = 0;
 let emailChannelStopped = false;
+let configAccessorFor: (tenant: TenantId) => ConfigAccessor;
 
 beforeAll(async () => {
   configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
@@ -257,7 +138,15 @@ beforeAll(async () => {
       probe,
     ],
     extraContext: (deps) => {
+      const resolver = createConfigResolver();
+      const configAccessorFactory = createConfigAccessorFactory(deps.registry, resolver);
+      configAccessorFor = (tenant) =>
+        configAccessorFactory({
+          user: { id: createSystemUser(tenant).id, tenantId: tenant },
+          db: createTenantDb({ db: deps.db, tenantId: tenant }),
+        });
       const ctx = createDeliveryTestContext(deps, {
+        tenantConfigFor: configAccessorFor,
         jobRunner: createRecordingJobRunner(queued) as never, // @cast-boundary test-seam — the service only calls dispatch()
         idempotencyRedis: deps.redis,
         isChannelKilled: async (_tenant, channel) => emailChannelStopped && channel === "email",
@@ -272,12 +161,7 @@ beforeAll(async () => {
         },
       });
       service = scopedForTest(ctx.deliveryService);
-      const resolver = createConfigResolver();
-      return {
-        ...ctx,
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
-      };
+      return { ...ctx, configResolver: resolver, configAccessorFactory };
     },
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
@@ -321,6 +205,7 @@ function jobContext(tenant: TenantId = tenantId): JobContext {
   return {
     ...base,
     systemUser,
+    config: configAccessorFor(tenant),
     // Reads Date.now() so setSystemTime moves the tenant clock too.
     tz: createTzContext({
       tenant: "Europe/Berlin",
@@ -582,6 +467,51 @@ describe("what is not collected", () => {
       createTestUser({ id: 9002, roles: ["TenantAdmin"], tenantId }),
     );
     expect(refused.ok).toBe(false);
+  });
+
+  test("a default for a role collects only the people with that role", async () => {
+    await deleteRows(
+      stack.db,
+      notificationPoliciesTable,
+      {},
+      { projectionOnly: "test starts without earlier team defaults" },
+    );
+    // No own choice stored: `member(undefined)` would fall back to the "collected" default parameter.
+    const withRoles = async (roles: string[]): Promise<string> => {
+      counter += 1;
+      const { id } = await seedUser(stack.db, {
+        email: `collected-${counter}@example.com`,
+        displayName: `Person ${counter}`,
+        passwordHash: "x",
+        emailVerified: true,
+      });
+      await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
+      return id;
+    };
+    const intern = await withRoles(["Member", "Praktikum"]);
+    const clerk = await withRoles(["Member"]);
+    const set = await stack.http.write(
+      "delivery:write:set-policy",
+      {
+        category: "deadlines",
+        channel: "email",
+        mode: "collected",
+        locked: false,
+        role: "Praktikum",
+      },
+      createTestUser({ id: 9007, roles: ["TenantAdmin"], tenantId }),
+    );
+    expect(set.ok).toBe(true);
+    transport.sent.length = 0;
+    await queueItem(intern, { title: "For the intern" });
+    await queueItem(clerk, { title: "For the clerk" });
+    expect(await waiting(intern)).toHaveLength(1);
+    expect(mailsTo(intern)).toHaveLength(0);
+    expect(await waiting(clerk)).toHaveLength(0);
+    expect(mailsTo(clerk)).toHaveLength(1);
+    // Flush the waiting item so later tests count only their own mails.
+    await runCollection();
+    expect(mailsTo(intern)).toHaveLength(1);
   });
 });
 
@@ -1385,9 +1315,7 @@ describe("what can be collected", () => {
     return entry;
   };
   const collectedChannelsOf = (category: string) =>
-    catalogCategories(stack.registry, DEFAULT_COLLECTED_MAIL_HOURS).find(
-      (info) => info.category === category,
-    )?.collectedChannels;
+    catalogCategories(stack.registry).find((info) => info.category === category)?.collectedChannels;
 
   test("marketing and mail-only kinds are not offered, normal notices are", () => {
     expect(collectedChannelsOf("deadlines")).toEqual(["email"]);
@@ -1441,6 +1369,30 @@ describe("a zone with a half-hour offset", () => {
       await deliverySendJob(job.payload, jobContext());
     }
     expect(mailsTo(userId)).toHaveLength(1);
+  });
+});
+
+describe("the sender of the collected mail", () => {
+  test("carries the name and reply address the Verwaltung saved", async () => {
+    const lead = createTestUser({ id: 9008, roles: ["TenantAdmin"], tenantId });
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: "delivery:config:sender-name", value: "Hausverwaltung Berger", scope: "tenant" },
+      lead,
+    );
+    await stack.http.writeOk(
+      "config:write:set",
+      { key: "delivery:config:reply-to", value: "post@berger.example", scope: "tenant" },
+      lead,
+    );
+    const userId = await member();
+    await queueItem(userId);
+    transport.sent.length = 0;
+    await runCollection();
+    expect(mailsTo(userId)[0]).toMatchObject({
+      fromName: "Hausverwaltung Berger",
+      replyTo: "post@berger.example",
+    });
   });
 });
 

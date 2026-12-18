@@ -81,7 +81,7 @@ export const notificationSettingsQuery = defineQueryHandler({
 
     const categories: SettingsCategory[] = [];
     const always: NotificationSettingsResult["always"][number][] = [];
-    for (const info of catalogCategories(ctx.registry, collectedMailHours)) {
+    for (const info of catalogCategories(ctx.registry)) {
       const labelKey = `delivery.category.${info.category}.label`;
       const hintKey = `delivery.category.${info.category}.hint`;
       if (info.kind === "security") {
@@ -115,7 +115,6 @@ export const notificationSettingsQuery = defineQueryHandler({
                   rows,
                   policies,
                   channel,
-                  collectedHours: collectedMailHours,
                 }),
                 teamDefault: policy?.mode ?? null,
                 locked: policy?.locked === true,

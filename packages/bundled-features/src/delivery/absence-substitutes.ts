@@ -30,7 +30,8 @@ export async function tenantToday(
 ): Promise<Temporal.PlainDate> {
   const zone = tenantConfig === undefined ? undefined : await tenantConfig(TENANT_TIMEZONE_KEY);
   const timeZone = typeof zone === "string" && isValidIanaTimeZone(zone) ? zone : "UTC";
-  return Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone)
+  return Temporal.Instant.fromEpochMilliseconds(Date.now())
+    .toZonedDateTimeISO(timeZone)
     .toPlainDate();
 }
 

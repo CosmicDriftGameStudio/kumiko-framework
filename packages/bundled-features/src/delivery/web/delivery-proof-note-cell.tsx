@@ -7,7 +7,9 @@ import { translateOrRaw } from "../../shared/web/index.ts";
 import type { ProofNote } from "../proof-names.ts";
 
 function isProofNote(value: unknown): value is ProofNote {
-  return typeof value === "object" && value !== null && typeof Reflect.get(value, "key") === "string";
+  return (
+    typeof value === "object" && value !== null && typeof Reflect.get(value, "key") === "string"
+  );
 }
 
 export function DeliveryProofNoteCell({ value }: ColumnRendererProps): ReactNode {

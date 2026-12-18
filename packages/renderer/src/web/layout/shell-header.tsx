@@ -193,7 +193,7 @@ export function ShellHeader({
       data-kumiko-layout="shell-header"
       {...(plainNav && { "data-nav-style": "plain" })}
       className={cn(
-        "flex h-14 shrink-0 items-center gap-3 border-b border-border pl-1.5 pr-3 md:pl-4 md:pr-6",
+        "flex h-14 shrink-0 print:hidden items-center gap-3 border-b border-border pl-1.5 pr-3 md:pl-4 md:pr-6",
         plainNav && "h-[58px] md:gap-2.5 md:px-5",
         (compact || bellInOverflow) && "relative",
         focused && "max-md:hidden",

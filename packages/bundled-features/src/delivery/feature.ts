@@ -4,13 +4,8 @@ import {
   defineFeature,
   type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { registerDeliveryAdminScreens } from "./admin-screens.ts";
 import { registerAbsenceScreens } from "./absence-screens.ts";
-import { absenceDefaultsQuery } from "./handlers/absence-defaults.query.ts";
-import { absenceOptionsQuery } from "./handlers/absence-options.query.ts";
-import { absencesQuery } from "./handlers/absences.query.ts";
-import { createAbsenceWrite } from "./handlers/create-absence.write.ts";
-import { endAbsenceWrite } from "./handlers/end-absence.write.ts";
+import { registerDeliveryAdminScreens } from "./admin-screens.ts";
 import { rememberConnectionNameChannel } from "./attempt-log.ts";
 import { attemptRowWrite, feedbackRowChange } from "./attempt-log-projection.ts";
 import { pruneDeliveryHistory, resolveAttemptLogRetentionDays } from "./attempt-log-retention.ts";
@@ -29,11 +24,16 @@ import {
   deliveryAttemptFeedbackSchema,
   deliveryAttemptSchema,
 } from "./events.ts";
+import { absenceDefaultsQuery } from "./handlers/absence-defaults.query.ts";
+import { absenceOptionsQuery } from "./handlers/absence-options.query.ts";
+import { absencesQuery } from "./handlers/absences.query.ts";
 import { createAddressBlocksQuery } from "./handlers/address-blocks.query.ts";
 import { createAddressHistoryQuery } from "./handlers/address-history.query.ts";
 import { applyAttemptFeedbackWrite } from "./handlers/apply-attempt-feedback.write.ts";
 import { applyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
 import { attemptsByKeysQuery } from "./handlers/attempts-by-keys.query.ts";
+import { createAbsenceWrite } from "./handlers/create-absence.write.ts";
+import { endAbsenceWrite } from "./handlers/end-absence.write.ts";
 import { holdDeliveryWrite } from "./handlers/hold-delivery.write.ts";
 import { holdOptionsQuery } from "./handlers/hold-options.query.ts";
 import { holdsQuery } from "./handlers/holds.query.ts";

@@ -11,7 +11,13 @@ import type { ProofNote } from "../proof-names.ts";
 import { proofPlainText, proofStages } from "../proof-view.ts";
 import { openProofContent } from "../proofs.ts";
 import { deliveryAttemptsTable, deliveryProofsTable } from "../tables.ts";
-import { type DeliveryLogRow, loadDisplayNames, onBehalfNoteOf, toClientRow } from "./log.query.ts";
+import {
+  type DeliveryLogRow,
+  loadDisplayNames,
+  onBehalfNoteOf,
+  toClientError,
+  toClientRow,
+} from "./log.query.ts";
 
 type AttemptRow = DeliveryLogRow & { addressHash: string | null };
 type ProofRow = { content: string; keepUntil: Temporal.Instant };
@@ -96,7 +102,7 @@ export function createProofDetailQuery(roles: readonly string[]) {
         displayNames,
         createNotificationLabeller(ctx.registry, ctx.locale),
       );
-      const stages = proofStages(row);
+      const stages = proofStages({ ...row, error: toClientError(row.error) });
       const timeZone = ctx.tz.tenant;
       const onBehalfNote = onBehalfNoteOf(row, displayNames);
       const expired =

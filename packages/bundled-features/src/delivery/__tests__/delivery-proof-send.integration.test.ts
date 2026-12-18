@@ -10,6 +10,7 @@ import {
   type JobContext,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
+import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
 import {
@@ -22,7 +23,6 @@ import {
   unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,

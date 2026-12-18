@@ -3,7 +3,8 @@
 export const deliveryAbsenceEnCatalog: Readonly<Record<string, string>> = {
   "screen:delivery-absences.title": "Substitutes",
   "screen:delivery-absence-form.title": "Enter a substitute",
-  "delivery.absence.notice": "While someone is away, messages that need action also go to their substitute. Tasks and permissions do not change.",
+  "delivery.absence.notice":
+    "While someone is away, messages that need action also go to their substitute. Tasks and permissions do not change.",
   "delivery.absence.col.person": "Person",
   "delivery.absence.col.substitute": "Substitute",
   "delivery.absence.col.from": "From",
@@ -15,16 +16,20 @@ export const deliveryAbsenceEnCatalog: Readonly<Record<string, string>> = {
   "delivery.absence.removedPerson": "Person no longer in the team",
   "delivery.absence.enter": "Enter a substitute",
   "delivery.absence.end": "End",
-  "delivery.absence.end.confirm": "End this substitution now? From then on nothing more goes to the substitute.",
+  "delivery.absence.end.confirm":
+    "End this substitution now? From then on nothing more goes to the substitute.",
   "delivery.absence.end.done": "The substitution has ended.",
   "delivery.absence.empty.title": "No substitutes yet",
-  "delivery.absence.empty.hint": "Enter who steps in while someone is away. It ends by itself on the last day.",
+  "delivery.absence.empty.hint":
+    "Enter who steps in while someone is away. It ends by itself on the last day.",
   "delivery.absence.field.userId": "Who is away",
   "delivery.absence.field.substituteUserId": "Substitute",
   "delivery.absence.field.startsOn": "From",
   "delivery.absence.field.endsOn": "Until (including)",
-  "delivery.absence.help.substituteUserId": "This person gets the messages as well and reads who they stand in for.",
-  "delivery.absence.help.endsOn": "The last day of the absence. After it nothing more goes to the substitute.",
+  "delivery.absence.help.substituteUserId":
+    "This person gets the messages as well and reads who they stand in for.",
+  "delivery.absence.help.endsOn":
+    "The last day of the absence. After it nothing more goes to the substitute.",
   "delivery.absence.submit": "Enter substitute",
   "delivery.absence.done": "The substitution is entered.",
   "delivery.absence.titleFor": "Substitute for {name}",
@@ -34,7 +39,8 @@ export const deliveryAbsenceEnCatalog: Readonly<Record<string, string>> = {
   "delivery.errors.absenceEndBeforeStart": "The last day cannot be before the first day.",
   "delivery.errors.absenceInPast": "The last day is already over.",
   "delivery.errors.absenceNotMember": "Both people must belong to the team.",
-  "delivery.errors.absenceOverlap": "{name} already has a substitute from {from} to {to}. End that one first or choose other days.",
+  "delivery.errors.absenceOverlap":
+    "{name} already has a substitute from {from} to {to}. End that one first or choose other days.",
   "delivery.errors.absenceNotFound": "This substitution does not exist.",
   "delivery.errors.absenceAlreadyEnded": "This substitution has already ended.",
 };

@@ -2,10 +2,7 @@
 // the log knows, the text gone with the account, and "Nicht angekommen" as one filter.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  configurePiiSubjectKms,
-  InMemoryKmsAdapter,
-} from "@cosmicdrift/kumiko-framework/crypto";
+import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -116,10 +113,7 @@ beforeAll(async () => {
   thomasId = await person("thomas@example.com", "Thomas Weber");
   goneId = await person("gone@example.com", "Gina Gone");
 
-  const attempt = (
-    id: string,
-    over: Record<string, unknown>,
-  ): Record<string, unknown> => ({
+  const attempt = (id: string, over: Record<string, unknown>): Record<string, unknown> => ({
     id,
     tenantId,
     notificationType: PROVEN,
@@ -263,7 +257,11 @@ describe("who may open it", () => {
     expect(err.httpStatus).toBe(404);
     const foreign = await detailOf(ids.foreign, foreignAdmin);
     expect(foreign.subject).toBe("Fremde Mahnung");
-    const reverse = await stack.http.queryErr(PROOF_DETAIL_QUERY, { id: ids.arrived }, foreignAdmin);
+    const reverse = await stack.http.queryErr(
+      PROOF_DETAIL_QUERY,
+      { id: ids.arrived },
+      foreignAdmin,
+    );
     expect(reverse.httpStatus).toBe(404);
   });
 

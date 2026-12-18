@@ -12,7 +12,7 @@ import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { selectNotificationPolicies } from "../db/queries/policies.ts";
+import { selectPoliciesForMembers } from "../db/queries/policies.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { notificationPoliciesTable } from "../tables.ts";
 import { upsertPolicy } from "../upsert-policy.ts";
@@ -58,7 +58,7 @@ describe("notification policy per role", () => {
     );
     expect(rows.find((row) => row.role === "Manager")?.id).not.toBe(everybody?.id);
 
-    const read = await selectNotificationPolicies(tenantDb(), tenantId);
+    const read = (await selectPoliciesForMembers(tenantDb(), tenantId, ["nobody"])).get("nobody");
     expect(JSON.stringify(read)).toContain("when-unread");
     expect(JSON.stringify(read)).not.toContain('"immediate"');
   });

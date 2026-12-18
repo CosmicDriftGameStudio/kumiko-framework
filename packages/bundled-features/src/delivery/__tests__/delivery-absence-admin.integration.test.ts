@@ -38,7 +38,12 @@ type Row = {
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature(), createDeliveryFeature()],
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createDeliveryFeature(),
+    ],
   });
   await unsafeCreateEntityTable(stack.db, userEntity);
   await unsafePushTables(stack.db, {
@@ -139,8 +144,18 @@ describe("entering a substitute", () => {
 
   test.each([
     ["the same person", { endsOn: "2026-12-31" }, "same", "delivery.errors.absenceSamePerson"],
-    ["an end before the start", { startsOn: "2026-12-31", endsOn: "2026-12-24" }, "other", "delivery.errors.absenceEndBeforeStart"],
-    ["an end in the past", { startsOn: "2026-12-01", endsOn: "2026-12-10" }, "other", "delivery.errors.absenceInPast"],
+    [
+      "an end before the start",
+      { startsOn: "2026-12-31", endsOn: "2026-12-24" },
+      "other",
+      "delivery.errors.absenceEndBeforeStart",
+    ],
+    [
+      "an end in the past",
+      { startsOn: "2026-12-01", endsOn: "2026-12-10" },
+      "other",
+      "delivery.errors.absenceInPast",
+    ],
   ])("%s is refused with its own sentence", async (_name, days, who, key) => {
     const anna = await person("Anna Berger");
     const ben = await person("Ben Weber");
@@ -186,12 +201,22 @@ describe("who sees and ends what", () => {
     const carl = await person("Carl Meier");
     const dora = await person("Dora Klein");
     const days = { startsOn: "2026-12-24", endsOn: "2026-12-31" };
-    await stack.http.writeOk(DeliveryHandlers.createAbsence, { userId: anna, substituteUserId: ben, ...days }, asLeader());
-    await stack.http.writeOk(DeliveryHandlers.createAbsence, { userId: carl, substituteUserId: dora, ...days }, asLeader());
+    await stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId: anna, substituteUserId: ben, ...days },
+      asLeader(),
+    );
+    await stack.http.writeOk(
+      DeliveryHandlers.createAbsence,
+      { userId: carl, substituteUserId: dora, ...days },
+      asLeader(),
+    );
 
     expect((await list(asLeader())).rows).toHaveLength(2);
     expect((await list(asMember(anna))).rows.map((row) => row.personName)).toEqual(["Anna Berger"]);
-    expect((await list(asMember(ben))).rows.map((row) => row.substituteName)).toEqual(["Ben Weber"]);
+    expect((await list(asMember(ben))).rows.map((row) => row.substituteName)).toEqual([
+      "Ben Weber",
+    ]);
     const bensRow = (await list(asMember(ben))).rows[0];
     expect(bensRow?.canEnd).toBe(false);
   });
@@ -205,7 +230,11 @@ describe("who sees and ends what", () => {
       asLeader(),
     );
     const id = (await list(asLeader())).rows[0]?.id;
-    const foreignLeader = createTestUser({ id: 7102, tenantId: otherTenantId, roles: ["TenantAdmin"] });
+    const foreignLeader = createTestUser({
+      id: 7102,
+      tenantId: otherTenantId,
+      roles: ["TenantAdmin"],
+    });
 
     expect((await list(foreignLeader)).rows).toHaveLength(0);
     const refused = await stack.http.writeErr(DeliveryHandlers.endAbsence, { id }, foreignLeader);
@@ -228,7 +257,11 @@ describe("who sees and ends what", () => {
 
     await stack.http.writeOk(DeliveryHandlers.endAbsence, { id }, asMember(anna));
     const afterwards = (await list(asMember(anna))).rows[0];
-    expect(afterwards).toMatchObject({ state: "ended", substituteName: "Ben Weber", canEnd: false });
+    expect(afterwards).toMatchObject({
+      state: "ended",
+      substituteName: "Ben Weber",
+      canEnd: false,
+    });
 
     const again = await stack.http.writeErr(DeliveryHandlers.endAbsence, { id }, asLeader());
     expect(again.i18nKey).toBe("delivery.errors.absenceAlreadyEnded");

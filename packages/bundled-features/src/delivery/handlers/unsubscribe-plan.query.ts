@@ -82,7 +82,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // The unsubscribe switches off the whole category, so "already off" needs every notification of
     // it that may use the channel to be off, not just the one in the token.
     const categoryNotifications =
-      catalogCategories(ctx.registry, collectedHours)
+      catalogCategories(ctx.registry)
         .find((info) => info.category === entry.category)
         ?.notifications.filter(({ entry: sibling }) => Object.hasOwn(sibling.channels, channel)) ??
       [];

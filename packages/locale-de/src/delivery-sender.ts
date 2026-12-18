@@ -37,8 +37,7 @@ export const deliverySenderDe: Readonly<Record<string, string>> = {
   "delivery.team.appliesToRole": "{role} ({count})",
   "delivery.team.roleLikeAll": "Wie für alle. Betroffen: {count}",
   "delivery.team.roleOwn": "Eigene Vorgabe für diese Rolle. Betroffen: {count}",
-  "delivery.team.lockedForAll":
-    "Für alle festgelegt, auch diese Rolle kann nicht darunter gehen.",
+  "delivery.team.lockedForAll": "Für alle festgelegt, auch diese Rolle kann nicht darunter gehen.",
   "delivery.team.resetToAll": "Wie für alle",
   "delivery.team.resetToAllDone":
     "„{role}“ bekommt wieder die Vorgabe für alle. Betroffen: {count}",

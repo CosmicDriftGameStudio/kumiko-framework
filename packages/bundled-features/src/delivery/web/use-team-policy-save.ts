@@ -4,8 +4,8 @@ import type { DeliveryMode } from "@cosmicdrift/kumiko-types/notification-settin
 import { useState } from "react";
 import { DeliveryChannels, DeliveryHandlers } from "./public-names.ts";
 import { useModeLabel } from "./settings-controls.tsx";
-import { useRoleLabel } from "./team-role-label.ts";
 import type { TeamSettingsCategory } from "./settings-types.ts";
+import { useRoleLabel } from "./team-role-label.ts";
 import { UNDO_WINDOW_MS } from "./use-notification-preference-save.ts";
 
 /** Saves a team default and offers to take it back: undo restores the former default with its lock, or removes it when there was none. */

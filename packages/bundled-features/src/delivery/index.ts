@@ -69,6 +69,7 @@ export {
   DeliveryStatus,
   EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
+export { selectPoliciesForMembers } from "./db/queries/policies.ts";
 export type { RateLimitConfig } from "./delivery-rate-limit.ts";
 export {
   collectChannels,
@@ -84,15 +85,6 @@ export {
 export { isDeliveryChannelStopped, type KillSwitchResolver } from "./kill-switch.ts";
 export { catalogEntryOf } from "./notification-catalog.ts";
 export { currentNotificationType } from "./notification-type-aliases.ts";
-export {
-  mergeSender,
-  SenderConfigKeys,
-  senderIssue,
-  type TenantSender,
-  tenantSenderFor,
-} from "./sender-settings.ts";
-export { selectPoliciesForMembers } from "./db/queries/policies.ts";
-export { resolveDefaultForRoles } from "./role-default.ts";
 export { createDeliveryNotifyFactory } from "./notify-factory.ts";
 export type { DeliveryFeatureOptions } from "./options.ts";
 export {
@@ -108,6 +100,14 @@ export {
   sealProofContent,
   storeProof,
 } from "./proofs.ts";
+export { resolveDefaultForRoles } from "./role-default.ts";
+export {
+  mergeSender,
+  SenderConfigKeys,
+  senderIssue,
+  type TenantSender,
+  tenantSenderFor,
+} from "./sender-settings.ts";
 export {
   buildSystemChannelContext,
   type SystemChannelContextDeps,

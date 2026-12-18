@@ -325,6 +325,87 @@ async function matchingPeople(
   return [...matching];
 }
 
+// The search matches the plain names of the kinds of message people see in the list. A name that
+// matches a person wins over a kind of message; the filter has no OR. Null: nothing matches.
+async function searchedWhere(
+  db: TenantDb,
+  registry: Registry,
+  typeLabel: (type: string) => string,
+  search: string | undefined,
+  filterWhere: WhereObject,
+): Promise<WhereObject | null> {
+  const searched = matchingNotificationTypes(registry, typeLabel, search);
+  const searchedPeople = await matchingPeople(db, registry, filterWhere, search);
+  if (searched !== undefined && searched.length === 0 && searchedPeople.length === 0) return null;
+  return {
+    ...filterWhere,
+    ...(searchedPeople.length > 0
+      ? { recipientId: { in: searchedPeople } }
+      : searched !== undefined && { notificationType: { in: searched } }),
+  };
+}
+
+// Keyset page = rows still tied on the cursor's sort value (id after the cursor's id), then rows
+// strictly beyond it. Both halves are ordered like the overall ORDER BY, so concatenation keeps it.
+async function pageOfRows(
+  db: TenantDb,
+  baseWhere: WhereObject,
+  sort: {
+    readonly column: DeliveryLogSortColumn;
+    readonly direction: "asc" | "desc";
+    readonly limit: number;
+    readonly cursorToken: string | undefined;
+    readonly createdAtRange: ReturnType<typeof logFilters>["createdAtRange"];
+  },
+): Promise<{ rows: DeliveryLogRow[]; nextCursor: string | null }> {
+  const { column: sortColumn, direction: sortDirection, limit, cursorToken, createdAtRange } = sort;
+  const cursor = cursorToken ? decodeSortCursor(sortColumn, cursorToken) : undefined;
+  const beyondSortValue = sortDirection === "asc" ? "gt" : "lt";
+
+  // Keyset page = rows still tied on the cursor's sort value (id after the
+  // cursor's id), then rows strictly beyond it. Both halves are ordered the
+  // same way as the overall ORDER BY, so concatenation preserves it.
+  const tiedRows =
+    cursor !== undefined
+      ? await selectMany<DeliveryLogRow>(
+          db,
+          deliveryAttemptsTable,
+          { ...baseWhere, [sortColumn]: cursor.sortValue, id: { gt: cursor.lastId } },
+          { orderBy: [{ col: "id", direction: "asc" }], limit },
+        )
+      : [];
+  const beyondRows =
+    tiedRows.length < limit
+      ? await selectMany<DeliveryLogRow>(
+          db,
+          deliveryAttemptsTable,
+          cursor
+            ? {
+                ...baseWhere,
+                // A createdAt range and the createdAt cursor bound share one key.
+                [sortColumn]: {
+                  ...(sortColumn === "createdAt" && createdAtRange),
+                  [beyondSortValue]: cursor.sortValue,
+                },
+              }
+            : baseWhere,
+          {
+            orderBy: [
+              { col: sortColumn, direction: sortDirection },
+              { col: "id", direction: "asc" },
+            ],
+            limit: limit - tiedRows.length,
+          },
+        )
+      : [];
+  const rows = [...tiedRows, ...beyondRows];
+
+  const lastRow = rows[rows.length - 1];
+  const nextCursor =
+    rows.length === limit && lastRow ? encodeSortCursor(sortColumn, lastRow) : null;
+  return { rows, nextCursor };
+}
+
 export const logQuery = definePagedQueryHandler({
   name: "log",
   schema: z.object({
@@ -371,69 +452,26 @@ export const logQuery = definePagedQueryHandler({
       query.payload,
       isSystemAdmin ? undefined : query.user.tenantId,
     );
-    // The search matches the plain names of the kinds of message people see in the list.
-    // A name that matches a person wins over a kind of message; the filter has no OR.
-    const searched = matchingNotificationTypes(ctx.registry, typeLabel, query.payload.search);
-    const searchedPeople = await matchingPeople(db, ctx.registry, filterWhere, query.payload.search);
-    const nothingFound =
-      searched !== undefined && searched.length === 0 && searchedPeople.length === 0;
-    if (nothingFound) return { rows: [], nextCursor: null };
-    const baseWhere: WhereObject = {
-      ...filterWhere,
-      ...(searchedPeople.length > 0
-        ? { recipientId: { in: searchedPeople } }
-        : searched !== undefined && { notificationType: { in: searched } }),
-    };
+    const baseWhere = await searchedWhere(
+      db,
+      ctx.registry,
+      typeLabel,
+      query.payload.search,
+      filterWhere,
+    );
+    if (baseWhere === null) return { rows: [], nextCursor: null };
     // The keyset bound shares its key with a filter on the sort column, so that sort falls back to time.
     const sortColumn =
-      requestedColumn !== "createdAt" && requestedColumn in baseWhere ? "createdAt" : requestedColumn;
-    const limit = query.payload.limit;
-    const cursor = query.payload.cursor
-      ? decodeSortCursor(sortColumn, query.payload.cursor)
-      : undefined;
-    const beyondSortValue = sortDirection === "asc" ? "gt" : "lt";
-
-    // Keyset page = rows still tied on the cursor's sort value (id after the
-    // cursor's id), then rows strictly beyond it. Both halves are ordered the
-    // same way as the overall ORDER BY, so concatenation preserves it.
-    const tiedRows =
-      cursor !== undefined
-        ? await selectMany<DeliveryLogRow>(
-            db,
-            deliveryAttemptsTable,
-            { ...baseWhere, [sortColumn]: cursor.sortValue, id: { gt: cursor.lastId } },
-            { orderBy: [{ col: "id", direction: "asc" }], limit },
-          )
-        : [];
-    const beyondRows =
-      tiedRows.length < limit
-        ? await selectMany<DeliveryLogRow>(
-            db,
-            deliveryAttemptsTable,
-            cursor
-              ? {
-                  ...baseWhere,
-                  // A createdAt range and the createdAt cursor bound share one key.
-                  [sortColumn]: {
-                    ...(sortColumn === "createdAt" && createdAtRange),
-                    [beyondSortValue]: cursor.sortValue,
-                  },
-                }
-              : baseWhere,
-            {
-              orderBy: [
-                { col: sortColumn, direction: sortDirection },
-                { col: "id", direction: "asc" },
-              ],
-              limit: limit - tiedRows.length,
-            },
-          )
-        : [];
-    const rows = [...tiedRows, ...beyondRows];
-
-    const lastRow = rows[rows.length - 1];
-    const nextCursor =
-      rows.length === limit && lastRow ? encodeSortCursor(sortColumn, lastRow) : null;
+      requestedColumn !== "createdAt" && requestedColumn in baseWhere
+        ? "createdAt"
+        : requestedColumn;
+    const { rows, nextCursor } = await pageOfRows(db, baseWhere, {
+      column: sortColumn,
+      direction: sortDirection,
+      limit: query.payload.limit,
+      cursorToken: query.payload.cursor,
+      createdAtRange,
+    });
 
     // recipientAddress is stored encrypted under the recipient's DEK
     // — decrypt for the admin log view; forgotten subjects show [[erased]].
