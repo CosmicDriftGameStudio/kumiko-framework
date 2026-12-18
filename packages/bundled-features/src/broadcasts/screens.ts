@@ -87,6 +87,7 @@ function contentForm(
         { fields: ["reach", "scope", "chosenTenantIds", "sendAt"] },
       ],
     },
+    ...(isChange && { summary: { title: i18nKey("broadcasts.form.changeNotice") } }),
     fieldLabels: Object.fromEntries(
       contentFields.map((field) => [field, i18nKey(`broadcasts.form.field.${field}`)]),
     ),
@@ -274,7 +275,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         {
           title: section("text"),
           width: "two-thirds",
-          fields: ["previewText"],
+          fields: ["subject", "previewText"],
         },
         {
           title: section("recipients"),
@@ -300,6 +301,8 @@ function detailScreen(): ProjectionDetailScreenDefinition {
             "writtenText",
             { field: "submittedText", visible: { field: "submittedText", ne: "" } },
             { field: "approvedText", visible: { field: "approvedText", ne: "" } },
+            { field: "notifiedText", visible: { field: "notifiedText", ne: "" } },
+            { field: "versionText", visible: { field: "versionText", ne: "" } },
             { field: "cancelledText", visible: { field: "cancelledText", ne: "" } },
           ],
         },
@@ -307,6 +310,9 @@ function detailScreen(): ProjectionDetailScreenDefinition {
     },
     fieldLabels: Object.fromEntries(
       [
+        "subject",
+        "notifiedText",
+        "versionText",
         "rejectionNote",
         "rejectedText",
         "approveBlockedText",
@@ -328,8 +334,8 @@ function detailScreen(): ProjectionDetailScreenDefinition {
       ].map((name) => [name, field(name)]),
     ),
     primaryAction: "submit",
-    inlineActions: ["edit", "probe", "recipients"],
-    footerActions: ["approve", "reject", "stop", "resume"],
+    inlineActions: ["edit", "probe", "recipients", "print"],
+    footerActions: ["approve", "reject", "stop", "resume", "cancel"],
     actions: [
       {
         kind: "drawer",
@@ -420,8 +426,8 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         handler: BroadcastHandlers.cancel,
         payload: idAndVersion,
         confirm: "broadcasts.cancel.confirm",
-        style: "danger",
-        placement: "menu",
+        style: "secondary",
+        align: "start",
         visible: { field: "isStopped", eq: true },
       },
       {
@@ -458,6 +464,7 @@ function detailScreen(): ProjectionDetailScreenDefinition {
         icon: "printer",
         action: PROOF_PRINT_ACTION,
         style: "secondary",
+        visible: { field: "hasResults", eq: true },
       },
     ],
     access: operator,

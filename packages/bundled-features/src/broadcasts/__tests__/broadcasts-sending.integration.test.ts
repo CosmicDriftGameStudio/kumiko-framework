@@ -119,6 +119,8 @@ describe("sending and resuming", () => {
     expect(mailsTo(lea)).toBe(0);
     expect(detail.sums?.["stopped"]).toBeGreaterThanOrEqual(1);
     expect(detail.sums?.["sent"]).toBe(0);
+    expect(detail.resultText).toMatch(/^0 sent, .*\d+ stopped$/);
+    expect(detail.versionText).toBe("Approved text. It can no longer be changed.");
   });
 
   test("a person in two tenants gets one mail and one app entry", async () => {

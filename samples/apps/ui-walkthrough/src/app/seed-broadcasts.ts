@@ -5,7 +5,12 @@
 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { seedAdmin } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
+import {
+  seedAdmin,
+  seedTenant,
+  seedTenantMembership,
+  seedUserWithPassword,
+} from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
 import {
   BROADCAST_SEND_JOB,
   BroadcastHandlers,
@@ -25,8 +30,11 @@ import {
   BROADCAST_MAIL_FILE_NAME,
   NORDLICHT_TENANT_ID,
   NORDLICHT_TENANT_NAME,
+  NOTICES_PASSWORD,
   NOTICES_PEOPLE,
   NOTICES_TENANTS,
+  PAUSED_PEOPLE,
+  PAUSED_TENANT,
   PLATFORM_ADMIN_EMAIL,
   PLATFORM_ADMIN_PASSWORD,
   SECOND_OPERATOR_EMAIL,
@@ -138,6 +146,26 @@ export const seedBroadcasts: SeedFn = async (stack) => {
     };
     if (existing.rows.length > 0) return;
 
+    await seedTenant(stack.db, {
+      id: PAUSED_TENANT.tenantId as TenantId,
+      key: PAUSED_TENANT.tenantKey,
+      name: PAUSED_TENANT.tenantName,
+    });
+    for (const person of PAUSED_PEOPLE) {
+      const { id } = await seedUserWithPassword(stack.db, {
+        ...person,
+        password: NOTICES_PASSWORD,
+        locale: "de",
+        emailVerified: true,
+      });
+      await seedTenantMembership(stack.db, {
+        userId: id,
+        tenantId: PAUSED_TENANT.tenantId as TenantId,
+        roles: ["User"],
+      });
+    }
+    await write("tenant:write:disable", { id: PAUSED_TENANT.tenantId }, first);
+
     await create(
       "Neue Öffnungszeiten der Hotline",
       "Ab Januar erreichst du uns montags bis freitags von 8 bis 17 Uhr.",
@@ -218,7 +246,8 @@ export const seedBroadcasts: SeedFn = async (stack) => {
     }
     const mail = demoMailTransport.sent.find((message) => message.subject === SENT_SUBJECT);
     if (mail !== undefined) {
-      await Bun.write(join(tmpdir(), BROADCAST_MAIL_FILE_NAME), mail.html);
+      const subjectLine = `<p style="font:14px sans-serif;margin:0;padding:12px 16px;background:#f1f5f9">Betreff: <strong>${mail.subject}</strong></p>`;
+      await Bun.write(join(tmpdir(), BROADCAST_MAIL_FILE_NAME), `${subjectLine}${mail.html}`);
     }
   };
   void tell().catch((error: unknown) => {

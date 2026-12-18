@@ -65,7 +65,7 @@ test("list with every state", async ({ page }) => {
   const sentRow = page.getByRole("row").filter({ hasText: "Neue Funktion: Mitteilungen" });
   await expect(async () => {
     await page.reload();
-    await expect(sentRow.getByText("Abgeschlossen")).toBeVisible({ timeout: 2000 });
+    await expect(sentRow.getByText("Abgeschlossen")).toBeVisible();
   }).toPass({ timeout: E2E_TIMEOUT_MS.poll });
   await shot(page, "rund-liste");
   await page.setViewportSize(PHONE);
@@ -83,7 +83,11 @@ test("preview and test mail", async ({ page }) => {
   await signIn(page, AUTHOR);
   await openMessage(page, "Neue Öffnungszeiten der Hotline");
   await page.getByRole("button", { name: "Probe an mich" }).click();
-  await expect(page.getByText("Probe an die eigene Adresse abgeschickt.")).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: /Benachrichtigungen/ })
+      .getByText("Probe an dich abgeschickt."),
+  ).toBeVisible();
   await shot(page, "rund-vorschau");
 });
 
@@ -159,4 +163,37 @@ test("a sent message with its proof", async ({ page }) => {
   await expect(page.getByText("zurückgekommen").first()).toBeVisible();
   await expect(page.getByText("nur in der App").first()).toBeVisible();
   await shot(page, "rund-ergebnis");
+});
+
+test("changing an approved message", async ({ page }) => {
+  await signIn(page, AUTHOR);
+  await openMessage(page, "Jahreswechsel: Ihre Abrechnung");
+  await page.getByRole("button", { name: "Ändern" }).click();
+  await expect(page.getByText("braucht sie danach eine neue Freigabe").first()).toBeVisible();
+  await shot(page, "rund-aendern");
+});
+
+test("stopping a running message asks for a reason", async ({ page }) => {
+  await signIn(page, SECOND);
+  await openMessage(page, "Jahreswechsel: Ihre Abrechnung");
+  await page.getByRole("button", { name: "Anhalten" }).click();
+  await expect(page.getByText("auch E-Mails in der Warteschlange").first()).toBeVisible();
+  await shot(page, "rund-anhalten");
+});
+
+test("rejecting a message asks for a reason", async ({ page }) => {
+  await signIn(page, SECOND);
+  await openMessage(page, "Wartung am Samstag");
+  await page.getByRole("button", { name: "Ablehnen" }).click();
+  await expect(page.getByText("Diesen Satz liest die verfassende Person.").first()).toBeVisible();
+  await shot(page, "rund-ablehnen");
+});
+
+test("who got it, after sending", async ({ page }) => {
+  await signIn(page, AUTHOR);
+  await openMessage(page, "Neue Funktion: Mitteilungen");
+  await expect(page.getByText("zurückgekommen").first()).toBeVisible();
+  await page.getByRole("button", { name: "Wer sie bekommt" }).click();
+  await expect(page.getByText("Per E-Mail abgeschickt").first()).toBeVisible();
+  await shot(page, "rund-empfaenger-ergebnis");
 });

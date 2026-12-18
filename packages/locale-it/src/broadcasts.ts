@@ -46,7 +46,8 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.form.help.text": "Testo semplice. Le interruzioni di riga vengono mantenute.",
   "broadcasts.form.help.linkUrl":
     "Facoltativo, solo link https. Compare come ultima riga del testo.",
-  "broadcasts.form.help.reach": "Solo la direzione o tutti i membri dei team scelti.",
+  "broadcasts.form.help.reach":
+    "La direzione è chi gestisce il team nella propria amministrazione. Quante persone sono si vede poi nella bozza.",
   "broadcasts.form.help.sendAt": "Vuoto significa: subito dopo l'approvazione.",
   "broadcasts.form.submitCreate": "Salva bozza",
   "broadcasts.form.submitChange": "Salva modifiche",
@@ -58,7 +59,8 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.noteForm.submit": "Rifiuta",
   "broadcasts.noteForm.done": "Rifiutato. L'autore ne conosce il motivo.",
   "broadcasts.reasonForm.field": "Motivo",
-  "broadcasts.reasonForm.help": "Resta nel registro. Dopo nessuno riceve più nulla.",
+  "broadcasts.reasonForm.help":
+    "Tutto ciò che non è ancora partito viene fermato, anche le e-mail in coda. Ciò che è già partito resta partito. Il motivo resta nel registro.",
   "broadcasts.reasonForm.submit": "Ferma l'invio",
   "broadcasts.reasonForm.done": "Fermato. Nessuno riceve più e-mail.",
   "broadcasts.detail.field.rejectionNote": "Rifiutato perché",
@@ -77,9 +79,18 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.cancelledText": "Annullato",
   "broadcasts.detail.field.stopReason": "Motivo dello stop",
   "broadcasts.detail.field.resultText": "Risultato",
+  "broadcasts.result.rejected": "Rifiutato, il motivo è nel messaggio",
+  "broadcasts.result.none": "ancora nulla inviato",
+  "broadcasts.form.changeNotice":
+    "Se il messaggio era già inviato in approvazione o approvato, dopo serve una nuova approvazione.",
+  "broadcasts.version.frozen": "Testo approvato. Non si può più modificare.",
+  "broadcasts.detail.field.versionText": "Versione",
+  "broadcasts.detail.field.notifiedText": "Hanno ricevuto avviso",
+  "broadcasts.detail.field.subject": "Oggetto",
   "broadcasts.action.edit": "Modifica",
   "broadcasts.action.probe": "Prova a me",
-  "broadcasts.action.probe.done": "Prova inviata al tuo indirizzo.",
+  "broadcasts.action.probe.done":
+    "Prova inviata a te. L’oggetto inizia con «Prova:», non conta come invio.",
   "broadcasts.action.submit": "Invia in approvazione",
   "broadcasts.action.submit.done": "Inviato. Gli altri operatori vengono avvisati.",
   "broadcasts.action.approve": "Approva",
@@ -93,10 +104,11 @@ export const broadcastsIt: Readonly<Record<string, string>> = {
   "broadcasts.action.copy.done": "Copiato come nuova bozza.",
   "broadcasts.action.remove": "Elimina bozza",
   "broadcasts.action.recipients": "Chi l'ha ricevuto",
-  "broadcasts.action.print": "Stampa",
+  "broadcasts.action.print": "Stampa la prova",
   "broadcasts.approve.blocked":
     "Questo testo è tuo o l'hai modificato tu. Deve approvarlo un'altra persona.",
-  "broadcasts.approve.confirm": "A {n} persone, e-mail e app, {when}",
+  "broadcasts.approve.confirm":
+    "A {n} persone nell'app e via e-mail, {when}. Chi ha disattivato le e-mail lo riceve solo nell'app.",
   "broadcasts.approve.confirmBox": "{sentence}",
   "broadcasts.when.now": "subito",
   "broadcasts.when.afterApproval": "subito dopo l'approvazione",

@@ -13,7 +13,7 @@ import {
 } from "../constants.ts";
 import { mailTextOf } from "../notifications.ts";
 import { loadResults } from "../results.ts";
-import { isOwnText } from "../rules.ts";
+import { isEditable, isEnded, isOwnText } from "../rules.ts";
 import { broadcastDb, listApproverIds, loadBroadcast } from "../store.ts";
 import { type BroadcastRow, broadcastRecipientsTable } from "../tables.ts";
 import {
@@ -81,6 +81,25 @@ function actorNames(db: TenantDb, row: BroadcastRow): Promise<ReadonlyMap<string
     row.cancelledByUserId,
   ].filter((id): id is string => id !== null);
   return resolveUserDisplayNames(db, [...new Set(userIds)]);
+}
+
+const MAX_NOTIFIED_NAMES = 5;
+
+async function notifiedSentence(
+  db: TenantDb,
+  state: BroadcastStateValue,
+  approverIds: readonly string[],
+  text: Text,
+  locale: string,
+): Promise<string> {
+  if (state !== BroadcastState.inReview || approverIds.length === 0) return "";
+  const shown = approverIds.slice(0, MAX_NOTIFIED_NAMES);
+  const names = await resolveUserDisplayNames(db, shown);
+  const list = shown.map((id) => names.get(id) ?? "?").join(", ");
+  const more = approverIds.length - shown.length;
+  return more > 0
+    ? `${list} ${text("broadcasts.tenants.more", { n: more.toLocaleString(locale) })}`
+    : list;
 }
 
 function stateFlags(state: BroadcastStateValue) {
@@ -186,7 +205,8 @@ export const broadcastDetailQuery = defineQueryHandler({
     const others = await listApproverIds(db, row, row.submittedByUserId ?? ctx.user.id);
     const state: BroadcastStateValue = row.state;
     const own = isOwnText(row, ctx.user.id);
-    const stoppedSums = results === undefined ? "" : resultSentence(results, text, ctx.locale);
+    const stoppedSums =
+      results === undefined ? "" : resultSentence(results, text, ctx.locale, isEnded(row));
     return {
       ...contentFields(row, state, text, ctx),
       countNow,
@@ -211,6 +231,8 @@ export const broadcastDetailQuery = defineQueryHandler({
             : moment(row.sendAt, ctx.tz.user, ctx.locale),
       }),
       stopConfirm: text("broadcasts.stop.confirm"),
+      notifiedText: await notifiedSentence(db, state, others, text, ctx.locale),
+      versionText: isEditable(row) ? "" : text("broadcasts.version.frozen"),
     };
   },
 });

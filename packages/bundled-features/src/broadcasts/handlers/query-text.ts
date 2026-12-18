@@ -3,7 +3,9 @@ import { parseJsonSafe } from "@cosmicdrift/kumiko-framework/utils";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { type ExcludedGroup, ExcludedReason } from "../audience.ts";
+import { BroadcastState } from "../constants.ts";
 import type { BroadcastResults } from "../results.ts";
+import { isEnded } from "../rules.ts";
 import type { BroadcastRow } from "../tables.ts";
 
 // One page: the result of each row reads its recipients and delivery attempts.
@@ -27,20 +29,38 @@ export function moment(instant: Temporal.Instant, zone: string, locale: string):
   });
 }
 
-export function resultSentence(results: BroadcastResults, text: Text, locale: string): string {
+// A stopped or cancelled message always names both numbers, so "nothing went out" reads as a fact.
+export function resultSentence(
+  results: BroadcastResults,
+  text: Text,
+  locale: string,
+  ended: boolean,
+): string {
   const n = (value: number) => value.toLocaleString(locale);
   const { sums } = results;
   const parts: string[] = [];
-  if (sums.sent > 0) parts.push(text("broadcasts.result.sent", { n: n(sums.sent) }));
+  if (sums.sent > 0 || ended) parts.push(text("broadcasts.result.sent", { n: n(sums.sent) }));
   if (sums.bounced > 0) parts.push(text("broadcasts.result.bounced", { n: n(sums.bounced) }));
   if (sums["only-app"] > 0)
     parts.push(text("broadcasts.result.onlyApp", { n: n(sums["only-app"]) }));
   const open = sums.waiting + sums["on-the-way"];
   if (open > 0) parts.push(text("broadcasts.result.open", { n: n(open) }));
-  if (sums.stopped > 0) parts.push(text("broadcasts.result.stopped", { n: n(sums.stopped) }));
+  if (sums.stopped > 0 || ended)
+    parts.push(text("broadcasts.result.stopped", { n: n(sums.stopped) }));
   if (sums["not-reached"] > 0)
     parts.push(text("broadcasts.result.notReached", { n: n(sums["not-reached"]) }));
-  return parts.join(", ");
+  return parts.length > 0 ? parts.join(", ") : text("broadcasts.result.none");
+}
+
+export function resultColumnText(
+  row: Pick<BroadcastRow, "state" | "rejectionNote">,
+  results: BroadcastResults | undefined,
+  text: Text,
+  locale: string,
+): string {
+  if (results !== undefined) return resultSentence(results, text, locale, isEnded(row));
+  const rejected = row.state === BroadcastState.draft && (row.rejectionNote ?? "") !== "";
+  return text(rejected ? "broadcasts.result.rejected" : "broadcasts.result.none");
 }
 
 export function excludedSentence(

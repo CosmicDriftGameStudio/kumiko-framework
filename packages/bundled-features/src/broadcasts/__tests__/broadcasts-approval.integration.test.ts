@@ -28,7 +28,11 @@ type Detail = {
   canApprove: boolean;
   rejectionNote: string;
   rejectedText: string;
+  notifiedText: string;
+  versionText: string;
 };
+
+type ListRow = { id: string; resultText: string };
 
 beforeAll(async () => {
   stack = await setupBroadcastStack();
@@ -188,5 +192,63 @@ describe("only operators", () => {
     const leader = createTestUser({ id: 8199, tenantId: firstTenantId, roles: ["TenantAdmin"] });
     await stack.http.writeErr(BroadcastHandlers.create, sampleContent, leader);
     await stack.http.queryErr(BroadcastQueries.list, {}, leader);
+  });
+});
+
+describe("what the screens say", () => {
+  const resultTextOf = async (id: string): Promise<string | undefined> => {
+    const { rows } = await stack.http.queryOk<{ rows: ListRow[] }>(
+      BroadcastQueries.list,
+      {},
+      reviewer,
+    );
+    return rows.find((row) => row.id === id)?.resultText;
+  };
+
+  test("the result column is never empty: draft, waiting, approved and rejected each say something", async () => {
+    const draftId = await draftBy(author);
+    expect(await resultTextOf(draftId)).toBe("nothing sent yet");
+
+    const waitingId = await draftBy(author);
+    const waiting = await inReview(waitingId, author);
+    expect(await resultTextOf(waitingId)).toBe("nothing sent yet");
+
+    await stack.http.writeOk(
+      BroadcastHandlers.reject,
+      { id: waitingId, version: waiting.version, note: "Bitte kürzer fassen." },
+      reviewer,
+    );
+    expect(await resultTextOf(waitingId)).toBe("Rejected, the reason is in the message");
+
+    const approvedId = await draftBy(author);
+    const review = await inReview(approvedId, author);
+    await stack.http.writeOk(
+      BroadcastHandlers.approve,
+      { id: approvedId, version: review.version, expectedCount: review.countNow },
+      reviewer,
+    );
+    expect(await resultTextOf(approvedId)).toBe("nothing sent yet");
+  });
+
+  test("a message waiting for approval names the other operators who were told, never the author", async () => {
+    const id = await draftBy(author);
+    expect((await detail(id, reviewer)).notifiedText).toBe("");
+    await inReview(id, author);
+    const { notifiedText } = await detail(id, reviewer);
+    expect(notifiedText).toContain("Ben Betrieb");
+    expect(notifiedText).toContain("Cora Betrieb");
+    expect(notifiedText).not.toContain("Anna Betrieb");
+  });
+
+  test("the text stays changeable and is not called final before sending begins", async () => {
+    const id = await draftBy(author);
+    expect((await detail(id, author)).versionText).toBe("");
+    const review = await inReview(id, author);
+    await stack.http.writeOk(
+      BroadcastHandlers.approve,
+      { id, version: review.version, expectedCount: review.countNow },
+      reviewer,
+    );
+    expect((await detail(id, author)).versionText).toBe("");
   });
 });

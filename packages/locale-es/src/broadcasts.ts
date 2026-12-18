@@ -46,7 +46,8 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.form.help.text": "Texto sin formato. Se conservan los saltos de línea.",
   "broadcasts.form.help.linkUrl":
     "Opcional. Solo enlaces https. Aparece como última línea del texto.",
-  "broadcasts.form.help.reach": "Solo la dirección o todos los miembros de los equipos elegidos.",
+  "broadcasts.form.help.reach":
+    "Dirección significa: quien gestiona el equipo en su administración. Cuántas personas son, se ve después en el borrador.",
   "broadcasts.form.help.sendAt": "Vacío significa: justo después de la aprobación.",
   "broadcasts.form.submitCreate": "Guardar borrador",
   "broadcasts.form.submitChange": "Guardar cambios",
@@ -58,7 +59,8 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.noteForm.submit": "Rechazar",
   "broadcasts.noteForm.done": "Rechazado. La persona autora recibe el motivo.",
   "broadcasts.reasonForm.field": "Motivo",
-  "broadcasts.reasonForm.help": "Queda en el registro. Después nadie recibe nada más.",
+  "broadcasts.reasonForm.help":
+    "Todo lo que aún no ha salido se detiene, también los correos en la cola. Lo que ya salió, ya salió. El motivo queda en el registro.",
   "broadcasts.reasonForm.submit": "Detener el envío",
   "broadcasts.reasonForm.done": "Detenido. Nadie recibe más correos.",
   "broadcasts.detail.field.rejectionNote": "Rechazado porque",
@@ -77,9 +79,18 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.detail.field.cancelledText": "Cancelado",
   "broadcasts.detail.field.stopReason": "Motivo de la detención",
   "broadcasts.detail.field.resultText": "Resultado",
+  "broadcasts.result.rejected": "Rechazado, el motivo está en el mensaje",
+  "broadcasts.result.none": "aún no se ha enviado nada",
+  "broadcasts.form.changeNotice":
+    "Si el mensaje ya estaba enviado a aprobación o aprobado, después necesita una nueva aprobación.",
+  "broadcasts.version.frozen": "Texto aprobado. Ya no se puede modificar.",
+  "broadcasts.detail.field.versionText": "Versión",
+  "broadcasts.detail.field.notifiedText": "Han recibido aviso",
+  "broadcasts.detail.field.subject": "Asunto",
   "broadcasts.action.edit": "Cambiar",
   "broadcasts.action.probe": "Prueba para mí",
-  "broadcasts.action.probe.done": "Prueba enviada a tu dirección.",
+  "broadcasts.action.probe.done":
+    "Prueba enviada a ti. El asunto empieza por «Prueba:», no cuenta como envío.",
   "broadcasts.action.submit": "Enviar a aprobación",
   "broadcasts.action.submit.done": "Enviado. Los demás operadores son avisados.",
   "broadcasts.action.approve": "Aprobar",
@@ -93,10 +104,11 @@ export const broadcastsEs: Readonly<Record<string, string>> = {
   "broadcasts.action.copy.done": "Copiado como nuevo borrador.",
   "broadcasts.action.remove": "Eliminar borrador",
   "broadcasts.action.recipients": "Quién lo recibió",
-  "broadcasts.action.print": "Imprimir",
+  "broadcasts.action.print": "Imprimir justificante",
   "broadcasts.approve.blocked":
     "Este texto es tuyo o lo cambiaste tú. Otra persona tiene que aprobarlo.",
-  "broadcasts.approve.confirm": "A {n} personas, correo y app, {when}",
+  "broadcasts.approve.confirm":
+    "A {n} personas en la app y por correo, {when}. Quien ha desactivado los correos lo recibe solo en la app.",
   "broadcasts.approve.confirmBox": "{sentence}",
   "broadcasts.when.now": "ahora mismo",
   "broadcasts.when.afterApproval": "justo después de la aprobación",

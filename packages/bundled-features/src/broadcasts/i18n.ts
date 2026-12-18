@@ -58,7 +58,9 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.form.help.linkUrl": {
     en: "Optional. Only https links. It appears as the last line of the text.",
   },
-  "broadcasts.form.help.reach": { en: "Management only, or every member of the chosen teams." },
+  "broadcasts.form.help.reach": {
+    en: "Leadership means whoever manages the team in their administration. How many people that is shows in the draft afterwards.",
+  },
   "broadcasts.form.help.sendAt": { en: "Empty means right after approval." },
   "broadcasts.form.submitCreate": { en: "Save draft" },
   "broadcasts.form.submitChange": { en: "Save changes" },
@@ -71,7 +73,7 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.noteForm.done": { en: "Rejected. The author is told why." },
   "broadcasts.reasonForm.field": { en: "Reason" },
   "broadcasts.reasonForm.help": {
-    en: "Stays in the record. Nobody gets anything more after this.",
+    en: "Everything not sent yet is stopped, including emails in the queue. What already went out stays out. The reason stays in the record.",
   },
   "broadcasts.reasonForm.submit": { en: "Stop sending" },
   "broadcasts.reasonForm.done": { en: "Stopped. Nobody gets anything more by email." },
@@ -97,10 +99,21 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.detail.section.recipients": { en: "Recipients" },
   "broadcasts.detail.section.result": { en: "Result" },
   "broadcasts.detail.section.history": { en: "History" },
+  "broadcasts.result.rejected": { en: "Rejected, the reason is in the message" },
+  "broadcasts.result.none": { en: "nothing sent yet" },
+  "broadcasts.form.changeNotice": {
+    en: "If the message was already submitted or approved, it needs a new approval afterwards.",
+  },
+  "broadcasts.version.frozen": { en: "Approved text. It can no longer be changed." },
+  "broadcasts.detail.field.versionText": { en: "Version" },
+  "broadcasts.detail.field.notifiedText": { en: "Have been told" },
+  "broadcasts.detail.field.subject": { en: "Subject" },
   "broadcasts.detail.field.resultText": { en: "Result" },
   "broadcasts.action.edit": { en: "Change" },
   "broadcasts.action.probe": { en: "Test to me" },
-  "broadcasts.action.probe.done": { en: "Test sent to your own address." },
+  "broadcasts.action.probe.done": {
+    en: "Test sent to you. The subject starts with “Test:”, it does not count as a send.",
+  },
   "broadcasts.action.submit": { en: "Submit for approval" },
   "broadcasts.action.submit.done": { en: "Submitted. The other operators are told." },
   "broadcasts.action.approve": { en: "Approve" },
@@ -114,11 +127,13 @@ export const BROADCASTS_I18N: Readonly<Record<string, LocalizedString>> = {
   "broadcasts.action.copy.done": { en: "Copied as a new draft." },
   "broadcasts.action.remove": { en: "Delete draft" },
   "broadcasts.action.recipients": { en: "Who gets it" },
-  "broadcasts.action.print": { en: "Print" },
+  "broadcasts.action.print": { en: "Print proof" },
   "broadcasts.approve.blocked": {
     en: "Your own text: someone else has to approve it.",
   },
-  "broadcasts.approve.confirm": { en: "To {n} people, email and app, {when}" },
+  "broadcasts.approve.confirm": {
+    en: "To {n} people in the app and by email, {when}. Whoever switched emails off gets it only in the app.",
+  },
   "broadcasts.approve.confirmBox": { en: "{sentence}" },
   "broadcasts.when.now": { en: "right away" },
   "broadcasts.when.afterApproval": { en: "right after approval" },
