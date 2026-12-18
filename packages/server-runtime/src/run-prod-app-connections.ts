@@ -19,6 +19,7 @@ import {
   WAIT_FOR_DATABASE_DEADLINE_MS,
   waitForDatabase,
 } from "./boot/wait-for-database.ts";
+import { waitForRedisReady } from "./boot/wait-for-redis.ts";
 import type { RunProdAppOptions } from "./run-prod-app.ts";
 import type { ProdBootConfig, RegisterBootAbortCleanup } from "./run-prod-app-config.ts";
 
@@ -67,6 +68,7 @@ export async function connectProdDependencies(
     processName: "runProdApp",
     deadline: databaseWaitDeadline,
   });
+  await waitForRedisReady(redis, { processName: "runProdApp" });
 
   // One bus per process: the tier resolver, the dispatcher and the file-provider
   // resolver all subscribe to it (invalidation across the API pods).
