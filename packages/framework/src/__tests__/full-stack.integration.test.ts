@@ -783,12 +783,12 @@ describe("full stack: ctx.events.append via event-dispatcher", () => {
     expect(domainEventSubscriberCalls).toHaveLength(0);
     await stack.eventDispatcher?.runOnce();
 
-    // One signal for the row, named after its newest event, and one once the search index holds it
+    // One signal for the row, named after its newest event, and one once the search index holds it.
+    // Consumers run their turns concurrently (event-dispatcher.ts), so the two frames have no fixed order.
     const userFrames = stack.events.sse.filter((e) => e.data["id"] === userId);
-    expect(userFrames.map((frame) => frame.type)).toEqual([
-      USER_CREATED_EVENT,
-      SEARCH_INDEXED_EVENT_TYPE,
-    ]);
+    expect(userFrames.map((frame) => frame.type).sort()).toEqual(
+      [USER_CREATED_EVENT, SEARCH_INDEXED_EVENT_TYPE].sort(),
+    );
     const searchHits = await stack.search.search(adminUser.tenantId, "emit-happy");
     expect(searchHits.map((h) => h.entityId)).toContain(userId);
 

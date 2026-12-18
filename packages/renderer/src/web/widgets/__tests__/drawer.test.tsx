@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
 import { Drawer } from "../drawer.tsx";
 
@@ -1035,5 +1036,41 @@ describe("Drawer", () => {
       );
       expect(insetOf(INSET_RIGHT)).toBe("");
     });
+  });
+});
+
+describe("Drawer initial focus", () => {
+  const withActions = (initialFocus?: "container" | "first") => (
+    <Drawer
+      open={true}
+      onOpenChange={() => {}}
+      title="Proposal"
+      testId="drawer"
+      footer={<button type="button">Keep</button>}
+      {...(initialFocus !== undefined && { initialFocus })}
+    >
+      <button type="button">Accept</button>
+    </Drawer>
+  );
+
+  test("default: focus lands on the panel, not on a button", () => {
+    render(withActions());
+    const panel = screen.getByTestId("drawer");
+    expect(document.activeElement).toBe(panel);
+    expect(document.activeElement?.tagName).not.toBe("BUTTON");
+  });
+
+  test("default: Tab from the panel reaches the first control", async () => {
+    const user = userEvent.setup();
+    render(withActions());
+    await user.tab();
+    expect(document.activeElement?.tagName).toBe("BUTTON");
+    expect(screen.getByTestId("drawer").contains(document.activeElement)).toBe(true);
+  });
+
+  test('initialFocus="first" restores focus on the first focusable element', () => {
+    render(withActions("first"));
+    expect(document.activeElement?.tagName).toBe("BUTTON");
+    expect(screen.getByTestId("drawer").contains(document.activeElement)).toBe(true);
   });
 });

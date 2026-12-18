@@ -78,6 +78,12 @@ export type DrawerPanelProps = {
   readonly fillBody?: boolean;
   /** Escape handler; `event.preventDefault()` keeps the drawer open. */
   readonly onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  /** Where focus lands when the drawer opens. `"container"` (default) focuses
+   *  the panel itself, so a reflexive Enter triggers nothing; the next Tab
+   *  reaches the first control. `"first"` focuses the first focusable element
+   *  (Radix default), for drawers whose first control is a harmless input.
+   *  Focus stays trapped in a modal drawer either way. */
+  readonly initialFocus?: "container" | "first";
 };
 
 const DRAWER_INSET_PROPERTY = {
@@ -141,6 +147,7 @@ export function Drawer({
   panelClassName,
   fillBody = false,
   onEscapeKeyDown,
+  initialFocus = "container",
 }: DrawerPanelProps): ReactNode {
   const t = useTranslation();
   const narrow = useIsNarrowViewport();
@@ -179,11 +186,13 @@ export function Drawer({
         // to suppress, so a click into the page behind keeps the panel open.
         onInteractOutside={modal ? undefined : (event) => event.preventDefault()}
         onEscapeKeyDown={onEscapeKeyDown}
+        onOpenAutoFocus={initialFocus === "container" ? focusContainerOnOpen : undefined}
         showCloseButton={showCloseButton}
         closeLabel={t("kumiko.dialog.close")}
         className={cn(
           sidePanelClass(side, narrow, variant, belowHeader),
           fillBody && "gap-0",
+          initialFocus === "container" && "focus:outline-hidden",
           !isNarrowFullscreen(side, narrow) && panelClassName,
         )}
         style={sheetStyle}
@@ -205,6 +214,11 @@ export function Drawer({
       </DrawerSheetContent>
     </Sheet>
   );
+}
+
+function focusContainerOnOpen(event: Event): void {
+  event.preventDefault();
+  if (event.target instanceof HTMLElement) event.target.focus();
 }
 
 // Close and maximize sit absolutely in the top right corner; a long title has to stop before them.
