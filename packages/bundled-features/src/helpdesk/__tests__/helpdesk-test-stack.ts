@@ -10,7 +10,11 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createFilesFeature, fileRefEntity } from "@cosmicdrift/kumiko-framework/files";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
-import { type ManualClock, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createTestEnvelopeCipher,
+  type ManualClock,
+  resetTestTables,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
@@ -145,6 +149,8 @@ export async function createHelpdeskTestStack(
     readonly persistentDb?: boolean;
     readonly clock?: ManualClock;
     readonly jobConsumer?: boolean;
+    // Mail goes through the delivery.send job (as in prod) instead of being sent inline.
+    readonly queuedMail?: boolean;
   } = {},
 ): Promise<HelpdeskTestStack> {
   const telegram = startProviderStub();
@@ -173,7 +179,11 @@ export async function createHelpdeskTestStack(
       });
       const resolver = configResolver;
       return {
-        ...createDeliveryTestContext(deps, { idempotencyRedis: deps.redis, secrets }),
+        ...createDeliveryTestContext(deps, {
+          idempotencyRedis: deps.redis,
+          secrets,
+          ...(stackOptions.queuedMail && { addressCipher: createTestEnvelopeCipher() }),
+        }),
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
         secrets,

@@ -18,6 +18,7 @@ import {
   defineFeature,
   type JobContext,
   type NotifyJobDispatcher,
+  SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
@@ -153,7 +154,10 @@ const silentLog: Logger = {
   child: () => silentLog,
 };
 
-function jobContext(deferral?: { readonly delays: number[] }): JobContext {
+function jobContext(
+  deferral?: { readonly delays: number[] },
+  jobTenantId: TenantId = tenantId,
+): JobContext {
   return {
     canDefer: deferral !== undefined,
     defer: (delayMs: number) => {
@@ -168,7 +172,7 @@ function jobContext(deferral?: { readonly delays: number[] }): JobContext {
     systemDb: createSystemDbView(
       createTenantDb({
         db: stack.db,
-        tenantId,
+        tenantId: jobTenantId,
         mode: "system",
         reason: "test: job context mirrors the systemScope() grant",
         grants: { unsafeRaw: { reason: "test: job context", grants: ["unsafeRaw"] } },
@@ -304,9 +308,9 @@ async function storeOldOptOut(userId: string, notificationType: string, channel:
   expect(stored.isSuccess).toBe(true);
 }
 
-async function runSendJobs(): Promise<void> {
+async function runSendJobs(jobTenantId: TenantId = tenantId): Promise<void> {
   for (const job of dispatched.filter((entry) => entry.name === DeliveryJobs.send)) {
-    await deliverySendJob(job.payload, jobContext());
+    await deliverySendJob(job.payload, jobContext(undefined, jobTenantId));
   }
 }
 
@@ -767,5 +771,89 @@ describe("only when unread", () => {
     await setPreference(userId, NOTICE, "email", false);
     await notifyUser(NOTICE, userId);
     expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:preference_disabled");
+  });
+});
+
+describe("delivery catalog :: platform recipients in the system tenant", () => {
+  // A SystemAdmin belongs to the platform by role; a membership row elsewhere does not matter.
+  async function newOperator(tag: string, memberOf: TenantId): Promise<string> {
+    const { id } = await seedUser(stack.db, {
+      email: `operator-${tag}@example.com`,
+      displayName: `Operator ${tag}`,
+      passwordHash: "x",
+      emailVerified: true,
+      roles: ["SystemAdmin"],
+    });
+    await seedTenantMembership(stack.db, { userId: id, tenantId: memberOf, roles: ["Member"] });
+    return id;
+  }
+
+  const notifyIn = (tenant: TenantId, userId: string) =>
+    service.notify(
+      NOTICE,
+      { to: userId, data: { title: "T", body: "B" } },
+      createSystemUser(tenant),
+      tenant,
+    );
+
+  const setStatus = (userId: string, status: string) =>
+    updateRows(
+      stack.db,
+      userTable,
+      { status },
+      { id: userId },
+      { projectionOnly: "test changes the account state between queueing and sending" },
+    );
+
+  test("an active SystemAdmin without a membership in the system tenant is sent the mail", async () => {
+    const home = testTenantId(9731);
+    await seedTenant(stack.db, { id: home, key: "ops-home", name: "Ops Home" });
+    const userId = await newOperator("active", home);
+    await notifyIn(SYSTEM_TENANT_ID, userId);
+    await runSendJobs(SYSTEM_TENANT_ID);
+    expect(sentTo).toContain(`${userId}@email.test`);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("sent");
+  });
+
+  test("an ordinary person without a membership in the system tenant is still skipped there", async () => {
+    const userId = await newMember();
+    await notifyIn(SYSTEM_TENANT_ID, userId);
+    await runSendJobs(SYSTEM_TENANT_ID);
+    expect(sentTo).toEqual([]);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
+  });
+
+  test("a restricted SystemAdmin gets nothing in the system tenant", async () => {
+    const home = testTenantId(9732);
+    await seedTenant(stack.db, { id: home, key: "ops-restricted", name: "Ops Restricted" });
+    const userId = await newOperator("restricted", home);
+    await notifyIn(SYSTEM_TENANT_ID, userId);
+    await setStatus(userId, USER_STATUS.Restricted);
+    await runSendJobs(SYSTEM_TENANT_ID);
+    expect(sentTo).toEqual([]);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
+  });
+
+  test("a deleted SystemAdmin gets nothing in the system tenant", async () => {
+    const home = testTenantId(9733);
+    await seedTenant(stack.db, { id: home, key: "ops-deleted", name: "Ops Deleted" });
+    const userId = await newOperator("deleted", home);
+    await notifyIn(SYSTEM_TENANT_ID, userId);
+    await setStatus(userId, USER_STATUS.Deleted);
+    await runSendJobs(SYSTEM_TENANT_ID);
+    expect(sentTo).toEqual([]);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:recipient_deleted");
+  });
+
+  test("a SystemAdmin who is no member of an ordinary tenant is still skipped there", async () => {
+    const home = testTenantId(9734);
+    const other = testTenantId(9735);
+    await seedTenant(stack.db, { id: home, key: "ops-other-home", name: "Ops Other Home" });
+    await seedTenant(stack.db, { id: other, key: "ops-other", name: "Ops Other" });
+    const userId = await newOperator("elsewhere", home);
+    await notifyIn(other, userId);
+    await runSendJobs(other);
+    expect(sentTo).toEqual([]);
+    expect((await outcome(NOTICE, userId))["email"]).toBe("skipped:not_a_member");
   });
 });

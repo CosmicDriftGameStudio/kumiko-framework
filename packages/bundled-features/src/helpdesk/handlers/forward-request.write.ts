@@ -1,9 +1,9 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { listActiveSystemAdminIds } from "../../user/index.ts";
 import {
   helpdeskDb,
   internalAccess,
-  listSystemAdminIds,
   platformActor,
   requestExecutor,
   sendBestEffort,
@@ -60,7 +60,7 @@ export function createForwardRequestHandler(opts: HelpdeskOptions) {
         locale: adminLocale,
       });
 
-      const adminIds = await listSystemAdminIds(db);
+      const adminIds = await listActiveSystemAdminIds(db);
       if (adminIds.length > 0) {
         await sendBestEffort(ctx, "admin mail", (notify) =>
           notify(HELPDESK_NOTIFICATION_TYPES.newRequest, {
