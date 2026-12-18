@@ -5,6 +5,7 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
+  type FeatureDefinition,
   type JobContext,
   SYSTEM_TENANT_ID,
   type TenantId,
@@ -29,6 +30,7 @@ import {
   type DispatchedJob,
 } from "../../delivery/__tests__/delivery-job-context.ts";
 import { scopedForTest } from "../../delivery/__tests__/scoped-delivery-service.ts";
+import { runAttemptLogRetention } from "../../delivery/attempt-log-retention.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../../delivery/constants.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { deliverySendJob } from "../../delivery/jobs.ts";
@@ -52,6 +54,7 @@ import { userEntity } from "../../user/schema/user.ts";
 import { BroadcastHandlers, BroadcastQueries } from "../constants.ts";
 import { createBroadcastsFeature } from "../feature.ts";
 import { sendBroadcasts } from "../send-job.ts";
+import { settleBroadcastResults } from "../settle-results.ts";
 import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
 import {
   firstTenantId,
@@ -100,7 +103,12 @@ export type SendStack = { readonly stack: TestStack; readonly service: () => Del
 
 let deliveryService: DeliveryService | undefined;
 
-export async function setupSendStack(): Promise<SendStack> {
+export async function setupSendStack(
+  extra: {
+    readonly features?: readonly FeatureDefinition[];
+    readonly tables?: Parameters<typeof unsafePushTables>[1];
+  } = {},
+): Promise<SendStack> {
   const stack = await setupTestStack({
     features: [
       createConfigFeature(),
@@ -110,6 +118,7 @@ export async function setupSendStack(): Promise<SendStack> {
       createChannelInAppFeature(),
       mailProbe,
       createBroadcastsFeature(),
+      ...(extra.features ?? []),
     ],
     extraContext: (deps) => {
       const ctx = createDeliveryTestContext(deps, {
@@ -135,6 +144,7 @@ export async function setupSendStack(): Promise<SendStack> {
     inAppMessagesTable,
     broadcastsTable,
     broadcastRecipientsTable,
+    ...extra.tables,
   });
   await seedTenant(stack.db, {
     id: firstTenantId,
@@ -178,6 +188,10 @@ function jobContext(send: SendStack, tenant: TenantId): JobContext {
 // One minute of the per-tenant send job.
 export async function runSendJob(send: SendStack, tenant: TenantId): Promise<void> {
   await sendBroadcasts(jobContext(send, tenant));
+}
+
+export async function runSettleJob(send: SendStack, tenant: TenantId): Promise<void> {
+  await settleBroadcastResults(jobContext(send, tenant));
 }
 
 // The delivery's own send job for every mail that waits in the queue, like the worker would run it.
@@ -279,3 +293,15 @@ export async function oneMinute(send: SendStack): Promise<void> {
 
 export const mailsTo = (userId: string): number =>
   sentMails.filter((address) => address === `${userId}@mail.test`).length;
+
+// The delivery's own retention with a cutoff in the future: nothing of the log is left.
+export async function pruneWholeLog(send: SendStack): Promise<void> {
+  // Pruning refuses to run ahead of a consumer that has not read the events yet.
+  await send.stack.eventDispatcher?.runOnce();
+  await runAttemptLogRetention(send.stack.db, {
+    olderThan: Temporal.Now.instant().add({ hours: 1 }),
+  });
+  if ((await selectMany(send.stack.db, deliveryAttemptsTable, {})).length > 0) {
+    throw new Error("the delivery log was not pruned");
+  }
+}

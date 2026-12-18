@@ -30,8 +30,10 @@ import {
   mailsTo,
   newMember,
   oneMinute,
+  pruneWholeLog,
   resetSendState,
   runSendJob,
+  runSettleJob,
   type SendStack,
   setupSendStack,
   stopBroadcast,
@@ -71,6 +73,24 @@ describe("sending and resuming", () => {
     expect(mailsTo(lea)).toBe(1);
     expect(await appEntriesOf(send, lea)).toHaveLength(1);
     expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+  });
+
+  test("the results stay the same after the delivery log is pruned", async () => {
+    await newMember(send, firstTenantId);
+    const id = await approvedBroadcast(send, author, reviewer);
+    await oneMinute(send);
+    await oneMinute(send);
+    const before = await detailOf(send, id, reviewer);
+    expect(before.sums?.["sent"]).toBeGreaterThanOrEqual(1);
+
+    await runSettleJob(send, firstTenantId);
+    await runSettleJob(send, secondTenantId);
+    await pruneWholeLog(send);
+
+    expect((await detailOf(send, id, reviewer)).sums).toEqual(before.sums);
+    // A later run finds no mail any more and must not overwrite what is stored.
+    await runSettleJob(send, firstTenantId);
+    expect((await detailOf(send, id, reviewer)).resultText).toBe(before.resultText);
   });
 
   test("after a stop, the resume sends each missing person one mail and no second app entry", async () => {

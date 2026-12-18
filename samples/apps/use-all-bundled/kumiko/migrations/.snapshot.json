@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T19:36:35.221Z",
+  "generatedAt": "2026-12-18T20:59:10.419Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -6415,6 +6415,11 @@
         },
         {
           "name": "result",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "settled_result",
           "pgType": "text",
           "notNull": false
         },

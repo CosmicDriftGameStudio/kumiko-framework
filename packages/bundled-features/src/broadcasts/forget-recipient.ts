@@ -11,7 +11,7 @@ import { type BroadcastRecipientRow, broadcastRecipientsTable } from "./tables.t
 
 export type DetachableRecipient = Pick<
   BroadcastRecipientRow,
-  "id" | "tenantId" | "broadcastId" | "userId" | "state" | "result"
+  "id" | "tenantId" | "broadcastId" | "userId" | "state" | "result" | "settledResult"
 >;
 
 // The row stays so the sums of a sent broadcast never change, but it no longer points at anyone:

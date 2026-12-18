@@ -21,7 +21,7 @@ export type BroadcastResults = {
   readonly sums: Readonly<Record<PersonResult, number>>;
 };
 
-type AttemptRow = {
+export type AttemptRow = {
   readonly recipientId: string | null;
   readonly status: string;
   readonly error: string | null;
@@ -56,16 +56,44 @@ function waitingResult(flags: { closed: boolean; ended: boolean }): PersonResult
   return flags.ended ? "stopped" : "waiting";
 }
 
+export function mailResultOf(mail: AttemptRow, ended: boolean): PersonResult {
+  if (mail.status === DeliveryStatus.sent) return "sent";
+  if (mail.status === DeliveryStatus.failed) return "bounced";
+  if (mail.status === DeliveryStatus.queued) return ended ? "stopped" : "on-the-way";
+  return mail.error === WITHDRAWN_ERROR ? "stopped" : "only-app";
+}
+
 function personResult(
-  personState: string,
+  person: Pick<BroadcastRecipientRow, "state" | "settledResult">,
   mail: AttemptRow | undefined,
   flags: { closed: boolean; ended: boolean },
 ): PersonResult {
   if (mail?.status === DeliveryStatus.sent) return "sent";
   if (mail?.status === DeliveryStatus.failed) return "bounced";
-  if (personState === RecipientState.waiting) return waitingResult(flags);
-  if (mail?.status === DeliveryStatus.queued) return flags.ended ? "stopped" : "on-the-way";
-  return mail?.error === WITHDRAWN_ERROR ? "stopped" : "only-app";
+  if (person.state === RecipientState.waiting) return waitingResult(flags);
+  // Without a row in the log (pruned after its period) the copy taken before that counts.
+  return mail === undefined
+    ? (person.settledResult ?? "only-app")
+    : mailResultOf(mail, flags.ended);
+}
+
+// The mail attempt that tells each person's story, per message and optionally for one tenant or person.
+export async function loadMailPerUser(
+  db: DbRunner | TenantDb,
+  broadcastId: string,
+  scope: { readonly tenantId: string | { readonly in: string[] }; readonly recipientId?: string },
+): Promise<Map<string, AttemptRow>> {
+  const attempts = await selectMany<AttemptRow>(
+    db,
+    deliveryAttemptsTable,
+    {
+      ...scope,
+      idempotencyKey: { startsWith: broadcastKeyPrefix(broadcastId) },
+      channel: EMAIL_CHANNEL_NAME,
+    },
+    { fields: ["recipientId", "status", "error"] },
+  );
+  return bestMailPerUser(attempts);
 }
 
 // A person whose account is going away: what their mail came to, frozen into the row so the sums
@@ -73,20 +101,16 @@ function personResult(
 // stopped is not known here, so an open outcome is kept as "waiting" and settled by settledResult.
 export async function frozenResultOf(
   db: DbRunner | TenantDb,
-  person: Pick<BroadcastRecipientRow, "userId" | "tenantId" | "broadcastId" | "state">,
+  person: Pick<
+    BroadcastRecipientRow,
+    "userId" | "tenantId" | "broadcastId" | "state" | "settledResult"
+  >,
 ): Promise<PersonResult> {
-  const attempts = await selectMany<AttemptRow>(
-    db,
-    deliveryAttemptsTable,
-    {
-      tenantId: person.tenantId,
-      recipientId: person.userId,
-      idempotencyKey: { startsWith: broadcastKeyPrefix(person.broadcastId) },
-      channel: EMAIL_CHANNEL_NAME,
-    },
-    { fields: ["recipientId", "status", "error"] },
-  );
-  const result = personResult(person.state, bestMailPerUser(attempts).get(person.userId), {
+  const mailByUser = await loadMailPerUser(db, person.broadcastId, {
+    tenantId: person.tenantId,
+    recipientId: person.userId,
+  });
+  const result = personResult(person, mailByUser.get(person.userId), {
     closed: false,
     ended: false,
   });
@@ -109,27 +133,19 @@ export async function loadResults(
   inactiveIds?: readonly string[],
 ): Promise<BroadcastResults> {
   const people = await selectMany<
-    Pick<BroadcastRecipientRow, "userId" | "tenantId" | "state" | "result">
+    Pick<BroadcastRecipientRow, "userId" | "tenantId" | "state" | "result" | "settledResult">
   >(
     db,
     broadcastRecipientsTable,
     { broadcastId: row.id },
     {
-      fields: ["userId", "tenantId", "state", "result"],
+      fields: ["userId", "tenantId", "state", "result", "settledResult"],
     },
   );
   const closed = new Set(inactiveIds ?? (await inactiveTenantIds(db)));
-  const attempts = await selectMany<AttemptRow>(
-    db,
-    deliveryAttemptsTable,
-    {
-      tenantId: { in: [...new Set(people.map((person) => person.tenantId))] },
-      idempotencyKey: { startsWith: broadcastKeyPrefix(row.id) },
-      channel: EMAIL_CHANNEL_NAME,
-    },
-    { fields: ["recipientId", "status", "error"] },
-  );
-  const mailByUser = bestMailPerUser(attempts);
+  const mailByUser = await loadMailPerUser(db, row.id, {
+    tenantId: { in: [...new Set(people.map((person) => person.tenantId))] },
+  });
   const ended = isEnded(row);
   const sums: Record<PersonResult, number> = {
     sent: 0,
@@ -144,7 +160,7 @@ export async function loadResults(
   for (const person of people) {
     const result =
       person.result === null
-        ? personResult(person.state, mailByUser.get(person.userId), {
+        ? personResult(person, mailByUser.get(person.userId), {
             closed: closed.has(person.tenantId),
             ended,
           })

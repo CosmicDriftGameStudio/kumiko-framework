@@ -156,6 +156,8 @@ export const broadcastRecipientsTable = pgTable(
     mailOnly: boolean("mail_only").notNull().default(false),
     // Set when the person deleted their account: the row stays with a random userId and this outcome.
     result: text("result").$type<PersonResult>(),
+    // What the mail came to, copied from the delivery log while it still has the row.
+    settledResult: text("settled_result").$type<PersonResult>(),
     createdAt: instant("created_at").default(sql`now()`).notNull(),
   },
   (t) => [
@@ -178,5 +180,6 @@ export type BroadcastRecipientRow = {
   // Set on resume for people whose app entry already exists: only the mail is sent again.
   readonly mailOnly: boolean;
   readonly result: PersonResult | null;
+  readonly settledResult: PersonResult | null;
   readonly createdAt: Temporal.Instant;
 };

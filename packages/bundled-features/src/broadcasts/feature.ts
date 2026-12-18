@@ -20,6 +20,7 @@ import { BROADCASTS_I18N } from "./i18n.ts";
 import { registerBroadcastNotifications } from "./notifications.ts";
 import { registerBroadcastScreens } from "./screens.ts";
 import { sendBroadcasts } from "./send-job.ts";
+import { settleBroadcastResults } from "./settle-results.ts";
 import { broadcastEntity, broadcastRecipientsTableMeta, broadcastsTable } from "./tables.ts";
 
 export function createBroadcastsFeature(): FeatureDefinition {
@@ -66,6 +67,13 @@ export function createBroadcastsFeature(): FeatureDefinition {
       perTenant: true,
       concurrency: "skip",
       handler: (_payload, ctx) => sendBroadcasts(ctx),
+    });
+    r.job({
+      name: "settle-results",
+      trigger: { cron: "40 1 * * *" },
+      perTenant: true,
+      concurrency: "skip",
+      handler: (_payload, ctx) => settleBroadcastResults(ctx),
     });
 
     registerBroadcastScreens(r);

@@ -1,3 +1,4 @@
+import { isUuid } from "@cosmicdrift/kumiko-types/identifiers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { unprocessable } from "../shared/index.ts";
@@ -39,7 +40,7 @@ export const contentSchema = z.object({
   linkUrl: blankAsNothing(httpsUrl),
   linkLabel: blankAsNothing(z.string().trim().min(1).max(80)),
   scope: z.enum([BroadcastScope.all, BroadcastScope.chosen]),
-  chosenTenantIds: z.array(z.string().uuid()).max(2000).nullish(),
+  chosenTenantIds: z.array(z.string().refine(isUuid)).max(2000).nullish(),
   reach: z.enum([BroadcastReach.leaders, BroadcastReach.allMembers]),
   sendAt: blankAsNothing(
     z.string().refine((value) => {
