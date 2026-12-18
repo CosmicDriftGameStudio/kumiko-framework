@@ -255,60 +255,75 @@ function detailScreen(): ProjectionDetailScreenDefinition {
     },
     layout: {
       sectionStyle: "cards",
+      // Every card has the same width, so the edges line up whatever a state shows or hides.
       sections: [
         // What happened comes first: who stopped or rejected it, when, and why.
         {
           visibleWhen: { field: "stoppedText", ne: "" },
+          columns: 3,
           fields: [
             "stoppedText",
             "stopReason",
             { field: "stoppedResultText", visible: { field: "stoppedResultText", ne: "" } },
-            { field: "nextStepText", visible: { field: "nextStepText", ne: "" } },
+            { field: "nextStepText", span: 3, visible: { field: "nextStepText", ne: "" } },
           ],
         },
         {
           visibleWhen: { field: "rejectionNote", ne: "" },
-          fields: ["rejectedText", "rejectionNote"],
+          columns: 3,
+          fields: ["rejectedText", { field: "rejectionNote", span: 2 }],
         },
-        { visibleWhen: { field: "approveBlockedText", ne: "" }, fields: ["approveBlockedText"] },
-        { visibleWhen: { field: "secondAdminNote", ne: "" }, fields: ["secondAdminNote"] },
+        {
+          visibleWhen: { field: "approveBlockedText", ne: "" },
+          columns: 3,
+          fields: [{ field: "approveBlockedText", span: 3 }],
+        },
+        {
+          visibleWhen: { field: "secondAdminNote", ne: "" },
+          columns: 3,
+          fields: [{ field: "secondAdminNote", span: 3 }],
+        },
         {
           title: section("approval"),
           visibleWhen: { field: "isInReview", eq: true },
-          fields: ["approveConfirm"],
+          columns: 3,
+          fields: [{ field: "approveConfirm", span: 3 }],
         },
         {
           title: section("text"),
-          width: "two-thirds",
-          fields: ["subject", "previewText"],
+          columns: 3,
+          fields: [
+            { field: "subject", span: 3 },
+            { field: "previewText", span: 3 },
+          ],
         },
         {
           title: section("recipients"),
-          width: "third",
+          columns: 3,
           fields: [
             "countText",
             "reachText",
             "whenText",
             "tenantsText",
-            { field: "excludedText", visible: { field: "excludedText", ne: "" } },
+            { field: "excludedText", span: 2, visible: { field: "excludedText", ne: "" } },
           ],
         },
         {
           title: section("result"),
-          width: "half",
           visibleWhen: { field: "hasResults", eq: true },
-          fields: ["resultText"],
+          columns: 3,
+          fields: [{ field: "resultText", span: 3 }],
         },
         {
           title: section("history"),
-          width: "half",
+          columns: 3,
           fields: [
             "writtenText",
             { field: "submittedText", visible: { field: "submittedText", ne: "" } },
             { field: "approvedText", visible: { field: "approvedText", ne: "" } },
             { field: "withdrawnText", visible: { field: "withdrawnText", ne: "" } },
             { field: "notifiedText", visible: { field: "notifiedText", ne: "" } },
-            { field: "versionText", visible: { field: "versionText", ne: "" } },
+            { field: "versionText", span: 2, visible: { field: "versionText", ne: "" } },
             { field: "cancelledText", visible: { field: "cancelledText", ne: "" } },
           ],
         },

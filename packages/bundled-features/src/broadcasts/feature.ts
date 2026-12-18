@@ -1,5 +1,5 @@
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
-import { BROADCASTS_FEATURE, BroadcastJobNames } from "./constants.ts";
+import { BROADCASTS_FEATURE } from "./constants.ts";
 import { approveBroadcastWrite } from "./handlers/approve.write.ts";
 import { cancelBroadcastWrite } from "./handlers/cancel.write.ts";
 import { changeBroadcastWrite } from "./handlers/change.write.ts";
@@ -61,7 +61,7 @@ export function createBroadcastsFeature(): FeatureDefinition {
 
     // The job of each tenant hands over only the recipients of that tenant, so a stop or a slow tenant never blocks the others.
     r.job({
-      name: BroadcastJobNames.send,
+      name: "send",
       trigger: { cron: "* * * * *" },
       perTenant: true,
       concurrency: "skip",

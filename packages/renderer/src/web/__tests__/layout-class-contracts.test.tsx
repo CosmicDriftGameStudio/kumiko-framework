@@ -126,6 +126,7 @@ describe("GridCell span", () => {
     );
     const cell = screen.getByTestId("wide").parentElement;
     expect(cell?.className).toContain("sm:[grid-column:span_var(--grid-span)]");
+    expect(cell?.className).toContain("max-sm:[grid-column:1/-1]");
     expect(cell?.className).toContain("min-w-0");
     expect(cell?.style.getPropertyValue("--grid-span")).toBe("2");
     expect(cell?.style.gridColumn).toBe("");

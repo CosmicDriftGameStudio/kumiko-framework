@@ -11,7 +11,6 @@ import {
 import { ValidationError } from "@cosmicdrift/kumiko-framework/errors";
 import { hasMailTranslationKey, listMailLocales } from "@cosmicdrift/kumiko-framework/i18n";
 import { mailParagraph } from "../shared/index.ts";
-import { SENDER_TEST_NOTIFICATION_NAME } from "./constants.ts";
 import { sendSenderTestWrite } from "./handlers/send-sender-test.write.ts";
 import {
   SENDER_SETTINGS_SCREEN_ID,
@@ -149,7 +148,7 @@ export function registerSenderSettings(r: FeatureRegistrar): void {
   r.screen(senderScreen);
   r.writeHandler(sendSenderTestWrite);
   r.notification({
-    name: SENDER_TEST_NOTIFICATION_NAME,
+    name: "sender-test",
     variables: SENDER_TEST_VARIABLES,
     localizedTemplate: senderTestTemplate,
   });

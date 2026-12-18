@@ -71,13 +71,8 @@ export const COLLECTED_MAIL_NOTIFICATION = qn(
   COLLECTED_MAIL_NOTIFICATION_NAME,
 );
 
-export const SENDER_TEST_NOTIFICATION_NAME = "sender-test" as const;
 // The test mail of the sender screen: goes to the person who asks and shows the sender it tests.
-export const SENDER_TEST_NOTIFICATION = qn(
-  DELIVERY_FEATURE,
-  QnTypes.notify,
-  SENDER_TEST_NOTIFICATION_NAME,
-);
+export const SENDER_TEST_NOTIFICATION = qn(DELIVERY_FEATURE, QnTypes.notify, "sender-test");
 
 export const DeliveryJobs = {
   render: qn(DELIVERY_FEATURE, QnTypes.job, DeliveryJobNames.render),
