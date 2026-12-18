@@ -61,6 +61,7 @@ export { COLORS, DARK_COLORS } from "./palette.ts";
 export { createPlaceholder } from "./placeholders.tsx";
 export { createNativePrimitives } from "./primitives.tsx";
 export { useRegisterRefetch } from "./screen-refresh.tsx";
+export { NetworkUnreachableError } from "./server-access.ts";
 export type { SignInAccountActions } from "./sign-in-page.tsx";
 export type {
   BiometricResult,

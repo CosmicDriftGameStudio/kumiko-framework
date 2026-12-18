@@ -287,8 +287,10 @@ function RowText({
   const metaColumns = lineColumns.filter((col) => !isParagraph(col));
   const paragraphs = lineColumns.filter(isParagraph).filter((col) => text(col) !== "");
   // The card's leading image is not drawn.
-  const leadText = leadSentenceOf(roles.lead, row, text);
-  const leadTone = toneNameOf(stringValueOf(row, roles.lead?.hint?.toneField));
+  const lead =
+    roles.lead !== undefined && editedFields.has(roles.lead.field) ? undefined : roles.lead;
+  const leadText = leadSentenceOf(lead, row, text);
+  const leadTone = toneNameOf(stringValueOf(row, lead?.hint?.toneField));
   const notePart = look.note === undefined ? [] : [{ key: "row-note", text: look.note }];
   const statusPart =
     roles.status === undefined || editedFields.has(roles.status.field)

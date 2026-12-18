@@ -111,7 +111,7 @@ const brandedStyles = StyleSheet.create({
   body: { width: "100%" },
   bodyCentered: { flexGrow: 1, justifyContent: "center" },
   layoutRow: {
-    flexDirection: "row",
+    flexDirection: "row-reverse",
     alignItems: "flex-start",
     justifyContent: "center",
     gap: TWO_PANE_GAP,
@@ -386,8 +386,8 @@ function BrandedSignInFrame({
       {footer === undefined ? null : <View style={brandedStyles.footer}>{footer}</View>}
     </View>
   );
-  const panes = stackedAside ? [mainPane, asidePane] : twoPane ? [asidePane, mainPane] : [mainPane];
-  // Keyed panes in one array (static JSX slots would remount on reorder): the card (and a focused input) survives a resize or rotation; reading order follows the visual order (form first when stacked).
+  // The main pane stays first in the tree; landscape only reverses the drawing (row-reverse), so rotating moves no native view and a focused input keeps focus and keyboard.
+  const panes = [mainPane, stackedAside || twoPane ? asidePane : null];
   return (
     <View style={[brandedStyles.scroll, { backgroundColor: colors.background }]}>
       {look.backdrop}

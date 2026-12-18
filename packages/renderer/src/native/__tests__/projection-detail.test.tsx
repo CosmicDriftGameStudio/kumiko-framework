@@ -257,10 +257,35 @@ const ownedScreen: ProjectionDetailScreenDefinition = {
   },
 };
 
+const translatedListScreen: ProjectionDetailScreenDefinition = {
+  id: "translated-list-detail",
+  type: "projectionDetail",
+  query: "contacts:query:phased:detail",
+  idParam: "id",
+  layout: {
+    sections: [
+      {
+        kind: "relatedList",
+        title: "contacts.tasks",
+        query: "contacts:query:task:list",
+        columns: ["name"],
+      },
+    ],
+  },
+};
+
 const schema: FeatureSchema = {
   featureName: "contacts",
   entities: {},
-  screens: [detailScreen, accountScreen, phasedScreen, privacyScreen, describedScreen, ownedScreen],
+  screens: [
+    detailScreen,
+    accountScreen,
+    phasedScreen,
+    privacyScreen,
+    describedScreen,
+    ownedScreen,
+    translatedListScreen,
+  ],
 };
 
 let changedStatus: string | undefined;
@@ -342,7 +367,12 @@ type Calls = {
   rowDetails: unknown[];
 };
 
-function inNativeDetail(calls: Calls, node: ReactNode, withHeader = true): ReactElement {
+function inNativeDetail(
+  calls: Calls,
+  node: ReactNode,
+  withHeader = true,
+  resolver = createStaticLocaleResolver(),
+): ReactElement {
   const nav: NavApi = {
     route: undefined,
     navigate: (target) => {
@@ -354,7 +384,7 @@ function inNativeDetail(calls: Calls, node: ReactNode, withHeader = true): React
     setSearchParams: () => {},
   };
   return (
-    <LocaleProvider resolver={createStaticLocaleResolver()}>
+    <LocaleProvider resolver={resolver}>
       <AppFeaturesProvider features={[schema]}>
         <NavProvider value={nav}>
           <DispatcherProvider dispatcher={dispatcher}>
@@ -642,6 +672,58 @@ describe("NativeProjectionDetail", () => {
     );
 
     await waitFor(() => screen.getByText("Call back"));
+  });
+
+  describe("a related list without an id whose title is an i18n key", () => {
+    const germanResolver = {
+      ...createStaticLocaleResolver(),
+      translate: (key: string) => (key === "contacts.tasks" ? "Aufgaben" : key),
+    };
+    const listKey = "contacts:query:task:list||||contacts.tasks";
+
+    test("its row shows the count under the translated title", async () => {
+      const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+      render(
+        inNativeDetail(
+          calls,
+          <NativeProjectionDetail schema={schema} screen={translatedListScreen} entityId="c-1" />,
+          true,
+          germanResolver,
+        ),
+      );
+      const row = await waitFor(() => screen.getByTestId(`projection-detail-section-${listKey}`));
+      expect(row.textContent).toContain("Aufgaben");
+      await waitFor(() => expect(row.textContent).toContain("1"));
+      fireEvent.click(row);
+      expect(calls.sections).toEqual([
+        {
+          screenId: "translated-list-detail",
+          entityId: "c-1",
+          sectionId: listKey,
+          title: "Aufgaben",
+        },
+      ]);
+    });
+
+    test("its section page is found by the same key", async () => {
+      const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
+      render(
+        <PrimitivesProvider value={createNativePrimitives()}>
+          {inNativeDetail(
+            calls,
+            <NativeProjectionDetail
+              schema={schema}
+              screen={translatedListScreen}
+              entityId="c-1"
+              sectionId={listKey}
+            />,
+            true,
+            germanResolver,
+          )}
+        </PrimitivesProvider>,
+      );
+      await waitFor(() => screen.getByText("Call back"));
+    });
   });
 
   test("a section page whose list is gone says so instead of rendering nothing", async () => {

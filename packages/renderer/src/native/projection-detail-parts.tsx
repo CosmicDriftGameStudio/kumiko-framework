@@ -385,7 +385,10 @@ export function MetricsGroup({
     const value = formatOrRaw(metric.format, record[metric.field], translate, locale);
     const subField = metric.subFieldNarrow ?? metric.subField;
     const sub = subField === undefined ? undefined : record[subField];
-    return value === "" && isEmptyCellValue(sub) ? [] : [{ metric, value }];
+    const subText = typeof sub === "string" || typeof sub === "number" ? String(sub) : "";
+    // Without a value the subline stands in for it: the row has no second line to draw it on.
+    const shownValue = value === "" ? subText : value;
+    return shownValue === "" && isEmptyCellValue(sub) ? [] : [{ metric, value: shownValue }];
   });
   if (shown.length === 0) return null;
   return (

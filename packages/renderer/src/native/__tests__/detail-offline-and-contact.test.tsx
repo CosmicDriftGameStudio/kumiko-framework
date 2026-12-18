@@ -54,7 +54,10 @@ const tenantScreen: ProjectionDetailScreenDefinition = {
   query: "files:query:tenant:detail",
   idParam: "id",
   header: { title: "name" },
-  metrics: [{ field: "office", label: "Office", format: { format: "phone" } }],
+  metrics: [
+    { field: "office", label: "Office", format: { format: "phone" } },
+    { field: "balance", label: "Balance", subField: "balanceNote" },
+  ],
   layout: {
     sections: [
       {
@@ -85,6 +88,7 @@ const RECORD = {
   mail: "ada@example.com",
   tricky: "ada@example.com?cc=boss@example.com",
   note: "0171 555 01",
+  balanceNote: "Reminder sent",
 };
 
 const nav: NavApi = {
@@ -200,6 +204,13 @@ describe("phone numbers and addresses on a native detail page", () => {
       "tel:+4930123456",
     ]);
     opened.mockRestore();
+  });
+
+  test("a metric without a value shows its subline instead of a bare dash", async () => {
+    const network = networkAnswering({ isSuccess: true, data: RECORD });
+    render(detailPage(network, true));
+    const metric = await waitFor(() => screen.getByTestId("projection-detail-metric-balance"));
+    expect(metric.textContent).toContain("Reminder sent");
   });
 
   test("an address with extra parts and a field without a format stay plain text", async () => {
