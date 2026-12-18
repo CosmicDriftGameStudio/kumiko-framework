@@ -306,5 +306,14 @@ test("the mail's unsubscribe page", async ({ browser }) => {
     mailPage.getByRole("heading", { name: "Diese E-Mails kommen weiter" }),
   ).toBeVisible();
   await shot(mailPage, "abbestellen-kommt-weiter");
+  await mailPage.goto(link(berger.tenantId, ACTION_REQUIRED_QN));
+  await expect(
+    mailPage.getByText(/Aus dieser Verwaltung kommen diese E-Mails weiter/),
+  ).toBeVisible();
+  await expect(mailPage.getByText(/^Überall sonst kommen sie dann nicht mehr/)).toBeVisible();
+  await shot(mailPage, "abbestellen-hier-fest");
+  await mailPage.getByRole("button", { name: "Nicht mehr per E-Mail" }).click();
+  await expect(mailPage.getByText(/^Überall sonst kommen sie nicht mehr/)).toBeVisible();
+  await shot(mailPage, "abbestellt-hier-fest");
   await context.close();
 });

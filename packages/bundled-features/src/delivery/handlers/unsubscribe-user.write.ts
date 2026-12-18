@@ -1,13 +1,11 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
-import type { PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import {
   isPreparedPreference,
   lockedPolicyAbove,
   prepareMemberPreference,
 } from "../member-preference-write.ts";
-import { resolvePersonNames, setterOf } from "../member-settings-data.ts";
 import {
   catalogEntryOf,
   categoryPreferenceType,
@@ -17,12 +15,8 @@ import { currentNotificationType } from "../notification-type-aliases.ts";
 import { setPreferenceEnabled } from "../set-preference-enabled.ts";
 import { type RestorePlan, unsubscribeCategory } from "../unsubscribe-category.ts";
 
-function answerOf(
-  status: "unsubscribed" | "locked",
-  lockedBy: PolicySetter | null,
-  restore: RestorePlan | null = null,
-) {
-  return { isSuccess: true as const, data: { status, lockedBy, restore } };
+function answerOf(status: "unsubscribed" | "locked", restore: RestorePlan | null = null) {
+  return { isSuccess: true as const, data: { status, restore } };
 }
 
 export const unsubscribeUserWrite = defineWriteHandler({
@@ -64,11 +58,7 @@ export const unsubscribeUserWrite = defineWriteHandler({
     // A locked default is a floor: writing "never" would only store a choice the gate ignores.
     const lock = await lockedPolicyAbove(db, ctx.registry, tenantId, prepared);
     if (lock !== undefined) {
-      const lockedBy: PolicySetter = setterOf(
-        await resolvePersonNames(db, [lock.setByUserId]),
-        lock.setByUserId,
-      );
-      return answerOf("locked", lockedBy);
+      return answerOf("locked");
     }
     if (topic !== undefined) {
       const outcome = await unsubscribeCategory({
@@ -82,10 +72,10 @@ export const unsubscribeUserWrite = defineWriteHandler({
         channel: event.payload.channel,
       });
       if ("isSuccess" in outcome) return outcome;
-      return answerOf("unsubscribed", null, outcome.restore);
+      return answerOf("unsubscribed", outcome.restore);
     }
     const result = await setPreferenceEnabled("unsubscribeUser", event, ctx, false);
     if (!result.isSuccess) return result;
-    return answerOf("unsubscribed", null);
+    return answerOf("unsubscribed");
   },
 });

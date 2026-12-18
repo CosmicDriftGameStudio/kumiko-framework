@@ -47,6 +47,8 @@ export type UnsubscribePlanEntry = {
 export type UnsubscribePlan = {
   readonly entries: readonly UnsubscribePlanEntry[];
   readonly maskedAddress: string | null;
+  /** The workspace the mail came from; its entry tells the page whether this very workspace is locked. */
+  readonly linkTenantId: string;
   /** The topic the link switches off, named in the language of the mail ("Handlungsbedarf"). */
   readonly topic: string;
 };

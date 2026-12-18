@@ -636,6 +636,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.confirm.subtitle":
     "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
   "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Überall sonst kommen sie dann nicht mehr. In der App sehen Sie weiter alles.",
   "mail.unsubscribe.scopeWorks":
     "Diese E-Mails kommen dann nicht mehr. In der App sehen Sie weiter alles.",
   "mail.unsubscribe.alwaysOnMessage":

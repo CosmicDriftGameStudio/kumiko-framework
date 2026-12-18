@@ -167,8 +167,14 @@ type PrefRow = { notificationType: string; enabled: boolean; onlyUnread?: boolea
 const prefRows = (userId: string, tenantId: TenantId) =>
   selectMany<PrefRow>(stack.db, notificationPreferencesTable, { userId, tenantId });
 
-const LOCKED_SENTENCE =
+const LOCKED_OTHER_SENTENCE =
   "In another workspace these emails keep coming. That was set there for everyone.";
+const WORKS_ELSEWHERE_SENTENCE =
+  "Everywhere else you will no longer get them. You still see everything in the app.";
+const WORKS_ELSEWHERE_DONE_SENTENCE =
+  "Everywhere else they no longer come. In the app and on your phone everything stays as before.";
+const LOCKED_HERE_SENTENCE =
+  "From this workspace these emails keep coming. That was set here for everyone.";
 
 // Thomas locks the mail in tenant A; Anna belongs to A and B and has an unrelated third tenant C.
 async function scenario() {
@@ -186,10 +192,11 @@ describe("the page names where the link works and where not", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(html).toContain(
-      "You will no longer get these emails. You still see everything in the app.",
-    );
-    expect(html.split(LOCKED_SENTENCE)).toHaveLength(2);
+    expect(html).toContain(WORKS_ELSEWHERE_SENTENCE);
+    expect(html.indexOf(LOCKED_HERE_SENTENCE)).toBeLessThan(html.indexOf(WORKS_ELSEWHERE_SENTENCE));
+    expect(html).not.toContain("You will no longer get these emails");
+    expect(html.split(LOCKED_HERE_SENTENCE)).toHaveLength(2);
+    expect(html).not.toContain(LOCKED_OTHER_SENTENCE);
     expect(html).not.toContain("WEG-Verwaltung Nord");
     expect(html).not.toContain("Hausverwaltung Berger");
     expect(html).not.toContain("Thomas Berger");
@@ -207,14 +214,33 @@ describe("the page names where the link works and where not", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(html).toContain("In the app and on your phone everything stays as before.");
-    expect(html.split(LOCKED_SENTENCE)).toHaveLength(2);
+    expect(html).toContain(WORKS_ELSEWHERE_DONE_SENTENCE);
+    expect(html.indexOf(LOCKED_HERE_SENTENCE)).toBeLessThan(
+      html.indexOf(WORKS_ELSEWHERE_DONE_SENTENCE),
+    );
+    expect(html).not.toContain("You will no longer get these emails");
+    expect(html.split(LOCKED_HERE_SENTENCE)).toHaveLength(2);
+    expect(html).not.toContain(LOCKED_OTHER_SENTENCE);
     expect(html).not.toContain("WEG-Verwaltung Nord");
     expect(html).not.toContain("Hausverwaltung Berger");
     expect(html).not.toContain("Thomas Berger");
     expect(await prefRows(anna.id, tenantB)).toHaveLength(1);
     expect(await prefRows(anna.id, tenantA)).toHaveLength(0);
     expect(await prefRows(dora.id, tenantC)).toHaveLength(0);
+  });
+
+  test("a link from a workspace that is not locked names only the locked other one", async () => {
+    const { anna } = await scenario();
+    const token = await tokenFor(anna.id, tenantB);
+
+    for (const html of [
+      await (await openPage(token)).text(),
+      await (await confirmForm(token)).text(),
+    ]) {
+      expect(html.split(LOCKED_OTHER_SENTENCE)).toHaveLength(2);
+      expect(html).not.toContain(LOCKED_HERE_SENTENCE);
+      expect(html).not.toContain("Everywhere else");
+    }
   });
 
   test("when every tenant is locked the page says so and does not say done", async () => {
@@ -225,11 +251,15 @@ describe("the page names where the link works and where not", () => {
     const open = await (await openPage(await tokenFor(lonely.id, tenantA))).text();
     expect(open).toContain("These emails keep coming");
     expect(open).not.toContain("<button");
+    expect(open).not.toContain(LOCKED_HERE_SENTENCE);
+    expect(open).not.toContain(LOCKED_OTHER_SENTENCE);
 
     const res = await confirmForm(await tokenFor(lonely.id, tenantA));
     const html = await res.text();
     expect(res.status).toBe(200);
     expect(html).toContain("These emails keep coming");
+    expect(html).not.toContain(LOCKED_HERE_SENTENCE);
+    expect(html).not.toContain(LOCKED_OTHER_SENTENCE);
     expect(html).not.toContain("You have been unsubscribed");
     expect(await prefRows(lonely.id, tenantA)).toHaveLength(0);
   });

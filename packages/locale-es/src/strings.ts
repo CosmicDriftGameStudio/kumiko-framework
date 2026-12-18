@@ -2002,8 +2002,14 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.scopeWorks":
     "Ya no recibirás estos mensajes por correo. En la aplicación los sigues viendo.",
   "mail.unsubscribe.scopeWorksDone": "En la app y en el móvil todo sigue como antes.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "En todos los demás sitios ya no los recibirás por correo. En la aplicación los sigues viendo.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "En todos los demás sitios ya no llegan. En la app y en el móvil todo sigue como antes.",
   "mail.unsubscribe.scopeLocked":
     "En otra administración los correos siguen llegando. Allí se fijó así para todos.",
+  "mail.unsubscribe.scopeLockedHere":
+    "Desde esta administración los correos siguen llegando. Aquí se fijó así para todos.",
   "mail.unsubscribe.scopeAddress":
     "Se aplica a {address}. Puedes volver a activarlo en cualquier momento en tus ajustes.",
   "mail.unsubscribe.lockedTitle": "Estos correos siguen llegando",

@@ -166,12 +166,21 @@ function isWorking(entry: UnsubscribePlan["entries"][number]): boolean {
 function scopeHtml(plan: UnsubscribePlan, lang: string, done: boolean): string {
   const lines: string[] = [];
   const works = plan.entries.some(isWorking);
+  const locked = plan.entries.filter((entry) => !isWorking(entry));
+  const lockedHere = locked.some((entry) => entry.tenantId === plan.linkTenantId);
+  // The mail's own workspace comes first, so "these emails stop" never sits right above "they keep coming".
+  if (lockedHere) lines.push(mailT(lang, "mail.unsubscribe.scopeLockedHere"));
   if (works) {
-    lines.push(
-      mailT(lang, done ? "mail.unsubscribe.scopeWorksDone" : "mail.unsubscribe.scopeWorks"),
-    );
+    const worksKey = lockedHere
+      ? done
+        ? "mail.unsubscribe.scopeWorksElsewhereDone"
+        : "mail.unsubscribe.scopeWorksElsewhere"
+      : done
+        ? "mail.unsubscribe.scopeWorksDone"
+        : "mail.unsubscribe.scopeWorks";
+    lines.push(mailT(lang, worksKey));
   }
-  if (plan.entries.some((entry) => !isWorking(entry))) {
+  if (locked.some((entry) => entry.tenantId !== plan.linkTenantId)) {
     lines.push(mailT(lang, "mail.unsubscribe.scopeLocked"));
   }
   if (!done && plan.maskedAddress !== null && works) {
@@ -209,8 +218,7 @@ function lockedText(plan: UnsubscribePlan, lang: string): PageText {
       : "mail.unsubscribe.lockedMessage";
   return {
     title: mailT(lang, "mail.unsubscribe.lockedTitle"),
-    bodyHtml: `<p>${escapeHtml(mailT(lang, messageKey))}</p>
-${scopeHtml(plan, lang, false)}`,
+    bodyHtml: `<p>${escapeHtml(mailT(lang, messageKey))}</p>`,
   };
 }
 

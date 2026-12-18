@@ -2009,8 +2009,14 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.scopeWorks":
     "Diese E-Mails kommen dann nicht mehr. In der App siehst du weiter alles.",
   "mail.unsubscribe.scopeWorksDone": "In der App und auf dem Handy bleibt alles wie bisher.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Überall sonst kommen sie dann nicht mehr. In der App siehst du weiter alles.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Überall sonst kommen sie nicht mehr. In der App und auf dem Handy bleibt alles wie bisher.",
   "mail.unsubscribe.scopeLocked":
     "In einer anderen Verwaltung kommen diese E-Mails weiter. Das wurde dort für alle festgelegt.",
+  "mail.unsubscribe.scopeLockedHere":
+    "Aus dieser Verwaltung kommen diese E-Mails weiter. Das wurde hier für alle festgelegt.",
   "mail.unsubscribe.scopeAddress":
     "Gilt für {address}. Du kannst es jederzeit in deinen Einstellungen wieder einschalten.",
   "mail.unsubscribe.lockedTitle": "Diese E-Mails kommen weiter",

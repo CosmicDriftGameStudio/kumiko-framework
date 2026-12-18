@@ -54,7 +54,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // Nobody can switch these off. Links in mails from before the notification became a security
     // one still exist: without an entry that works, the page says the mails keep coming.
     if (overridesOptOut(entry) || isInAppNotice(entry, channel)) {
-      return { entries: [], maskedAddress: null, topic };
+      return { entries: [], maskedAddress: null, linkTenantId: query.user.tenantId, topic };
     }
 
     const memberships = await readOwnMemberships(ctx.systemDb, userId);
@@ -99,6 +99,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     return {
       entries,
       maskedAddress: address === null ? null : maskAddressForPage(address),
+      linkTenantId: query.user.tenantId,
       topic,
     };
   },

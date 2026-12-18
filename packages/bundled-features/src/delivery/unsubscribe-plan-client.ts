@@ -1,7 +1,6 @@
 import type { SignatureExtraRouteDeps } from "@cosmicdrift/kumiko-framework/api";
 import { parseTenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
-import type { PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { restorePlanSchema } from "./unsubscribe-category.ts";
 import type { TenantRestore, VerifiedUnsubscribe } from "./unsubscribe-tokens.ts";
@@ -9,11 +8,6 @@ import { DeliveryHandlers, DeliveryQueries } from "./web/public-names.ts";
 import type { UnsubscribePlan } from "./web/settings-types.ts";
 
 type UserToken = Extract<VerifiedUnsubscribe, { kind: "user" }>;
-
-const setterSchema: z.ZodType<PolicySetter> = z.union([
-  z.object({ kind: z.literal("person"), displayName: z.string() }),
-  z.object({ kind: z.literal("removed") }),
-]);
 
 const planSchema: z.ZodType<UnsubscribePlan | null> = z
   .object({
@@ -24,13 +18,13 @@ const planSchema: z.ZodType<UnsubscribePlan | null> = z
       }),
     ),
     maskedAddress: z.string().nullable(),
+    linkTenantId: z.string(),
     topic: z.string(),
   })
   .nullable();
 
 const writeAnswerSchema = z.object({
   status: z.enum(["unsubscribed", "locked"]),
-  lockedBy: setterSchema.nullable(),
   restore: restorePlanSchema.nullable().optional(),
 });
 

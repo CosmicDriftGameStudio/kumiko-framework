@@ -42,8 +42,14 @@ export const UNSUBSCRIBE_PAGE_EN = {
   "mail.unsubscribe.scopeWorks":
     "You will no longer get these emails. You still see everything in the app.",
   "mail.unsubscribe.scopeWorksDone": "In the app and on your phone everything stays as before.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Everywhere else you will no longer get them. You still see everything in the app.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Everywhere else they no longer come. In the app and on your phone everything stays as before.",
   "mail.unsubscribe.scopeLocked":
     "In another workspace these emails keep coming. That was set there for everyone.",
+  "mail.unsubscribe.scopeLockedHere":
+    "From this workspace these emails keep coming. That was set here for everyone.",
   "mail.unsubscribe.scopeAddress":
     "Applies to {address}. You can switch it on again at any time in your settings.",
   "mail.unsubscribe.lockedTitle": "These emails keep coming",

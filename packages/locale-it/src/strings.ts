@@ -2002,8 +2002,14 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.scopeWorks":
     "Non riceverai più questi messaggi via e-mail. Nell'app continui a vederli.",
   "mail.unsubscribe.scopeWorksDone": "Nell’app e sul telefono resta tutto come prima.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Ovunque altrove non li riceverai più via e-mail. Nell'app continui a vederli.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Ovunque altrove non arrivano più. Nell’app e sul telefono resta tutto come prima.",
   "mail.unsubscribe.scopeLocked":
     "In un'altra amministrazione le e-mail continuano ad arrivare. Lì è stato stabilito così per tutti.",
+  "mail.unsubscribe.scopeLockedHere":
+    "Da questa amministrazione le e-mail continuano ad arrivare. Qui è stato stabilito così per tutti.",
   "mail.unsubscribe.scopeAddress":
     "Vale per {address}. Puoi riattivarlo in qualsiasi momento nelle impostazioni.",
   "mail.unsubscribe.lockedTitle": "Queste e-mail continuano ad arrivare",
