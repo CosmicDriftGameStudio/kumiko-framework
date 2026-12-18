@@ -116,7 +116,7 @@ describe("GridCell width", () => {
 });
 
 describe("GridCell span", () => {
-  test("a span applies only from sm, so the single mobile column gets no implicit extra column", () => {
+  test("a span counts columns only from sm; below it the cell takes the explicit row, so no implicit column appears", () => {
     render(
       <Grid columns={2}>
         <GridCell span={2}>
