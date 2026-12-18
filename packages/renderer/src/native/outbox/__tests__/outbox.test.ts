@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createMockDispatcher } from "../../../testing.ts";
 import { createNativeFileServer } from "../../file-server.ts";
+import { NetworkUnreachableError } from "../../server-access.ts";
 import {
   createOutboxRunner,
   type OutboxSender,
@@ -156,6 +157,31 @@ describe("outbox store", () => {
     expect(restarted.snapshot().map((each) => each.state)).toEqual(["waiting"]);
   });
 
+  test("a file that cannot be removed or a sending that cannot be reset does not hide the loaded items", async () => {
+    const disk = fakeDisk();
+    const first = startedStore(disk);
+    await first.ready;
+    const stuck = await addItem(first);
+    await first.update(stuck.id, (current) => ({ ...current, state: "sending" }));
+    const waiting = await addItem(first);
+    disk.files.set("outbox-file-orphan-0", "half a photo");
+    const base = fakeFileStore(disk);
+    const store = outboxStoreFor({
+      ...base,
+      writeText: async () => {
+        throw new Error("disk full");
+      },
+      remove: async () => {
+        throw new Error("locked");
+      },
+    });
+    await store.ready;
+    expect(store.snapshot().map((each) => [each.id, each.state])).toEqual([
+      [stuck.id, "waiting"],
+      [waiting.id, "waiting"],
+    ]);
+  });
+
   test("an unreadable item stays on the disk and shows as failed", async () => {
     const disk = fakeDisk();
     disk.files.set("outbox-item-broken.json", '{"kind":"inspection","userId":"user-a"');
@@ -229,7 +255,7 @@ describe("outbox runner", () => {
       async () =>
         outboxOutcomeOfError({ code: "rate", httpStatus: 429, i18nKey: "x", message: "slow" }),
       async () => {
-        throw new TypeError("Network request failed");
+        throw new NetworkUnreachableError("Network request failed");
       },
       async () =>
         outboxOutcomeOfError({ code: "network_error", httpStatus: 0, i18nKey: "x", message: "" }),
@@ -312,13 +338,96 @@ describe("outbox runner", () => {
     const { runner, timers } = runnerFor(store, {
       inspection: async (item) => {
         calls.push(item.id);
-        throw new TypeError("Network request failed");
+        throw new NetworkUnreachableError("Network request failed");
       },
     });
     runner.kick();
     await settle();
     expect(calls).toEqual([first.id]);
     expect(timers.delays).toEqual([5_000]);
+  });
+
+  test("a TypeError from the sender's own code fails the item and the younger one is still sent", async () => {
+    const store = startedStore(fakeDisk());
+    const broken = await addItem(store, { createdAt: "2026-12-16T08:00:00Z" });
+    const younger = await addItem(store, { createdAt: "2026-12-16T09:00:00Z" });
+    const sent: string[] = [];
+    const { runner, timers } = runnerFor(store, {
+      inspection: async (item) => {
+        if (item.id === broken.id)
+          return Reflect.get(Reflect.get(item.payload as object, "x"), "y");
+        sent.push(item.id);
+        return "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(sent).toEqual([younger.id]);
+    expect(store.snapshot()).toMatchObject([{ id: broken.id, state: "failed" }]);
+    expect(timers.delays).toEqual([]);
+  });
+
+  test("an item left on sending because the write back failed is tried again by the next pass", async () => {
+    const disk = fakeDisk();
+    const base = fakeFileStore(disk);
+    let failWaitingWrite = false;
+    const store = outboxStoreFor({
+      ...base,
+      writeText: async (name, text) => {
+        if (failWaitingWrite && text.includes('"state":"waiting"')) {
+          failWaitingWrite = false;
+          throw new Error("disk full");
+        }
+        return base.writeText(name, text);
+      },
+    });
+    await store.ready;
+    const item = await addItem(store);
+    failWaitingWrite = true;
+    let calls = 0;
+    const { runner, timers } = runnerFor(store, {
+      inspection: async () => {
+        calls += 1;
+        return calls === 1 ? { retry: true } : "sent";
+      },
+    });
+    runner.kick();
+    await settle();
+    expect(store.snapshot()).toMatchObject([{ id: item.id, state: "sending" }]);
+    expect(timers.pendingCount()).toBe(1);
+    timers.fire();
+    await settle();
+    expect(calls).toBe(2);
+    expect(store.snapshot()).toEqual([]);
+  });
+
+  test("an item a replaced runner puts back to waiting is sent by the current runner without another trigger", async () => {
+    const store = startedStore(fakeDisk());
+    await addItem(store);
+    let finishFirstSend: (outcome: OutboxSendOutcome) => void = () => {};
+    const sentByCurrent: string[] = [];
+    const replaced = runnerFor(store, {
+      inspection: () =>
+        new Promise<OutboxSendOutcome>((resolve) => {
+          finishFirstSend = resolve;
+        }),
+    });
+    replaced.runner.kick();
+    await settle();
+    replaced.runner.stop();
+    const current = runnerFor(store, {
+      inspection: async (item) => {
+        sentByCurrent.push(item.id);
+        return "sent";
+      },
+    });
+    current.runner.kick();
+    await settle();
+    expect(sentByCurrent).toEqual([]);
+    finishFirstSend({ retry: true });
+    await settle();
+    expect(sentByCurrent).toHaveLength(1);
+    expect(store.snapshot()).toEqual([]);
   });
 
   test("a sent item whose removal failed is removed on the next pass, never sent again", async () => {
@@ -408,7 +517,7 @@ describe("outbox runner", () => {
         uploads.push(item.id);
         await saveProgress({ fileId: "file-1" });
       }
-      if (networkDropsAfterUpload) throw new TypeError("Network request failed");
+      if (networkDropsAfterUpload) throw new NetworkUnreachableError("Network request failed");
       writes.push(item.id);
       return "sent";
     };

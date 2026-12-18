@@ -399,7 +399,7 @@ export function KumikoNativeRoot(props: KumikoNativeRootProps): ReactNode {
       if (fileStore !== undefined && user !== undefined) {
         void removeCachedAppSchema(fileStore, serverUrl, user.id, user.tenantId);
       }
-      endSession("signed-out");
+      endSession(needsPassword ? "lock-unavailable" : "signed-out");
     },
     [serverUrl, revokeSession, endSession, fileStore, user],
   );

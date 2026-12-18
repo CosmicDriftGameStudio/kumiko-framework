@@ -13,6 +13,11 @@ export type NativeSchemaFetchResult =
   | { readonly kind: "unreachable" }
   | { readonly kind: "failed" };
 
+/** A request that never reached the server. A TypeError subclass, so existing network-error checks still match; the outbox treats only this type as missing network. */
+export class NetworkUnreachableError extends TypeError {
+  override readonly name = "NetworkUnreachableError";
+}
+
 /** Sends the bearer token and the active locale (`X-Locale`) on every call. `credentials: "omit"` because the login answer sets cookies and the
  *  server refuses a cookie together with a bearer token. */
 export function createBearerFetch(
@@ -20,14 +25,22 @@ export function createBearerFetch(
   baseFetch?: FetchLike,
   getLocale?: () => string | undefined,
 ): FetchLike {
-  return (input, init) => {
+  return async (input, init) => {
     const headers = new Headers(init?.headers);
     const token = getToken();
     if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
     const locale = getLocale?.();
     if (locale !== undefined) headers.set(LOCALE_HEADER_NAME, locale);
     const send = baseFetch ?? globalThis.fetch;
-    return send(input, { ...init, headers, credentials: "omit" });
+    try {
+      return await send(input, { ...init, headers, credentials: "omit" });
+    } catch (error) {
+      // fetch reports a failed network as a TypeError; an abort or any other error passes through.
+      if (error instanceof TypeError && !(error instanceof NetworkUnreachableError)) {
+        throw new NetworkUnreachableError(error.message, { cause: error });
+      }
+      throw error;
+    }
   };
 }
 

@@ -1,7 +1,7 @@
 import { isRecord } from "../headless/is-record.ts";
 import type { FetchLike } from "../live/index.ts";
 import { appUserOf, type DeviceSession, type NativeAppUser } from "./native-session.ts";
-import { createBearerFetch } from "./server-access.ts";
+import { createBearerFetch, NetworkUnreachableError } from "./server-access.ts";
 
 export const DEVICE_SESSION_PATH = "/api/auth/session/device";
 export const RENEW_SESSION_PATH = "/api/auth/session/renew";
@@ -187,13 +187,14 @@ export function createRenewingFetch(options: {
   return async (input, init) => {
     const sentWith = getToken();
     // Work left over from a session that ended: never sent without a person either.
-    if (sentWith === undefined) throw new TypeError("The session of this request has ended");
+    if (sentWith === undefined)
+      throw new NetworkUnreachableError("The session of this request has ended");
     const response = await send(input, init);
     if (response.status !== 401) return response;
     const outcome = getToken() === sentWith ? await renew() : "renewed";
     if (outcome === "renewed" && isSameSession(sentWith, getToken())) return send(input, init);
     if (outcome === "unreachable")
-      throw new TypeError("Session renewal could not reach the server");
+      throw new NetworkUnreachableError("Session renewal could not reach the server");
     return response;
   };
 }

@@ -526,15 +526,20 @@ describe("app lock at the root", () => {
     serverAnswering({});
     const storage = storedSession();
     const lock = withBiometrics(storage.controls, "unavailable");
+    let signedOut = 0;
     render(
       <KumikoNativeRoot
         serverUrl={SERVER}
         appLock={{ afterSeconds: 60 }}
         systemControls={lock.controls}
+        onSignedOut={() => {
+          signedOut += 1;
+        }}
       />,
     );
     await screen.findByTestId("login-email");
     await waitFor(() => expect(storage.entries.size).toBe(0));
+    expect(signedOut).toBe(0);
   });
 
   for (const [label, isAvailable] of [
@@ -550,17 +555,22 @@ describe("app lock at the root", () => {
       const { calls, logoutTokens } = serverAnswering({});
       const storage = storedSession();
       const lock = withBiometrics(storage.controls, "success", isAvailable);
+      let signedOut = 0;
       render(
         <KumikoNativeRoot
           serverUrl={SERVER}
           appLock={{ afterSeconds: 60 }}
           systemControls={lock.controls}
+          onSignedOut={() => {
+            signedOut += 1;
+          }}
         />,
       );
       await screen.findByTestId("login-email");
       await waitFor(() => expect(storage.entries.size).toBe(0));
       await waitFor(() => expect(logoutTokens).toHaveLength(1));
       expect(calls).not.toContain("/api/schema");
+      expect(signedOut).toBe(0);
     });
   }
 });

@@ -73,8 +73,8 @@ import { NativeToastHost } from "./toast.tsx";
 
 export type { NativeAppUser };
 
-/** "expired": the server refused the token; "signed-out": the user chose to leave. */
-export type SessionEndReason = "expired" | "signed-out" | "password-changed";
+/** "expired": the server refused the token; "signed-out": the user chose to leave; "lock-unavailable": the device can no longer lock the app, so only the password opens it again. */
+export type SessionEndReason = "expired" | "signed-out" | "password-changed" | "lock-unavailable";
 
 // A password change ends the session on the server, so requests still running come back refused; they must not turn the reason into "expired".
 export function settledEndReason(

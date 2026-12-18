@@ -206,6 +206,16 @@ function createOutboxStore(fileStore: NativeFileStore): OutboxStore {
     for (const listener of listeners) listener();
   }
 
+  // Still waiting in memory when the write fails: the entry is sent anyway and rewritten by its next update.
+  async function releaseSending(item: OutboxItem): Promise<OutboxItem> {
+    try {
+      return await writeItem(fileStore, { ...item, state: "waiting" });
+    } catch (error) {
+      rendererWarn(`[kumiko] outbox item ${item.id} could not be reset to waiting`, error);
+      return { ...item, state: "waiting" };
+    }
+  }
+
   async function loadAndCleanUp(): Promise<void> {
     const names = await fileStore.list();
     for (const name of names) {
@@ -213,16 +223,17 @@ function createOutboxStore(fileStore: NativeFileStore): OutboxStore {
       if (id === undefined) continue;
       const item = await readItem(fileStore, id);
       // A "sending" left behind means the app stopped mid-send; the sender's saved progress decides what is repeated.
-      items.set(
-        id,
-        item.state === "sending" ? await writeItem(fileStore, { ...item, state: "waiting" }) : item,
-      );
+      items.set(id, item.state === "sending" ? await releaseSending(item) : item);
     }
+    // Published before the clean-up: a failing removal must not hide the items that did load.
+    publish();
     for (const name of names) {
       const id = idOfStoredFileName(name);
-      if (id !== undefined && !items.has(id)) await fileStore.remove(name);
+      if (id === undefined || items.has(id)) continue;
+      await fileStore.remove(name).catch((error: unknown) => {
+        rendererWarn(`[kumiko] orphaned outbox file ${name} could not be removed`, error);
+      });
     }
-    publish();
   }
 
   // The item goes first: files without an item are cleaned up at the next start, the reverse would break an item.
