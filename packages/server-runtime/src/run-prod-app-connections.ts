@@ -43,6 +43,7 @@ export async function connectProdDependencies(
   log: Logger,
   registerAbortCleanup: RegisterBootAbortCleanup,
   databaseWait?: DatabaseWaitClock,
+  redisReadyTimeoutMs?: number,
 ): Promise<ProdConnections> {
   const { bootKms, databaseUrl, redisUrl, redisNamespace, envSource, rowLevelSecurity } = config;
   // KMS health gate: an app configured for crypto-shredding must not boot
@@ -68,7 +69,10 @@ export async function connectProdDependencies(
     processName: "runProdApp",
     deadline: databaseWaitDeadline,
   });
-  await waitForRedisReady(redis, { processName: "runProdApp" });
+  await waitForRedisReady(redis, {
+    processName: "runProdApp",
+    ...(redisReadyTimeoutMs !== undefined && { timeoutMs: redisReadyTimeoutMs }),
+  });
 
   // One bus per process: the tier resolver, the dispatcher and the file-provider
   // resolver all subscribe to it (invalidation across the API pods).
