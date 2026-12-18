@@ -71,9 +71,12 @@ function contentKeyOf(block: DashboardTextBlock): string {
 function LinkBlock({
   block,
   text,
+  onNavigate,
 }: {
   readonly block: Extract<DashboardTextBlock, { readonly kind: "link" }>;
   readonly text: string;
+  /** Runs before the navigation, e.g. to close the sheet the link stands in. */
+  readonly onNavigate?: () => void;
 }): ReactNode {
   const { Link } = usePrimitives();
   const nav = useNav();
@@ -87,7 +90,10 @@ function LinkBlock({
   return (
     <Link
       href={nav.hrefFor(target)}
-      onPress={() => nav.navigate(target)}
+      onPress={() => {
+        onNavigate?.();
+        nav.navigate(target);
+      }}
       testId={`dashboard-text-link-${target.screenId}`}
     >
       {text}
@@ -129,9 +135,11 @@ function ListItems({
 function BlockView({
   block,
   resolve,
+  onNavigate,
 }: {
   readonly block: DashboardTextBlock;
   readonly resolve: (text: DashboardText) => string;
+  readonly onNavigate?: () => void;
 }): ReactNode {
   const styles = useThemedStyles(textStyles);
   switch (block.kind) {
@@ -146,7 +154,13 @@ function BlockView({
     case "list":
       return <ListItems items={block.items} resolve={resolve} />;
     case "link":
-      return <LinkBlock block={block} text={resolve(block.text)} />;
+      return (
+        <LinkBlock
+          block={block}
+          text={resolve(block.text)}
+          {...(onNavigate !== undefined && { onNavigate })}
+        />
+      );
   }
 }
 
@@ -166,6 +180,9 @@ type TextBlockOf<Kind extends DashboardTextBlock["kind"]> = Extract<
 >;
 const isParagraph = (block: DashboardTextBlock): block is TextBlockOf<"paragraph"> =>
   block.kind === "paragraph";
+/** A plan is a lead sentence with a longer version behind it; one paragraph alone has nothing more to open. */
+const hasLongVersion = (blocks: readonly DashboardTextBlock[]): boolean =>
+  blocks.filter(isParagraph).length >= 2;
 const isHeading = (block: DashboardTextBlock): block is TextBlockOf<"heading"> =>
   block.kind === "heading";
 
@@ -217,7 +234,12 @@ function PlanCard({
       >
         <View style={styles.sheetBody}>
           {withOccurrenceKeys(blocks, contentKeyOf).map(({ entry, key }) => (
-            <BlockView key={key} block={entry} resolve={resolve} />
+            <BlockView
+              key={key}
+              block={entry}
+              resolve={resolve}
+              onNavigate={() => setOpen(false)}
+            />
           ))}
         </View>
       </NativeSheet>
@@ -237,11 +259,13 @@ function TextCard({
   panel,
   label,
   blocks,
+  narrow,
   translate,
 }: {
   readonly panel: DashboardTextPanel;
   readonly label: string | undefined;
   readonly blocks: readonly DashboardTextBlock[];
+  readonly narrow: boolean;
   readonly translate: Translate;
 }): ReactNode {
   const styles = useThemedStyles(textStyles);
@@ -252,7 +276,7 @@ function TextCard({
       ? translate(text)
       : (resolveDashboardText(text, translate, formats) ?? "");
   if (blocks.length === 0) return null;
-  if (systemLook && blocks.some(isParagraph)) {
+  if (systemLook && narrow && hasLongVersion(blocks)) {
     return <PlanCard panel={panel} label={label} blocks={blocks} resolve={resolve} />;
   }
   return (
@@ -285,6 +309,7 @@ function QueryTextPanel({
       panel={panel}
       label={label}
       blocks={queried.length > 0 ? queried : declared}
+      narrow={narrow}
       translate={translate}
     />
   );
@@ -296,6 +321,12 @@ export function TextPanel(props: TextPanelProps): ReactNode {
   if (panel.query !== undefined) return <QueryTextPanel {...props} query={panel.query} />;
   const declared = (narrow ? panel.narrowBlocks : undefined) ?? panel.blocks ?? [];
   return (
-    <TextCard panel={panel} label={props.label} blocks={declared} translate={props.translate} />
+    <TextCard
+      panel={panel}
+      label={props.label}
+      blocks={declared}
+      narrow={narrow}
+      translate={props.translate}
+    />
   );
 }

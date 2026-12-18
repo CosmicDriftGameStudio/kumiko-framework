@@ -165,7 +165,10 @@ function isTitledStrip(panel: DashboardStatGroupPanel): boolean {
 }
 
 function validateStatGroupChildren(context: string, panel: DashboardStatGroupPanel): void {
-  if (panel.stats.length > 0 && panel.stats.every((stat) => stat.hideOnNarrow !== undefined)) {
+  // "native" hides only in the app, which the check below covers.
+  const hiddenOnWebNarrow = (stat: DashboardStatGroupPanel["stats"][number]): boolean =>
+    stat.hideOnNarrow === true || stat.hideOnNarrow === "web";
+  if (panel.stats.length > 0 && panel.stats.every(hiddenOnWebNarrow)) {
     throw bootRuleError(DASHBOARD_RULES.statGroupChildHideOnNarrow, {
       message: `${context} hides every child on narrow — set hideOnNarrow on the whole group instead.`,
     });

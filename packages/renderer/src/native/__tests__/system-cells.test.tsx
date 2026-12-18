@@ -147,6 +147,12 @@ describe("NativeButtonCell", () => {
     await userEvent.setup({ pointerEventsCheck: 0 }).click(screen.getByText("Löschen"));
     expect(onPress).not.toHaveBeenCalled();
   });
+
+  test("a disabled one tells screen readers on the button itself", () => {
+    render(<NativeButtonCell title="Löschen" disabled onPress={() => {}} />);
+    const button = screen.getByRole("button", { name: "Löschen" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
 });
 
 describe("NativeTextCell", () => {

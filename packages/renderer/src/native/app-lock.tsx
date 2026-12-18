@@ -10,6 +10,7 @@ import {
 } from "react";
 import { AppState, type AppStateStatus, Keyboard, StyleSheet, View } from "react-native";
 import { useTranslation } from "../index.ts";
+import { isSystemLook } from "./palette.ts";
 import { LinkButton, SignInFrame, SubmitButton } from "./sign-in-parts.tsx";
 import type { NativeBiometrics } from "./system-controls.ts";
 import { useNativeTheme } from "./theme.tsx";
@@ -93,6 +94,7 @@ function LockPage({
   readonly onSignOut: () => void;
 }): ReactNode {
   const t = useTranslation();
+  const system = isSystemLook(useNativeTheme());
   return (
     <SignInFrame
       title={appName ?? t("kumiko.native.appLock.title")}
@@ -115,7 +117,7 @@ function LockPage({
           testId="app-lock-sign-out"
           label={t("kumiko.native.appLock.signOut")}
           onPress={onSignOut}
-          quiet
+          quiet={system}
         />
       ) : null}
     </SignInFrame>

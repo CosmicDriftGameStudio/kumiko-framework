@@ -93,6 +93,7 @@ const rowStyles = createThemedStyles((colors) => {
     badges: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
     rowAction: { minHeight: 44, justifyContent: "center" },
+    todoActions: { paddingLeft: 16 + 10 + 12, paddingRight: 16 },
     error: { fontSize: 13, color: colors.statusBad, ...font },
     todo: {
       flexDirection: "row",
@@ -198,7 +199,7 @@ type TodoAction = {
   readonly onPress: () => void;
 };
 
-/** The "to do" cell of the iPhone system look: tone dot, one-line title, two-line sentence; a tap runs the first action, swipe and long press hold the rest. */
+/** The "to do" cell of the iPhone system look: tone dot, one-line title, two-line sentence; a tap opens the row's link, swipe and long press hold the actions. Without both system controls the actions stand as small buttons in the cell. */
 function TodoCell({
   testId,
   ruled,
@@ -222,12 +223,12 @@ function TodoCell({
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
-  const { Menu } = useSystemControls();
+  const { Menu, SwipeRow } = useSystemControls();
   const resolving = actions.filter((action) => action.column.variant === "primary");
   const others = actions.filter((action) => action.column.variant !== "primary");
-  // The resolving action sits at the swipe edge; a tap runs the first action that is not the resolving one.
-  const tapped = others[0] ?? resolving[0];
-  const press = tapped?.onPress ?? onOpen;
+  const press = onOpen;
+  // A binding without swipe rows or menus would leave actions out of reach, so they are drawn in the cell then.
+  const actionsInCell = Menu === undefined || SwipeRow === undefined;
   const swipeActions: readonly NativeSwipeAction[] = [...resolving, ...others].map((action) => ({
     id: action.column.field,
     label: action.text,
@@ -236,15 +237,14 @@ function TodoCell({
       ? { tone: "ok" as const, symbol: "check-circle-fill" }
       : { tone: "neutral" as const }),
   }));
-  const spoken = [title, sentence, ...badges.map((badge) => badge.text)].filter(
+  const spoken = [title, time ?? "", sentence, ...badges.map((badge) => badge.text)].filter(
     (part) => part !== "",
   );
   const body = (
     <Pressable
-      role="button"
+      {...(press !== undefined && { role: "button" as const, onPress: press })}
       testID={testId}
       accessibilityLabel={spoken.join(", ")}
-      onPress={press}
       style={styles.todo}
     >
       {ruled ? <RowRule inset={16 + 10 + 12} /> : null}
@@ -287,9 +287,32 @@ function TodoCell({
       </View>
     </Pressable>
   );
+  const withActions = actionsInCell ? (
+    <View>
+      {body}
+      {actions.length === 0 ? null : (
+        <View style={[styles.actions, styles.todoActions]}>
+          {actions.map((action) => (
+            <Pressable
+              key={action.column.field}
+              role="button"
+              accessibilityLabel={action.text}
+              testID={`${testId}-action-${action.column.field}`}
+              style={styles.rowAction}
+              onPress={action.onPress}
+            >
+              <Text style={styles.action}>{action.text}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  ) : (
+    body
+  );
   const menu =
     Menu === undefined || actions.length === 0 ? (
-      body
+      withActions
     ) : (
       <Menu
         onLongPress

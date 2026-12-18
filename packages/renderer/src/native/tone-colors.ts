@@ -2,7 +2,12 @@ import type { DashboardStatTone } from "@cosmicdrift/kumiko-types/screen";
 import type { ToastIntent } from "../headless/contracts/index.ts";
 import type { BannerProps, ProgressTone } from "../primitives.tsx";
 import type { StatusBadgeOptionTone } from "../status-tone.ts";
-import { isSystemLook, type NativeColorField, type NativeTheme } from "./palette.ts";
+import {
+  IOS_LIGHT_TONE_FILLS,
+  isSystemLook,
+  type NativeColorField,
+  type NativeTheme,
+} from "./palette.ts";
 
 type BannerVariant = NonNullable<BannerProps["variant"]>;
 
@@ -118,6 +123,11 @@ const SYSTEM_FILL_FIELD: Readonly<
 export function toneFill(theme: NativeTheme, tone: NativeToneName): string {
   const group = FILL_GROUP[tone];
   if (group === "brand") return theme.primary;
-  if (isSystemLook(theme)) return theme[SYSTEM_FILL_FIELD[group]];
+  if (isSystemLook(theme)) {
+    if (!theme.dark && (group === "ok" || group === "warn" || group === "bad")) {
+      return IOS_LIGHT_TONE_FILLS[group];
+    }
+    return theme[SYSTEM_FILL_FIELD[group]];
+  }
   return FILLS[theme.dark ? "dark" : "light"][group];
 }

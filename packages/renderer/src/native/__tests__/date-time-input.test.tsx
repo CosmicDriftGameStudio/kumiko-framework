@@ -7,6 +7,7 @@ import type { InputProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Platform } = await import("react-native");
 const { NativeInput } = await import("../input.tsx");
 const { NativeField } = await import("../field.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
@@ -325,19 +326,27 @@ describe("timestamp input with a system picker", () => {
     expect(wall).toHaveBeenCalledWith("2026-06-08T15:00");
   });
 
-  test("date and time always take the app's primary color as their accent", () => {
+  test("date and time take the app's primary color as accent in the brand and system look, else the platform's own", () => {
     const field = (
       <WithPicker>
         <TimestampHarness initial="2026-06-08T10:00:00Z" onChange={() => {}} />
       </WithPicker>
     );
-    const { rerender } = render(
-      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>{field}</NativeThemeProvider>,
-    );
-    expect(screen.getByTestId("picker-date").dataset["accent"]).toBe(COLORS.primary);
-    expect(screen.getByTestId("picker-time").dataset["accent"]).toBe(COLORS.primary);
-    rerender(<NativeThemeProvider theme={COLORS}>{field}</NativeThemeProvider>);
-    expect(screen.getByTestId("picker-date").dataset["accent"]).toBe(COLORS.primary);
+    const accentOn = (os: "ios" | "android", theme: typeof COLORS): string | undefined => {
+      Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+      const { unmount } = render(<NativeThemeProvider theme={theme}>{field}</NativeThemeProvider>);
+      const accent = screen.getByTestId("picker-date").dataset["accent"];
+      unmount();
+      return accent;
+    };
+    const original = Platform.OS;
+    try {
+      expect(accentOn("android", { ...COLORS, brandLook: true })).toBe(COLORS.primary);
+      expect(accentOn("ios", { ...COLORS })).toBe(COLORS.primary);
+      expect(accentOn("android", { ...COLORS })).toBeUndefined();
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
+    }
   });
 
   test("min and max reach the date picker", () => {

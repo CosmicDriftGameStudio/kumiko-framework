@@ -273,14 +273,17 @@ function rowAccessProps(state: {
   readonly holdsControl: boolean;
   readonly pressable: boolean;
   readonly accessibilityLabel: string | undefined;
+  readonly disabled: boolean;
 }): {
   readonly accessible?: false;
   readonly role?: "button";
   readonly accessibilityLabel?: string;
+  readonly accessibilityState?: { readonly disabled: true };
 } {
   if (state.holdsControl) return { accessible: false };
   return {
     ...(state.pressable && { role: "button" as const }),
+    ...(state.disabled && { accessibilityState: { disabled: true as const } }),
     ...(state.accessibilityLabel !== undefined && {
       accessibilityLabel: state.accessibilityLabel,
     }),
@@ -315,6 +318,7 @@ export function Row({
   holdsControl = false,
   leading,
   accessibilityLabel,
+  disabled = false,
 }: {
   readonly label: string;
   readonly icon?: string | undefined;
@@ -327,6 +331,8 @@ export function Row({
   readonly onPress?: (() => void) | undefined;
   /** Spoken in place of the texts on the row, e.g. to name an urgent state the symbol only shows. */
   readonly accessibilityLabel?: string;
+  /** A row that is shown but not available: the tap does nothing and screen readers say so. */
+  readonly disabled?: boolean;
   readonly chevron?: boolean;
   readonly trailing?: ReactNode;
   /** One line cut off in the middle, for labels that are keys: both ends stay readable. */
@@ -356,10 +362,16 @@ export function Row({
   return (
     <Pressable
       ref={rowRef}
-      {...rowAccessProps({ holdsControl, pressable: onPress !== undefined, accessibilityLabel })}
+      {...rowAccessProps({
+        holdsControl,
+        pressable: onPress !== undefined,
+        accessibilityLabel,
+        disabled,
+      })}
       testID={testID}
       aria-selected={selected === true}
       style={rowStyleOf(styles, { sidebar, selected: highlighted })}
+      disabled={disabled}
       {...(onPress !== undefined && { onPress })}
     >
       {ruled && !sidebar ? <RowRule inset={textInset} /> : null}

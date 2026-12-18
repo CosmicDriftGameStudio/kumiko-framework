@@ -22,7 +22,7 @@ import { fieldLocaleOf } from "./device-locale.ts";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
 import { type FieldChrome, FieldChromeContext, FieldLabelContext } from "./field-context.ts";
 import { FieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
-import { fontFamilyStyle, isSystemLook } from "./palette.ts";
+import { fontFamilyStyle, isSystemLook, type NativeTheme } from "./palette.ts";
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
@@ -146,6 +146,11 @@ function ClearButton({ onClear }: { readonly onClear: () => void }): ReactNode {
   );
 }
 
+/** The app's tint on the picker only where the look is the app's own (brand) or the system's (iPhone); Android keeps its dialogs. */
+function pickerAccentOf(theme: NativeTheme): { readonly accentColor?: string } {
+  return theme.brandLook === true || isSystemLook(theme) ? { accentColor: theme.primary } : {};
+}
+
 function PickerPair({
   value,
   withTime,
@@ -186,7 +191,7 @@ function PickerPair({
     value,
     locale,
     ...(disabled !== undefined && { disabled }),
-    accentColor: theme.primary,
+    ...pickerAccentOf(theme),
   };
   return (
     <View style={styles.pickers}>

@@ -50,6 +50,7 @@ export function rowSummary(
   row: Row,
   currency: string,
   locale: string,
+  systemLook: boolean,
 ): { readonly title: string; readonly subtitle: string } {
   const shown = visibleColumnsOf(columns, row)
     .map((column) => ({
@@ -62,7 +63,7 @@ export function rowSummary(
     title: first?.text ?? "",
     // The system apps list bare values; the label is for the other platforms, which have no other cue.
     subtitle: rest
-      .map((entry) => (Platform.OS === "ios" ? entry.text : `${entry.column.label}: ${entry.text}`))
+      .map((entry) => (systemLook ? entry.text : `${entry.column.label}: ${entry.text}`))
       .join(" · "),
   };
 }

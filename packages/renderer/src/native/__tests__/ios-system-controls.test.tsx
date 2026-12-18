@@ -12,6 +12,7 @@ const { FieldChromeContext } = await import("../field-context.ts");
 const { SignInPage } = await import("../sign-in-page.tsx");
 const { SignInBrandProvider } = await import("../sign-in-parts.tsx");
 const { AppLock } = await import("../app-lock.tsx");
+const { rowSummary } = await import("../embedded-list-row.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 const { NativeThemeProvider } = await import("../theme.tsx");
@@ -188,5 +189,47 @@ describe("sign-in and lock page on the iPhone system look", () => {
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(1);
     expect(style(buttons[0] as HTMLElement).borderRadius).toBe("25px");
+  });
+});
+
+describe("the lock page's way out", () => {
+  const cancelledLock = (theme: typeof COLORS) =>
+    render(
+      <NativeThemeProvider theme={theme}>
+        <AppLock
+          biometrics={{ isAvailable: async () => true, authenticate: async () => "cancelled" }}
+          afterSeconds={60}
+          lockedAtStart
+          onSignOut={() => {}}
+          onUnavailable={() => {}}
+        >
+          <span>inhalt</span>
+        </AppLock>
+      </NativeThemeProvider>,
+    );
+
+  test("is a quiet grey text on the system look and a primary link in the brand look", async () => {
+    cancelledLock({ ...COLORS });
+    const quiet = style(
+      (await screen.findByTestId("app-lock-sign-out")).firstElementChild as HTMLElement,
+    ).color;
+    cleanup();
+    cancelledLock({ ...COLORS, brandLook: true });
+    const brand = style(
+      (await screen.findByTestId("app-lock-sign-out")).firstElementChild as HTMLElement,
+    ).color;
+    expect(brand).not.toBe(quiet);
+  });
+});
+
+describe("embedded rows", () => {
+  const columns = [
+    { field: "a", label: "Name", type: "text" },
+    { field: "b", label: "Etikett", type: "text" },
+  ] as never;
+  test("the system look lists bare values, the brand look keeps the label", () => {
+    const row = { a: "Anna", b: "Wert" };
+    expect(rowSummary(columns, row, "EUR", "de", true).subtitle).toBe("Wert");
+    expect(rowSummary(columns, row, "EUR", "de", false).subtitle).toBe("Etikett: Wert");
   });
 });

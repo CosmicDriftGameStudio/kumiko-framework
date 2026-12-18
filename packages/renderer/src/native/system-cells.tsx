@@ -9,7 +9,6 @@ import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
-const noop = (): void => {};
 const AVATAR_SIZE = 40;
 const AVATAR_GAP = 12;
 const TEXT_LINE_HEIGHT = 22;
@@ -277,11 +276,7 @@ export function NativeButtonCell({
       />
     );
   return (
-    <View
-      pointerEvents={disabled ? "none" : "auto"}
-      accessibilityState={{ disabled }}
-      style={disabled ? styles.disabled : undefined}
-    >
+    <View style={disabled ? styles.disabled : undefined}>
       <Row
         testID={testID ?? `button-cell-${title}`}
         label={title}
@@ -290,7 +285,8 @@ export function NativeButtonCell({
         destructive={destructive}
         accent={!destructive}
         leading={leading}
-        onPress={disabled ? noop : onPress}
+        disabled={disabled}
+        onPress={onPress}
       />
     </View>
   );

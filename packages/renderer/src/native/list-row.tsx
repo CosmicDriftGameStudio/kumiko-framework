@@ -735,15 +735,9 @@ function ruleSideOf(first: boolean, last: boolean): "top" | "bottom" | undefined
 function checkedRowTileOf(
   baseTile: ReturnType<typeof useRowTile>,
   avatarText: string | undefined,
-  system: boolean,
   checked: boolean,
 ): { tile: ReturnType<typeof useRowTile> & { initials: string }; checkedTile: boolean } {
-  // The system look gives initials only to a list that names its person column; a brand-look iPhone row without a tile wears its title's initials.
-  const initials = system
-    ? initialsOf(avatarText ?? "")
-    : Platform.OS === "ios" && !baseTile.drawn
-      ? initialsOf(avatarText ?? "")
-      : "";
+  const initials = Platform.OS === "ios" && !baseTile.drawn ? initialsOf(avatarText ?? "") : "";
   // iPhone marks a chosen row with the circle at its left, Android with the check tile.
   const checkedTile = checked && Platform.OS === "android";
   const tile = { ...baseTile, initials, drawn: baseTile.drawn || checkedTile || initials !== "" };
@@ -783,7 +777,7 @@ export function ListRow({
   const { selecting, checked, toggle } = useRowSelectionState(row, actions.length);
   const system = isSystemLook(theme);
   const avatarText = system ? avatarTextOf(props.columns, row, locale, t) : title;
-  const { tile, checkedTile } = checkedRowTileOf(baseTile, avatarText, system, checked);
+  const { tile, checkedTile } = checkedRowTileOf(baseTile, avatarText, checked);
   const hasCircle = selecting && Platform.OS === "ios" && toggle !== undefined;
   const look = rowLookOf(props, row);
   const editors = cellEditorsOf(props, row);

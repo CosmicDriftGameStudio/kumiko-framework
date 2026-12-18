@@ -30,6 +30,7 @@ const { GapCollectorProvider, WebOnlySection } = await import("../placeholders.t
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { Platform } = await import("react-native");
 const { SystemControlsContext } = await import("../system-controls.ts");
+const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
 
 // react-native-web reads the window size from the visual viewport and re-reads it on a resize event.
 const originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
@@ -456,6 +457,14 @@ describe("list panel row like the web card", () => {
   });
 });
 
+// A chrome without the Modal's exit animation, so a closed sheet is gone at once.
+function RecordingChrome(props: {
+  readonly visible: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  return props.visible ? <div data-testid="plan-sheet">{props.children}</div> : null;
+}
+
 const swipes: SystemSwipeAction[][] = [];
 const menus: SystemMenuAction[][] = [];
 function SwipeStub({
@@ -532,10 +541,28 @@ describe("the iPhone system look", () => {
       }),
     );
 
-  test("a to-do row is a reminders cell: the first action on tap, the resolving one as swipe, all in the menu", async () => {
+  const withRowLink: DashboardPanelDefinition = {
+    ...todoPanel,
+    rowLink: { screenField: "openScreen" },
+  } as DashboardPanelDefinition;
+  const rowsWithOpen = { rows: [{ ...todoRows.rows[0], openScreen: "demo:screen:open" }] };
+  const dashboardOf = (
+    panel: DashboardPanelDefinition,
+    data: unknown,
+    navigations: unknown[],
+    controls: ReactElement | null = null,
+  ): ReactElement => {
+    const body = inDashboard([panel], {
+      navigations,
+      dispatcher: dispatcherAnswering({ "demo:query:todo": { isSuccess: true, data } }),
+    });
+    return controls === null ? withControls(body) : body;
+  };
+
+  test("a to-do row is a reminders cell: a tap opens the row link, the resolving action is the swipe, all are in the menu", async () => {
     setPlatformOs("ios");
     const navigations: unknown[] = [];
-    render(todoDashboard(navigations));
+    render(dashboardOf(withRowLink, rowsWithOpen, navigations));
     const row = await waitFor(() => screen.getByTestId("dashboard-panel-todo-row-0"));
     expect(row.textContent).toContain("Leaking roof");
     expect(row.textContent).toContain("Urgent");
@@ -543,8 +570,28 @@ describe("the iPhone system look", () => {
     expect(swipes[0]?.map((a) => a.label)).toEqual(["Done", "Show"]);
     expect(menus[0]?.map((a) => a.title)).toEqual(expect.arrayContaining(["Done", "Show"]));
     fireEvent.click(row);
-    expect(navigations).toEqual([{ screenId: "case" }]);
+    expect(navigations).toEqual([{ screenId: "open" }]);
     act(() => swipes[0]?.[0]?.run());
+    expect(navigations).toEqual([{ screenId: "open" }, { screenId: "done" }]);
+  });
+
+  test("a to-do row without a row link is no button, and its spoken text holds the time", async () => {
+    setPlatformOs("ios");
+    const navigations: unknown[] = [];
+    render(dashboardOf(todoPanel, todoRows, navigations));
+    const row = await waitFor(() => screen.getByTestId("dashboard-panel-todo-row-0"));
+    expect(row.getAttribute("role")).not.toBe("button");
+    fireEvent.click(row);
+    expect(navigations).toEqual([]);
+  });
+
+  test("without swipe rows and menus the actions stand as buttons in the cell", async () => {
+    setPlatformOs("ios");
+    const navigations: unknown[] = [];
+    render(dashboardOf(withRowLink, rowsWithOpen, navigations, <span />));
+    const show = await waitFor(() => screen.getByTestId("dashboard-panel-todo-row-0-action-show"));
+    fireEvent.click(show);
+    fireEvent.click(screen.getByTestId("dashboard-panel-todo-row-0-action-done"));
     expect(navigations).toEqual([{ screenId: "case" }, { screenId: "done" }]);
   });
 
@@ -597,6 +644,50 @@ describe("the iPhone system look", () => {
       "The long version.",
     );
     expect(navigations).toEqual([]);
+  });
+
+  test("a text panel with one paragraph stays a plain card", async () => {
+    setPlatformOs("ios");
+    render(
+      inDashboard([
+        {
+          kind: "text",
+          id: "plan",
+          label: "Plan",
+          blocks: [{ kind: "paragraph", text: "Sentence" }],
+        },
+      ]),
+    );
+    await waitFor(() => screen.getByTestId("dashboard-panel-plan"));
+    expect(screen.queryByTestId("dashboard-plan-top")).toBeNull();
+  });
+
+  test("a link in the plan sheet closes the sheet before it navigates", async () => {
+    setPlatformOs("ios");
+    const navigations: unknown[] = [];
+    render(
+      <SheetChromeContext value={RecordingChrome}>
+        {inDashboard(
+          [
+            {
+              kind: "text",
+              id: "plan",
+              label: "Plan",
+              blocks: [
+                { kind: "paragraph", text: "Short." },
+                { kind: "paragraph", text: "Long." },
+                { kind: "link", text: "Open the case", screen: "demo:screen:case" },
+              ],
+            },
+          ],
+          { navigations },
+        )}
+      </SheetChromeContext>,
+    );
+    fireEvent.click(await waitFor(() => screen.getByTestId("dashboard-panel-plan")));
+    fireEvent.click(await waitFor(() => screen.getByTestId("dashboard-text-link-case")));
+    expect(navigations).toEqual([{ screenId: "case" }]);
+    expect(screen.queryByTestId("plan-sheet")).toBeNull();
   });
 
   test("Android draws the text panel as before", async () => {

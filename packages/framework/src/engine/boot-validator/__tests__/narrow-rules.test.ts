@@ -185,6 +185,20 @@ describe("dashboard narrow rules", () => {
     ).toContain("dashboard/stat-group-child-hide-on-narrow");
   });
 
+  test("one child hidden on the web phone and another in the app is no group that vanishes", () => {
+    const group = {
+      kind: "stat-group",
+      id: "inbox",
+      label: "shop:today:inbox",
+      layout: "cards",
+      stats: [
+        { ...STAT, hideOnNarrow: "web" },
+        { ...STAT, id: "other", hideOnNarrow: "native" },
+      ],
+    };
+    expect(ruleIdsOf([dashboard([group])])).toEqual([]);
+  });
+
   test("column side needs layout main-side and a group child has none", () => {
     const panels = [{ ...LIST, column: "side" }];
     const withLayout = (layout?: string) =>

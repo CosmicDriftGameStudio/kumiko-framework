@@ -3,7 +3,9 @@ import type { AppTheme } from "../../app/app-theme.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
-const { nativeThemeFromAppTheme } = await import("../app-theme.ts");
+const { contrastRatio, nativeThemeFromAppTheme, relativeLuminance } = await import(
+  "../app-theme.ts"
+);
 const { DARK_COLORS, cardEdgeStyle, mainButtonColors } = await import("../palette.ts");
 const { brandSectionHeading } = await import("../section-heading.ts");
 const { barAccentOf } = await import("../header-bridge.ts");
@@ -41,9 +43,9 @@ describe("iOS system look", () => {
     expect(theme.foreground).toBe("#000000");
     expect(theme.secondary).toBe("#e5e5ea");
     expect(theme.borderRow).toBe("#c6c6c8");
-    expect(theme.statusOk).toBe("#34c759");
-    expect(theme.statusWarn).toBe("#ff9500");
-    expect(theme.statusBad).toBe("#ff3b30");
+    expect(theme.statusOk).toBe("#217a38");
+    expect(theme.statusWarn).toBe("#c93400");
+    expect(theme.statusBad).toBe("#d70015");
     expect(theme.fontFamily).toBeUndefined();
     expect(theme.headingFontFamily).toBeUndefined();
     expect(theme.primary).toBe("#24566A");
@@ -71,8 +73,26 @@ describe("iOS system look", () => {
 
   test("tone fills and colours come from the system tones", () => {
     const theme = nativeThemeFromAppTheme(solonLike, "light", "ios");
-    expect(toneColors(theme, "bad").text).toBe("#ff3b30");
-    expect(toneColors(theme, "ok")).toEqual({ text: "#34c759", surface: "#e7f8eb" });
+    expect(toneColors(theme, "bad").text).toBe("#d70015");
+    expect(toneColors(theme, "ok")).toEqual({ text: "#217a38", surface: "#e7f8eb" });
+  });
+
+  test("status text on the white cell reads at 4.5:1 in the light scheme", () => {
+    const theme = nativeThemeFromAppTheme(solonLike, "light", "ios");
+    for (const tone of ["ok", "warn", "bad", "critical"] as const) {
+      const ink = relativeLuminance(toneColors(theme, tone).text);
+      if (ink === undefined) throw new Error("not a hex color");
+      expect(contrastRatio(ink, 1)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("a tint the app cannot give in hex falls back to the system blue", () => {
+    const oklch: AppTheme = {
+      ...solonLike,
+      colors: { ...solonLike.colors, primary: "oklch(0.5 0.1 200)" },
+    };
+    expect(nativeThemeFromAppTheme(oklch, "light", "ios").primary).toBe("#007aff");
+    expect(nativeThemeFromAppTheme(oklch, "dark", "ios").primary).toBe("#0a84ff");
   });
 
   test("status dots in the system look are systemGreen, systemOrange and systemRed", () => {
