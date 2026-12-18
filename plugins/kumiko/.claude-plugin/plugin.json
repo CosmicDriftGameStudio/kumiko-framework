@@ -1,0 +1,10 @@
+{
+  "name": "kumiko",
+  "displayName": "Kumiko",
+  "description": "Kumiko is a TypeScript framework for multi-tenant business apps (schema, auth, roles, audit log, realtime from one declaration). This plugin teaches Claude to scaffold, build, test, upgrade and expose Kumiko apps as MCP servers.",
+  "author": { "name": "Cosmic Drift Game Studio", "url": "https://kumiko.rocks" },
+  "homepage": "https://kumiko.rocks",
+  "repository": "https://github.com/CosmicDriftGameStudio/kumiko-framework",
+  "license": "MIT",
+  "keywords": ["kumiko", "framework", "typescript", "bun", "multi-tenant", "business-apps", "saas", "backend", "event-sourcing", "mcp"]
+}

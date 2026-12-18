@@ -1,0 +1,17 @@
+{
+  "name": "kumiko-framework",
+  "description": "Plugins for building business apps with the Kumiko framework.",
+  "owner": {
+    "name": "Cosmic Drift Game Studio",
+    "url": "https://kumiko.rocks"
+  },
+  "plugins": [
+    {
+      "name": "kumiko",
+      "source": "./plugins/kumiko",
+      "description": "Build business apps with Kumiko, a TypeScript backend framework with multi-tenancy, roles, audit log and realtime built in. Skills for scaffolding apps, running them as MCP servers and upgrading.",
+      "category": "development",
+      "keywords": ["kumiko", "framework", "typescript", "bun", "multi-tenant", "business-apps", "mcp"]
+    }
+  ]
+}
