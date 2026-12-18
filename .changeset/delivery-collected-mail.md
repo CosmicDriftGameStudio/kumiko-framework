@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-framework": patch
 "@cosmicdrift/kumiko-types": patch
 "@cosmicdrift/kumiko-server-runtime": patch
 "@cosmicdrift/kumiko-locale-de": patch
@@ -8,7 +9,7 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Mail choice "collected": a person (or a team default) can have notices arrive twice a day in one email per workspace instead of one by one. Marketing mails, mail-only notices, urgent mail, alarms and security mails are never collected. A line takes title and text from the notification's own mail template and never from the in-app list: `templates.email` as it returns them (no title: the name of its kind, no text: none), `template`/`localizedTemplate` only `data.title` when `variables` declares `title` and `data.body` when it declares `body`; only a type without any mail template uses the in-app wording, then the call; the link always comes from `data.url` or `data.target`. The collection job also runs for the platform tenant. The settings data carries `collectedMail` with `hours`, `nextAtByTenant`, `lastAtByTenant` and `timeZoneByTenant`; `collectedWhenText` of `@cosmicdrift/kumiko-types` words such a time. The delivery log rows carry `collectedNextAt`, `collectedTimeZone` and `collectedCount`. The `unsubscribe` option of `runProdApp` and `runDevApp` takes a `settingsUrl`, the address the footer link "change notification settings" points at.
+Mail choice "collected": a person (or a team default) can have notices arrive twice a day in one email per workspace instead of one by one. Marketing mails, mail-only notices, urgent mail, alarms and security mails are never collected. A line takes title and text from the notification's own mail template and never from the in-app list: `templates.email` as it returns them (no title: the name of its kind, no text: none), `template`/`localizedTemplate` only `data.title` when `variables` declares `title` and `data.body` when it declares `body`; only a type without any mail template uses the in-app wording, then the call; the link always comes from `data.url` or `data.target`. The collection job also runs for the platform tenant. The settings data carries `collectedMail` with `hours`, `nextAtByTenant`, `lastAtByTenant` and `timeZoneByTenant`; `collectedWhenText` of `@cosmicdrift/kumiko-types` words such a time. The delivery log rows carry `collectedNextAt`, `collectedTimeZone` and `collectedCount`. The `unsubscribe` option of `runProdApp` and `runDevApp` takes a `settingsUrl`, the address the footer link "change notification settings" points at. Job handlers read the app's default locale as `ctx.defaultLocale`.
 
 <!-- kumiko-changes
 feature: delivery

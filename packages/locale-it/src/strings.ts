@@ -682,6 +682,7 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "delivery.error.withdrawn": "Ritirato",
   "delivery.error.collected": "In attesa dell'e-mail riepilogativa",
   "delivery.error.collected_into": "Inviato nel riepilogo: {when}",
+  "delivery.error.collected_into_unknown": "Inviato nel riepilogo",
   "delivery.error.collectedAt": "Riepilogo: {when}",
   "delivery.log.collectedCountOne": "1 notifica",
   "delivery.log.collectedCountMany": "{count} notifiche",

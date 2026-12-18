@@ -9,6 +9,8 @@ const FEEDBACK_FAILURE = {
 
 const FEEDBACK_FAILURE_CODES: ReadonlySet<string> = new Set(Object.values(FEEDBACK_FAILURE));
 
+const KEEPS_STORED_ADDRESS: ReadonlySet<string> = new Set(["held", "collected", "collected_into"]);
+
 // A failed row with one of these codes is the provider's verdict, not a send attempt that may be retried.
 export function isProviderFeedbackFailure(error: string | null | undefined): boolean {
   return error != null && FEEDBACK_FAILURE_CODES.has(error);
@@ -55,8 +57,8 @@ export function attemptRowWrite(
       ...(!keepsStoredFeedback(p, storedError) && outcome),
       // A provider report can land before the job logs "sent"; it must not be wiped.
       ...(p.confirmed !== undefined && { confirmed: p.confirmed }),
-      // The "held" and "collected" markers carry no address; they must not wipe the one the queued event set.
-      ...(p.error !== "held" && p.error !== "collected" && { recipientAddress }),
+      // These markers carry no address; they must not wipe the one the queued event set.
+      ...(!KEEPS_STORED_ADDRESS.has(p.error ?? "") && { recipientAddress }),
       // A later event of the same attempt never overwrites the hash with null.
       ...(p.addressHash !== undefined && { addressHash: p.addressHash }),
       ...(p.collectedIntoAttemptId !== undefined && {

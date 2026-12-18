@@ -31,18 +31,27 @@ export function DeliveryErrorCell({ row }: ColumnRendererProps): ReactNode {
         : "";
     if (when !== "") return t("delivery.error.collectedAt", { when });
   }
-  if (error === "collected_into") {
-    const timeZone = row["collectedTimeZone"];
-    const when = collectedWhenText(
-      into?.createdAt ?? null,
-      Temporal.Now.instant(),
-      locale,
-      t,
-      typeof timeZone === "string" ? timeZone : undefined,
-    );
-    return t("delivery.error.collected_into", { when });
-  }
+  if (error === "collected_into") return collectedIntoText(row, into?.createdAt ?? null, locale, t);
   return translateOrRaw(t, `delivery.error.${error}`, error);
+}
+
+function collectedIntoText(
+  row: Record<string, unknown>,
+  createdAt: string | null,
+  locale: string,
+  t: ReturnType<typeof useTranslation>,
+): string {
+  const timeZone = row["collectedTimeZone"];
+  const when = collectedWhenText(
+    createdAt,
+    Temporal.Now.instant(),
+    locale,
+    t,
+    typeof timeZone === "string" ? timeZone : undefined,
+  );
+  return when !== ""
+    ? t("delivery.error.collected_into", { when })
+    : t("delivery.error.collected_into_unknown");
 }
 
 function reasonOfCollectedMail(into: CollectedIntoRow): string {

@@ -32,13 +32,12 @@ import {
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
-import { type CollectedOrigin, collectedOriginOf } from "./collected-origin.ts";
+import { type CollectedOrigin, collectedOriginFor } from "./collected-origin.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DELIVERY_CHANNEL_EXTENSION,
   DeliveryJobs,
   deliveryPriorityRank,
-  EMAIL_CHANNEL_NAME,
 } from "./constants.ts";
 import type { AddressOptOutKey } from "./db/queries/address-opt-outs.ts";
 import { type NotificationPolicyRow, selectNotificationPolicies } from "./db/queries/policies.ts";
@@ -696,10 +695,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       run.locale,
       templateContext,
     );
-    const origin =
-      channel.name === EMAIL_CHANNEL_NAME
-        ? collectedOriginOf(registry, notificationType, data, templateContext)
-        : undefined;
+    const origin = collectedOriginFor(registry, channel.name, data, message, templateContext);
     await deliverViaChannel({
       run,
       channel,

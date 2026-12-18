@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import type { SettingsChannelState } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactElement, useState } from "react";
 import type { NavApi, NavTarget } from "../../app/nav.tsx";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
@@ -66,7 +67,7 @@ function device(over: Partial<Row>): Row {
 
 const mine = { tenantId: "t-1", tenantName: "Alpha" };
 type Mode = "immediate" | "never" | "collected";
-const state = (own: Mode | null, effective: Mode) => ({
+const state = (own: Mode | null, effective: Mode): SettingsChannelState => ({
   channel: "push",
   own,
   hasOwnChoice: own !== null,
@@ -441,7 +442,7 @@ describe("collected mail", () => {
               ? {
                   ...channel,
                   effective: "immediate" as const,
-                  teamDefault: "immediate" as never,
+                  teamDefault: "immediate" as const,
                   locked: true,
                 }
               : channel,
