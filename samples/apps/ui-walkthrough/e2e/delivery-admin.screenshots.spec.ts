@@ -36,7 +36,7 @@ async function shot(page: Page, name: string, withPhone = false): Promise<void> 
 
 async function searchAddress(page: Page): Promise<void> {
   await page.goto("/delivery-log");
-  await page.getByRole("button", { name: "Nach Adresse suchen" }).click();
+  await page.getByRole("button", { name: "Adresse suchen" }).click();
   await page.getByLabel("E-Mail-Adresse").fill(TENANT_ADMIN_EMAIL);
   await page.getByLabel("Anlass").fill("Anruf, Mail nicht angekommen");
 }
@@ -101,7 +101,7 @@ test("m7 own settings warn about the bouncing address", async ({ page }) => {
 test("search an address, read the history, lift the block", async ({ page }) => {
   await loginAs(page, PLATFORM_ADMIN_EMAIL, PLATFORM_ADMIN_PASSWORD);
   await page.goto("/delivery-log");
-  await page.getByRole("button", { name: "Nach Adresse suchen" }).click();
+  await page.getByRole("button", { name: "Adresse suchen" }).click();
   await page.getByLabel("E-Mail-Adresse").fill(TENANT_ADMIN_EMAIL);
   await page.getByLabel("Anlass").fill("Anruf, Mail nicht angekommen");
   await page.getByRole("button", { name: "Suchen" }).click();
