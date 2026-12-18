@@ -695,3 +695,23 @@ describe("Material chips on Android", () => {
     );
   });
 });
+
+describe("the list header slot", () => {
+  test("stacked notices keep a gap between them", () => {
+    render(
+      <NativeDataTable
+        columns={LEASE_COLUMNS}
+        rows={LEASE_ROWS}
+        headerSlot={
+          <>
+            <NativeBanner variant="error">Refused</NativeBanner>
+            <NativeBanner variant="info">Stale</NativeBanner>
+          </>
+        }
+      />,
+    );
+    const slot = screen.getByText("Refused").closest("[role=alert]")?.parentElement;
+    expect(slot).not.toBeNull();
+    expect(getComputedStyle(slot as HTMLElement).gap).toBe("12px");
+  });
+});

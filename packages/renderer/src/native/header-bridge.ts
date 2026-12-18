@@ -282,7 +282,7 @@ export function useHeaderBridge(
       }),
     };
     shownSpec.current = spec;
-    const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}${spec.search === undefined ? "" : searchText}`;
+    const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}${spec.search === undefined ? "" : `${searchText}|${searchHint}`}`;
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
     navigation.setOptions(

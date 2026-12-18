@@ -54,7 +54,8 @@ const TWO_PANE_CONTENT_MAX_WIDTH =
 
 export const signInStyles = StyleSheet.create({
   pageBackdrop: { flex: 1, alignItems: "center" },
-  page: { flex: 1, width: "100%", maxWidth: AUTH_PAGE_MAX_WIDTH, paddingHorizontal: 24, gap: 14 },
+  pageScroll: { flex: 1, width: "100%", maxWidth: AUTH_PAGE_MAX_WIDTH },
+  page: { flexGrow: 1, paddingHorizontal: 24, gap: 14 },
   pageAndroid: { paddingHorizontal: 16 },
   title: { fontSize: 28, fontWeight: "700" },
   titleAndroid: { fontWeight: "400" },
@@ -454,12 +455,16 @@ export function SignInFrame({
   }
   return (
     <View style={[signInStyles.pageBackdrop, { backgroundColor: colors.background }]}>
-      <View
-        style={[
+      <ScrollView
+        testID="sign-in-scroll"
+        style={signInStyles.pageScroll}
+        contentContainerStyle={[
           signInStyles.page,
           Platform.OS === "android" && signInStyles.pageAndroid,
           { paddingTop: insets.top + 48, paddingBottom: insets.bottom },
         ]}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         {back === undefined ? null : (
           <Pressable
@@ -514,7 +519,7 @@ export function SignInFrame({
         )}
         {children}
         {footer}
-      </View>
+      </ScrollView>
     </View>
   );
 }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen, within } from "../../web/__tests__/test-utils.tsx";
@@ -85,6 +85,25 @@ describe("Android row menu behind the vertical dots", () => {
     fireEvent.click(screen.getByText("Beheben"));
     expect(called).toEqual(["fix:l1"]);
     expect(opened).toEqual([]);
+  });
+
+  test("a button action running from the row button cannot be sent again from the menu", async () => {
+    let finish = (): void => {};
+    const onTrigger = mock(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(
+      <RowDetailContext value={() => {}}>
+        <NativeDataTable
+          columns={LEASE_COLUMNS}
+          rows={ROWS.slice(0, 1)}
+          rowActions={[{ id: "check-in", label: "Check in", display: "button", onTrigger }]}
+        />
+      </RowDetailContext>,
+    );
+    fireEvent.click(screen.getByTestId("row-l1-button-check-in"));
+    fireEvent.click(screen.getByTestId("row-l1-menu"));
+    fireEvent.click(screen.getByTestId("row-l1-action-check-in"));
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
   });
 
   test("a platform without the system sheet keeps the cancel entry and draws no handle", () => {

@@ -940,6 +940,8 @@ export const featureNamespacedEnCatalog: Readonly<Record<string, string>> = {
   "channel-push:write:register-device:field:platform": "Platform",
   "channel-push:write:register-device:field:token": "Device token",
   "channel-push:write:remove-session-devices:title": "Remove devices of signed-out sessions",
+  "channel-push:write:release-device-token:title": "Release device token",
+  "channel-push:write:release-device-token:field:token": "Device token",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sessions",
   "readiness:write:run-probes:title": "Run system check",
   "readiness:write:run-probes:field:includePaid": "Include paid checks",

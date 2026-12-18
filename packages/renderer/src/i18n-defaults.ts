@@ -741,6 +741,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.native.home.allClear": "All clear",
     "kumiko.native.home.statusAsOf": "As of {time}",
     "kumiko.native.stale.offlineAsOf": "No connection, as of {time}",
+    "kumiko.native.stale.offlineAsOfDay": "No connection, as of {day}, {time}",
     "kumiko.native.home.create": "Create new",
     "kumiko.native.home.searchEmpty": "No results",
     "kumiko.native.home.showAll": "Show all",

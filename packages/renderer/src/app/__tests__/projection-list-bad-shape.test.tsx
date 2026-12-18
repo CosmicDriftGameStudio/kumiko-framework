@@ -125,6 +125,20 @@ describe("ProjectionListBody — PagedRows shape guard", () => {
     expect(getCapturedProps()).toBeUndefined();
   });
 
+  test("an envelope whose rows are not a list renders the bad-shape banner instead of crashing", async () => {
+    capturedProps = undefined;
+    const { container } = renderProjectionList(screen, { rows: { id: "1" }, nextCursor: null });
+
+    await waitFor(() => {
+      if (
+        container.querySelector('[data-testid="kumiko-screen-projection-list-bad-shape"]') === null
+      ) {
+        throw new Error("bad-shape banner not rendered");
+      }
+    });
+    expect(getCapturedProps()).toBeUndefined();
+  });
+
   test("a correct { rows, nextCursor } response renders the rows, no error banner", async () => {
     capturedProps = undefined;
     const { container } = renderProjectionList(screen, {

@@ -92,6 +92,8 @@ export function createChannelPushFeature(options: PushChannelOptions): FeatureDe
         "channel-push:write:register-device:title": { en: "Register device for notifications" },
         "channel-push:write:register-device:field:platform": { en: "Platform" },
         "channel-push:write:register-device:field:token": { en: "Device token" },
+        "channel-push:write:release-device-token:title": { en: "Release device token" },
+        "channel-push:write:release-device-token:field:token": { en: "Device token" },
         "channel-push:write:remove-session-devices:title": {
           en: "Remove devices of signed-out sessions",
         },

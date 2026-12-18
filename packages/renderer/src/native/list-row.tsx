@@ -26,7 +26,7 @@ import {
 import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
-import { RowButton, rowButtonOf } from "./row-button.tsx";
+import { RowButton, rowButtonOf, useSingleFlightRowActions } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
 import {
   RowDetailContext,
@@ -534,7 +534,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const t = useTranslation();
   const locale = useOptionalLocale();
   const { menuActions, rowOpener } = resolveRowActions(props);
-  const actions = offeredActions(menuActions, row);
+  const actions = useSingleFlightRowActions(offeredActions(menuActions, row));
   const title = rowTitleText(props.columns, row, locale, t);
   const opener = rowOpener(row);
   const openDetailPage = useDetailPageOpener(props, row, title, opener);

@@ -6,6 +6,8 @@ import { useQuery } from "../hooks/use-query.ts";
 type Row = Readonly<Record<string, unknown>>;
 type FieldsById = ReadonlyMap<string, Row>;
 
+const NO_ROWS: readonly Row[] = [];
+
 function rowId(row: Row): string | undefined {
   const id = row["id"];
   return typeof id === "string" ? id : undefined;
@@ -83,11 +85,13 @@ function isAppendOf(previousIds: readonly string[], ids: readonly string[]): boo
  */
 export function useRowDecoration(
   decoration: ListRowDecoration | undefined,
-  rows: readonly Row[],
+  answeredRows: readonly Row[],
   answerToken: unknown,
   resetKey: string,
   trackSwaps = true,
 ): readonly Row[] {
+  // A query answering the wrong shape is reported by the list body; here it only has to stay readable.
+  const rows = Array.isArray(answeredRows) ? answeredRows : NO_ROWS;
   const ids = rows.flatMap((row) => {
     const id = rowId(row);
     return id === undefined ? [] : [id];

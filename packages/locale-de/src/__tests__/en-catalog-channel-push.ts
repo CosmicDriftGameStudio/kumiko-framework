@@ -16,6 +16,8 @@ export const channelPushEnCatalog: Readonly<Record<string, string>> = {
   "channel-push:write:register-device:field:platform": "Platform",
   "channel-push:write:register-device:field:token": "Device token",
   "channel-push:write:remove-session-devices:title": "Remove devices of signed-out sessions",
+  "channel-push:write:release-device-token:title": "Release device token",
+  "channel-push:write:release-device-token:field:token": "Device token",
   "channel-push:write:remove-session-devices:field:sessionIds": "Sessions",
   "channel-push:write:sign-out-device:field:sessionId": "Device",
   "channel-push:write:sign-out-other-devices:title": "Sign out all other devices",

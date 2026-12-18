@@ -90,6 +90,8 @@ export function CustomFieldsFormSection({
   const [pending, setPending] = useState<Readonly<Record<string, string>>>({});
   // What each edited field showed when the edit began: the saved value now differing means someone else wrote it meanwhile.
   const seenAtFirstEdit = useRef<Record<string, string>>({});
+  // What this form last saved per field: until the host refetches, a later edit starts from the older value, and our own value arriving is no one else's change.
+  const savedByThisForm = useRef<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
 
@@ -119,7 +121,9 @@ export function CustomFieldsFormSection({
   // composed form.
   const flushChanges = async (targetEntityId: string): Promise<ExtensionSubmitResult> => {
     const movedOn = changedFields.filter(
-      (field) => seenAtFirstEdit.current[field.fieldKey] !== initialDisplay(field),
+      (field) =>
+        seenAtFirstEdit.current[field.fieldKey] !== initialDisplay(field) &&
+        savedByThisForm.current[field.fieldKey] !== initialDisplay(field),
     );
     if (movedOn.length > 0) {
       // Unversioned write: refuse once so the user sees it; the next save is a knowing overwrite.
@@ -128,6 +132,11 @@ export function CustomFieldsFormSection({
     }
     for (const field of changedFields) {
       const raw = pending[field.fieldKey] ?? "";
+      const value = coerceValue(
+        field.type,
+        raw,
+        moneyCurrencyOf(field, initialValues?.[field.fieldKey]),
+      );
       const result =
         raw === ""
           ? await dispatcher.write(CustomFieldsHandlers.clearCustomField, {
@@ -139,18 +148,16 @@ export function CustomFieldsFormSection({
               entityName,
               entityId: targetEntityId,
               fieldKey: field.fieldKey,
-              value: coerceValue(
-                field.type,
-                raw,
-                moneyCurrencyOf(field, initialValues?.[field.fieldKey]),
-              ),
+              value,
             });
-      if (!result.isSuccess) {
-        return {
-          isSuccess: false,
-          errorKey: result.error?.i18nKey ?? "custom-fields.errors.saveFailed",
-        };
+      if (result.isSuccess) {
+        savedByThisForm.current[field.fieldKey] = raw === "" ? "" : displayValue(field.type, value);
+        continue;
       }
+      return {
+        isSuccess: false,
+        errorKey: result.error?.i18nKey ?? "custom-fields.errors.saveFailed",
+      };
     }
     setPending({});
     seenAtFirstEdit.current = {};
