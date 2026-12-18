@@ -1,12 +1,22 @@
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "../i18n.tsx";
-import type { HeaderButtonSpec, HeaderMenuEntrySpec } from "./header-bridge.ts";
+import {
+  type HeaderButtonSpec,
+  type HeaderMenuEntrySpec,
+  type HeaderSearchSpec,
+  searchHintOf,
+} from "./header-bridge.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 
 export type ScreenBarMenuEntry = Pick<
   HeaderMenuEntrySpec,
   "key" | "label" | "symbol" | "destructive" | "disabled" | "onPress"
 >;
+
+/** The floating search of the page, the same one a list shows. The system field keeps the text itself; `onChangeText` reports every change. */
+export type ScreenBarSearch = Pick<HeaderSearchSpec, "onChangeText" | "placement"> & {
+  readonly placeholder: string;
+};
 
 export type ScreenBarOptions = {
   /** Title of the page in the navigation bar. */
@@ -17,6 +27,8 @@ export type ScreenBarOptions = {
   readonly buttons?: readonly HeaderButtonSpec[];
   /** Entries of the "..." menu, drawn as the last button of the bar. */
   readonly menu?: readonly ScreenBarMenuEntry[];
+  /** Search field of the bar (iOS: floating capsule at the bottom, Android: search in the bar); removed when the screen unmounts or the option goes away. Keep room for the capsule with `useSearchCapsuleInset`. Only for a page without a framework list as its body: that list puts its own search and buttons in the bar, and the two would overwrite each other. */
+  readonly search?: ScreenBarSearch;
 };
 
 /**
@@ -24,14 +36,20 @@ export type ScreenBarOptions = {
  * mount, follows every render (the handlers of the newest render run) and is cleared on unmount.
  * A screen outside a navigator (a sheet, a test) has no bar; the hook then does nothing.
  */
-export function useScreenBar({ title, titleMode, buttons, menu }: ScreenBarOptions): void {
+export function useScreenBar({ title, titleMode, buttons, menu, search }: ScreenBarOptions): void {
   const header = useContext(ScreenHeaderContext);
   const t = useTranslation();
   const setExtraButtons = header?.setExtraButtons;
   const setTitle = header?.setTitle;
   const enableLargeTitle = header?.enableLargeTitle;
+  const setSpec = header?.setSpec;
+  const onChangeTextRef = useRef(search?.onChangeText);
+  onChangeTextRef.current = search?.onChangeText;
+  const searchPlaceholder = search === undefined ? undefined : searchHintOf(search.placeholder);
+  const searchPlacement = search?.placement;
   const menuLabel = t("kumiko.list.row-actions.more");
-  useEffect(() => {
+  // Before the first paint: a list laid out under the small bar would stay scrolled when the title grows afterwards.
+  useLayoutEffect(() => {
     if (titleMode === "large") enableLargeTitle?.();
     if (title !== undefined) setTitle?.(title, titleMode === "inline" ? "small" : undefined);
   }, [title, titleMode, setTitle, enableLargeTitle]);
@@ -60,4 +78,15 @@ export function useScreenBar({ title, titleMode, buttons, menu }: ScreenBarOptio
     ]);
   }, [setExtraButtons, buttons, menu, menuLabel]);
   useEffect(() => () => setExtraButtons?.([]), [setExtraButtons]);
+  useEffect(() => {
+    if (setSpec === undefined || searchPlaceholder === undefined) return;
+    setSpec({
+      search: {
+        placeholder: searchPlaceholder,
+        onChangeText: (text) => onChangeTextRef.current?.(text),
+        ...(searchPlacement !== undefined && { placement: searchPlacement }),
+      },
+    });
+    return () => setSpec({});
+  }, [setSpec, searchPlaceholder, searchPlacement]);
 }

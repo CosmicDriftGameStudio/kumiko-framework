@@ -1,5 +1,5 @@
 import { NavigationContext, useNavigation, usePreventRemove } from "@react-navigation/native";
-import { type ReactNode, useContext, useEffect, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "../index.ts";
 import type { AccountContextValue } from "./account-context.ts";
 import { isAppInitiatedLeave } from "./app-initiated-leave.ts";
@@ -32,7 +32,7 @@ export function useAccountSubpageTitle(page: PasswordPage): void {
   const enableLargeTitleRef = useRef(header?.enableLargeTitle);
   enableLargeTitleRef.current = header?.enableLargeTitle;
   // Apple's Settings pages open with a large title; the brand look and Android keep the small bar title.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (systemLook) enableLargeTitleRef.current?.();
   }, [systemLook]);
   const subpageShown = useRef(false);

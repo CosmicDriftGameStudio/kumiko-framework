@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { cleanup, render } from "../../web/__tests__/test-utils.tsx";
-import type { HeaderButtonSpec } from "../header-bridge.ts";
+import type { HeaderButtonSpec, HeaderSpec } from "../header-bridge.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
@@ -13,15 +13,18 @@ type Seen = {
   buttons: HeaderButtonSpec[][];
   titles: { title: string; look?: "small" }[];
   largeTitle: number;
+  specs: HeaderSpec[];
+  order: string[];
 };
 
 function inBar(seen: Seen, node: ReactNode): ReactElement {
   return (
     <ScreenHeaderContext
       value={{
-        setSpec: () => {},
+        setSpec: (spec) => seen.specs.push(spec),
         enableLargeTitle: () => {
           seen.largeTitle += 1;
+          seen.order.push("large-title");
         },
         setTitle: (title, look) => seen.titles.push({ title, ...(look && { look }) }),
         setExtraButtons: (buttons) => seen.buttons.push([...buttons]),
@@ -37,7 +40,7 @@ function Inline(): ReactNode {
   return null;
 }
 
-const newSeen = (): Seen => ({ buttons: [], titles: [], largeTitle: 0 });
+const newSeen = (): Seen => ({ buttons: [], titles: [], largeTitle: 0, specs: [], order: [] });
 
 function Screen({ disabled }: { readonly disabled: boolean }): ReactNode {
   useScreenBar({
@@ -54,6 +57,22 @@ function Screen({ disabled }: { readonly disabled: boolean }): ReactNode {
       },
     ],
     menu: [{ key: "discard", label: "Discard", destructive: true, onPress: () => {} }],
+  });
+  return null;
+}
+
+function Probe({ seen }: { readonly seen: Seen }): ReactNode {
+  useScreenBar({ title: "List", titleMode: "large" });
+  useEffect(() => {
+    seen.order.push("passive-effect");
+  }, [seen]);
+  return null;
+}
+
+function Searching({ tag, typed }: { readonly tag: string; readonly typed: string[] }): ReactNode {
+  useScreenBar({
+    title: "List",
+    search: { placeholder: "Search...", onChangeText: (text) => typed.push(`${tag}:${text}`) },
   });
   return null;
 }
@@ -86,5 +105,30 @@ describe("useScreenBar", () => {
     expect(seen.largeTitle).toBe(0);
     cleanup();
     expect(() => render(<Inline />)).not.toThrow();
+  });
+
+  test("the large title is on before passive effects run, i.e. before the first paint", () => {
+    const seen = newSeen();
+    render(inBar(seen, <Probe seen={seen} />));
+    expect(seen.order).toEqual(["large-title", "passive-effect"]);
+  });
+
+  test("search reaches the header, reports input with the newest handler and goes on unmount", () => {
+    const seen = newSeen();
+    const typed: string[] = [];
+    const view = render(inBar(seen, <Searching tag="a" typed={typed} />));
+    const shown = (): HeaderSpec | undefined => seen.specs.at(-1);
+    expect(shown()?.search?.placeholder).toBe("Search");
+    view.rerender(inBar(seen, <Searching tag="b" typed={typed} />));
+    shown()?.search?.onChangeText("abc");
+    expect(typed).toEqual(["b:abc"]);
+    view.unmount();
+    expect(seen.specs.at(-1)).toEqual({});
+  });
+
+  test("without search the header spec stays untouched", () => {
+    const seen = newSeen();
+    render(inBar(seen, <Screen disabled />));
+    expect(seen.specs).toEqual([]);
   });
 });
