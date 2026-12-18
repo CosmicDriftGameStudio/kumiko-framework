@@ -48,7 +48,7 @@ export function retryAccessibilityProps(
 }
 
 /** The iOS system look: the grey line under the large title, no banner and no button; screen readers get the retry as an action. */
-function OfflineSubtitle({
+export function OfflineSubtitle({
   answeredAt,
   onRetry,
 }: {

@@ -1,5 +1,20 @@
-import { type ComponentRef, createContext, type ReactNode, type Ref, useContext } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  type ComponentRef,
+  createContext,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useRef,
+} from "react";
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextLayoutEvent,
+  View,
+} from "react-native";
 import { Group, homeStyles, Row } from "./home-parts.tsx";
 import { flattenChildren, isRenderedNode, ROW_CONTENT_INSET, RowRule } from "./layout-helpers.tsx";
 import { SwitchRow } from "./notifications/parts.tsx";
@@ -60,6 +75,8 @@ const cellStyles = createThemedStyles((colors) => {
       color: colors.foreground,
       ...font,
     },
+    paragraphMuted: { color: colors.mutedForeground },
+    paragraphFootnote: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
     statusCell: {
       minHeight: 48,
       flexDirection: "row",
@@ -395,22 +412,47 @@ export function NativeSwitchCell({
   );
 }
 
-/** Running text in a group, e.g. a note or a message body; `numberOfLines` cuts it with an ellipsis. */
+/** iOS reports every laid-out line, also those the clamp hides. */
+export function isTruncatedAt(laidOutLines: number, numberOfLines: number): boolean {
+  return laidOutLines > numberOfLines;
+}
+
+/** Running text in a group, e.g. a note or a message body; `numberOfLines` cuts it with an ellipsis. `onTruncatedChange` reports whether that cut hides text. */
 export function NativeParagraphCell({
   text,
   numberOfLines,
+  variant = "body",
+  onTruncatedChange,
   testID,
 }: {
   readonly text: string;
   readonly numberOfLines?: number;
+  readonly variant?: "body" | "muted" | "footnote";
+  readonly onTruncatedChange?: (truncated: boolean) => void;
   readonly testID?: string;
 }): ReactNode {
   const styles = useThemedStyles(cellStyles);
   const ruled = useContext(RuledContext);
+  const reported = useRef<boolean | undefined>(undefined);
+  const reportTruncation = (event: TextLayoutEvent): void => {
+    if (onTruncatedChange === undefined || numberOfLines === undefined) return;
+    const truncated = isTruncatedAt(event.nativeEvent.lines.length, numberOfLines);
+    if (truncated === reported.current) return;
+    reported.current = truncated;
+    onTruncatedChange(truncated);
+  };
   return (
     <View testID={testID ?? "paragraph-cell"}>
       {ruled ? <RowRule /> : null}
-      <Text numberOfLines={numberOfLines} style={styles.paragraph}>
+      <Text
+        numberOfLines={numberOfLines}
+        onTextLayout={onTruncatedChange === undefined ? undefined : reportTruncation}
+        style={[
+          styles.paragraph,
+          variant === "muted" && styles.paragraphMuted,
+          variant === "footnote" && styles.paragraphFootnote,
+        ]}
+      >
         {text}
       </Text>
     </View>

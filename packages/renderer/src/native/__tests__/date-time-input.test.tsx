@@ -349,6 +349,32 @@ describe("timestamp input with a system picker", () => {
     }
   });
 
+  test("an empty date is the tinted word without a grey pill on the system look, a pill in the brand look", () => {
+    const pillOn = (os: "ios" | "android", theme: typeof COLORS): string => {
+      Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+      const { unmount } = render(
+        <NativeThemeProvider theme={theme}>
+          <WithPicker>
+            <DateHarness initial="" onChange={() => {}} />
+          </WithPicker>
+        </NativeThemeProvider>,
+      );
+      const { backgroundColor } = getComputedStyle(
+        screen.getAllByRole("button", { name: "Choose" })[0] as HTMLElement,
+      );
+      unmount();
+      return backgroundColor;
+    };
+    const original = Platform.OS;
+    try {
+      const system = pillOn("ios", { ...COLORS });
+      expect(system).toBe("rgba(0, 0, 0, 0.00)");
+      expect(pillOn("ios", { ...COLORS, brandLook: true })).not.toBe(system);
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
+    }
+  });
+
   test("min and max reach the date picker", () => {
     render(
       <WithPicker>

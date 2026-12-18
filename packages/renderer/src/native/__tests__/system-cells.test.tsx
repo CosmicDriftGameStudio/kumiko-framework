@@ -17,6 +17,7 @@ const {
   NativeTextCell,
   NativeTitleSubtitle,
   NativeValueCell,
+  isTruncatedAt,
 } = await import("../system-cells.tsx");
 const { COLORS, DARK_COLORS } = await import("../palette.ts");
 const { NativeThemeProvider } = await import("../theme.tsx");
@@ -221,6 +222,27 @@ describe("NativeParagraphCell and NativeSectionHeader", () => {
     );
     screen.getByRole("heading", { name: "Postfächer" });
     expect(clampOf("Ein langer Text")).toContain("WebkitBoxOrient");
+  });
+
+  test("muted and footnote paragraphs take the secondary label colour, the footnote at 13 pt", () => {
+    render(
+      <NativeThemeProvider theme={COLORS}>
+        <NativeParagraphCell text="Normal" />
+        <NativeParagraphCell text="Gedämpft" variant="muted" />
+        <NativeParagraphCell text="Fußnote" variant="footnote" />
+      </NativeThemeProvider>,
+    );
+    const sizeOf = (text: string) => getComputedStyle(screen.getByText(text)).fontSize;
+    const colorOf = (text: string) => getComputedStyle(screen.getByText(text)).color;
+    expect(sizeOf("Normal")).toBe("17px");
+    expect(sizeOf("Gedämpft")).toBe("17px");
+    expect(colorOf("Gedämpft")).not.toBe(colorOf("Normal"));
+    expect(sizeOf("Fußnote")).toBe("13px");
+  });
+
+  test("a clamp hides text only when more lines were laid out than allowed", () => {
+    expect(isTruncatedAt(4, 3)).toBe(true);
+    expect(isTruncatedAt(3, 3)).toBe(false);
   });
 });
 

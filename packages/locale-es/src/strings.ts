@@ -1368,6 +1368,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.title": "Iniciar sesión",
   "kumiko.native.appLock.title": "Bloqueada",
   "kumiko.native.appLock.unlock": "Desbloquear",
+  "kumiko.native.appLock.unlockFaceId": "Desbloquear con Face ID",
   "kumiko.native.appLock.signOut": "Cerrar sesión",
   "kumiko.native.dashboard.statUrgent": "urgente",
   "kumiko.native.appLock.reason": "Desbloquear la app",

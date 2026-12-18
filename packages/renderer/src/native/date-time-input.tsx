@@ -40,6 +40,8 @@ const dateTimeStyles = createThemedStyles((colors) => {
       backgroundColor: colors.borderRow,
       justifyContent: "center",
     },
+    // The system look's empty date is the tinted word on the row, not a button.
+    startTint: { minHeight: 36, paddingVertical: 6, justifyContent: "center" },
     // In an outlined field the resting label is the invitation, so the whole field is the tap target.
     outlinedControls: { flex: 1 },
     outlinedPair: { gap: 16 },
@@ -104,7 +106,7 @@ function StartButton({
       disabled={disabled === true}
       accessibilityState={{ disabled: disabled === true }}
       onPress={() => onPick(startValueOf(withTime))}
-      style={outlined ? styles.startOutlined : styles.start}
+      style={outlined ? styles.startOutlined : invites ? styles.startTint : styles.start}
     >
       {outlined ? null : (
         <Text style={[styles.startText, invites && styles.startInvite]}>{text}</Text>

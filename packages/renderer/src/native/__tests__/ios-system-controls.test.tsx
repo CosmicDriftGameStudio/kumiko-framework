@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -207,21 +208,57 @@ describe("sign-in and lock page on the iPhone system look", () => {
     }
   });
 
-  test("the lock page has one capsule button", () => {
+  // A pending prompt shows the spinner in the button; a cancelled one leaves the label readable.
+  const lockWith = (theme: typeof COLORS, answer: "pending" | "cancelled", brand?: ReactNode) =>
     render(
-      <AppLock
-        biometrics={{ authenticate: () => new Promise(() => {}) } as never}
-        afterSeconds={60}
-        lockedAtStart
-        onSignOut={() => {}}
-        onUnavailable={() => {}}
-      >
-        <span>inhalt</span>
-      </AppLock>,
+      <NativeThemeProvider theme={theme}>
+        <AppLock
+          biometrics={
+            {
+              isAvailable: async () => true,
+              authenticate: () =>
+                answer === "pending" ? new Promise(() => {}) : Promise.resolve("cancelled"),
+            } as never
+          }
+          afterSeconds={60}
+          lockedAtStart
+          appName="Acme"
+          {...(brand !== undefined && { brand })}
+          onSignOut={() => {}}
+          onUnavailable={() => {}}
+        >
+          <span>inhalt</span>
+        </AppLock>
+      </NativeThemeProvider>,
     );
-    const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(1);
-    expect(style(buttons[0] as HTMLElement).borderRadius).toBe("25px");
+
+  test("the lock page is the brand, one capsule to unlock with Face ID and a small way out, from the start", async () => {
+    lockWith({ ...COLORS }, "pending", <span data-testid="lock-brand">Wortmarke</span>);
+    expect(screen.getByTestId("lock-brand").textContent).toBe("Wortmarke");
+    expect(style(screen.getByTestId("app-lock-unlock")).borderRadius).toBe("25px");
+    expect(screen.getByTestId("app-lock-sign-out").textContent).toBe("Sign out");
+    cleanup();
+    lockWith({ ...COLORS }, "cancelled");
+    await screen.findByTestId("app-lock-cancelled");
+    expect(screen.getByTestId("app-lock-unlock").textContent).toBe("Unlock with Face ID");
+  });
+
+  test("without a brand the lock page names the app", () => {
+    lockWith({ ...COLORS }, "pending");
+    expect(screen.getByText("Acme").textContent).toBe("Acme");
+  });
+
+  test("the brand look and Android keep the card page: plain Unlock, no way out before a cancel", async () => {
+    lockWith({ ...COLORS, brandLook: true }, "pending");
+    expect(screen.queryByTestId("app-lock-sign-out")).toBeNull();
+    cleanup();
+    lockWith({ ...COLORS, brandLook: true }, "cancelled");
+    await screen.findByTestId("app-lock-cancelled");
+    expect(screen.getByTestId("app-lock-unlock").textContent).toBe("Unlock");
+    cleanup();
+    setPlatform("android");
+    lockWith({ ...COLORS }, "pending");
+    expect(screen.queryByTestId("app-lock-sign-out")).toBeNull();
   });
 });
 
