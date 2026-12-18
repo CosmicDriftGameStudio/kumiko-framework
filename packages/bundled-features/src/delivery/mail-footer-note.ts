@@ -1,8 +1,4 @@
-import {
-  type DbConnection,
-  selectMany,
-  type UncheckedSystemDb,
-} from "@cosmicdrift/kumiko-framework/db";
+import type { DbConnection, UncheckedSystemDb } from "@cosmicdrift/kumiko-framework/db";
 import type {
   NotificationCatalogEntry,
   Registry,
@@ -11,9 +7,7 @@ import type {
 import { createDeclaredI18n, mailT, resolveMailLocale } from "@cosmicdrift/kumiko-framework/i18n";
 import { WHEN_UNREAD_WAIT_MINUTES } from "@cosmicdrift/kumiko-types/notification-settings";
 import type { MAIL_FOOTER_NOTE_VARIABLE, MailFooterNote } from "../renderer-foundation/index.ts";
-import { decryptTenantNames, tenantTable } from "../tenant/index.ts";
 import { selectNotificationPolicies } from "./db/queries/policies.ts";
-import { readOwnMemberships, resolvePersonNames, setterOf } from "./member-settings-data.ts";
 import {
   catalogDeliveryMode,
   categoryPreferenceType,
@@ -44,60 +38,6 @@ export function withoutFooterKeys(
   if (data === undefined) return undefined;
   const { [MAIL_SETTINGS_URL_DATA_KEY]: _settingsUrl, [FOOTER_NOTE_KEY]: _note, ...rest } = data;
   return rest;
-}
-
-type Params = Record<string, string>;
-
-// A platform recipient (SystemAdmin) reaches the system tenant without a membership row there.
-async function readTenantNameById(
-  systemDb: UncheckedSystemDb,
-  tenantId: TenantId,
-): Promise<string> {
-  const db = systemDb.acknowledgeCrossTenant(
-    "reads the name of the tenant a notification is sent in, for a recipient without a membership there",
-  );
-  const [row] = await selectMany<{ readonly name?: unknown }>(db, tenantTable, { id: tenantId });
-  const [named] = await decryptTenantNames(row ? [row] : [], tenantId);
-  return typeof named?.name === "string" ? named.name : "";
-}
-
-async function lockedReason(args: {
-  readonly systemDb: UncheckedSystemDb;
-  readonly tenantId: TenantId;
-  readonly userId: string;
-  readonly entry: NotificationCatalogEntry;
-  readonly channelName: string;
-  readonly lang: string;
-  readonly whenUnread: boolean;
-  readonly policies: Awaited<ReturnType<typeof selectNotificationPolicies>>;
-  readonly params: Params;
-}): Promise<string> {
-  const { systemDb, tenantId, userId, entry, channelName, lang, params, whenUnread } = args;
-  const policy = args.policies.find(
-    (row) => row.category === entry.category && row.channel === channelName,
-  );
-  const setterId = policy?.setByUserId ?? null;
-  const person = setterOf(
-    await resolvePersonNames(systemDb.scopedTo(tenantId), [setterId]),
-    setterId,
-  );
-  const workspace =
-    (await readOwnMemberships(systemDb, userId)).find((m) => m.tenantId === tenantId)?.tenantName ??
-    (await readTenantNameById(systemDb, tenantId));
-  if (person.kind === "person") {
-    return mailT(
-      lang,
-      whenUnread ? "mail.footerNote.reasonLockedWhenUnread" : "mail.footerNote.reasonLocked",
-      { ...params, workspace, person: person.displayName },
-    );
-  }
-  return mailT(
-    lang,
-    whenUnread
-      ? "mail.footerNote.reasonLockedRemovedWhenUnread"
-      : "mail.footerNote.reasonLockedRemoved",
-    { ...params, workspace },
-  );
 }
 
 function choiceReasonKey(args: {
@@ -148,7 +88,13 @@ export async function mailFooterNoteFor(args: {
   const params = { topic, minutes: String(WHEN_UNREAD_WAIT_MINUTES) };
 
   const reason = locked
-    ? await lockedReason({ ...args, lang, policies, params, whenUnread: mode === "when-unread" })
+    ? mailT(
+        lang,
+        mode === "when-unread"
+          ? "mail.footerNote.reasonLockedWhenUnread"
+          : "mail.footerNote.reasonLocked",
+        params,
+      )
     : mailT(lang, choiceReasonKey({ rows, names, mode, entry, channelName }), params);
   const settingsLabel = locked
     ? "mail.footerNote.settingsLinkLocked"

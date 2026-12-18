@@ -1994,13 +1994,9 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.footerNote.reasonDefault":
     "Vous recevez cet e-mail parce que « {topic} » arrive par e-mail.",
   "mail.footerNote.reasonLocked":
-    "Vous recevez cet e-mail parce que {person} a défini pour tous dans {workspace} que « {topic} » arrive par e-mail. Demandez à {person} si vous ne le souhaitez pas.",
+    "Vous recevez cet e-mail parce que votre administration a défini que « {topic} » arrive par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
   "mail.footerNote.reasonLockedWhenUnread":
-    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. {person} a défini pour tous dans {workspace} que « {topic} » arrive alors par e-mail. Demandez à {person} si vous ne le souhaitez pas.",
-  "mail.footerNote.reasonLockedRemoved":
-    "Vous recevez cet e-mail parce qu'il a été défini pour tous dans {workspace} que « {topic} » arrive par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
-  "mail.footerNote.reasonLockedRemovedWhenUnread":
-    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Il a été défini pour tous dans {workspace} que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
+    "Vous recevez cet e-mail parce que vous n'avez pas ouvert l'avis dans l'application pendant {minutes} minutes. Votre administration a défini que « {topic} » arrive alors par e-mail. Demandez à une personne ayant les droits d'administration si vous ne le souhaitez pas.",
   "mail.footerNote.settingsLink": "Régler les notifications",
   "mail.footerNote.settingsLinkLocked": "Voir les notifications",
   "mail.footerNote.topicLink": "Ne plus recevoir {topic} par e-mail",
@@ -2026,14 +2022,16 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.failedTitle": "Une erreur s'est produite",
   "mail.unsubscribe.resubscribeLimitReached": "Cette adresse ne peut pas être réabonnée ici.",
   "mail.unsubscribe.scopeWorks":
-    "De {workspaces}, vous ne recevrez plus ces messages par e-mail. Dans l'application, vous les voyez toujours.",
+    "Vous ne recevrez plus ces messages par e-mail. Dans l'application, vous les voyez toujours.",
   "mail.unsubscribe.scopeWorksDone": "Dans l’appli et sur le téléphone, rien ne change.",
-  "mail.unsubscribe.scopeWorksDoneIn":
-    "Valable pour {workspaces}. Dans l’appli et sur le téléphone, rien ne change.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Partout ailleurs, vous ne les recevrez plus par e-mail. Dans l'application, vous les voyez toujours.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Partout ailleurs, ils n’arrivent plus. Dans l’appli et sur le téléphone, rien ne change.",
   "mail.unsubscribe.scopeLocked":
-    "Les e-mails de {workspace} continuent d'arriver. C'est {person} qui l'a fixé pour tous.",
-  "mail.unsubscribe.scopeLockedRemoved":
-    "Les e-mails de {workspace} continuent d'arriver. Cela a été fixé pour tous.",
+    "Dans une autre administration, les e-mails continuent d'arriver. Cela y a été fixé pour tous.",
+  "mail.unsubscribe.scopeLockedHere":
+    "Depuis cette administration, les e-mails continuent d'arriver. Cela y a été fixé pour tous.",
   "mail.unsubscribe.scopeAddress":
     "Concerne {address}. Vous pouvez le réactiver à tout moment dans vos réglages.",
   "mail.unsubscribe.lockedTitle": "Ces e-mails continuent d'arriver",

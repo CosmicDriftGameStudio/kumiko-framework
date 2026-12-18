@@ -40,15 +40,15 @@ export type PreferenceScope = "current" | "all-memberships";
 /** Where an unsubscribe link takes effect, per own tenant. */
 export type UnsubscribePlanEntry = {
   readonly tenantId: string;
-  readonly tenantName: string;
   readonly state: "will-unsubscribe" | "already-off" | "locked";
-  readonly lockedBy?: PolicySetter;
 };
 
 /** Answer of delivery:query:unsubscribe-plan. `maskedAddress` is null when the person has no address. */
 export type UnsubscribePlan = {
   readonly entries: readonly UnsubscribePlanEntry[];
   readonly maskedAddress: string | null;
+  /** The workspace the mail came from; its entry tells the page whether this very workspace is locked. */
+  readonly linkTenantId: string;
   /** The topic the link switches off, named in the language of the mail ("Handlungsbedarf"). */
   readonly topic: string;
 };

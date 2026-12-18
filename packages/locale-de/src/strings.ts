@@ -1977,13 +1977,9 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Er gehört zu „{topic}“.",
   "mail.footerNote.reasonDefault": "Du bekommst diese E-Mail, weil „{topic}“ per E-Mail kommt.",
   "mail.footerNote.reasonLocked":
-    "Du bekommst diese E-Mail, weil {person} für alle bei {workspace} festgelegt hat, dass „{topic}“ per E-Mail kommt. Frag {person}, wenn du das nicht willst.",
+    "Du bekommst diese E-Mail, weil deine Verwaltung festgelegt hat, dass „{topic}“ per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
   "mail.footerNote.reasonLockedWhenUnread":
-    "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. {person} hat für alle bei {workspace} festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag {person}, wenn du das nicht willst.",
-  "mail.footerNote.reasonLockedRemoved":
-    "Du bekommst diese E-Mail, weil für alle bei {workspace} festgelegt wurde, dass „{topic}“ per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
-  "mail.footerNote.reasonLockedRemovedWhenUnread":
-    "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Für alle bei {workspace} wurde festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
+    "Du bekommst diese E-Mail, weil du den Hinweis in der App {minutes} Minuten lang nicht geöffnet hast. Deine Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Frag jemanden mit Admin-Rechten, wenn du das nicht willst.",
   "mail.footerNote.settingsLink": "Mitteilungen einstellen",
   "mail.footerNote.settingsLinkLocked": "Mitteilungen ansehen",
   "mail.footerNote.topicLink": "{topic} nicht mehr per E-Mail",
@@ -2011,14 +2007,16 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "mail.unsubscribe.resubscribeLimitReached":
     "Diese Adresse kann hier nicht erneut angemeldet werden.",
   "mail.unsubscribe.scopeWorks":
-    "Aus {workspaces} kommen diese E-Mails dann nicht mehr. In der App siehst du weiter alles.",
+    "Diese E-Mails kommen dann nicht mehr. In der App siehst du weiter alles.",
   "mail.unsubscribe.scopeWorksDone": "In der App und auf dem Handy bleibt alles wie bisher.",
-  "mail.unsubscribe.scopeWorksDoneIn":
-    "Gilt für {workspaces}. In der App und auf dem Handy bleibt alles wie bisher.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Überall sonst kommen sie dann nicht mehr. In der App siehst du weiter alles.",
+  "mail.unsubscribe.scopeWorksElsewhereDone":
+    "Überall sonst kommen sie nicht mehr. In der App und auf dem Handy bleibt alles wie bisher.",
   "mail.unsubscribe.scopeLocked":
-    "Aus {workspace} kommen die E-Mails weiter. Das hat dort {person} für alle festgelegt.",
-  "mail.unsubscribe.scopeLockedRemoved":
-    "Aus {workspace} kommen die E-Mails weiter. Das wurde dort für alle festgelegt.",
+    "In einer anderen Verwaltung kommen diese E-Mails weiter. Das wurde dort für alle festgelegt.",
+  "mail.unsubscribe.scopeLockedHere":
+    "Aus dieser Verwaltung kommen diese E-Mails weiter. Das wurde hier für alle festgelegt.",
   "mail.unsubscribe.scopeAddress":
     "Gilt für {address}. Du kannst es jederzeit in deinen Einstellungen wieder einschalten.",
   "mail.unsubscribe.lockedTitle": "Diese E-Mails kommen weiter",

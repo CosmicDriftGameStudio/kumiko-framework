@@ -5,12 +5,7 @@ import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { isPrincipalRowBlocked, userTable } from "../../user/index.ts";
 import { type NotificationPreferenceRow, STANDING_CHOICE } from "../db/queries/preferences.ts";
-import {
-  readOwnMemberships,
-  readPoliciesByTenant,
-  resolvePersonNames,
-  setterOf,
-} from "../member-settings-data.ts";
+import { readOwnMemberships, readPoliciesByTenant } from "../member-settings-data.ts";
 import {
   catalogDeliveryMode,
   catalogEntryOf,
@@ -59,7 +54,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     // Nobody can switch these off. Links in mails from before the notification became a security
     // one still exist: without an entry that works, the page says the mails keep coming.
     if (overridesOptOut(entry) || isInAppNotice(entry, channel)) {
-      return { entries: [], maskedAddress: null, topic };
+      return { entries: [], maskedAddress: null, linkTenantId: query.user.tenantId, topic };
     }
 
     const memberships = await readOwnMemberships(ctx.systemDb, userId);
@@ -75,12 +70,8 @@ export const unsubscribePlanQuery = defineQueryHandler({
       notificationPreferencesTable,
       { userId, tenantId: tenantIds, ...STANDING_CHOICE },
     );
-    const lockers = [...policiesByTenant.values()].flatMap((policies) =>
-      policies.map((policy) => policy.setByUserId),
-    );
-    const names = await resolvePersonNames(db, lockers);
 
-    const entries = memberships.map(({ tenantId, tenantName }): UnsubscribePlanEntry => {
+    const entries = memberships.map(({ tenantId }): UnsubscribePlanEntry => {
       const policies = policiesByTenant.get(tenantId) ?? [];
       const mode = catalogDeliveryMode({
         entry,
@@ -91,17 +82,9 @@ export const unsubscribePlanQuery = defineQueryHandler({
       });
       const teamDefault = teamDefaultFor(entry, channel, policies);
       if (teamDefault?.locked === true && teamDefault.mode !== "never") {
-        const policy = policies.find(
-          (row) => row.category === entry.category && row.channel === channel,
-        );
-        return {
-          tenantId,
-          tenantName,
-          state: "locked",
-          lockedBy: setterOf(names, policy?.setByUserId ?? null),
-        };
+        return { tenantId, state: "locked" };
       }
-      return { tenantId, tenantName, state: mode === "never" ? "already-off" : "will-unsubscribe" };
+      return { tenantId, state: mode === "never" ? "already-off" : "will-unsubscribe" };
     });
 
     const user = await fetchOne<{
@@ -116,6 +99,7 @@ export const unsubscribePlanQuery = defineQueryHandler({
     return {
       entries,
       maskedAddress: address === null ? null : maskAddressForPage(address),
+      linkTenantId: query.user.tenantId,
       topic,
     };
   },

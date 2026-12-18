@@ -1,7 +1,6 @@
 import type { SignatureExtraRouteDeps } from "@cosmicdrift/kumiko-framework/api";
 import { parseTenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
-import type { PolicySetter } from "@cosmicdrift/kumiko-types/notification-settings";
 import * as z from "zod";
 import { restorePlanSchema } from "./unsubscribe-category.ts";
 import type { TenantRestore, VerifiedUnsubscribe } from "./unsubscribe-tokens.ts";
@@ -10,29 +9,22 @@ import type { UnsubscribePlan } from "./web/settings-types.ts";
 
 type UserToken = Extract<VerifiedUnsubscribe, { kind: "user" }>;
 
-const setterSchema: z.ZodType<PolicySetter> = z.union([
-  z.object({ kind: z.literal("person"), displayName: z.string() }),
-  z.object({ kind: z.literal("removed") }),
-]);
-
 const planSchema: z.ZodType<UnsubscribePlan | null> = z
   .object({
     entries: z.array(
       z.object({
         tenantId: z.string(),
-        tenantName: z.string(),
         state: z.enum(["will-unsubscribe", "already-off", "locked"]),
-        lockedBy: setterSchema.optional(),
       }),
     ),
     maskedAddress: z.string().nullable(),
+    linkTenantId: z.string(),
     topic: z.string(),
   })
   .nullable();
 
 const writeAnswerSchema = z.object({
   status: z.enum(["unsubscribed", "locked"]),
-  lockedBy: setterSchema.nullable(),
   restore: restorePlanSchema.nullable().optional(),
 });
 
@@ -109,12 +101,7 @@ export async function applyUnsubscribePlan(
       continue;
     }
     if (answer.data.status === "locked") {
-      entries.push({
-        tenantId: entry.tenantId,
-        tenantName: entry.tenantName,
-        state: "locked",
-        ...(answer.data.lockedBy === null ? {} : { lockedBy: answer.data.lockedBy }),
-      });
+      entries.push({ tenantId: entry.tenantId, state: "locked" });
     } else {
       anyChanged = true;
       const { restore: undo } = answer.data;
@@ -122,11 +109,7 @@ export async function applyUnsubscribePlan(
       if (undo != null && (undo.mode !== "never" || undo.rows.length > 0)) {
         restore.push({ tenantId: entry.tenantId, ...undo });
       }
-      entries.push({
-        tenantId: entry.tenantId,
-        tenantName: entry.tenantName,
-        state: "will-unsubscribe",
-      });
+      entries.push({ tenantId: entry.tenantId, state: "will-unsubscribe" });
     }
   }
   if (anyFailed) return { kind: "failed" };

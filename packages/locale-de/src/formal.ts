@@ -636,8 +636,10 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "auth.confirm.subtitle":
     "Ihre letzte Anmeldung ist schon etwas her. Angemeldet als {email}, danach wird automatisch gespeichert.",
   "auth.confirm.passkeyHint": "Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN.",
+  "mail.unsubscribe.scopeWorksElsewhere":
+    "Überall sonst kommen sie dann nicht mehr. In der App sehen Sie weiter alles.",
   "mail.unsubscribe.scopeWorks":
-    "Aus {workspaces} kommen diese E-Mails dann nicht mehr. In der App sehen Sie weiter alles.",
+    "Diese E-Mails kommen dann nicht mehr. In der App sehen Sie weiter alles.",
   "mail.unsubscribe.alwaysOnMessage":
     "Es wurde nichts geändert. Diese E-Mails schützen Ihr Konto und lassen sich deshalb nicht abschalten.",
   "mail.unsubscribe.scopeAddress":
@@ -649,13 +651,9 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Er gehört zu „{topic}“.",
   "mail.footerNote.reasonDefault": "Sie bekommen diese E-Mail, weil „{topic}“ per E-Mail kommt.",
   "mail.footerNote.reasonLocked":
-    "Sie bekommen diese E-Mail, weil {person} für alle bei {workspace} festgelegt hat, dass „{topic}“ per E-Mail kommt. Fragen Sie {person}, wenn Sie das nicht möchten.",
+    "Sie bekommen diese E-Mail, weil Ihre Verwaltung festgelegt hat, dass „{topic}“ per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
   "mail.footerNote.reasonLockedWhenUnread":
-    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. {person} hat für alle bei {workspace} festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie {person}, wenn Sie das nicht möchten.",
-  "mail.footerNote.reasonLockedRemoved":
-    "Sie bekommen diese E-Mail, weil für alle bei {workspace} festgelegt wurde, dass „{topic}“ per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
-  "mail.footerNote.reasonLockedRemovedWhenUnread":
-    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Für alle bei {workspace} wurde festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
+    "Sie bekommen diese E-Mail, weil Sie den Hinweis in der App {minutes} Minuten lang nicht geöffnet haben. Ihre Verwaltung hat festgelegt, dass „{topic}“ dann per E-Mail kommt. Fragen Sie jemanden mit Admin-Rechten, wenn Sie das nicht möchten.",
   "delivery.errors.modeOrEnabled":
     "Geben Sie entweder „Aktiviert“ oder „Zustellung“ an, nicht beides und nicht keins",
   "delivery.errors.lockedByPolicy":
