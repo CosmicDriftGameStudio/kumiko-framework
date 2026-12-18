@@ -337,14 +337,11 @@ export function isWithinMilliseconds(
   return at !== null && now.epochMilliseconds - at.epochMilliseconds < windowMs;
 }
 
-export function formatTime(value: string | null, locale: string, timeZone?: string): string {
+export function formatTime(value: string | null, locale: string): string {
   const at = instantOf(value);
   return at === null
     ? ""
-    : new Intl.DateTimeFormat(locale, {
-        timeStyle: "short",
-        ...(timeZone !== undefined && { timeZone }),
-      }).format(at.epochMilliseconds);
+    : new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at.epochMilliseconds);
 }
 
 export function formatDate(value: string | null, locale: string): string {

@@ -27,7 +27,7 @@ import {
 import { createAddressBlocksQuery } from "./handlers/address-blocks.query.ts";
 import { createAddressHistoryQuery } from "./handlers/address-history.query.ts";
 import { applyAttemptFeedbackWrite } from "./handlers/apply-attempt-feedback.write.ts";
-import { createApplyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
+import { applyMemberPreferenceWrite } from "./handlers/apply-member-preference.write.ts";
 import { attemptsByKeysQuery } from "./handlers/attempts-by-keys.query.ts";
 import { holdDeliveryWrite } from "./handlers/hold-delivery.write.ts";
 import { holdOptionsQuery } from "./handlers/hold-options.query.ts";
@@ -35,16 +35,16 @@ import { holdsQuery } from "./handlers/holds.query.ts";
 import { liftAddressBlockWrite } from "./handlers/lift-address-block.write.ts";
 import { logQuery } from "./handlers/log.query.ts";
 import { createLookUpAddressWrite } from "./handlers/look-up-address.write.ts";
-import { createNotificationSettingsQuery } from "./handlers/notification-settings.query.ts";
+import { notificationSettingsQuery } from "./handlers/notification-settings.query.ts";
 import { optedInUserIdsQuery } from "./handlers/opted-in-user-ids.query.ts";
 import { preferencesQuery } from "./handlers/preferences.query.ts";
 import { recordMailFeedbackWrite } from "./handlers/record-mail-feedback.write.ts";
 import { releaseHoldWrite } from "./handlers/release-hold.write.ts";
 import { resubscribeAddressWrite } from "./handlers/resubscribe-address.write.ts";
 import { resubscribeUserWrite } from "./handlers/resubscribe-user.write.ts";
-import { createSetPolicyWrite } from "./handlers/set-policy.write.ts";
-import { createSetPreferenceWrite } from "./handlers/set-preference.write.ts";
-import { createTeamNotificationSettingsQuery } from "./handlers/team-notification-settings.query.ts";
+import { setPolicyWrite } from "./handlers/set-policy.write.ts";
+import { setPreferenceWrite } from "./handlers/set-preference.write.ts";
+import { teamNotificationSettingsQuery } from "./handlers/team-notification-settings.query.ts";
 import {
   unsubscribeAddressPayloadSchema,
   unsubscribeAddressWrite,
@@ -250,9 +250,9 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
       });
     }
     const handlers = {
-      setPreference: r.writeHandler(createSetPreferenceWrite(collectedMailHours)),
-      setPolicy: r.writeHandler(createSetPolicyWrite(collectedMailHours)),
-      applyMemberPreference: r.writeHandler(createApplyMemberPreferenceWrite(collectedMailHours)),
+      setPreference: r.writeHandler(setPreferenceWrite),
+      setPolicy: r.writeHandler(setPolicyWrite),
+      applyMemberPreference: r.writeHandler(applyMemberPreferenceWrite),
       unsubscribeAddress: r.writeHandler(unsubscribeAddressWrite),
       unsubscribeUser: r.writeHandler(unsubscribeUserWrite),
       resubscribeAddress: r.writeHandler(resubscribeAddressWrite),
@@ -268,10 +268,8 @@ export function createDeliveryFeature(options?: DeliveryFeatureOptions): Feature
     const queries = {
       log: r.queryHandler({ ...logQuery, access: { roles: resolvedAccess } }),
       preferences: r.queryHandler(preferencesQuery),
-      notificationSettings: r.queryHandler(createNotificationSettingsQuery(collectedMailHours)),
-      teamNotificationSettings: r.queryHandler(
-        createTeamNotificationSettingsQuery(collectedMailHours),
-      ),
+      notificationSettings: r.queryHandler(notificationSettingsQuery),
+      teamNotificationSettings: r.queryHandler(teamNotificationSettingsQuery),
       attemptsByKeys: r.queryHandler(attemptsByKeysQuery),
       optedInUserIds: r.queryHandler(optedInUserIdsQuery),
       unsubscribePageChrome: r.queryHandler(unsubscribePageChromeQuery),

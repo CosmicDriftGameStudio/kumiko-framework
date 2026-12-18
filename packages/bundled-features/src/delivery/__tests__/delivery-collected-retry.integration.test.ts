@@ -1,0 +1,261 @@
+// A send job that runs twice for the same notification (a retry after a crash, or after the
+// collection already took the item) leaves exactly one waiting item and never a second mail.
+
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemUser,
+  defineFeature,
+  type JobContext,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
+import {
+  createTestEnvelopeCipher,
+  deleteRows,
+  resetBlindIndexKeyForTests,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafeCreateEntityTable,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import {
+  authMailRendererFeatures,
+  seedAuthMailTemplates,
+} from "../../auth-email-password/__tests__/auth-mail-stack.ts";
+import { createInMemoryTransport } from "../../channel-email/types.ts";
+import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
+import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
+import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigResolver } from "../../config/resolver.ts";
+import { configValuesTable } from "../../config/table.ts";
+import { createTenantFeature } from "../../tenant/feature.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
+import { createUserFeature } from "../../user/feature.ts";
+import { userEntity } from "../../user/schema/user.ts";
+import { seedUser } from "../../user/seeding.ts";
+import { collectedMailJob } from "../collected-mail.ts";
+import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryJobs } from "../constants.ts";
+import { createDeliveryFeature } from "../feature.ts";
+import { deliverySendJob } from "../jobs.ts";
+import {
+  deliveryAttemptsTable,
+  deliveryCollectedItemsTable,
+  notificationAddressBlocksTable,
+  notificationAddressOptOutsTable,
+  notificationPoliciesTable,
+  notificationPreferencesTable,
+} from "../tables.ts";
+import { createDeliveryTestContext } from "../testing.ts";
+import type { DeliveryService } from "../types.ts";
+import {
+  createDeliveryJobContext,
+  createRecordingJobRunner,
+  type DispatchedJob,
+} from "./delivery-job-context.ts";
+import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
+import { scopedForTest } from "./scoped-delivery-service.ts";
+
+const tenantId: TenantId = testTenantId(941);
+const cipher = createTestEnvelopeCipher();
+const transport = createInMemoryTransport();
+const queued: DispatchedJob[] = [];
+
+const PLAIN = "retry-probe:notify:plain";
+const QUEUED_AT = new Date("2026-06-10T04:00:00Z");
+const AFTER_NINE = new Date("2026-06-10T07:30:00Z");
+
+const catalog = {
+  kind: "notice",
+  category: "deadlines",
+  channels: { inApp: "on", email: "on" },
+  timeToLiveMinutes: 24 * 60,
+} as const;
+
+const probe = defineFeature("retry-probe", (r) => {
+  r.systemScope();
+  r.requires({ features: ["delivery"] });
+  r.translations({
+    keys: {
+      "delivery.category.deadlines.label": { en: "Deadlines" },
+      "delivery.category.deadlines.hint": { en: "Deadlines and approvals." },
+    },
+  });
+  r.notification({ name: "plain", catalog });
+});
+
+let stack: TestStack;
+let service: DeliveryService;
+let counter = 0;
+
+beforeAll(async () => {
+  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createDeliveryFeature(),
+      createChannelInAppFeature(),
+      createPlainFallbackEmailFeature({
+        transport,
+        resolveEmail: async (userId: string) => `${userId}@mail.test`,
+      }),
+      ...authMailRendererFeatures(),
+      probe,
+    ],
+    extraContext: (deps) => {
+      const ctx = createDeliveryTestContext(deps, {
+        jobRunner: createRecordingJobRunner(queued) as never, // @cast-boundary test-seam — the service only calls dispatch()
+        idempotencyRedis: deps.redis,
+        addressCipher: cipher,
+      });
+      service = scopedForTest(ctx.deliveryService);
+      const resolver = createConfigResolver();
+      return {
+        ...ctx,
+        configResolver: resolver,
+        configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
+      };
+    },
+  });
+  await unsafeCreateEntityTable(stack.db, userEntity);
+  await unsafeCreateEntityTable(stack.db, tenantEntity);
+  await unsafePushTables(stack.db, {
+    configValuesTable,
+    tenantMembershipsTable,
+    notificationPreferencesTable,
+    notificationPoliciesTable,
+    notificationAddressOptOutsTable,
+    notificationAddressBlocksTable,
+    inAppMessagesTable,
+  });
+  await seedAuthMailTemplates(stack);
+  await seedTenant(stack.db, { id: tenantId, key: "acme-retry", name: "Acme" });
+});
+
+afterAll(async () => {
+  resetBlindIndexKeyForTests();
+  await stack.cleanup();
+});
+
+afterEach(() => setSystemTime());
+
+function jobContext(): JobContext {
+  const systemUser = createSystemUser(tenantId);
+  return {
+    ...createDeliveryJobContext({ stack, tenantId, cipher }),
+    systemUser,
+    tz: createTzContext({
+      tenant: "Europe/Berlin",
+      clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
+    }),
+    notify: (type: string, options: Record<string, unknown>) =>
+      service.notify(type, options, systemUser, tenantId),
+  } as unknown as JobContext; // @cast-boundary test-seam — the job fields the collected mail reads
+}
+
+async function member(): Promise<string> {
+  counter += 1;
+  const { id } = await seedUser(stack.db, {
+    email: `retry-${counter}@example.com`,
+    displayName: `Retry ${counter}`,
+    passwordHash: "x",
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId, roles: ["Member"] });
+  for (const notificationType of [PLAIN]) {
+    await stack.http.writeOk(
+      "delivery:write:set-preference",
+      { notificationType, channel: "email", mode: "collected" },
+      createTestUser({ id, tenantId }),
+    );
+  }
+  return id;
+}
+
+async function queueItem(userId: string, data: Record<string, unknown>) {
+  setSystemTime(QUEUED_AT);
+  queued.length = 0;
+  await service.notify(PLAIN, { to: userId, data }, createSystemUser(tenantId), tenantId);
+  const jobs = queued.filter(
+    (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
+  );
+  for (const job of jobs) await deliverySendJob(job.payload, jobContext());
+  return jobs;
+}
+
+async function collect(): Promise<void> {
+  setSystemTime(AFTER_NINE);
+  queued.length = 0;
+  await collectedMailJob(jobContext(), DEFAULT_COLLECTED_MAIL_HOURS);
+  for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
+    await deliverySendJob(job.payload, jobContext());
+  }
+}
+
+const waiting = (userId: string) =>
+  selectMany(stack.db, deliveryCollectedItemsTable, { recipientId: userId });
+const mailsTo = (userId: string) => transport.sent.filter((m) => m.to === `${userId}@mail.test`);
+const attemptOf = async (userId: string) =>
+  (
+    await selectMany<{ status: string; error: string | null }>(stack.db, deliveryAttemptsTable, {
+      recipientId: userId,
+      notificationType: PLAIN,
+      channel: "email",
+    })
+  )[0];
+
+describe("a send job that runs twice", () => {
+  test("after the collection took the item: no new waiting item, no second mail, status unchanged", async () => {
+    const userId = await member();
+    const jobs = await queueItem(userId, { title: "Once" });
+    transport.sent.length = 0;
+    await collect();
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(await waiting(userId)).toHaveLength(0);
+    const before = await attemptOf(userId);
+    expect(before).toMatchObject({ status: "skipped", error: "collected_into" });
+
+    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
+    await collect();
+
+    expect(await waiting(userId)).toHaveLength(0);
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(await attemptOf(userId)).toEqual(before);
+  });
+
+  test("after the item was lost between the event and the insert: the retry creates it, and one mail goes out", async () => {
+    const userId = await member();
+    const jobs = await queueItem(userId, { title: "Not lost" });
+    await deleteRows(
+      stack.db,
+      deliveryCollectedItemsTable,
+      { recipientId: userId },
+      { projectionOnly: "test cuts the run off after the waiting event, before the item" },
+    );
+    expect(await attemptOf(userId)).toMatchObject({ status: "queued", error: "collected" });
+
+    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
+    expect(await waiting(userId)).toHaveLength(1);
+
+    transport.sent.length = 0;
+    await collect();
+    expect(mailsTo(userId)).toHaveLength(1);
+    expect(await waiting(userId)).toHaveLength(0);
+  });
+
+  test("twice before the collection: still one waiting item", async () => {
+    const userId = await member();
+    const jobs = await queueItem(userId, { title: "Twice" });
+    for (const job of jobs) await deliverySendJob(job.payload, jobContext());
+    expect(await waiting(userId)).toHaveLength(1);
+  });
+});

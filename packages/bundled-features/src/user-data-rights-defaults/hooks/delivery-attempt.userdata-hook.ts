@@ -1,10 +1,15 @@
-import type { UserDataDeleteHook, UserDataExportHook } from "@cosmicdrift/kumiko-framework/engine";
+import type {
+  UserDataDeleteHook,
+  UserDataExportHook,
+  UserDataHookCtx,
+} from "@cosmicdrift/kumiko-framework/engine";
 import {
   appendEventInTenantDb,
   getStreamVersionInTenantDb,
 } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT,
+  DELIVERY_ATTEMPT_EVENT,
   deliveryAttemptsTable,
 } from "../../delivery/index.ts";
 import { featureMounted } from "./feature-mounted.ts";
@@ -65,3 +70,42 @@ export const deliveryAttemptDeleteHook: UserDataDeleteHook = async (ctx) => {
     );
   }
 };
+
+// Ends attempts that still wait for a collected mail, for a person who is forgotten. Only attempts
+// still `queued` get the event, so a second run appends nothing. The address is left out of the event.
+export async function endWaitingAttemptsAsRecipientDeleted(
+  ctx: UserDataHookCtx,
+  attemptIds: readonly string[],
+): Promise<void> {
+  if (attemptIds.length === 0) return;
+  const rows = await ctx.db.selectMany<{
+    id: string;
+    status: string;
+    notificationType: string;
+    channel: string;
+    priority: "critical" | "normal" | "low";
+  }>(deliveryAttemptsTable, { tenantId: ctx.tenantId, id: [...attemptIds] });
+  for (const row of rows) {
+    if (row.status !== "queued") continue;
+    await appendEventInTenantDb(
+      ctx.db,
+      {
+        aggregateType: "deliveryAttempt",
+        aggregateId: row.id,
+        expectedVersion: await getStreamVersionInTenantDb(ctx.db, row.id),
+        type: DELIVERY_ATTEMPT_EVENT,
+        payload: {
+          notificationType: row.notificationType,
+          channel: row.channel,
+          recipientId: ctx.userId,
+          recipientAddress: null,
+          status: "skipped",
+          error: "recipient_deleted",
+          priority: row.priority,
+        },
+        metadata: { userId: "system" },
+      },
+      { registry: ctx.registry },
+    );
+  }
+}

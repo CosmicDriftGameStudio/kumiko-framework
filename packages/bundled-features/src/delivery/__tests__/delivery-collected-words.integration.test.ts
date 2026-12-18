@@ -40,8 +40,8 @@ import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { COLLECTED_MAIL_HOURS, collectedMailJob } from "../collected-mail.ts";
-import { DeliveryJobs } from "../constants.ts";
+import { collectedMailJob } from "../collected-mail.ts";
+import { DEFAULT_COLLECTED_MAIL_HOURS, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { deliverySendJob } from "../jobs.ts";
 import {
@@ -219,7 +219,7 @@ async function collect(userId: string): Promise<{ subject: string; html: string 
   setSystemTime(AFTER_NINE);
   transport.sent.length = 0;
   queued.length = 0;
-  await collectedMailJob(jobContext(), COLLECTED_MAIL_HOURS);
+  await collectedMailJob(jobContext(), DEFAULT_COLLECTED_MAIL_HOURS);
   for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
     await deliverySendJob(job.payload, jobContext());
   }

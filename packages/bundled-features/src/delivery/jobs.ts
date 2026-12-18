@@ -703,6 +703,22 @@ async function queueForCollectedMail(
   registry: Registry,
 ): Promise<boolean> {
   if ("message" in p || p.sealedContent === undefined || p.recipientId === null) return false;
+  // A retry may come after the collection job took the item (the attempt is then skipped): it must
+  // neither queue the item again nor reopen the log row.
+  const row = await fetchOne<{ status: string; error: string | null }>(db, deliveryAttemptsTable, {
+    id: p.deliveryAttemptId,
+  });
+  if (row !== undefined && row.status !== "queued") return true;
+  // Event first: if it fails the retry starts over, and a failure after it leaves a retry that
+  // still creates the item. The other order lets the collection job finish before the event lands.
+  if (row?.error !== "collected") {
+    await appendAttemptEvent(
+      db,
+      registry,
+      p.deliveryAttemptId,
+      entryFor(p, "queued", "collected", null),
+    );
+  }
   await queueCollectedItem(db, {
     tenantId: p.tenantId,
     recipientId: p.recipientId,
@@ -714,12 +730,6 @@ async function queueForCollectedMail(
     queuedAtEpochMs: p.queuedAt ?? Date.now(),
     sealedContent: p.sealedContent,
   });
-  await appendAttemptEvent(
-    db,
-    registry,
-    p.deliveryAttemptId,
-    entryFor(p, "queued", "collected", null),
-  );
   return true;
 }
 

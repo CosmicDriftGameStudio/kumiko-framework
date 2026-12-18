@@ -61,8 +61,6 @@ import {
 import { createTemplateContextResolver, TENANT_LOCALE_CONFIG_KEY } from "./template-context.ts";
 import { loadTenantNames } from "./tenant-names.ts";
 
-export const COLLECTED_MAIL_HOURS: readonly number[] = DEFAULT_COLLECTED_MAIL_HOURS;
-
 const SUBJECT_ONE_KEY = "mail.collected.subjectOne";
 
 type Priority = "critical" | "normal" | "low";
@@ -715,7 +713,7 @@ export async function collectedMailJob(
 }
 
 export function resolveCollectedMailHours(hours: readonly number[] | undefined): readonly number[] {
-  if (hours === undefined) return COLLECTED_MAIL_HOURS;
+  if (hours === undefined) return DEFAULT_COLLECTED_MAIL_HOURS;
   if (
     hours.length === 0 ||
     !hours.every((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 23)

@@ -269,7 +269,6 @@ function collectedSettings(
     ],
   };
 }
-const settings = collectedSettings;
 
 describe("earliestCollectedAt", () => {
   const tenants = [
@@ -279,7 +278,7 @@ describe("earliestCollectedAt", () => {
   const next = { a: "2026-12-18T14:00:00Z", b: "2026-12-18T08:00:00Z" };
 
   test("takes the soonest of the workspaces in which collected is chosen", () => {
-    const data = settings({ a: "collected", b: "collected" }, next);
+    const data = collectedSettings({ a: "collected", b: "collected" }, next);
     expect(earliestCollectedAt(data, tenants)).toEqual({
       nextAt: "2026-12-18T08:00:00Z",
       timeZone: "America/New_York",
@@ -301,10 +300,11 @@ describe("earliestCollectedAt", () => {
 
   test("ignores workspaces without the choice, and is null when nobody chose it", () => {
     expect(
-      earliestCollectedAt(settings({ a: "collected", b: "immediate" }, next), tenants)?.nextAt,
+      earliestCollectedAt(collectedSettings({ a: "collected", b: "immediate" }, next), tenants)
+        ?.nextAt,
     ).toBe("2026-12-18T14:00:00Z");
     expect(
-      earliestCollectedAt(settings({ a: "immediate", b: "immediate" }, next), tenants),
+      earliestCollectedAt(collectedSettings({ a: "immediate", b: "immediate" }, next), tenants),
     ).toBeNull();
   });
 });

@@ -32,19 +32,22 @@ async function lastCollectedMailAtByTenant(
   userId: string,
   tenantIds: readonly TenantId[],
 ): Promise<Record<string, string>> {
-  const sent = await selectMany<{ tenantId: string; createdAt: Temporal.Instant }>(
-    db,
-    deliveryAttemptsTable,
-    {
-      recipientId: userId,
-      tenantId: [...tenantIds],
-      notificationType: COLLECTED_MAIL_NOTIFICATION,
-      status: "sent",
-    },
-    { fields: ["tenantId", "createdAt"], orderBy: { col: "createdAt", direction: "desc" } },
-  );
   const newest: Record<string, string> = {};
-  for (const row of sent) newest[row.tenantId] ??= row.createdAt.toString();
+  // One row per administration: an unbounded query would read the person's whole mail history.
+  for (const tenantId of tenantIds) {
+    const [last] = await selectMany<{ createdAt: Temporal.Instant }>(
+      db,
+      deliveryAttemptsTable,
+      {
+        recipientId: userId,
+        tenantId,
+        notificationType: COLLECTED_MAIL_NOTIFICATION,
+        status: "sent",
+      },
+      { fields: ["createdAt"], orderBy: { col: "createdAt", direction: "desc" }, limit: 1 },
+    );
+    if (last !== undefined) newest[tenantId] = last.createdAt.toString();
+  }
   return newest;
 }
 

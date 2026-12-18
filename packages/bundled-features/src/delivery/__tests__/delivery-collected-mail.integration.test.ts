@@ -58,7 +58,6 @@ import {
 import { hashUnsubscribeAddress } from "../address-opt-out.ts";
 import { queueCollectedItem } from "../collected-items.ts";
 import {
-  COLLECTED_MAIL_HOURS,
   type CollectedMailLinkFor,
   collectedMailJob,
   collectedMailTemplate,
@@ -67,6 +66,7 @@ import {
 } from "../collected-mail.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
+  DEFAULT_COLLECTED_MAIL_HOURS,
   DELIVERY_KILL_SWITCH_EXTENSION_KEY,
   DeliveryHandlers,
   DeliveryJobs,
@@ -401,7 +401,7 @@ async function runCollection(
 ): Promise<void> {
   setSystemTime(at);
   queued.length = 0;
-  await collectedMailJob(jobContext(inTenant), COLLECTED_MAIL_HOURS, linkFor);
+  await collectedMailJob(jobContext(inTenant), DEFAULT_COLLECTED_MAIL_HOURS, linkFor);
   for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
     await deliverySendJob(job.payload, jobContext(inTenant));
     mailJobsRun += 1;
@@ -997,9 +997,10 @@ describe("forgetting a person", () => {
     await queueItem(gone, { title: "Forgotten" });
     await queueItem(stays, { title: "Kept" });
     expect((await deliveryCollectedItemExportHook(hookContext(gone)))?.rows).toHaveLength(1);
-
     await deliveryCollectedItemDeleteHook(hookContext(gone), "delete");
-
+    await deliveryCollectedItemDeleteHook(hookContext(gone), "delete");
+    const ended = await attemptsOf(gone, DEADLINE);
+    expect(ended.map((a) => [a.status, a.error])).toEqual([["skipped", "recipient_deleted"]]);
     expect(await waiting(gone)).toHaveLength(0);
     expect(await waiting(stays)).toHaveLength(1);
     transport.sent.length = 0;
@@ -1212,7 +1213,7 @@ describe("between queueing and sending the collected mail", () => {
   async function collectOnly(): Promise<void> {
     setSystemTime(AFTER_NINE);
     queued.length = 0;
-    await collectedMailJob(jobContext(), COLLECTED_MAIL_HOURS);
+    await collectedMailJob(jobContext(), DEFAULT_COLLECTED_MAIL_HOURS);
   }
   async function sendQueued(): Promise<void> {
     for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
@@ -1357,7 +1358,7 @@ describe("what can be collected", () => {
     return entry;
   };
   const collectedChannelsOf = (category: string) =>
-    catalogCategories(stack.registry, COLLECTED_MAIL_HOURS).find(
+    catalogCategories(stack.registry, DEFAULT_COLLECTED_MAIL_HOURS).find(
       (info) => info.category === category,
     )?.collectedChannels;
 
@@ -1407,7 +1408,7 @@ describe("a zone with a half-hour offset", () => {
           clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
         }),
       },
-      COLLECTED_MAIL_HOURS,
+      DEFAULT_COLLECTED_MAIL_HOURS,
     );
     for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
       await deliverySendJob(job.payload, jobContext());
