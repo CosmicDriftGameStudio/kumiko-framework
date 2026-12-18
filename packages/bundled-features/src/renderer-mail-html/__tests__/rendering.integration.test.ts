@@ -38,6 +38,8 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { mailTextOf } from "../../broadcasts/notifications";
+import { mailParagraph } from "../../shared/index";
 import { DEFAULT_MAIL_LAYOUT_MJML } from "../default-layout";
 import { createRendererMailHtmlFeature } from "../feature";
 import { seedSystemMailLayout } from "../seeding";
@@ -95,6 +97,15 @@ const mailDemo = defineFeature("mail-demo", (r) => {
     variables: { note: templateVariable.richText() },
     template: { de: { body: "<p>Antwort</p>" } },
     meta: { de: { subject: "Re: {{note}}" } },
+  });
+  r.notification({
+    name: "note",
+    trigger: { on: "create" },
+    recipient: () => null,
+    data: () => ({}),
+    variables: { text: templateVariable.text({ required: true }) },
+    template: { de: { body: mailParagraph("{text}") } },
+    meta: { de: { subject: "Hinweis" } },
   });
 });
 
@@ -863,5 +874,21 @@ describe("renderer-mail-html :: plain text part", () => {
     const href = "https://example.com/same";
     const text = await renderDraftText(`<p><a href="${href}">${href}</a></p>`);
     expect(text.split(href).length - 1).toBe(1);
+  });
+});
+
+describe("renderer-mail-html :: line breaks in text variables", () => {
+  test("a broadcast text of three lines arrives as three lines, and markup in it stays text", async () => {
+    const text = mailTextOf({
+      text: "Guten Tag,\n\nab Montag <b>8 Uhr</b>.\r\nBis bald",
+      linkUrl: "https://example.com/mehr",
+      linkLabel: "Mehr",
+    });
+    const result = await renderMail(tenantId(1), { text }, { slug: "mail-demo:notify:note" });
+    expect(result.html).toContain(
+      "Guten Tag,<br><br>ab Montag &lt;b&gt;8 Uhr&lt;/b&gt;.<br>Bis bald",
+    );
+    expect(result.html).toContain("<br><br>Mehr: https://example.com/mehr");
+    expect(result.html).not.toContain("<b>8 Uhr</b>");
   });
 });

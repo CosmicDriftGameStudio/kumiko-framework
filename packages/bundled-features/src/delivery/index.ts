@@ -76,6 +76,10 @@ export {
   createDeliveryService,
   type DeliveryServiceOptions,
 } from "./delivery-service.ts";
+export {
+  BROADCAST_SUBJECT_PREFIX,
+  recordWithdrawal,
+} from "./delivery-withdrawal.ts";
 export type { FeedbackOutcome } from "./events.ts";
 export { createDeliveryFeature } from "./feature.ts";
 export {
@@ -95,6 +99,7 @@ export {
   DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
   notificationPolicyTenantDestroyHook,
 } from "./policy-tenant-destroy.ts";
+export { PROOF_PRINT_ACTION } from "./proof-names.ts";
 export {
   deleteExpiredProofs,
   openProofContent,
@@ -133,6 +138,7 @@ export {
   notificationPreferenceEntity,
   notificationPreferencesTable,
 } from "./tables.ts";
+export { loadTenantNames } from "./tenant-names.ts";
 export { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from "./testing.ts";
 export {
   type AttachmentOrigin,

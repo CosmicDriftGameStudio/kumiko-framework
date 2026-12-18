@@ -2,6 +2,7 @@
 // unless you are fixing a translation; add new English keys in the framework
 // and extend this table (the parity test in use-all-bundled fails otherwise).
 
+import { broadcastsDe } from "./broadcasts";
 import { deliveryAbsenceDe } from "./delivery-absence";
 import { deliveryAdminDe } from "./delivery-admin";
 import { deliveryProofDe } from "./delivery-proof";
@@ -15,6 +16,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   ...deviceListDe,
   ...deliverySenderDe,
   ...deliveryAdminDe,
+  ...broadcastsDe,
   ...deliveryAbsenceDe,
   ...deliveryProofDe,
   ...notificationSettingsDe,

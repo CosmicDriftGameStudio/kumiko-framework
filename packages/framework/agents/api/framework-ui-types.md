@@ -155,6 +155,10 @@ type ConfigEditAction = { // A button row on a configEdit form that calls a writ
   buttonLabel: string;
   afterField: string; // Field (from the layout) after which the row is drawn.
   successMessage?: string; // Shown after a successful call; without it a success stays silent.
+  successMessageWithValue?: {
+    resultField: string;
+    message: string;
+  }; // Shown instead of `successMessage` when the handler's result data holds a non-empty string at `resultField`; that string fills `{value}`.
 };
 type ConfigEditPreview = { // A card beside the configEdit form (below it on narrow screens), drawn live from the current, also unsaved, form values.
   title: string; // i18n key of the card title.

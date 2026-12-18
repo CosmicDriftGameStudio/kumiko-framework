@@ -6,10 +6,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
+  SYSTEM_TENANT_ID,
   type TenantId,
   type WriteResult,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ValidationError, VERSION_CONFLICT_CODE } from "@cosmicdrift/kumiko-framework/errors";
+import { systemTenantReadRunner } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { generateDeterministicId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -21,9 +23,33 @@ const executor = createEventStoreExecutor(deliveryWithdrawalsTable, deliveryWith
 
 export const SUBJECT_KEY_MAX_LENGTH = 200;
 
+// Subject keys of operator broadcasts. Their stop is one withdrawal on the system tenant that covers
+// the message in every tenant; only the broadcasts feature may set or lift it.
+export const BROADCAST_SUBJECT_PREFIX = "broadcast:";
+
+const BROADCAST_NOTIFICATION_PREFIX = "broadcasts:notify:";
+
+export function isBroadcastSubjectKey(subjectKey: string): boolean {
+  return subjectKey.startsWith(BROADCAST_SUBJECT_PREFIX);
+}
+
+// The typed route does not tell who calls withdraw or notify, so the prefix is closed to every
+// caller here and the broadcasts feature writes its own rows instead.
+export function assertNotBroadcastSubjectKey(subjectKey: string | undefined): void {
+  if (subjectKey === undefined || !isBroadcastSubjectKey(subjectKey)) return;
+  throw new ValidationError({
+    fields: [
+      { path: "subjectKey", code: "invalid_value", i18nKey: "errors.validation.invalid_value" },
+    ],
+  });
+}
+
 export const subjectKeySchema = z.string().min(1).max(SUBJECT_KEY_MAX_LENGTH);
 
-export function assertSubjectKey(subjectKey: string | undefined): void {
+export function assertSubjectKey(notificationType: string, subjectKey: string | undefined): void {
+  if (!notificationType.startsWith(BROADCAST_NOTIFICATION_PREFIX)) {
+    assertNotBroadcastSubjectKey(subjectKey);
+  }
   if (subjectKey === undefined || subjectKeySchema.safeParse(subjectKey).success) return;
   throw new ValidationError({
     fields: [
@@ -94,16 +120,26 @@ export async function recordWithdrawal(
 }
 
 // A withdrawal drops what was queued before it; a message queued afterwards for the same occasion goes out.
+// A broadcast is also covered by the withdrawal its stop wrote on the system tenant.
 export async function wasWithdrawn(
   db: DbRunner,
   tenantId: TenantId,
   subjectKey: string,
   queuedAtEpochMs: number,
 ): Promise<boolean> {
+  const since = { gte: Temporal.Instant.fromEpochMilliseconds(queuedAtEpochMs) };
   const row = await fetchOne<WithdrawalRow>(db, deliveryWithdrawalsTable, {
     tenantId,
     subjectKey,
-    withdrawnAt: { gte: Temporal.Instant.fromEpochMilliseconds(queuedAtEpochMs) },
+    withdrawnAt: since,
   });
-  return row !== undefined;
+  if (row !== undefined) return true;
+  if (!isBroadcastSubjectKey(subjectKey)) return false;
+  // No time comparison: the key names one round, and a resume uses a new key.
+  const stopped = await fetchOne<WithdrawalRow>(
+    systemTenantReadRunner(db),
+    deliveryWithdrawalsTable,
+    { tenantId: SYSTEM_TENANT_ID, subjectKey },
+  );
+  return stopped !== undefined;
 }

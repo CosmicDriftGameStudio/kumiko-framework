@@ -2,7 +2,11 @@ import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/e
 import { IN_APP_NOTIFICATION_RESOLVED_EVENT } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import * as z from "zod";
 import { collectChannels } from "../delivery-service.ts";
-import { recordWithdrawal, subjectKeySchema } from "../delivery-withdrawal.ts";
+import {
+  assertNotBroadcastSubjectKey,
+  recordWithdrawal,
+  subjectKeySchema,
+} from "../delivery-withdrawal.ts";
 
 export const withdrawWrite = defineWriteHandler({
   name: "withdraw",
@@ -14,6 +18,7 @@ export const withdrawWrite = defineWriteHandler({
   systemScope: true,
   handler: async (event, ctx) => {
     const { subjectKey } = event.payload;
+    assertNotBroadcastSubjectKey(subjectKey);
     const { tenantId } = event.user;
     const db = ctx.systemDb.scopedTo(tenantId);
     const recorded = await recordWithdrawal(db, tenantId, subjectKey);

@@ -1133,7 +1133,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
       assertNotifyTargetsOwnTenant(options, tenantId);
       assertNotificationVariables(registry, notificationType, options.data);
       const { route, idempotencyKey, subjectKey } = options;
-      assertSubjectKey(subjectKey);
+      assertSubjectKey(notificationType, subjectKey);
       const priority: NotifyPriority = options.priority ?? "normal";
       const run: NotifyRun = {
         db: deliveryDb ?? db,

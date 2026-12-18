@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-18T15:05:20.435Z",
+  "generatedAt": "2026-12-18T18:38:18.393Z",
   "tables": [
     {
       "tableName": "file_refs",
@@ -228,6 +228,189 @@
         }
       ],
       "source": "unmanaged"
+    },
+    {
+      "tableName": "read_broadcasts",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "subject",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "text",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "link_url",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "link_label",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "scope",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "chosen_tenant_ids",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "reach",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "send_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "state",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "round",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "written_by_user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "last_changed_by_user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "submitted_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "submitted_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "approved_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "approved_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "stopped_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "stopped_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "rejected_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "rejected_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "cancelled_by_user_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "cancelled_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "stop_reason",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "rejection_note",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "recipient_count",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "excluded_count",
+          "pgType": "integer",
+          "notNull": false
+        },
+        {
+          "name": "excluded_json",
+          "pgType": "text",
+          "notNull": false
+        }
+      ],
+      "indexes": [],
+      "source": "unmanaged",
+      "entityEventVersion": 1
     },
     {
       "tableName": "read_cap_counters",
@@ -6603,6 +6786,68 @@
       ]
     },
     {
+      "tableName": "store_broadcast_recipients",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "primaryKey": true,
+          "defaultSql": "gen_random_uuid()"
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "broadcast_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "mail_only",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        },
+        {
+          "name": "created_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "store_broadcast_recipients_broadcast_user_unique",
+          "columns": [
+            "broadcast_id",
+            "user_id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "store_broadcast_recipients_tenant_state_idx",
+          "columns": [
+            "tenant_id",
+            "state"
+          ]
+        }
+      ],
+      "source": "unmanaged"
+    },
+    {
       "tableName": "store_cap_reservations",
       "columns": [
         {
@@ -8586,6 +8831,18 @@
         }
       ]
     },
+    "read_broadcasts": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
     "read_cap_counters": {
       "policies": [
         {
@@ -9319,6 +9576,18 @@
           "rolesSql": "PUBLIC",
           "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'",
           "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::text OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "store_broadcast_recipients": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
         }
       ]
     },

@@ -727,6 +727,16 @@
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
     },
+    "samples/recipes/broadcasts": {
+      "name": "@cosmicdrift/kumiko-sample-broadcasts",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/chat-channels": {
       "name": "@cosmicdrift/kumiko-sample-chat-channels",
       "dependencies": {
@@ -1743,6 +1753,8 @@
     "@cosmicdrift/kumiko-sample-basic-entity": ["@cosmicdrift/kumiko-sample-basic-entity@workspace:samples/recipes/basic-entity"],
 
     "@cosmicdrift/kumiko-sample-boot-check": ["@cosmicdrift/kumiko-sample-boot-check@workspace:samples/recipes/boot-check"],
+
+    "@cosmicdrift/kumiko-sample-broadcasts": ["@cosmicdrift/kumiko-sample-broadcasts@workspace:samples/recipes/broadcasts"],
 
     "@cosmicdrift/kumiko-sample-cap-billing-demo": ["@cosmicdrift/kumiko-sample-cap-billing-demo@workspace:samples/apps/cap-billing-demo"],
 

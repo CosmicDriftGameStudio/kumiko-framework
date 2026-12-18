@@ -46,6 +46,7 @@ import { createComplianceProfilesOpsFeature } from "@cosmicdrift/kumiko-bundled-
 import { createConnectorsFeature } from "@cosmicdrift/kumiko-bundled-features/connectors";
 import { createCustomFieldsFeature } from "@cosmicdrift/kumiko-bundled-features/custom-fields";
 import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
+import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
 import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createDerivativesSharpFeature } from "@cosmicdrift/kumiko-bundled-features/derivatives-sharp";
 import { createDocumentDraftFeature } from "@cosmicdrift/kumiko-bundled-features/document-draft";
@@ -210,6 +211,7 @@ export const APP_FEATURES = [
     collectedMailLinkFor: (target) => `${SAMPLE_APP_ORIGIN}/${target.screenId}`,
   }),
   createChannelInAppFeature(),
+  createBroadcastsFeature(),
   createChannelEmailFeature({
     transport: emailOutbox,
     resolveEmail: async () => "smoke@use-all-bundled.local",
