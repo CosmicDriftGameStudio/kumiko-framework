@@ -651,6 +651,8 @@ export type RunProdAppOptions = AppRuntimeOptions & {
   /** Replaces the real clock, sleep and log sink of the boot backoff for the database, KMS and
    *  seed waits; tests use it to run the retry path without real waiting. */
   readonly databaseWait?: DatabaseWaitClock;
+  /** Upper bound for waiting on Redis at boot before the start aborts; default 10 s. */
+  readonly redisReadyTimeoutMs?: number;
   /** Explicit opt-out from the strict PII boot gate. Features may declare
    *  pii/userOwned/tenantOwned fields without a provisioned `kms`; those fields
    *  remain plaintext in rows and events, and GDPR erasure through
@@ -852,6 +854,7 @@ async function bootProdApp(
     log,
     registerAbortCleanup,
     options.databaseWait,
+    options.redisReadyTimeoutMs,
   );
   // Tier-composition auto-wire: if a feature carries a tenantTierResolver extension, the
   // resolver is built here, before the dispatcher exists. The app author only mounts
