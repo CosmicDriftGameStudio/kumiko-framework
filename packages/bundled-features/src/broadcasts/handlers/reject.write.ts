@@ -9,7 +9,7 @@ import {
   BroadcastState,
   broadcastScreenQn,
 } from "../constants.ts";
-import { DRAFT_RESET, failBroadcast, isOwnText } from "../rules.ts";
+import { backToDraft, failBroadcast, isOwnText } from "../rules.ts";
 import { broadcastDb, broadcastExecutor, loadBroadcast } from "../store.ts";
 
 import { hidden, operator, seen, systemUser } from "./shared.ts";
@@ -34,7 +34,7 @@ export const rejectBroadcastWrite = defineWriteHandler({
         id: row.id,
         version: row.version,
         changes: {
-          ...DRAFT_RESET,
+          ...backToDraft(row, event.user.id),
           rejectionNote: event.payload.note,
           rejectedByUserId: event.user.id,
           rejectedAt: Temporal.Now.instant(),

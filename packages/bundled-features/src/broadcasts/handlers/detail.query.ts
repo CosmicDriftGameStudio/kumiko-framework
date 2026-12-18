@@ -20,7 +20,7 @@ import {
   excludedSentence,
   moment,
   parseExcluded,
-  resultSentence,
+  resultColumnText,
   type Text,
   textOf,
 } from "./query-text.ts";
