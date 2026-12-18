@@ -101,12 +101,12 @@ function statLabelOf(
 // The tile is on the board while mounted; its figure is reported once the query answered.
 function useStatReport(
   stat: DashboardStatPanel,
-  answered: boolean,
+  answeredAt: number | null,
   numeric: number | undefined,
   tone: ReturnType<typeof statToneOf>,
   translate: Translate,
 ): void {
-  const { report, register, forget } = useStatBoard();
+  const { report, unreport, register, forget } = useStatBoard();
   const { text: label, hasCount: labelHasCount } = countedLabelOf(
     translate,
     stat.narrowLabel ?? stat.label,
@@ -117,10 +117,13 @@ function useStatReport(
     return () => forget(stat.id);
   }, [stat.id, register, forget]);
   useEffect(() => {
-    if (answered) {
-      report(stat.id, { value: numeric, tone, label, labelHasCount, answeredAtMs: Date.now() });
+    if (answeredAt === null) {
+      // The figure is gone (empty field, refused access): an earlier report must not keep the card saying all clear.
+      unreport(stat.id);
+      return;
     }
-  }, [answered, stat.id, numeric, tone, label, labelHasCount, report]);
+    report(stat.id, { value: numeric, tone, label, labelHasCount, answeredAtMs: answeredAt });
+  }, [answeredAt, stat.id, numeric, tone, label, labelHasCount, report, unreport]);
 }
 
 // A tone lights the symbol only while there is something to count.
@@ -223,18 +226,22 @@ function StatTile({
   const theme = useNativeTheme();
   const nav = useNav();
   const formats = useNativeDashboardFormats();
-  const { data, error, refetch } = useDashboardQuery<Readonly<Record<string, unknown>>>(
+  const { data, error, refetch, answeredAt } = useDashboardQuery<Readonly<Record<string, unknown>>>(
     stat.query,
     // A navigate tile counts exactly what its target list can reproduce from the URL.
     stat.navigate === undefined ? panelPayload(stat, screenParams) : (stat.params ?? {}),
-    { ...(stat.resultField !== undefined && { resultField: stat.resultField }) },
+    {
+      trackAnswers: true,
+      ...(stat.resultField !== undefined && { resultField: stat.resultField }),
+    },
   );
   const record = data ?? {};
   const rawValue = record[stat.valueField];
   const numeric = typeof rawValue === "number" ? rawValue : undefined;
   const tone = statToneOf(stat, record);
   const label = statLabelOf(stat, record, numeric, wide, translate);
-  useStatReport(stat, data !== null, numeric, tone, translate);
+  // No selected data, no report: a tile without its figure must not let the status card say all clear.
+  useStatReport(stat, data === null ? null : answeredAt, numeric, tone, translate);
 
   const valueText =
     numeric !== undefined

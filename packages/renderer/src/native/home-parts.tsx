@@ -9,14 +9,16 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useListTotal } from "../app/use-list-total.ts";
+import { useListTotalQuery } from "../app/use-list-total.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { lastSegment, useTranslation } from "../index.ts";
 import { WebOnlyScreensContext } from "./custom-screen-web.ts";
+import { useReportOffline } from "./dashboard-offline-notice.tsx";
 import type { HomeEntry, HomeGroup } from "./home-groups.ts";
 import type { HomeListTarget } from "./home-lists.ts";
 import { ROW_CONTENT_INSET, RowRule } from "./layout-helpers.tsx";
 import { cardEdgeStyle, fontFamilyStyle, mainButtonColors, radiusScale } from "./palette.ts";
+import { useRegisterRefetch } from "./screen-refresh.tsx";
 import {
   androidSectionHeading,
   brandSectionHeading,
@@ -365,13 +367,21 @@ function BadgePill({ badge }: { readonly badge: NonNullable<HomeEntry["badge"]> 
   const styles = useThemedStyles(homeStyles);
   const theme = useNativeTheme();
   const onAccent = useContext(SelectedRowContext);
-  const { data, error } = useQuery<Readonly<Record<string, unknown>>>(
+  const { data, error, refetch, answeredAt } = useQuery<Readonly<Record<string, unknown>>>(
     badge.query,
     {},
     { live: true, batch: true },
   );
+  useRegisterRefetch(refetch);
+  // Without the network the last counter stays; the screen's offline line speaks for it.
+  const speaksOffline = useReportOffline({
+    error,
+    hasData: data !== null,
+    answeredAt,
+    refetch,
+  });
   const count = data?.[badge.field];
-  if (error !== null || typeof count !== "number" || !(count > 0)) return null;
+  if ((error !== null && !speaksOffline) || typeof count !== "number" || !(count > 0)) return null;
   const colors = toneColors(theme, toneNameOf(badge.tone ?? "negative") ?? "negative");
   return (
     <View
@@ -388,8 +398,16 @@ function BadgePill({ badge }: { readonly badge: NonNullable<HomeEntry["badge"]> 
 function ListCount({ target }: { readonly target: HomeListTarget }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   const onAccent = useContext(SelectedRowContext);
-  const total = useListTotal(target.query, target.basePayload);
-  return total === undefined ? null : (
+  const { total, error, answeredAt, refetch } = useListTotalQuery(target.query, target.basePayload);
+  useRegisterRefetch(refetch);
+  // Without the network the last count stays; the screen's offline line speaks for it.
+  const speaksOffline = useReportOffline({
+    error,
+    hasData: total !== undefined,
+    answeredAt,
+    refetch,
+  });
+  return total === undefined || (error !== null && !speaksOffline) ? null : (
     <Text
       testID={`list-count-${target.entry.qualifiedName}`}
       style={[styles.count, onAccent && styles.onAccent]}

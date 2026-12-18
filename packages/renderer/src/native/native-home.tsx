@@ -24,6 +24,7 @@ import { isCapReached, useCapUsage } from "../hooks/use-create-cap-reached.ts";
 import { useTranslation } from "../index.ts";
 import { AccountRow } from "./account-row.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
+import { OfflineNoticeProvider } from "./dashboard-offline-notice.tsx";
 import { FAB_CLEARANCE, NativeFab } from "./fab.tsx";
 import { type HeaderButtonSpec, searchHintOf } from "./header-bridge.ts";
 import {
@@ -41,6 +42,7 @@ import { HomeSearchPage, useSearchPageState } from "./home-search-page.tsx";
 import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext } from "./screen-header.ts";
+import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
 import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
 import { SidebarSearchRow } from "./sidebar-search.tsx";
@@ -301,70 +303,78 @@ export function HomeList({
     sidebar,
   });
   const { scrollRef, viewport, revealRow } = useScrollReveal();
+  const refresh = useScreenRefresh(true);
   // An app with its own look leads with its state; the account moves to the end like a settings entry.
   const accountLast = useNativeTheme().brandLook === true && !inSidebar;
   return (
     <GapCollectorProvider collector={useGapBoard().collectorFor(HOME_SCREEN_ID)}>
-      <SidebarLookContext value={inSidebar}>
-        <RevealRowContext value={revealRow}>
-          <HomeFrame createButton={createButton}>
-            <ScrollView
-              ref={scrollRef}
-              scrollEventThrottle={16}
-              onScroll={(event) => {
-                viewport.current.offset = event.nativeEvent.contentOffset.y;
-                collapsingTitle.onScroll?.(event);
-              }}
-              onLayout={(event) => {
-                viewport.current.height = event.nativeEvent.layout.height;
-              }}
-              testID="nav-list"
-              style={inSidebar ? sidebarFill : styles.fill}
-              contentContainerStyle={belowFabStyleOf(createButton)}
-              contentInsetAdjustmentBehavior="automatic"
-              keyboardShouldPersistTaps="handled"
-            >
-              {collapsingTitle.largeTitle}
-              {HomeNotice === undefined ? null : <HomeNotice />}
-              {searchInList ? (
-                <SidebarSearchRow
-                  placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
-                  onChangeText={setListQuery}
-                  createButton={createButton}
-                  onOpen={openSearchPage}
-                />
-              ) : null}
-              {(searching && inSidebar) || accountLast ? null : (
-                <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
-              )}
-              <HomeSections
-                dashboard={searching || inSidebar ? undefined : homeDashboard}
-                groups={groups}
+      <ScreenRefreshContext value={refresh.registry}>
+        <SidebarLookContext value={inSidebar}>
+          <RevealRowContext value={revealRow}>
+            <HomeFrame createButton={createButton}>
+              <ScrollView
+                ref={scrollRef}
+                scrollEventThrottle={16}
+                onScroll={(event) => {
+                  viewport.current.offset = event.nativeEvent.contentOffset.y;
+                  collapsingTitle.onScroll?.(event);
+                }}
+                onLayout={(event) => {
+                  viewport.current.height = event.nativeEvent.layout.height;
+                }}
+                testID="nav-list"
+                refreshControl={refresh.pullToRefresh}
+                style={inSidebar ? sidebarFill : styles.fill}
+                contentContainerStyle={belowFabStyleOf(createButton)}
+                contentInsetAdjustmentBehavior="automatic"
+                keyboardShouldPersistTaps="handled"
+              >
+                {collapsingTitle.largeTitle}
+                <OfflineNoticeProvider>
+                  {HomeNotice === undefined ? null : <HomeNotice />}
+                  {searchInList ? (
+                    <SidebarSearchRow
+                      placeholder={searchHintOf(t("kumiko.list.search-placeholder"))}
+                      onChangeText={setListQuery}
+                      createButton={createButton}
+                      onOpen={openSearchPage}
+                    />
+                  ) : null}
+                  {(searching && inSidebar) || accountLast ? null : (
+                    <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
+                  )}
+                  <HomeSections
+                    dashboard={searching || inSidebar ? undefined : homeDashboard}
+                    groups={groups}
+                    targets={targets}
+                    sidebar={sidebar}
+                  />
+                  {searching ? (
+                    <SearchResults hits={hits} features={features} onOpen={openTarget} />
+                  ) : null}
+                  {nothingFound ? (
+                    <SearchEmpty label={t("kumiko.native.home.searchEmpty")} />
+                  ) : null}
+                  {accountLast && !searching ? (
+                    <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
+                  ) : null}
+                  <View style={home.bottom} />
+                </OfflineNoticeProvider>
+              </ScrollView>
+              <HomeSearchPage
+                open={searchPageOpen}
+                onClose={closeSearchPage}
+                nodes={nodes}
+                features={features}
+                lists={lists}
                 targets={targets}
-                sidebar={sidebar}
+                hiddenQualifiedName={hiddenQualifiedName}
+                openTarget={openTarget}
               />
-              {searching ? (
-                <SearchResults hits={hits} features={features} onOpen={openTarget} />
-              ) : null}
-              {nothingFound ? <SearchEmpty label={t("kumiko.native.home.searchEmpty")} /> : null}
-              {accountLast && !searching ? (
-                <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
-              ) : null}
-              <View style={home.bottom} />
-            </ScrollView>
-            <HomeSearchPage
-              open={searchPageOpen}
-              onClose={closeSearchPage}
-              nodes={nodes}
-              features={features}
-              lists={lists}
-              targets={targets}
-              hiddenQualifiedName={hiddenQualifiedName}
-              openTarget={openTarget}
-            />
-          </HomeFrame>
-        </RevealRowContext>
-      </SidebarLookContext>
+            </HomeFrame>
+          </RevealRowContext>
+        </SidebarLookContext>
+      </ScreenRefreshContext>
     </GapCollectorProvider>
   );
 }

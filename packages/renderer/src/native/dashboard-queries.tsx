@@ -12,6 +12,7 @@ import { evalVisibleWhen, type VisibleWhenVerdict } from "../app/visible-when.ts
 import { useLocale } from "../i18n.tsx";
 import { type UseQueryResult, useQuery } from "../index.ts";
 import { useReportOffline } from "./dashboard-offline-notice.tsx";
+import { useRegisterRefetch } from "./screen-refresh.tsx";
 
 const RefreshIntervalContext = createContext<number | undefined>(undefined);
 
@@ -29,14 +30,20 @@ export function DashboardRefreshProvider({
 export function useDashboardQuery<TData>(
   type: string,
   payload: Readonly<Record<string, unknown>>,
-  options: { readonly resultField?: string } = {},
-): UseQueryResult<TData> {
+  options: {
+    readonly resultField?: string;
+    /** Redraw on every answer, even an unchanged one: for what shows when the answer came. */
+    readonly trackAnswers?: boolean;
+  } = {},
+): UseQueryResult<TData> & { readonly answeredAt: number | null } {
   const refreshIntervalMs = useContext(RefreshIntervalContext);
   const result = useQuery<TData>(type, payload, {
     live: true,
+    ...(options.trackAnswers === true && { trackAnswers: true }),
     ...(options.resultField !== undefined && { resultField: options.resultField }),
     ...(refreshIntervalMs !== undefined && { refetchIntervalMs: refreshIntervalMs }),
   });
+  useRegisterRefetch(result.refetch);
   const speaksOffline = useReportOffline({
     error: result.error,
     hasData: result.data !== null,

@@ -7,17 +7,23 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactElement } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
-import type { NavNode, QueryResult } from "../../headless/index.ts";
+import {
+  PageVisibilityProvider,
+  type PageVisibilityState,
+} from "../../context/page-visibility-context.tsx";
+import type { NavNode, QueryResult, Store } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { AppFeaturesProvider, DispatcherProvider, type NavApi, NavProvider } from "../../index.ts";
 import { type LiveEvent, LiveEventsProvider } from "../../sse/live-events.tsx";
 import {
+  act,
   cleanup,
   createMockDispatcher,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "../../web/__tests__/test-utils.tsx";
 import type { HomeCreateEntry } from "../home-create-menu.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
@@ -32,6 +38,7 @@ const { GapBoardContext } = await import("../shell-shared.ts");
 const { createGapBoard } = await import("../gaps.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { Platform } = await import("react-native");
+const { StaleNoticeProvider } = await import("../stale-notice-provider.tsx");
 const { finishModalCloseAnimation } = await import("./modal-animation.ts");
 
 afterEach(cleanup);
@@ -124,7 +131,20 @@ const nodes: readonly NavNode[] = [
 const batchRequests: string[][] = [];
 const singleQueries: string[] = [];
 
+let networkLost = false;
+
 async function answer(qn: string, payload: unknown): Promise<QueryResult<unknown>> {
+  if (networkLost) {
+    return {
+      isSuccess: false,
+      error: {
+        code: "network_error",
+        httpStatus: 0,
+        i18nKey: "dispatcher.errors.network",
+        message: "offline",
+      },
+    };
+  }
   const search =
     typeof payload === "object" && payload !== null && "search" in payload
       ? payload.search
@@ -265,7 +285,7 @@ describe("HomeList start page", () => {
         <HomeNoticeContext value={Notice}>{startPage([], [], withDashboard)}</HomeNoticeContext>,
       );
       const list = await screen.findByTestId("nav-list");
-      expect(list.firstElementChild?.querySelector('[data-testid="app-notice"]')).not.toBeNull();
+      expect(list.lastElementChild?.querySelector('[data-testid="app-notice"]')).not.toBeNull();
       cleanup();
     }
   });
@@ -454,6 +474,44 @@ describe("HomeList start page on Android", () => {
   });
   afterEach(() => {
     Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+    networkLost = false;
+  });
+
+  test("the search page keeps the last counters without network, under one line of its own", async () => {
+    let state: PageVisibilityState = "visible";
+    const listeners = new Set<() => void>();
+    const visibility: Store<PageVisibilityState> = {
+      getSnapshot: () => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const moveTo = (next: PageVisibilityState): void => {
+      state = next;
+      for (const listener of [...listeners]) listener();
+    };
+    render(
+      <PageVisibilityProvider value={visibility}>
+        <StaleNoticeProvider>{startPage([], [], false)}</StaleNoticeProvider>
+      </PageVisibilityProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("list-count-ops:nav:tickets").textContent).toBe("7"),
+    );
+    fireEvent.click(screen.getByTestId("sidebar-search"));
+    const page = within(screen.getByTestId("android-page"));
+    await waitFor(() =>
+      expect(page.getByTestId("list-count-ops:nav:tickets").textContent).toBe("7"),
+    );
+
+    networkLost = true;
+    act(() => moveTo("hidden"));
+    act(() => moveTo("visible"));
+
+    await waitFor(() => page.getByTestId("kumiko-screen-offline"));
+    expect(page.getAllByTestId("kumiko-screen-offline")).toHaveLength(1);
+    expect(page.getByTestId("list-count-ops:nav:tickets").textContent).toBe("7");
   });
 
   test("the search is a pill above the cards, not a field in the header, and the plus leaves the bar", () => {
@@ -499,7 +557,8 @@ describe("HomeList start page on Android", () => {
   test("with the floating button the scrolling menu keeps room below its last row", () => {
     render(startPage([], [], false));
     screen.getByTestId("fab");
-    const content = screen.getByTestId("nav-list").firstElementChild;
+    // react-native-web puts the refresh control before the content container.
+    const content = screen.getByTestId("nav-list").lastElementChild;
     expect(content === null ? "" : getComputedStyle(content).paddingBottom).toBe("96px");
   });
 
