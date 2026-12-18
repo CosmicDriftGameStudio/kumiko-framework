@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-12-18
-evidence: ".github/workflows/ci.yml (version-pr-gate, release), scripts/guard-hotfix-line.sh, scripts/verify-version-unpublished.sh, scripts/changeset-version.sh; version arithmetic rehearsed in a local clone, no hotfix has been published this way yet"
+evidence: ".github/workflows/ci.yml (version-pr-gate, release), scripts/guard-hotfix-line.sh, scripts/refuse-stale-version-merge.sh, scripts/guard-changes-json.ts, scripts/verify-version-unpublished.sh, scripts/changeset-version.sh; version arithmetic rehearsed in a local clone, no hotfix has been published this way yet"
 ---
 
 # Hotfix between two release trains
@@ -13,11 +13,13 @@ Only for security issues and data loss. Everything else waits for the next train
 
 - Only the line npm `latest` points to can be hotfixed. `scripts/guard-hotfix-line.sh` stops the release job otherwise, because publishing an older line would move `latest` backwards.
 - GitHub runs the workflow file of the pushed branch. A release tag from before this lane existed (0.429.0 and older) has no `release/**` trigger, so a branch cut from it publishes nothing. Cherry-pick the commit that added this runbook first.
+- A ruleset must protect `release/**` before the first hotfix: PR required, the same required checks as `main`, no force push. Without it a push to the branch publishes unreviewed code.
+- The branch must be cut from the tag of the version `latest` points to. A branch from an older tag stops in `guard-hotfix-line.sh`, because its version is below `latest`. `publish-with-oidc.sh` additionally refuses to move `latest` backwards on any branch.
 - The Version PR on the hotfix branch is a release. A person merges it, never an agent session and never auto-merge.
 
 ## Publish the hotfix
 
-1. Cut the branch from the last release tag:
+1. Cut the branch from the tag of the version `npm view @cosmicdrift/kumiko-framework dist-tags.latest` prints (here 0.430.0):
 
    ```bash
    git fetch origin --tags
@@ -39,8 +41,10 @@ Only for security issues and data loss. Everything else waits for the next train
 
 Do this right after the publish, before the next Version PR is merged. Without it `main` still
 says 0.430.0, computes 0.430.1 again for a train without a break, and the publish script would
-skip the version silently. The `version-pr-gate` job turns that Version PR red. It cannot see a
-forgotten carry-back when the train contains a break and moves on to 0.431.0.
+skip the version silently. Two blocks catch a forgotten carry-back: the `version-pr-gate` job turns
+that Version PR red, and the release job on `main` runs `refuse-stale-version-merge.sh`, which
+aborts when the version in `packages/framework/package.json` is already tagged on origin on another
+commit. Neither sees it when the train contains a break and moves on to 0.431.0.
 
 ```bash
 git fetch origin
@@ -50,8 +54,23 @@ bun install --frozen-lockfile --ignore-scripts
 bun scripts/guard-changes-json.ts
 ```
 
-While `main` has not been versioned since 0.430.0, the version files merge without a conflict. Open
-the PR against `main` and delete `release/0.430` after it is merged.
+While `main` has not been versioned since 0.430.0, the version files merge without a conflict.
+`guard-changes-json.ts` accepts the new `changes.json` entries on a branch named
+`chore/carry-back-<version>` only when the same entries exist in the release tag of that version
+and no old entry changed. Open the PR against `main` and delete `release/0.430` after it is merged.
+
+### The fix changeset on main
+
+If the same fix with its changeset is already on `main` and not yet consumed by a Version PR, the
+merge keeps `.changeset/<name>.md` there (release added and deleted it, so git sees no change).
+Left alone it would produce a second entry in the next release. Delete it in the carry-back:
+
+```bash
+git rm .changeset/<name>.md
+git commit -m "chore: drop the changeset the hotfix already released"
+```
+
+If `main` was versioned in the meantime, the Version PR already consumed it and there is nothing to delete.
 
 ### When main was versioned in the meantime
 

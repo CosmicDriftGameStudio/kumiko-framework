@@ -16,6 +16,15 @@ echo "$*" >> "$STUB_CALL_LOG"
 case "$1" in
   view)
     spec="$2"
+    if [ "$3" = "dist-tags.latest" ]; then
+      if [ -n "\${STUB_LATEST_LOOKUP_FAILS:-}" ]; then
+        echo "npm error code E503" >&2
+        exit 1
+      fi
+      if [ -n "\${STUB_LATEST:-}" ]; then echo "$STUB_LATEST"; exit 0; fi
+      echo "npm error code E404" >&2
+      exit 1
+    fi
     if [ "$3" = "dist-tags.next" ]; then
       if [ -n "\${STUB_NEXT_LOOKUP_FAILS:-}" ]; then
         echo "npm error code E503" >&2
@@ -119,6 +128,7 @@ function runPublish(
       PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
       STUB_CALL_LOG: callLog,
       GITHUB_STEP_SUMMARY: join(stubDir, "step-summary.md"),
+      GITHUB_REF_NAME: "main",
       ...stubEnv,
     },
   });
@@ -254,5 +264,99 @@ describe("publish-with-oidc.sh dist-tag channel", () => {
 
     expect(exitCode).toBe(1);
     expect(publishCalls(npmCalls)).toEqual([]);
+  });
+});
+
+const BOTH_PACKAGES_AT = (version: string) =>
+  `@cosmicdrift/kumiko-framework@${version}\n@cosmicdrift/kumiko-types@${version}`;
+
+describe("publish-with-oidc.sh never moves latest backwards", () => {
+  test("a run on main behind a hotfix leaves latest alone and counts the packages as skipped", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.430.0", [], {
+      STUB_PUBLISHED: BOTH_PACKAGES_AT("0.430.0"),
+      STUB_LATEST: "0.430.1",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(npmCalls.filter((call) => call.startsWith("dist-tag add"))).toEqual([]);
+    expect(publishCalls(npmCalls)).toEqual([]);
+    expect(stderr).toContain("::warning::@cosmicdrift/kumiko-framework@0.430.0: npm latest is already newer");
+    expect(stderr).toContain("0 published, 2 skipped, 0 failed");
+  });
+
+  test("a version that is on npm while latest lags is still repaired upwards", () => {
+    const { exitCode, npmCalls } = runPublish("0.430.1", [], {
+      STUB_PUBLISHED: BOTH_PACKAGES_AT("0.430.1"),
+      STUB_LATEST: "0.430.0",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(npmCalls).toContain("dist-tag add @cosmicdrift/kumiko-framework@0.430.1 latest");
+    expect(npmCalls).toContain("dist-tag add @cosmicdrift/kumiko-types@0.430.1 latest");
+  });
+
+  test("a failed latest lookup in the skip branch moves nothing and does not fail the run", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.430.1", [], {
+      STUB_PUBLISHED: BOTH_PACKAGES_AT("0.430.1"),
+      STUB_LATEST: "0.430.0",
+      STUB_LATEST_LOOKUP_FAILS: "1",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(npmCalls.filter((call) => call.startsWith("dist-tag add"))).toEqual([]);
+    expect(stderr).toContain("reading the latest dist-tag failed");
+  });
+
+  test("an older version that is not on npm yet is refused before any publish", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.430.0", [], { STUB_LATEST: "0.430.1" });
+
+    expect(exitCode).toBe(1);
+    expect(publishCalls(npmCalls)).toEqual([]);
+    expect(stderr).toContain("(npm latest is newer)");
+  });
+
+  test("a failed latest lookup refuses to publish", () => {
+    const { exitCode, stderr, npmCalls } = runPublish("0.430.1", [], {
+      STUB_LATEST: "0.430.0",
+      STUB_LATEST_LOOKUP_FAILS: "1",
+    });
+
+    expect(exitCode).toBe(1);
+    expect(publishCalls(npmCalls)).toEqual([]);
+    expect(stderr).toContain("(latest dist-tag lookup failed)");
+  });
+
+  test("a package npm has never seen is still published", () => {
+    const { exitCode, npmCalls } = runPublish("0.430.0", []);
+
+    expect(exitCode).toBe(0);
+    expect(publishCalls(npmCalls)).toHaveLength(2);
+  });
+});
+
+describe("publish-with-oidc.sh on a hotfix branch", () => {
+  test("a release from release/* leaves next on the canary of main", () => {
+    const { exitCode, npmCalls } = runPublish("0.430.1", [], {
+      GITHUB_REF_NAME: "release/0.430",
+      STUB_NEXT: "0.430.1-next-20261120120000-def5678",
+      STUB_LATEST: "0.430.0",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(publishCalls(npmCalls)).toHaveLength(2);
+    expect(npmCalls.filter((call) => call.endsWith(" next"))).toEqual([]);
+  });
+
+  test("the repair in the skip branch does not lift next either", () => {
+    const { exitCode, npmCalls } = runPublish("0.430.1", [], {
+      GITHUB_REF_NAME: "release/0.430",
+      STUB_PUBLISHED: BOTH_PACKAGES_AT("0.430.1"),
+      STUB_NEXT: "0.430.1-next-20261120120000-def5678",
+      STUB_LATEST: "0.430.0",
+    });
+
+    expect(exitCode).toBe(0);
+    expect(npmCalls).toContain("dist-tag add @cosmicdrift/kumiko-framework@0.430.1 latest");
+    expect(npmCalls.filter((call) => call.endsWith(" next"))).toEqual([]);
   });
 });

@@ -70,6 +70,18 @@ describe("guard-hotfix-line.sh", () => {
     expect(result.output).toContain("::error::Hotfix branch must be named release/0.X");
   });
 
+  test("a branch cut from an older tag than latest on the same line aborts", () => {
+    setVersion("0.430.0");
+    const result = runGuard("release/0.430", { STUB_LATEST: "0.430.1" });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("is older than npm latest 0.430.1");
+  });
+
+  test("the version npm latest already names passes", () => {
+    setVersion("0.430.1");
+    expect(runGuard("release/0.430", { STUB_LATEST: "0.430.1" }).code).toBe(0);
+  });
+
   test("package version on another line than the branch aborts", () => {
     setVersion("0.430.1");
     const result = runGuard("release/0.429", { STUB_LATEST: "0.429.0" });

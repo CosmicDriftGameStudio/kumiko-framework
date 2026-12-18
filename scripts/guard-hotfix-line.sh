@@ -43,4 +43,10 @@ if [ "$latest_line" != "$branch_line" ]; then
   exit 1
 fi
 
+if [ "$latest" != "$version" ] \
+  && [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n1)" = "$latest" ]; then
+  echo "::error::Version $version is older than npm latest $latest: publishing it would move latest backwards. Cut the hotfix branch from the tag of the current latest version."
+  exit 1
+fi
+
 echo "guard-hotfix-line: $branch, version $version, latest $latest"

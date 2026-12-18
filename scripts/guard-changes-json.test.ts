@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "@cosmicdrift/kumiko-guards";
 import {
+  carryBackReleaseVersion,
   findChangelogViolations,
   findChangesetViolations,
   findPrivateRepoReferences,
@@ -930,5 +931,114 @@ describe("findChangesetViolations", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("hotfix carry-back changes.json entries", () => {
+  const file = "packages/some-feature/src/changes.json";
+  const TAG = "@cosmicdrift/kumiko-framework@0.2.1";
+  const mainEntries = [{ version: "0.3.0", type: "fix", title: "on main" }];
+  const hotfixEntry = { version: "0.2.1", type: "fix", title: "hotfix" };
+
+  // main holds `mainEntries`; the release tag holds them plus the hotfix entry.
+  function buildCarryBackRepo(options: { tag: boolean } = { tag: true }): string {
+    const root = buildFixtureRoot([["some-feature", mainEntries]]);
+    const env = fixtureGitEnv(root);
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, env });
+      expect(result.exitCode).toBe(0);
+    };
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-q", "-m", "base");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    if (options.tag) {
+      writeFileSync(join(root, file), JSON.stringify([...mainEntries, hotfixEntry], null, 2));
+      git("commit", "-q", "-am", "release");
+      git("tag", TAG);
+      git("reset", "-q", "--hard", "origin/main");
+    }
+    git("checkout", "-q", "-b", "chore/carry-back-0.2.1");
+    return root;
+  }
+
+  function writeEntries(root: string, entries: unknown): void {
+    writeFileSync(join(root, file), JSON.stringify(entries, null, 2));
+  }
+
+  function pullRequest(root: string, headRepo = "org/repo", headRef = "chore/carry-back-0.2.1") {
+    const eventPath = join(root, "event.json");
+    writeFileSync(eventPath, JSON.stringify({ pull_request: { head: { repo: { full_name: headRepo } } } }));
+    return {
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_HEAD_REF: headRef,
+      GITHUB_REPOSITORY: "org/repo",
+      GITHUB_EVENT_PATH: eventPath,
+    };
+  }
+
+  it("allows the entries the release tag holds, in a same-repo pull request", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [...mainEntries, hotfixEntry]);
+
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toEqual([]);
+  });
+
+  it("allows them locally, taking the branch name from git", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [...mainEntries, hotfixEntry]);
+
+    expect(findChangesetViolations(root, [file], {})).toEqual([]);
+  });
+
+  it("rejects an entry the release tag does not hold", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [...mainEntries, hotfixEntry, { version: "0.2.2", type: "fix", title: "smuggled" }]);
+
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toHaveLength(1);
+  });
+
+  it("rejects a fork pull request", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [...mainEntries, hotfixEntry]);
+
+    expect(findChangesetViolations(root, [file], pullRequest(root, "attacker/repo"))).toHaveLength(1);
+  });
+
+  it("rejects a changed existing entry", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [{ ...mainEntries[0], title: "rewritten" }, hotfixEntry]);
+
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toHaveLength(1);
+  });
+
+  it("rejects a removed existing entry", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [hotfixEntry]);
+
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toHaveLength(1);
+  });
+
+  it("rejects when the release tag is missing", () => {
+    const root = buildCarryBackRepo({ tag: false });
+    writeEntries(root, [...mainEntries, hotfixEntry]);
+
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toHaveLength(1);
+  });
+
+  it("rejects other branch names, including a version that is not strictly 0.X.Y", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [...mainEntries, hotfixEntry]);
+
+    for (const headRef of ["feat/carry-back-0.2.1", "chore/carry-back-0.2", "chore/carry-back-1.2.1", "chore/carry-back-0.2.1-x"]) {
+      expect(findChangesetViolations(root, [file], pullRequest(root, "org/repo", headRef))).toHaveLength(1);
+    }
+  });
+
+  it("opens nothing for a push event", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [...mainEntries, hotfixEntry]);
+
+    expect(carryBackReleaseVersion(root, { GITHUB_EVENT_NAME: "push" })).toBeUndefined();
   });
 });

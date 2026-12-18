@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe("changeset-required-check.sh", () => {
-  test.each(["renovate/lockfile-maintenance", "changeset-release/main", "changeset-release/release/0.429"])(
+  test.each(["renovate/lockfile-maintenance", "changeset-release/main", "changeset-release/release/0.429", "chore/carry-back-0.430.1"])(
     "branch %s is exempt even with a changed package and no changeset",
     (branch) => {
       initRepo({ withChangesetConfig: true });
