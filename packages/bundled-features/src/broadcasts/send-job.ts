@@ -1,13 +1,15 @@
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   type JobContext,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../delivery/index.ts";
 import { inactiveTenantIds } from "./audience.ts";
 import {
+  BROADCAST_HAND_OVER_JOB,
   BROADCAST_TTL_MINUTES,
   BroadcastNotifications,
   BroadcastState,
@@ -37,6 +39,30 @@ function laterOf(a: Temporal.Instant | null, b: Temporal.Instant | null): Tempor
 
 function isDue(row: BroadcastRow, now: Temporal.Instant): boolean {
   return row.sendAt === null || Temporal.Instant.compare(row.sendAt, now) <= 0;
+}
+
+async function dueBroadcasts(db: TenantDb, now: Temporal.Instant): Promise<BroadcastRow[]> {
+  const active = await selectMany<BroadcastRow>(db, broadcastsTable, {
+    state: { in: [BroadcastState.approved, BroadcastState.sending] },
+  });
+  return active.filter((row) => isDue(row, now));
+}
+
+// Every minute for the platform. The broadcasts are rows of the system tenant, so this look needs no
+// cross-tenant access and leaves no audit entry.
+export async function startDueBroadcasts(ctx: JobContext): Promise<void> {
+  // skip: no delivery mounted, nobody to hand a message to
+  if (!ctx.notify || !ctx.systemDb) return;
+  const due = await dueBroadcasts(ctx.systemDb.scopedTo(SYSTEM_TENANT_ID), ctx.tz.now());
+  // skip: nothing is being sent, no tenant has work
+  if (due.length === 0) return;
+  const { jobRunner } = ctx.services;
+  if (!jobRunner || !("dispatch" in jobRunner) || typeof jobRunner.dispatch !== "function") {
+    throw new InternalError({
+      message: "broadcasts: the send job has no job runner to dispatch by",
+    });
+  }
+  await jobRunner.dispatch(BROADCAST_HAND_OVER_JOB, {});
 }
 
 async function handOver(
@@ -82,18 +108,14 @@ async function handOver(
   }
 }
 
-// One run per tenant and minute: hands that tenant's waiting people to the delivery, so each
+// One run per tenant and minute while a broadcast is being sent: hands that tenant's waiting people to the delivery, so each
 // mail is queued, checked and withdrawn inside the tenant the person belongs to.
 export async function sendBroadcasts(ctx: JobContext): Promise<void> {
   // skip: no delivery mounted, nobody to hand a message to
   if (!ctx.notify || !ctx.systemDb) return;
   const db = broadcastDb({ systemDb: ctx.systemDb });
   const tenantId = ctx.systemUser.tenantId;
-  const now = ctx.tz.now();
-  const active = await selectMany<BroadcastRow>(db, broadcastsTable, {
-    state: { in: [BroadcastState.approved, BroadcastState.sending] },
-  });
-  for (const broadcast of active.filter((row) => isDue(row, now))) {
+  for (const broadcast of await dueBroadcasts(db, ctx.tz.now())) {
     const waiting = await selectMany<BroadcastRecipientRow>(
       db,
       broadcastRecipientsTable,

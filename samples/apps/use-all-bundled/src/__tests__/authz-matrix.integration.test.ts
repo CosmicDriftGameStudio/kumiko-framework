@@ -17,6 +17,7 @@ import {
   hasAccess,
   type SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { flushEscapeHatchAudits } from "@cosmicdrift/kumiko-framework/pipeline";
 import type { InProcessSeededTenant } from "@cosmicdrift/kumiko-testing";
 import { PLAYWRIGHT_DEMO_ENV } from "@cosmicdrift/kumiko-testing/e2e/constants";
 import { DEV_TENANT_ID } from "../app/auth-constants";
@@ -125,6 +126,42 @@ async function forEachConcurrent<T>(
 
 const PROBE_CONCURRENCY = 8;
 
+type RawClient = ReturnType<typeof asRawClient>;
+
+// Read-only lookup (raw client) of every tenant-scoped table with row ids.
+async function tenantTables(raw: RawClient): Promise<readonly string[]> {
+  const tables = (await raw.unsafe(
+    `SELECT DISTINCT c.table_name FROM information_schema.columns c
+       JOIN information_schema.columns i
+         ON i.table_schema = c.table_schema AND i.table_name = c.table_name AND i.column_name = 'id'
+      WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id'`,
+  )) as ReadonlyArray<{ table_name: string }>;
+  return tables.map((table) => table.table_name);
+}
+
+async function snapshotVictimRows(
+  raw: RawClient,
+  tables: readonly string[],
+): Promise<Map<string, string>> {
+  const snapshot = new Map<string, string>();
+  for (const table of tables) {
+    const rows = await raw.unsafe(
+      `SELECT to_jsonb(t) AS row FROM "${table}" t WHERE "tenant_id"::text = $1 ORDER BY "id"::text`,
+      [DEV_TENANT_ID],
+    );
+    snapshot.set(table, JSON.stringify(rows));
+  }
+  return snapshot;
+}
+
+const changedTables = (
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): string[] =>
+  [...before].filter(([table, rows]) => after.get(table) !== rows).map(([table]) => table);
+
+const RUNS_WITHIN_THE_HOUR = /^(0 )?\*(\/\d+)? \* \* \* \*$/;
+
 function allHandlers(): Array<{ kind: Kind; name: string; access: AccessRule | undefined }> {
   const registry = handle.stack.registry;
   const list: Array<{ kind: Kind; name: string; access: AccessRule | undefined }> = [];
@@ -165,6 +202,40 @@ function member(): SessionUser {
   if (!first) throw new Error("seedTenant returned no member");
   return first.session;
 }
+
+// First in the file: a job reports the same raw or cross-tenant access only once an hour, so a
+// tick of the clock before this test could hide it.
+describe("background runs without work", () => {
+  test("a frequent run per tenant changes no row of a tenant that has nothing to do", async () => {
+    const raw = asRawClient(handle.stack.db);
+    const runner = handle.stack.jobRunner;
+    if (!runner) throw new Error("the dev server has no job runner");
+    const tables = await tenantTables(raw);
+    const jobNames = [...handle.stack.registry.getAllJobs()]
+      .filter(
+        ([, job]) =>
+          job.perTenant === true &&
+          "cron" in job.trigger &&
+          RUNS_WITHIN_THE_HOUR.test(job.trigger.cron),
+      )
+      .map(([name]) => name);
+    expect(jobNames).toContain("delivery:job:collected-mail");
+    const settled = async (): Promise<void> => {
+      while ((await runner.countPendingJobs()) > 0) await Bun.sleep(25);
+      await flushEscapeHatchAudits();
+    };
+    await settled();
+    const changedByJob: Record<string, string[]> = {};
+    for (const name of jobNames) {
+      const before = await snapshotVictimRows(raw, tables);
+      await runner.dispatch(name);
+      await settled();
+      const changed = changedTables(before, await snapshotVictimRows(raw, tables));
+      if (changed.length > 0) changedByJob[name] = changed;
+    }
+    expect(changedByJob).toEqual({});
+  });
+});
 
 describe("authorization matrix over all bundled handlers", () => {
   test("positive controls: every caller reaches a handler it is entitled to", async () => {
@@ -257,34 +328,17 @@ describe("authorization matrix over all bundled handlers", () => {
 
   test("foreign tenant admin and anonymous never see or touch a victim row by id", async () => {
     const raw = asRawClient(handle.stack.db);
-    // Read-only lookup (raw client) of the victim's row ids across every tenant-scoped table.
-    const tables = (await raw.unsafe(
-      `SELECT DISTINCT c.table_name FROM information_schema.columns c
-         JOIN information_schema.columns i
-           ON i.table_schema = c.table_schema AND i.table_name = c.table_name AND i.column_name = 'id'
-        WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id'`,
-    )) as ReadonlyArray<{ table_name: string }>;
-    const snapshotVictimRows = async (): Promise<Map<string, string>> => {
-      const snapshot = new Map<string, string>();
-      for (const { table_name } of tables) {
-        const rows = await raw.unsafe(
-          `SELECT to_jsonb(t) AS row FROM "${table_name}" t WHERE "tenant_id"::text = $1 ORDER BY "id"::text`,
-          [DEV_TENANT_ID],
-        );
-        snapshot.set(table_name, JSON.stringify(rows));
-      }
-      return snapshot;
-    };
+    const tables = await tenantTables(raw);
     const victimIds = new Map<string, string>();
-    for (const { table_name } of tables) {
+    for (const table of tables) {
       const rows = (await raw.unsafe(
-        `SELECT "id"::text AS id FROM "${table_name}" WHERE "tenant_id"::text = $1`,
+        `SELECT "id"::text AS id FROM "${table}" WHERE "tenant_id"::text = $1`,
         [DEV_TENANT_ID],
       )) as ReadonlyArray<{ id: string }>;
       // Only uuid ids are unguessable references; bigint sequence ids would match any digit.
-      for (const row of rows) if (UUID_PATTERN.test(row.id)) victimIds.set(row.id, table_name);
+      for (const row of rows) if (UUID_PATTERN.test(row.id)) victimIds.set(row.id, table);
     }
-    const before = await snapshotVictimRows();
+    const before = await snapshotVictimRows(raw, tables);
     expect(victimIds.size).toBeGreaterThan(10);
     const containsVictimId = (text: string): string | undefined => {
       for (const [id, table] of victimIds) if (text.includes(id)) return `${table}/${id}`;
@@ -342,10 +396,7 @@ describe("authorization matrix over all bundled handlers", () => {
           oracles.add(`${name}: victim ${real.status} vs random ${fake.status}`);
       }
     });
-    const after = await snapshotVictimRows();
-    const changedVictimTables = [...before]
-      .filter(([table, rows]) => after.get(table) !== rows)
-      .map(([table]) => table);
+    const changedVictimTables = changedTables(before, await snapshotVictimRows(raw, tables));
     console.log(
       `AUTHZ-XTENANT ${JSON.stringify({ victimIds: victimIds.size, tables: new Set(victimIds.values()).size, leaks, oracles: [...oracles], rateLimited: [...rateLimited], noopSuccess: [...noopSuccess], changedVictimTables }, null, 1)}`,
     );

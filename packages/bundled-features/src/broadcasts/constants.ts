@@ -62,6 +62,7 @@ export const BroadcastScreens = {
 
 // The name the job runner dispatches by: a demo seed hands a message over without waiting for the minute tick.
 export const BROADCAST_SEND_JOB = qn(BROADCASTS_FEATURE, QnTypes.job, "send");
+export const BROADCAST_HAND_OVER_JOB = qn(BROADCASTS_FEATURE, QnTypes.job, "hand-over");
 
 export const BroadcastNotifications = {
   message: qn(BROADCASTS_FEATURE, QnTypes.notify, "message"),

@@ -53,7 +53,7 @@ import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { BroadcastHandlers, BroadcastQueries } from "../constants.ts";
 import { createBroadcastsFeature } from "../feature.ts";
-import { sendBroadcasts } from "../send-job.ts";
+import { sendBroadcasts, startDueBroadcasts } from "../send-job.ts";
 import { settleBroadcastResults } from "../settle-results.ts";
 import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
 import {
@@ -185,13 +185,24 @@ function jobContext(send: SendStack, tenant: TenantId): JobContext {
   } as unknown as JobContext; // @cast-boundary test-seam — the job fields the send job reads
 }
 
-// One minute of the per-tenant send job.
+// The hand-over of one tenant, which the minute run starts while a broadcast is being sent.
 export async function runSendJob(send: SendStack, tenant: TenantId): Promise<void> {
   await sendBroadcasts(jobContext(send, tenant));
 }
 
-export async function runSettleJob(send: SendStack, tenant: TenantId): Promise<void> {
-  await settleBroadcastResults(jobContext(send, tenant));
+// The platform's minute run; returns the jobs it started.
+export async function runStartJob(send: SendStack): Promise<readonly DispatchedJob[]> {
+  const started: DispatchedJob[] = [];
+  const base = jobContext(send, SYSTEM_TENANT_ID);
+  await startDueBroadcasts({
+    ...base,
+    services: { ...base.services, jobRunner: createRecordingJobRunner(started) },
+  } as unknown as JobContext); // @cast-boundary test-seam — the job fields the start job reads
+  return started;
+}
+
+export async function runSettleJob(send: SendStack): Promise<void> {
+  await settleBroadcastResults(jobContext(send, SYSTEM_TENANT_ID));
 }
 
 // The delivery's own send job for every mail that waits in the queue, like the worker would run it.

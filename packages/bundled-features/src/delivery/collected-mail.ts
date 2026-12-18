@@ -702,19 +702,19 @@ export async function collectedMailJob(
   const tenantId = ctx.systemUser.tenantId;
   // A stopped channel would only refuse every mail after it was built; the items simply wait.
   if (await isDeliveryChannelStopped(ctx.services.extensions, tenantId, EMAIL_CHANNEL_NAME)) return;
-  const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
+  const tenantDb = ctx.systemDb?.assertTenantMatch(tenantId) ?? ctx.db;
   const boundary = lastCollectionTime(ctx.tz.nowIn(ctx.tz.tenant), hours);
   const rows = await selectMany<CollectedItemRow>(
-    db,
+    tenantDb,
     deliveryCollectedItemsTable,
     { tenantId, queuedAt: { lt: boundary } },
     { orderBy: { col: "queuedAt", direction: "asc" } },
   );
   if (rows.length === 0) return;
 
-  const names = await loadTenantNames(ctx.systemDb?.assertTenantMatch(tenantId) ?? ctx.db, [
-    tenantId,
-  ]);
+  // Only now: the raw handle leaves an audit entry, and most runs of most tenants have nothing to collect.
+  const { db, registry } = requireTenantScopedDeps(ctx, tenantId);
+  const names = await loadTenantNames(tenantDb, [tenantId]);
   const collection: Collection = {
     ctx,
     linkFor,

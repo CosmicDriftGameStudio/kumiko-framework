@@ -8,6 +8,7 @@ import { updateRows } from "@cosmicdrift/kumiko-testing/helpers";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import {
+  BROADCAST_HAND_OVER_JOB,
   BroadcastHandlers,
   BroadcastNotifications,
   BroadcastState,
@@ -34,6 +35,7 @@ import {
   resetSendState,
   runSendJob,
   runSettleJob,
+  runStartJob,
   type SendStack,
   setupSendStack,
   stopBroadcast,
@@ -65,6 +67,19 @@ const resume = async (id: string) => {
 };
 
 describe("sending and resuming", () => {
+  test("a minute without a due broadcast starts no run in any tenant", async () => {
+    expect(await runStartJob(send)).toEqual([]);
+
+    await newMember(send, firstTenantId);
+    const id = await approvedBroadcast(send, author, reviewer);
+    expect((await runStartJob(send)).map((job) => job.name)).toEqual([BROADCAST_HAND_OVER_JOB]);
+
+    await oneMinute(send);
+    await oneMinute(send);
+    expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
+    expect(await runStartJob(send)).toEqual([]);
+  });
+
   test("everyone gets one mail and one app entry, and the broadcast ends as done", async () => {
     const lea = await newMember(send, firstTenantId);
     const id = await approvedBroadcast(send, author, reviewer);
@@ -75,21 +90,21 @@ describe("sending and resuming", () => {
     expect((await detailOf(send, id, reviewer)).state).toBe(BroadcastState.done);
   });
 
-  test("the results stay the same after the delivery log is pruned", async () => {
+  test("the results of every tenant stay the same after the delivery log is pruned", async () => {
     await newMember(send, firstTenantId);
+    await newMember(send, secondTenantId);
     const id = await approvedBroadcast(send, author, reviewer);
     await oneMinute(send);
     await oneMinute(send);
     const before = await detailOf(send, id, reviewer);
-    expect(before.sums?.["sent"]).toBeGreaterThanOrEqual(1);
+    expect(before.sums?.["sent"]).toBeGreaterThanOrEqual(2);
 
-    await runSettleJob(send, firstTenantId);
-    await runSettleJob(send, secondTenantId);
+    await runSettleJob(send);
     await pruneWholeLog(send);
 
     expect((await detailOf(send, id, reviewer)).sums).toEqual(before.sums);
     // A later run finds no mail any more and must not overwrite what is stored.
-    await runSettleJob(send, firstTenantId);
+    await runSettleJob(send);
     expect((await detailOf(send, id, reviewer)).resultText).toBe(before.resultText);
   });
 

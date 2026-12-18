@@ -19,7 +19,7 @@ import { tenantOptionsQuery } from "./handlers/tenant-options.query.ts";
 import { BROADCASTS_I18N } from "./i18n.ts";
 import { registerBroadcastNotifications } from "./notifications.ts";
 import { registerBroadcastScreens } from "./screens.ts";
-import { sendBroadcasts } from "./send-job.ts";
+import { sendBroadcasts, startDueBroadcasts } from "./send-job.ts";
 import { settleBroadcastResults } from "./settle-results.ts";
 import { broadcastEntity, broadcastRecipientsTableMeta, broadcastsTable } from "./tables.ts";
 
@@ -60,18 +60,26 @@ export function createBroadcastsFeature(): FeatureDefinition {
     r.queryHandler(broadcastRecipientsQuery);
     r.queryHandler(tenantOptionsQuery);
 
-    // The job of each tenant hands over only the recipients of that tenant, so a stop or a slow tenant never blocks the others.
+    // One run for the platform: a job per tenant and minute would run and leave an audit entry in
+    // every tenant although there is almost never a broadcast to send.
     r.job({
       name: "send",
       trigger: { cron: "* * * * *" },
+      concurrency: "skip",
+      handler: (_payload, ctx) => startDueBroadcasts(ctx),
+    });
+    // The job of each tenant hands over only the recipients of that tenant, so a stop or a slow tenant never blocks the others.
+    r.job({
+      name: "hand-over",
+      trigger: { manual: true },
       perTenant: true,
       concurrency: "skip",
       handler: (_payload, ctx) => sendBroadcasts(ctx),
     });
+    // Not per tenant: the fan-out leaves out closed tenants, whose results must outlive the log as well.
     r.job({
       name: "settle-results",
       trigger: { cron: "40 1 * * *" },
-      perTenant: true,
       concurrency: "skip",
       handler: (_payload, ctx) => settleBroadcastResults(ctx),
     });

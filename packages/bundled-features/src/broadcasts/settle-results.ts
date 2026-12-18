@@ -21,19 +21,22 @@ export async function settleBroadcastResults(ctx: JobContext): Promise<void> {
   // skip: no system db in this run, nothing to read across
   if (!ctx.systemDb) return;
   const db = broadcastDb({ systemDb: ctx.systemDb });
-  const tenantId = ctx.systemUser.tenantId;
   const recent = await selectMany<BroadcastRow>(db, broadcastsTable, {
     state: { notIn: [BroadcastState.draft, BroadcastState.inReview] },
     modifiedAt: { gte: ctx.tz.now().subtract({ hours: SETTLE_DAYS * 24 }) },
   });
   for (const broadcast of recent) {
-    const people = await selectMany<Pick<BroadcastRecipientRow, "userId" | "settledResult">>(
+    const people = await selectMany<
+      Pick<BroadcastRecipientRow, "userId" | "tenantId" | "settledResult">
+    >(
       db,
       broadcastRecipientsTable,
-      { broadcastId: broadcast.id, tenantId, state: RecipientState.handedOver, result: null },
-      { fields: ["userId", "settledResult"] },
+      { broadcastId: broadcast.id, state: RecipientState.handedOver, result: null },
+      { fields: ["userId", "tenantId", "settledResult"] },
     );
-    const mailByUser = await loadMailPerUser(db, broadcast.id, { tenantId });
+    const mailByUser = await loadMailPerUser(db, broadcast.id, {
+      tenantId: { in: [...new Set(people.map((person) => person.tenantId))] },
+    });
     const changed = new Map<PersonResult, string[]>();
     for (const person of people) {
       const mail = mailByUser.get(person.userId);
@@ -51,7 +54,6 @@ export async function settleBroadcastResults(ctx: JobContext): Promise<void> {
           { settledResult },
           {
             broadcastId: broadcast.id,
-            tenantId,
             userId: { in: userIds.slice(start, start + UPDATE_CHUNK_SIZE) },
           },
         );
