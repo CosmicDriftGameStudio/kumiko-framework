@@ -83,6 +83,7 @@ test("preview and test mail", async ({ page }) => {
   await signIn(page, AUTHOR);
   await openMessage(page, "Neue Öffnungszeiten der Hotline");
   await page.getByRole("button", { name: "Probe an mich" }).click();
+  await expect(page.getByText("Probe an die eigene Adresse abgeschickt.")).toBeVisible();
   await shot(page, "rund-vorschau");
 });
 
