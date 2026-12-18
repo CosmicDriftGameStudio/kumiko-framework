@@ -43,7 +43,7 @@ A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" e
 | `buttons` | `HeaderButtonSpec[]` (`key`, `label`, `symbol`, `emphasis`, `disabled`, `destructive`, `onPress`). `symbol: "checkmark"` with `emphasis: "prominent"` is the confirm button in the tint; `disabled: true` draws it locked. |
 | `menu` | Entries `{ key, label, symbol?, destructive?, disabled?, onPress }` of the "..." system menu, drawn as the last button. |
 
-```tsx
+```tsx illustration
 useScreenBar({
   title: "New report",
   titleMode: "inline",
