@@ -2,10 +2,8 @@
 // but a member of another tenant only must still get it.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { mailsTo, postSubmit, seedAdmin, submitBody } from "./helpdesk-helpers.ts";
+import { mailsTo, postSubmit, seedRoamingAdmin, submitBody } from "./helpdesk-helpers.ts";
 import {
   createHelpdeskTestStack,
   type HelpdeskTestStack,
@@ -30,18 +28,7 @@ beforeEach(async () => {
 
 describe("helpdesk :: new request mail to operators", () => {
   test("a SystemAdmin who is only a member of another tenant gets the mail", async () => {
-    const operator = await seedAdmin(ctx.stack, "operator@example.com");
-    const operatorTenant = crypto.randomUUID() as TenantId;
-    await seedTenant(ctx.stack.db, {
-      id: operatorTenant,
-      key: "operator-ops",
-      name: "Operator Ops",
-    });
-    await seedTenantMembership(ctx.stack.db, {
-      userId: operator.id,
-      tenantId: operatorTenant,
-      roles: ["TenantAdmin"],
-    });
+    await seedRoamingAdmin(ctx.stack, "operator@example.com");
 
     const res = await postSubmit(ctx.stack, await submitBody(ctx.stack));
     expect(res.status).toBe(200);
