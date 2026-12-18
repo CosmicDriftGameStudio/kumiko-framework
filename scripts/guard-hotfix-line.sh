@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Release-job guard for hotfix branches: publish-with-oidc.sh names `--tag latest`
-# explicitly, which bypasses npm's refusal to move a dist-tag backwards. This is
-# the only thing keeping a release/0.X run from pointing `latest` at an older line.
+# explicitly, which bypasses npm's refusal to move a dist-tag backwards. Aborts
+# before changesets/action opens a Version PR or publishes anything;
+# publish-with-oidc.sh repeats the `latest` check per package.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

@@ -991,6 +991,13 @@ describe("hotfix carry-back changes.json entries", () => {
     expect(findChangesetViolations(root, [file], {})).toEqual([]);
   });
 
+  it("rejects a hotfix entry inserted more often than the release tag holds it", () => {
+    const root = buildCarryBackRepo();
+    writeEntries(root, [...mainEntries, hotfixEntry, hotfixEntry]);
+
+    expect(findChangesetViolations(root, [file], pullRequest(root))).toHaveLength(1);
+  });
+
   it("rejects an entry the release tag does not hold", () => {
     const root = buildCarryBackRepo();
     writeEntries(root, [...mainEntries, hotfixEntry, { version: "0.2.2", type: "fix", title: "smuggled" }]);

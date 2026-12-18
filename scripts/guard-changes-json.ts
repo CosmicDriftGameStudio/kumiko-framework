@@ -258,7 +258,7 @@ export function isCarryBackChangesEdit(repoRoot: string, file: string, releaseVe
   if (!before || !released || !after) return false;
 
   // Multiset comparison: every entry of the branch point must survive unchanged, every other
-  // entry must be one the release tag holds as well.
+  // entry must be one the release tag holds as well, and no more often than it does there.
   const remaining = new Map<string, number>();
   for (const entry of after) {
     const key = canonicalJson(entry);
@@ -270,8 +270,9 @@ export function isCarryBackChangesEdit(repoRoot: string, file: string, releaseVe
     if (count === 0) return false;
     remaining.set(key, count - 1);
   }
-  const releasedKeys = new Set(released.map(canonicalJson));
-  return [...remaining].every(([key, count]) => count === 0 || releasedKeys.has(key));
+  const countIn = (entries: readonly unknown[], key: string) =>
+    entries.filter((entry) => canonicalJson(entry) === key).length;
+  return [...remaining].every(([key, count]) => count === 0 || countIn(after, key) <= countIn(released, key));
 }
 
 export function isReleaseBranch(env: Readonly<Record<string, string | undefined>> = process.env): boolean {

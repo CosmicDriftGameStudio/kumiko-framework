@@ -74,8 +74,8 @@ If `main` was versioned in the meantime, the Version PR already consumed it and 
 
 ### When main was versioned in the meantime
 
-Then `bun.lock`, every `package.json`, every `CHANGELOG.md` and
-`packages/framework/src/changes.json` conflict:
+Then `bun.lock`, every `package.json`, every `CHANGELOG.md`,
+`packages/framework/src/changes.json` and `docs/reference/migration-guide.md` conflict:
 
 1. `package.json` and `bun.lock`: keep the version of `main` (`git checkout --ours -- <file>`). Take over a dependency change of the fix by hand.
 2. `CHANGELOG.md`: keep both blocks, the newer version on top.
@@ -89,4 +89,5 @@ Then `bun.lock`, every `package.json`, every `CHANGELOG.md` and
    ```
 
    Repeat it for each other `changes.json` the fix touched.
-4. Regenerate and check: `bun scripts/gen-migration-guide.ts`, `bun install --frozen-lockfile --ignore-scripts`, `bun scripts/guard-changes-json.ts`.
+4. `migration-guide.md`: do not resolve the conflict markers by hand. `bun scripts/gen-migration-guide.ts` overwrites the file, then `git add docs/reference/migration-guide.md`.
+5. Check: `bun install --frozen-lockfile --ignore-scripts`, `bun scripts/guard-changes-json.ts`.
