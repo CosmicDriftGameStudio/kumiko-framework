@@ -1,49 +1,26 @@
-import { deleteMany } from "@cosmicdrift/kumiko-framework/db";
-import {
-  defineFeature,
-  EXT_TENANT_DATA,
-  type FeatureDefinition,
-  type TenantDataDestroyHook,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { BROADCASTS_FEATURE, BroadcastJobNames } from "./constants.ts";
-import {
-  changeBroadcastWrite,
-  copyBroadcastWrite,
-  createBroadcastWrite,
-  removeBroadcastWrite,
-} from "./handlers/draft.write.ts";
+import { approveBroadcastWrite } from "./handlers/approve.write.ts";
+import { cancelBroadcastWrite } from "./handlers/cancel.write.ts";
+import { changeBroadcastWrite } from "./handlers/change.write.ts";
+import { copyBroadcastWrite } from "./handlers/copy.write.ts";
+import { createBroadcastWrite } from "./handlers/create.write.ts";
+import { broadcastDetailQuery } from "./handlers/detail.query.ts";
+import { listBroadcastsQuery } from "./handlers/list.query.ts";
 import { probeBroadcastWrite } from "./handlers/probe.write.ts";
-import {
-  broadcastDetailQuery,
-  broadcastRecipientsQuery,
-  listBroadcastsQuery,
-  tenantOptionsQuery,
-} from "./handlers/queries.ts";
-import {
-  approveBroadcastWrite,
-  recallBroadcastWrite,
-  rejectBroadcastWrite,
-  submitBroadcastWrite,
-} from "./handlers/review.write.ts";
-import {
-  cancelBroadcastWrite,
-  resumeBroadcastWrite,
-  stopBroadcastWrite,
-} from "./handlers/run.write.ts";
+import { recallBroadcastWrite } from "./handlers/recall.write.ts";
+import { broadcastRecipientsQuery } from "./handlers/recipients.query.ts";
+import { rejectBroadcastWrite } from "./handlers/reject.write.ts";
+import { removeBroadcastWrite } from "./handlers/remove.write.ts";
+import { resumeBroadcastWrite } from "./handlers/resume.write.ts";
+import { stopBroadcastWrite } from "./handlers/stop.write.ts";
+import { submitBroadcastWrite } from "./handlers/submit.write.ts";
+import { tenantOptionsQuery } from "./handlers/tenant-options.query.ts";
 import { BROADCASTS_I18N } from "./i18n.ts";
 import { registerBroadcastNotifications } from "./notifications.ts";
 import { registerBroadcastScreens } from "./screens.ts";
 import { sendBroadcasts } from "./send-job.ts";
-import {
-  broadcastEntity,
-  broadcastRecipientsTable,
-  broadcastRecipientsTableMeta,
-  broadcastsTable,
-} from "./tables.ts";
-
-const recipientsDestroyHook: TenantDataDestroyHook = async (ctx) => {
-  await deleteMany(ctx.db, broadcastRecipientsTable, { tenantId: ctx.tenantId });
-};
+import { broadcastEntity, broadcastRecipientsTableMeta, broadcastsTable } from "./tables.ts";
 
 export function createBroadcastsFeature(): FeatureDefinition {
   return defineFeature(BROADCASTS_FEATURE, (r) => {
@@ -56,16 +33,11 @@ export function createBroadcastsFeature(): FeatureDefinition {
       recommended: false,
     });
     r.systemScope();
-    r.requires({ features: ["delivery", "tenant", "tenant-lifecycle", "user"] });
+    r.requires({ features: ["delivery", "tenant", "user"] });
 
     r.entity({ ...broadcastEntity, backingTable: broadcastsTable });
     r.storeTable(broadcastRecipientsTableMeta, {
       reason: "read_side.broadcast_recipient_list_frozen_at_approval",
-    });
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "broadcast",
-      destroy: recipientsDestroyHook,
     });
 
     registerBroadcastNotifications(r);

@@ -173,7 +173,14 @@ export async function lastOutageMailAttempt(
     stack.db,
     deliveryAttemptsTable,
     { notificationType: OUTAGE, tenantId, channel: "email" },
+    {
+      orderBy: [
+        { col: "createdAt", direction: "desc" },
+        { col: "id", direction: "desc" },
+      ],
+      limit: 1,
+    },
   );
-  const row = rows.at(-1);
+  const row = rows[0];
   return row === undefined ? undefined : `${row.status}${row.error ? `:${row.error}` : ""}`;
 }

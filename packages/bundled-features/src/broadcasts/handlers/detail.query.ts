@@ -1,0 +1,188 @@
+import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
+import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import * as z from "zod";
+import { loadTenantNames } from "../../delivery/index.ts";
+import { resolveUserDisplayNames } from "../../user/index.ts";
+import { chosenTenantIdsOf, resolveAudience } from "../audience.ts";
+import { BroadcastReach, BroadcastState, type BroadcastStateValue } from "../constants.ts";
+import { mailTextOf } from "../notifications.ts";
+import { loadResults } from "../results.ts";
+import { isOwnText } from "../rules.ts";
+import { broadcastDb, listApproverIds, loadBroadcast } from "../store.ts";
+import { type BroadcastRow, broadcastRecipientsTable } from "../tables.ts";
+import {
+  excludedSentence,
+  moment,
+  parseExcluded,
+  resultSentence,
+  type Text,
+  textOf,
+} from "./query-text.ts";
+import { operator } from "./shared.ts";
+
+async function reachOf(db: TenantDb, row: BroadcastRow) {
+  const frozen = row.recipientCount !== null;
+  const audience = frozen ? undefined : await resolveAudience(db, row);
+  const countNow = row.recipientCount ?? audience?.recipients.length ?? 0;
+  const excluded = frozen ? parseExcluded(row) : [...(audience?.excluded ?? [])];
+  // Frozen: the list comes from the frozen recipients, not from a fresh count.
+  const reachedTenantIds = frozen
+    ? [
+        ...new Set(
+          (
+            await selectMany<{ readonly tenantId: string }>(
+              db,
+              broadcastRecipientsTable,
+              { broadcastId: row.id },
+              { fields: ["tenantId"] },
+            )
+          ).map((person) => person.tenantId),
+        ),
+      ]
+    : (audience?.reachedTenantIds ?? []);
+  return { frozen, countNow, excluded, reachedTenantIds };
+}
+
+function actorNames(db: TenantDb, row: BroadcastRow): Promise<ReadonlyMap<string, string>> {
+  const userIds = [
+    row.writtenByUserId,
+    row.lastChangedByUserId,
+    row.submittedByUserId,
+    row.approvedByUserId,
+    row.stoppedByUserId,
+    row.cancelledByUserId,
+  ].filter((id): id is string => id !== null);
+  return resolveUserDisplayNames(db, [...new Set(userIds)]);
+}
+
+function stateFlags(state: BroadcastStateValue) {
+  return {
+    isDraft: state === BroadcastState.draft,
+    isInReview: state === BroadcastState.inReview,
+    isApproved: state === BroadcastState.approved,
+    isRunning: state === BroadcastState.approved || state === BroadcastState.sending,
+    isStopped: state === BroadcastState.stopped,
+    isEditable:
+      state === BroadcastState.draft ||
+      state === BroadcastState.inReview ||
+      state === BroadcastState.approved,
+  };
+}
+
+type Zone = { readonly locale: string; readonly tz: { readonly user: string } };
+
+function actorTexts(row: BroadcastRow, names: ReadonlyMap<string, string>, text: Text, zone: Zone) {
+  const who = (id: string | null, at: Temporal.Instant | null, key: string): string =>
+    id === null || at === null
+      ? ""
+      : text(key, { name: names.get(id) ?? "?", when: moment(at, zone.tz.user, zone.locale) });
+  return {
+    writtenText: who(row.writtenByUserId, row.insertedAt, "broadcasts.who.written"),
+    submittedText: who(row.submittedByUserId, row.submittedAt, "broadcasts.who.submitted"),
+    approvedText: who(row.approvedByUserId, row.approvedAt, "broadcasts.who.approved"),
+    stoppedText: who(row.stoppedByUserId, row.stoppedAt, "broadcasts.who.stopped"),
+    cancelledText: who(row.cancelledByUserId, row.cancelledAt, "broadcasts.who.cancelled"),
+  };
+}
+
+function approvalFields(
+  state: BroadcastStateValue,
+  own: boolean,
+  otherApprovers: number,
+  text: Text,
+) {
+  const inReview = state === BroadcastState.inReview;
+  return {
+    canApprove: inReview && !own,
+    // The author sees why the button is not there instead of a missing button.
+    approveBlockedText: inReview && own ? text("broadcasts.approve.blocked") : "",
+    needsSecondAdmin: otherApprovers === 0,
+    secondAdminNote:
+      otherApprovers === 0 && state === BroadcastState.draft
+        ? text("broadcasts.submit.needsSecondAdmin")
+        : "",
+  };
+}
+
+function contentFields(row: BroadcastRow, state: BroadcastStateValue, text: Text, zone: Zone) {
+  return {
+    id: row.id,
+    version: row.version,
+    state,
+    subject: row.subject,
+    text: row.text,
+    linkUrl: row.linkUrl ?? "",
+    linkLabel: row.linkLabel ?? "",
+    scope: row.scope,
+    chosenTenantIds: chosenTenantIdsOf(row),
+    reach: row.reach,
+    sendAt: row.sendAt === null ? null : row.sendAt.toString(),
+    previewText: mailTextOf(row),
+    whenText:
+      row.sendAt === null
+        ? text("broadcasts.when.afterApproval")
+        : moment(row.sendAt, zone.tz.user, zone.locale),
+    reachText: text(
+      row.reach === BroadcastReach.leaders
+        ? "broadcasts.reach.leaders"
+        : "broadcasts.reach.allMembers",
+    ),
+  };
+}
+
+export const broadcastDetailQuery = defineQueryHandler({
+  name: "detail",
+  schema: z.object({ id: z.string().uuid() }),
+  access: operator,
+  agent: { expose: false },
+  description:
+    "One broadcast in full: the text as sent, who it reaches (counted now while open, as frozen after approval), who wrote, approved and stopped it, and the result.",
+  systemScope: true,
+  handler: async (query, ctx) => {
+    const db = broadcastDb(ctx);
+    const text = textOf(ctx);
+    const row = await loadBroadcast(db, query.payload.id);
+    if (row === undefined) return { notFound: true };
+    const n = (value: number) => value.toLocaleString(ctx.locale);
+    const { frozen, countNow, excluded, reachedTenantIds } = await reachOf(db, row);
+    const tenantIds = [
+      ...new Set([...excluded.map((group) => group.tenantId), ...reachedTenantIds]),
+    ];
+    const tenantNames = await loadTenantNames(db, tenantIds);
+    const names = await actorNames(db, row);
+    const results =
+      row.state === BroadcastState.draft || row.state === BroadcastState.inReview
+        ? undefined
+        : await loadResults(db, row);
+    const others = await listApproverIds(db, row, row.submittedByUserId ?? ctx.user.id);
+    const state: BroadcastStateValue = row.state;
+    const own = isOwnText(row, ctx.user.id);
+    const stoppedSums = results === undefined ? "" : resultSentence(results, text, ctx.locale);
+    return {
+      ...contentFields(row, state, text, ctx),
+      countNow,
+      countText: text(frozen ? "broadcasts.count.frozen" : "broadcasts.count.now", {
+        n: n(countNow),
+      }),
+      tenantsText: [...new Set(reachedTenantIds)].map((id) => tenantNames.get(id) ?? id).join("\n"),
+      excludedText: excludedSentence(excluded, tenantNames, text),
+      ...actorTexts(row, names, text, ctx),
+      stopReason: row.stopReason ?? "",
+      rejectionNote: row.rejectionNote ?? "",
+      resultText: stoppedSums,
+      sums: results?.sums ?? null,
+      ...stateFlags(state),
+      hasResults: results !== undefined,
+      ...approvalFields(state, own, others.length, text),
+      approveConfirm: text("broadcasts.approve.confirm", {
+        n: n(countNow),
+        when:
+          row.sendAt === null
+            ? text("broadcasts.when.now")
+            : moment(row.sendAt, ctx.tz.user, ctx.locale),
+      }),
+      stopConfirm: text("broadcasts.stop.confirm"),
+    };
+  },
+});

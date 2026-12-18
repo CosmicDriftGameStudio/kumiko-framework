@@ -8,7 +8,6 @@ import {
 } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
@@ -16,7 +15,6 @@ import { deliveryWithdrawalsTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -35,8 +33,6 @@ export async function setupBroadcastStack(): Promise<TestStack> {
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createBroadcastsFeature(),

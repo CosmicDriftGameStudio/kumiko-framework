@@ -7,7 +7,7 @@ import {
   type ProjectionDetailScreenDefinition,
   type ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { PROOF_PRINT_ACTION } from "../delivery/proof-names.ts";
+import { PROOF_PRINT_ACTION } from "../delivery/index.ts";
 import {
   type BROADCASTS_FEATURE,
   BroadcastHandlers,

@@ -2,9 +2,8 @@ import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { parseJsonSafe, parseRoles } from "@cosmicdrift/kumiko-framework/utils";
-import { tenantMembershipsTable } from "../tenant/membership-table.ts";
-import { tenantTable } from "../tenant/schema/tenant.ts";
-import { USER_STATUS, userTable } from "../user/schema/user.ts";
+import { tenantMembershipsTable, tenantTable } from "../tenant/index.ts";
+import { USER_STATUS, userTable } from "../user/index.ts";
 import { BroadcastReach, type BroadcastReachValue, BroadcastScope } from "./constants.ts";
 import type { BroadcastRow } from "./tables.ts";
 
@@ -58,6 +57,69 @@ function belongsToReach(roles: unknown, reach: BroadcastReachValue): boolean {
   return reach === BroadcastReach.allMembers || parseRoles(roles).includes(ROLES.TenantAdmin);
 }
 
+async function excludedInactive(
+  db: TenantDb,
+  inactiveIds: readonly string[],
+  reach: BroadcastReachValue,
+): Promise<ExcludedGroup[]> {
+  if (inactiveIds.length === 0) return [];
+  const members = await selectMany<MembershipRow>(db, tenantMembershipsTable, {
+    tenantId: { in: [...inactiveIds] },
+  });
+  const counts = new Map<string, number>();
+  for (const member of members) {
+    if (!belongsToReach(member.roles, reach)) continue;
+    counts.set(member.tenantId, (counts.get(member.tenantId) ?? 0) + 1);
+  }
+  return inactiveIds.map((tenantId) => ({
+    tenantId,
+    reason: ExcludedReason.inactiveTenant,
+    count: counts.get(tenantId) ?? 0,
+  }));
+}
+
+async function pickRecipients(
+  db: TenantDb,
+  activeIds: readonly string[],
+  reach: BroadcastReachValue,
+): Promise<{ recipients: AudienceRecipient[]; deletedByTenant: Map<string, number> }> {
+  const memberships = (
+    await selectMany<MembershipRow>(db, tenantMembershipsTable, {
+      tenantId: { in: [...activeIds] },
+    })
+  )
+    .filter((member) => belongsToReach(member.roles, reach))
+    .sort((a, b) => (a.tenantId < b.tenantId ? -1 : a.tenantId > b.tenantId ? 1 : 0));
+  const userIds = [...new Set(memberships.map((member) => member.userId))];
+  const users =
+    userIds.length === 0
+      ? []
+      : await selectMany<UserRow>(
+          db,
+          userTable,
+          { id: { in: userIds } },
+          { fields: ["id", "isDeleted", "status"] },
+        );
+  const live = new Set(
+    users
+      .filter((user) => !user.isDeleted && user.status !== USER_STATUS.Deleted)
+      .map((user) => user.id),
+  );
+  const seen = new Set<string>();
+  const recipients: AudienceRecipient[] = [];
+  const deletedByTenant = new Map<string, number>();
+  for (const member of memberships) {
+    if (!live.has(member.userId)) {
+      deletedByTenant.set(member.tenantId, (deletedByTenant.get(member.tenantId) ?? 0) + 1);
+      continue;
+    }
+    if (seen.has(member.userId)) continue;
+    seen.add(member.userId);
+    recipients.push({ userId: member.userId, tenantId: member.tenantId });
+  }
+  return { recipients, deletedByTenant };
+}
+
 // Who a broadcast reaches right now. The send list is frozen from this at approval; before that the
 // preview reads it again. The platform's own tenant is never a target. Someone in several
 // tenants is counted once, in the tenant with the smallest id.
@@ -79,59 +141,10 @@ export async function resolveAudience(
   const activeIds = tenants.filter((tenant) => !isInactive(tenant)).map((tenant) => tenant.id);
   const inactiveIds = tenants.filter(isInactive).map((tenant) => tenant.id);
 
-  const excluded: ExcludedGroup[] = [];
-  if (inactiveIds.length > 0) {
-    const members = await selectMany<MembershipRow>(db, tenantMembershipsTable, {
-      tenantId: { in: inactiveIds },
-    });
-    const counts = new Map<string, number>();
-    for (const member of members) {
-      if (!belongsToReach(member.roles, row.reach)) continue;
-      counts.set(member.tenantId, (counts.get(member.tenantId) ?? 0) + 1);
-    }
-    for (const tenantId of inactiveIds) {
-      excluded.push({
-        tenantId,
-        reason: ExcludedReason.inactiveTenant,
-        count: counts.get(tenantId) ?? 0,
-      });
-    }
-  }
+  const excluded = await excludedInactive(db, inactiveIds, row.reach);
   if (activeIds.length === 0) return { recipients: [], reachedTenantIds: [], excluded };
 
-  const memberships = (
-    await selectMany<MembershipRow>(db, tenantMembershipsTable, { tenantId: { in: activeIds } })
-  )
-    .filter((member) => belongsToReach(member.roles, row.reach))
-    .sort((a, b) => (a.tenantId < b.tenantId ? -1 : a.tenantId > b.tenantId ? 1 : 0));
-  const userIds = [...new Set(memberships.map((member) => member.userId))];
-  const users =
-    userIds.length === 0
-      ? []
-      : await selectMany<UserRow>(
-          db,
-          userTable,
-          { id: { in: userIds } },
-          { fields: ["id", "isDeleted", "status"] },
-        );
-  const live = new Set(
-    users
-      .filter((user) => !user.isDeleted && user.status !== USER_STATUS.Deleted)
-      .map((user) => user.id),
-  );
-
-  const seen = new Set<string>();
-  const recipients: AudienceRecipient[] = [];
-  const deletedByTenant = new Map<string, number>();
-  for (const member of memberships) {
-    if (!live.has(member.userId)) {
-      deletedByTenant.set(member.tenantId, (deletedByTenant.get(member.tenantId) ?? 0) + 1);
-      continue;
-    }
-    if (seen.has(member.userId)) continue;
-    seen.add(member.userId);
-    recipients.push({ userId: member.userId, tenantId: member.tenantId });
-  }
+  const { recipients, deletedByTenant } = await pickRecipients(db, activeIds, row.reach);
   for (const [tenantId, count] of deletedByTenant) {
     excluded.push({ tenantId, reason: ExcludedReason.personDeleted, count });
   }

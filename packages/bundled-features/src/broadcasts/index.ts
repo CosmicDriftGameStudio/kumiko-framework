@@ -9,3 +9,5 @@ export {
   BroadcastState,
 } from "./constants.ts";
 export { createBroadcastsFeature } from "./feature.ts";
+export { broadcastRecipientsTable } from "./tables.ts";
+export { broadcastTenantDestroyHook } from "./tenant-destroy.ts";

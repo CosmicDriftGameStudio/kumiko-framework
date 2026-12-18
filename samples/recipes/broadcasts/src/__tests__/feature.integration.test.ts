@@ -5,11 +5,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createBroadcastsFeature } from "@cosmicdrift/kumiko-bundled-features/broadcasts";
 import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
-import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createDeliveryFeature } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
@@ -23,8 +21,6 @@ beforeAll(async () => {
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createBroadcastsFeature(),

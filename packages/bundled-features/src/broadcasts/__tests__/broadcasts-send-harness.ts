@@ -21,7 +21,6 @@ import {
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
 import { configValuesTable } from "../../config/table.ts";
 import {
@@ -48,7 +47,6 @@ import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { userEntity } from "../../user/schema/user.ts";
 import { BroadcastHandlers, BroadcastQueries } from "../constants.ts";
@@ -104,8 +102,6 @@ export async function setupSendStack(): Promise<SendStack> {
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       mailProbe,

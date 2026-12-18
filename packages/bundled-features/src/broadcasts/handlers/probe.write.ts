@@ -4,8 +4,7 @@ import { createDeclaredI18n } from "@cosmicdrift/kumiko-framework/i18n";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { EMAIL_CHANNEL_NAME } from "../../delivery/constants.ts";
-import { deliveryAttemptsTable } from "../../delivery/tables.ts";
+import { deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../../delivery/index.ts";
 import {
   BroadcastErrors,
   BroadcastNotifications,

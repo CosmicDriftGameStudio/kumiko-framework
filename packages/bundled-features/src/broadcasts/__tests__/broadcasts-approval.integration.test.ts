@@ -85,6 +85,33 @@ describe("approval needs a second person", () => {
     );
   });
 
+  test("taking a submission back does not turn the last editor into someone who may approve", async () => {
+    const id = await draftBy(author);
+    const draft = await detail(id, author);
+    await stack.http.writeOk(
+      BroadcastHandlers.change,
+      { id, version: draft.version, ...sampleContent, text: "Text von Ben" },
+      reviewer,
+    );
+    const review = await inReview(id, author);
+    await stack.http.writeOk(BroadcastHandlers.recall, { id, version: review.version }, author);
+    const again = await inReview(id, author);
+
+    expect((await detail(id, reviewer)).canApprove).toBe(false);
+    const refused = await stack.http.writeErr(
+      BroadcastHandlers.approve,
+      { id, version: again.version, expectedCount: again.countNow },
+      reviewer,
+    );
+    expect(JSON.stringify(refused)).toContain("broadcast_same_author");
+    expect((await detail(id, fourthOperator)).canApprove).toBe(true);
+    await stack.http.writeOk(
+      BroadcastHandlers.approve,
+      { id, version: again.version, expectedCount: again.countNow },
+      fourthOperator,
+    );
+  });
+
   test("a person who submitted cannot approve", async () => {
     const id = await draftBy(author);
     const review = await inReview(id, reviewer);

@@ -1,5 +1,5 @@
 import type { UserDataDeleteHook, UserDataExportHook } from "@cosmicdrift/kumiko-framework/engine";
-import { broadcastRecipientsTable } from "../../broadcasts/tables.ts";
+import { broadcastRecipientsTable } from "../../broadcasts/index.ts";
 import { featureMounted } from "./feature-mounted.ts";
 
 // The send list of a broadcast names the person only by id and has no event stream, so a direct

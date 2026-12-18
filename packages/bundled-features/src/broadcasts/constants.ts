@@ -1,5 +1,5 @@
 import { QnTypes, qn } from "@cosmicdrift/kumiko-framework/engine";
-import { BROADCAST_SUBJECT_PREFIX } from "../delivery/delivery-withdrawal.ts";
+import { BROADCAST_SUBJECT_PREFIX } from "../delivery/index.ts";
 
 export const BROADCASTS_FEATURE = "broadcasts" as const;
 

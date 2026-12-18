@@ -20,6 +20,10 @@
     "export": "subscriptionsProjectionTable"
   },
   {
+    "module": "broadcasts/tables",
+    "export": "broadcastsTable"
+  },
+  {
     "module": "channel-push/executor",
     "export": "pushDeviceTable"
   },

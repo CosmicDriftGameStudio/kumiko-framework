@@ -60,6 +60,8 @@ beforeAll(async () => {
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
+      createComplianceProfilesFeature(),
+      createTenantLifecycleFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createBroadcastsFeature(),
@@ -75,11 +77,20 @@ describe("broadcast message flow", () => {
   test("the author cannot approve alone", async () => {
     const { id } = await stack.http.writeOk<{ id: string }>(
       "broadcasts:write:create",
-      { subject: "Wartung am Samstag", text: "Von 6 bis 7 Uhr nicht erreichbar.", scope: "all", reach: "all-members" },
+      {
+        subject: "Wartung am Samstag",
+        text: "Von 6 bis 7 Uhr nicht erreichbar.",
+        scope: "all",
+        reach: "all-members",
+      },
       first,
     );
     expect(id).toBeTruthy();
-    await stack.http.writeErr("broadcasts:write:approve", { id, version: 1, expectedCount: 0 }, first);
+    await stack.http.writeErr(
+      "broadcasts:write:approve",
+      { id, version: 1, expectedCount: 0 },
+      first,
+    );
   });
 });
 ```

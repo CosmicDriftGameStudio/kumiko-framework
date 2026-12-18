@@ -650,19 +650,13 @@
       "requires": [
         "delivery",
         "tenant",
-        "tenant-lifecycle",
         "user"
       ],
       "optionalRequires": [],
       "configReads": [],
       "exposesApis": [],
       "usesApis": [],
-      "extensionsUsed": [
-        {
-          "extensionName": "tenantData",
-          "entityName": "broadcast"
-        }
-      ],
+      "extensionsUsed": [],
       "configKeys": [],
       "secrets": [],
       "writeHandlers": [
@@ -4210,6 +4204,10 @@
         {
           "extensionName": "tenantData",
           "entityName": "notification-policy"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "broadcast"
         },
         {
           "extensionName": "tenantData",

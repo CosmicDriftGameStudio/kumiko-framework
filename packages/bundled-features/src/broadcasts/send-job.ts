@@ -5,8 +5,7 @@ import {
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { DeliveryStatus, EMAIL_CHANNEL_NAME } from "../delivery/constants.ts";
-import { deliveryAttemptsTable } from "../delivery/tables.ts";
+import { DeliveryStatus, deliveryAttemptsTable, EMAIL_CHANNEL_NAME } from "../delivery/index.ts";
 import { inactiveTenantIds } from "./audience.ts";
 import {
   BROADCAST_TTL_MINUTES,
@@ -32,6 +31,49 @@ const systemUser = createSystemUser(SYSTEM_TENANT_ID);
 
 function isDue(row: BroadcastRow, now: Temporal.Instant): boolean {
   return row.sendAt === null || Temporal.Instant.compare(row.sendAt, now) <= 0;
+}
+
+async function handOver(
+  io: {
+    readonly notify: NonNullable<JobContext["notify"]>;
+    readonly log: JobContext["obs"]["log"];
+  },
+  db: ReturnType<typeof broadcastDb>,
+  broadcast: BroadcastRow,
+  waiting: readonly BroadcastRecipientRow[],
+): Promise<void> {
+  for (const recipient of waiting) {
+    // Stop must catch the very next person: the state is read again before every hand-over.
+    const fresh = await loadBroadcast(db, broadcast.id);
+    if (fresh === undefined || !isRunning(fresh) || fresh.round !== broadcast.round) break;
+    try {
+      await io.notify(BroadcastNotifications.message, {
+        to: recipient.userId,
+        subjectKey: broadcastSubjectKey(broadcast.id, fresh.round),
+        idempotencyKey: broadcastIdempotencyKey(broadcast.id, recipient.userId, fresh.round),
+        data: { subject: fresh.subject, text: mailTextOf(fresh) },
+        ...(recipient.mailOnly && { channels: [EMAIL_CHANNEL_NAME] }),
+      });
+    } catch (error) {
+      // One failing person must not block the rest; the row stays waiting and the next run tries again.
+      // Neither the address nor the text goes into the log.
+      io.log.warn("broadcast hand-over failed", {
+        broadcastId: broadcast.id,
+        recipientId: recipient.id,
+        errorName: error instanceof Error ? error.name : "unknown",
+      });
+      continue;
+    }
+    // A job of the round before a stop and resume must not mark anyone handed over: the resume
+    // decided from the attempts who is still missing.
+    const current = await loadBroadcast(db, broadcast.id);
+    if (current === undefined || current.round !== broadcast.round) break;
+    await db.updateMany(
+      broadcastRecipientsTable,
+      { state: RecipientState.handedOver },
+      { id: recipient.id },
+    );
+  }
 }
 
 // One run per tenant and minute: hands that tenant's waiting people to the delivery, so each
@@ -65,34 +107,7 @@ export async function sendBroadcasts(ctx: JobContext): Promise<void> {
       // skip: a concurrent change (stop, another tenant's run) won; the next minute re-reads
       if (!started.isSuccess) continue;
     }
-    for (const recipient of waiting) {
-      // Stop must catch the very next person: the state is read again before every hand-over.
-      const fresh = await loadBroadcast(db, broadcast.id);
-      if (fresh === undefined || !isRunning(fresh)) break;
-      try {
-        await ctx.notify(BroadcastNotifications.message, {
-          to: recipient.userId,
-          subjectKey: broadcastSubjectKey(broadcast.id, fresh.round),
-          idempotencyKey: broadcastIdempotencyKey(broadcast.id, recipient.userId, fresh.round),
-          data: { subject: fresh.subject, text: mailTextOf(fresh) },
-          ...(recipient.mailOnly && { channels: [EMAIL_CHANNEL_NAME] }),
-        });
-      } catch (error) {
-        // One failing person must not block the rest; the row stays waiting and the next run tries again.
-        // Neither the address nor the text goes into the log.
-        ctx.obs.log.warn("broadcast hand-over failed", {
-          broadcastId: broadcast.id,
-          recipientId: recipient.id,
-          errorName: error instanceof Error ? error.name : "unknown",
-        });
-        continue;
-      }
-      await db.updateMany(
-        broadcastRecipientsTable,
-        { state: RecipientState.handedOver },
-        { id: recipient.id },
-      );
-    }
+    await handOver({ notify: ctx.notify, log: ctx.obs.log }, db, broadcast, waiting);
     await finishWhenNothingIsOpen(db, broadcast.id);
   }
 }
