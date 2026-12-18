@@ -4,17 +4,13 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
-import { createSystemDbView, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
   defineFeature,
-  type JobContext,
-  type NotifyJobDispatcher,
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
@@ -48,6 +44,11 @@ import {
 import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import { createUnsubscribeRoutes } from "../unsubscribe.ts";
+import {
+  createDeliveryJobContext,
+  createRecordingJobRunner,
+  type DispatchedJob,
+} from "./delivery-job-context.ts";
 import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
 
@@ -84,15 +85,6 @@ const probe = defineFeature("route-probe", (r) => {
   });
 });
 
-const silentLog: Logger = {
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  debug: () => {},
-  child: () => silentLog,
-};
-
-type Dispatched = { name: string; payload: Record<string, unknown>; done?: boolean };
 type AttemptRow = {
   readonly id: string;
   readonly status: string;
@@ -100,7 +92,7 @@ type AttemptRow = {
   readonly recipientAddress: string | null;
 };
 
-const dispatched: Dispatched[] = [];
+const dispatched: DispatchedJob[] = [];
 const delays: number[] = [];
 let stack: TestStack;
 let service: DeliveryService;
@@ -108,12 +100,6 @@ let tenantCounter = 0;
 
 beforeAll(async () => {
   configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
-  const runner: NotifyJobDispatcher = {
-    async dispatch(name, payload) {
-      dispatched.push({ name, payload });
-      return "stub-job-id";
-    },
-  };
   const cipher = createTestEnvelopeCipher();
   stack = await setupTestStack({
     features: [
@@ -129,7 +115,7 @@ beforeAll(async () => {
     ],
     extraContext: (deps) => {
       const ctx = createDeliveryTestContext(deps, {
-        jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
+        jobRunner: createRecordingJobRunner(dispatched) as never, // @cast-boundary test-seam — the service only calls dispatch()
         addressCipher: cipher,
         idempotencyRedis: deps.redis,
         unsubscribeLinks: { secret: SECRET, baseUrl: BASE_URL },
@@ -150,29 +136,6 @@ beforeAll(async () => {
     deliveryHoldsTable,
   });
 
-  function jobContext(tenantId: TenantId): JobContext {
-    return {
-      canDefer: true,
-      defer: (delayMs: number) => {
-        delays.push(delayMs);
-        return { kind: "job-deferral", delayMs } as const;
-      },
-      db: stack.db,
-      registry: stack.registry,
-      services: { extensions: {}, configEncryption: cipher },
-      lifecycle: {},
-      obs: { log: silentLog },
-      systemDb: createSystemDbView(
-        createTenantDb({
-          db: stack.db,
-          tenantId,
-          mode: "system",
-          reason: "test: job context mirrors the systemScope() grant",
-          grants: { unsafeRaw: { reason: "test: job context", grants: ["unsafeRaw"] } },
-        }),
-      ),
-    } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
-  }
   runJobs = async (tenantId) => {
     // A job that deferred stays pending, like in the real runner; a finished one is not rerun.
     const jobs = dispatched.filter(
@@ -181,7 +144,15 @@ beforeAll(async () => {
     );
     for (const job of jobs) {
       const deferredBefore = delays.length;
-      await deliverySendJob(job.payload, jobContext(tenantId));
+      await deliverySendJob(
+        job.payload,
+        createDeliveryJobContext({
+          stack,
+          tenantId,
+          cipher,
+          onDefer: (delayMs) => delays.push(delayMs),
+        }),
+      );
       job.done = delays.length === deferredBefore;
     }
   };

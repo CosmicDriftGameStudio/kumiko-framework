@@ -71,6 +71,8 @@ describe("relativeTickIntervalMs", () => {
 
 describe("formatClockOrDateTime", () => {
   const now = Date.UTC(2026, 11, 18, 15, 0, 0);
+  // The word between date and time comes from the ICU data of the machine: "at" on macOS, a comma on Linux.
+  const dateAndClock = (date: string, clock: string) => new RegExp(`^${date}(,| at) ${clock}$`);
 
   test("the same calendar day shows the clock time only", () => {
     expect(formatClockOrDateTime(Date.UTC(2026, 11, 18, 10, 0, 0), now, "en", "UTC")).toBe(
@@ -79,14 +81,16 @@ describe("formatClockOrDateTime", () => {
   });
 
   test("another day shows date and time", () => {
-    expect(formatClockOrDateTime(Date.UTC(2026, 11, 3, 10, 0, 0), now, "en", "UTC")).toBe(
-      "Dec 3, 2026 at 10:00 AM",
+    expect(formatClockOrDateTime(Date.UTC(2026, 11, 3, 10, 0, 0), now, "en", "UTC")).toMatch(
+      dateAndClock("Dec 3, 2026", "10:00 AM"),
     );
   });
 
   test("the calendar day is the one of the given time zone", () => {
     const lateEvening = Date.UTC(2026, 11, 17, 23, 30, 0);
-    expect(formatClockOrDateTime(lateEvening, now, "en", "UTC")).toBe("Dec 17, 2026 at 11:30 PM");
+    expect(formatClockOrDateTime(lateEvening, now, "en", "UTC")).toMatch(
+      dateAndClock("Dec 17, 2026", "11:30 PM"),
+    );
     expect(formatClockOrDateTime(lateEvening, now, "en", "Europe/Berlin")).toBe("12:30 AM");
   });
 });

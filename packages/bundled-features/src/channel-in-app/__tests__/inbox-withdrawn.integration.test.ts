@@ -77,13 +77,8 @@ const resolveApp = defineFeature("withdraw-app", (r) => {
       access: { roles: ["User"] },
       systemScope: true,
       handler: async (event, ctx) => {
-        await ctx.dispatch.writeAs(
-          createSystemUser(event.user.tenantId),
-          DeliveryHandlers.withdraw,
-          {
-            subjectKey: event.payload.subjectKey,
-          },
-        );
+        const user = createSystemUser(event.user.tenantId);
+        await ctx.dispatch.writeAs(user, DeliveryHandlers.withdraw, event.payload);
         return { isSuccess: true as const, data: {} };
       },
     }),
